@@ -724,8 +724,13 @@ fn tab_walks_rail_then_side_nav_then_tabs_then_page_then_composer() {
     // "Close all".
     assert_eq!(count("tabs"), 1 + 5 * 3 + 2);
     assert_eq!(count("tabs"), stops(cx, "session-tabs"));
-    // The peer header and the two reminders.
-    assert_eq!(count("page"), 3);
+    // The peer header and the two reminders, and since U22e1 each
+    // prompt's footer buttons (Copy, Rewind here: tab stops also while
+    // hidden, as the web's `opacity-0` buttons are) and the working
+    // row's tip: its "x", and its command when the tip the app rolled
+    // names one. Nine footer buttons here (five prompts, one
+    // with no text to copy), so 13 or 14.
+    assert!(matches!(count("page"), 13 | 14), "{runs:?}");
     // The paperclip, the box, and Stop: this tab's turn is running
     // (U22g).
     assert_eq!(count("composer"), 3, "{:?}", composer_stops(cx));

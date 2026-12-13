@@ -4,8 +4,13 @@
 //! updater is the fake (`FixtureOps`), brought to its state the way the
 //! app gets there: nothing reaches the network, the disk or a process.
 //!
+//! And the card's controls with the keyboard focus on them (U22c5), one
+//! picture each: the "Open updater" link and a plain, an emerald and an
+//! amber button, each under its inset accent ring.
+//!
 //! `cargo run -p claudius-updater --example updater_card_shots -- <out-dir>`
-//! (from rust/app) writes `<theme>-updater-card.png` at 2x. macOS only.
+//! (from rust/app) writes `<theme>-updater-card.png` and
+//! `<theme>-updater-card-focus-<control>.png` at 2x. macOS only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -29,8 +34,8 @@ mod shots {
     use claudius_updater::{Updater, UpdaterCard};
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, IntoElement,
-        ParentElement as _, Render, Styled as _, Window, WindowBounds, WindowOptions, div, px,
-        size,
+        Keystroke, ParentElement as _, Render, Styled as _, Window, WindowBounds, WindowOptions,
+        div, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -47,6 +52,16 @@ mod shots {
         "blocked-app-management",
         "feed-unavailable",
         "manual-download",
+    ];
+
+    /// U22c5: a control under the keyboard focus: the picture's name, the
+    /// card's state, and how many Tabs reach the control (the link is the
+    /// card's first tab stop, its buttons follow).
+    const FOCUS: [(&str, &str, usize); 4] = [
+        ("link", "idle", 1),
+        ("plain", "idle", 2),
+        ("emerald", "available", 2),
+        ("amber", "blocked-app-management", 2),
     ];
 
     struct Gallery {
@@ -152,7 +167,16 @@ mod shots {
         u
     }
 
-    fn shoot(theme: ThemeName, out: &Path) -> anyhow::Result<PathBuf> {
+    /// The gallery of `kinds` in a window `height` px tall, the keyboard
+    /// focus `tabs` Tabs in (`0`: nowhere), saved as `name`.
+    fn shoot(
+        theme: ThemeName,
+        out: &Path,
+        kinds: &[&'static str],
+        height: f32,
+        tabs: usize,
+        name: &str,
+    ) -> anyhow::Result<PathBuf> {
         let mut cx = HeadlessAppContext::with_platform(
             Arc::new(AppleTextSystem::new()),
             Arc::new(IconAssets),
@@ -163,7 +187,7 @@ mod shots {
             claudius_gpui_theme::init(theme, cx);
         });
         let mut cards = Vec::new();
-        for kind in KINDS {
+        for &kind in kinds {
             let u = updater(&mut cx, kind);
             let card = cx.update(|cx| {
                 cx.new(|cx| {
@@ -179,7 +203,7 @@ mod shots {
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds {
                         origin: Default::default(),
-                        size: size(px(700.), px(2080.)),
+                        size: size(px(700.), px(height)),
                     })),
                     focus: false,
                     show: false,
@@ -196,8 +220,25 @@ mod shots {
                 window.draw(cx).clear(cx);
             })?;
         }
+        if tabs > 0 {
+            cx.update_window(handle, |_, window, cx| {
+                for _ in 0..tabs {
+                    window.focus_next(cx);
+                }
+                // A key no one binds: the keyboard is the last input, so
+                // `focus_visible` (the ring) applies.
+                window.dispatch_keystroke(Keystroke::parse("f19").expect("a key"), cx);
+            })?;
+            for _ in 0..2 {
+                cx.run_until_parked();
+                cx.update_window(handle, |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })?;
+            }
+        }
         let image = cx.capture_screenshot(handle)?;
-        let path = out.join(format!("{}-updater-card.png", theme.id()));
+        let path = out.join(format!("{}-{name}.png", theme.id()));
         image.save(&path)?;
         Ok(path)
     }
@@ -209,8 +250,13 @@ mod shots {
             .ok_or_else(|| anyhow::anyhow!("usage: updater_card_shots <out-dir>"))?;
         std::fs::create_dir_all(&out)?;
         for theme in [ThemeName::Dark, ThemeName::Light] {
-            let path = shoot(theme, &out)?;
+            let path = shoot(theme, &out, &KINDS, 2080., 0, "updater-card")?;
             println!("{}", path.display());
+            for (control, kind, tabs) in FOCUS {
+                let name = format!("updater-card-focus-{control}");
+                let path = shoot(theme, &out, &[kind], 240., tabs, &name)?;
+                println!("{}", path.display());
+            }
         }
         Ok(())
     }

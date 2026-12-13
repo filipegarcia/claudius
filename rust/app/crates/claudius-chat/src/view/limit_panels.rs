@@ -4,6 +4,7 @@
 //! the static `OpusHighDemandPanel` (`OpusHighDemandPanel.tsx:22`) under
 //! the backend's "high demand for Opus 4" prose (`AssistantMessage.tsx:269-279`).
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role as AxRole};
 use claudius_client::RateLimitHit;
 use claudius_gpui_theme::fonts;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -13,7 +14,7 @@ use gpui_kit::{
 };
 
 use super::pill_view::{PillAction, countdown_line};
-use super::{TranscriptView, a, h, icon, step, text_px};
+use super::{Colors, TranscriptView, a, h, icon, step, text_px};
 use crate::rate_limit::{self, HitTitle, NextLine, Part};
 
 /// `text` at `pct`% of its alpha (`border-current/10`).
@@ -84,6 +85,7 @@ impl TranscriptView {
                 }),
         };
         let cancel_id = SharedString::from(format!("auto-continue-cancel-{uuid}"));
+        let accent = Colors::of(self.theme).accent;
         panel_box(a(red, 30.), a(red, 10.), fg)
             .debug_selector(|| "rate-limit-hit-panel".into())
             .child(title)
@@ -119,12 +121,16 @@ impl TranscriptView {
                             div()
                                 .id(cancel_id)
                                 .debug_selector(|| "auto-continue-cancel".into())
+                                // RateLimitHitPanel.tsx:178-185: a button
+                                // named by its text.
+                                .pressable(AxRole::Button, "Cancel", accent)
                                 .underline()
                                 .hover(|s| s.opacity(0.8))
                                 .child("Cancel")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.pill_act(PillAction::CancelAutoContinue, window, cx)
-                                })),
+                                }))
+                                .a11y(),
                         ),
                 )
             })
@@ -144,6 +150,7 @@ impl TranscriptView {
             .items_center()
             .gap_x(px(12.))
             .gap_y(px(4.));
+        let accent = Colors::of(self.theme).accent;
         if let Some(t) = line.testid {
             row = row.debug_selector(move || t.into());
         }
@@ -165,6 +172,9 @@ impl TranscriptView {
                         div()
                             .id(SharedString::from(format!("hit-link-{uuid}-{i}")))
                             .debug_selector(move || sel)
+                            // An `<a href>` named by its text
+                            // (RateLimitHitPanel.tsx:61-86, :218-281).
+                            .pressable(AxRole::Link, text, accent)
                             .font_weight(FontWeight::MEDIUM)
                             .underline()
                             .cursor_pointer()
@@ -172,7 +182,8 @@ impl TranscriptView {
                             .child(text)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.pill_act(action.clone(), window, cx)
-                            })),
+                            }))
+                            .a11y(),
                     )
                 }
             };

@@ -20,7 +20,9 @@ use std::sync::{Arc, Mutex};
 use claudius_chat::fixture::{self, DEMO_START_MS, EventLine};
 use claudius_chat::rows::{AssistantBlock, Pill, Row};
 use claudius_chat::script::Script;
-use claudius_chat::view::{HOOK_REASON_MAX_H, PREVIEW_MAX_H};
+use claudius_chat::view::{
+    COMPACT_BODY_MAX_H, HOOK_REASON_MAX_H, PREVIEW_MAX_H, REMINDER_BODY_MAX_H,
+};
 use claudius_chat::{TranscriptChange, TranscriptSource, TranscriptView};
 use claudius_client::state::ChatState;
 use claudius_gpui_theme::thin_scroll::THIN_PX;
@@ -98,8 +100,12 @@ impl Frame {
     /// same run are joined. (The thumb's rounded ends are narrower on
     /// their first and last rows: the block found is the thumb less those
     /// rows, within 4 px at each end.)
-    fn thumbs(&self, colour: [u8; 3]) -> Vec<Thumb> {
+    ///
+    /// `joined`: the thumb stands against a 1 px border of its own colour
+    /// (`var(--border)` both), so its rows run one pixel further.
+    fn thumbs(&self, colour: [u8; 3], joined: bool) -> Vec<Thumb> {
         let wide = THIN_PX as usize * self.scale;
+        let run = wide + if joined { self.scale } else { 0 };
         let mut open: Vec<(usize, usize, usize)> = Vec::new(); // x, first row, last row
         let mut found = Vec::new();
         for y in 0..self.height {
@@ -114,7 +120,7 @@ impl Frame {
                 while x < self.width && self.is(x, y, colour) {
                     x += 1;
                 }
-                if x - start == wide {
+                if x - start == run {
                     runs.push(start);
                 }
             }
@@ -153,6 +159,8 @@ struct Stage {
     handle: AnyWindowHandle,
     view: Entity<TranscriptView>,
     thumb: [u8; 3],
+    /// The box's border is the thumb's colour ([`Frame::thumbs`]).
+    joined: bool,
 }
 
 impl Stage {
@@ -203,6 +211,7 @@ impl Stage {
             handle,
             view,
             thumb,
+            joined: false,
         };
         stage.draw();
         stage
@@ -222,7 +231,8 @@ impl Stage {
         self.cx.run_until_parked();
     }
 
-    /// Opens every tool card and every failed hook's reason.
+    /// Opens every tool card, every failed hook's reason, every compaction
+    /// summary and every system reminder.
     fn open_all(&mut self) {
         let view = self.view.clone();
         self.cx.update(|cx| {
@@ -237,7 +247,14 @@ impl Stage {
                                 }
                             }
                         }
-                        Row::System(s) if matches!(s.pill, Pill::HookFailure { .. }) => {
+                        Row::System(s)
+                            if matches!(
+                                s.pill,
+                                Pill::HookFailure { .. }
+                                    | Pill::Compaction { .. }
+                                    | Pill::Reminder { .. }
+                            ) =>
+                        {
                             keys.push(format!("pill:{}", s.uuid));
                         }
                         _ => {}
@@ -267,8 +284,8 @@ impl Stage {
 
     /// The thumbs in the frame drawn now.
     fn thumbs(&mut self) -> Vec<Thumb> {
-        let thumb = self.thumb;
-        self.frame().thumbs(thumb)
+        let (thumb, joined) = (self.thumb, self.joined);
+        self.frame().thumbs(thumb, joined)
     }
 
     /// The pixel in the first column right of `thumb`, and the one two
@@ -357,6 +374,18 @@ fn failed_hook(stderr: &str) -> Vec<EventLine> {
 /// the pixel right of the thumb is the border's, not what is drawn
 /// outside the box.
 fn draws_its_thumb(short: &[EventLine], long: &[EventLine], track: f32, bordered: bool) {
+    draws_a_thumb(short, long, track, bordered, false)
+}
+
+/// [`draws_its_thumb`]; `joined`: the box's border is `var(--border)`,
+/// the thumb's own colour, so the two are one block of colour.
+fn draws_a_thumb(
+    short: &[EventLine],
+    long: &[EventLine],
+    track: f32,
+    bordered: bool,
+    joined: bool,
+) {
     if !metal() {
         return;
     }
@@ -366,6 +395,7 @@ fn draws_its_thumb(short: &[EventLine], long: &[EventLine], track: f32, bordered
         assert_eq!(stage.thumbs(), [], "{theme:?}: nothing to scroll");
 
         let mut stage = Stage::open(theme, long);
+        stage.joined = joined;
         assert_eq!(stage.thumbs(), [], "{theme:?}: closed");
         stage.open_all();
         let thumbs = stage.thumbs();
@@ -386,15 +416,19 @@ fn draws_its_thumb(short: &[EventLine], long: &[EventLine], track: f32, bordered
         let thumbs = stage.thumbs();
         assert_eq!(thumbs.len(), 1, "{theme:?}: scrolled: {thumbs:?}");
         let end = thumbs[0];
-        assert_eq!(
-            (end.left, end.width, end.height),
-            (top.left, top.width, top.height)
+        assert_eq!((end.left, end.width), (top.left, top.width));
+        // (Its length is the same to a device pixel at each end: they
+        // land on half pixels and their first row blends with the box.)
+        assert!(
+            (end.height - top.height).abs() <= 1.,
+            "{theme:?}: {top:?} then {end:?}"
         );
         // From the track's top to its bottom, less the hidden ends.
         let travelled = end.bottom() - top.top;
         let hidden = track - travelled;
         assert!(
-            (4. ..=8.).contains(&hidden),
+            // (And the device pixel each end's first row can blend away.)
+            (4. ..=9.).contains(&hidden),
             "{theme:?}: from {top:?} to {end:?} on a {track} px track"
         );
         stage.wheel(end, 100_000.);
@@ -432,6 +466,82 @@ fn the_opened_hook_reason_draws_its_thumb() {
         &failed_hook(&forty[..5].join("\n")),
         &failed_hook(&forty.join("\n")),
         HOOK_REASON_MAX_H - 2.,
+        true,
+    );
+}
+
+// ---- U21c2k: the boxes that scrolled bare -----------------------------
+
+fn bash_turn(output: &str) -> Vec<EventLine> {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready();
+    s.user("Run it.");
+    s.tool("msg_1", "toolu_1", "Bash", json!({"command": "seq"}));
+    s.tool_result("toolu_1", output, false);
+    s.replay_done();
+    s.lines()
+}
+
+fn numbered(n: usize) -> String {
+    let lines: Vec<String> = (1..=n).map(|i| format!("line {i}")).collect();
+    lines.join("\n")
+}
+
+/// ToolCall.tsx:455: `max-h-80 overflow-auto scroll-thin`, no border.
+#[test]
+fn a_tall_tool_result_draws_its_thumb() {
+    draws_its_thumb(&bash_turn("done"), &bash_turn(&numbered(60)), 320., false);
+}
+
+fn compaction_turn(summary: &str) -> Vec<EventLine> {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready();
+    s.user("Carry on.");
+    s.text("msg_1", "Carrying on.");
+    s.result();
+    // (Nothing after it: the transcript fits the window, so the wheel
+    // has only the box to scroll.)
+    s.compact_summary(summary);
+    s.replay_done();
+    s.lines()
+}
+
+/// SystemPill.tsx:431: `max-h-80 overflow-auto scroll-thin`, inside its
+/// 1 px border.
+#[test]
+fn the_opened_compaction_summary_draws_its_thumb() {
+    let long = vec![paragraph(); 6].join("\n\n");
+    draws_a_thumb(
+        &compaction_turn("Ported the loader."),
+        &compaction_turn(&long),
+        COMPACT_BODY_MAX_H - 2.,
+        true,
+        true,
+    );
+}
+
+fn reminder_turn(body: &str) -> Vec<EventLine> {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready();
+    s.user(&format!(
+        "<system-reminder>\n{body}\n</system-reminder>\nCarry on."
+    ));
+    s.text("msg_1", "Carrying on.");
+    s.result();
+    s.replay_done();
+    s.lines()
+}
+
+/// SystemPill.tsx:290: `max-h-60 overflow-auto scroll-thin`, inside its
+/// 1 px border.
+#[test]
+fn the_opened_reminder_draws_its_thumb() {
+    let long = vec![paragraph(); 6].join("\n\n");
+    draws_a_thumb(
+        &reminder_turn("The to-do list is empty."),
+        &reminder_turn(&long),
+        REMINDER_BODY_MAX_H - 2.,
+        true,
         true,
     );
 }

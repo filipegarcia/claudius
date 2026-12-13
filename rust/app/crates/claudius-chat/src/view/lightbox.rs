@@ -18,6 +18,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role as AxRole};
 use claudius_gpui_theme::{fonts, icons};
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -63,6 +64,19 @@ pub fn label(ordinal: f64) -> String {
 /// missing or empty one.
 pub fn corner_label(label: Option<&str>) -> Option<&str> {
     label.filter(|l| !l.is_empty())
+}
+
+/// The X's name (`aria-label="Close"`, ImageLightbox.tsx:67).
+pub const CLOSE_NAME: &str = "Close";
+
+/// The dialog's name: `aria-label={label ? `Image preview ${label}` :
+/// "Image preview"}` (ImageLightbox.tsx:53), `label` being the corner
+/// label ([`corner_label`]: an empty one is falsy too).
+pub fn dialog_name(label: Option<&str>) -> String {
+    match corner_label(label) {
+        Some(l) => format!("Image preview {l}"),
+        None => "Image preview".to_owned(),
+    }
 }
 
 /// The image's largest size in a `viewport`: `max-w-[92vw] max-h-[86vh]`
@@ -112,6 +126,14 @@ pub fn closes_on<W: PartialEq>(key: &str, drawn_in: Option<W>, pressed_in: W) ->
 /// (a backdrop with no picture). `id` names the element and its parts for
 /// tests (`<id>`, `<id>-label`, `<id>-close`, `<id>-image`); `focus` is
 /// the handle the opening click moved the window's focus to.
+///
+/// To VoiceOver and the keyboard (U22e1) it is the TS's markup: the
+/// backdrop a modal Dialog named `Image preview <label>` (`role="dialog"
+/// aria-modal="true" aria-label`, :51-53), and the X a Button named
+/// "Close" (`aria-label="Close"`, :67), the next tab stop after `focus`.
+/// The backdrop's own click and the image's swallow are no controls in the
+/// TS either (`<div onClick>`, `<img onClick>`): they stay plain clicks.
+/// The X's ring is the lightbox's white, on its black in every theme.
 pub fn image_lightbox(
     id: &'static str,
     image: Option<Arc<Image>>,
@@ -128,6 +150,7 @@ pub fn image_lightbox(
     let on_close = Rc::new(on_close);
     let close = on_close.clone();
     let label = corner_label(label.as_deref()).map(str::to_owned);
+    let name = dialog_name(label.as_deref());
     deferred(
         anchored()
             .position_mode(AnchoredPositionMode::Window)
@@ -137,6 +160,8 @@ pub fn image_lightbox(
                     .id(id)
                     .debug_selector(move || id.into())
                     .track_focus(focus)
+                    .role(AxRole::Dialog)
+                    .aria_label(name)
                     .occlude()
                     .w(vp.width)
                     .h(vp.height)
@@ -166,6 +191,7 @@ pub fn image_lightbox(
                         div()
                             .id((id, 1usize))
                             .debug_selector(move || format!("{id}-close"))
+                            .pressable(AxRole::Button, CLOSE_NAME, Ring::from(white))
                             .absolute()
                             .right(px(16.))
                             .top(px(16.))
@@ -180,7 +206,8 @@ pub fn image_lightbox(
                             .on_click(move |_, window, cx| {
                                 cx.stop_propagation();
                                 on_close(window, cx);
-                            }),
+                            })
+                            .a11y(),
                     )
                     .child(
                         div()
@@ -198,7 +225,8 @@ pub fn image_lightbox(
                                     .when_some(fit, |img, s| img.w(s.width).h(s.height))
                                     .object_fit(ObjectFit::Contain)
                             })),
-                    ),
+                    )
+                    .a11y_modal(true),
             ),
     )
     .with_priority(2)
@@ -296,6 +324,14 @@ mod tests {
         assert_eq!(corner_label(Some("Image #3")), Some("Image #3"));
         assert_eq!(corner_label(Some("")), None);
         assert_eq!(corner_label(None), None);
+    }
+
+    #[test]
+    fn the_dialog_is_named_image_preview_and_its_label() {
+        // ImageLightbox.tsx:53.
+        assert_eq!(dialog_name(Some("Image #3")), "Image preview Image #3");
+        assert_eq!(dialog_name(Some("")), "Image preview");
+        assert_eq!(dialog_name(None), "Image preview");
     }
 
     #[test]

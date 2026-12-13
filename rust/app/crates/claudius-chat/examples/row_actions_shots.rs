@@ -1,7 +1,8 @@
 //! Screenshots of the rows' own controls (U27), light and dark, drawn
 //! offscreen by gpui's headless Metal renderer: the working row's tip and
 //! retry lines, a hovered prompt's footer, and the Restore files dialog's
-//! states.
+//! states. The `u22e1-focus-*` scenes put the keyboard focus on one of
+//! those controls, so its ring shows.
 //!
 //! `cargo run -p claudius-chat --example row_actions_shots -- <out-dir> [prefix]`
 //! (from rust/app) writes `<theme>-<scene>.png` at 2x. macOS only.
@@ -33,7 +34,7 @@ mod shots {
     use futures::channel::mpsc::{UnboundedReceiver, unbounded};
     use futures::channel::oneshot;
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext,
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Keystroke,
         WindowBounds, WindowOptions, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
@@ -197,6 +198,63 @@ mod shots {
         ]
     }
 
+    /// U22e1: each scene with the keyboard focus on its `n`th tab stop.
+    /// The stops are the prompt's Copy, Restore files and Rewind here, then
+    /// the working row's or the dialog's.
+    fn focus_scenes() -> Vec<(Scene, usize)> {
+        let scene = |name, working, replies, height, setup| Scene {
+            name,
+            working,
+            replies,
+            height,
+            setup,
+        };
+        let none: Setup = |_, _| {};
+        vec![
+            // Not hovered: the focus alone shows the button.
+            (scene("u22e1-focus-copy", None, &[], 560., none), 1),
+            (scene("u22e1-focus-rewind", None, &[], 560., hover), 3),
+            (
+                scene("u22e1-focus-tip-command", Some(None), &[], 560., none),
+                4,
+            ),
+            (
+                scene("u22e1-focus-tip-dismiss", Some(None), &[], 560., none),
+                5,
+            ),
+            (
+                scene(
+                    "u22e1-focus-status-link",
+                    Some(Some("overloaded")),
+                    &[],
+                    560.,
+                    none,
+                ),
+                4,
+            ),
+            (
+                scene(
+                    "u22e1-focus-restore-cancel",
+                    None,
+                    &[PREVIEW],
+                    640.,
+                    restore,
+                ),
+                4,
+            ),
+            (
+                scene(
+                    "u22e1-focus-restore-confirm",
+                    None,
+                    &[PREVIEW],
+                    640.,
+                    restore,
+                ),
+                5,
+            ),
+        ]
+    }
+
     fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
         for _ in 0..6 {
             cx.run_until_parked();
@@ -209,7 +267,7 @@ mod shots {
         Ok(())
     }
 
-    fn shoot(theme: ThemeName, scene: &Scene, out: &Path) -> anyhow::Result<PathBuf> {
+    fn shoot(theme: ThemeName, scene: &Scene, out: &Path, tabs: usize) -> anyhow::Result<PathBuf> {
         let mut cx = HeadlessAppContext::with_platform(
             Arc::new(AppleTextSystem::new()),
             Arc::new(IconAssets),
@@ -267,6 +325,17 @@ mod shots {
             cx.update(|cx| view.update(cx, |v, cx| v.confirm_restore(cx)));
             draw(&mut cx, handle)?;
         }
+        if tabs > 0 {
+            cx.update_window(handle, |_, window, cx| {
+                for _ in 0..tabs {
+                    window.focus_next(cx);
+                }
+                // A key no one binds: the keyboard is the last input, so
+                // `focus_visible` (the ring) applies.
+                window.dispatch_keystroke(Keystroke::parse("f19").expect("a key"), cx);
+            })?;
+            draw(&mut cx, handle)?;
+        }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-{}.png", theme.id(), scene.name));
         image.save(&path)?;
@@ -281,8 +350,9 @@ mod shots {
         let only = std::env::args().nth(2).unwrap_or_default();
         std::fs::create_dir_all(&out)?;
         for theme in [ThemeName::Light, ThemeName::Dark] {
-            for scene in scenes().into_iter().filter(|s| s.name.starts_with(&only)) {
-                let path = shoot(theme, &scene, &out)?;
+            let all = scenes().into_iter().map(|s| (s, 0)).chain(focus_scenes());
+            for (scene, tabs) in all.filter(|(s, _)| s.name.starts_with(&only)) {
+                let path = shoot(theme, &scene, &out, tabs)?;
                 println!("{}", path.display());
             }
         }

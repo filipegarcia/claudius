@@ -17,6 +17,7 @@
 
 use std::time::Duration;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role as AxRole};
 use claudius_client::api_retry::ApiRetryState;
 use claudius_client::state::ChatState;
 use claudius_gpui_theme::fonts;
@@ -49,6 +50,9 @@ fn default_rng() -> Box<dyn FnMut() -> f64> {
         (r >> 11) as f64 / (1u64 << 53) as f64
     })
 }
+
+/// The tip's × (`aria-label` and `title`, SpinnerTip.tsx:161-162).
+pub const DISMISS_TIP_NAME: &str = "Show this tip less often";
 
 /// The spinner's inputs and state.
 pub(super) struct Spin {
@@ -357,6 +361,9 @@ impl TranscriptView {
                             div()
                                 .id("spinner-tip-status-link")
                                 .debug_selector(|| "spinner-tip-status-link".into())
+                                // SpinnerTip.tsx:105-113: an `<a href>`
+                                // named by its text.
+                                .pressable(AxRole::Link, STATUS_LINK_TEXT, c.accent)
                                 .flex_none()
                                 .underline()
                                 .cursor_pointer()
@@ -368,7 +375,8 @@ impl TranscriptView {
                                         Some(window),
                                         cx,
                                     )
-                                })),
+                                }))
+                                .a11y(),
                         )
                     })
             }
@@ -395,6 +403,9 @@ impl TranscriptView {
                         div()
                             .id("spinner-tip-command")
                             .debug_selector(|| "spinner-tip-command".into())
+                            // SpinnerTip.tsx:148-155: a button named by
+                            // its `/command`.
+                            .pressable(AxRole::Button, cmd.clone(), c.accent)
                             .flex_none()
                             .font_family(fonts::MONO)
                             .text_color(h(c.accent))
@@ -404,11 +415,14 @@ impl TranscriptView {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.run_tip_command(Some(window), cx)
                             }))
+                            .a11y()
                     }))
                     .child(
                         div()
                             .id("spinner-tip-dismiss")
                             .debug_selector(|| "spinner-tip-dismiss".into())
+                            // SpinnerTip.tsx:157-166: `aria-label`.
+                            .pressable(AxRole::Button, DISMISS_TIP_NAME, c.accent)
                             .flex_none()
                             .rounded(px(4.))
                             .p(px(2.))
@@ -416,14 +430,17 @@ impl TranscriptView {
                             .cursor_pointer()
                             .text_color(h(c.muted))
                             .hover(|s| s.bg(h(c.panel)).text_color(h(c.foreground)).opacity(1.))
-                            .tooltip(tip("Show this tip less often".into()))
+                            .tooltip(tip(DISMISS_TIP_NAME.into()))
                             .children(
                                 claudius_gpui_theme::icons::icon("X")
                                     .map(|i| gpui_kit::component::Icon::new(i).size(px(12.))),
                             )
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.dismiss_tip(Some(window), cx)
-                            })),
+                            .on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    this.dismiss_tip(Some(window), cx)
+                                }),
+                            )
+                            .a11y(),
                     )
             }
         }

@@ -23,6 +23,7 @@
 
 mod block_a11y;
 mod card_view;
+mod ghost;
 pub mod lightbox;
 mod limit_panels;
 mod math_view;
@@ -311,6 +312,12 @@ const HOOK_REASON_LEADING: f32 = 20.;
 /// past 15rem the box scrolls.
 pub const HOOK_REASON_MAX_H: f32 = 240.;
 
+/// The opened system reminder's body: `max-h-60` (SystemPill.tsx:290).
+pub const REMINDER_BODY_MAX_H: f32 = 240.;
+
+/// The opened compaction summary: `max-h-80` (SystemPill.tsx:431).
+pub const COMPACT_BODY_MAX_H: f32 = 320.;
+
 /// What the host does with a card's link ([`TranscriptView::set_on_action`]).
 pub type ActionHandler = Box<dyn Fn(&CardAction, &mut Window, &mut App)>;
 
@@ -397,6 +404,8 @@ pub struct TranscriptView {
     pin: Option<PinnedGroup>,
     /// Whether the pinned prompt is stuck, as of this frame's render.
     pin_stuck: bool,
+    /// Set while `render_row` builds a row the sticky copy covers (U22e2).
+    covered: bool,
     /// The one-second tick while a running timer shows.
     ticker: Option<Task<()>>,
     ticks: usize,
@@ -502,6 +511,7 @@ impl TranscriptView {
             thumbs: VecDeque::new(),
             pin: None,
             pin_stuck: false,
+            covered: false,
             ticker: None,
             ticks: 0,
             lightbox: None,
@@ -590,7 +600,8 @@ impl TranscriptView {
         shown: Shown,
         el: AnyElement,
     ) -> AnyElement {
-        let plan = self.a11y_on.then(|| self.a11y.get(key, text, shown));
+        // A covered row is laid out and not drawn (`ghost`): no nodes.
+        let plan = (self.a11y_on && !self.covered).then(|| self.a11y.get(key, text, shown));
         block_a11y::block_a11y(key, el, plan).into_any_element()
     }
 
@@ -1309,7 +1320,11 @@ impl TranscriptView {
         let covered = pinned.is_some() && self.pin_stuck;
         let max_pin = window.viewport_size().height * 0.2;
         let hoverable = matches!(row, Row::User(_) | Row::Assistant(_));
-        let article = Self::article(&row);
+        // The web has one prompt, and stuck it is the one on top: the copy
+        // over the list carries the Article, the controls and the text
+        // nodes, and this row only keeps its height (U22e2).
+        let article = Self::article(&row).filter(|_| !covered);
+        self.covered = covered;
         let body = match row {
             Row::Older { loading } => centered_note(
                 &c,
@@ -1333,6 +1348,7 @@ impl TranscriptView {
             Row::Assistant(m) => self.assistant(&m, &c, text, cx).py(px(8.)),
             Row::Working { disconnected } => self.working(&c, disconnected, cx).py(px(8.)),
         };
+        self.covered = false;
         // The pinned prompt's wrapper keeps its look in the flow too
         // (`bg-background/90 border-b`, 16 px out to the list's edges).
         let body = match pinned {
@@ -1345,7 +1361,10 @@ impl TranscriptView {
                 .when(ix == g.pills_end - 1, |d| {
                     d.border_b_1().border_color(h(c.border)).mb(px(8.))
                 })
-                .child(body),
+                .map(|d| match covered {
+                    true => d.child(ghost::ghost(body)),
+                    false => d.child(body),
+                }),
             None => body,
         };
         let column = div().mx_auto().w_full().max_w(col);
@@ -1402,7 +1421,20 @@ impl TranscriptView {
             match r {
                 Row::User(u) => {
                     key = r.key();
-                    inner = inner.child(self.user(u, &c, text, "pin", cx));
+                    // Stuck, this copy is the prompt: it takes the row's
+                    // Article, which the covered row gives up (U22e2).
+                    let article = Self::article(r);
+                    inner = inner.child(
+                        div()
+                            .id(SharedString::from(format!("sticky-{key}")))
+                            .when_some(article, |d, (name, time)| {
+                                d.role(AxRole::Article)
+                                    .aria_label(name)
+                                    .when_some(time, |d, t| d.aria_description(t))
+                            })
+                            .child(self.user(u, &c, text, "pin", cx))
+                            .a11y(),
+                    );
                 }
                 Row::System(s) => inner = inner.child(self.system(s, &c, cx).py(px(4.))),
                 _ => {}
@@ -2160,21 +2192,35 @@ impl TranscriptView {
                         )
                     })
                     .when(open, |d| {
+                        // `max-h-80 overflow-auto scroll-thin`
+                        // (SystemPill.tsx:431); the text wraps, so it
+                        // scrolls up and down only.
+                        let body = text_px(div(), 11., 20.)
+                            .debug_selector(|| "compact-summary-body".into())
+                            .max_h(px(COMPACT_BODY_MAX_H))
+                            .p(px(12.))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(h(c.border))
+                            .bg(a(c.panel, 40.))
+                            .text_color(a(c.foreground, 80.))
+                            .whitespace_normal()
+                            .when(!tools.is_empty(), |d| {
+                                d.child(Self::compact_tools(tools, c))
+                            })
+                            .child(
+                                div()
+                                    .debug_selector(|| "compact-summary-text".into())
+                                    .child(summary.as_deref().unwrap_or_default().to_owned()),
+                            );
                         d.child(
-                            text_px(div(), 11., 20.)
-                                .debug_selector(|| "compact-summary-body".into())
-                                .mt(px(8.))
-                                .p(px(12.))
-                                .rounded(px(6.))
-                                .border_1()
-                                .border_color(h(c.border))
-                                .bg(a(c.panel, 40.))
-                                .text_color(a(c.foreground, 80.))
-                                .whitespace_normal()
-                                .when(!tools.is_empty(), |d| {
-                                    d.child(Self::compact_tools(tools, c))
-                                })
-                                .child(summary.as_deref().unwrap_or_default().to_owned()),
+                            thin_scroll_y(
+                                SharedString::from(format!("compact-body-{}", s.uuid)),
+                                body,
+                            )
+                            .border(1.)
+                            .frame(|f| f.mt(px(8.)))
+                            .bar_selector("compact-summary-scrollbar"),
                         )
                     })
             }
@@ -2245,18 +2291,32 @@ impl TranscriptView {
                         .a11y(),
                 )
                 .when(*expanded, |d| {
+                    // `max-h-60 overflow-auto scroll-thin`
+                    // (SystemPill.tsx:290); the text wraps, so it scrolls
+                    // up and down only.
+                    let text = text_px(div(), 10.5, 20.)
+                        .debug_selector(|| "reminder-body".into())
+                        .max_h(px(REMINDER_BODY_MAX_H))
+                        .p(px(8.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .bg(a(c.panel, 40.))
+                        .text_color(a(c.foreground, 75.))
+                        .whitespace_normal()
+                        .child(
+                            div()
+                                .debug_selector(|| "reminder-body-text".into())
+                                .child(body.to_string()),
+                        );
                     d.child(
-                        text_px(div(), 10.5, 20.)
-                            .ml(px(20.))
-                            .mt(px(4.))
-                            .p(px(8.))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(h(c.border))
-                            .bg(a(c.panel, 40.))
-                            .text_color(a(c.foreground, 75.))
-                            .whitespace_normal()
-                            .child(body.to_string()),
+                        thin_scroll_y(
+                            SharedString::from(format!("reminder-body-{}", s.uuid)),
+                            text,
+                        )
+                        .border(1.)
+                        .frame(|f| f.ml(px(20.)).mt(px(4.)))
+                        .bar_selector("reminder-body-scrollbar"),
                     )
                 }),
             Pill::HookFailure {

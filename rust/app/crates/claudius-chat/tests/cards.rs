@@ -611,11 +611,22 @@ fn a_long_line_keeps_one_line_and_scrolls_sideways() {
     );
     let (_, cx) = open(&mut app, &src, "one", 900.);
     click(cx, "tool-toggle:Bash");
-    // `text-xs` (16 px lines) and `p-2`: one line is 32 px tall.
+    // `text-xs` (16 px lines) and `p-2`: one line is 32 px tall, over the
+    // 8 px of its sideways scrollbar (`scroll-thin`, U21c2k: a browser's
+    // scrollbar adds to an `auto` height the same way).
     let pre = bounds(cx, "tool-call-result");
-    assert_eq!(pre.size.height, px(32.), "the result is one line");
-    // The input's JSON is three lines, its long one whole.
-    assert_eq!(bounds(cx, "tool-call-input").size.height, px(64.));
+    assert_eq!(pre.size.height, px(40.), "the result is one line");
+    let bar = bounds(cx, "tool-call-result-scrollbar-x");
+    assert_eq!(bar.size, gpui::size(pre.size.width, px(8.)));
+    assert_eq!(bar.bottom(), pre.bottom());
+    assert!(
+        !drawn(cx, "tool-call-result-scrollbar"),
+        "nothing to scroll down"
+    );
+    // The input's JSON is three lines, its long one whole, and its
+    // scrollbar.
+    assert_eq!(bounds(cx, "tool-call-input").size.height, px(72.));
+    assert!(drawn(cx, "tool-call-input-scrollbar-x"));
     let text = bounds(cx, "tool-call-result-text");
     assert!(
         text.size.width > pre.size.width * 3.,

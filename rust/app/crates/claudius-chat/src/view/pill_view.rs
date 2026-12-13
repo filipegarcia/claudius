@@ -3,6 +3,7 @@
 //! and the lines under its headline ([`crate::rate_limit::details`]), and
 //! the compaction summary's tools line (`SystemPill.tsx:433-450`).
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role as AxRole};
 use claudius_client::RateLimitInfo;
 use claudius_gpui_theme::fonts;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -85,7 +86,9 @@ impl TranscriptView {
         self.pill_actions.push(action);
     }
 
-    /// A link that runs `action`: underlined, medium.
+    /// A link that runs `action`: underlined, medium. An `<a href>` /
+    /// `<Link>` named by its text (SystemPill.tsx:155, :230,
+    /// `RateLimitUpgradeLinks`).
     fn pill_link(
         &self,
         id: String,
@@ -93,9 +96,11 @@ impl TranscriptView {
         action: PillAction,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let accent = Colors::of(self.theme).accent;
         div()
             .id(SharedString::from(id.clone()))
             .debug_selector(move || id)
+            .pressable(AxRole::Link, label, accent)
             .font_weight(FontWeight::MEDIUM)
             .underline()
             .cursor_pointer()
@@ -104,12 +109,17 @@ impl TranscriptView {
             .on_click(
                 cx.listener(move |this, _, window, cx| this.pill_act(action.clone(), window, cx)),
             )
+            .a11y()
     }
 
     /// A "Slow your burn:" chip (`rounded border border-current/30
-    /// bg-current/10 px-1.5 py-0.5 font-medium`).
+    /// bg-current/10 px-1.5 py-0.5 font-medium`): a `<button>`, or for the
+    /// threshold a `<Link>` (SystemPill.tsx:719-745), named by its text,
+    /// its `title` the description.
+    #[allow(clippy::too_many_arguments)]
     fn pill_chip(
         &self,
+        role: AxRole,
         id: &'static str,
         label: &'static str,
         title: &'static str,
@@ -117,9 +127,12 @@ impl TranscriptView {
         action: PillAction,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let accent = Colors::of(self.theme).accent;
         div()
             .id(id)
             .debug_selector(move || id.into())
+            .pressable(role, label, accent)
+            .aria_description(title)
             .rounded(px(4.))
             .border_1()
             .border_color(faded(fg, 30.))
@@ -134,6 +147,7 @@ impl TranscriptView {
             .on_click(
                 cx.listener(move |this, _, window, cx| this.pill_act(action.clone(), window, cx)),
             )
+            .a11y()
     }
 
     /// `RateLimitPill` after its threshold gate (the row model's).
@@ -266,6 +280,7 @@ impl TranscriptView {
                     .child(div().opacity(0.7).child("Slow your burn:"))
                     .when(sonnet, |d| {
                         d.child(self.pill_chip(
+                            AxRole::Button,
                             "rate-limit-try-sonnet",
                             "try /model sonnet",
                             "Switch this session to Sonnet",
@@ -276,6 +291,7 @@ impl TranscriptView {
                     })
                     .when(effort, |d| {
                         d.child(self.pill_chip(
+                            AxRole::Button,
                             "rate-limit-try-effort",
                             "try /effort medium",
                             "Step reasoning effort down to medium",
@@ -286,6 +302,7 @@ impl TranscriptView {
                     })
                     .when(threshold, |d| {
                         d.child(self.pill_chip(
+                            AxRole::Link,
                             "rate-limit-threshold",
                             "change the threshold",
                             "Change the utilization % at which this warning fires",

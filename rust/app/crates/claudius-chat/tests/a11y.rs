@@ -15,8 +15,9 @@
 //!   (and back with a second click).
 //! - The catching-up line is a polite Status (MessageList.tsx:559, 567),
 //!   "Jump to latest" a named Button (MessageList.tsx:765).
-//! - Tab walks one card's controls in order, and Enter / Space on a focused
-//!   disclosure toggle it (GPUI's own keyboard click).
+//! - Tab walks one card's controls in order (after its prompt's footer
+//!   buttons, U22e1), and Enter / Space on a focused disclosure toggle it
+//!   (GPUI's own keyboard click).
 //!
 //! macOS (the CoreText text system).
 
@@ -112,7 +113,8 @@ fn rows(view: &Entity<TranscriptView>, cx: &mut VisualTestContext) -> Vec<Row> {
 }
 
 /// The drawn element with the id `id` outside the pinned prompt's sticky
-/// copy (which draws the same controls again over the list).
+/// copy (stuck, the copy has the prompt's controls and the row under it
+/// none: U22e2).
 fn node(cx: &mut VisualTestContext, id: &str) -> Option<Snapshot> {
     cx.update(|window, _| {
         probe::find_all(window, id)
@@ -810,6 +812,24 @@ fn tab_walks_a_cards_controls_and_enter_and_space_toggle_them() {
 
     // The page focused: the keys click nothing.
     press(cx, "enter");
+    assert_eq!(toggled(&view, cx), Vec::<String>::new());
+
+    // The prompt's footer comes first (U22e1): Copy and Rewind here are
+    // tab stops, as the TS's `<button>`s (UserMessage.tsx:170, :200), also
+    // while the row isn't hovered.
+    let footer: Vec<String> = cx.update(|window, _| {
+        probe::all(window)
+            .into_iter()
+            .filter(|s| s.in_tree() && s.focusable() && s.role() == Some(Role::Button))
+            .filter_map(|s| s.name().map(str::to_owned))
+            .filter(|n| matches!(n.as_str(), "Copy" | "Restore files" | "Rewind here"))
+            .collect()
+    });
+    assert_eq!(footer, ["Copy", "Rewind here"]);
+    for _ in &footer {
+        cx.simulate_keystrokes("tab");
+        settle(cx);
+    }
     assert_eq!(toggled(&view, cx), Vec::<String>::new());
 
     // 1. The card's toggle: Enter opens it, Space closes it.

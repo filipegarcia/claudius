@@ -15,6 +15,14 @@
 //! `scrollbar_thumb` and `scrollbar_thumb_hover`, which `colors.rs` maps
 //! from the same two rules.
 //!
+//! `overflow-auto scroll-thin` ([`thin_scroll`]) scrolls sideways too: a
+//! second scrollbar stands at the box's bottom edge and takes its
+//! [`THIN_PX`] from the content's height, and the two leave the corner
+//! they meet in empty. The browser makes the viewport that much smaller;
+//! here the box keeps its size and its padding grows, so the scrollbars'
+//! strips are painted with the box's own background (give it an opaque
+//! one) to cover the content that passes under them.
+//!
 //! GPUI knows whether a box scrolls only once it is laid out. So
 //! [`ThinScroll`] reads the last frame's answer from the box's scroll
 //! handle, and asks for one more frame when this frame's layout gives
@@ -24,9 +32,9 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, DefiniteLength, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled, Window,
-    canvas, div, px,
+    App, DefiniteLength, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, RenderOnce, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled, Window, canvas, div, px,
 };
 
 /// `.scroll-thin::-webkit-scrollbar { width: 8px }`.
@@ -43,6 +51,8 @@ pub struct ThinScroll {
     body: Div,
     border: f32,
     bar_selector: Option<SharedString>,
+    /// `overflow-auto`: the box scrolls sideways too.
+    sideways: bool,
 }
 
 /// `body` as an `overflow-y-auto scroll-thin` box: it scrolls up and down
@@ -60,6 +70,20 @@ pub fn thin_scroll_y(id: impl Into<ElementId>, body: Div) -> ThinScroll {
         body,
         border: 0.,
         bar_selector: None,
+        sideways: false,
+    }
+}
+
+/// `body` as an `overflow-auto scroll-thin` box: [`thin_scroll_y`] that
+/// scrolls sideways too, with a second thin scrollbar at its bottom edge
+/// while its content is wider than it.
+///
+/// [`ThinScroll::bar_selector`] names the vertical strip, and the
+/// horizontal one is that name with `-x`.
+pub fn thin_scroll(id: impl Into<ElementId>, body: Div) -> ThinScroll {
+    ThinScroll {
+        sideways: true,
+        ..thin_scroll_y(id, body)
     }
 }
 
@@ -84,10 +108,38 @@ impl ThinScroll {
     }
 }
 
-/// Whether the box `handle` tracks had more content than height when it
-/// was last laid out.
-fn overflows(handle: &ScrollHandle) -> bool {
-    handle.max_offset().y > px(0.)
+/// Which ways the box `handle` tracks had more content than room when it
+/// was last laid out: down, and (for an `overflow-auto` box) sideways.
+fn overflows(handle: &ScrollHandle, sideways: bool) -> (bool, bool) {
+    let max = handle.max_offset();
+    (max.y > px(0.), sideways && max.x > px(0.))
+}
+
+/// `pad`, a padding of the box, in pixels (`0` when it has none).
+fn pad_px(pad: Option<DefiniteLength>, window: &Window) -> Pixels {
+    match pad {
+        Some(DefiniteLength::Absolute(pad)) => pad.to_pixels(window.rem_size()),
+        _ => px(0.),
+    }
+}
+
+/// A scrollbar with the stylesheet's thumb and no track.
+fn thin_bar(bar: Scrollbar, id: ElementId, thumb: Hsla, hover: Hsla) -> Scrollbar {
+    bar.id(id)
+        .viewport_from_layout()
+        .mode(ScrollbarMode::Always)
+        .styles(|s| {
+            s.track(|t| t.bg(gpui_kit::transparent_black()).width(px(THIN_PX)))
+                .thumb(|t| {
+                    t.bg(thumb)
+                        .width(px(THIN_PX))
+                        .inset(px(0.))
+                        .radius(px(THIN_RADIUS_PX))
+                        .min_length(px(THIN_PX))
+                })
+                .thumb_hover(|t| t.bg(hover))
+                .thumb_active(|t| t.bg(hover))
+        })
 }
 
 impl RenderOnce for ThinScroll {
@@ -98,46 +150,73 @@ impl RenderOnce for ThinScroll {
             })
             .read(cx)
             .clone();
-        let scrolls = overflows(&handle);
+        let sideways = self.sideways;
+        let scrolls = overflows(&handle, sideways);
+        let (down, across) = scrolls;
         let (thumb, hover) = (cx.theme().scrollbar_thumb, cx.theme().scrollbar_thumb_hover);
         let border = px(self.border);
+        let thin = px(THIN_PX);
 
         let mut body = self.body;
-        if scrolls {
+        if down {
             // The scrollbar's width comes off the content's.
-            let pad = match body.style().padding.right {
-                Some(DefiniteLength::Absolute(pad)) => pad.to_pixels(window.rem_size()),
-                _ => px(0.),
-            };
-            body = body.pr(pad + px(THIN_PX));
+            let pad = pad_px(body.style().padding.right, window);
+            body = body.pr(pad + thin);
         }
-        let bar = scrolls.then(|| {
+        if across {
+            // And the sideways one's height off the content's.
+            let pad = pad_px(body.style().padding.bottom, window);
+            body = body.pb(pad + thin);
+        }
+        // An `overflow-auto` box's content passes under the strips (its
+        // lines don't wrap): they are painted with the box's background.
+        let cover = body.style().background.clone().filter(|_| sideways);
+        // Where the two meet neither goes: the corner stays empty.
+        let (short_y, short_x) = match (down, across) {
+            (true, true) => (thin, thin),
+            _ => (px(0.), px(0.)),
+        };
+        let bar = down.then(|| {
             let selector = self.bar_selector.clone();
             div()
                 .absolute()
                 .top(border)
                 .right(border)
-                .bottom(border)
-                .w(px(THIN_PX))
+                .bottom(border + short_y)
+                .w(thin)
+                .when_some(cover.clone(), |d, bg| d.bg(bg))
                 .when_some(selector, |d, s| d.debug_selector(move || s.to_string()))
-                .child(
-                    Scrollbar::vertical(&handle)
-                        .id((self.id.clone(), "thin-scrollbar"))
-                        .viewport_from_layout()
-                        .mode(ScrollbarMode::Always)
-                        .styles(|s| {
-                            s.track(|t| t.bg(gpui_kit::transparent_black()).width(px(THIN_PX)))
-                                .thumb(|t| {
-                                    t.bg(thumb)
-                                        .width(px(THIN_PX))
-                                        .inset(px(0.))
-                                        .radius(px(THIN_RADIUS_PX))
-                                        .min_length(px(THIN_PX))
-                                })
-                                .thumb_hover(|t| t.bg(hover))
-                                .thumb_active(|t| t.bg(hover))
-                        }),
-                )
+                .child(thin_bar(
+                    Scrollbar::vertical(&handle),
+                    (self.id.clone(), "thin-scrollbar").into(),
+                    thumb,
+                    hover,
+                ))
+        });
+        let bar_x = across.then(|| {
+            let selector = self.bar_selector.clone();
+            div()
+                .absolute()
+                .left(border)
+                .right(border + short_x)
+                .bottom(border)
+                .h(thin)
+                .when_some(cover.clone(), |d, bg| d.bg(bg))
+                .when_some(selector, |d, s| d.debug_selector(move || format!("{s}-x")))
+                .child(thin_bar(
+                    Scrollbar::horizontal(&handle),
+                    (self.id.clone(), "thin-scrollbar-x").into(),
+                    thumb,
+                    hover,
+                ))
+        });
+        let corner = (down && across).then(|| {
+            div()
+                .absolute()
+                .right(border)
+                .bottom(border)
+                .size(thin)
+                .when_some(cover, |d, bg| d.bg(bg))
         });
         // After the box is laid out: a frame that drew the wrong answer
         // is followed by one that draws the right one.
@@ -145,7 +224,7 @@ impl RenderOnce for ThinScroll {
             {
                 let handle = handle.clone();
                 move |_, window, _| {
-                    if overflows(&handle) != scrolls {
+                    if overflows(&handle, sideways) != scrolls {
                         window.request_animation_frame();
                     }
                 }
@@ -154,10 +233,17 @@ impl RenderOnce for ThinScroll {
         )
         .absolute()
         .size_0();
+        let body = body.id(self.id);
+        let body = match sideways {
+            true => body.overflow_scroll(),
+            false => body.overflow_y_scroll(),
+        };
         self.frame
             .relative()
-            .child(body.id(self.id).overflow_y_scroll().track_scroll(&handle))
+            .child(body.track_scroll(&handle))
             .children(bar)
+            .children(bar_x)
+            .children(corner)
             .child(check)
     }
 }

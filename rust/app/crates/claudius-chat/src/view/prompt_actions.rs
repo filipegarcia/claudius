@@ -17,11 +17,12 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Ring, Role as AxRole};
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_gpui_theme::fonts;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnchoredPositionMode, AnyElement, App, ClipboardItem, Context, Div, FontWeight,
+    AnchoredPositionMode, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, FontWeight,
     InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Task, Window, anchored, deferred, div, point, px,
 };
@@ -70,8 +71,18 @@ impl Acts {
     }
 }
 
+/// A footer button's click.
+type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
 /// A footer button: `flex items-center gap-1 text-[10px] text-muted
 /// hover:text-foreground`, shown with the row's hover, 40% disabled.
+///
+/// A `<button>` named by its text, its `title` the description
+/// (UserMessage.tsx:170-177, :200-212, RewindFilesButton.tsx:112-127): a tab
+/// stop also while the row isn't hovered, as the TS's `opacity-0` button
+/// is. The keyboard focus shows it with its ring (the TS leaves a focused
+/// one invisible). `disabled` (`on` is `None`): no tab stop and no click,
+/// as a disabled `<button>`.
 #[allow(clippy::too_many_arguments)]
 fn footer_button(
     id: String,
@@ -80,14 +91,16 @@ fn footer_button(
     label: &'static str,
     title: &'static str,
     shown: bool,
-    disabled: bool,
     c: &Colors,
-) -> Stateful<Div> {
+    on: Option<Press>,
+) -> A11yExtra<Stateful<Div>> {
+    let disabled = on.is_none();
     let opacity = match (disabled, shown) {
         (true, _) => 0.4,
         (false, true) => 1.0,
         (false, false) => 0.0,
     };
+    let ring = Ring::from(c.accent);
     div()
         .id(SharedString::from(id))
         .debug_selector(move || {
@@ -97,6 +110,12 @@ fn footer_button(
                 format!("{selector}-hidden")
             }
         })
+        .when(disabled, |d| d.role(AxRole::Button).aria_label(label))
+        .when(!disabled, |d| {
+            d.pressable(AxRole::Button, label, ring)
+                .focus_visible(move |s| ring.style(s).opacity(1.))
+        })
+        .aria_description(title)
         .flex()
         .items_center()
         .gap(px(4.))
@@ -110,6 +129,8 @@ fn footer_button(
         .tooltip(tip(title.into()))
         .children(icon(icon_name, 12., h(c.muted)))
         .child(label)
+        .when_some(on, |d, on| d.on_click(on))
+        .a11y_disabled(disabled)
 }
 
 impl TranscriptView {
@@ -302,23 +323,20 @@ impl TranscriptView {
         if u.copy.is_some() {
             let copied = self.copied(&u.uuid);
             let uuid = u.uuid.clone();
-            el = el.child(
-                footer_button(
-                    format!("copy-{kind}-{}", u.uuid),
-                    "user-copy",
-                    if copied { "Check" } else { "Copy" },
-                    if copied { "Copied" } else { "Copy" },
-                    "Copy message",
-                    hovered,
-                    false,
-                    c,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
+            el = el.child(footer_button(
+                format!("copy-{kind}-{}", u.uuid),
+                "user-copy",
+                if copied { "Check" } else { "Copy" },
+                if copied { "Copied" } else { "Copy" },
+                "Copy message",
+                hovered,
+                c,
+                Some(Box::new(cx.listener(move |this, _, _, cx| {
                     // `e.stopPropagation()`: not the bubble's jump.
                     cx.stop_propagation();
                     this.copy_message(&uuid, cx);
-                })),
-            );
+                }))),
+            ));
         }
         if let Some(stamp) = self.stamp(u.created_at) {
             el = el.child(self.stamp_el(&row_key, stamp, "user-stamp"));
@@ -330,51 +348,45 @@ impl TranscriptView {
                 .as_ref()
                 .is_some_and(|r| r.uuid == u.uuid && r.phase == RewindPhase::Loading);
             let uuid = u.uuid.clone();
-            el = el.child(
-                footer_button(
-                    format!("restore-{kind}-{}", u.uuid),
-                    "restore-files-button",
-                    if loading { "Loader2" } else { "History" },
-                    "Restore files",
-                    "Restore files to their state at this message",
-                    hovered,
-                    loading,
-                    c,
-                )
-                .when(!loading, |d| {
-                    d.on_click(cx.listener(move |this, _, window, cx| {
+            el = el.child(footer_button(
+                format!("restore-{kind}-{}", u.uuid),
+                "restore-files-button",
+                if loading { "Loader2" } else { "History" },
+                "Restore files",
+                "Restore files to their state at this message",
+                hovered,
+                c,
+                (!loading).then(|| -> Press {
+                    Box::new(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         window.focus(&this.dialog_focus, cx);
                         this.restore_files(&uuid, cx);
                     }))
                 }),
-            );
+            ));
         }
         if u.actions {
             let rewinding = self.acts.forking.as_deref() == Some(acts::forkable_uuid(&u.uuid));
             let uuid = u.uuid.clone();
-            el = el.child(
-                footer_button(
-                    format!("fork-{kind}-{}", u.uuid),
-                    "user-message-rewind",
-                    "Undo2",
-                    if rewinding {
-                        "Forking…"
-                    } else {
-                        "Rewind here"
-                    },
-                    "Fork session at this message",
-                    hovered,
-                    rewinding,
-                    c,
-                )
-                .when(!rewinding, |d| {
-                    d.on_click(cx.listener(move |this, _, _, cx| {
+            el = el.child(footer_button(
+                format!("fork-{kind}-{}", u.uuid),
+                "user-message-rewind",
+                "Undo2",
+                if rewinding {
+                    "Forking…"
+                } else {
+                    "Rewind here"
+                },
+                "Fork session at this message",
+                hovered,
+                c,
+                (!rewinding).then(|| -> Press {
+                    Box::new(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.fork_at(&uuid, cx);
                     }))
                 }),
-            );
+            ));
         }
         el
     }
@@ -488,11 +500,17 @@ impl TranscriptView {
                             .justify_center()
                             .bg(gpui_kit::black().opacity(0.4))
                             .p(px(16.))
+                            // The backdrop's click and the dialog's
+                            // swallow are a `<div onClick>` each
+                            // (RewindFilesButton.tsx:131-142): no controls.
                             .on_click(move |_, _, cx| backdrop_close(cx))
                             .child(
                                 div()
                                     .id("restore-files-dialog")
                                     .debug_selector(|| "restore-files-dialog".into())
+                                    // `role="dialog" aria-modal="true"`
+                                    // (:139-140; it has no name).
+                                    .role(AxRole::Dialog)
                                     .w_full()
                                     .max_w(px(448.))
                                     .rounded(px(8.))
@@ -503,7 +521,8 @@ impl TranscriptView {
                                     .shadow_xl()
                                     .text_color(h(c.foreground))
                                     .on_click(|_, _, cx| cx.stop_propagation())
-                                    .child(body),
+                                    .child(body)
+                                    .a11y_modal(true),
                             ),
                     ),
             )
@@ -584,16 +603,18 @@ fn file_stat(r: &RewindResult, c: &Colors) -> Div {
     div().child(stat).children(files)
 }
 
-/// `rounded-md border px-3 py-1.5 text-xs hover:bg-panel-2`.
+/// `rounded-md border px-3 py-1.5 text-xs hover:bg-panel-2`: a `<button>`
+/// named by its text (RewindFilesButton.tsx:205-210, :234-239, :293-298).
 fn plain_button(
     id: &'static str,
     label: &'static str,
     c: &Colors,
     on: Rc<dyn Fn(&mut App)>,
-) -> Stateful<Div> {
+) -> A11yExtra<Stateful<Div>> {
     div()
         .id(id)
         .debug_selector(move || id.into())
+        .pressable(AxRole::Button, label, c.accent)
         .rounded(px(6.))
         .border_1()
         .border_color(h(c.border))
@@ -605,19 +626,23 @@ fn plain_button(
         .hover(|s| s.bg(h(c.panel_2)))
         .child(label)
         .on_click(move |_, _, cx| on(cx))
+        .a11y()
 }
 
 /// `rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white
-/// hover:opacity-90`.
+/// hover:opacity-90`: a `<button>` named by its text
+/// (RewindFilesButton.tsx:240-245, :276-281). Its fill is the accent, so
+/// its ring is the foreground (as the composer's Send).
 fn accent_button(
     id: &'static str,
     label: &'static str,
     c: &Colors,
     on: Rc<dyn Fn(&mut App)>,
-) -> Stateful<Div> {
+) -> A11yExtra<Stateful<Div>> {
     div()
         .id(id)
         .debug_selector(move || id.into())
+        .pressable(AxRole::Button, label, c.foreground)
         .rounded(px(6.))
         .bg(h(c.accent))
         .px(px(12.))
@@ -630,4 +655,5 @@ fn accent_button(
         .hover(|s| s.opacity(0.9))
         .child(label)
         .on_click(move |_, _, cx| on(cx))
+        .a11y()
 }

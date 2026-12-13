@@ -97,6 +97,7 @@ mod shots {
         src.insert("u21j", &u21j_turn(t));
         src.insert("u21c2", &u21c2_turn(t));
         src.insert("u21c2c", &u21c2c_turn(t));
+        src.insert("u21c2k", &u21c2k_turn(t));
         src.insert("u21j1", &u21j1_turn(t));
         src.insert("jump", &jump_turns(t));
         src.insert(
@@ -335,6 +336,61 @@ mod shots {
         s.lines()
     }
 
+    /// U21c2k: the boxes that scrolled bare, each past its `max-h`: a
+    /// system reminder (SystemPill.tsx:290), a compaction summary (:431)
+    /// and a tool result that is also wider than its box (ToolCall.tsx:455).
+    fn u21c2k_turn(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
+        use serde_json::json;
+        let sentence =
+            "The loader reads three files and merges them in order, so a later file wins. ";
+        let mut output = format!("{}\n", "=".repeat(400));
+        for i in 1..=40 {
+            output.push_str(&format!("test settings::merge::case_{i:02} ... ok\n"));
+        }
+        let mut s = Script::new("u21c2k", t);
+        s.ready().replay_done();
+        s.compact_summary(&format!(
+            "This session is being continued from a previous conversation that ran out of context.\n\
+             Summary:\n{}",
+            sentence.repeat(60)
+        ));
+        s.user(&format!(
+            "<system-reminder>\n{}\n</system-reminder>\nRun the settings tests.",
+            sentence.repeat(40)
+        ));
+        s.tool(
+            "msg_K",
+            "toolu_k",
+            "Bash",
+            json!({"command": "cargo test -p settings"}),
+        );
+        s.tool_result("toolu_k", &output, false);
+        s.result();
+        s.lines()
+    }
+
+    /// U21c2k's three boxes open, from the top.
+    fn open_thin_boxes(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
+        let pills: Vec<String> = view
+            .transcript()
+            .rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::System(s)
+                    if matches!(s.pill, Pill::Compaction { .. } | Pill::Reminder { .. }) =>
+                {
+                    Some(format!("pill:{}", s.uuid))
+                }
+                _ => None,
+            })
+            .collect();
+        for k in pills {
+            view.toggle(k, cx);
+        }
+        open_cards(view, cx, &["toolu_k"], &[]);
+        scroll_to(view, 0);
+    }
+
     /// U21c2c: a plan and a drafted report long enough to pass their
     /// `max-h-96` (ToolCall.tsx:403, :413): each scrolls in its box.
     fn u21c2c_turn(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
@@ -524,6 +580,12 @@ mod shots {
                 setup: open_plan,
             },
             Scene {
+                name: "u21c2k-thin-boxes",
+                session: "u21c2k",
+                height: 1300.,
+                setup: open_thin_boxes,
+            },
+            Scene {
                 name: "u21j1-reason",
                 session: "u21j1",
                 height: 520.,
@@ -689,6 +751,8 @@ mod shots {
         Nowhere,
         /// `n` tab stops from the end (Shift-Tab's order).
         Back(usize),
+        /// The `n`th tab stop (Tab's order).
+        Fwd(usize),
         /// On the control whose element id starts with this: Shift-Tab
         /// until its outer ring is drawn.
         On(&'static str),
@@ -712,7 +776,9 @@ mod shots {
                     height: 1000.,
                     setup: |_, _| {},
                 },
-                Focus::Back(2),
+                // Past the pinned prompt's Copy and Rewind here (U22e1),
+                // the last two stops (its copy over the list paints last).
+                Focus::Back(4),
             ),
             (
                 Scene {
@@ -722,6 +788,44 @@ mod shots {
                     setup: |_, _| {},
                 },
                 Focus::On("thumb-"),
+            ),
+            // U22e1: the lightbox's X (its last tab stop), a hit panel's
+            // link and Cancel, a rate-limit pill's chip.
+            (
+                Scene {
+                    name: "u22e1-focus-lightbox-close",
+                    session: "lightbox",
+                    height: 700.,
+                    setup: open_lightbox,
+                },
+                Focus::Back(1),
+            ),
+            (
+                Scene {
+                    name: "u22e1-focus-hit-cancel",
+                    session: "limits",
+                    height: 1000.,
+                    setup: limits_counting,
+                },
+                Focus::Fwd(5),
+            ),
+            (
+                Scene {
+                    name: "u22e1-focus-hit-link",
+                    session: "limits",
+                    height: 1000.,
+                    setup: limits_counting,
+                },
+                Focus::Fwd(6),
+            ),
+            (
+                Scene {
+                    name: "u22e1-focus-pill-chip",
+                    session: "parity",
+                    height: 800.,
+                    setup: rate_limit_levers,
+                },
+                Focus::Back(5),
             ),
             (
                 Scene {
@@ -840,6 +944,15 @@ mod shots {
         match focus {
             Focus::Nowhere => {}
             Focus::Back(n) => shift_tab(&mut cx, handle, n)?,
+            Focus::Fwd(n) => {
+                cx.update_window(handle, |_, window, cx| {
+                    for _ in 0..n {
+                        window.focus_next(cx);
+                    }
+                    window.dispatch_keystroke(Keystroke::parse("f19").expect("a key"), cx);
+                })?;
+                draw(&mut cx, handle)?;
+            }
             Focus::On(id) => {
                 let mut found = false;
                 for _ in 0..40 {

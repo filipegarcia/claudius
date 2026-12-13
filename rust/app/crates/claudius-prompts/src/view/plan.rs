@@ -14,6 +14,7 @@ use gpui_kit::{
 use super::style::{Colors, Look, a, caps, clickable, h, icon, icon_button, panel, step, tint};
 use std::sync::Arc;
 
+use claudius_gpui_theme::thin_scroll::thin_scroll_y;
 use claudius_gpui_theme::{ThemeName, density};
 use claudius_theme::chat::ChatSize;
 use gpui_kit::Task;
@@ -310,30 +311,32 @@ impl Render for PlanView {
                 .text_size(px(12.))
                 .child(Textarea::new(editor).h(px(440.)))
                 .into_any_element(),
-            _ => div()
-                .id("plan-overlay-preview")
-                .debug_selector(|| "plan-overlay-preview".into())
-                // `max-h-[70vh]` (PlanOverlay.tsx:98).
-                .max_h(window.viewport_size().height * Self::PREVIEW_MAX_VH)
-                .overflow_y_scroll()
-                .px(px(16.))
-                .py(px(16.))
-                .text_size(chat_text)
-                .line_height(px(leading))
-                .child(
-                    TextView::markdown(
-                        "plan-overlay-markdown",
-                        SharedString::from(self.form.draft.clone()),
-                    )
-                    .style(TextViewStyle {
-                        is_dark: c.dark,
-                        ..Default::default()
-                    })
-                    // A right click on a link opens its menu (U18c).
-                    .on_link_click(claudius_context_menu::on_link_click)
-                    .w_full(),
-                )
-                .into_any_element(),
+            // `max-h-[70vh] overflow-y-auto scroll-thin` (PlanOverlay.tsx:98).
+            _ => thin_scroll_y(
+                "plan-overlay-preview",
+                div()
+                    .debug_selector(|| "plan-overlay-preview".into())
+                    .max_h(window.viewport_size().height * Self::PREVIEW_MAX_VH)
+                    .px(px(16.))
+                    .py(px(16.))
+                    .text_size(chat_text)
+                    .line_height(px(leading))
+                    .child(
+                        TextView::markdown(
+                            "plan-overlay-markdown",
+                            SharedString::from(self.form.draft.clone()),
+                        )
+                        .style(TextViewStyle {
+                            is_dark: c.dark,
+                            ..Default::default()
+                        })
+                        // A right click on a link opens its menu (U18c).
+                        .on_link_click(claudius_context_menu::on_link_click)
+                        .w_full(),
+                    ),
+            )
+            .bar_selector("plan-overlay-preview-scrollbar")
+            .into_any_element(),
         };
 
         let accept_label = self.form.accept_label(&plan);

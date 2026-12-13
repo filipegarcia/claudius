@@ -19,14 +19,14 @@ use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role as AxRole};
 use claudius_gpui_theme::fonts;
-use claudius_gpui_theme::thin_scroll::thin_scroll_y;
+use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyView, App, Context, Div, FontWeight,
     HighlightStyle, Hsla, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled, StyledImage as _, StyledText,
-    Window, div, img, px,
+    SharedString, StatefulInteractiveElement as _, Styled, StyledImage as _, StyledText, Window,
+    div, img, px,
 };
 
 use super::pre_wrap::PreWrapText;
@@ -117,22 +117,29 @@ where
     )
 }
 
-/// A `<pre>`'s scroll box (`overflow-auto`, `max-h-*`) around `text`
+/// A `<pre>`'s scroll box (`overflow-auto scroll-thin`, `max-h-*`: ToolCall.tsx:437,
+/// :455, TaskBlock.tsx:231, :263, WorkflowBlock.tsx:268, :293,
+/// JsonBlock.tsx:44) around `text`
 /// (colored by `highlights`, sorted). `white-space: pre` text keeps each
 /// line whole and the box scrolls sideways: in a row flex the text's box
 /// takes its longest line's width, not the box's (`{selector}-text`).
 /// `pre-wrap` text wraps at its break opportunities, and a run with none
 /// that doesn't fit stays whole, so the box scrolls sideways too (U06f,
 /// [`PreWrapText`]; `{selector}-wrap` is its box).
+///
+/// `id` is the box's element id and `d` the box (its margin goes on the
+/// frame, with `place`). The thin scrollbars' strips are `{selector}-scrollbar`
+/// and `{selector}-scrollbar-x`.
 fn pre_scroll(
-    d: Stateful<Div>,
+    id: SharedString,
+    d: Div,
     b: PreBox,
     text: String,
     highlights: Vec<(Range<usize>, HighlightStyle)>,
     selector: &'static str,
-) -> Stateful<Div> {
-    let d = d.max_h(px(b.max_h)).overflow_scroll();
-    if b.wrap {
+) -> ThinScroll {
+    let d = d.max_h(px(b.max_h));
+    let d = if b.wrap {
         // Not stretched (`items_start`): the text reports its widest line.
         d.flex().flex_col().items_start().child(
             div()
@@ -141,13 +148,18 @@ fn pre_scroll(
                 .child(PreWrapText::new(text).with_highlights(highlights)),
         )
     } else {
-        d.flex().child(
+        // Not stretched to the box's height either: GPUI scrolls by its
+        // children's boxes, and a text box as tall as the `max-h` box
+        // left a tall `<pre>` with nothing to scroll down.
+        d.flex().items_start().child(
             div()
                 .debug_selector(move || format!("{selector}-text"))
+                .flex_none()
                 .whitespace_nowrap()
                 .child(StyledText::new(text).with_highlights(highlights)),
         )
-    }
+    };
+    thin_scroll(id, d).bar_selector(format!("{selector}-scrollbar"))
 }
 
 /// A section label (`text-[10px] uppercase tracking-wide text-muted`).
@@ -351,7 +363,6 @@ impl TranscriptView {
         cx: &mut Context<Self>,
     ) -> Div {
         let scroll = text_px(div(), size, size * 4. / 3.)
-            .id(sid(format!("pre-{}", p.key)))
             .debug_selector(move || selector.into())
             .rounded(px(4.))
             .bg(h(c.panel_2))
@@ -362,6 +373,7 @@ impl TranscriptView {
             .flex()
             .flex_col()
             .child(pre_scroll(
+                sid(format!("pre-{}", p.key)),
                 scroll,
                 b,
                 p.text.to_string(),
@@ -462,16 +474,24 @@ impl TranscriptView {
                 ));
             }
             let scroll = text_px(div(), 11., 15.)
-                .id(sid(format!("json-{}", j.key)))
                 .debug_selector(|| "json-block".into())
-                .when(foldable, |d| d.mt(px(4.)))
                 .rounded(px(4.))
                 .bg(h(c.panel_2))
                 .p(px(8.))
                 .font_family(fonts::MONO)
                 .text_color(a(c.foreground, 80.));
             out = out
-                .child(pre_scroll(scroll, b, text, runs, "json-block"))
+                .child(
+                    pre_scroll(
+                        sid(format!("json-{}", j.key)),
+                        scroll,
+                        b,
+                        text,
+                        runs,
+                        "json-block",
+                    )
+                    .frame(|f| f.when(foldable, |f| f.mt(px(4.)))),
+                )
                 .children(self.more(&format!("{}/more", j.key), j.more, c, cx));
         }
         out.into_any_element()
