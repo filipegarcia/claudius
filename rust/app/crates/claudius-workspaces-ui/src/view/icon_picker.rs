@@ -7,6 +7,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role};
 use claudius_gpui_theme::fonts;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -72,29 +73,32 @@ pub fn icon_section_with(
     let kind_button = |kind: IconKind, glyph: &'static str, text: &'static str| {
         let on = on.clone();
         let sel = p.kind == kind;
-        hit(format!(
-            "icon-kind-{}",
-            if kind == IconKind::Letter {
-                "letter"
-            } else {
-                "image"
-            }
-        ))
-        .flex()
-        .items_center()
-        .gap(px(4.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(if sel { h(c.accent) } else { h(c.border) })
-        .bg(if sel { h(c.panel_2) } else { h(c.panel) })
-        .px(px(8.))
-        .py(px(4.))
-        .text_size(px(12.))
-        .line_height(px(16.))
-        .cursor_pointer()
-        .child(icon(glyph, 12., h(c.foreground)))
-        .child(text)
-        .on_click(move |_, window, cx| on(IconAction::Kind(kind), window, cx))
+        let id = if kind == IconKind::Letter {
+            "icon-kind-letter"
+        } else {
+            "icon-kind-image"
+        };
+        div()
+            .id(id)
+            .debug_selector(move || id.into())
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(if sel { h(c.accent) } else { h(c.border) })
+            .bg(if sel { h(c.panel_2) } else { h(c.panel) })
+            .px(px(8.))
+            .py(px(4.))
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .cursor_pointer()
+            .child(icon(glyph, 12., h(c.foreground)))
+            .child(text)
+            // WorkspaceForm.tsx:353-374 (page.tsx:479-502): named by its text.
+            .pressable(Role::Button, text, c.accent)
+            .on_click(move |_, window, cx| on(IconAction::Kind(kind), window, cx))
+            .a11y()
     };
     let toggle = div()
         .flex()
@@ -129,9 +133,15 @@ pub fn icon_section_with(
                                     .border_color(h(c.foreground)),
                             )
                         })
+                        // WorkspaceForm.tsx:392-400 (page.tsx:520-530): a
+                        // `<button>` with no text, label or title, so it
+                        // has no name. The swatch fills its box: the ring
+                        // goes around it.
+                        .pressable(Role::Button, "", Ring::from(c.accent).outer())
                         .on_click(move |_, window, cx| {
                             on(IconAction::Color(col.to_owned()), window, cx)
-                        }),
+                        })
+                        .a11y(),
                 );
             }
             let field = letter.map(|i| {
@@ -204,9 +214,13 @@ pub fn icon_section_with(
                                 .cursor_pointer()
                                 .child(icon("X", 10., h(c.muted)))
                                 .tooltip(tooltip("Remove".into()))
+                                // WorkspaceForm.tsx:430-440 (page.tsx:563-573):
+                                // an icon button, named by its `title`.
+                                .pressable(Role::Button, "Remove", c.accent)
                                 .on_click(move |_, window, cx| {
                                     on(IconAction::RemoveImage, window, cx)
-                                }),
+                                })
+                                .a11y(),
                         )
                 }
                 (None, _, Some(image)) => tag(frame(div()), "icon-current").child(
@@ -250,9 +264,12 @@ pub fn icon_section_with(
                                 .cursor_pointer()
                                 .hover(move |d| d.bg(panel))
                                 .child("Choose image\u{2026}")
+                                // WorkspaceForm.tsx:455-461 (page.tsx:588-594).
+                                .pressable(Role::Button, "Choose image\u{2026}", c.accent)
                                 .on_click(move |_, window, cx| {
                                     on(IconAction::ChooseImage, window, cx)
-                                }),
+                                })
+                                .a11y(),
                         )
                         .child(div().text_size(px(11.)).text_color(h(c.muted)).child(hint)),
                 )

@@ -15,6 +15,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::ThemeName;
 use claudius_settings::catalog;
 use claudius_settings::other::NewKeyType;
@@ -26,8 +27,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, px,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px,
 };
 use serde_json::Value;
 
@@ -1276,7 +1277,7 @@ impl Render for SettingsScreen {
                     .child(SharedString::from(notice)),
             );
         }
-        page = page.child(self.scope_tabs(cx));
+        page = page.child(self.scope_tabs(&c, cx));
         let scope = self.active;
         if vis.filtered() {
             page = page.child(self.filter_banner(&c, cx));
@@ -1587,13 +1588,40 @@ fn chat_slider_field(
                         })),
                 ),
         )
-        .child(Slider::new(state).horizontal())
+        // ChatSizeSection.tsx:220-229: `aria-label={`${label} ${value}${unit}`}`.
+        .child(
+            Slider::new(state)
+                .horizontal()
+                .accessibility_label(format!("{label} {value:.0}{unit}")),
+        )
         .child(
             div()
                 .text_size(px(10.))
                 .text_color(c.muted)
                 .child(SharedString::from(hint.to_owned())),
         )
+}
+
+/// The "Resume from summary" checkbox's two lines, and its accessible name
+/// (the `<label>`'s whole text, ResumeFromSummarySection.tsx:36-50).
+const RESUME_SUMMARY_TITLE: &str = "Offer to resume idle sessions from a summary";
+const RESUME_SUMMARY_NOTE: &str =
+    "On by default. “Don't ask me again” on the offer turns this off.";
+pub const RESUME_SUMMARY_NAME: &str = "Offer to resume idle sessions from a summary On by default. “Don't ask me again” on the offer turns this off.";
+/// The "Session goal prompt" checkbox's (GoalBannerSection.tsx:32-46).
+const GOAL_BANNER_TITLE: &str = "Show the session goal prompt";
+const GOAL_BANNER_NOTE: &str = "On by default. Turn off to hide the empty “Set a session goal” row (same as dismissing it with the × on the banner).";
+pub const GOAL_BANNER_NAME: &str = "Show the session goal prompt On by default. Turn off to hide the empty “Set a session goal” row (same as dismissing it with the × on the banner).";
+/// The "Previews" checkbox's label (page.tsx:450-452).
+pub const PREVIEWS_NAME: &str = "Show file previews — images (PNG, GIF, SVG, …) and rendered HTML";
+
+/// A context preset's mono suffix (ContextWarningSection.tsx:60-62).
+fn context_suffix(value: u8) -> String {
+    if value >= 100 {
+        "off".to_owned()
+    } else {
+        format!("≥ {value}%")
+    }
 }
 
 /// A switch row: the label and its description, and On or Off. A click
@@ -1607,7 +1635,7 @@ fn flag_row(
     on: bool,
     c: &Colors,
     cx: &mut Context<SettingsScreen>,
-) -> Stateful<Div> {
+) -> impl IntoElement + use<> {
     div()
         .id(SharedString::from(format!("flag-{key}")))
         .debug_selector(move || format!("flag-{key}"))
@@ -1648,9 +1676,14 @@ fn flag_row(
                 .text_color(if on { c.accent } else { c.muted })
                 .child(if on { "On" } else { "Off" }),
         )
+        // page.tsx:888-911 `ToggleRow`: a checkbox in a `<label>`, named by the
+        // label's whole text. Drawn as On / Off here, hence the switch (U21k1).
+        .pressable(Role::Switch, format!("{label} {description}"), c.accent)
+        .toggle(on)
         .on_click(cx.listener(move |this, _, _, cx| {
             this.commit_flag(scope, key, !on, cx);
         }))
+        .a11y()
 }
 
 /// The React page's `Field`: an uppercase label over its control.
@@ -1767,6 +1800,8 @@ impl SettingsScreen {
             row = row.child(
                 div()
                     .id(SharedString::from(format!("env-remove-{index}")))
+                    // page.tsx:933-943: named by its `title`.
+                    .pressable(Role::Button, "Remove", c.accent)
                     .flex_none()
                     .px(px(4.))
                     .text_size(px(12.))
@@ -1775,7 +1810,8 @@ impl SettingsScreen {
                     .child("×")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.commit_env_remove(scope, &remove_name, cx);
-                    })),
+                    }))
+                    .a11y(),
             );
             list = list.child(row);
         }
@@ -1807,6 +1843,8 @@ impl SettingsScreen {
         add_row = add_row.child(
             div()
                 .id("env-add")
+                // page.tsx:960-972.
+                .pressable(Role::Button, "Add", c.accent)
                 .flex_none()
                 .px(px(10.))
                 .py(px(4.))
@@ -1817,7 +1855,8 @@ impl SettingsScreen {
                 .child("Add")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.commit_env_add(scope, window, cx);
-                })),
+                }))
+                .a11y(),
         );
         card_plain(c)
             .child(section_title("Environment", None, c))
@@ -1851,6 +1890,8 @@ impl SettingsScreen {
                     .child(
                         div()
                             .id("file-permissions-open")
+                            // FilePermissionsSection.tsx:37-44.
+                            .pressable(Role::Button, "Open permissions setup", c.accent)
                             .debug_selector(|| "file-permissions-open".into())
                             .px(px(12.))
                             .py(px(6.))
@@ -1865,7 +1906,8 @@ impl SettingsScreen {
                             .child("Open permissions setup")
                             .on_click(cx.listener(|_, _, _, cx| {
                                 cx.emit(SettingsEvent::OpenFilePermissions);
-                            })),
+                            }))
+                            .a11y(),
                     )
                     .child(
                         div()
@@ -1881,7 +1923,7 @@ impl SettingsScreen {
     fn rate_limit_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
         let pct = self.rate_limit_pct;
         let mut presets = div().flex().flex_wrap().gap(px(8.));
-        for (index, (value, label, _)) in RATE_LIMIT_PRESETS.iter().enumerate() {
+        for (index, (value, label, description)) in RATE_LIMIT_PRESETS.iter().enumerate() {
             let selected = pct == *value;
             let value = *value;
             let suffix = match value {
@@ -1906,19 +1948,26 @@ impl SettingsScreen {
                                 .font_family(claudius_gpui_theme::fonts::MONO)
                                 .text_size(px(10.))
                                 .text_color(c.muted)
-                                .child(suffix),
+                                .child(suffix.clone()),
                         ),
                     )
+                    // RateLimitWarningSection.tsx:54-72: the label and its mono suffix; the
+                    // `title` is the description.
+                    .pressable(Role::Button, format!("{label} {suffix}"), c.accent)
+                    .aria_description(*description)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SettingsEvent::RateLimitPct(value));
-                    })),
+                    }))
+                    .a11y(),
             );
         }
         let custom = self
             .editors
             .get(&(self.active, "rateLimitWarning.custom".to_owned()))
             .map(|e| {
+                // RateLimitWarningSection.tsx:77-80: `<label htmlFor>`.
                 Input::new(&e.input)
+                    .aria_label("Custom threshold")
                     .w(px(80.))
                     .text_size(px(12.))
                     .into_any_element()
@@ -1972,7 +2021,7 @@ impl SettingsScreen {
     fn context_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
         let pct = self.context_pct;
         let mut presets = div().flex().flex_wrap().gap(px(8.));
-        for (index, (value, label, _)) in CONTEXT_PRESETS.iter().enumerate() {
+        for (index, (value, label, description)) in CONTEXT_PRESETS.iter().enumerate() {
             let selected = pct == *value;
             let value = *value;
             presets = presets.child(
@@ -1992,23 +2041,29 @@ impl SettingsScreen {
                                 .font_family(claudius_gpui_theme::fonts::MONO)
                                 .text_size(px(10.))
                                 .text_color(c.muted)
-                                .child(if value >= 100 {
-                                    "off".to_owned()
-                                } else {
-                                    format!("≥ {value}%")
-                                }),
+                                .child(context_suffix(value)),
                         ),
                     )
+                    // ContextWarningSection.tsx:47-65.
+                    .pressable(
+                        Role::Button,
+                        format!("{label} {}", context_suffix(value)),
+                        c.accent,
+                    )
+                    .aria_description(*description)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SettingsEvent::ContextPct(value));
-                    })),
+                    }))
+                    .a11y(),
             );
         }
         let custom = self
             .editors
             .get(&(self.active, "contextWarning.custom".to_owned()))
             .map(|e| {
+                // ContextWarningSection.tsx:70-73: `<label htmlFor>`.
                 Input::new(&e.input)
+                    .aria_label("Custom threshold")
                     .w(px(80.))
                     .text_size(px(12.))
                     .into_any_element()
@@ -2102,18 +2157,22 @@ impl SettingsScreen {
                                 div()
                                     .text_size(px(12.))
                                     .font_weight(FontWeight::MEDIUM)
-                                    .child("Offer to resume idle sessions from a summary"),
+                                    .child(RESUME_SUMMARY_TITLE),
                             )
                             .child(
                                 div()
                                     .text_size(px(11.))
                                     .text_color(c.muted)
-                                    .child("On by default. “Don't ask me again” on the offer turns this off."),
+                                    .child(RESUME_SUMMARY_NOTE),
                             ),
                     )
+                    // ResumeFromSummarySection.tsx:36-50: a checkbox named by its `<label>`.
+                    .pressable(Role::CheckBox, RESUME_SUMMARY_NAME, c.accent)
+                    .toggle(on)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SettingsEvent::ResumeSummary(!on));
-                    })),
+                    }))
+                    .a11y(),
             )
     }
 
@@ -2157,18 +2216,22 @@ impl SettingsScreen {
                                 div()
                                     .text_size(px(12.))
                                     .font_weight(FontWeight::MEDIUM)
-                                    .child("Show the session goal prompt"),
+                                    .child(GOAL_BANNER_TITLE),
                             )
                             .child(
                                 div()
                                     .text_size(px(11.))
                                     .text_color(c.muted)
-                                    .child("On by default. Turn off to hide the empty “Set a session goal” row (same as dismissing it with the × on the banner)."),
+                                    .child(GOAL_BANNER_NOTE),
                             ),
                     )
+                    // GoalBannerSection.tsx:32-46.
+                    .pressable(Role::CheckBox, GOAL_BANNER_NAME, c.accent)
+                    .toggle(shown)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SettingsEvent::GoalBanner(!shown));
-                    })),
+                    }))
+                    .a11y(),
             )
     }
 
@@ -2203,9 +2266,12 @@ impl SettingsScreen {
                             .text_color(c.muted)
                             .child(*description),
                     )
+                    // page.tsx:489-505: named by its two lines of text.
+                    .pressable(Role::Button, format!("{label} {description}"), c.accent)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SettingsEvent::LinkTarget(id));
-                    })),
+                    }))
+                    .a11y(),
             );
         }
         card_plain(c)
@@ -2220,11 +2286,14 @@ impl SettingsScreen {
     /// The React page's "Open in editor": the editor the file links open in.
     fn editor_section(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
         let mut chips = div().flex().flex_wrap().gap(px(8.));
-        for (index, (id, label, _)) in EDITORS.iter().enumerate() {
+        for (index, (id, label, hint)) in EDITORS.iter().enumerate() {
             let selected = self.editor == *id;
             chips = chips.child(
                 div()
                     .id(SharedString::from(format!("editor-{index}")))
+                    // page.tsx:386-398: the `title` is the description.
+                    .pressable(Role::Button, *label, c.accent)
+                    .aria_description(*hint)
                     .px(px(12.))
                     .py(px(6.))
                     .rounded(px(6.))
@@ -2236,7 +2305,8 @@ impl SettingsScreen {
                     .child(*label)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SettingsEvent::Editor(id));
-                    })),
+                    }))
+                    .a11y(),
             );
         }
         let hint = EDITORS
@@ -2348,6 +2418,9 @@ impl SettingsScreen {
 
         let fit = div()
             .id("chat-fit")
+            // ChatSizeSection.tsx:92-100.
+            .pressable(Role::Button, "Fit", c.accent)
+            .aria_description("Set the column to the full width of the preview pane")
             .px(px(8.))
             .py(px(3.))
             .rounded(px(5.))
@@ -2363,9 +2436,14 @@ impl SettingsScreen {
                     col: Some(fit_width_rem),
                     text: None,
                 });
-            }));
+            }))
+            .a11y();
         let auto = div()
             .id("chat-auto")
+            // ChatSizeSection.tsx:101-110: `disabled` while both are automatic.
+            .pressable(Role::Button, "Auto", c.accent)
+            .tab_stop(!both_auto)
+            .aria_description("Restore the responsive default")
             .px(px(8.))
             .py(px(3.))
             .rounded(px(5.))
@@ -2381,7 +2459,8 @@ impl SettingsScreen {
                     col: None,
                     text: None,
                 });
-            }));
+            }))
+            .a11y_disabled(both_auto);
         let preview = div()
             .w(px(col_shown * 16.0))
             .max_w_full()
@@ -2465,11 +2544,15 @@ impl SettingsScreen {
                     .child(
                         div()
                             .text_size(px(12.))
-                            .child("Show file previews — images (PNG, GIF, SVG, …) and rendered HTML"),
+                            .child(PREVIEWS_NAME),
                     )
+                    // page.tsx:443-453: a checkbox named by its `<label>`.
+                    .pressable(Role::CheckBox, PREVIEWS_NAME, c.accent)
+                    .toggle(on)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SettingsEvent::ShowPreviews(!on));
-                    })),
+                    }))
+                    .a11y(),
             )
             .child(
                 div()
@@ -2543,10 +2626,17 @@ impl SettingsScreen {
 
     /// The React page's "Worktree": the sparse-checkout and symlink lists.
     fn worktree_section(&self, scope: Scope, c: &Colors) -> Div {
-        let input_of = |key: &str| {
+        // Named by its `Field`'s `<label>`, which holds the hint paragraph
+        // too (page.tsx:713-740).
+        let input_of = |key: &str, label: &str, hint: &str| {
             self.editors
                 .get(&(scope, key.to_owned()))
-                .map(|e| Input::new(&e.input).text_size(px(12.)).into_any_element())
+                .map(|e| {
+                    Input::new(&e.input)
+                        .aria_label(format!("{label} {hint}"))
+                        .text_size(px(12.))
+                        .into_any_element()
+                })
                 .unwrap_or_else(|| div().child("").into_any_element())
         };
         let hint = |text: &str| {
@@ -2556,32 +2646,33 @@ impl SettingsScreen {
                 .text_color(c.muted)
                 .child(SharedString::from(text.to_owned()))
         };
+        const SPARSE_LABEL: &str = "sparsePaths (comma-separated dirs)";
+        const SPARSE_HINT: &str = "Directories to include when creating worktrees, via git sparse-checkout (cone mode). Dramatically faster in large monorepos.";
+        const SYMLINK_LABEL: &str = "symlinkDirectories (comma-separated dirs)";
+        const SYMLINK_HINT: &str =
+            "Directories symlinked from the main repository to each worktree to avoid disk bloat.";
         let sparse = div()
             .flex()
             .flex_col()
-            .child(input_of("worktree.sparsePaths"))
-            .child(hint(
-                "Directories to include when creating worktrees, via git sparse-checkout (cone mode). Dramatically faster in large monorepos.",
-            ));
+            .child(input_of("worktree.sparsePaths", SPARSE_LABEL, SPARSE_HINT))
+            .child(hint(SPARSE_HINT));
         let symlinks = div()
             .flex()
             .flex_col()
-            .child(input_of("worktree.symlinkDirectories"))
-            .child(hint(
-                "Directories symlinked from the main repository to each worktree to avoid disk bloat.",
-            ));
+            .child(input_of(
+                "worktree.symlinkDirectories",
+                SYMLINK_LABEL,
+                SYMLINK_HINT,
+            ))
+            .child(hint(SYMLINK_HINT));
         card_plain(c)
             .child(section_title(
                 "Worktree",
                 Some("Git worktree creation options (the --worktree flag / EnterWorktree)."),
                 c,
             ))
-            .child(field("sparsePaths (comma-separated dirs)", sparse, c))
-            .child(field(
-                "symlinkDirectories (comma-separated dirs)",
-                symlinks,
-                c,
-            ))
+            .child(field(SPARSE_LABEL, sparse, c))
+            .child(field(SYMLINK_LABEL, symlinks, c))
     }
 
     /// The React page's "Memory": two switches and two text fields.
@@ -2594,10 +2685,11 @@ impl SettingsScreen {
         cx: &mut Context<Self>,
     ) -> Div {
         let flag = |key: &str| draft.get(key).and_then(Value::as_bool).unwrap_or(false);
-        let text_of = |key: &str| {
+        // Named by its `Field`'s `<label>` (page.tsx:879-885).
+        let text_of = |key: &str, label: &'static str| {
             self.editors
                 .get(&(scope, key.to_owned()))
-                .map(|e| Input::new(&e.input).text_size(px(12.)))
+                .map(|e| Input::new(&e.input).aria_label(label).text_size(px(12.)))
                 .map(IntoElement::into_any_element)
                 .unwrap_or_else(|| div().child("").into_any_element())
         };
@@ -2627,14 +2719,17 @@ impl SettingsScreen {
         if rows.auto_memory_directory {
             card = card.child(field(
                 "autoMemoryDirectory",
-                text_of("autoMemoryDirectory"),
+                text_of("autoMemoryDirectory", "autoMemoryDirectory"),
                 c,
             ));
         }
         if rows.claude_md_excludes {
             card = card.child(field(
                 "claudeMdExcludes (comma-separated globs)",
-                text_of("claudeMdExcludes"),
+                text_of(
+                    "claudeMdExcludes",
+                    "claudeMdExcludes (comma-separated globs)",
+                ),
                 c,
             ));
         }
@@ -2659,10 +2754,11 @@ impl SettingsScreen {
             .get("outputStyle")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let text_of = |key: &str| {
+        // Named by its `Field`'s `<label>` (page.tsx:879-885).
+        let text_of = |key: &str, label: &'static str| {
             self.editors
                 .get(&(scope, key.to_owned()))
-                .map(|e| Input::new(&e.input).text_size(px(12.)))
+                .map(|e| Input::new(&e.input).aria_label(label).text_size(px(12.)))
                 .map(IntoElement::into_any_element)
                 .unwrap_or_else(|| div().child("").into_any_element())
         };
@@ -2672,19 +2768,33 @@ impl SettingsScreen {
             c,
         ));
         if rows.model {
-            card = card.child(field("Model", text_of("model"), c));
+            card = card.child(field("Model", text_of("model", "Model"), c));
         }
         if rows.cli_theme {
             card = card.child(field(
                 "Theme (CLI rendering)",
-                self.choice_row(scope, "theme", &SDK_THEMES, theme, cx),
+                self.choice_row(
+                    scope,
+                    "theme",
+                    "Theme (CLI rendering)",
+                    &SDK_THEMES,
+                    theme,
+                    cx,
+                ),
                 c,
             ));
         }
         if rows.output_style {
             card = card.child(field(
                 "Output style",
-                self.choice_row(scope, "outputStyle", &OUTPUT_STYLES, style, cx),
+                self.choice_row(
+                    scope,
+                    "outputStyle",
+                    "Output style",
+                    &OUTPUT_STYLES,
+                    style,
+                    cx,
+                ),
                 c,
             ));
         }
@@ -2692,12 +2802,12 @@ impl SettingsScreen {
             card = card
                 .child(field(
                     "Status line script",
-                    text_of("statusLine.command"),
+                    text_of("statusLine.command", "Status line script"),
                     c,
                 ))
                 .child(field(
                     "Refresh interval (s)",
-                    text_of("statusLine.refreshInterval"),
+                    text_of("statusLine.refreshInterval", "Refresh interval (s)"),
                     c,
                 ));
         }
@@ -2707,11 +2817,13 @@ impl SettingsScreen {
     /// A Model & UI `<select>` (`settings-<key>`, its options
     /// `settings-<key>-<index>`): "(unset)" first, then each option. A
     /// value that is none of them selects nothing, as `<select value>`
-    /// does. A pick edits the draft.
+    /// does. A pick edits the draft. `label` is its `Field`'s, the name the
+    /// combo box is read by.
     fn choice_row(
         &self,
         scope: Scope,
         key: &'static str,
+        label: &'static str,
         options: &'static [&'static str],
         current: Option<String>,
         cx: &mut Context<Self>,
@@ -2726,7 +2838,9 @@ impl SettingsScreen {
             choices.iter().map(|c| c.unwrap_or("(unset)")),
             selected,
         )
-        .keys((0..choices.len()).map(|i| i.to_string()));
+        .keys((0..choices.len()).map(|i| i.to_string()))
+        // The `<label>` around the `<select>` (page.tsx:585, :601).
+        .label(label);
         self.page_select(scope, spec, cx, move |this, i, cx| {
             if let Some(choice) = choices.get(i).copied() {
                 this.commit_choice(scope, key, choice, cx);
@@ -2737,13 +2851,15 @@ impl SettingsScreen {
 
 impl SettingsScreen {
     /// The React page's scope tabs: User, Project, Local.
-    fn scope_tabs(&self, cx: &mut Context<Self>) -> Div {
+    fn scope_tabs(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
         let mut tabs = div().flex().gap(px(6.));
         for (index, scope) in Scope::ALL.into_iter().enumerate() {
             let selected = self.active == scope;
             tabs = tabs.child(
                 div()
                     .id(("scope-tab", index))
+                    // page.tsx:363-376.
+                    .pressable(Role::Button, scope_label(scope), c.accent)
                     .debug_selector(move || format!("scope-tab-{}", scope.as_str()))
                     .px(px(12.))
                     .py(px(4.))
@@ -2760,7 +2876,8 @@ impl SettingsScreen {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.active = scope;
                         cx.notify();
-                    })),
+                    }))
+                    .a11y(),
             );
         }
         tabs
@@ -2798,9 +2915,12 @@ impl SettingsScreen {
                             .child(div().w(px(12.)).h(px(12.)).rounded(px(3.)).bg(hex(accent))),
                     )
                     .child(theme.label())
+                    // page.tsx:411-431.
+                    .pressable(Role::Button, theme.label(), c.accent)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SettingsEvent::Theme(theme));
-                    })),
+                    }))
+                    .a11y(),
             );
         }
         div()

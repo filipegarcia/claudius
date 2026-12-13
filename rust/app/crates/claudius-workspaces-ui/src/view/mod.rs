@@ -14,6 +14,14 @@
 //! - the file input is the platform's open dialog;
 //! - no backdrop blur (GPUI has no backdrop filter), and the TCC heads-up
 //!   doesn't also post an OS notification.
+//!
+//! Accessibility (U22j): every control is a `claudius-a11y` pressable with
+//! the role and name the DOM gives it, reached by Tab in the TS DOM order
+//! and pressed by Enter or Space; a `disabled` one is marked and out of
+//! the Tab order. A control the TS gives no name (the icon section's color
+//! swatches) has none here either. The three overlays are Dialogs named by
+//! their titles (the shared frame, U22h), the context menu a Menu of
+//! MenuItems, the form's selects are named by their `<label>`s.
 
 pub mod form;
 pub mod icon_picker;

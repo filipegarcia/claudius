@@ -8,6 +8,9 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# The controls' roles, names, tab stops and focus ring (U22j); the tests'
+# probe.
+claudius-a11y.workspace = true
 # The icon upload's body (`readAsDataURL`'s base64 payload).
 base64 = "0.22"
 # `JSON.parse` (V8's SyntaxError text), `JSON.stringify`, `String(v)`,
@@ -35,8 +38,6 @@ claudius-usage.workspace = true
 
 [dev-dependencies]
 anyhow = "1"
-# The probe: the mode select's option names as its AccessKit nodes give them.
-claudius-a11y.workspace = true
 # The answer readers' tests build `Response`s.
 bytes = "1"
 http = "1"

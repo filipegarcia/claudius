@@ -15,6 +15,16 @@
 //!   the form's fields;
 //! - the form's `sm:` grids are rows of equal columns (the window is
 //!   always wider than `sm`).
+//!
+//! Accessibility (U22j): every control is a `claudius-a11y` pressable with
+//! the role, name and state the React page gives it (the citations are at
+//! each site): the Chat link, the scope radio group (ScopeToggle.tsx), the
+//! search field and its Clear, Refresh, Add, the scope buttons, the
+//! `disableAllHooks` and form checkboxes (the whole `<label>` is the
+//! control, named by its text), each event's row (it says whether it is
+//! open) and each group's Remove; the form's fields and selects take
+//! their `Field` label's text. A `disabled` control is marked and leaves
+//! the Tab order.
 
 use std::sync::Arc;
 
@@ -30,6 +40,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_select::{self as select, Answer, PageSelect};
 
@@ -538,6 +549,8 @@ fn select_specs(f: &AddForm) -> [Option<select::Spec>; 3] {
             at,
         )
         .open(f.open_select == Some(s))
+        // The `Field`'s `<label>` (page.tsx:797-803) names its select.
+        .label(select_label(f, s))
     };
     let events: Vec<&'static str> = HOOK_EVENTS.iter().map(|e| e.name).collect();
     let at = events.iter().position(|e| *e == f.event);
@@ -559,6 +572,29 @@ fn select_specs(f: &AddForm) -> [Option<select::Spec>; 3] {
     });
     [Some(event), Some(handler), method]
 }
+
+/// A select's accessible name: its `Field` label's whole text
+/// (page.tsx:541, :568, :614). The Handler type's label also holds the
+/// hint under the select while it shows (page.tsx:582-588).
+fn select_label(f: &AddForm, s: Select) -> String {
+    match s {
+        Select::Event => "Event".into(),
+        Select::Type if types::agent_handler_allowed(f.event) => "Handler type".into(),
+        Select::Type => format!(
+            "Handler type agent handlers can't run on {} \u{2014} use command or http.",
+            f.event
+        ),
+        Select::Method => "Method".into(),
+    }
+}
+
+/// The Model field's accessible name: its label's whole text, the note
+/// under the input included (page.tsx:657-668).
+const MODEL_LABEL: &str = "Model (optional) An alias like haiku or a full model id.";
+
+/// The If field's label (page.tsx:762).
+const IF_LABEL: &str =
+    "If (rule filter \u{2014} runs only when tool call matches, e.g. Bash(git *))";
 
 /// The placeholders that follow the form's choices: the matcher's (the
 /// event's hint), the prompt's and the model's (agent or prompt), the
@@ -803,6 +839,10 @@ impl HooksScreen {
         let toggle_side = |side: IaScope, cx: &mut Context<Self>| {
             let on = p.ia_scope == side;
             hit(format!("hooks-scope-{}", side.label().to_lowercase()))
+                // ScopeToggle.tsx:43-72: `role="radio"`, `aria-checked`,
+                // named by its text.
+                .pressable(Role::RadioButton, side.label(), c.accent)
+                .toggle(on)
                 .rounded(px(4.))
                 .px(px(8.))
                 .py(px(2.))
@@ -822,9 +862,15 @@ impl HooksScreen {
                         cx,
                     )
                 }))
+                .a11y()
         };
         let toggle = div()
+            .id("hooks-scope-toggle")
             .debug_selector(|| "hooks-scope-toggle".into())
+            // ScopeToggle.tsx:32-42: `role="radiogroup"`, labelled by its
+            // `sr-only` "Scope".
+            .role(Role::RadioGroup)
+            .aria_label("Scope")
             .ml(px(8.))
             .flex()
             .flex_none()
@@ -836,7 +882,8 @@ impl HooksScreen {
             .p(px(2.))
             .text_size(px(10.))
             .child(toggle_side(IaScope::Workspace, cx))
-            .child(toggle_side(IaScope::Account, cx));
+            .child(toggle_side(IaScope::Account, cx))
+            .a11y();
         let search = self.inputs.as_ref().map(|i| i.search.clone());
         let query_set = !p.query.is_empty();
         let search_box = div().flex_1().min_w_0().px(px(12.)).child(
@@ -868,13 +915,17 @@ impl HooksScreen {
                             Input::new(&s)
                                 .appearance(false)
                                 .h(px(20.))
-                                .text_size(px(12.)),
+                                .text_size(px(12.))
+                                // page.tsx:118.
+                                .aria_label("Search hooks"),
                         ),
                     )
                 })
                 .when(query_set, |d| {
                     d.child(
                         hit("hooks-search-clear")
+                            // page.tsx:122-129: `aria-label`.
+                            .pressable(Role::Button, "Clear search", c.accent)
                             .absolute()
                             .right(px(6.))
                             .top(px(2.))
@@ -888,7 +939,8 @@ impl HooksScreen {
                             .child(icon("X", 12., muted))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.search("", window, cx)),
-                            ),
+                            )
+                            .a11y(),
                     )
                 }),
         );
@@ -907,6 +959,8 @@ impl HooksScreen {
             .text_size(px(12.))
             .child(
                 hit("hooks-chat-link")
+                    // page.tsx:101-103: a `<Link>` named by its text.
+                    .pressable(Role::Link, "Chat", c.accent)
                     .flex()
                     .flex_none()
                     .items_center()
@@ -916,7 +970,8 @@ impl HooksScreen {
                     .hover(move |d| d.text_color(fg))
                     .child(icon("ArrowLeft", 14., muted))
                     .child("Chat")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx)))
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("\u{b7}"))
             .child(icon("Webhook", 14., muted))
@@ -950,6 +1005,8 @@ impl HooksScreen {
             .child(search_box)
             .child(
                 hit("hooks-refresh")
+                    // page.tsx:133-138: named by its text.
+                    .pressable(Role::Button, "Refresh", c.accent)
                     .flex()
                     .flex_none()
                     .items_center()
@@ -964,10 +1021,15 @@ impl HooksScreen {
                     .hover(move |d| d.bg(panel))
                     .child(icon("RefreshCw", 12., fg))
                     .child("Refresh")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(HooksPage::refresh, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(HooksPage::refresh, cx)))
+                    .a11y(),
             )
             .child(
                 hit("hooks-add")
+                    // page.tsx:139-144: named by its text. The ring is the
+                    // foreground's: the accent's would not show on the
+                    // accent button.
+                    .pressable(Role::Button, "Add", c.foreground)
                     .flex()
                     .flex_none()
                     .items_center()
@@ -989,7 +1051,8 @@ impl HooksScreen {
                             },
                             cx,
                         )
-                    })),
+                    }))
+                    .a11y(),
             )
     }
 
@@ -1012,6 +1075,7 @@ impl HooksScreen {
         for &s in p.ia_scope.tabs() {
             let on = p.scope == s;
             let path = p.scoped(s).and_then(|sc| sc.path.clone());
+            let described = path.clone();
             bar = bar.child(
                 hit(format!("hooks-tab-{}", s.as_str()))
                     .flex()
@@ -1039,6 +1103,15 @@ impl HooksScreen {
                             .text_color(muted)
                             .child(p.scope_total(s).to_string()),
                     )
+                    // page.tsx:152-163: named by its text, the label and
+                    // the count's inline `<span>` run together ("Project3");
+                    // its `title` (the file's path) the description.
+                    .pressable(
+                        Role::Button,
+                        format!("{}{}", s.label(), p.scope_total(s)),
+                        c.accent,
+                    )
+                    .when_some(described, |d, path| d.aria_description(path))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.act(
                             |p| {
@@ -1047,7 +1120,8 @@ impl HooksScreen {
                             },
                             cx,
                         )
-                    })),
+                    }))
+                    .a11y(),
             );
         }
         let active = p.active();
@@ -1079,7 +1153,12 @@ impl HooksScreen {
                 .child(checkbox(checked, c))
                 .child(icon("PowerOff", 12., muted))
                 .child("disableAllHooks")
-                .on_click(cx.listener(|this, _, _, cx| this.act(HooksPage::toggle_disabled, cx))),
+                // page.tsx:167-176: a checkbox in a `<label>`, named by the
+                // label's text; the label is the click target here.
+                .pressable(Role::CheckBox, "disableAllHooks", c.accent)
+                .toggle(checked)
+                .on_click(cx.listener(|this, _, _, cx| this.act(HooksPage::toggle_disabled, cx)))
+                .a11y(),
         )
     }
 
@@ -1154,6 +1233,19 @@ impl HooksScreen {
                     })
                     .child(count.to_string()),
             )
+            // page.tsx:246-268: named by its text (the name, the
+            // description, "can block", the count: flex items, so spaced);
+            // it shows and hides the row's groups.
+            .pressable(
+                Role::Button,
+                format!(
+                    "{name} \u{2014} {}{} {count}",
+                    s.description,
+                    if s.can_block { " can block" } else { "" }
+                ),
+                c.accent,
+            )
+            .disclosure(open)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.act(
                     |p| {
@@ -1162,7 +1254,8 @@ impl HooksScreen {
                     },
                     cx,
                 )
-            }));
+            }))
+            .a11y();
         let mut row = tag(div(), format!("hook-row-{name}"))
             .flex()
             .flex_col()
@@ -1284,6 +1377,9 @@ impl HooksScreen {
                     )
                     .child(
                         hit(format!("hook-remove-{event}-{index}"))
+                            // page.tsx:276-284: an icon button, named by
+                            // its `title`.
+                            .pressable(Role::Button, "Remove", c.accent)
                             .ml_auto()
                             .rounded(px(4.))
                             .p(px(2.))
@@ -1299,7 +1395,8 @@ impl HooksScreen {
                                     },
                                     cx,
                                 )
-                            })),
+                            }))
+                            .a11y(),
                     ),
             )
             .child(handlers)
@@ -1342,7 +1439,13 @@ impl HooksScreen {
             .when(t == Toggle::BlockOnFailure, |d| {
                 d.tooltip(tooltip(form::BLOCK_ON_FAILURE_TITLE.into()))
             })
-            .on_click(cx.listener(move |this, _, _, cx| this.form_act(|f| f.toggle(t), cx)));
+            // page.tsx:819-832: a checkbox in a `<label>`, named by the
+            // label's text; the label is the click target here. (The
+            // `title` is the label's, not the checkbox's.)
+            .pressable(Role::CheckBox, t.label(), c.accent)
+            .toggle(on)
+            .on_click(cx.listener(move |this, _, _, cx| this.form_act(|f| f.toggle(t), cx)))
+            .a11y();
         // A padless cell, so the grid's columns come out equal; the box
         // stretches to the row's height (the grid's `stretch`).
         div().flex_1().min_w_0().flex().child(el)
@@ -1355,13 +1458,18 @@ impl HooksScreen {
         let Some(i) = self.inputs.as_ref().and_then(|i| i.form.as_ref()) else {
             return div();
         };
-        let line = |sel: &str, input: &Entity<InputState>, mono: bool| {
-            input_frame(format!("hook-form-{sel}"), mono, c)
-                .child(Input::new(input).h(px(28.)).text_size(px(12.)))
+        // A `Field`'s `<label>` names its control (page.tsx:797-803).
+        let line = |sel: &str, input: &Entity<InputState>, mono: bool, name: &'static str| {
+            input_frame(format!("hook-form-{sel}"), mono, c).child(
+                Input::new(input)
+                    .h(px(28.))
+                    .text_size(px(12.))
+                    .aria_label(name),
+            )
         };
-        let area = |sel: &str, input: &Entity<TextareaState>, mono: bool| {
+        let area = |sel: &str, input: &Entity<TextareaState>, mono: bool, name: &'static str| {
             input_frame(format!("hook-form-{sel}"), mono, c)
-                .child(Textarea::new(input).text_size(px(12.)))
+                .child(Textarea::new(input).text_size(px(12.)).aria_label(name))
         };
         let code = |s: &str| div().font_family(fonts::MONO).child(s.to_owned());
         let type_field = {
@@ -1395,16 +1503,21 @@ impl HooksScreen {
             .child(field("Event", self.select(Select::Event, cx), c))
             .child(field(
                 "Matcher (string, pipe-list, or regex)",
-                line("matcher", &i.matcher, true),
+                line(
+                    "matcher",
+                    &i.matcher,
+                    true,
+                    "Matcher (string, pipe-list, or regex)",
+                ),
                 c,
             ))
             .child(field("Handler type", type_field, c));
         let specific = match f.handler {
-            HandlerType::Command => {
-                div()
-                    .mt(px(8.))
-                    .child(field("Command", line("command", &i.command, true), c))
-            }
+            HandlerType::Command => div().mt(px(8.)).child(field(
+                "Command",
+                line("command", &i.command, true, "Command"),
+                c,
+            )),
             HandlerType::Http => div()
                 .mt(px(8.))
                 .flex()
@@ -1415,7 +1528,7 @@ impl HooksScreen {
                         .flex()
                         .items_start()
                         .gap(px(8.))
-                        .child(field("URL", line("url", &i.url, true), c))
+                        .child(field("URL", line("url", &i.url, true, "URL"), c))
                         .child(div().flex_none().w(px(96.)).child(field(
                             "Method",
                             self.select(Select::Method, cx),
@@ -1424,7 +1537,7 @@ impl HooksScreen {
                 )
                 .child(field(
                     "Headers (JSON)",
-                    area("headers", &i.headers, true),
+                    area("headers", &i.headers, true, "Headers (JSON)"),
                     c,
                 )),
             HandlerType::Prompt | HandlerType::Agent => {
@@ -1436,7 +1549,12 @@ impl HooksScreen {
                     .gap(px(8.))
                     .child(field(
                         if agent { "What to verify" } else { "Prompt" },
-                        area("prompt", &i.prompt, false),
+                        area(
+                            "prompt",
+                            &i.prompt,
+                            false,
+                            if agent { "What to verify" } else { "Prompt" },
+                        ),
                         c,
                     ))
                     .child(
@@ -1445,7 +1563,7 @@ impl HooksScreen {
                             div()
                                 .flex()
                                 .flex_col()
-                                .child(line("model", &i.model, true))
+                                .child(line("model", &i.model, true, MODEL_LABEL))
                                 .child(
                                     div()
                                         .mt(px(4.))
@@ -1468,13 +1586,22 @@ impl HooksScreen {
                 .gap(px(8.))
                 .child(field(
                     "MCP tool (mcp__server__tool)",
-                    line("tool", &i.tool, true),
+                    line("tool", &i.tool, true, "MCP tool (mcp__server__tool)"),
                     c,
                 ))
-                .child(field("Arguments (JSON)", area("args", &i.args, true), c)),
+                .child(field(
+                    "Arguments (JSON)",
+                    area("args", &i.args, true, "Arguments (JSON)"),
+                    c,
+                )),
         };
-        let timeout =
-            |c: &Colors| field("Timeout (seconds)", line("timeout", &i.timeout, false), c);
+        let timeout = |c: &Colors| {
+            field(
+                "Timeout (seconds)",
+                line("timeout", &i.timeout, false, "Timeout (seconds)"),
+                c,
+            )
+        };
         let options = if f.shows_on_failure_row() {
             let ignored = f.on_failure_ignored();
             let mut d = div().mt(px(12.)).flex().flex_col().gap(px(8.)).child(
@@ -1542,6 +1669,11 @@ impl HooksScreen {
         };
         let (panel, panel_2) = (h(c.panel), h(c.panel_2));
         let red = step("red-300");
+        let save_label = if f.submitting {
+            "Saving\u{2026}"
+        } else {
+            "Save"
+        };
         div()
             .debug_selector(|| "hook-form".into())
             .mb(px(16.))
@@ -1569,8 +1701,8 @@ impl HooksScreen {
             .child(specific)
             .children(options)
             .child(div().mt(px(12.)).child(field(
-                "If (rule filter \u{2014} runs only when tool call matches, e.g. Bash(git *))",
-                line("if", &i.if_rule, true),
+                IF_LABEL,
+                line("if", &i.if_rule, true, IF_LABEL),
                 c,
             )))
             .when_some(f.validity.clone(), |d, v| {
@@ -1607,6 +1739,8 @@ impl HooksScreen {
                     .gap(px(8.))
                     .child(
                         hit("hook-form-cancel")
+                            // page.tsx:778-784: named by its text.
+                            .pressable(Role::Button, "Cancel", c.accent)
                             .rounded(px(6.))
                             .border_1()
                             .border_color(h(c.border))
@@ -1625,7 +1759,8 @@ impl HooksScreen {
                                     },
                                     cx,
                                 )
-                            })),
+                            }))
+                            .a11y(),
                     )
                     .child(
                         hit("hook-form-save")
@@ -1642,12 +1777,20 @@ impl HooksScreen {
                                     d.cursor_pointer().hover(|d| d.opacity(0.9))
                                 }
                             })
-                            .child(if f.submitting {
-                                "Saving\u{2026}"
-                            } else {
-                                "Save"
+                            .child(save_label)
+                            // page.tsx:785-791: named by its text;
+                            // `disabled={submitting}` (no tab stop). The
+                            // ring is the foreground's: the accent's would
+                            // not show on the accent button.
+                            .map(|d| {
+                                if f.submitting {
+                                    d.role(Role::Button).aria_label(save_label)
+                                } else {
+                                    d.pressable(Role::Button, save_label, c.foreground)
+                                        .on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
+                                }
                             })
-                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
+                            .a11y_disabled(f.submitting),
                     ),
             )
     }

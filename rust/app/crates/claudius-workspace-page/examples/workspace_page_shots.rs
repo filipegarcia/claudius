@@ -31,8 +31,9 @@ mod shots {
     use claudius_workspace_page::{RouteInfo, WorkspacePageData, WorkspaceScreen};
     use claudius_workspaces_ui::form::IconKind;
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
-        WindowBounds, WindowOptions, px, size,
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext,
+        KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, Window, WindowBounds, WindowOptions,
+        px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -47,6 +48,9 @@ mod shots {
         /// Re-sync from the store after the steps (a save's re-read).
         resync: bool,
         scroll: f32,
+        /// Tab this many times before the shot: the keyboard focus ring
+        /// (U22j) on that tab stop.
+        tabs: usize,
     }
 
     fn scene(name: &'static str, height: f32, steps: Vec<Step>) -> Scene {
@@ -57,6 +61,7 @@ mod shots {
             steps,
             resync: false,
             scroll: 0.,
+            tabs: 0,
         }
     }
 
@@ -157,7 +162,49 @@ mod shots {
                 empty: true,
                 ..scene("empty", 400., vec![])
             },
+            // The focus ring (U22j): Browse… (the 5th tab stop), a color
+            // swatch (the 10th, the ring around it), the "Not set" radio
+            // (the 19th) and a checkbox (the 26th).
+            Scene {
+                tabs: 5,
+                ..scene("u22j-focus-browse", 800., vec![])
+            },
+            Scene {
+                tabs: 10,
+                ..scene("u22j-focus-swatch", 800., vec![])
+            },
+            Scene {
+                tabs: 19,
+                ..scene("u22j-focus-radio", 1100., vec![])
+            },
+            Scene {
+                tabs: 26,
+                scroll: 700.,
+                ..scene("u22j-focus-checkbox", 900., vec![])
+            },
         ]
+    }
+
+    /// A key's press and release, as the keyboard sends them (so a focus it
+    /// moves is a keyboard focus, and draws its ring).
+    fn press(
+        cx: &mut HeadlessAppContext,
+        handle: AnyWindowHandle,
+        key: &'static str,
+    ) -> anyhow::Result<()> {
+        let keystroke = Keystroke::parse(key)?;
+        cx.update_window(handle, |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::KeyDown(KeyDownEvent {
+                    keystroke: keystroke.clone(),
+                    is_held: false,
+                    prefer_character_input: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+        })?;
+        draw(cx, handle)
     }
 
     fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
@@ -228,6 +275,15 @@ mod shots {
         if scene.scroll > 0. {
             cx.update(|cx| screen.update(cx, |s, _| s.scroll_to(scene.scroll)));
             draw(&mut cx, handle)?;
+        }
+        if scene.tabs > 0 {
+            // The window starts with no focus, and Tab is bound where a
+            // focus is: the first stop is `focus_next`, the rest are keys.
+            cx.update_window(handle, |_, window, cx| window.focus_next(cx))?;
+            draw(&mut cx, handle)?;
+            for _ in 1..scene.tabs {
+                press(&mut cx, handle, "tab")?;
+            }
         }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-workspace-{}.png", theme.id(), scene.name));

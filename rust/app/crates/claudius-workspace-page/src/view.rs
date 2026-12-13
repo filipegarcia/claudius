@@ -24,11 +24,22 @@
 //! under the scrolling body (CSS `sticky bottom-0` sits right under short
 //! content), no backdrop blur, and the dialogs cover the content area (as
 //! the other pages' dialogs), not the rail.
+//!
+//! Accessibility (U22j): every control is a `claudius-a11y` pressable,
+//! reached by Tab in the TS DOM order and pressed by Enter or Space, with
+//! the role and name the DOM gives it: the "Chat" Link, the Buttons (Clear
+//! search, Browse… with its `title` as the description, Delete workspace,
+//! Save, which is disabled and out of the Tab order as `disabled` makes
+//! it), the mode and click RadioButtons with their `aria-checked` (U21k2;
+//! named by the button's whole text, its label then its description), and
+//! the CheckBoxes, each named by its `<label>`'s whole text. The text
+//! fields carry their `aria-label` or their label's title.
 
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, icons};
 use claudius_status::modes::MODE_META;
 use claudius_theme::{Rgba, color, tailwind};
@@ -42,10 +53,10 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
-    Hsla, Image, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
-    Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText,
-    Subscription, TextRun, Window, div, font, point, px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter,
+    FontWeight, Hsla, Image, InteractiveElement as _, IntoElement, ParentElement as _,
+    PathPromptOptions, Render, ScrollHandle, Stateful, StatefulInteractiveElement as _,
+    Styled as _, StyledText, Subscription, TextRun, Window, div, font, point, px,
 };
 use serde_json::Value;
 
@@ -556,6 +567,11 @@ fn checkbox(checked: bool, c: &Colors) -> Div {
         })
 }
 
+/// The hints under the two enable checkboxes (page.tsx:725-728, :815-818):
+/// drawn, and the end of the checkbox's name.
+const PREFIX_ENABLED_HINT: &str = "When the current branch matches the pattern, the empty commit textarea starts with the rendered prefix and the cursor is placed at the end.";
+const NOTIFY_ENABLED_HINT: &str = "Requires browser permission. The inbox writes rows even when this is off \u{2014} turning it off only suppresses OS notifications.";
+
 /// A section: its `h2`, its blurb, then the card (page.tsx:434-444).
 fn section(id: &str, title: &str, blurb: impl IntoElement, c: &Colors) -> (Div, Div) {
     let head = div()
@@ -587,16 +603,20 @@ fn section(id: &str, title: &str, blurb: impl IntoElement, c: &Colors) -> (Div, 
     )
 }
 
-/// `ModeRadio` / `ClickRadio` (page.tsx:1007, 1043).
+/// `ModeRadio` / `ClickRadio` (page.tsx:1007, 1043): a `<button
+/// role="radio" aria-checked>` (:1022-1025, :1058-1061), named by its whole
+/// text (`name`: the label, then the description).
 fn radio(
     id: String,
     label: AnyElement,
     description: &str,
+    name: String,
     active: bool,
     c: &Colors,
-) -> Stateful<Div> {
+    on_select: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> A11yExtra<Stateful<Div>> {
     let panel_2 = h(c.panel_2);
-    // The checked radio's dot (`aria-checked`), findable as `<id>-checked`.
+    // The checked radio's dot, findable as `<id>-checked`.
     let checked = format!("{id}-checked");
     hit(id)
         .rounded(px(6.))
@@ -638,12 +658,18 @@ fn radio(
                 .text_color(h(c.muted))
                 .child(description.to_owned()),
         )
+        .pressable(Role::RadioButton, name, c.accent)
+        .toggle(active)
+        .on_click(on_select)
+        .a11y()
 }
 
-/// A plain text field's frame (`rounded-md border bg-[var(--panel-2)]`).
+/// A plain text field's frame (`rounded-md border bg-[var(--panel-2)]`),
+/// the field named `name` (its `<label>`'s title).
 fn input_box(
     selector: String,
     input: Option<&Entity<InputState>>,
+    name: Option<&'static str>,
     mono: bool,
     size: f32,
     c: &Colors,
@@ -655,7 +681,28 @@ fn input_box(
         .border_color(h(c.border))
         .bg(h(c.panel_2))
         .when(mono, |d| d.font_family(fonts::MONO))
-        .children(input.map(|i| Input::new(i).h(px(30.)).text_size(px(size))))
+        .children(input.map(|i| {
+            Input::new(i)
+                .h(px(30.))
+                .text_size(px(size))
+                .when_some(name, |i, name| i.aria_label(name))
+        }))
+}
+
+/// A field's accessible name: its `<label>`'s title (page.tsx:446, :456,
+/// :644, :733, :753, :767), the search's `aria-label` (:405). The letter
+/// field has no label (:513-517).
+fn field_name(field: Field) -> Option<&'static str> {
+    match field {
+        Field::Search => Some("Search settings"),
+        Field::Name => Some("Name"),
+        Field::Root => Some("Root folder (absolute path)"),
+        Field::Model => Some("Model"),
+        Field::Pattern => Some("Branch pattern"),
+        Field::Template => Some("Template"),
+        Field::Sample => Some("Test against a branch"),
+        Field::Letter => None,
+    }
 }
 
 // ---- the page -----------------------------------------------------------------
@@ -672,7 +719,14 @@ impl WorkspaceScreen {
             Field::Root => "workspace-root-input".to_owned(),
             _ => format!("ws-page-{}", field.slug()),
         };
-        input_box(selector, self.input(field), mono, size, c)
+        input_box(
+            selector,
+            self.input(field),
+            field_name(field),
+            mono,
+            size,
+            c,
+        )
     }
 
     /// The header (page.tsx:387).
@@ -687,7 +741,10 @@ impl WorkspaceScreen {
             .hover(move |d| d.text_color(fg))
             .child(icon("ArrowLeft", 14., muted))
             .child("Chat")
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::Navigate("/".into()))));
+            // page.tsx:388-390: `<Link href="/">`, named by its text.
+            .pressable(Role::Link, "Chat", c.accent)
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::Navigate("/".into()))))
+            .a11y();
         let active = self.page.active.as_ref();
         let search = active.map(|_| {
             let clear = (!self.page.query.is_empty()).then(|| {
@@ -705,7 +762,10 @@ impl WorkspaceScreen {
                     .hover(move |d| d.text_color(fg))
                     .child(icon("X", 12., muted))
                     .tooltip(tooltip("Clear search"))
+                    // page.tsx:409-412: `aria-label="Clear search"`.
+                    .pressable(Role::Button, "Clear search", c.accent)
                     .on_click(cx.listener(|this, _, _, cx| this.clear_search(cx)))
+                    .a11y()
             });
             div().flex_1().px(px(12.)).child(
                 div()
@@ -734,6 +794,10 @@ impl WorkspaceScreen {
                                         .appearance(false)
                                         .h(px(20.))
                                         .text_size(px(12.))
+                                        // page.tsx:405.
+                                        .when_some(field_name(Field::Search), |i, name| {
+                                            i.aria_label(name)
+                                        })
                                 }),
                             )),
                     )
@@ -794,7 +858,11 @@ impl WorkspaceScreen {
             .child(icon("FolderOpen", 12., h(c.foreground)))
             .child("Browse\u{2026}")
             .tooltip(tooltip("Browse for folder"))
-            .on_click(cx.listener(|this, _, _, cx| this.open_picker(cx)));
+            // page.tsx:465-471: named by its text, the `title` describes it.
+            .pressable(Role::Button, "Browse\u{2026}", c.accent)
+            .aria_description("Browse for folder")
+            .on_click(cx.listener(|this, _, _, cx| this.open_picker(cx)))
+            .a11y();
         let this = cx.entity().downgrade();
         let on_icon: claudius_workspaces_ui::view::icon_picker::OnIcon =
             Rc::new(move |action, window, cx| {
@@ -835,7 +903,10 @@ impl WorkspaceScreen {
             .hover(move |d| d.bg(a(red, 20.)))
             .child(icon("Trash2", 12., h(step("red-300"))))
             .child("Delete workspace")
-            .on_click(cx.listener(|this, _, _, cx| this.delete(cx)));
+            // page.tsx:619-625.
+            .pressable(Role::Button, "Delete workspace", c.accent)
+            .on_click(cx.listener(|this, _, _, cx| this.delete(cx)))
+            .a11y();
         section.child(
             card.child(
                 div()
@@ -898,19 +969,18 @@ impl WorkspaceScreen {
             c,
         )
         .mt(px(4.));
-        let mut modes = div().grid().grid_cols(2).gap(px(6.)).child(
-            radio(
-                "ws-page-mode-unset".into(),
-                div().child(MODE_UNSET_LABEL).into_any_element(),
-                MODE_UNSET_DESCRIPTION,
-                self.page.mode.is_empty(),
-                c,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
+        let mut modes = div().grid().grid_cols(2).gap(px(6.)).child(radio(
+            "ws-page-mode-unset".into(),
+            div().child(MODE_UNSET_LABEL).into_any_element(),
+            MODE_UNSET_DESCRIPTION,
+            format!("{MODE_UNSET_LABEL} {MODE_UNSET_DESCRIPTION}"),
+            self.page.mode.is_empty(),
+            c,
+            cx.listener(|this, _, _, cx| {
                 this.page.mode.clear();
                 cx.notify();
-            })),
-        );
+            }),
+        ));
         for m in MODE_META.iter() {
             let tone = match m.tone.step() {
                 Some(s) => h(step(s)),
@@ -924,19 +994,18 @@ impl WorkspaceScreen {
                 .child(m.label)
                 .into_any_element();
             let mode = m.mode;
-            modes = modes.child(
-                radio(
-                    format!("ws-page-mode-{mode}"),
-                    label,
-                    m.description,
-                    self.page.mode == mode,
-                    c,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
+            modes = modes.child(radio(
+                format!("ws-page-mode-{mode}"),
+                label,
+                m.description,
+                format!("{} {}", m.label, m.description),
+                self.page.mode == mode,
+                c,
+                cx.listener(move |this, _, _, cx| {
                     this.page.mode = mode.to_owned();
                     cx.notify();
-                })),
-            );
+                }),
+            ));
         }
         section
             .child(
@@ -992,12 +1061,21 @@ impl WorkspaceScreen {
                             .font_weight(FontWeight::MEDIUM)
                             .child("Enable for this workspace"),
                     )
-                    .child(hint("When the current branch matches the pattern, the empty commit textarea starts with the rendered prefix and the cursor is placed at the end.", c)),
+                    .child(hint(PREFIX_ENABLED_HINT, c)),
             )
+            // page.tsx:716-730: a checkbox in a `<label>`, named by the
+            // label's whole text.
+            .pressable(
+                Role::CheckBox,
+                format!("Enable for this workspace {PREFIX_ENABLED_HINT}"),
+                c.accent,
+            )
+            .toggle(self.page.prefix_enabled)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.page.prefix_enabled = !this.page.prefix_enabled;
                 cx.notify();
-            }));
+            }))
+            .a11y();
         let preview = match self.page.prefix_preview() {
             PrefixPreview::Prefix(p) => div().child(p),
             PrefixPreview::NoMatch => div().text_color(h(c.muted)).child(PrefixPreview::NO_MATCH),
@@ -1072,7 +1150,12 @@ impl WorkspaceScreen {
         )
     }
 
-    fn kind_toggle(&self, kind: &'static str, c: &Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn kind_toggle(
+        &self,
+        kind: &'static str,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> A11yExtra<Stateful<Div>> {
         let checked = self.page.kind_checked(kind);
         let panel_2 = h(c.panel_2);
         hit(format!("ws-page-kind-{kind}"))
@@ -1092,7 +1175,11 @@ impl WorkspaceScreen {
             })
             .child(checkbox(checked, c))
             .child(div().text_size(px(12.)).child(kind_label(kind)))
+            // page.tsx:987-1003: a checkbox in a `<label>`.
+            .pressable(Role::CheckBox, kind_label(kind), c.accent)
+            .toggle(checked)
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_kind(kind, cx)))
+            .a11y()
     }
 
     /// Notifications (page.tsx:793).
@@ -1119,24 +1206,34 @@ impl WorkspaceScreen {
                             .font_weight(FontWeight::MEDIUM)
                             .child("Enable notifications for this workspace"),
                     )
-                    .child(hint("Requires browser permission. The inbox writes rows even when this is off \u{2014} turning it off only suppresses OS notifications.", c)),
+                    .child(hint(NOTIFY_ENABLED_HINT, c)),
             )
+            // page.tsx:804-820: a checkbox in a `<label>`, named by the
+            // label's whole text.
+            .pressable(
+                Role::CheckBox,
+                format!("Enable notifications for this workspace {NOTIFY_ENABLED_HINT}"),
+                c.accent,
+            )
+            .toggle(self.page.notify_enabled)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.page.notify_enabled = !this.page.notify_enabled;
                 cx.notify();
-            }));
+            }))
+            .a11y();
         let click = |value: &'static str, label: &str, desc: &str, cx: &mut Context<Self>| {
             radio(
                 format!("ws-page-click-{value}"),
                 div().child(label.to_owned()).into_any_element(),
                 desc,
+                format!("{label} {desc}"),
                 self.page.notify_on_click == value,
                 c,
+                cx.listener(move |this, _, _, cx| {
+                    this.page.notify_on_click = value.to_owned();
+                    cx.notify();
+                }),
             )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.page.notify_on_click = value.to_owned();
-                cx.notify();
-            }))
         };
         let clicks = div()
             .grid()
@@ -1221,7 +1318,18 @@ impl WorkspaceScreen {
             .when(!disabled, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
             .child(icon("Save", 12., h(step("white"))))
             .child(self.page.save_label())
-            .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
+            // page.tsx:905-912: `disabled={!dirty || saving}` (no tab stop).
+            // The ring is the foreground's: the accent's would not show on
+            // the accent button.
+            .map(|d| {
+                if disabled {
+                    d.role(Role::Button).aria_label(self.page.save_label())
+                } else {
+                    d.pressable(Role::Button, self.page.save_label(), c.foreground)
+                        .on_click(cx.listener(|this, _, _, cx| this.save(cx)))
+                }
+            })
+            .a11y_disabled(disabled);
         div()
             .flex_none()
             .border_t_1()

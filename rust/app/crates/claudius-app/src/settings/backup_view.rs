@@ -18,6 +18,8 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+
 use super::catalog_view::tint;
 use super::{SettingsScreen, card_plain, section_title};
 use crate::ui::Colors;
@@ -324,7 +326,9 @@ impl SettingsScreen {
             .child(
                 primary("backup-export", "Download bundle", false, c)
                     .self_start()
-                    .on_click(cx.listener(|this, _, _, cx| this.export_backup(cx))),
+                    .pressable(Role::Button, "Download bundle", c.foreground)
+                    .on_click(cx.listener(|this, _, _, cx| this.export_backup(cx)))
+                    .a11y(),
             );
         let mut import = half(c)
             .child(
@@ -345,9 +349,13 @@ impl SettingsScreen {
                     .flex_wrap()
                     .gap(px(8.))
                     .child(
-                        primary("backup-import-pick", "Choose file…", busy, c).on_click(
-                            cx.listener(|this, _, window, cx| this.choose_import_file(window, cx)),
-                        ),
+                        primary("backup-import-pick", "Choose file…", busy, c)
+                            .pressable(Role::Button, "Choose file…", c.foreground)
+                            .tab_stop(!busy)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.choose_import_file(window, cx)
+                            }))
+                            .a11y_disabled(busy),
                     )
                     .child(
                         secondary(
@@ -361,12 +369,23 @@ impl SettingsScreen {
                             c,
                         )
                         .when_bg(self.import.paste_open, c.panel)
+                        .pressable(
+                            Role::Button,
+                            if self.import.paste_open {
+                                "Hide paste"
+                            } else {
+                                "Paste JSON instead"
+                            },
+                            c.accent,
+                        )
+                        .tab_stop(!busy)
                         .on_click(cx.listener(|this, _, _, cx| {
                             if !this.import.busy {
                                 this.import.paste_open = !this.import.paste_open;
                                 cx.notify();
                             }
-                        })),
+                        }))
+                        .a11y_disabled(busy),
                     ),
             );
         if self.import.paste_open
@@ -387,7 +406,10 @@ impl SettingsScreen {
                         c,
                     )
                     .self_start()
-                    .on_click(cx.listener(|this, _, window, cx| this.import_pasted(window, cx))),
+                    .pressable(Role::Button, "Import pasted JSON", c.foreground)
+                    .tab_stop(!(busy || empty))
+                    .on_click(cx.listener(|this, _, window, cx| this.import_pasted(window, cx)))
+                    .a11y_disabled(busy || empty),
                 );
         }
         section = section.child(
@@ -465,7 +487,9 @@ impl SettingsScreen {
                     .text_color(c.muted)
                     .cursor_pointer()
                     .child("×")
-                    .on_click(cx.listener(|this, _, _, cx| this.close_import(cx))),
+                    .pressable(Role::Button, "Close", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.close_import(cx)))
+                    .a11y(),
             );
         let vp = window.viewport_size();
         let card = div()
@@ -574,12 +598,21 @@ impl SettingsScreen {
                         .text_size(px(12.))
                         .text_color(Colors::step("red-300"))
                         .child("Cancel import");
+                    // ImportHealDialog.tsx:129-137: `disabled` while a step runs;
+                    // the `title` describes it.
+                    let b = b.aria_description(
+                        "Cancels the remaining steps. Workspaces already imported stay.",
+                    );
                     if busy {
-                        b.opacity(0.4)
+                        b.role(Role::Button)
+                            .aria_label("Cancel import")
+                            .opacity(0.4)
                     } else {
                         b.cursor_pointer()
+                            .pressable(Role::Button, "Cancel import", c.accent)
                             .on_click(cx.listener(|this, _, _, cx| this.cancel_import(cx)))
                     }
+                    .a11y_disabled(busy)
                 }),
         )
     }
@@ -630,16 +663,22 @@ impl SettingsScreen {
                     .items_center()
                     .gap(px(8.))
                     .child(
-                        primary("import-collision-overwrite", "Overwrite local", busy, c).on_click(
-                            cx.listener(|this, _, _, cx| {
+                        primary("import-collision-overwrite", "Overwrite local", busy, c)
+                            .pressable(Role::Button, "Overwrite local", c.foreground)
+                            .tab_stop(!busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 this.resolve_import(ImportDecision::Overwrite, cx)
-                            }),
-                        ),
+                            }))
+                            .a11y_disabled(busy),
                     )
                     .child(
-                        secondary("import-collision-skip", "Skip", busy, c).on_click(cx.listener(
-                            |this, _, _, cx| this.resolve_import(ImportDecision::Skip, cx),
-                        )),
+                        secondary("import-collision-skip", "Skip", busy, c)
+                            .pressable(Role::Button, "Skip", c.accent)
+                            .tab_stop(!busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.resolve_import(ImportDecision::Skip, cx)
+                            }))
+                            .a11y_disabled(busy),
                     )
                     .child(
                         div()
@@ -660,27 +699,27 @@ impl SettingsScreen {
                                     busy || new_name.is_empty(),
                                     c,
                                 )
-                                .on_click(cx.listener(
-                                    |this, _, _, cx| {
-                                        // The box as it reads now, not as it
-                                        // read when the button was drawn.
-                                        let new_name = this
-                                            .import
-                                            .rename
-                                            .as_ref()
-                                            .map(|r| {
-                                                claudius_agent::js::trim(&r.read(cx).value())
-                                                    .to_owned()
-                                            })
-                                            .unwrap_or_default();
-                                        if !new_name.is_empty() {
-                                            this.resolve_import(
-                                                ImportDecision::Rename { new_name },
-                                                cx,
-                                            );
-                                        }
-                                    },
-                                )),
+                                .pressable(Role::Button, "Rename", c.accent)
+                                .tab_stop(!(busy || new_name.is_empty()))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    // The box as it reads now, not as it
+                                    // read when the button was drawn.
+                                    let new_name = this
+                                        .import
+                                        .rename
+                                        .as_ref()
+                                        .map(|r| {
+                                            claudius_agent::js::trim(&r.read(cx).value()).to_owned()
+                                        })
+                                        .unwrap_or_default();
+                                    if !new_name.is_empty() {
+                                        this.resolve_import(
+                                            ImportDecision::Rename { new_name },
+                                            cx,
+                                        );
+                                    }
+                                }))
+                                .a11y_disabled(busy || new_name.is_empty()),
                             ),
                     ),
             )
@@ -759,12 +798,19 @@ fn missing_root_panel(
             .gap(px(8.))
             .child(
                 primary("import-heal-pick", "Pick new folder…", busy, c)
-                    .on_click(cx.listener(|this, _, window, cx| this.pick_heal_folder(window, cx))),
+                    .pressable(Role::Button, "Pick new folder…", c.foreground)
+                    .tab_stop(!busy)
+                    .on_click(cx.listener(|this, _, window, cx| this.pick_heal_folder(window, cx)))
+                    .a11y_disabled(busy),
             )
             .child(
-                secondary("import-heal-skip", "Skip this workspace", busy, c).on_click(
-                    cx.listener(|this, _, _, cx| this.resolve_import(ImportDecision::Skip, cx)),
-                ),
+                secondary("import-heal-skip", "Skip this workspace", busy, c)
+                    .pressable(Role::Button, "Skip this workspace", c.accent)
+                    .tab_stop(!busy)
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.resolve_import(ImportDecision::Skip, cx)),
+                    )
+                    .a11y_disabled(busy),
             ),
     )
 }
@@ -913,7 +959,9 @@ fn done_body(
             .border_color(c.border)
             .child(
                 primary("import-close", "Close", false, c)
-                    .on_click(cx.listener(|this, _, _, cx| this.close_import(cx))),
+                    .pressable(Role::Button, "Close", c.foreground)
+                    .on_click(cx.listener(|this, _, _, cx| this.close_import(cx)))
+                    .a11y(),
             ),
     )
 }
@@ -968,7 +1016,9 @@ fn error_body(
             .border_color(c.border)
             .child(
                 secondary("import-close", "Close", false, c)
-                    .on_click(cx.listener(|this, _, _, cx| this.close_import(cx))),
+                    .pressable(Role::Button, "Close", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.close_import(cx)))
+                    .a11y(),
             ),
     )
 }

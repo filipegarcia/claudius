@@ -28,8 +28,8 @@ mod shots {
     use claudius_file_permissions::view::FilePermissionsModal;
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, WindowBounds,
-        WindowOptions, px, size,
+        AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, KeyDownEvent,
+        KeyUpEvent, Keystroke, PlatformInput, WindowBounds, WindowOptions, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -78,6 +78,20 @@ mod shots {
                 priming: || None,
                 step: None,
             },
+            // U22j: "Not now" with its keyboard focus ring (the accent's,
+            // inset), and "Allow & set up" with the ring of an
+            // accent-filled button (the foreground's). The first stop is
+            // the frame's X.
+            Scene {
+                name: "focus-not-now",
+                priming: first_run,
+                step: None,
+            },
+            Scene {
+                name: "focus-allow",
+                priming: first_run,
+                step: None,
+            },
         ]
     }
 
@@ -90,6 +104,38 @@ mod shots {
             })?;
         }
         cx.run_until_parked();
+        Ok(())
+    }
+
+    /// The scenes shot with the keyboard focus on a control (U22j), and how
+    /// many Tabs each takes after the first stop.
+    const FOCUS_SCENES: [(&str, usize); 2] = [("focus-not-now", 1), ("focus-allow", 2)];
+
+    /// Moves the focus to the window's first tab stop, then presses Tab
+    /// `tabs` times as the keyboard sends it (so the focus is a keyboard
+    /// focus, and draws its ring).
+    fn tab_to(
+        cx: &mut HeadlessAppContext,
+        handle: AnyWindowHandle,
+        tabs: usize,
+    ) -> anyhow::Result<()> {
+        cx.update_window(handle, |_, window, cx| window.focus_next(cx))?;
+        draw(cx, handle)?;
+        for _ in 0..tabs {
+            let keystroke = Keystroke::parse("tab")?;
+            cx.update_window(handle, |_, window, cx| {
+                window.dispatch_event(
+                    PlatformInput::KeyDown(KeyDownEvent {
+                        keystroke: keystroke.clone(),
+                        is_held: false,
+                        prefer_character_input: false,
+                    }),
+                    cx,
+                );
+                window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+            })?;
+            draw(cx, handle)?;
+        }
         Ok(())
     }
 
@@ -123,6 +169,9 @@ mod shots {
         if let Some(step) = scene.step {
             cx.update(|cx| modal.update(cx, |m, cx| m.act(step, cx)));
             draw(&mut cx, handle)?;
+        }
+        if let Some((_, tabs)) = FOCUS_SCENES.iter().find(|(name, _)| *name == scene.name) {
+            tab_to(&mut cx, handle, *tabs)?;
         }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!(

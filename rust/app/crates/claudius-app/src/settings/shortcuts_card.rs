@@ -36,11 +36,13 @@ use std::ops::Range;
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Div, FocusHandle, FontWeight, HighlightStyle, Hsla, InteractiveElement as _,
-    InteractiveText, Keystroke, ModifiersChangedEvent, ParentElement as _, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, UnderlineStyle, Window,
-    div, px,
+    ClickEvent, Context, Div, FocusHandle, FontWeight, HighlightStyle, Hsla,
+    InteractiveElement as _, InteractiveText, Keystroke, ModifiersChangedEvent, ParentElement as _,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription,
+    UnderlineStyle, Window, div, px,
 };
+
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 
 use super::{SettingsEvent, SettingsScreen, card_plain};
 use crate::menu_bar;
@@ -285,14 +287,32 @@ impl SettingsScreen {
             ..Default::default()
         };
         let weak = cx.entity().downgrade();
-        let subtitle = InteractiveText::new(
-            "shortcuts-subtitle",
-            StyledText::new(SUBTITLE).with_highlights([(link.clone(), underline)]),
-        )
-        .on_click(vec![link], move |_, _, cx| {
-            weak.update(cx, |_, cx| cx.emit(SettingsEvent::Navigate(KEYBINDINGS)))
-                .ok();
-        });
+        // ShortcutsSection.tsx:87-92: the paragraph's inline `<Link>`. The
+        // text is one `InteractiveText` (the pointer clicks the link's
+        // range), so the paragraph's box is the Link the keyboard reaches:
+        // Enter / Space (and VoiceOver's press) follow it, a pointer click
+        // outside the link's words still does nothing.
+        let subtitle = div()
+            .id("shortcuts-keybindings-link")
+            .pressable(Role::Link, KEYBINDINGS, c.accent)
+            .on_click(cx.listener(|_, ev: &ClickEvent, _, cx| {
+                if matches!(ev, ClickEvent::Keyboard(_)) {
+                    cx.emit(SettingsEvent::Navigate(KEYBINDINGS));
+                }
+            }))
+            .text_size(px(11.))
+            .text_color(c.muted)
+            .child(
+                InteractiveText::new(
+                    "shortcuts-subtitle",
+                    StyledText::new(SUBTITLE).with_highlights([(link.clone(), underline)]),
+                )
+                .on_click(vec![link], move |_, _, cx| {
+                    weak.update(cx, |_, cx| cx.emit(SettingsEvent::Navigate(KEYBINDINGS)))
+                        .ok();
+                }),
+            )
+            .a11y();
         let mut head = div()
             .flex()
             .items_start()
@@ -314,12 +334,15 @@ impl SettingsScreen {
                             .child(icon(IconName::Keyboard, 14., c.muted))
                             .child("App shortcuts"),
                     )
-                    .child(div().text_size(px(11.)).text_color(c.muted).child(subtitle)),
+                    .child(subtitle),
             );
         if any_custom {
             head = head.child(
                 div()
                     .id("shortcuts-reset-all")
+                    // ShortcutsSection.tsx:97-104: named by its text, the `title` describes it.
+                    .pressable(Role::Button, "Reset all", c.accent)
+                    .aria_description("Restore every shortcut to its default")
                     .debug_selector(|| "shortcuts-reset-all".into())
                     .flex_none()
                     .flex()
@@ -339,7 +362,8 @@ impl SettingsScreen {
                     .tooltip(tooltip("Restore every shortcut to its default".into()))
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.emit(SettingsEvent::Shortcut(Edit::ResetAll));
-                    })),
+                    }))
+                    .a11y(),
             );
         }
         let mut card = card_plain(c).child(head);
@@ -520,7 +544,7 @@ impl SettingsScreen {
             .gap(px(4.))
             .child(chip(shown, recording, mac, c));
         if editable {
-            right = right.child(self.record_button(id, recording, c, cx));
+            right = right.child(self.record_button(id, recording, c, cx).a11y());
             let square = |name: &str, glyph: IconName, tip: &str| {
                 let selector = format!("shortcut-{name}-{id}");
                 div()
@@ -541,29 +565,35 @@ impl SettingsScreen {
             };
             if binding.is_some() && !recording {
                 right = right.child(
-                    square("disable", IconName::Trash, "Disable this shortcut").on_click(
-                        cx.listener(move |_, _, _, cx| {
+                    // ShortcutsSection.tsx:343-352: an icon button named by its `title`.
+                    square("disable", IconName::Trash, "Disable this shortcut")
+                        .pressable(Role::Button, "Disable this shortcut", c.accent)
+                        .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(SettingsEvent::Shortcut(Edit::Set(id, None)));
-                        }),
-                    ),
+                        }))
+                        .a11y(),
                 );
             }
             if binding.is_none() && !recording && a.default.is_some() {
                 right = right.child(
-                    square("restore", IconName::RotateCcw, "Restore default binding").on_click(
-                        cx.listener(move |_, _, _, cx| {
+                    // ShortcutsSection.tsx:355-364.
+                    square("restore", IconName::RotateCcw, "Restore default binding")
+                        .pressable(Role::Button, "Restore default binding", c.accent)
+                        .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(SettingsEvent::Shortcut(Edit::Reset(id)));
-                        }),
-                    ),
+                        }))
+                        .a11y(),
                 );
             }
             if custom && !recording && binding.is_some() {
                 right = right.child(
-                    square("reset", IconName::RotateCcw, "Reset to default").on_click(cx.listener(
-                        move |_, _, _, cx| {
+                    // ShortcutsSection.tsx:365-374.
+                    square("reset", IconName::RotateCcw, "Reset to default")
+                        .pressable(Role::Button, "Reset to default", c.accent)
+                        .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(SettingsEvent::Shortcut(Edit::Reset(id)));
-                        },
-                    )),
+                        }))
+                        .a11y(),
                 );
             }
         }
@@ -621,6 +651,9 @@ impl SettingsScreen {
         let fg = if recording { c.accent } else { c.foreground };
         div()
             .id(SharedString::from(selector.clone()))
+            // ShortcutsSection.tsx:314-341: named by its text, the `title` describes it.
+            .pressable(Role::Button, label, c.accent)
+            .aria_description(tip)
             .debug_selector(move || selector.clone())
             .flex()
             .items_center()

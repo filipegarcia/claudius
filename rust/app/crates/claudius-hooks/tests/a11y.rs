@@ -1,0 +1,495 @@
+//! The Hooks page's accessibility (U22j) through claudius-a11y's probe and
+//! the keyboard: the roles, names and states the React page gives its
+//! controls (app/[workspaceId]/hooks/page.tsx,
+//! components/nav/ScopeToggle.tsx), the Tab order against the DOM order,
+//! and Enter / Space on a tabbed-to control doing what a click does.
+//! macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+
+use claudius_a11y::{Role, Toggled, probe};
+use claudius_gpui_theme::ThemeName;
+use claudius_hooks::HooksData;
+use claudius_hooks::fixture::{Call, DEMO_CWD, FixtureHooksData, Gate, path_for};
+use claudius_hooks::form::Toggle;
+use claudius_hooks::page::HooksPage;
+use claudius_hooks::types::{HOOK_EVENTS, HandlerType, IaScope, SettingsScope};
+use claudius_hooks::view::{Field, HooksEvent, HooksScreen};
+use gpui::{
+    AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ParentElement as _, Render, Styled as _,
+    TestAppContext, TestDispatcher, VisualTestContext, Window, WindowOptions, div, px, size,
+};
+use gpui_apple::AppleTextSystem;
+
+/// The page under a focused host, as the shell focuses a page on arrival:
+/// gpui-kit's `Root` binds Tab / Shift-Tab, and its binding needs a
+/// focused element under it (the host is not a tab stop itself).
+struct Host {
+    focus: FocusHandle,
+    screen: Entity<HooksScreen>,
+}
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .track_focus(&self.focus)
+            .size_full()
+            .child(self.screen.clone())
+    }
+}
+
+struct Ui {
+    screen: Entity<HooksScreen>,
+    data: FixtureHooksData,
+    events: Arc<Mutex<Vec<HooksEvent>>>,
+    cx: VisualTestContext,
+}
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    cx
+}
+
+fn open(app: &mut TestAppContext, data: FixtureHooksData) -> Ui {
+    probe::enable();
+    let d: Arc<dyn HooksData> = Arc::new(data.clone());
+    let (handle, host) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
+                let screen = cx.new(|cx| HooksScreen::new(d, cx));
+                cx.new(|cx| Host {
+                    focus: cx.focus_handle(),
+                    screen,
+                })
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1280.), px(2400.)));
+    let (screen, focus) = cx.read(|cx| {
+        let host = host.read(cx);
+        (host.screen.clone(), host.focus.clone())
+    });
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&screen, move |_, ev: &HooksEvent, _| {
+            sink.lock().unwrap().push(ev.clone());
+        })
+        .detach();
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
+        });
+    });
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&focus, cx);
+    });
+    let mut ui = Ui {
+        screen,
+        data,
+        events,
+        cx,
+    };
+    ui.settle();
+    ui
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn click(&mut self, selector: &str) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx.simulate_click(b.center(), Modifiers::none());
+        self.settle();
+    }
+
+    /// Tab, `n` times.
+    fn tab(&mut self, n: usize) {
+        for _ in 0..n {
+            self.cx.simulate_keystrokes("tab");
+            self.settle();
+        }
+    }
+
+    fn keys(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.settle();
+    }
+
+    /// A key's press and release (GPUI clicks on the release).
+    fn press(&mut self, key: &'static str) {
+        let keystroke = Keystroke::parse(key).unwrap();
+        self.cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        self.cx.simulate_event(KeyUpEvent { keystroke });
+        self.settle();
+    }
+
+    fn find(&mut self, id: &str) -> probe::Snapshot {
+        self.cx
+            .update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("{id} wasn't drawn"))
+    }
+
+    fn drawn(&mut self, id: &str) -> bool {
+        self.cx
+            .update(|window, _| probe::find(window, id))
+            .is_some()
+    }
+
+    fn page<T>(&mut self, f: impl FnOnce(&HooksPage) -> T) -> T {
+        let screen = self.screen.clone();
+        self.cx
+            .read(|cx| f(screen.read(cx).page().expect("a mounted page")))
+    }
+
+    fn screen(&mut self, f: impl FnOnce(&mut HooksScreen, &mut Window, &mut Context<HooksScreen>)) {
+        let screen = self.screen.clone();
+        self.cx.update(|window, cx| {
+            screen.update(cx, |s, cx| f(s, window, cx));
+        });
+        self.settle();
+    }
+
+    fn lists(&self) -> usize {
+        self.data
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, Call::List { .. }))
+            .count()
+    }
+
+    fn events(&self) -> Vec<HooksEvent> {
+        self.events.lock().unwrap().clone()
+    }
+}
+
+#[test]
+fn the_header_s_controls_have_the_ts_s_roles_and_names() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    // page.tsx:101.
+    let chat = ui.find("hooks-chat-link");
+    assert_eq!((chat.role(), chat.name()), (Some(Role::Link), Some("Chat")));
+    assert!(chat.focusable() && chat.clickable());
+    // ScopeToggle.tsx:32-34 (`role="radiogroup"`, labelled "Scope").
+    let group = ui.find("hooks-scope-toggle");
+    assert_eq!(
+        (group.role(), group.name()),
+        (Some(Role::RadioGroup), Some("Scope"))
+    );
+    assert!(!group.focusable(), "the group is not a tab stop");
+    // ScopeToggle.tsx:43-72 (`role="radio"`, `aria-checked`).
+    let ws = ui.find("hooks-scope-workspace");
+    assert_eq!(
+        (ws.role(), ws.name(), ws.toggled()),
+        (
+            Some(Role::RadioButton),
+            Some("Workspace"),
+            Some(Toggled::True)
+        )
+    );
+    let acc = ui.find("hooks-scope-account");
+    assert_eq!(
+        (acc.role(), acc.name(), acc.toggled()),
+        (
+            Some(Role::RadioButton),
+            Some("Account"),
+            Some(Toggled::False)
+        )
+    );
+    assert!(acc.focusable() && acc.clickable());
+    // page.tsx:133-138, :139-144: named by their text.
+    let refresh = ui.find("hooks-refresh");
+    assert_eq!(
+        (refresh.role(), refresh.name()),
+        (Some(Role::Button), Some("Refresh"))
+    );
+    let add = ui.find("hooks-add");
+    assert_eq!((add.role(), add.name()), (Some(Role::Button), Some("Add")));
+    assert_eq!(add.expanded(), None, "the TS gives Add no expanded state");
+    assert!(add.focusable() && add.clickable());
+    // page.tsx:122-129: there while the search holds text; `aria-label`.
+    assert!(!ui.drawn("hooks-search-clear"));
+    ui.screen(|s, w, cx| s.search("compact", w, cx));
+    let clear = ui.find("hooks-search-clear");
+    assert_eq!(
+        (clear.role(), clear.name()),
+        (Some(Role::Button), Some("Clear search"))
+    );
+    assert!(clear.focusable() && clear.clickable());
+    ui.click("hooks-scope-account");
+    assert_eq!(
+        ui.find("hooks-scope-workspace").toggled(),
+        Some(Toggled::False)
+    );
+    assert_eq!(
+        ui.find("hooks-scope-account").toggled(),
+        Some(Toggled::True)
+    );
+}
+
+#[test]
+fn the_scope_bar_s_buttons_and_the_disable_box() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    // page.tsx:152-163: the label and the count's inline `<span>` run
+    // together in the name; the `title` (the file's path) describes it.
+    for (scope, label) in [
+        (SettingsScope::Project, "Project"),
+        (SettingsScope::Local, "Local"),
+    ] {
+        let n = ui.page(|p| p.scope_total(scope));
+        let b = ui.find(&format!("hooks-tab-{}", scope.as_str()));
+        assert_eq!(b.role(), Some(Role::Button));
+        assert_eq!(b.name(), Some(format!("{label}{n}").as_str()));
+        assert_eq!(b.description(), Some(path_for(scope).as_str()));
+        assert!(b.focusable() && b.clickable());
+    }
+    assert!(ui.page(|p| p.scope_total(SettingsScope::Project)) > 0);
+    // page.tsx:167-176: a checkbox named by its `<label>`.
+    let off = ui.find("hooks-disable-all");
+    assert_eq!(
+        (off.role(), off.name(), off.toggled()),
+        (
+            Some(Role::CheckBox),
+            Some("disableAllHooks"),
+            Some(Toggled::False)
+        )
+    );
+    assert!(off.focusable() && off.clickable());
+    ui.click("hooks-disable-all");
+    assert_eq!(ui.find("hooks-disable-all").toggled(), Some(Toggled::True));
+}
+
+#[test]
+fn an_event_s_row_is_a_named_button_that_says_whether_it_is_open() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    // page.tsx:246-268: the name, the description, "can block", the count.
+    let row = ui.find("hook-event-PreToolUse");
+    assert_eq!(row.role(), Some(Role::Button));
+    assert_eq!(
+        row.name(),
+        Some("PreToolUse \u{2014} Before any tool execution. Can deny. can block 2")
+    );
+    assert_eq!(row.expanded(), Some(false));
+    assert!(row.focusable() && row.clickable());
+    ui.click("hook-event-PreToolUse");
+    assert_eq!(ui.find("hook-event-PreToolUse").expanded(), Some(true));
+    // One that can't block.
+    let spec = HOOK_EVENTS
+        .iter()
+        .find(|e| e.name == "PostToolUse")
+        .unwrap();
+    let n = ui.page(|p| p.count("PostToolUse"));
+    let row = ui.find("hook-event-PostToolUse");
+    assert_eq!(
+        row.name(),
+        Some(format!("PostToolUse \u{2014} {} {n}", spec.description).as_str())
+    );
+    // page.tsx:276-284: an icon button, named by its `title`.
+    for i in 0..2 {
+        let b = ui.find(&format!("hook-remove-PreToolUse-{i}"));
+        assert_eq!((b.role(), b.name()), (Some(Role::Button), Some("Remove")));
+        assert!(b.focusable() && b.clickable());
+    }
+    ui.click("hook-event-PreToolUse");
+    assert_eq!(ui.find("hook-event-PreToolUse").expanded(), Some(false));
+}
+
+#[test]
+fn the_add_form_s_selects_are_named_by_their_labels() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.click("hooks-add");
+    // page.tsx:541, :568: the `Field`'s `<label>`.
+    let event = ui.find("hook-form-event");
+    assert_eq!(
+        (event.role(), event.name(), event.expanded()),
+        (Some(Role::ComboBox), Some("Event"), Some(false))
+    );
+    let kind = ui.find("hook-form-type");
+    assert_eq!(
+        (kind.role(), kind.name()),
+        (Some(Role::ComboBox), Some("Handler type"))
+    );
+    assert!(!ui.drawn("hook-form-method"));
+    // page.tsx:614: the http handler's Method.
+    ui.click("hook-form-type");
+    ui.click("hook-form-type-option-http");
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().handler),
+        HandlerType::Http
+    );
+    let method = ui.find("hook-form-method");
+    assert_eq!(
+        (method.role(), method.name()),
+        (Some(Role::ComboBox), Some("Method"))
+    );
+    // page.tsx:582-588: the hint under the select is in the label too.
+    ui.click("hook-form-event");
+    assert_eq!(ui.find("hook-form-event").expanded(), Some(true));
+    ui.click("hook-form-event-option-PermissionRequest");
+    assert_eq!(
+        ui.find("hook-form-type").name(),
+        Some(
+            "Handler type agent handlers can't run on PermissionRequest \u{2014} use command or http."
+        )
+    );
+}
+
+#[test]
+fn the_add_form_s_toggles_and_buttons() {
+    let mut app = app();
+    let data = FixtureHooksData::demo();
+    let mut ui = open(&mut app, data);
+    ui.click("hooks-add");
+    // page.tsx:708-717, :819-832: checkboxes named by their `<label>`s; the
+    // `title` is the label's, so the checkbox has no description.
+    for (id, name) in [
+        ("async", "async"),
+        ("async-rewake", "asyncRewake"),
+        ("once", "once"),
+        ("onfailure-block", "onFailure: block"),
+    ] {
+        let t = ui.find(&format!("hook-form-toggle-{id}"));
+        assert_eq!(
+            (t.role(), t.name(), t.toggled()),
+            (Some(Role::CheckBox), Some(name), Some(Toggled::False)),
+            "{id}"
+        );
+        assert_eq!(t.description(), None, "{id}");
+        assert!(t.focusable() && t.clickable());
+    }
+    ui.click("hook-form-toggle-once");
+    assert_eq!(
+        ui.find("hook-form-toggle-once").toggled(),
+        Some(Toggled::True)
+    );
+    assert_eq!(
+        ui.find("hook-form-toggle-async").toggled(),
+        Some(Toggled::False)
+    );
+    // page.tsx:778-791.
+    let cancel = ui.find("hook-form-cancel");
+    assert_eq!(
+        (cancel.role(), cancel.name()),
+        (Some(Role::Button), Some("Cancel"))
+    );
+    let save = ui.find("hook-form-save");
+    assert_eq!(
+        (save.role(), save.name()),
+        (Some(Role::Button), Some("Save"))
+    );
+    assert!(!save.disabled());
+    assert!(save.focusable() && save.clickable());
+    // `disabled={submitting}`: marked, renamed, and out of the Tab order.
+    ui.data.hold(Gate::Add);
+    ui.screen(|s, w, cx| s.fill(Field::Command, "./notify.sh", w, cx));
+    ui.click("hook-form-save");
+    let save = ui.find("hook-form-save");
+    assert_eq!(
+        (save.role(), save.name()),
+        (Some(Role::Button), Some("Saving\u{2026}"))
+    );
+    assert!(save.disabled());
+    assert!(!save.focusable() && !save.clickable());
+    ui.data.release(Gate::Add);
+    ui.settle();
+    assert!(!ui.drawn("hook-form-save"), "the form closed");
+}
+
+#[test]
+fn tab_walks_the_header_in_the_dom_s_order_and_enter_presses() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    // 1: the Chat link (page.tsx:101).
+    ui.tab(1);
+    ui.press("enter");
+    assert_eq!(ui.events(), [HooksEvent::Navigate("/".into())]);
+    // 3: the Account radio (ScopeToggle.tsx:58), after Workspace.
+    ui.tab(2);
+    ui.press("space");
+    assert_eq!(ui.page(|p| p.ia_scope), IaScope::Account);
+    // 2: back one, the Workspace radio (ScopeToggle.tsx:43).
+    ui.keys("shift-tab");
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.ia_scope), IaScope::Workspace);
+    // 4: the search field (page.tsx:114): typing goes to it.
+    ui.tab(2);
+    ui.cx.simulate_input("zzz");
+    ui.settle();
+    assert_eq!(ui.page(|p| p.query.clone()), "zzz");
+    // 5: its Clear button (page.tsx:122), there now.
+    ui.tab(1);
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.query.clone()), "");
+    assert_eq!(ui.events().len(), 1, "no second navigation");
+}
+
+#[test]
+fn tab_goes_on_to_refresh_add_the_scope_bar_and_the_form() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    // Chat, Workspace, Account, the search field, then 5: Refresh
+    // (page.tsx:133).
+    ui.tab(5);
+    assert_eq!(ui.lists(), 1);
+    ui.press("enter");
+    assert_eq!(ui.lists(), 2);
+    // 6: Add (page.tsx:139).
+    ui.tab(1);
+    ui.press("space");
+    assert!(ui.page(|p| p.form.is_some()));
+    // 8: Local (page.tsx:152), after Project.
+    ui.tab(2);
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.scope), SettingsScope::Local);
+    // 7: Project.
+    ui.keys("shift-tab");
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.scope), SettingsScope::Project);
+    // 9: disableAllHooks (page.tsx:168).
+    ui.tab(2);
+    ui.press("space");
+    assert!(ui.data.calls().contains(&Call::SetDisabled {
+        scope: SettingsScope::Project,
+        cwd: DEMO_CWD.into(),
+        disabled: true
+    }));
+    // The form comes before the rows (page.tsx:181): the Event select,
+    // the Matcher, the Handler type, the Command, the Timeout, then 15:
+    // the async toggle (page.tsx:708).
+    ui.tab(6);
+    ui.press("space");
+    assert!(ui.page(|p| p.form.as_ref().unwrap().is_on(Toggle::Async)));
+}

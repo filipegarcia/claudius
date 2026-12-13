@@ -1,0 +1,1423 @@
+//! The dialogs' accessibility (U22j) through claudius-a11y's probe and the
+//! keyboard: the directory picker (its frame, the toolbar, the crumbs, the
+//! rows, the create row, the footer, the TCC heads-up), the form (its
+//! frame, Browse…, the icon section, the Model button and its list, the
+//! selects' names, Advanced and its checkboxes, the footer), the context
+//! menu (a Menu of MenuItems), the move-sessions prompt and the welcome
+//! page. Names, roles and states are the React components'; Tab reaches the
+//! controls in the TS DOM order and Enter or Space presses the focused one.
+//! macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+
+use claudius_a11y::{Role, Toggled, probe};
+use claudius_gpui_theme::ThemeName;
+use claudius_workspaces_ui::fixture::{FixtureWorkspacesData, sample_workspace};
+use claudius_workspaces_ui::form::{Field, IconKind};
+use claudius_workspaces_ui::menu::Dialog;
+use claudius_workspaces_ui::move_sessions::MoveSessionsPreview;
+use claudius_workspaces_ui::types::{PRESET_COLORS, WorkspaceInfo};
+use claudius_workspaces_ui::view::Colors;
+use claudius_workspaces_ui::view::form::FormSelect;
+use claudius_workspaces_ui::view::move_sessions::{MoveAnswer, move_sessions_prompt};
+use claudius_workspaces_ui::welcome::{Panel, Phase};
+use claudius_workspaces_ui::{
+    DirectoryPicker, FormEvent, MenuEvent, PickerEvent, WelcomeEvent, WelcomeScreen, WorkspaceForm,
+    WorkspaceMenu, WorkspacesData,
+};
+use gpui::{
+    AppContext as _, Bounds, Context, Entity, EventEmitter, IntoElement, KeyDownEvent, KeyUpEvent,
+    Keystroke, Modifiers, Render, TestAppContext, TestDispatcher, VisualTestContext, Window,
+    WindowBounds, WindowOptions, px, size,
+};
+use gpui_apple::AppleTextSystem;
+use serde_json::{Value, json};
+
+const HOME: &str = "/Users/demo";
+
+struct Ui<V, E> {
+    view: Entity<V>,
+    data: FixtureWorkspacesData,
+    events: Arc<Mutex<Vec<E>>>,
+    cx: VisualTestContext,
+}
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+        // Escape on an overlay (the app binds it).
+        claudius_overlays::bind(cx);
+    });
+    cx
+}
+
+fn open<V, E>(
+    app: &mut TestAppContext,
+    data: FixtureWorkspacesData,
+    make: impl FnOnce(Arc<dyn WorkspacesData>, &mut Context<V>) -> V + 'static,
+) -> Ui<V, E>
+where
+    V: Render + EventEmitter<E> + 'static,
+    E: Clone + 'static,
+{
+    probe::enable();
+    let d: Arc<dyn WorkspacesData> = Arc::new(data.clone());
+    let (handle, view) = app
+        .update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    gpui::point(px(0.), px(0.)),
+                    size(px(1280.), px(2400.)),
+                ))),
+                ..WindowOptions::default()
+            };
+            gpui_kit::open_window(options, cx, |_window, cx| cx.new(|cx| make(d, cx)))
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1280.), px(2400.)));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, ev: &E, _| {
+            sink.lock().unwrap().push(ev.clone());
+        })
+        .detach();
+    });
+    let mut ui = Ui {
+        view,
+        data,
+        events,
+        cx,
+    };
+    ui.settle();
+    ui
+}
+
+fn sel(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+impl<V: 'static, E: Clone> Ui<V, E> {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn drawn(&mut self, selector: &str) -> bool {
+        self.cx.debug_bounds(sel(selector)).is_some()
+    }
+
+    fn click(&mut self, selector: &str) {
+        let at = self
+            .cx
+            .debug_bounds(sel(selector))
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+            .center();
+        self.cx.simulate_click(at, Modifiers::none());
+        self.settle();
+    }
+
+    /// `n` presses of Tab. gpui-base binds Tab in its `Root` context, which
+    /// a keystroke only reaches from a focus inside it: so a Tab in a
+    /// window with no focus is `Window::focus_next`, what that binding
+    /// runs.
+    fn tab(&mut self, n: usize) {
+        for _ in 0..n {
+            let focused = self.cx.update(|window, cx| window.focused(cx).is_some());
+            if focused {
+                self.cx.simulate_keystrokes("tab");
+            } else {
+                self.cx.update(|window, cx| window.focus_next(cx));
+            }
+            self.settle();
+        }
+    }
+
+    /// A key's press and release (GPUI clicks on the release).
+    fn press(&mut self, key: &'static str) {
+        let keystroke = Keystroke::parse(key).unwrap();
+        self.cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        self.cx.simulate_event(KeyUpEvent { keystroke });
+        self.settle();
+    }
+
+    fn find(&mut self, id: &str) -> probe::Snapshot {
+        self.cx
+            .update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("{id} wasn't drawn"))
+    }
+
+    fn found(&mut self, id: &str) -> bool {
+        self.cx
+            .update(|window, _| probe::find(window, id))
+            .is_some()
+    }
+
+    /// A drawn element's role and name.
+    fn named(&mut self, id: &str) -> (Option<Role>, Option<String>) {
+        let s = self.find(id);
+        (s.role(), s.name().map(str::to_owned))
+    }
+
+    /// An enabled Button with this name, reachable and pressable.
+    fn assert_button(&mut self, id: &str, name: &str) {
+        let s = self.find(id);
+        assert_eq!(
+            (s.role(), s.name()),
+            (Some(Role::Button), Some(name)),
+            "{id}"
+        );
+        assert!(s.focusable() && s.clickable(), "{id} is reachable");
+        assert!(!s.disabled(), "{id} is enabled");
+    }
+
+    /// A `disabled` Button with this name: marked, and out of the Tab
+    /// order with no click.
+    fn assert_disabled_button(&mut self, id: &str, name: &str) {
+        let s = self.find(id);
+        assert_eq!(
+            (s.role(), s.name()),
+            (Some(Role::Button), Some(name)),
+            "{id}"
+        );
+        assert!(s.disabled(), "{id} is disabled");
+        assert!(!s.focusable() && !s.clickable(), "{id} is out of reach");
+    }
+
+    fn with<T>(&mut self, f: impl FnOnce(&mut V, &mut Window, &mut Context<V>) -> T) -> T {
+        let view = self.view.clone();
+        let out = self
+            .cx
+            .update(|window, cx| view.update(cx, |v, cx| f(v, window, cx)));
+        self.settle();
+        out
+    }
+
+    fn read<T>(&mut self, f: impl FnOnce(&V) -> T) -> T {
+        let view = self.view.clone();
+        self.cx.read(|cx| f(view.read(cx)))
+    }
+
+    fn take_events(&mut self) -> Vec<E> {
+        std::mem::take(&mut *self.events.lock().unwrap())
+    }
+}
+
+// ---- the directory picker ---------------------------------------------------------
+
+type PickerUi = Ui<DirectoryPicker, PickerEvent>;
+
+fn picker(app: &mut TestAppContext, data: FixtureWorkspacesData, at: Option<&str>) -> PickerUi {
+    let at = at.map(str::to_owned);
+    open(app, data, move |d, cx| {
+        DirectoryPicker::new(d, at, Vec::new(), ThemeName::Dark, cx)
+    })
+}
+
+fn listed(ui: &mut PickerUi) -> String {
+    ui.read(|p| p.model().subtitle())
+}
+
+#[test]
+fn the_picker_is_a_dialog_named_by_its_title() {
+    let mut app = app();
+    let mut ui = picker(&mut app, FixtureWorkspacesData::demo(), None);
+    // DirectoryPicker.tsx:347: `<Overlay title="Pick a folder">`.
+    let frame = ui.find("dir-picker");
+    assert_eq!(
+        (frame.role(), frame.name()),
+        (Some(Role::Dialog), Some("Pick a folder"))
+    );
+    assert!(frame.modal());
+}
+
+#[test]
+fn the_picker_s_toolbar_crumbs_rows_and_footer_are_named_buttons() {
+    let mut app = app();
+    let mut ui = picker(
+        &mut app,
+        FixtureWorkspacesData::demo(),
+        Some("/Users/demo/projects"),
+    );
+    // DirectoryPicker.tsx:349-379: icon buttons named by their titles.
+    ui.assert_button("dir-picker-home", "Home");
+    ui.assert_button("dir-picker-up", "Up");
+    ui.assert_button("dir-picker-refresh", "Refresh");
+    ui.assert_button("directory-picker-new-folder", "New folder here");
+    // :382-388: "/", Users, demo, projects.
+    for (i, label) in ["/", "Users", "demo", "projects"].into_iter().enumerate() {
+        ui.assert_button(&format!("dir-picker-crumb-{i}"), label);
+    }
+    // :455-477: a row is named by its folder.
+    for (i, name) in ["claudius", "notes", "website"].into_iter().enumerate() {
+        let id = format!("dir-picker-entry-{i}");
+        ui.assert_button(&id, name);
+        assert_eq!(ui.find(&id).description(), None);
+    }
+    // :486-498.
+    ui.assert_button("dir-picker-cancel", "Cancel");
+    ui.assert_button("dir-picker-pick", "Pick this folder");
+    // A protected row: "macOS-protected" is part of its text, its `title`
+    // the description.
+    ui.click("dir-picker-home");
+    assert_eq!(listed(&mut ui), HOME);
+    ui.assert_button(
+        "directory-picker-protected-entry-0",
+        "Desktop macOS-protected",
+    );
+    assert_eq!(
+        ui.find("directory-picker-protected-entry-0").description(),
+        Some("macOS-protected \u{2014} Claudius will ask before reading this folder")
+    );
+    ui.assert_button("dir-picker-entry-4", "projects");
+}
+
+#[test]
+fn the_picker_s_disabled_buttons_are_marked_and_out_of_the_tab_order() {
+    let mut app = app();
+    // The fixture's home has no parent: Up is disabled (:358).
+    let mut ui = picker(&mut app, FixtureWorkspacesData::demo(), None);
+    assert_eq!(listed(&mut ui), HOME);
+    ui.assert_disabled_button("dir-picker-up", "Up");
+    ui.assert_button("directory-picker-new-folder", "New folder here");
+    // The create row: New folder is disabled while it shows (:373), Create
+    // until there is a name (:433).
+    ui.click("directory-picker-new-folder");
+    assert!(ui.drawn("directory-picker-create-row"));
+    ui.assert_disabled_button("directory-picker-new-folder", "New folder here");
+    ui.assert_disabled_button("dir-picker-create", "Create");
+    ui.assert_button("dir-picker-create-cancel", "Cancel");
+    ui.with(|p, window, cx| p.type_new_name("fresh", window, cx));
+    ui.assert_button("dir-picker-create", "Create");
+    // Nothing loaded: "Pick this folder" is disabled (:494), and so is New
+    // folder.
+    let data = FixtureWorkspacesData::demo();
+    data.fail_list(Some("permission denied"));
+    let mut ui = picker(&mut app, data, None);
+    assert!(ui.read(|p| p.model().data.is_none()));
+    ui.assert_disabled_button("dir-picker-pick", "Pick this folder");
+    ui.assert_disabled_button("directory-picker-new-folder", "New folder here");
+    ui.assert_disabled_button("dir-picker-up", "Up");
+    // Home and Refresh are not `disabled` in the TS (:349, :364).
+    ui.assert_button("dir-picker-home", "Home");
+    ui.assert_button("dir-picker-refresh", "Refresh");
+}
+
+#[test]
+fn the_heads_up_s_buttons_are_named() {
+    let mut app = app();
+    let mut ui = picker(&mut app, FixtureWorkspacesData::demo(), None);
+    ui.click("directory-picker-protected-entry-0");
+    assert!(ui.drawn("tcc-heads-up-modal"));
+    // DirectoryPicker.tsx:573-587.
+    ui.assert_button("tcc-heads-up-cancel", "Cancel");
+    ui.assert_button("tcc-heads-up-continue", "Continue");
+}
+
+// ---- the form -------------------------------------------------------------------
+
+type FormUi = Ui<WorkspaceForm, FormEvent>;
+
+fn form(app: &mut TestAppContext, data: FixtureWorkspacesData, initial: Option<Value>) -> FormUi {
+    let initial = initial.map(|v| WorkspaceInfo::from_json(&v).unwrap());
+    open(app, data, move |d, cx| {
+        WorkspaceForm::new(d, initial, Vec::new(), ThemeName::Dark, cx)
+    })
+}
+
+fn png() -> Vec<u8> {
+    let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 80, 40, 255]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+#[test]
+fn the_form_is_a_dialog_named_by_its_title() {
+    let mut app = app();
+    // WorkspaceForm.tsx:318: "New workspace", or "Edit <name>".
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    let frame = ui.find("ws-form");
+    assert_eq!(
+        (frame.role(), frame.name()),
+        (Some(Role::Dialog), Some("New workspace"))
+    );
+    assert!(frame.modal());
+    let w = sample_workspace(
+        "wks_000000000001",
+        "Claudius",
+        "/Users/demo/projects/claudius",
+        "#5588dd",
+    );
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), Some(w));
+    assert_eq!(ui.find("ws-form").name(), Some("Edit Claudius"));
+}
+
+#[test]
+fn the_form_s_buttons_have_their_names_and_states() {
+    let mut app = app();
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    // WorkspaceForm.tsx:340-347: its text, the `title` its description.
+    ui.assert_button("ws-form-browse", "Browse\u{2026}");
+    assert_eq!(
+        ui.find("ws-form-browse").description(),
+        Some("Browse for folder")
+    );
+    // :488-511: named by the "Model" `<label>`; `aria-expanded`.
+    ui.assert_button("ws-form-model", "Model");
+    assert_eq!(ui.find("ws-form-model").expanded(), Some(false));
+    ui.click("ws-form-model");
+    assert_eq!(ui.find("ws-form-model").expanded(), Some(true));
+    ui.click("ws-form-model");
+    assert_eq!(ui.find("ws-form-model").expanded(), Some(false));
+    // :551-563: "Advanced", `aria-expanded`.
+    ui.assert_button("ws-form-advanced", "Advanced");
+    assert_eq!(ui.find("ws-form-advanced").expanded(), Some(false));
+    ui.click("ws-form-advanced");
+    assert_eq!(ui.find("ws-form-advanced").expanded(), Some(true));
+    // :779-791: Save is `disabled` without a name and a root.
+    ui.assert_button("ws-form-cancel", "Cancel");
+    ui.assert_disabled_button("ws-form-save", "Save");
+    ui.with(|f, window, cx| f.type_into(Field::Name, "Demo", window, cx));
+    ui.assert_disabled_button("ws-form-save", "Save");
+    ui.with(|f, window, cx| f.type_into(Field::RootPath, "/Users/demo/projects", window, cx));
+    ui.assert_button("ws-form-save", "Save");
+}
+
+#[test]
+fn the_icon_section_s_buttons() {
+    let mut app = app();
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    // WorkspaceForm.tsx:353-374.
+    ui.assert_button("icon-kind-letter", "Letter");
+    ui.assert_button("icon-kind-image", "Image");
+    // :392-400: the swatches are buttons the TS gives no name.
+    assert_eq!(PRESET_COLORS.len(), 8);
+    for col in PRESET_COLORS {
+        ui.assert_button(&format!("icon-color-{}", &col[1..]), "");
+    }
+    // :455-461, :430-440 (an icon button named by its `title`).
+    ui.click("icon-kind-image");
+    assert_eq!(ui.read(|f| f.model().icon.kind), IconKind::Image);
+    ui.assert_button("icon-choose", "Choose image\u{2026}");
+    assert!(!ui.found("icon-remove"));
+    ui.with(|f, _, cx| f.pick_image(png(), "logo.png", cx));
+    ui.assert_button("icon-remove", "Remove");
+}
+
+#[test]
+fn the_model_list_is_a_listbox_of_options_that_say_which_is_selected() {
+    let mut app = app();
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    ui.click("ws-form-model");
+    // ModelPicker.tsx:397.
+    assert_eq!(
+        ui.named("ws-form-model-list"),
+        (Some(Role::ListBox), Some("Available models".to_owned()))
+    );
+    // :400-406: "Inherit machine default" is the selected one while no
+    // model is set.
+    let inherit = ui.find("ws-form-model-inherit");
+    assert_eq!(
+        (inherit.role(), inherit.name(), inherit.selected()),
+        (
+            Some(Role::ListBoxOption),
+            Some("Inherit machine default"),
+            Some(true)
+        )
+    );
+    assert!(inherit.focusable() && inherit.clickable());
+    // :439-445: a model's row is named by its text (the name, then the
+    // description).
+    let models = [
+        "Default (recommended) Whichever model the SDK currently advertises as default.",
+        "Opus Most capable for complex work",
+        "Haiku Fastest for quick answers",
+    ];
+    for (i, name) in models.into_iter().enumerate() {
+        let row = ui.find(&format!("ws-form-model-{i}"));
+        assert_eq!(row.role(), Some(Role::ListBoxOption), "{i}");
+        assert_eq!(row.name(), Some(name), "{i}");
+        assert_eq!(row.selected(), Some(false), "{i}");
+        assert!(row.focusable() && row.clickable(), "{i}");
+    }
+    // The picked one is the selected one when the list opens again.
+    ui.click("ws-form-model-1");
+    ui.click("ws-form-model");
+    assert_eq!(ui.find("ws-form-model-1").selected(), Some(true));
+    assert_eq!(ui.find("ws-form-model-0").selected(), Some(false));
+    assert_eq!(ui.find("ws-form-model-inherit").selected(), Some(false));
+}
+
+#[test]
+fn the_selects_are_named_by_their_labels() {
+    let mut app = app();
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    // WorkspaceForm.tsx:513, :532 (`Field`'s `<label>`).
+    assert_eq!(
+        ui.named("ws-form-mode"),
+        (Some(Role::ComboBox), Some("Permission mode".to_owned()))
+    );
+    assert_eq!(
+        ui.named("ws-form-agent"),
+        (Some(Role::ComboBox), Some("Agent".to_owned()))
+    );
+    assert_eq!(ui.read(|f| f.select_open()), None::<FormSelect>);
+}
+
+#[test]
+fn the_advanced_checkboxes_are_named_by_their_labels_and_say_whether_they_are_checked() {
+    let mut app = app();
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    ui.click("ws-form-advanced");
+    // WorkspaceForm.tsx:614-722: the `<label>`'s whole text.
+    let boxes = [
+        (
+            "ws-form-sandbox",
+            "Sandbox shell commands Linux only (bubblewrap); no-op on macOS.",
+        ),
+        (
+            "ws-form-1m",
+            "1M context window Only needed for Sonnet 4/4.5; newer models include 1M by default. Significantly higher cost.",
+        ),
+        (
+            "ws-form-ephemeral",
+            "Ephemeral sessions Not saved to disk \u{2014} can't be resumed or shown in history.",
+        ),
+        (
+            "workspace-restricted-mode",
+            "Restricted mode Blocks command/code tools (Bash) and web fetch, and refuses bypass-permissions. File edits stay confined to the workspace.",
+        ),
+    ];
+    for (id, name) in boxes {
+        let b = ui.find(id);
+        assert_eq!(
+            (b.role(), b.name()),
+            (Some(Role::CheckBox), Some(name)),
+            "{id}"
+        );
+        assert_eq!(b.toggled(), Some(Toggled::False), "{id}");
+        assert!(b.focusable() && b.clickable(), "{id}");
+    }
+    // Sandbox on shows its two nested ones.
+    assert!(!ui.found("ws-form-sandbox-nofs"));
+    ui.click("ws-form-sandbox");
+    assert_eq!(ui.find("ws-form-sandbox").toggled(), Some(Toggled::True));
+    let nested = [
+        (
+            "ws-form-sandbox-nofs",
+            "Skip filesystem isolation Keeps network egress control; commands see the real filesystem.",
+        ),
+        (
+            "workspace-sandbox-strict",
+            "Strict allow-list Deny every domain not listed above (instead of adding to the defaults).",
+        ),
+    ];
+    for (id, name) in nested {
+        let b = ui.find(id);
+        assert_eq!(
+            (b.role(), b.name()),
+            (Some(Role::CheckBox), Some(name)),
+            "{id}"
+        );
+        assert_eq!(b.toggled(), Some(Toggled::False), "{id}");
+        ui.click(id);
+        assert_eq!(ui.find(id).toggled(), Some(Toggled::True), "{id}");
+    }
+    ui.click("workspace-restricted-mode");
+    assert_eq!(
+        ui.find("workspace-restricted-mode").toggled(),
+        Some(Toggled::True)
+    );
+    ui.click("workspace-restricted-mode");
+    assert_eq!(
+        ui.find("workspace-restricted-mode").toggled(),
+        Some(Toggled::False)
+    );
+}
+
+// ---- the context menu ---------------------------------------------------------------
+
+type MenuUi = Ui<WorkspaceMenu, MenuEvent>;
+
+const WS_ID: &str = "wks_000000000001";
+
+fn menu(app: &mut TestAppContext, icon: Value, active: bool, unread: u32) -> MenuUi {
+    let data = FixtureWorkspacesData::demo();
+    let mut w = sample_workspace(
+        WS_ID,
+        "Claudius",
+        "/Users/demo/projects/claudius",
+        "#5588dd",
+    );
+    w["icon"] = icon;
+    data.add_workspace(w.clone());
+    let info = WorkspaceInfo::from_json(&w).unwrap();
+    open(app, data, move |d, cx| {
+        WorkspaceMenu::new(d, info, (60., 120.), active, unread, ThemeName::Dark, cx)
+    })
+}
+
+fn letter_icon() -> Value {
+    json!({"kind": "letter", "letter": "C", "color": "#5588dd"})
+}
+
+#[test]
+fn the_menu_is_a_named_menu_of_menu_items() {
+    let mut app = app();
+    let mut ui = menu(&mut app, json!({"kind": "image"}), true, 3);
+    // WorkspaceContextMenu.tsx:132-133.
+    assert_eq!(
+        ui.named("ws-menu"),
+        (Some(Role::Menu), Some("Claudius options".to_owned()))
+    );
+    // :268-271: `MenuButton`s, named by their label then their sublabel.
+    let items = [
+        ("ws-menu-rename", "Rename\u{2026}"),
+        ("ws-menu-letter", "Use letter icon"),
+        (
+            "ws-menu-settings",
+            "Open settings\u{2026} Edit name, root, icon\u{2026}",
+        ),
+        (
+            "ws-menu-clear",
+            "Clear 3 notifications Marks them read \u{2014} the tile badge clears",
+        ),
+        (
+            "ws-menu-delete",
+            "Delete workspace Active \u{2014} Claudius will switch to another workspace",
+        ),
+    ];
+    for (id, name) in items {
+        let i = ui.find(id);
+        assert_eq!(
+            (i.role(), i.name()),
+            (Some(Role::MenuItem), Some(name)),
+            "{id}"
+        );
+        assert!(i.focusable() && i.clickable(), "{id}");
+    }
+    // :168-173: `aria-label="Use color #…"`, the `title` the color.
+    for col in PRESET_COLORS {
+        let s = ui.find(&format!("ws-menu-color-{}", &col[1..]));
+        assert_eq!(s.role(), Some(Role::MenuItem), "{col}");
+        assert_eq!(s.name(), Some(format!("Use color {col}").as_str()));
+        assert_eq!(s.description(), Some(col));
+        assert!(s.focusable() && s.clickable(), "{col}");
+    }
+    // A letter icon, not active: the other sublabels.
+    let mut ui = menu(&mut app, letter_icon(), false, 0);
+    assert!(!ui.found("ws-menu-letter"));
+    assert!(!ui.found("ws-menu-clear"));
+    assert_eq!(
+        ui.find("ws-menu-settings").name(),
+        Some("Open settings\u{2026} Edit name, root, image icon\u{2026}")
+    );
+    assert_eq!(
+        ui.find("ws-menu-delete").name(),
+        Some("Delete workspace Sessions and files on disk are untouched")
+    );
+}
+
+// ---- the move-sessions prompt --------------------------------------------------------
+
+struct MoveHost {
+    preview: MoveSessionsPreview,
+    answers: Arc<Mutex<Vec<MoveAnswer>>>,
+}
+
+impl EventEmitter<()> for MoveHost {}
+
+impl Render for MoveHost {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let answers = self.answers.clone();
+        let c = Colors::of(ThemeName::Dark);
+        move_sessions_prompt(
+            &self.preview,
+            &c,
+            std::rc::Rc::new(move |a, _, _| answers.lock().unwrap().push(a)),
+            window,
+            cx,
+        )
+    }
+}
+
+fn move_prompt(
+    app: &mut TestAppContext,
+    count: Option<u64>,
+) -> (Ui<MoveHost, ()>, Arc<Mutex<Vec<MoveAnswer>>>) {
+    let answers = Arc::new(Mutex::new(Vec::new()));
+    let sink = answers.clone();
+    let ui = open(app, FixtureWorkspacesData::new("/h"), move |_, _| {
+        MoveHost {
+            preview: MoveSessionsPreview {
+                count,
+                busy: 0,
+                shared_with: Vec::new(),
+                from: "/h/old".into(),
+                to: "/h/new".into(),
+            },
+            answers: sink,
+        }
+    });
+    (ui, answers)
+}
+
+#[test]
+fn the_move_prompt_is_a_named_dialog_with_three_named_buttons() {
+    let mut app = app();
+    let (mut ui, _) = move_prompt(&mut app, Some(3));
+    // MoveSessionsPrompt.tsx:33.
+    let frame = ui.find("move-sessions");
+    assert_eq!(
+        (frame.role(), frame.name()),
+        (
+            Some(Role::Dialog),
+            Some("Move sessions to the new root folder?")
+        )
+    );
+    assert!(frame.modal());
+    // :79-104.
+    ui.assert_button("move-sessions-cancel", "Cancel");
+    ui.assert_button("move-sessions-keep", "Don\u{2019}t move");
+    ui.assert_button("move-sessions-confirm", "Move 3 sessions");
+    let (mut ui, _) = move_prompt(&mut app, None);
+    ui.assert_button("move-sessions-confirm", "Move sessions");
+    let (mut ui, _) = move_prompt(&mut app, Some(1));
+    ui.assert_button("move-sessions-confirm", "Move 1 session");
+}
+
+// ---- welcome ---------------------------------------------------------------------
+
+type WelcomeUi = Ui<WelcomeScreen, WelcomeEvent>;
+
+fn welcome(
+    app: &mut TestAppContext,
+    accounts: bool,
+    setup: impl FnOnce(&FixtureWorkspacesData),
+) -> WelcomeUi {
+    let data = FixtureWorkspacesData::new("/Users/demo");
+    data.set_accounts(accounts);
+    setup(&data);
+    open(app, data, |d, cx| {
+        WelcomeScreen::new(d, ThemeName::Dark, cx)
+    })
+}
+
+fn phase(ui: &mut WelcomeUi) -> (Panel, Phase) {
+    ui.read(|w| (w.model().panel(), w.model().phase()))
+}
+
+#[test]
+fn the_welcome_page_s_calls_to_action_are_a_button_and_a_link() {
+    let mut app = app();
+    let mut ui = welcome(&mut app, true, |_| {});
+    // WelcomeSplash.tsx:218-226, :227-234.
+    ui.assert_button("welcome-create-workspace", "Open a workspace");
+    let link = ui.find("welcome-community-link");
+    assert_eq!(
+        (link.role(), link.name()),
+        (Some(Role::Link), Some("Say hello in the community"))
+    );
+    assert!(link.focusable() && link.clickable());
+    assert!(!ui.found("welcome-login-btn"));
+}
+
+#[test]
+fn the_sign_in_controls_have_their_names_and_disabled_states() {
+    let mut app = app();
+    let mut ui = welcome(&mut app, false, |d| {
+        d.hold_oauth(true);
+        d.set_oauth_complete(Some(Ok(())));
+    });
+    // WelcomeSplash.tsx:146-158: `disabled={loginBusy}`.
+    ui.assert_button("welcome-login-btn", "Sign in with Claude");
+    ui.click("welcome-login-btn");
+    assert_eq!(phase(&mut ui), (Panel::SignIn, Phase::Starting));
+    ui.assert_disabled_button("welcome-login-btn", "Sign in with Claude");
+    ui.data.release_oauth();
+    ui.settle();
+    assert_eq!(phase(&mut ui), (Panel::Code, Phase::WaitingForCode));
+    // :183-190: Confirm is `disabled` without a code.
+    ui.assert_disabled_button("welcome-oauth-confirm", "Confirm");
+    // :193-200 an `<a>`, :201-211 a button.
+    let reopen = ui.find("welcome-oauth-reopen");
+    assert_eq!(
+        (reopen.role(), reopen.name()),
+        (Some(Role::Link), Some("Re-open sign-in page"))
+    );
+    assert!(reopen.focusable() && reopen.clickable());
+    ui.assert_button("welcome-oauth-cancel", "Cancel");
+    ui.with(|w, window, cx| w.type_code("abc#xyz", window, cx));
+    ui.assert_button("welcome-oauth-confirm", "Confirm");
+    // While the request is out its only content is the spinner: disabled,
+    // and the TS gives it no name then.
+    ui.data.hold_oauth(true);
+    ui.click("welcome-oauth-confirm");
+    assert_eq!(phase(&mut ui), (Panel::Code, Phase::Completing));
+    ui.assert_disabled_button("welcome-oauth-confirm", "");
+    ui.data.release_oauth();
+    ui.settle();
+    assert_eq!(phase(&mut ui), (Panel::None, Phase::Idle));
+}
+
+// ---- the keyboard -------------------------------------------------------------------
+//
+// Each row is a fresh view, `n` presses of Tab and one key: what the key
+// did says which control the focus is on. The orders are the TS's DOM
+// orders; an overlay's first stop is its frame's Close (Overlay.tsx).
+
+const PROJECTS: &str = "/Users/demo/projects";
+
+/// The listed path, the asked one, the create row, "Loading…", the events.
+type PickerState = (String, Option<String>, bool, bool, Vec<PickerEvent>);
+
+/// The Tabs, the control, and what a key on it leaves: the listed and the
+/// asked path, the create row, "Loading…", the events.
+type PickerRow = (
+    usize,
+    &'static str,
+    (String, Option<String>),
+    bool,
+    bool,
+    Vec<PickerEvent>,
+);
+
+/// The Tabs, the item, and what a key on it leaves: the open dialog, the
+/// stored icon, the events.
+type MenuRow = (usize, &'static str, Option<Dialog>, Value, Vec<MenuEvent>);
+
+fn picker_state(ui: &mut PickerUi) -> PickerState {
+    let (listed, target, creating, loading) = ui.read(|p| {
+        let m = p.model();
+        (m.subtitle(), m.target.clone(), m.creating, m.loading)
+    });
+    (listed, target, creating, loading, ui.take_events())
+}
+
+#[test]
+fn tab_reaches_the_picker_s_controls_in_the_dom_order_and_space_presses_them() {
+    let at = |p: &str| (p.to_owned(), Some(p.to_owned()));
+    let rest = (PROJECTS.to_owned(), Some(PROJECTS.to_owned()));
+    // DirectoryPicker.tsx:349-379 the toolbar, :382-388 the crumbs,
+    // :455-477 the rows, :486-498 the footer.
+    let rows: [PickerRow; 15] = [
+        (
+            1,
+            "Close",
+            rest.clone(),
+            false,
+            false,
+            vec![PickerEvent::Cancel],
+        ),
+        (2, "Home", at(HOME), false, false, vec![]),
+        (3, "Up", at(HOME), false, false, vec![]),
+        // The same folder again: "Loading…" and no request (the TS's).
+        (4, "Refresh", rest.clone(), false, true, vec![]),
+        (5, "New folder here", rest.clone(), true, false, vec![]),
+        // The fixture has no listing above its home: the ask is what shows.
+        (
+            6,
+            "crumb /",
+            (PROJECTS.to_owned(), Some("/".to_owned())),
+            false,
+            false,
+            vec![],
+        ),
+        (
+            7,
+            "crumb Users",
+            (PROJECTS.to_owned(), Some("/Users".to_owned())),
+            false,
+            false,
+            vec![],
+        ),
+        (8, "crumb demo", at(HOME), false, false, vec![]),
+        (9, "crumb projects", rest.clone(), false, true, vec![]),
+        (
+            10,
+            "claudius",
+            at("/Users/demo/projects/claudius"),
+            false,
+            false,
+            vec![],
+        ),
+        (
+            11,
+            "notes",
+            at("/Users/demo/projects/notes"),
+            false,
+            false,
+            vec![],
+        ),
+        (
+            12,
+            "website",
+            at("/Users/demo/projects/website"),
+            false,
+            false,
+            vec![],
+        ),
+        (
+            13,
+            "Cancel",
+            rest.clone(),
+            false,
+            false,
+            vec![PickerEvent::Cancel],
+        ),
+        (
+            14,
+            "Pick this folder",
+            rest.clone(),
+            false,
+            false,
+            vec![PickerEvent::Pick(PROJECTS.to_owned())],
+        ),
+        // And around to Close.
+        (
+            15,
+            "Close again",
+            rest.clone(),
+            false,
+            false,
+            vec![PickerEvent::Cancel],
+        ),
+    ];
+    for (n, what, (listed, target), creating, loading, events) in rows {
+        let mut app = app();
+        let mut ui = picker(&mut app, FixtureWorkspacesData::demo(), Some(PROJECTS));
+        ui.tab(n);
+        ui.press("space");
+        assert_eq!(
+            picker_state(&mut ui),
+            (listed, target, creating, loading, events),
+            "space on tab stop {n} ({what})"
+        );
+    }
+    // Home and Up are two stops: a folder deeper they part.
+    for (n, listed) in [(2, HOME), (3, PROJECTS)] {
+        let mut app = app();
+        let mut ui = picker(
+            &mut app,
+            FixtureWorkspacesData::demo(),
+            Some("/Users/demo/projects/claudius"),
+        );
+        ui.tab(n);
+        ui.press("enter");
+        assert_eq!(picker_state(&mut ui).0, listed, "enter on tab stop {n}");
+    }
+}
+
+#[test]
+fn the_create_row_sits_between_the_crumbs_and_the_rows_and_disabled_buttons_are_skipped() {
+    // The create row's field has the focus when it opens (:414-420); Tab
+    // goes on from there. Enter presses.
+    let open_row = |app: &mut TestAppContext| {
+        let mut ui = picker(app, FixtureWorkspacesData::demo(), Some(PROJECTS));
+        ui.click("directory-picker-new-folder");
+        ui.with(|p, window, cx| p.type_new_name("fresh", window, cx));
+        ui.take_events();
+        ui
+    };
+    let fresh = "/Users/demo/projects/fresh";
+    // (tabs, what, the listed path, the asked one, the row is open, its name)
+    let rows = [
+        // :432-441 Create, :442-452 Cancel, then the rows.
+        (1, "Create", fresh, fresh, false, "fresh"),
+        (2, "create Cancel", PROJECTS, PROJECTS, false, ""),
+        (
+            3,
+            "claudius",
+            "/Users/demo/projects/claudius",
+            "/Users/demo/projects/claudius",
+            true,
+            "fresh",
+        ),
+        // Past the footer and Close: Home, Up, Refresh, and then the
+        // crumbs: "New folder here" is disabled while the row shows.
+        (9, "Home", HOME, HOME, true, "fresh"),
+        (10, "Up", HOME, HOME, true, "fresh"),
+        (11, "Refresh", PROJECTS, PROJECTS, true, "fresh"),
+        (12, "crumb /", PROJECTS, "/", true, "fresh"),
+        (15, "crumb projects", PROJECTS, PROJECTS, true, "fresh"),
+        // The field again: Enter in it creates (:424-427).
+        (16, "the field", fresh, fresh, false, "fresh"),
+    ];
+    for (n, what, listed, target, creating, name) in rows {
+        let mut app = app();
+        let mut ui = open_row(&mut app);
+        ui.tab(n);
+        ui.press("enter");
+        let got = ui.read(|p| {
+            let m = p.model();
+            (
+                m.subtitle(),
+                m.target.clone().unwrap_or_default(),
+                m.creating,
+                m.new_name.clone(),
+            )
+        });
+        assert_eq!(
+            got,
+            (
+                listed.to_owned(),
+                target.to_owned(),
+                creating,
+                name.to_owned()
+            ),
+            "enter on tab stop {n} ({what})"
+        );
+    }
+}
+
+#[test]
+fn the_heads_up_keeps_the_focus_and_its_buttons_answer_to_space() {
+    let heads_up = |app: &mut TestAppContext| {
+        let mut ui = picker(app, FixtureWorkspacesData::demo(), None);
+        ui.click("directory-picker-protected-entry-0");
+        assert!(ui.read(|p| p.model().pending_tcc.is_some()));
+        ui.take_events();
+        ui
+    };
+    let acked =
+        |ui: &mut PickerUi| ui.read(|p| (p.model().pending_tcc.is_some(), p.model().acked.clone()));
+    let desktop = vec!["Desktop".to_owned()];
+    // DirectoryPicker.tsx:573-587: Cancel, Continue. A third Tab is back
+    // on the heads-up itself, so the fifth is Continue again: the focus
+    // doesn't reach the picker under it.
+    for (n, open, list, what) in [
+        (1, false, vec![], "Cancel"),
+        (2, false, desktop.clone(), "Continue"),
+        (4, false, vec![], "Cancel again"),
+        (5, false, desktop.clone(), "Continue again"),
+    ] {
+        let mut app = app();
+        let mut ui = heads_up(&mut app);
+        ui.tab(n);
+        ui.press("space");
+        assert_eq!(
+            acked(&mut ui),
+            (open, list.clone()),
+            "space on tab stop {n} ({what})"
+        );
+        let events = ui.take_events();
+        if list.is_empty() {
+            assert_eq!(events, vec![], "{what}");
+            assert_eq!(listed(&mut ui), HOME, "{what}");
+        } else {
+            assert_eq!(events, vec![PickerEvent::Acked(list)], "{what}");
+            assert_eq!(listed(&mut ui), "/Users/demo/Desktop", "{what}");
+        }
+    }
+    // Enter continues wherever the focus is, on Cancel too (the TS's
+    // window listener, :545-548).
+    let mut app = app();
+    let mut ui = heads_up(&mut app);
+    ui.tab(1);
+    ui.press("enter");
+    assert_eq!(acked(&mut ui), (false, desktop));
+}
+
+/// What a key on the form did.
+#[derive(Debug, PartialEq, Default, Clone)]
+struct FormState {
+    kind: Option<IconKind>,
+    color: String,
+    model_list: bool,
+    model: String,
+    select: Option<FormSelect>,
+    advanced: bool,
+    picker: bool,
+    /// sandbox, its two nested ones, 1M, ephemeral, restricted.
+    boxes: [bool; 6],
+    events: Vec<FormEvent>,
+}
+
+fn form_state(ui: &mut FormUi) -> FormState {
+    let mut s = ui.read(|f| {
+        let m = f.model();
+        FormState {
+            kind: Some(m.icon.kind),
+            color: m.icon.color.clone(),
+            model_list: m.show_model_picker,
+            model: m.default_model.clone(),
+            select: f.select_open(),
+            advanced: m.show_advanced,
+            picker: m.show_picker,
+            boxes: [
+                m.sandbox,
+                m.sandbox_no_fs,
+                m.sandbox_strict,
+                m.one_m,
+                m.ephemeral,
+                m.restricted,
+            ],
+            events: Vec::new(),
+        }
+    });
+    s.events = ui.take_events();
+    s
+}
+
+#[test]
+fn tab_reaches_the_form_s_controls_in_the_dom_order_and_space_presses_them() {
+    let mut first = app();
+    let start = form_state(&mut form(&mut first, FixtureWorkspacesData::demo(), None));
+    assert_eq!(start.kind, Some(IconKind::Letter));
+    assert_eq!(start.color, PRESET_COLORS[0]);
+    let with = |f: &dyn Fn(&mut FormState)| {
+        let mut s = start.clone();
+        f(&mut s);
+        s
+    };
+    // WorkspaceForm.tsx:326-347 name, root, Browse…; :353-400 the icon
+    // section; :488-548 Model, the two selects; :551 Advanced; :779-791
+    // the footer (Save is disabled: no name, no root).
+    let mut rows: Vec<(usize, &str, FormState)> = vec![
+        (1, "Close", with(&|s| s.events = vec![FormEvent::Cancel])),
+        (2, "Name", start.clone()),
+        (3, "Root folder", start.clone()),
+        (4, "Browse\u{2026}", with(&|s| s.picker = true)),
+        (5, "Letter", start.clone()),
+        (6, "Image", with(&|s| s.kind = Some(IconKind::Image))),
+        (7, "the letter", start.clone()),
+    ];
+    for (i, col) in PRESET_COLORS.iter().enumerate() {
+        rows.push((8 + i, "a color", with(&|s| s.color = (*col).to_owned())));
+    }
+    rows.extend([
+        (16, "Model", with(&|s| s.model_list = true)),
+        (
+            17,
+            "Permission mode",
+            with(&|s| s.select = Some(FormSelect::Mode)),
+        ),
+        (18, "Agent", with(&|s| s.select = Some(FormSelect::Agent))),
+        (19, "Advanced", with(&|s| s.advanced = true)),
+        (20, "Cancel", with(&|s| s.events = vec![FormEvent::Cancel])),
+        (
+            21,
+            "Close again",
+            with(&|s| s.events = vec![FormEvent::Cancel]),
+        ),
+    ]);
+    for (n, what, want) in rows {
+        let mut app = app();
+        let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+        ui.tab(n);
+        ui.press("space");
+        assert_eq!(form_state(&mut ui), want, "space on tab stop {n} ({what})");
+    }
+    // The fields take what is typed: the second stop is the name, the
+    // third the root, the seventh the letter.
+    for (n, field) in [(2, Field::Name), (3, Field::RootPath), (7, Field::Letter)] {
+        let mut app = app();
+        let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+        ui.tab(n);
+        ui.cx.simulate_input("q");
+        ui.settle();
+        // (The letter field starts with a letter: the typed one joins it.)
+        let got = ui.read(|f| f.model().field(field).to_owned());
+        assert!(got.contains('q'), "{field:?}: {got:?}");
+    }
+}
+
+#[test]
+fn an_enabled_save_is_the_form_s_last_tab_stop_and_enter_saves() {
+    let mut app = app();
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    ui.with(|f, window, cx| f.type_into(Field::Name, "Demo", window, cx));
+    ui.with(|f, window, cx| f.type_into(Field::RootPath, PROJECTS, window, cx));
+    ui.tab(21);
+    ui.press("enter");
+    let events = ui.take_events();
+    assert!(
+        matches!(events.as_slice(), [FormEvent::Created(_)]),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn the_open_model_list_and_the_advanced_boxes_are_in_the_tab_order() {
+    let ready = |app: &mut TestAppContext, model_list: bool, sandbox: bool| {
+        let mut ui = form(app, FixtureWorkspacesData::demo(), None);
+        ui.click("ws-form-advanced");
+        if sandbox {
+            ui.click("ws-form-sandbox");
+        }
+        if model_list {
+            ui.click("ws-form-model");
+        }
+        // The clicks left the focus where they were: start from none.
+        ui.cx.update(|window, cx| window.blur(cx));
+        ui.settle();
+        ui.take_events();
+        ui
+    };
+    // ModelPicker.tsx:400-445: the list follows the Model button.
+    for (n, key, model, open) in [
+        (16, "space", "", false),
+        (17, "enter", "", false),
+        (18, "space", "default", false),
+        (19, "enter", "opus", false),
+        (20, "space", "haiku", false),
+    ] {
+        let mut app = app();
+        let mut ui = ready(&mut app, true, false);
+        // A model that isn't "": "Inherit machine default" clears it.
+        ui.with(|f, _, cx| {
+            f.act(
+                |m| {
+                    m.default_model = "sonnet".into();
+                    Vec::new()
+                },
+                cx,
+            )
+        });
+        ui.tab(n);
+        ui.press(key);
+        let s = form_state(&mut ui);
+        let want_model = if n == 16 { "sonnet" } else { model };
+        assert_eq!(
+            (s.model.as_str(), s.model_list),
+            (want_model, open),
+            "{key} on tab stop {n}"
+        );
+    }
+    // WorkspaceForm.tsx:551 Advanced, :566-612 four fields, :614 the
+    // sandbox box, :676-722 1M, ephemeral, restricted.
+    let b = |i: usize| {
+        let mut boxes = [false; 6];
+        boxes[i] = true;
+        boxes
+    };
+    for (n, key, advanced, boxes) in [
+        (19, "space", false, [false; 6]),
+        (24, "space", true, b(0)),
+        (25, "enter", true, b(3)),
+        (26, "space", true, b(4)),
+        (27, "enter", true, b(5)),
+    ] {
+        let mut app = app();
+        let mut ui = ready(&mut app, false, false);
+        ui.tab(n);
+        ui.press(key);
+        let s = form_state(&mut ui);
+        assert_eq!(
+            (s.advanced, s.boxes),
+            (advanced, boxes),
+            "{key} on tab stop {n}"
+        );
+    }
+    // :630-644: with the sandbox on, "Skip filesystem isolation" follows
+    // it.
+    let mut app = app();
+    let mut ui = ready(&mut app, false, true);
+    ui.tab(25);
+    ui.press("space");
+    assert_eq!(
+        form_state(&mut ui).boxes,
+        [true, true, false, false, false, false]
+    );
+}
+
+#[test]
+fn tab_reaches_the_menu_s_items_in_the_dom_order_and_enter_or_space_presses_them() {
+    let icon_of = |ui: &mut MenuUi| ui.data.workspaces()[0]["icon"].clone();
+    // WorkspaceContextMenu.tsx:148 Rename…, :167-186 the colors, :189 Use
+    // letter icon, :198 settings, :211 clear, :229 delete.
+    let mut rows: Vec<MenuRow> = vec![(
+        1,
+        "Rename\u{2026}",
+        Some(Dialog::Rename),
+        json!({"kind": "image"}),
+        vec![],
+    )];
+    for (i, col) in PRESET_COLORS.iter().enumerate() {
+        rows.push((
+            2 + i,
+            "a color",
+            None,
+            json!({"kind": "letter", "letter": "C", "color": col}),
+            vec![MenuEvent::Changed, MenuEvent::Close],
+        ));
+    }
+    let id = || WS_ID.to_owned();
+    rows.extend([
+        (
+            10,
+            "Use letter icon",
+            None,
+            // An image icon has no color: the letter icon takes the first
+            // one (so this row and the first color's give the same icon).
+            json!({"kind": "letter", "letter": "C", "color": PRESET_COLORS[0]}),
+            vec![MenuEvent::Changed, MenuEvent::Close],
+        ),
+        (
+            11,
+            "Open settings\u{2026}",
+            None,
+            json!({"kind": "image"}),
+            vec![MenuEvent::OpenSettings(id()), MenuEvent::Close],
+        ),
+        (
+            12,
+            "Clear notifications",
+            None,
+            json!({"kind": "image"}),
+            vec![MenuEvent::ClearNotifications(id()), MenuEvent::Close],
+        ),
+        (
+            13,
+            "Delete workspace",
+            Some(Dialog::ConfirmDelete),
+            json!({"kind": "image"}),
+            vec![],
+        ),
+        // And around to the first.
+        (
+            14,
+            "Rename\u{2026} again",
+            Some(Dialog::Rename),
+            json!({"kind": "image"}),
+            vec![],
+        ),
+    ]);
+    for (n, what, dialog, icon, events) in rows {
+        let key = if n % 2 == 0 { "space" } else { "enter" };
+        let mut app = app();
+        let mut ui = menu(&mut app, json!({"kind": "image"}), true, 3);
+        ui.tab(n);
+        ui.press(key);
+        assert_eq!(
+            (
+                ui.read(|m| m.model().dialog.clone()),
+                icon_of(&mut ui),
+                ui.take_events()
+            ),
+            (dialog, icon, events),
+            "{key} on tab stop {n} ({what})"
+        );
+    }
+}
+
+#[test]
+fn tab_reaches_the_move_prompt_s_buttons_in_the_dom_order() {
+    // The frame's Close, then MoveSessionsPrompt.tsx:79-104.
+    for (n, key, answer) in [
+        (1, "space", MoveAnswer::Cancel),
+        (2, "enter", MoveAnswer::Cancel),
+        (3, "space", MoveAnswer::Keep),
+        (4, "enter", MoveAnswer::Move),
+        (4, "space", MoveAnswer::Move),
+    ] {
+        let mut app = app();
+        let (mut ui, answers) = move_prompt(&mut app, Some(3));
+        // Which of the two Cancels: the second stop is the footer's.
+        ui.tab(n);
+        ui.press(key);
+        assert_eq!(*answers.lock().unwrap(), [answer], "{key} on tab stop {n}");
+    }
+}
+
+#[test]
+fn tab_reaches_the_welcome_page_s_controls_in_the_dom_order() {
+    let community = || WelcomeEvent::Navigate("/community".to_owned());
+    // WelcomeSplash.tsx:218-234.
+    for (n, key, events) in [
+        (1, "enter", vec![WelcomeEvent::CreateWorkspace]),
+        (1, "space", vec![WelcomeEvent::CreateWorkspace]),
+        (2, "enter", vec![community()]),
+        (3, "space", vec![WelcomeEvent::CreateWorkspace]),
+    ] {
+        let mut app = app();
+        let mut ui = welcome(&mut app, true, |_| {});
+        ui.tab(n);
+        ui.press(key);
+        assert_eq!(ui.take_events(), events, "{key} on tab stop {n}");
+    }
+    // :146-158: the sign-in button comes first.
+    for (n, key, phase_after, events) in [
+        (1, "space", Phase::Starting, vec![]),
+        (2, "enter", Phase::Idle, vec![WelcomeEvent::CreateWorkspace]),
+        (3, "space", Phase::Idle, vec![community()]),
+    ] {
+        let mut app = app();
+        let mut ui = welcome(&mut app, false, |d| d.hold_oauth(true));
+        ui.tab(n);
+        ui.press(key);
+        assert_eq!(
+            phase(&mut ui),
+            (Panel::SignIn, phase_after),
+            "{key} on tab stop {n}"
+        );
+        assert_eq!(ui.take_events(), events, "{key} on tab stop {n}");
+    }
+}
+
+#[test]
+fn the_code_panel_s_controls_follow_its_field() {
+    let panel = |app: &mut TestAppContext| {
+        let mut ui = welcome(app, false, |d| {
+            d.set_oauth_complete(Some(Ok(())));
+            d.hold_oauth(true);
+        });
+        ui.click("welcome-login-btn");
+        ui.data.release_oauth();
+        ui.settle();
+        assert_eq!(phase(&mut ui), (Panel::Code, Phase::WaitingForCode));
+        ui.with(|w, window, cx| w.type_code("abc#xyz", window, cx));
+        ui.take_events();
+        ui
+    };
+    // WelcomeSplash.tsx:175-211: the field has the focus (`autoFocus`),
+    // then Confirm, the re-open link, Cancel; then the page's two.
+    for (n, key, after, events) in [
+        (0, "enter", (Panel::None, Phase::Idle), 0),
+        (1, "space", (Panel::None, Phase::Idle), 0),
+        (2, "enter", (Panel::Code, Phase::WaitingForCode), 1),
+        (3, "space", (Panel::SignIn, Phase::Idle), 0),
+        (4, "enter", (Panel::Code, Phase::WaitingForCode), 2),
+        (5, "space", (Panel::Code, Phase::WaitingForCode), 3),
+    ] {
+        let mut app = app();
+        let mut ui = panel(&mut app);
+        ui.tab(n);
+        ui.press(key);
+        assert_eq!(phase(&mut ui), after, "{key} on tab stop {n}");
+        let got = ui.take_events();
+        match events {
+            0 => assert_eq!(got, vec![], "{n}"),
+            1 => assert!(
+                matches!(got.as_slice(), [WelcomeEvent::External(_)]),
+                "{n}: {got:?}"
+            ),
+            2 => assert_eq!(got, vec![WelcomeEvent::CreateWorkspace], "{n}"),
+            _ => assert_eq!(
+                got,
+                vec![WelcomeEvent::Navigate("/community".to_owned())],
+                "{n}"
+            ),
+        }
+    }
+}

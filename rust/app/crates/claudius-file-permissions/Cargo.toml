@@ -11,6 +11,8 @@ publish = false
 # `CATEGORY_DIRS` (`tcc_protected`), libuv's error text (`node_fs`),
 # `JSON.parse` / `JSON.stringify(v, null, 2)` (`js_string`) and `Date.now()`.
 claudius-core.workspace = true
+# The modal's buttons: pressables with their role, name and state (U22j).
+claudius-a11y.workspace = true
 claudius-gpui-theme.workspace = true
 # The shared `Overlay` frame (`components/overlays/Overlay.tsx`) and its colours.
 claudius-overlays.workspace = true

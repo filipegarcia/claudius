@@ -4,6 +4,7 @@
 
 use std::rc::Rc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::fonts;
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
@@ -15,6 +16,7 @@ use gpui_kit::{
 
 use super::{Colors, a, h, hit, icon, step, tag};
 use crate::move_sessions::MoveSessionsPreview;
+use claudius_theme::Rgba;
 
 /// An answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,14 +88,18 @@ pub fn move_sessions_prompt(
         .child(div().my(px(4.)).child(icon("ArrowDown", 12., h(c.muted))))
         .child(div().truncate().child(p.to.clone()));
     let (panel, panel_2, muted, fg) = (h(c.panel), h(c.panel_2), h(c.muted), h(c.foreground));
-    let b = |id: &'static str, answer: MoveAnswer| {
+    // MoveSessionsPrompt.tsx:79-104: three `<button>`s, named by their
+    // text. `ring`: the focus ring's color.
+    let b = |id: &'static str, name: String, ring: Rgba, answer: MoveAnswer| {
         let on = on.clone();
         hit(id)
             .rounded(px(6.))
             .px(px(12.))
             .py(px(6.))
             .cursor_pointer()
+            .pressable(Role::Button, name, ring)
             .on_click(move |_, window, cx| on(answer, window, cx))
+            .a11y()
     };
     let buttons = div()
         .flex()
@@ -102,28 +108,45 @@ pub fn move_sessions_prompt(
         .gap(px(8.))
         .pt(px(4.))
         .child(
-            b("move-sessions-cancel", MoveAnswer::Cancel)
-                .text_color(muted)
-                .hover(move |d| d.bg(panel_2).text_color(fg))
-                .child("Cancel"),
+            b(
+                "move-sessions-cancel",
+                "Cancel".into(),
+                c.accent,
+                MoveAnswer::Cancel,
+            )
+            .text_color(muted)
+            .hover(move |d| d.bg(panel_2).text_color(fg))
+            .child("Cancel"),
         )
         .child(
-            b("move-sessions-keep", MoveAnswer::Keep)
-                .border_1()
-                .border_color(h(c.border))
-                .bg(panel)
-                .hover(move |d| d.bg(panel_2))
-                .child("Don\u{2019}t move"),
+            b(
+                "move-sessions-keep",
+                "Don\u{2019}t move".into(),
+                c.accent,
+                MoveAnswer::Keep,
+            )
+            .border_1()
+            .border_color(h(c.border))
+            .bg(panel)
+            .hover(move |d| d.bg(panel_2))
+            .child("Don\u{2019}t move"),
         )
         .child(
-            b("move-sessions-confirm", MoveAnswer::Move)
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .bg(h(c.accent))
-                .text_color(h(step("white")))
-                .child(icon("FolderInput", 12., h(step("white"))))
-                .child(p.move_label()),
+            // The foreground's ring: the accent's would not show on the
+            // accent button.
+            b(
+                "move-sessions-confirm",
+                p.move_label(),
+                c.foreground,
+                MoveAnswer::Move,
+            )
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .bg(h(c.accent))
+            .text_color(h(step("white")))
+            .child(icon("FolderInput", 12., h(step("white"))))
+            .child(p.move_label()),
         );
     let body = tag(div(), "move-sessions-prompt")
         .flex()

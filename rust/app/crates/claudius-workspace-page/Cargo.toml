@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# The controls' roles, names, tab stops and focus ring (U22j).
+claudius-a11y.workspace = true
 # `JSON.stringify`, JS `trim` and truthiness.
 claudius-agent.workspace = true
 # The notification kinds (`lib/shared/notifications.ts`).

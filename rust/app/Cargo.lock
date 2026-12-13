@@ -1411,6 +1411,7 @@ name = "claudius-file-permissions"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "claudius-a11y",
  "claudius-core",
  "claudius-gpui-theme",
  "claudius-overlays",
@@ -1485,6 +1486,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "claudius-a11y",
  "claudius-agent",
  "claudius-core",
  "claudius-dialog",
@@ -1508,6 +1510,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "claudius-a11y",
  "claudius-agent",
  "claudius-core",
  "claudius-gpui-theme",
@@ -1554,6 +1557,7 @@ dependencies = [
  "anyhow",
  "bytes",
  "chrono",
+ "claudius-a11y",
  "claudius-agent",
  "claudius-core",
  "claudius-dialog",
@@ -1657,6 +1661,7 @@ dependencies = [
  "anyhow",
  "bytes",
  "chrono",
+ "claudius-a11y",
  "claudius-agent",
  "claudius-core",
  "claudius-dialog",
@@ -1981,6 +1986,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "claudius-a11y",
  "claudius-agent",
  "claudius-core",
  "claudius-dialog",

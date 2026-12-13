@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
@@ -205,6 +206,11 @@ impl WorkspaceForm {
                 values.iter().position(|v| v == current),
             )
             .keys((0..values.len()).map(|i| i.to_string()))
+            // Its `<label>` (`Field`, WorkspaceForm.tsx:513, :532).
+            .label(match which {
+                FormSelect::Mode => "Permission mode",
+                FormSelect::Agent => "Agent",
+            })
             .open(open == Some(which))
         };
         let mode_labels = std::iter::once(MODE_UNSET_LABEL.to_owned())
@@ -595,17 +601,45 @@ impl WorkspaceForm {
 
     fn line(&self, field: Field, c: &Colors, mono: bool) -> AnyElement {
         let sel = format!("ws-form-{}", field_slug(field));
+        let name = field_name(field);
         match self.inputs.get(&field) {
             Some(Text::Line(i)) => input_frame(sel, c)
                 .when(mono, |d| d.font_family(fonts::MONO))
-                .child(Input::new(i).h(px(28.)).text_size(px(12.)))
+                .child(
+                    Input::new(i)
+                        .h(px(28.))
+                        .text_size(px(12.))
+                        .when_some(name, |i, name| i.aria_label(name)),
+                )
                 .into_any_element(),
             Some(Text::Area(i)) => input_frame(sel, c)
                 .when(mono, |d| d.font_family(fonts::MONO))
-                .child(Textarea::new(i).text_size(px(12.)))
+                .child(
+                    Textarea::new(i)
+                        .text_size(px(12.))
+                        .when_some(name, |i, name| i.aria_label(name)),
+                )
                 .into_any_element(),
             None => div().into_any_element(),
         }
+    }
+}
+
+/// A field's accessible name: its `Field` `<label>` (WorkspaceForm.tsx:324,
+/// :332, :567-601, :723-741). The letter field (:385) and the network
+/// allow-list (:659, under a `<div>`, not a `<label>`) have none.
+fn field_name(f: Field) -> Option<&'static str> {
+    match f {
+        Field::Name => Some("Name"),
+        Field::RootPath => Some("Root folder (absolute path)"),
+        Field::Budget => Some("Spend cap (USD)"),
+        Field::Fallback => Some("Fallback model"),
+        Field::TaskBudget => Some("Token budget (soft)"),
+        Field::MaxTurns => Some("Max turns"),
+        Field::SysAppend => Some("System prompt append"),
+        Field::PlanInstr => Some("Plan-mode instructions"),
+        Field::AddlDirs => Some("Additional directories"),
+        Field::Letter | Field::SandboxDomains => None,
     }
 }
 
@@ -700,7 +734,12 @@ impl WorkspaceForm {
                     .child(icon("FolderOpen", 12., fg))
                     .child("Browse\u{2026}")
                     .tooltip(super::tooltip("Browse for folder".into()))
-                    .on_click(cx.listener(|this, _, _, cx| this.open_picker(cx))),
+                    // WorkspaceForm.tsx:340-347: named by its text, the
+                    // `title` describes it.
+                    .pressable(Role::Button, "Browse\u{2026}", c.accent)
+                    .aria_description("Browse for folder")
+                    .on_click(cx.listener(|this, _, _, cx| this.open_picker(cx)))
+                    .a11y(),
             );
         let this = cx.entity().downgrade();
         let on_icon: super::icon_picker::OnIcon = Rc::new(move |a, window, cx| {
@@ -752,7 +791,13 @@ impl WorkspaceForm {
                 12.,
                 muted,
             ))
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_model_picker(cx)));
+            // WorkspaceForm.tsx:488-511: a `<button aria-expanded>` in the
+            // "Model" `<label>`, which names it (a label names the button
+            // it wraps, before the button's own text).
+            .pressable(Role::Button, "Model", c.accent)
+            .disclosure(m.show_model_picker)
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_model_picker(cx)))
+            .a11y();
         let model_list = m.show_model_picker.then(|| self.model_list(c, cx));
         let mode_row = self.form_select(FormSelect::Mode, cx);
         let agent_row = self.form_select(FormSelect::Agent, cx);
@@ -775,10 +820,15 @@ impl WorkspaceForm {
                 muted,
             ))
             .child("ADVANCED")
+            // WorkspaceForm.tsx:551-563: `aria-expanded`; the text is
+            // "Advanced" (`uppercase` is CSS).
+            .pressable(Role::Button, "Advanced", c.accent)
+            .disclosure(m.show_advanced)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.show_advanced = !this.model.show_advanced;
                 cx.notify();
-            }));
+            }))
+            .a11y();
         let defaults = div()
             .child(label("Defaults for new sessions", c))
             .child(
@@ -820,7 +870,14 @@ impl WorkspaceForm {
 
     fn model_list(&self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
         let (muted, panel_2) = (h(c.muted), h(c.panel_2));
+        // ModelPicker.tsx:397: `role="listbox" aria-label="Available
+        // models"`; its rows are `role="option"` buttons with
+        // `aria-selected` (:400-406, :439-445), named by their text.
+        let current = self.model.default_model.clone();
         let mut list = tag(div(), "ws-form-model-list")
+            .id("ws-form-model-list")
+            .role(Role::ListBox)
+            .aria_label("Available models")
             .mt(px(4.))
             .flex()
             .flex_col()
@@ -833,6 +890,12 @@ impl WorkspaceForm {
             .shadow_lg();
         let row =
             |id: String, title: String, sub: String, value: String, cx: &mut Context<Self>| {
+                let name = if sub.is_empty() {
+                    title.clone()
+                } else {
+                    format!("{title} {sub}")
+                };
+                let selected = value == current;
                 hit(id)
                     .flex()
                     .flex_col()
@@ -844,6 +907,8 @@ impl WorkspaceForm {
                     .when(!sub.is_empty(), |d| {
                         d.child(div().text_size(px(10.)).text_color(muted).child(sub))
                     })
+                    .pressable(Role::ListBoxOption, name, c.accent)
+                    .aria_selected(selected)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let v = value.clone();
                         this.act(
@@ -854,6 +919,7 @@ impl WorkspaceForm {
                             cx,
                         )
                     }))
+                    .a11y()
             };
         list = list.child(row(
             "ws-form-model-inherit".into(),
@@ -892,7 +958,7 @@ impl WorkspaceForm {
                 cx,
             ));
         }
-        list.into_any_element()
+        list.a11y().into_any_element()
     }
 
     fn advanced(&self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
@@ -920,11 +986,17 @@ impl WorkspaceForm {
                         .text_color(muted)
                         .child(note),
                 )
+                // WorkspaceForm.tsx:614-722: a checkbox in a `<label>`,
+                // named by the label's whole text (the title, then the
+                // note).
+                .pressable(Role::CheckBox, format!("{text} {note}"), c.accent)
+                .toggle(on)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let next = !this.model.toggle(t);
                     this.model.set_toggle(t, next);
                     cx.notify();
                 }))
+                .a11y()
         };
         let grid = div()
             .flex()
@@ -1045,13 +1117,26 @@ impl WorkspaceForm {
             .px(px(16.))
             .py(px(12.))
             .child(div().flex_1())
+            // WorkspaceForm.tsx:779-791: Cancel, and Save (`disabled` while
+            // saving or without a name and a root: no tab stop). Save's
+            // ring is the foreground's: the accent's would not show on it.
             .child(
                 button("ws-form-cancel", "Cancel", false, false, c)
-                    .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+                    .pressable(Role::Button, "Cancel", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
+                    .a11y(),
             )
             .child(
                 button("ws-form-save", m.save_label(), true, m.save_disabled(), c)
-                    .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
+                    .map(|d| {
+                        if m.save_disabled() {
+                            d.role(Role::Button).aria_label(m.save_label())
+                        } else {
+                            d.pressable(Role::Button, m.save_label(), c.foreground)
+                                .on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
+                        }
+                    })
+                    .a11y_disabled(m.save_disabled()),
             )
             .into_any_element()
     }

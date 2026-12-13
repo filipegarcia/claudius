@@ -39,8 +39,9 @@ mod shots {
     use claudius_plugins::view::{Field, PluginsScreen};
     use claudius_select::Answer;
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
-        WindowBounds, WindowOptions, px, size,
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext,
+        KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, Window, WindowBounds, WindowOptions,
+        px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -320,6 +321,21 @@ mod shots {
                 height: 1100.,
                 steps: vec![],
             },
+            // U22j: the header's Refresh with its keyboard focus ring (the
+            // accent's, inset), and Reload with the ring of an
+            // accent-filled button (the foreground's).
+            Scene {
+                name: "focus-refresh",
+                data: FixturePluginsData::demo,
+                height: 300.,
+                steps: vec![],
+            },
+            Scene {
+                name: "focus-reload",
+                data: FixturePluginsData::demo,
+                height: 300.,
+                steps: vec![],
+            },
         ]
     }
 
@@ -332,6 +348,38 @@ mod shots {
             })?;
         }
         cx.run_until_parked();
+        Ok(())
+    }
+
+    /// The scenes shot with the keyboard focus on a control (U22j), and how
+    /// many Tabs each takes after the first stop.
+    const FOCUS_SCENES: [(&str, usize); 2] = [("focus-refresh", 1), ("focus-reload", 2)];
+
+    /// Moves the focus to the window's first tab stop, then presses Tab
+    /// `tabs` times as the keyboard sends it (so the focus is a keyboard
+    /// focus, and draws its ring).
+    fn tab_to(
+        cx: &mut HeadlessAppContext,
+        handle: AnyWindowHandle,
+        tabs: usize,
+    ) -> anyhow::Result<()> {
+        cx.update_window(handle, |_, window, cx| window.focus_next(cx))?;
+        draw(cx, handle)?;
+        for _ in 0..tabs {
+            let keystroke = Keystroke::parse("tab")?;
+            cx.update_window(handle, |_, window, cx| {
+                window.dispatch_event(
+                    PlatformInput::KeyDown(KeyDownEvent {
+                        keystroke: keystroke.clone(),
+                        is_held: false,
+                        prefer_character_input: false,
+                    }),
+                    cx,
+                );
+                window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+            })?;
+            draw(cx, handle)?;
+        }
         Ok(())
     }
 
@@ -368,6 +416,9 @@ mod shots {
                 screen.update(cx, |s, cx| f(s, window, cx))
             })?;
             draw(&mut cx, handle)?;
+        }
+        if let Some((_, tabs)) = FOCUS_SCENES.iter().find(|(name, _)| *name == scene.name) {
+            tab_to(&mut cx, handle, *tabs)?;
         }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-plugins-{}.png", theme.id(), scene.name));

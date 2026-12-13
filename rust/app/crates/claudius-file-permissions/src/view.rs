@@ -3,12 +3,20 @@
 //! `width={520}`), light and dark. "Allow & set up" runs the [`Priming`]'s
 //! scan on the background executor; the host closes the modal on
 //! [`ModalEvent::Close`] (the X, Escape, the backdrop, "Not now", "Done").
+//!
+//! Keyboard and VoiceOver access (U22j): the frame is a modal Dialog named
+//! by its title, with the frame's Tab trap; "Done", "Not now" and "Allow &
+//! set up" are `claudius-a11y` Buttons named by their text, and a `disabled`
+//! one keeps its role and name and leaves the Tab order. The focus ring on
+//! the accent-filled buttons is the foreground's (the accent's would not
+//! show on them).
 
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, icons};
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
@@ -210,7 +218,10 @@ impl FilePermissionsModal {
             return row.child(
                 accent_button(format!("{ID}-done"), c, false)
                     .child(DONE)
-                    .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+                    // FilePermissionsModal.tsx:142-147.
+                    .pressable(Role::Button, DONE, c.foreground)
+                    .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
+                    .a11y(),
             );
         }
         let not_now_disabled = self.model.not_now_disabled();
@@ -223,19 +234,40 @@ impl FilePermissionsModal {
             .text_size(px(13.))
             .line_height(px(LINE_13))
             .child(NOT_NOW)
-            .when(not_now_disabled, |d| d.opacity(0.5))
-            .when(!not_now_disabled, |d| {
-                d.cursor_pointer()
-                    .hover(|s| s.bg(h(c.panel_2)))
-                    .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
-            });
+            // FilePermissionsModal.tsx:150-156: `disabled` while scanning.
+            .map(|d| {
+                if not_now_disabled {
+                    d.opacity(0.5).role(Role::Button).aria_label(NOT_NOW)
+                } else {
+                    d.cursor_pointer()
+                        .hover(|s| s.bg(h(c.panel_2)))
+                        .pressable(Role::Button, NOT_NOW, c.accent)
+                        .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
+                }
+            })
+            .a11y_disabled(not_now_disabled);
         let allow_disabled = self.model.allow_disabled();
         let allow = accent_button(format!("{ID}-allow"), c, allow_disabled)
             .when(self.model.spinner(), |d| d.child(spinner()))
             .child(ALLOW)
-            .when(!allow_disabled, |d| {
-                d.on_click(cx.listener(|this, _, _, cx| this.allow(cx)))
-            });
+            // FilePermissionsModal.tsx:157-164: `disabled` without the
+            // bridge or while scanning.
+            .map(|d| {
+                if allow_disabled {
+                    d.role(Role::Button).aria_label(ALLOW)
+                } else {
+                    // The press disables the button under the focus, and
+                    // a focus on nothing drawn is out of Escape's reach: it
+                    // goes back to the modal, as a browser's goes to the
+                    // body.
+                    d.pressable(Role::Button, ALLOW, c.foreground)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.allow(cx);
+                            window.focus(&this.focus, cx);
+                        }))
+                }
+            })
+            .a11y_disabled(allow_disabled);
         row.child(not_now).child(allow)
     }
 }

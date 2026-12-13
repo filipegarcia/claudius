@@ -21,6 +21,8 @@ use gpui_kit::{
 };
 use serde_json::{Map, Value};
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+
 use super::{EditKind, SettingsScreen, card_plain, section_title};
 use crate::ui::Colors;
 
@@ -490,13 +492,20 @@ impl SettingsScreen {
         let state = advisor::advisor_picker_state(value, fable, authoritative);
         let custom = advisor::custom_advisor(value);
         let set = value.and_then(Value::as_str).is_some_and(|s| !s.is_empty());
-        let mut list = div().flex().flex_col().gap(px(6.));
+        // page.tsx:2672-2676: `role="radiogroup"` named by the header.
+        let mut list = div()
+            .id("advisor-setting-options")
+            .role(Role::RadioGroup)
+            .aria_label(advisor::ADVISOR_HEADER)
+            .flex()
+            .flex_col()
+            .gap(px(6.));
         for (i, opt) in advisor::advisor_options(state.include_fable)
             .into_iter()
             .enumerate()
         {
             let current = opt.value == state.current && custom.is_none();
-            list = list.child(advisor_row(scope, i, opt, current, c, cx));
+            list = list.child(advisor_row(scope, i, opt, current, c, cx).a11y());
         }
         if let Some(custom) = custom {
             list = list.child(
@@ -550,7 +559,7 @@ impl SettingsScreen {
                     .child(advisor::ADVISOR_HEADER),
             )
             .child(desc(advisor::ADVISOR_PARAGRAPH, c))
-            .child(list);
+            .child(list.a11y());
         if let Some(name) = state.unavailable {
             field = field.child(amber_note(
                 "advisor-setting-unavailable",
@@ -566,7 +575,13 @@ impl SettingsScreen {
                 .text_color(c.accent)
                 .cursor_pointer()
                 .child(format!("{} →", advisor::ADVISOR_LEARN_MORE_LABEL))
-                .on_click(|_, _, cx| cx.open_url(advisor::ADVISOR_LEARN_MORE_URL)),
+                .pressable(
+                    Role::Link,
+                    format!("{} →", advisor::ADVISOR_LEARN_MORE_LABEL),
+                    c.accent,
+                )
+                .on_click(|_, _, cx| cx.open_url(advisor::ADVISOR_LEARN_MORE_URL))
+                .a11y(),
         )
     }
 
@@ -660,11 +675,13 @@ impl SettingsScreen {
                     )
                     .child(div().w(px(112.)).child(input_of(self, scope, &key)))
                     .child(
-                        small_button(format!("acw-remove-{i}"), "Remove", c).on_click(cx.listener(
-                            move |this, _, _, cx| {
+                        small_button(format!("acw-remove-{i}"), "Remove", c)
+                            .pressable(Role::Button, "Remove", c.accent)
+                            .aria_description("Remove this model's window")
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 this.commit_model_window(scope, &remove_model, None, cx);
-                            },
-                        )),
+                            }))
+                            .a11y(),
                     ),
             );
             if let Some(w) = warning {
@@ -698,9 +715,12 @@ impl SettingsScreen {
                 .child(
                     small_button("auto-compact-window-add".into(), "Add", c)
                         .text_color(c.accent)
+                        .pressable(Role::Button, "Add", c.accent)
+                        .aria_description("Add a per-model window")
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.add_model_window(scope, window, cx);
-                        })),
+                        }))
+                        .a11y(),
                 ),
         );
         if !claudius_agent::js::trim(&new_window).is_empty()
@@ -781,6 +801,7 @@ impl SettingsScreen {
                     )
                     .child(
                         small_button(format!("model-picker-entry-remove-{i}"), "Remove", c)
+                            .pressable(Role::Button, "Remove", c.accent)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.edit_model_picker(scope, cx, |next| {
                                     if let Some(Value::Array(items)) = next.get_mut("entries")
@@ -789,7 +810,8 @@ impl SettingsScreen {
                                         items.remove(i);
                                     }
                                 });
-                            })),
+                            }))
+                            .a11y(),
                     ),
             );
         }
@@ -802,6 +824,7 @@ impl SettingsScreen {
             .child(
                 small_button("model-picker-add-entry".into(), "+ Add model", c)
                     .self_start()
+                    .pressable(Role::Button, "+ Add model", c.accent)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.edit_model_picker(scope, cx, |next| {
                             let mut items = next
@@ -812,7 +835,8 @@ impl SettingsScreen {
                             items.push(serde_json::json!({ "id": "" }));
                             next.insert("entries".into(), Value::Array(items));
                         });
-                    })),
+                    }))
+                    .a11y(),
             )
     }
 
@@ -891,6 +915,7 @@ impl SettingsScreen {
                             )))
                             .child(
                                 small_button(format!("model-pricing-rate-remove-{i}"), "Remove", c)
+                                    .pressable(Role::Button, "Remove", c.accent)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         let model = remove.clone();
                                         this.edit_model_pricing(scope, cx, move |next| {
@@ -900,7 +925,8 @@ impl SettingsScreen {
                                                 rates.shift_remove(&model);
                                             }
                                         });
-                                    })),
+                                    }))
+                                    .a11y(),
                             ),
                     )
                     .child(grid),
@@ -909,6 +935,7 @@ impl SettingsScreen {
         field.child(list).child(
             small_button("model-pricing-add-rate".into(), "+ Add model rate", c)
                 .self_start()
+                .pressable(Role::Button, "+ Add model rate", c.accent)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.edit_model_pricing(scope, cx, |next| {
                         let mut rates = next
@@ -919,7 +946,8 @@ impl SettingsScreen {
                         rates.insert(String::new(), Value::Object(Map::new()));
                         next.insert("rates".into(), Value::Object(rates));
                     });
-                })),
+                }))
+                .a11y(),
         )
     }
 
@@ -1237,6 +1265,13 @@ fn advisor_row(
 ) -> Stateful<Div> {
     let id = format!("advisor-setting-option-{index}");
     let selector = id.clone();
+    // page.tsx:2681-2712: `role="radio"` with `aria-checked`, named by its
+    // text (the label, and the "recommended" pill).
+    let name = if opt.recommended {
+        format!("{} recommended", opt.label)
+    } else {
+        opt.label.to_string()
+    };
     let mut row = div()
         .id(SharedString::from(id))
         .debug_selector(move || selector.clone())
@@ -1288,15 +1323,17 @@ fn advisor_row(
         );
     }
     let value = opt.value;
-    row.on_click(cx.listener(move |this, _, _, cx| {
-        // `set(choice ?? undefined)`: "No advisor" removes the key.
-        this.commit_catalog(
-            scope,
-            "advisorModel",
-            value.map(|v| Value::String(v.to_owned())),
-            cx,
-        );
-    }))
+    row.pressable(Role::RadioButton, name, c.accent)
+        .toggle(current)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            // `set(choice ?? undefined)`: "No advisor" removes the key.
+            this.commit_catalog(
+                scope,
+                "advisorModel",
+                value.map(|v| Value::String(v.to_owned())),
+                cx,
+            );
+        }))
 }
 
 /// A background only when `color` is given.

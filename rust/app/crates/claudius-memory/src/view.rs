@@ -16,6 +16,16 @@
 //!   frame; the textareas are gpui-kit's plain `Textarea` (no spell check
 //!   either way, no resize handle);
 //! - Enter in a form's one-line field submits it, as the browser's form.
+//!
+//! Accessibility (U22j): every clickable is a `claudius-a11y` pressable
+//! with the role and name the React page gives it (the citations are at
+//! each site): the scope radios in their radio group, the Chat link, the
+//! CLAUDE.md tabs, the resolved toggle, the Saves, each section's `+`, the
+//! file rows and the forms' buttons; a `disabled` one is marked and leaves
+//! the Tab order. The fields carry their `<label>`'s text (the search its
+//! `aria-label`), the type selects theirs through `Spec::label`, and the
+//! CLAUDE.md save error is an alert. The CLAUDE.md editor has no label in
+//! the TS, so none here.
 
 use std::sync::Arc;
 
@@ -27,10 +37,11 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful,
+    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px, relative,
 };
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_select::{self as select, Answer, PageSelect};
 
@@ -98,6 +109,23 @@ impl Slot {
         Slot::RulesBody,
         Slot::RulesEditBody,
     ];
+
+    /// The field's accessible name: the search's `aria-label`
+    /// (page.tsx:52), a form field's `<label>` text (page.tsx:490, :500,
+    /// :509, :524, :695, :703, :912, :929, :1011). The CLAUDE.md editor has
+    /// neither (page.tsx:207-217): no name, as in the TS.
+    fn label(self) -> Option<&'static str> {
+        match self {
+            Slot::Search => Some("Search memory files"),
+            Slot::ClaudeMd => None,
+            Slot::AutoName => Some("Name"),
+            Slot::AutoDescription | Slot::AutoEditDescription => Some("Description"),
+            Slot::AutoFilename | Slot::RulesFilename => Some("Filename"),
+            Slot::AutoBody | Slot::AutoEditBody | Slot::RulesBody | Slot::RulesEditBody => {
+                Some("Body")
+            }
+        }
+    }
 
     /// Whether the field is one line (`<input>`), else a textarea.
     fn is_line(self) -> bool {
@@ -613,6 +641,8 @@ fn type_spec(which: TypeSelect, value: MemoryType, open: bool) -> select::Spec {
     let at = MemoryType::ALL.iter().position(|t| *t == value);
     select::Spec::new(ids, options, at)
         .open(open)
+        // page.tsx:476-488, :681-693: the `<label>`'s text.
+        .label("Type")
         .look(select::Look {
             pad_x: 17.,
             height: Some(42.),
@@ -864,6 +894,10 @@ impl MemoryScreen {
         let toggle_side = |side: IaScope, cx: &mut Context<Self>| {
             let on = p.ia_scope == side;
             hit(format!("memory-scope-{}", side.label().to_lowercase()))
+                // ScopeToggle.tsx:43-72: `role="radio"`, `aria-checked`,
+                // named by its text.
+                .pressable(Role::RadioButton, side.label(), c.accent)
+                .toggle(on)
                 .rounded(px(4.))
                 .px(px(8.))
                 .py(px(2.))
@@ -875,9 +909,15 @@ impl MemoryScreen {
                 })
                 .child(side.label())
                 .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_ia_scope(side), cx)))
+                .a11y()
         };
         let toggle = div()
+            .id("memory-scope-toggle")
             .debug_selector(|| "memory-scope-toggle".into())
+            // ScopeToggle.tsx:32-42: `role="radiogroup"`, labelled by its
+            // `sr-only` "Scope".
+            .role(Role::RadioGroup)
+            .aria_label("Scope")
             .ml(px(8.))
             .flex()
             .flex_none()
@@ -889,7 +929,8 @@ impl MemoryScreen {
             .p(px(2.))
             .text_size(px(10.))
             .child(toggle_side(IaScope::Workspace, cx))
-            .child(toggle_side(IaScope::Account, cx));
+            .child(toggle_side(IaScope::Account, cx))
+            .a11y();
         let search = self.inputs.as_ref().and_then(|i| i.line(Slot::Search));
         let query_set = !p.query.is_empty();
         let search_box = div().flex_1().min_w_0().px(px(12.)).child(
@@ -921,13 +962,17 @@ impl MemoryScreen {
                             Input::new(&s)
                                 .appearance(false)
                                 .h(px(20.))
-                                .text_size(px(12.)),
+                                .text_size(px(12.))
+                                // page.tsx:52.
+                                .aria_label("Search memory files"),
                         ),
                     )
                 })
                 .when(query_set, |d| {
                     d.child(
                         hit("memory-search-clear")
+                            // page.tsx:56-63: `aria-label`.
+                            .pressable(Role::Button, "Clear search", c.accent)
                             .absolute()
                             .right(px(6.))
                             .top(px(2.))
@@ -941,7 +986,8 @@ impl MemoryScreen {
                             .child(icon("X", 12., muted))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.search("", window, cx)),
-                            ),
+                            )
+                            .a11y(),
                     )
                 }),
         );
@@ -960,6 +1006,8 @@ impl MemoryScreen {
             .text_size(px(12.))
             .child(
                 hit("memory-chat-link")
+                    // page.tsx:35-37: a `<Link>` named by its text.
+                    .pressable(Role::Link, "Chat", c.accent)
                     .flex()
                     .flex_none()
                     .items_center()
@@ -969,7 +1017,8 @@ impl MemoryScreen {
                     .hover(move |d| d.text_color(fg))
                     .child(icon("ArrowLeft", 14., muted))
                     .child("Chat")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx)))
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("\u{b7}"))
             .child(icon("BookText", 14., muted))
@@ -1049,12 +1098,18 @@ impl MemoryScreen {
                             a(c.muted, 40.)
                         }),
                     )
+                    // page.tsx:126-144: named by its text (the dot is an
+                    // empty `<span>`), its `title` the description.
+                    .pressable(Role::Button, types::scope_label(s), c.accent)
+                    .aria_description(types::scope_hint(s))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.update_page(|p| p.select_scope(s), cx)
-                    })),
+                    }))
+                    .a11y(),
             );
         }
         let can_save = cm.can_save();
+        let save_label = if cm.saving { "Saving\u{2026}" } else { "Save" };
         let panel = h(c.panel);
         tabs = tabs.child(
             div()
@@ -1077,9 +1132,17 @@ impl MemoryScreen {
                             d.bg(panel_2).hover(move |d| d.bg(panel))
                         })
                         .child(types::resolved_label(cm.show_resolved, cm.total_chars()))
+                        // page.tsx:148-156: named by its text; the TS gives
+                        // it no pressed state.
+                        .pressable(
+                            Role::Button,
+                            types::resolved_label(cm.show_resolved, cm.total_chars()),
+                            c.accent,
+                        )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.update_page(MemoryPage::toggle_resolved, cx)
-                        })),
+                        }))
+                        .a11y(),
                 )
                 .child(
                     hit("claudemd-save")
@@ -1095,10 +1158,22 @@ impl MemoryScreen {
                         .when(can_save, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
                         .when(!can_save, |d| d.opacity(0.4))
                         .child(icon("Save", 12., h(step("white"))))
-                        .child(if cm.saving { "Saving\u{2026}" } else { "Save" })
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.act(MemoryPage::save_claude_md, cx)),
-                        ),
+                        .child(save_label)
+                        // page.tsx:157-165: named by its text;
+                        // `disabled={!dirty || saving}` (no tab stop). The
+                        // ring is the foreground's: the accent's would not
+                        // show on the accent button.
+                        .map(|d| {
+                            if can_save {
+                                d.pressable(Role::Button, save_label, c.foreground)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.act(MemoryPage::save_claude_md, cx)
+                                    }))
+                            } else {
+                                d.role(Role::Button).aria_label(save_label)
+                            }
+                        })
+                        .a11y_disabled(!can_save),
                 ),
         );
         let file = cm.active_file();
@@ -1207,7 +1282,13 @@ impl MemoryScreen {
             })
             .children(notice)
             .when_some(cm.save_error.clone(), |d, e| {
-                d.child(error_bar("claudemd-save-error", e))
+                // page.tsx:193-201: `role="alert"`.
+                d.child(
+                    error_bar("claudemd-save-error", e)
+                        .id("claudemd-save-error")
+                        .role(Role::Alert)
+                        .a11y(),
+                )
             })
             .child(content)
     }
@@ -1421,9 +1502,20 @@ impl MemoryScreen {
                     })
                     .when(!can_toggle, |d| d.opacity(0.4))
                     .child(icon(if creating { "X" } else { "Plus" }, 14., muted))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.update_page(|p| p.toggle_create(section), cx)
-                    })),
+                    // page.tsx:300-307, :782-788: an icon button, named by
+                    // its `title`; the memory one is `disabled` while the
+                    // list loads (no tab stop).
+                    .map(|d| {
+                        if can_toggle {
+                            d.pressable(Role::Button, add_title, c.accent)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.update_page(|p| p.toggle_create(section), cx)
+                                }))
+                        } else {
+                            d.role(Role::Button).aria_label(add_title)
+                        }
+                    })
+                    .a11y_disabled(!can_toggle),
             );
         let dir = tag(format!("{}-dir", pre(section)))
             .flex_none()
@@ -1485,7 +1577,7 @@ impl MemoryScreen {
         now: f64,
         c: &Colors,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> impl IntoElement + use<> {
         let panel_2 = h(c.panel_2);
         let active = f.active.as_deref() == Some(file.name.as_str());
         let index = section == Section::Auto && file.name == MEMORY_INDEX;
@@ -1498,6 +1590,9 @@ impl MemoryScreen {
             Section::Rules => file.size_label(),
         };
         let name = file.name.clone();
+        // page.tsx:337-353, :818-831: named by its text, the file's name
+        // then its size (and age): flex items, so spaced.
+        let row_name = format!("{} {meta}", file.name);
         hit(format!("{}-row-{}", pre(section), file.name))
             .flex()
             .w_full()
@@ -1531,10 +1626,12 @@ impl MemoryScreen {
                     })
                     .child(meta),
             )
+            .pressable(Role::Button, row_name, c.accent)
             .on_click(cx.listener(move |this, _, _, cx| {
                 let name = name.clone();
                 this.act(move |p| p.select_file(section, &name), cx)
             }))
+            .a11y()
     }
 
     /// The right pane of a file section (page.tsx:358, :836).
@@ -1615,6 +1712,20 @@ impl MemoryScreen {
 
     fn line_input(&self, slot: Slot, selector: String, mono: bool, amber: bool, c: &Colors) -> Div {
         let input = self.inputs.as_ref().and_then(|i| i.line(slot));
+        // A rule's Filename label also holds the hint under the field
+        // while it shows (page.tsx:911-927).
+        let name: Option<SharedString> = match (slot, amber) {
+            (Slot::RulesFilename, true) => Some(
+                format!(
+                    "Filename {}{}{}",
+                    types::RULE_FILENAME_HINT_LEAD,
+                    types::RULE_FILENAME_PATTERN,
+                    types::RULE_FILENAME_HINT_TAIL
+                )
+                .into(),
+            ),
+            _ => slot.label().map(Into::into),
+        };
         frame(c, amber)
             .debug_selector(move || selector.clone())
             .when(mono, |d| d.font_family(fonts::MONO))
@@ -1623,7 +1734,8 @@ impl MemoryScreen {
                     Input::new(&s)
                         .appearance(false)
                         .h(px(18.))
-                        .text_size(px(12.)),
+                        .text_size(px(12.))
+                        .when_some(name, |i, name| i.aria_label(name)),
                 )
             })
     }
@@ -1646,7 +1758,8 @@ impl MemoryScreen {
                         .appearance(false)
                         .h_full()
                         .text_size(px(11.))
-                        .line_height(px(20.)),
+                        .line_height(px(20.))
+                        .when_some(slot.label(), |t, name| t.aria_label(name)),
                 )
             })
     }
@@ -1773,6 +1886,11 @@ impl MemoryScreen {
             }
         }
         let can = form.can_submit(section);
+        let create_label = if form.submitting {
+            "Creating\u{2026}"
+        } else {
+            "Create"
+        };
         d.when_some(form.error.clone(), |d, e| {
             d.child(form_error(format!("{sp}-create-error"), e))
         })
@@ -1783,26 +1901,30 @@ impl MemoryScreen {
                 .justify_end()
                 .gap(px(8.))
                 .child(
-                    secondary(format!("{sp}-create-cancel"), "Cancel", c).on_click(cx.listener(
-                        move |this, _, _, cx| this.update_page(|p| p.cancel_create(section), cx),
-                    )),
+                    secondary(format!("{sp}-create-cancel"), "Cancel", c)
+                        // page.tsx:539-545, :944-950: named by its text.
+                        .pressable(Role::Button, "Cancel", c.accent)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.update_page(|p| p.cancel_create(section), cx)
+                        }))
+                        .a11y(),
                 )
                 .child(
-                    primary(
-                        format!("{sp}-create-submit"),
-                        if form.submitting {
-                            "Creating\u{2026}"
-                        } else {
-                            "Create"
-                        },
-                        can,
-                        c,
-                    )
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.act(|p| p.submit_create(section), cx)
-                        }),
-                    ),
+                    primary(format!("{sp}-create-submit"), create_label, can, c)
+                        // page.tsx:546-552, :951-957: named by its text;
+                        // `disabled={!canSubmit}` (no tab stop). The ring
+                        // is the foreground's, on the accent button.
+                        .map(|d| {
+                            if can {
+                                d.pressable(Role::Button, create_label, c.foreground)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.act(|p| p.submit_create(section), cx)
+                                    }))
+                            } else {
+                                d.role(Role::Button).aria_label(create_label)
+                            }
+                        })
+                        .a11y_disabled(!can),
                 ),
         )
     }
@@ -1944,6 +2066,16 @@ impl MemoryScreen {
         }
         let can_save = e.can_save(section);
         let can_delete = e.can_delete();
+        let delete_label = if e.deleting {
+            "Deleting\u{2026}"
+        } else {
+            "Delete"
+        };
+        let save_label = if e.submitting {
+            "Saving\u{2026}"
+        } else {
+            "Save"
+        };
         d.when_some(e.error.clone(), |d, err| {
             d.child(form_error(format!("{sp}-edit-error"), err))
         })
@@ -1956,33 +2088,39 @@ impl MemoryScreen {
                 .justify_end()
                 .gap(px(8.))
                 .child(
-                    danger(
-                        format!("{sp}-edit-delete"),
-                        if e.deleting {
-                            "Deleting\u{2026}"
-                        } else {
-                            "Delete"
-                        },
-                        can_delete,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.update_page(|p| p.ask_delete(section), cx)
-                    })),
+                    danger(format!("{sp}-edit-delete"), delete_label, can_delete)
+                        // page.tsx:717-731, :1025-1039: named by its text;
+                        // `disabled={deleting || submitting}` (no tab stop).
+                        .map(|d| {
+                            if can_delete {
+                                d.pressable(Role::Button, delete_label, c.accent).on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.update_page(|p| p.ask_delete(section), cx)
+                                    }),
+                                )
+                            } else {
+                                d.role(Role::Button).aria_label(delete_label)
+                            }
+                        })
+                        .a11y_disabled(!can_delete),
                 )
                 .child(
-                    primary(
-                        format!("{sp}-edit-save"),
-                        if e.submitting {
-                            "Saving\u{2026}"
-                        } else {
-                            "Save"
-                        },
-                        can_save,
-                        c,
-                    )
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.act(|p| p.submit_edit(section), cx)),
-                    ),
+                    primary(format!("{sp}-edit-save"), save_label, can_save, c)
+                        // page.tsx:732-738, :1040-1046: named by its text;
+                        // `disabled={!dirty || submitting}` (no tab stop).
+                        // The ring is the foreground's, on the accent
+                        // button.
+                        .map(|d| {
+                            if can_save {
+                                d.pressable(Role::Button, save_label, c.foreground)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.act(|p| p.submit_edit(section), cx)
+                                    }))
+                            } else {
+                                d.role(Role::Button).aria_label(save_label)
+                            }
+                        })
+                        .a11y_disabled(!can_save),
                 ),
         )
     }

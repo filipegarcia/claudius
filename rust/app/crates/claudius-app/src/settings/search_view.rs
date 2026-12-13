@@ -9,6 +9,8 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+
 use super::SettingsScreen;
 use crate::ui::Colors;
 
@@ -61,13 +63,21 @@ impl SettingsScreen {
             search = search.child(
                 div()
                     .flex_1()
-                    .child(Input::new(input).text_size(px(12.)).h(px(26.))),
+                    // page.tsx:280-285: `aria-label="Search settings"`.
+                    .child(
+                        Input::new(input)
+                            .aria_label("Search settings")
+                            .text_size(px(12.))
+                            .h(px(26.)),
+                    ),
             );
         }
         if !self.query.is_empty() {
             search = search.child(
                 div()
                     .id("settings-search-clear")
+                    // page.tsx:288-296.
+                    .pressable(Role::Button, "Clear search", c.accent)
                     .debug_selector(|| "settings-search-clear".into())
                     .absolute()
                     .right(px(6.))
@@ -76,7 +86,8 @@ impl SettingsScreen {
                     .text_color(c.muted)
                     .cursor_pointer()
                     .child("×")
-                    .on_click(cx.listener(|this, _, window, cx| this.clear_query(window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.clear_query(window, cx)))
+                    .a11y(),
             );
         }
         // As tall as the search box, so the header keeps its height in Raw
@@ -130,6 +141,8 @@ impl SettingsScreen {
             .child(
                 div()
                     .id("settings-clear-filter")
+                    // page.tsx:353-358.
+                    .pressable(Role::Button, "Clear filter", c.accent)
                     .debug_selector(|| "settings-clear-filter".into())
                     .px(px(6.))
                     .py(px(2.))
@@ -140,7 +153,8 @@ impl SettingsScreen {
                     .text_color(c.foreground)
                     .cursor_pointer()
                     .child("Clear filter")
-                    .on_click(cx.listener(|this, _, window, cx| this.clear_query(window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.clear_query(window, cx)))
+                    .a11y(),
             )
     }
 }

@@ -1,0 +1,513 @@
+//! The Permissions page's accessibility (U22j) through claudius-a11y's
+//! probe and the keyboard: the roles, names and states the React page
+//! gives its controls (app/[workspaceId]/permissions/page.tsx,
+//! components/nav/ScopeToggle.tsx), the Tab order against the DOM order,
+//! and Enter / Space on a tabbed-to control doing what a click does.
+//! macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+
+use claudius_a11y::{Role, Toggled, probe};
+use claudius_gpui_theme::ThemeName;
+use claudius_permissions::PermissionsData;
+use claudius_permissions::data::{Save, SaveReply};
+use claudius_permissions::fixture::{Call, DEMO_CWD, FixturePermissionsData, Gate};
+use claudius_permissions::page::PermissionsPage;
+use claudius_permissions::types::{Flag, IaScope, RuleKind, Scope, Tab};
+use claudius_permissions::view::{PermissionsEvent, PermissionsScreen};
+use gpui::{
+    AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ParentElement as _, Render, Styled as _,
+    TestAppContext, TestDispatcher, VisualTestContext, Window, WindowOptions, div, px, size,
+};
+use gpui_apple::AppleTextSystem;
+use serde_json::json;
+
+/// The page under a focused host, as the shell focuses a page on arrival:
+/// gpui-kit's `Root` binds Tab / Shift-Tab, and its binding needs a
+/// focused element under it (the host is not a tab stop itself).
+struct Host {
+    focus: FocusHandle,
+    screen: Entity<PermissionsScreen>,
+}
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .track_focus(&self.focus)
+            .size_full()
+            .child(self.screen.clone())
+    }
+}
+
+struct Ui {
+    screen: Entity<PermissionsScreen>,
+    data: FixturePermissionsData,
+    events: Arc<Mutex<Vec<PermissionsEvent>>>,
+    cx: VisualTestContext,
+}
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    cx
+}
+
+fn open(app: &mut TestAppContext, data: FixturePermissionsData) -> Ui {
+    probe::enable();
+    let d: Arc<dyn PermissionsData> = Arc::new(data.clone());
+    let (handle, host) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
+                let screen = cx.new(|cx| PermissionsScreen::new(d, cx));
+                cx.new(|cx| Host {
+                    focus: cx.focus_handle(),
+                    screen,
+                })
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1280.), px(1400.)));
+    let (screen, focus) = cx.read(|cx| {
+        let host = host.read(cx);
+        (host.screen.clone(), host.focus.clone())
+    });
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&screen, move |_, ev: &PermissionsEvent, _| {
+            sink.lock().unwrap().push(ev.clone());
+        })
+        .detach();
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
+        });
+    });
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&focus, cx);
+    });
+    let mut ui = Ui {
+        screen,
+        data,
+        events,
+        cx,
+    };
+    ui.settle();
+    ui
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn click(&mut self, selector: &str) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx.simulate_click(b.center(), Modifiers::none());
+        self.settle();
+    }
+
+    fn type_into(&mut self, selector: &str, text: &str) {
+        self.click(selector);
+        self.cx.simulate_keystrokes("cmd-a backspace");
+        self.cx.simulate_input(text);
+        self.settle();
+    }
+
+    /// Tab, `n` times.
+    fn tab(&mut self, n: usize) {
+        for _ in 0..n {
+            self.cx.simulate_keystrokes("tab");
+            self.settle();
+        }
+    }
+
+    fn keys(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.settle();
+    }
+
+    /// A key's press and release (GPUI clicks on the release).
+    fn press(&mut self, key: &'static str) {
+        let keystroke = Keystroke::parse(key).unwrap();
+        self.cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        self.cx.simulate_event(KeyUpEvent { keystroke });
+        self.settle();
+    }
+
+    fn find(&mut self, id: &str) -> probe::Snapshot {
+        self.cx
+            .update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("{id} wasn't drawn"))
+    }
+
+    fn drawn(&mut self, id: &str) -> bool {
+        self.cx
+            .update(|window, _| probe::find(window, id))
+            .is_some()
+    }
+
+    fn page<T>(&mut self, f: impl FnOnce(&PermissionsPage) -> T) -> T {
+        let screen = self.screen.clone();
+        self.cx
+            .read(|cx| f(screen.read(cx).page().expect("a mounted page")))
+    }
+
+    fn saves(&self) -> Vec<Save> {
+        self.data
+            .calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                Call::Save(s) => Some(s),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn events(&self) -> Vec<PermissionsEvent> {
+        self.events.lock().unwrap().clone()
+    }
+}
+
+/// A flag's `<label>` text: its title, then its note (page.tsx:206-230).
+fn flag_name(flag: Flag) -> String {
+    format!("{} {}", flag.title(), flag.note())
+}
+
+#[test]
+fn the_header_has_a_chat_link_and_the_scope_radio_group() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    // page.tsx:119.
+    let chat = ui.find("permissions-chat-link");
+    assert_eq!((chat.role(), chat.name()), (Some(Role::Link), Some("Chat")));
+    assert!(chat.focusable() && chat.clickable());
+    // ScopeToggle.tsx:32-34 (`role="radiogroup"`, labelled "Scope").
+    let group = ui.find("permissions-scope-toggle");
+    assert_eq!(
+        (group.role(), group.name()),
+        (Some(Role::RadioGroup), Some("Scope"))
+    );
+    assert!(!group.focusable(), "the group is not a tab stop");
+    // ScopeToggle.tsx:43-57, :58-72 (`role="radio"`, `aria-checked`).
+    let ws = ui.find("permissions-scope-workspace");
+    assert_eq!(
+        (ws.role(), ws.name(), ws.toggled()),
+        (
+            Some(Role::RadioButton),
+            Some("Workspace"),
+            Some(Toggled::True)
+        )
+    );
+    let acc = ui.find("permissions-scope-account");
+    assert_eq!(
+        (acc.role(), acc.name(), acc.toggled()),
+        (
+            Some(Role::RadioButton),
+            Some("Account"),
+            Some(Toggled::False)
+        )
+    );
+    assert!(acc.focusable() && acc.clickable());
+    ui.click("permissions-scope-account");
+    assert_eq!(
+        ui.find("permissions-scope-workspace").toggled(),
+        Some(Toggled::False)
+    );
+    assert_eq!(
+        ui.find("permissions-scope-account").toggled(),
+        Some(Toggled::True)
+    );
+}
+
+#[test]
+fn the_file_buttons_and_the_tabs_are_named_buttons() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    // page.tsx:146-158: the text names it, the `title` describes it.
+    for scope in [Scope::Project, Scope::Local] {
+        let b = ui.find(&format!("permissions-file-{}", scope.as_str()));
+        assert_eq!(
+            (b.role(), b.name(), b.description()),
+            (Some(Role::Button), Some(scope.label()), Some(scope.path()))
+        );
+        assert!(b.focusable() && b.clickable());
+    }
+    ui.click("permissions-scope-account");
+    let user = ui.find("permissions-file-user");
+    assert_eq!(
+        (user.role(), user.name(), user.description()),
+        (
+            Some(Role::Button),
+            Some("User"),
+            Some("~/.claude/settings.json")
+        )
+    );
+    // page.tsx:176-188: plain buttons (no tab role in the TS).
+    for (tab, name) in [(Tab::Rules, "Rules"), (Tab::AutoMode, "Auto mode")] {
+        let b = ui.find(&format!("permissions-tab-{}", tab.id()));
+        assert_eq!((b.role(), b.name()), (Some(Role::Button), Some(name)));
+        assert_eq!(b.description(), None);
+        assert_eq!(b.selected(), None);
+        assert!(b.focusable() && b.clickable());
+    }
+}
+
+#[test]
+fn the_flags_are_checkboxes_named_by_their_labels() {
+    let mut app = app();
+    let data = FixturePermissionsData::demo();
+    data.hold(Gate::Rules);
+    let mut ui = open(&mut app, data);
+    // page.tsx:214 (`disabled={loading}`): marked, and out of the Tab order.
+    let reads = ui.find(Flag::BlockReads.id());
+    assert_eq!(reads.role(), Some(Role::CheckBox));
+    assert_eq!(reads.name(), Some(flag_name(Flag::BlockReads).as_str()));
+    assert!(reads.disabled());
+    assert!(!reads.focusable() && !reads.clickable());
+    ui.data.release(Gate::Rules);
+    ui.settle();
+    let reads = ui.find(Flag::BlockReads.id());
+    assert_eq!(reads.role(), Some(Role::CheckBox));
+    assert_eq!(
+        reads.name(),
+        Some(
+            "Block reads outside working directories Refuse Read/Grep/Glob/LSP file access outside this session's working directories, in every permission mode. Enabled in any scope applies everywhere."
+        )
+    );
+    assert_eq!(reads.toggled(), Some(Toggled::True));
+    assert!(!reads.disabled());
+    assert!(reads.focusable() && reads.clickable());
+    let writes = ui.find(Flag::BlockWrites.id());
+    assert_eq!(writes.role(), Some(Role::CheckBox));
+    assert_eq!(writes.name(), Some(flag_name(Flag::BlockWrites).as_str()));
+    assert_eq!(writes.toggled(), Some(Toggled::False));
+    assert!(!ui.drawn(Flag::DenyInsteadOfPrompting.id()));
+    // A press flips the state on the node.
+    ui.click(Flag::BlockWrites.id());
+    assert_eq!(
+        ui.find(Flag::BlockWrites.id()).toggled(),
+        Some(Toggled::True)
+    );
+    ui.click(Flag::BlockReads.id());
+    assert_eq!(
+        ui.find(Flag::BlockReads.id()).toggled(),
+        Some(Toggled::False)
+    );
+    // page.tsx:260-283: the account side's third box.
+    ui.click("permissions-scope-account");
+    let deny = ui.find(Flag::DenyInsteadOfPrompting.id());
+    assert_eq!(deny.role(), Some(Role::CheckBox));
+    assert_eq!(
+        deny.name(),
+        Some(flag_name(Flag::DenyInsteadOfPrompting).as_str())
+    );
+    assert_eq!(deny.toggled(), Some(Toggled::False));
+}
+
+#[test]
+fn a_rule_s_remove_is_named_by_its_title_and_the_add_button_has_no_name() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    // page.tsx:628-634: an icon button, named by its `title`.
+    for (k, n) in [("allow", 4), ("ask", 2), ("deny", 2)] {
+        for i in 0..n {
+            let b = ui.find(&format!("permission-rule-remove-{k}-{i}"));
+            assert_eq!(
+                (b.role(), b.name()),
+                (Some(Role::Button), Some("Remove")),
+                "{k} {i}"
+            );
+            assert!(b.focusable() && b.clickable());
+        }
+    }
+    // page.tsx:652-658: the submit button has an icon and nothing else
+    // (no `aria-label`, text or `title`): mirrored, it has no name. It is
+    // `disabled` while the draft is blank.
+    let add = ui.find("permission-rule-add-deny");
+    assert_eq!(add.role(), Some(Role::Button));
+    assert!(add.name().is_none_or(str::is_empty), "{:?}", add.name());
+    assert!(add.disabled());
+    assert!(!add.focusable() && !add.clickable());
+    ui.type_into("permission-rule-input-deny", "WebSearch");
+    let add = ui.find("permission-rule-add-deny");
+    assert_eq!(add.role(), Some(Role::Button));
+    assert!(add.name().is_none_or(str::is_empty), "{:?}", add.name());
+    assert!(!add.disabled());
+    assert!(add.focusable() && add.clickable());
+    // The other columns' stay disabled.
+    assert!(ui.find("permission-rule-add-allow").disabled());
+}
+
+#[test]
+fn a_failed_save_s_banner_is_an_alert() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    assert!(!ui.drawn("permissions-save-error"));
+    ui.data.fail_saves(Some(SaveReply::Failed {
+        status: 500,
+        body: Some(
+            json!({"error": "Couldn't save .claude/settings.json: permission denied (EACCES)"}),
+        ),
+    }));
+    ui.type_into("permission-rule-input-allow", "Bash(ls)");
+    ui.click("permission-rule-add-allow");
+    // page.tsx:133-135 (`role="alert"`).
+    let banner = ui.find("permissions-save-error");
+    assert_eq!(banner.role(), Some(Role::Alert));
+    assert!(!banner.focusable() && !banner.clickable());
+}
+
+#[test]
+fn the_auto_mode_tab_s_reset_and_checkboxes() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.click("permissions-scope-account");
+    ui.click("permissions-tab-auto-mode");
+    // page.tsx:382-397: the text names it, the `title` describes it.
+    let reset = ui.find("auto-mode-reset");
+    assert_eq!(
+        (reset.role(), reset.name(), reset.description()),
+        (
+            Some(Role::Button),
+            Some("Reset to defaults"),
+            Some("Restore the default auto-mode configuration")
+        )
+    );
+    assert!(!reset.disabled());
+    assert!(reset.focusable() && reset.clickable());
+    // page.tsx:407-424: the `<label>`'s whole text.
+    let classify = ui.find("auto-mode-classify-all-shell");
+    assert_eq!(classify.role(), Some(Role::CheckBox));
+    assert_eq!(
+        classify.name(),
+        Some(
+            "Classify all shell commands Suspend every Bash/PowerShell allow rule while Auto mode is active so all shell commands go through the classifier \u{2014} safer, but more classifier calls. Off by default."
+        )
+    );
+    assert_eq!(classify.toggled(), Some(Toggled::False));
+    ui.click("auto-mode-classify-all-shell");
+    assert_eq!(
+        ui.find("auto-mode-classify-all-shell").toggled(),
+        Some(Toggled::True)
+    );
+    // page.tsx:505-513.
+    for id in ["environment", "allow", "soft-deny", "hard-deny"] {
+        let keep = ui.find(&format!("auto-mode-{id}-keep-defaults"));
+        assert_eq!(
+            (keep.role(), keep.name()),
+            (Some(Role::CheckBox), Some("Keep built-in rules")),
+            "{id}"
+        );
+        assert!(keep.focusable() && keep.clickable());
+    }
+    let before = ui.find("auto-mode-hard-deny-keep-defaults").toggled();
+    assert_eq!(before, Some(Toggled::False));
+    ui.click("auto-mode-hard-deny-keep-defaults");
+    assert_eq!(
+        ui.find("auto-mode-hard-deny-keep-defaults").toggled(),
+        Some(Toggled::True)
+    );
+    // At the defaults the reset is `disabled`, and its `title` changes.
+    ui.click("auto-mode-reset");
+    ui.click("auto-mode-reset-ok");
+    let reset = ui.find("auto-mode-reset");
+    assert_eq!(
+        (reset.role(), reset.name(), reset.description()),
+        (
+            Some(Role::Button),
+            Some("Reset to defaults"),
+            Some("Already at defaults")
+        )
+    );
+    assert!(reset.disabled());
+    assert!(!reset.focusable() && !reset.clickable());
+}
+
+#[test]
+fn tab_walks_the_header_in_the_dom_s_order_and_enter_presses() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    // 1: the Chat link (page.tsx:119).
+    ui.tab(1);
+    ui.press("enter");
+    assert_eq!(ui.events(), [PermissionsEvent::Navigate("/".into())]);
+    // 3: the Account radio (ScopeToggle.tsx:58), after Workspace.
+    ui.tab(2);
+    ui.press("space");
+    assert_eq!(ui.page(|p| p.ia_scope), IaScope::Account);
+    // 2: back one, the Workspace radio (ScopeToggle.tsx:43).
+    ui.keys("shift-tab");
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.ia_scope), IaScope::Workspace);
+    assert_eq!(ui.events().len(), 1, "no second navigation");
+}
+
+#[test]
+fn tab_goes_on_to_the_file_buttons_the_flags_and_the_rules() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    assert_eq!(ui.page(|p| p.scope), Scope::Project);
+    // Chat, Workspace, Account, Project, then 5: Local (page.tsx:146).
+    ui.tab(5);
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.scope), Scope::Local);
+    // 4: Project.
+    ui.keys("shift-tab");
+    ui.press("space");
+    assert_eq!(ui.page(|p| p.scope), Scope::Project);
+    assert!(ui.saves().is_empty());
+    // 6: "Block reads…" (page.tsx:207), on in the project file.
+    ui.tab(2);
+    ui.press("space");
+    assert_eq!(
+        ui.saves(),
+        [Save::Flag {
+            scope: Scope::Project,
+            flag: Flag::BlockReads,
+            on: false
+        }]
+    );
+    // 7: "Block writes…" (page.tsx:236).
+    ui.tab(1);
+    ui.press("enter");
+    assert_eq!(
+        ui.saves().last(),
+        Some(&Save::Flag {
+            scope: Scope::Project,
+            flag: Flag::BlockWrites,
+            on: true
+        })
+    );
+    // 8: the first Allow rule's Remove (page.tsx:628).
+    let first = ui.page(|p| p.list(RuleKind::Allow)[0].clone());
+    ui.tab(1);
+    ui.press("enter");
+    assert!(!ui.page(|p| p.list(RuleKind::Allow).contains(&first)));
+}

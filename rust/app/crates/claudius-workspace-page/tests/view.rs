@@ -10,6 +10,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use claudius_a11y::{Role, Toggled, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_workspace_page::fixture::{DEMO_ID, FixtureWorkspacePageData};
 use claudius_workspace_page::page::{Field, MoveReply};
@@ -600,27 +601,62 @@ fn with_mode(app: &mut TestAppContext, mode: Option<&str>) -> Ui {
     open(app, FixtureWorkspacePageData::new(ws))
 }
 
-/// Which mode radios draw their checked dot.
+/// A mode radio's accessibility node (`role="radio"`, page.tsx:1058-1061).
+fn mode_radio(ui: &mut Ui, mode: &str) -> probe::Snapshot {
+    let id = format!("ws-page-mode-{mode}");
+    let node = ui
+        .cx
+        .update(|window, _| probe::find(window, &id))
+        .unwrap_or_else(|| panic!("{id} wasn't drawn"));
+    assert_eq!(node.role(), Some(Role::RadioButton), "{id}");
+    node
+}
+
+/// Which mode radios say they are checked (`aria-checked`, read from their
+/// accessibility nodes: each says true or false). The drawn dot agrees.
 fn checked_modes(ui: &mut Ui) -> Vec<&'static str> {
     let mut all = vec!["unset"];
     all.extend(claudius_status::modes::PERMISSION_MODE_ORDER);
     all.into_iter()
-        .filter(|m| ui.drawn(&format!("ws-page-mode-{m}-checked")))
+        .filter(|m| {
+            let checked = match mode_radio(ui, m).toggled() {
+                Some(Toggled::True) => true,
+                Some(Toggled::False) => false,
+                other => panic!("{m}'s radio has no checked state: {other:?}"),
+            };
+            assert_eq!(
+                ui.drawn(&format!("ws-page-mode-{m}-checked")),
+                checked,
+                "{m}'s dot"
+            );
+            checked
+        })
         .collect()
 }
 
 /// `cc-parity-2.1.321-default-permission-mode`, test 2: for a workspace
 /// stamped `auto` (what an unset create form gives), the "Not set" radio
 /// is there and unchecked, Auto is the checked one, and there is a radio
-/// per mode and no other.
+/// per mode and no other. The radios and their checked state are read
+/// from their accessibility nodes, as the spec's `getByRole("radio", …)`
+/// and `aria-checked` (:57, :64-65).
 #[test]
 fn an_auto_workspace_checks_auto_and_not_the_unset_radio() {
+    probe::enable();
     let mut app = app();
     let app = &mut app;
     let mut ui = with_mode(app, Some("auto"));
     assert_eq!(ui.read(|v| v.page().mode.clone()), "auto");
     assert!(ui.drawn("ws-page-mode-unset"));
     assert!(ui.drawn("ws-page-mode-auto"));
+    // :57 `{ name: /^Not set/ }`, :64 `{ name: /^Auto/ }`: the label comes
+    // first, then a space and the description.
+    let unset = mode_radio(&mut ui, "unset");
+    assert!(unset.name().is_some_and(|n| n.starts_with("Not set ")));
+    assert_eq!(unset.toggled(), Some(Toggled::False));
+    let auto = mode_radio(&mut ui, "auto");
+    assert!(auto.name().is_some_and(|n| n.starts_with("Auto ")));
+    assert_eq!(auto.toggled(), Some(Toggled::True));
     assert_eq!(checked_modes(&mut ui), ["auto"]);
     // The dot sits inside its own radio.
     let radio = ui.cx.debug_bounds("ws-page-mode-auto").unwrap();
@@ -643,7 +679,7 @@ fn an_auto_workspace_checks_auto_and_not_the_unset_radio() {
     let mut ui = with_mode(app, None);
     assert_eq!(ui.read(|v| v.page().mode.clone()), "");
     assert_eq!(checked_modes(&mut ui), ["unset"]);
-    // A click moves the dot, and back.
+    // A click moves the checked state (and the dot), and back.
     ui.click("ws-page-mode-auto");
     assert_eq!(checked_modes(&mut ui), ["auto"]);
     ui.click("ws-page-mode-unset");

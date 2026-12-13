@@ -21,6 +21,8 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+
 use super::{SettingsScreen, card_plain, catalog_view, section_title};
 use crate::ui::{Colors, icon};
 
@@ -167,30 +169,50 @@ impl SettingsScreen {
                 .text_size(px(12.))
                 .cursor_pointer()
         };
+        // page.tsx:300-325: Refresh, the mode toggle and Save, named by their text.
         let refresh = button("settings-refresh")
+            .pressable(Role::Button, "Refresh", c.accent)
             .border_1()
             .border_color(c.border)
             .bg(c.panel_2)
             .child(icon(IconName::RefreshCw, 12., c.foreground))
             .child("Refresh")
-            .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))
+            .a11y();
         let toggle = button("settings-mode-toggle")
+            .pressable(
+                Role::Button,
+                header::mode_toggle_label(self.show_raw),
+                c.accent,
+            )
             .border_1()
             .border_color(c.border)
             .bg(if self.show_raw { c.panel } else { c.panel_2 })
             .child(header::mode_toggle_label(self.show_raw))
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_raw(cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_raw(cx)))
+            .a11y();
         let enabled = self.can_save();
-        let mut save = button("save-draft")
+        let save = button("save-draft")
             .bg(c.accent)
             .text_color(Colors::white())
             .child(icon(IconName::Save, 12., Colors::white()))
             .child(header::save_label(self.saving()));
-        if enabled {
-            save = save.on_click(cx.listener(|this, _, _, cx| this.save_active(cx)));
+        // `disabled={!dirty || saving}`: marked, and out of the Tab order.
+        // The ring is the foreground: the button is filled with the accent.
+        let save = if enabled {
+            save.pressable(
+                Role::Button,
+                header::save_label(self.saving()),
+                c.foreground,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.save_active(cx)))
         } else {
-            save = save.opacity(0.4).cursor_default();
+            save.role(Role::Button)
+                .aria_label(header::save_label(self.saving()))
+                .opacity(0.4)
+                .cursor_default()
         }
+        .a11y_disabled(!enabled);
         div()
             .flex()
             .flex_none()

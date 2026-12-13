@@ -28,13 +28,22 @@
 //!   pressables named by their `title`s; the rows' selectors carry the
 //!   row's index (`marketplace-extra-0`, `marketplace-policy-blocked-1`),
 //!   and each policy list's error its list
-//!   (`marketplace-policy-error-strict`).
+//!   (`marketplace-policy-error-strict`);
+//! - keyboard and VoiceOver access (U22j): every control is a
+//!   `claudius-a11y` pressable with the TS's role, name and state, in the
+//!   DOM's Tab order; a `disabled` one keeps its role and name and leaves
+//!   the Tab order. The focus ring on an accent-filled button is the
+//!   foreground's (the accent's would not show on it). The three boxes the
+//!   TS marks `role="alert"` are Alerts named by their text. The
+//!   marketplace name field's `aria-invalid` is on the field's box, which
+//!   is a Group only while the name lint speaks: the text input's own node
+//!   is gpui-base's, which has no hook for it.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, A11yExtra, Invalid, Pressable as _, Role};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_select::{self as select, Answer, Ids, Look, PageSelect, Spec};
@@ -143,6 +152,11 @@ pub struct PluginsScreen {
     market_select: Option<PageSelect>,
     market_select_open: bool,
 }
+
+/// The install form's marketplace source field's `title` (page.tsx:372):
+/// its tooltip and its name.
+pub const SOURCE_TITLE: &str =
+    "Offer to add this marketplace before installing, instead of adding it separately below first";
 
 /// The marketplace add form's `<select>`.
 pub const MARKET_KIND_SELECT: &str = "marketplace-kind";
@@ -832,7 +846,7 @@ impl PluginsScreen {
                 }
                 Control::Number { .. } | Control::Text { .. } => {
                     let input = self.option_inputs.get(&key).map(|i| i.state.clone());
-                    option_field(&selector, input, c, cx)
+                    option_field(&selector, &row.label, input, c, cx)
                 }
             };
             list = list.child(
@@ -868,7 +882,10 @@ impl PluginsScreen {
             )
             .when_some(form.error.clone(), |d, e| {
                 d.child(
-                    tag(format!("plugin-option-error-{id}"))
+                    // page.tsx:938-947: `role="alert"`.
+                    hit(format!("plugin-option-error-{id}"))
+                        .role(Role::Alert)
+                        .aria_label(e.clone())
                         .mb(px(8.))
                         .flex()
                         .items_start()
@@ -886,7 +903,8 @@ impl PluginsScreen {
                             14.,
                             h(step("amber-400")),
                         )))
-                        .child(div().min_w_0().flex_1().child(e)),
+                        .child(div().min_w_0().flex_1().child(e))
+                        .a11y(),
                 )
             })
             .child(list)
@@ -899,8 +917,14 @@ impl PluginsScreen {
 /// docs). GPUI draws a frame, and tells the field of its blur, before it
 /// handles the next event, so the edit is sent before the release of that
 /// press can unmount the form (a scope tab, the row's header).
+///
+/// Its name is the option's label (the `title ?? name` line beside it,
+/// page.tsx:955), as the checkbox's and the select's: the TS field has no
+/// `<label>`, so a browser names the text one by its "(default)"
+/// placeholder and the number one by nothing.
 fn option_field(
     selector: &str,
+    label: &str,
     input: Option<Entity<InputState>>,
     c: &Colors,
     cx: &mut Context<PluginsScreen>,
@@ -930,6 +954,7 @@ fn option_field(
                 div().flex_1().min_w_0().child(
                     Input::new(&s)
                         .appearance(false)
+                        .aria_label(label.to_owned())
                         .h(px(20.))
                         .text_size(px(11.)),
                 ),
@@ -1133,7 +1158,15 @@ fn amber_line(selector: &str, text: String, size: f32) -> Div {
 }
 
 /// A field box around an `Input` (`border bg-[var(--panel-2)] font-mono`).
-fn field_box(selector: &str, input: Option<&Entity<InputState>>, c: &Colors) -> Div {
+/// `label` is the field's name where the TS gives it one (a `title`);
+/// without one the `Input` is named by its placeholder, as a browser names
+/// an `<input>` that has nothing else.
+fn field_box(
+    selector: &str,
+    input: Option<&Entity<InputState>>,
+    label: Option<&'static str>,
+    c: &Colors,
+) -> Div {
     tag(selector)
         .flex()
         .items_center()
@@ -1149,6 +1182,7 @@ fn field_box(selector: &str, input: Option<&Entity<InputState>>, c: &Colors) -> 
                 div().flex_1().min_w_0().child(
                     Input::new(&s)
                         .appearance(false)
+                        .when_some(label, |i, label| i.aria_label(label))
                         .h(px(20.))
                         .text_size(px(12.)),
                 ),
@@ -1159,6 +1193,21 @@ fn field_box(selector: &str, input: Option<&Entity<InputState>>, c: &Colors) -> 
 /// A row's selector part.
 fn key(s: &str) -> String {
     s.to_owned()
+}
+
+/// A row head's name: the `<button>`'s text (page.tsx:810-845), its flex
+/// children joined by a space as a browser joins them: the title, the
+/// version badge, the source line, the scopes' badges and "configured but
+/// not installed".
+pub fn head_name(row: &Row) -> String {
+    let mut parts = vec![row.title().to_owned()];
+    parts.extend(row.version_badge());
+    parts.extend(row.source_line().map(str::to_owned));
+    parts.extend(row.enabled_in.iter().map(|s| s.label().to_owned()));
+    if row.configured_not_installed() {
+        parts.push("configured but not installed".into());
+    }
+    parts.join(" ")
 }
 
 // ---- the page -----------------------------------------------------------------
@@ -1219,9 +1268,16 @@ impl Render for PluginsScreen {
     }
 }
 
-/// `SettingsInvalidBanner` (page.tsx:696).
-fn settings_invalid(scope: Scope, path: &str, reason: &str) -> Div {
-    tag("plugin-settings-invalid")
+/// `SettingsInvalidBanner` (page.tsx:696): `role="alert"` (:708), named by
+/// its text.
+fn settings_invalid(scope: Scope, path: &str, reason: &str) -> A11yExtra<Stateful<Div>> {
+    hit("plugin-settings-invalid")
+        .role(Role::Alert)
+        .aria_label(format!(
+            "{} {path} {}",
+            types::settings_invalid_title(scope),
+            types::settings_invalid_body(reason)
+        ))
         .rounded(px(8.))
         .border_1()
         .border_color(a(step("amber-500"), 30.))
@@ -1254,6 +1310,7 @@ fn settings_invalid(scope: Scope, path: &str, reason: &str) -> Div {
                 .text_color(a(step("amber-100"), 90.))
                 .child(types::settings_invalid_body(reason)),
         )
+        .a11y()
 }
 
 /// `PluginErrorsSection` (page.tsx:735): nothing for a clean load.
@@ -1386,7 +1443,10 @@ impl PluginsScreen {
                     .hover(move |d| d.text_color(fg))
                     .child(icon("ArrowLeft", 14., muted))
                     .child("Chat")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+                    // page.tsx:133-135: `<Link href="/">`.
+                    .pressable(Role::Link, "Chat", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx)))
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("\u{b7}"))
             .child(icon("Plug", 14., muted))
@@ -1425,7 +1485,10 @@ impl PluginsScreen {
             .child(div().flex_1())
             .child(
                 outline_button("plugins-refresh", "Refresh", c, 12.)
-                    .on_click(cx.listener(|this, _, _, cx| this.act(PluginsPage::refresh, cx))),
+                    // page.tsx:145-150.
+                    .pressable(Role::Button, "Refresh", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.act(PluginsPage::refresh, cx)))
+                    .a11y(),
             )
             .child(
                 accent_button("plugins-reload", can_reload, c)
@@ -1434,7 +1497,19 @@ impl PluginsScreen {
                     .tooltip(tooltip(p.reload_title()))
                     .child(icon("Power", 12., h(step("white"))))
                     .child("Reload")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(PluginsPage::reload, cx))),
+                    // page.tsx:151-158: its text and its `title`; `disabled`
+                    // without a session.
+                    .aria_description(p.reload_title())
+                    .map(|d| {
+                        if can_reload {
+                            d.pressable(Role::Button, "Reload", c.foreground).on_click(
+                                cx.listener(|this, _, _, cx| this.act(PluginsPage::reload, cx)),
+                            )
+                        } else {
+                            d.role(Role::Button).aria_label("Reload")
+                        }
+                    })
+                    .a11y_disabled(!can_reload),
             )
     }
 
@@ -1481,7 +1556,9 @@ impl PluginsScreen {
                             .text_color(muted)
                             .hover(move |d| d.text_color(fg))
                     })
-                    .when_some(title, |d, t| d.tooltip(tooltip(t)))
+                    .when_some(title, |d, t| {
+                        d.aria_description(t.clone()).tooltip(tooltip(t))
+                    })
                     .child(s.label())
                     .child(
                         tag(format!("plugin-scope-count-{}", s.as_str()))
@@ -1497,7 +1574,11 @@ impl PluginsScreen {
                                 .child(icon("AlertTriangle", 12., h(step("amber-400")))),
                         )
                     })
-                    .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_scope(s), cx))),
+                    // page.tsx:166-184: a `<button>` named by its text (the
+                    // label and the count), described by its `title`.
+                    .pressable(Role::Button, format!("{} {total}", s.label()), c.accent)
+                    .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_scope(s), cx)))
+                    .a11y(),
             );
         }
         bar.child(
@@ -1517,6 +1598,11 @@ impl PluginsScreen {
         let muted = h(c.muted);
         let fg = h(c.foreground);
         let can = p.can_install();
+        let install_label = if p.submitting {
+            "Sending\u{2026}"
+        } else {
+            "Install"
+        };
         let (reference, source) = match &self.inputs {
             Some(i) => (Some(&i.reference), Some(&i.source)),
             None => (None, None),
@@ -1527,7 +1613,8 @@ impl PluginsScreen {
             .items_center()
             .gap(px(8.))
             .child(
-                field_box("plugin-install-input", reference, c)
+                // page.tsx:359-365: no name but its placeholder.
+                field_box("plugin-install-input", reference, None, c)
                     .flex_1()
                     .min_w(px(280.)),
             )
@@ -1536,10 +1623,14 @@ impl PluginsScreen {
                     .id("plugin-install-source-box")
                     .flex_1()
                     .min_w(px(220.))
-                    .tooltip(tooltip(
-                        "Offer to add this marketplace before installing, instead of adding it separately below first",
-                    ))
-                    .child(field_box("plugin-install-marketplace-source", source, c)),
+                    .tooltip(tooltip(SOURCE_TITLE))
+                    // page.tsx:366-374: named by its `title`.
+                    .child(field_box(
+                        "plugin-install-marketplace-source",
+                        source,
+                        Some(SOURCE_TITLE),
+                        c,
+                    )),
             )
             .child(
                 accent_button("plugin-install-submit", can, c)
@@ -1548,20 +1639,31 @@ impl PluginsScreen {
                     .text_size(px(12.))
                     .tooltip(tooltip(p.install_title()))
                     .child(icon("Download", 12., h(step("white"))))
-                    .child(if p.submitting {
-                        "Sending\u{2026}"
-                    } else {
-                        "Install"
+                    .child(install_label)
+                    // page.tsx:375-382: its text and its `title`; `disabled`
+                    // without a session, a ref, or while sending.
+                    .aria_description(p.install_title())
+                    .map(|d| {
+                        if can {
+                            d.pressable(Role::Button, install_label, c.foreground)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.act(PluginsPage::submit_install, cx)
+                                }))
+                        } else {
+                            d.role(Role::Button).aria_label(install_label)
+                        }
                     })
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.act(PluginsPage::submit_install, cx)),
-                    ),
+                    .a11y_disabled(!can),
             )
             .child(
                 outline_button("plugin-install-refresh", "Refresh", c, 12.)
                     .py(px(4.))
                     .tooltip(tooltip("Refresh the installed list"))
-                    .on_click(cx.listener(|this, _, _, cx| this.act(PluginsPage::refresh, cx))),
+                    // page.tsx:383-390: its text and its `title`.
+                    .aria_description("Refresh the installed list")
+                    .pressable(Role::Button, "Refresh", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.act(PluginsPage::refresh, cx)))
+                    .a11y(),
             );
         let help = div()
             .mt(px(12.))
@@ -1584,6 +1686,10 @@ impl PluginsScreen {
                         muted,
                     ))
                     .child("What can I install?")
+                    // page.tsx:434-437: the `<details>`' `<summary>`, which
+                    // says whether the hints show.
+                    .pressable(Role::Button, "What can I install?", c.accent)
+                    .disclosure(p.help_open)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.act(
                             |p| {
@@ -1592,7 +1698,8 @@ impl PluginsScreen {
                             },
                             cx,
                         )
-                    })),
+                    }))
+                    .a11y(),
             )
             .when(p.help_open, |d| {
                 d.child(
@@ -1718,9 +1825,13 @@ impl PluginsScreen {
             .child(
                 outline_button("plugin-catalog-refresh", "Refresh", c, 11.)
                     .tooltip(tooltip("Re-read marketplace manifests from disk"))
+                    // page.tsx:507-513: its text and its `title`.
+                    .aria_description("Re-read marketplace manifests from disk")
+                    .pressable(Role::Button, "Refresh", c.accent)
                     .on_click(
                         cx.listener(|this, _, _, cx| this.act(PluginsPage::refresh_available, cx)),
-                    ),
+                    )
+                    .a11y(),
             );
         let chip = |id: String, label: String, on: bool| {
             hit(id)
@@ -1788,6 +1899,8 @@ impl PluginsScreen {
                     "all".into(),
                     p.category.is_none(),
                 )
+                // page.tsx:526-534.
+                .pressable(Role::Button, "all", c.accent)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.act(
                         |p| {
@@ -1796,23 +1909,29 @@ impl PluginsScreen {
                         },
                         cx,
                     )
-                })),
+                }))
+                .a11y(),
             );
         for cat in p.categories() {
             let on = p.category.as_deref() == Some(cat.as_str());
             let pick = cat.clone();
-            filters = filters.child(chip(format!("plugin-category-{cat}"), cat, on).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    let pick = pick.clone();
-                    this.act(
-                        move |p| {
-                            p.pick_category(Some(&pick));
-                            Vec::new()
-                        },
-                        cx,
-                    )
-                }),
-            ));
+            let name = cat.clone();
+            filters = filters.child(
+                chip(format!("plugin-category-{cat}"), cat, on)
+                    // page.tsx:536-545.
+                    .pressable(Role::Button, name, c.accent)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let pick = pick.clone();
+                        this.act(
+                            move |p| {
+                                p.pick_category(Some(&pick));
+                                Vec::new()
+                            },
+                            cx,
+                        )
+                    }))
+                    .a11y(),
+            );
         }
         let installed = types::installed_refs(rows);
         let body = if p.available.is_empty() && !p.available_loading {
@@ -1920,15 +2039,20 @@ impl PluginsScreen {
         }
         if let Some(url) = e.homepage.clone().filter(|u| !u.is_empty()) {
             let open = url.clone();
+            let name = url.clone();
             line = line.child(
                 hit(format!("plugin-catalog-homepage-{k}"))
                     .cursor_pointer()
                     .tooltip(tooltip(url))
                     .child(icon("ExternalLink", 12., muted))
+                    // page.tsx:594-602: an icon `<a>`, named by its `title`
+                    // (the URL).
+                    .pressable(Role::Link, name, c.accent)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let open = open.clone();
                         this.act(move |p| p.open_homepage(&open), cx)
-                    })),
+                    }))
+                    .a11y(),
             );
         }
         let left = div()
@@ -1975,21 +2099,33 @@ impl PluginsScreen {
             let sending = p.installing.as_deref() == Some(r.as_str());
             let enabled = p.session_id.is_some() && !sending;
             let send = r.clone();
+            let label = if sending {
+                "Sending\u{2026}"
+            } else {
+                "Install"
+            };
             accent_button(&format!("plugin-catalog-install-{k}"), enabled, c)
                 .px(px(8.))
                 .py(px(4.))
                 .text_size(px(11.))
                 .tooltip(tooltip(p.catalog_install_title(&r)))
                 .child(icon("Download", 12., h(step("white"))))
-                .child(if sending {
-                    "Sending\u{2026}"
-                } else {
-                    "Install"
+                .child(label)
+                // page.tsx:619-631: its text and its `title`; `disabled`
+                // without a session or while sending.
+                .aria_description(p.catalog_install_title(&r))
+                .map(|d| {
+                    if enabled {
+                        d.pressable(Role::Button, label, c.foreground)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let send = send.clone();
+                                this.act(move |p| p.install_from_catalog(&send), cx)
+                            }))
+                    } else {
+                        d.role(Role::Button).aria_label(label)
+                    }
                 })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let send = send.clone();
-                    this.act(move |p| p.install_from_catalog(&send), cx)
-                }))
+                .a11y_disabled(!enabled)
                 .into_any_element()
         };
         let _ = fg;
@@ -2024,7 +2160,10 @@ impl PluginsScreen {
         if let Some(e) = &p.toggle_error {
             let amber4 = h(step("amber-400"));
             section = section.child(
-                tag("plugin-toggle-error")
+                // page.tsx:228-237: `role="alert"`.
+                hit("plugin-toggle-error")
+                    .role(Role::Alert)
+                    .aria_label(e.clone())
                     .mb(px(8.))
                     .flex()
                     .items_start()
@@ -2043,7 +2182,8 @@ impl PluginsScreen {
                             .mt(px(1.))
                             .child(icon("AlertTriangle", 14., amber4)),
                     )
-                    .child(div().min_w_0().flex_1().child(e.clone())),
+                    .child(div().min_w_0().flex_1().child(e.clone()))
+                    .a11y(),
             );
         }
         if rows.is_empty() {
@@ -2161,22 +2301,30 @@ impl PluginsScreen {
         }
         let toggle_id = row.id.clone();
         let open_id = row.id.clone();
+        let head_name = head_name(row);
         let head = div()
             .flex()
             .items_center()
             .gap(px(12.))
             .px(px(12.))
             .py(px(8.))
-            .child(button.on_click(cx.listener(move |this, _, _, cx| {
-                let id = open_id.clone();
-                this.act(
-                    move |p| {
-                        p.toggle_open(&id);
-                        Vec::new()
-                    },
-                    cx,
-                )
-            })))
+            .child(
+                button
+                    // page.tsx:810-845: a `<button>` named by its text; the
+                    // TS gives it no `aria-expanded`.
+                    .pressable(Role::Button, head_name, c.accent)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let id = open_id.clone();
+                        this.act(
+                            move |p| {
+                                p.toggle_open(&id);
+                                Vec::new()
+                            },
+                            cx,
+                        )
+                    }))
+                    .a11y(),
+            )
             .child(
                 hit(format!("plugin-toggle-{k}"))
                     .flex()
@@ -2187,10 +2335,15 @@ impl PluginsScreen {
                     .text_size(px(11.))
                     .child(checkbox(here, c))
                     .child("enabled here")
+                    // page.tsx:846-854: the checkbox in its `<label>`, named
+                    // by the label's text.
+                    .pressable(Role::CheckBox, "enabled here", c.accent)
+                    .toggle(here)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let id = toggle_id.clone();
                         this.act(move |p| p.toggle(&id), cx)
-                    })),
+                    }))
+                    .a11y(),
             );
         let note_el = note.map(|n| {
             let amber4 = h(step("amber-400"));
@@ -2507,6 +2660,7 @@ impl PluginsScreen {
     /// select, the source and Add.
     fn market_form(&self, p: &PluginsPage, c: &Colors, cx: &mut Context<Self>) -> Div {
         let can = p.can_add_market();
+        let invalid = p.market_name_lint().is_some();
         let (name, reference) = match &self.inputs {
             Some(i) => (Some(&i.market_name), Some(&i.market_ref)),
             None => (None, None),
@@ -2522,26 +2676,43 @@ impl PluginsScreen {
             .flex_wrap()
             .gap(px(4.))
             .child(
-                field_box("marketplace-name-input", name, c)
+                // page.tsx:1199-1206: no name but its placeholder, and
+                // `aria-invalid={!!nameLint}`. The text input's node is
+                // gpui-base's own and takes no such property, so the field's
+                // box carries it, as a Group while the lint speaks and as
+                // nothing otherwise.
+                field_box("marketplace-name-input", name, None, c)
+                    .id("marketplace-name-input")
                     .flex_none()
-                    .w(px(112.)),
+                    .w(px(112.))
+                    .when(invalid, |d| d.role(Role::Group))
+                    .a11y_invalid(invalid.then_some(Invalid::True)),
             )
             .child(div().flex_none().children(select))
             .child(
-                field_box("marketplace-source-input", reference, c)
+                // page.tsx:1215-1221: no name but its placeholder.
+                field_box("marketplace-source-input", reference, None, c)
                     .flex_1()
                     .min_w_0(),
             )
             .child(
                 accent_button("marketplace-add-button", can, c)
-                    .pressable(Role::Button, marketplaces::ADD_TITLE, c.accent)
                     .justify_center()
                     .size(px(26.))
                     .tooltip(tooltip(marketplaces::ADD_TITLE))
                     .child(icon("Plus", 12., h(step("white"))))
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.act(PluginsPage::submit_marketplace, cx)),
-                    )
+                    // page.tsx:1222-1230: an icon button named by its
+                    // `title`; `disabled` leaves the Tab order.
+                    .map(|d| {
+                        if can {
+                            d.pressable(Role::Button, marketplaces::ADD_TITLE, c.foreground)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.act(PluginsPage::submit_marketplace, cx)
+                                }))
+                        } else {
+                            d.role(Role::Button).aria_label(marketplaces::ADD_TITLE)
+                        }
+                    })
                     .a11y_disabled(!can),
             )
     }

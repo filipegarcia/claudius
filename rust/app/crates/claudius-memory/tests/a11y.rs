@@ -1,0 +1,550 @@
+//! The Memory page's accessibility (U22j) through claudius-a11y's probe
+//! and the keyboard: the roles, names and states the React page gives its
+//! controls (app/[workspaceId]/memory/page.tsx, and
+//! components/nav/ScopeToggle.tsx), the Tab order against the DOM order,
+//! and Enter / Space on a tabbed-to control doing what a click does.
+//! macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+
+use claudius_a11y::{Role, Toggled, probe};
+use claudius_gpui_theme::ThemeName;
+use claudius_memory::MemoryData;
+use claudius_memory::data::Reply;
+use claudius_memory::fixture::{Call, DEMO_CWD, FixtureMemoryData, Gate};
+use claudius_memory::page::{MemoryPage, Section};
+use claudius_memory::types::{self, IaScope, Scope};
+use claudius_memory::view::{MemoryEvent, MemoryScreen, Slot};
+use gpui::{
+    AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ParentElement as _, Render, Styled as _,
+    TestAppContext, TestDispatcher, VisualTestContext, Window, WindowOptions, div, px, size,
+};
+use gpui_apple::AppleTextSystem;
+
+/// The page under a focused host, as the shell focuses a page on arrival:
+/// gpui-kit's `Root` binds Tab / Shift-Tab, and its binding needs a
+/// focused element under it (the host is not a tab stop itself).
+struct Host {
+    focus: FocusHandle,
+    screen: Entity<MemoryScreen>,
+}
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .track_focus(&self.focus)
+            .size_full()
+            .child(self.screen.clone())
+    }
+}
+
+struct Ui {
+    screen: Entity<MemoryScreen>,
+    data: FixtureMemoryData,
+    events: Arc<Mutex<Vec<MemoryEvent>>>,
+    cx: VisualTestContext,
+}
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    cx
+}
+
+fn open(app: &mut TestAppContext, data: FixtureMemoryData) -> Ui {
+    probe::enable();
+    let d: Arc<dyn MemoryData> = Arc::new(data.clone());
+    let (handle, host) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
+                let screen = cx.new(|cx| MemoryScreen::new(d, cx));
+                cx.new(|cx| Host {
+                    focus: cx.focus_handle(),
+                    screen,
+                })
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    let (screen, focus) = cx.read(|cx| {
+        let host = host.read(cx);
+        (host.screen.clone(), host.focus.clone())
+    });
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&screen, move |_, ev: &MemoryEvent, _| {
+            sink.lock().unwrap().push(ev.clone());
+        })
+        .detach();
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_CWD.to_owned()), ThemeName::Dark, cx)
+        });
+    });
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&focus, cx);
+    });
+    let mut ui = Ui {
+        screen,
+        data,
+        events,
+        cx,
+    };
+    ui.settle();
+    ui
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn click(&mut self, selector: &str) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx.simulate_click(b.center(), Modifiers::none());
+        self.settle();
+    }
+
+    /// Tab, `n` times.
+    fn tab(&mut self, n: usize) {
+        for _ in 0..n {
+            self.cx.simulate_keystrokes("tab");
+            self.settle();
+        }
+    }
+
+    fn keys(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.settle();
+    }
+
+    /// A key's press and release (GPUI clicks on the release).
+    fn press(&mut self, key: &'static str) {
+        let keystroke = Keystroke::parse(key).unwrap();
+        self.cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        self.cx.simulate_event(KeyUpEvent { keystroke });
+        self.settle();
+    }
+
+    fn type_into(&mut self, slot: Slot, text: &str) {
+        let screen = self.screen.clone();
+        let text = text.to_owned();
+        self.cx.update(|window, cx| {
+            screen.update(cx, |s, cx| s.type_into(slot, &text, window, cx));
+        });
+        self.settle();
+    }
+
+    fn find(&mut self, id: &str) -> probe::Snapshot {
+        self.cx
+            .update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("{id} wasn't drawn"))
+    }
+
+    fn drawn(&mut self, id: &str) -> bool {
+        self.cx
+            .update(|window, _| probe::find(window, id))
+            .is_some()
+    }
+
+    fn page<T>(&mut self, f: impl FnOnce(&MemoryPage) -> T) -> T {
+        let screen = self.screen.clone();
+        self.cx
+            .read(|cx| f(screen.read(cx).page().expect("a mounted page")))
+    }
+
+    fn saves(&self) -> usize {
+        self.data
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, Call::SaveClaudeMd { .. }))
+            .count()
+    }
+
+    fn events(&self) -> Vec<MemoryEvent> {
+        self.events.lock().unwrap().clone()
+    }
+
+    /// A button that is there, enabled, and a tab stop.
+    #[track_caller]
+    fn button(&mut self, id: &str, name: &str) {
+        let b = self.find(id);
+        assert_eq!(
+            (b.role(), b.name()),
+            (Some(Role::Button), Some(name)),
+            "{id}"
+        );
+        assert!(!b.disabled(), "{id}");
+        assert!(b.focusable() && b.clickable(), "{id}");
+    }
+
+    /// A `disabled` button: marked, and neither a tab stop nor clickable.
+    #[track_caller]
+    fn disabled_button(&mut self, id: &str, name: &str) {
+        let b = self.find(id);
+        assert_eq!(
+            (b.role(), b.name()),
+            (Some(Role::Button), Some(name)),
+            "{id}"
+        );
+        assert!(b.disabled(), "{id}");
+        assert!(!b.focusable() && !b.clickable(), "{id}");
+    }
+}
+
+#[test]
+fn the_header_has_a_chat_link_the_scope_radio_group_and_clear_search() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    // page.tsx:35-37.
+    let chat = ui.find("memory-chat-link");
+    assert_eq!((chat.role(), chat.name()), (Some(Role::Link), Some("Chat")));
+    assert!(chat.focusable() && chat.clickable());
+    // ScopeToggle.tsx:32-42.
+    let group = ui.find("memory-scope-toggle");
+    assert_eq!(
+        (group.role(), group.name()),
+        (Some(Role::RadioGroup), Some("Scope"))
+    );
+    assert!(!group.focusable());
+    // ScopeToggle.tsx:43-72.
+    let ws = ui.find("memory-scope-workspace");
+    assert_eq!(
+        (ws.role(), ws.name(), ws.toggled()),
+        (
+            Some(Role::RadioButton),
+            Some("Workspace"),
+            Some(Toggled::True)
+        )
+    );
+    assert!(ws.focusable() && ws.clickable());
+    let acc = ui.find("memory-scope-account");
+    assert_eq!(
+        (acc.role(), acc.name(), acc.toggled()),
+        (
+            Some(Role::RadioButton),
+            Some("Account"),
+            Some(Toggled::False)
+        )
+    );
+    ui.click("memory-scope-account");
+    assert_eq!(
+        ui.find("memory-scope-workspace").toggled(),
+        Some(Toggled::False)
+    );
+    assert_eq!(
+        ui.find("memory-scope-account").toggled(),
+        Some(Toggled::True)
+    );
+    // page.tsx:56-63: there only with a query; `aria-label`.
+    assert!(!ui.drawn("memory-search-clear"));
+    ui.type_into(Slot::Search, "test");
+    ui.button("memory-search-clear", "Clear search");
+}
+
+#[test]
+fn the_claude_md_tabs_the_resolved_toggle_and_save() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    data.hold(Gate::Save);
+    let mut ui = open(&mut app, data);
+    // page.tsx:126-144: named by the label, the `title` its description.
+    for (id, s) in [
+        ("claudemd-tab-project", Scope::Project),
+        ("claudemd-tab-project-claude", Scope::ProjectClaude),
+        ("claudemd-tab-local", Scope::Local),
+    ] {
+        ui.button(id, types::scope_label(s));
+        let tab = ui.find(id);
+        assert_eq!(tab.description(), Some(types::scope_hint(s)), "{id}");
+        assert_eq!(tab.toggled(), None, "no pressed state in the TS");
+    }
+    assert_eq!(
+        ui.find("claudemd-tab-project-claude").name(),
+        Some("Project (.claude)")
+    );
+    // page.tsx:148-156: named by its text.
+    let resolved = ui.page(|p| types::resolved_label(false, p.claude_md.total_chars()));
+    assert!(resolved.starts_with("Resolved ("), "{resolved}");
+    ui.button("claudemd-resolved-toggle", &resolved);
+    assert_eq!(ui.find("claudemd-resolved-toggle").toggled(), None);
+    ui.click("claudemd-resolved-toggle");
+    ui.button("claudemd-resolved-toggle", "Editor");
+    ui.click("claudemd-resolved-toggle");
+    // page.tsx:157-165: `disabled={!dirty || saving}`.
+    ui.disabled_button("claudemd-save", "Save");
+    ui.type_into(Slot::ClaudeMd, "x");
+    ui.button("claudemd-save", "Save");
+    ui.click("claudemd-save");
+    assert_eq!(ui.saves(), 1);
+    ui.disabled_button("claudemd-save", "Saving\u{2026}");
+    ui.data.release(Gate::Save);
+    ui.settle();
+    ui.disabled_button("claudemd-save", "Save");
+}
+
+#[test]
+fn a_refused_claude_md_save_s_error_is_an_alert() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    data.set_save_reply(Some(Reply::Failed {
+        status: 500,
+        error: "Couldn't save /x: EACCES (permission denied)".into(),
+    }));
+    let mut ui = open(&mut app, data);
+    assert!(!ui.drawn("claudemd-save-error"));
+    ui.type_into(Slot::ClaudeMd, "x");
+    ui.click("claudemd-save");
+    // page.tsx:193-201.
+    let e = ui.find("claudemd-save-error");
+    assert_eq!(e.role(), Some(Role::Alert));
+    assert!(!e.focusable() && !e.clickable());
+}
+
+#[test]
+fn each_section_s_add_button_is_named_by_its_title() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    // page.tsx:300-307, :782-788.
+    ui.button("auto-add", "Add memory");
+    ui.button("rules-add", "Add rule");
+    ui.click("auto-add");
+    ui.button("auto-add", "Cancel");
+    ui.button("rules-add", "Add rule");
+    ui.click("rules-add");
+    ui.button("rules-add", "Cancel");
+    ui.click("auto-add");
+    ui.button("auto-add", "Add memory");
+}
+
+#[test]
+fn the_memory_add_button_is_disabled_while_the_list_loads() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    data.hold(Gate::List);
+    let mut ui = open(&mut app, data);
+    // page.tsx:302-303: `disabled={!creating && loading}`; the rules' has
+    // no `disabled` (page.tsx:782-788).
+    ui.disabled_button("auto-add", "Loading\u{2026}");
+    ui.button("rules-add", "Add rule");
+    ui.data.release(Gate::List);
+    ui.settle();
+    ui.button("auto-add", "Add memory");
+}
+
+#[test]
+fn the_file_rows_are_buttons_named_by_their_text() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    // page.tsx:337-353: the name, then "<size> · <age>".
+    let files = ui.page(|p| {
+        p.shown(Section::Auto)
+            .iter()
+            .map(|f| (f.name.clone(), f.size_label()))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(files.len(), 4);
+    for (name, size) in files {
+        let id = format!("auto-row-{name}");
+        let row = ui.find(&id);
+        assert_eq!(row.role(), Some(Role::Button), "{id}");
+        let said = row.name().unwrap().to_owned();
+        let lead = format!("{name} {size} \u{b7} ");
+        assert!(said.starts_with(&lead), "{said}");
+        assert!(said.len() > lead.len(), "{said}: the age");
+        assert!(row.focusable() && row.clickable(), "{id}");
+        assert_eq!(row.toggled(), None);
+    }
+    // page.tsx:818-831: the name, then the size.
+    let rules = ui.page(|p| {
+        p.shown(Section::Rules)
+            .iter()
+            .map(|f| (f.name.clone(), f.size_label()))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(rules.len(), 2);
+    for (name, size) in rules {
+        ui.button(&format!("rules-row-{name}"), &format!("{name} {size}"));
+    }
+}
+
+#[test]
+fn the_create_forms_select_and_buttons() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    data.hold(Gate::Create);
+    let mut ui = open(&mut app, data);
+    ui.click("auto-add");
+    // page.tsx:476-488: the `<label>` over the `<select>`.
+    let kind = ui.find("auto-create-type");
+    assert_eq!(
+        (kind.role(), kind.name(), kind.expanded()),
+        (Some(Role::ComboBox), Some("Type"), Some(false))
+    );
+    ui.click("auto-create-type");
+    assert_eq!(ui.find("auto-create-type").expanded(), Some(true));
+    ui.click("auto-create-type-feedback");
+    // page.tsx:539-552: `disabled={!canSubmit}`.
+    ui.button("auto-create-cancel", "Cancel");
+    ui.disabled_button("auto-create-submit", "Create");
+    ui.type_into(Slot::AutoName, "Code review");
+    ui.type_into(Slot::AutoDescription, "inline suggestions");
+    ui.type_into(Slot::AutoBody, "Prefer suggestions.\n");
+    ui.button("auto-create-submit", "Create");
+    ui.click("auto-create-submit");
+    ui.disabled_button("auto-create-submit", "Creating\u{2026}");
+    // page.tsx:944-957: the rule form's.
+    ui.click("rules-add");
+    ui.button("rules-create-cancel", "Cancel");
+    ui.disabled_button("rules-create-submit", "Create");
+    ui.type_into(Slot::RulesFilename, "deploy.md");
+    ui.type_into(Slot::RulesBody, "Ship on green.\n");
+    ui.button("rules-create-submit", "Create");
+    ui.click("rules-create-cancel");
+    assert!(!ui.drawn("rules-create-submit"));
+}
+
+#[test]
+fn the_edit_forms_select_and_buttons() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    data.hold(Gate::Update);
+    let mut ui = open(&mut app, data);
+    ui.click("auto-row-user_role.md");
+    // page.tsx:681-693.
+    let kind = ui.find("auto-edit-type");
+    assert_eq!(
+        (kind.role(), kind.name()),
+        (Some(Role::ComboBox), Some("Type"))
+    );
+    // page.tsx:717-738: Save is `disabled={!dirty || submitting}`, Delete
+    // `disabled={deleting || submitting}`.
+    ui.button("auto-edit-delete", "Delete");
+    ui.disabled_button("auto-edit-save", "Save");
+    ui.type_into(Slot::AutoEditBody, "Changed.\n");
+    ui.button("auto-edit-save", "Save");
+    ui.click("auto-edit-save");
+    ui.disabled_button("auto-edit-save", "Saving\u{2026}");
+    ui.disabled_button("auto-edit-delete", "Delete");
+    // page.tsx:1025-1046: a rule's.
+    ui.click("rules-row-testing.md");
+    ui.button("rules-edit-delete", "Delete");
+    ui.disabled_button("rules-edit-save", "Save");
+    ui.type_into(Slot::RulesEditBody, "Changed.\n");
+    ui.button("rules-edit-save", "Save");
+}
+
+#[test]
+fn tab_walks_the_header_in_the_dom_s_order_and_enter_presses() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    // 1: the Chat link (page.tsx:35).
+    ui.tab(1);
+    ui.press("enter");
+    assert_eq!(ui.events(), [MemoryEvent::Navigate("/".into())]);
+    // 3: the Account radio (ScopeToggle.tsx:58), after Workspace.
+    ui.tab(2);
+    ui.press("space");
+    assert_eq!(ui.page(|p| p.ia_scope), IaScope::Account);
+    // 2: back one, the Workspace radio (ScopeToggle.tsx:43).
+    ui.keys("shift-tab");
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.ia_scope), IaScope::Workspace);
+    // 4: the search field (page.tsx:48): typing goes to it.
+    ui.tab(2);
+    ui.cx.simulate_input("zzz");
+    ui.settle();
+    assert_eq!(ui.page(|p| p.query.clone()), "zzz");
+    // 5: its Clear button (page.tsx:56), there now.
+    ui.tab(1);
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.query.clone()), "");
+    assert_eq!(ui.events().len(), 1, "no second navigation");
+}
+
+#[test]
+fn tab_goes_on_to_the_claude_md_bar_and_skips_a_disabled_save() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    assert_eq!(ui.page(|p| p.claude_md.active), Scope::Project);
+    // Chat, the two radios, the search (no Clear: no query), then the
+    // tabs (page.tsx:126): 7 is Local, the third.
+    ui.tab(7);
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.claude_md.active), Scope::Local);
+    // 8: the Resolved toggle (page.tsx:148).
+    ui.tab(1);
+    ui.press("space");
+    assert!(ui.page(|p| p.claude_md.show_resolved));
+    ui.press("enter");
+    assert!(!ui.page(|p| p.claude_md.show_resolved));
+    // Save is `disabled` (not dirty): 9 is the editor (page.tsx:207).
+    ui.tab(1);
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert!(ui.page(|p| p.claude_md.dirty));
+    assert_eq!(ui.saves(), 0, "Save was not a stop");
+}
+
+#[test]
+fn tab_stops_on_an_enabled_claude_md_save() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    ui.type_into(Slot::ClaudeMd, "x");
+    // Chat, two radios, search, three tabs, Resolved, then Save
+    // (page.tsx:157), a stop now that the draft is dirty.
+    ui.tab(9);
+    ui.press("enter");
+    assert_eq!(ui.saves(), 1);
+}
+
+#[test]
+fn tab_reaches_a_section_s_add_button_and_its_rows() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    // The editor is gpui-kit's `Textarea`, which keeps Tab (it indents),
+    // so the walk goes on from the resolved view, which has no stop: the
+    // Resolved toggle is the eighth, Save is `disabled`, and the
+    // auto-memory `+` (page.tsx:300) comes next.
+    ui.tab(8);
+    ui.press("space");
+    assert!(ui.page(|p| p.claude_md.show_resolved));
+    ui.tab(1);
+    ui.press("enter");
+    assert!(ui.page(|p| p.auto.create.is_some()));
+    ui.press("space");
+    assert!(ui.page(|p| p.auto.create.is_none()));
+    // The next two stops are the first two rows (page.tsx:337); the
+    // second is opened.
+    let second = ui.page(|p| p.shown(Section::Auto)[1].name.clone());
+    ui.tab(2);
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.auto.active.clone()), Some(second));
+}

@@ -23,7 +23,8 @@
 //!   value, each option's name). A text field's value is read from the
 //!   page's draft; copy is compared on the function or table the view draws
 //!   it from, with the element checked as drawn by its selector. A
-//!   switch's state is the drawn `flag-<key>-on` / `flag-<key>-off`.
+//!   switch's state is its AccessKit node's (the row `flag-<key>`, a
+//!   Switch), checked against the drawn `flag-<key>-on` / `-off` (U21k1).
 //! - A reload is the window closed and a new one on the same store.
 //!
 //! macOS (the CoreText text system).
@@ -1135,17 +1136,29 @@ fn search_switches(
     }
 }
 
-/// A switch row's drawn state: `Some(true)` for "On", `Some(false)` for
-/// "Off" (exactly one of the two is drawn).
+/// A switch row's state, read from its AccessKit node (U21k1): the row
+/// `flag-<key>` is a Switch, `Some(true)` when it is on. The drawn "On" /
+/// "Off" text (`flag-<key>-on` / `flag-<key>-off`) must say the same.
 fn switch_state(cx: &mut VisualTestContext, key: &str) -> Option<bool> {
     cx.settle();
-    let on = cx.drawn(&format!("flag-{key}-on"));
-    let off = cx.drawn(&format!("flag-{key}-off"));
-    match (on, off) {
-        (true, false) => Some(true),
-        (false, true) => Some(false),
-        _ => None,
-    }
+    let node = cx.update(|window, _| probe::find(window, &format!("flag-{key}")))?;
+    assert_eq!(node.role(), Some(claudius_a11y::Role::Switch), "{key}");
+    let on = match node.toggled()? {
+        claudius_a11y::Toggled::True => true,
+        claudius_a11y::Toggled::False => false,
+        claudius_a11y::Toggled::Mixed => return None,
+    };
+    let drawn = if on { "on" } else { "off" };
+    let other = if on { "off" } else { "on" };
+    assert!(
+        cx.drawn(&format!("flag-{key}-{drawn}")),
+        "{key}: {drawn} is drawn"
+    );
+    assert!(
+        !cx.drawn(&format!("flag-{key}-{other}")),
+        "{key}: {other} is not"
+    );
+    Some(on)
 }
 
 /// The search typed, and the row shown where the TS shows it: in its

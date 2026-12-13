@@ -7,6 +7,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
@@ -23,6 +24,10 @@ use super::{Colors, a, button, error_box, h, hit, icon, step, tag, tooltip};
 use crate::data::WorkspacesData;
 use crate::picker::{Out, PickerModel};
 use crate::types::{TCC_REVOKE_PATH, TCC_REVOKE_PREFIX, tcc_heads_up_copy};
+
+/// A protected entry's `title` (DirectoryPicker.tsx:462-466).
+const PROTECTED_TITLE: &str =
+    "macOS-protected \u{2014} Claudius will ask before reading this folder";
 
 /// What the picker asks its host for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -297,11 +302,14 @@ impl DirectoryPicker {
                     .text_color(muted)
                     .cursor_pointer()
                     .hover(move |d| d.bg(panel).text_color(fg))
-                    .child(cr.label)
+                    .child(cr.label.clone())
+                    // DirectoryPicker.tsx:382-388: named by its text.
+                    .pressable(Role::Button, cr.label, c.accent)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let p = path.clone();
                         this.act(|m| m.load(Some(p)), cx)
-                    })),
+                    }))
+                    .a11y(),
             );
             if i + 1 < n {
                 crumbs = crumbs.child(div().opacity(0.4).child(icon("ChevronRight", 12., muted)));
@@ -317,17 +325,33 @@ impl DirectoryPicker {
             .bg(a(c.panel_2, 40.))
             .px(px(12.))
             .py(px(8.))
+            // DirectoryPicker.tsx:349-379: four icon buttons, each named by
+            // its `title`; Up and New folder are `disabled` (no tab stop)
+            // as the TS has them.
             .child(
                 tool("dir-picker-home", "Home", "Home", has_data)
-                    .on_click(cx.listener(|this, _, _, cx| this.act(PickerModel::home, cx))),
+                    .pressable(Role::Button, "Home", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.act(PickerModel::home, cx)))
+                    .a11y(),
             )
             .child(
                 tool("dir-picker-up", "ArrowUp", "Up", m.can_go_up())
-                    .on_click(cx.listener(|this, _, _, cx| this.act(PickerModel::up, cx))),
+                    .map(|d| {
+                        if m.can_go_up() {
+                            d.pressable(Role::Button, "Up", c.accent).on_click(
+                                cx.listener(|this, _, _, cx| this.act(PickerModel::up, cx)),
+                            )
+                        } else {
+                            d.role(Role::Button).aria_label("Up")
+                        }
+                    })
+                    .a11y_disabled(!m.can_go_up()),
             )
             .child(
                 tool("dir-picker-refresh", "RefreshCw", "Refresh", has_data)
-                    .on_click(cx.listener(|this, _, _, cx| this.act(PickerModel::refresh, cx))),
+                    .pressable(Role::Button, "Refresh", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.act(PickerModel::refresh, cx)))
+                    .a11y(),
             )
             .child(
                 tool(
@@ -336,17 +360,25 @@ impl DirectoryPicker {
                     "New folder here",
                     !m.new_folder_disabled(),
                 )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if !this.model.new_folder_disabled() {
-                        this.act(
-                            |m| {
-                                m.open_create();
-                                Vec::new()
-                            },
-                            cx,
-                        )
+                .map(|d| {
+                    if m.new_folder_disabled() {
+                        d.role(Role::Button).aria_label("New folder here")
+                    } else {
+                        d.pressable(Role::Button, "New folder here", c.accent)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if !this.model.new_folder_disabled() {
+                                    this.act(
+                                        |m| {
+                                            m.open_create();
+                                            Vec::new()
+                                        },
+                                        cx,
+                                    )
+                                }
+                            }))
                     }
-                })),
+                })
+                .a11y_disabled(m.new_folder_disabled()),
             )
             .child(crumbs)
             .into_any_element()
@@ -418,15 +450,26 @@ impl DirectoryPicker {
                     .child(icon("FolderPlus", 14., h(c.accent)))
                     .children(input)
                     .child(
+                        // DirectoryPicker.tsx:431-437: `disabled` while
+                        // busy or the name is blank. The foreground's ring:
+                        // the accent's would not show on the accent button.
                         button("dir-picker-create", m.create_label(), true, disabled, c)
                             .text_size(px(11.))
                             .px(px(10.))
                             .py(px(4.))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !this.model.create_disabled() {
-                                    this.submit_create(cx)
+                            .map(|d| {
+                                if disabled {
+                                    d.role(Role::Button).aria_label(m.create_label())
+                                } else {
+                                    d.pressable(Role::Button, m.create_label(), c.foreground)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if !this.model.create_disabled() {
+                                                this.submit_create(cx)
+                                            }
+                                        }))
                                 }
-                            })),
+                            })
+                            .a11y_disabled(disabled),
                     )
                     .child(
                         button(
@@ -439,15 +482,24 @@ impl DirectoryPicker {
                         .text_size(px(11.))
                         .px(px(10.))
                         .py(px(4.))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.act(
-                                |m| {
-                                    m.cancel_create();
-                                    Vec::new()
-                                },
-                                cx,
-                            )
-                        })),
+                        // DirectoryPicker.tsx:438-444: `disabled` while busy.
+                        .map(|d| {
+                            if m.create_busy {
+                                d.role(Role::Button).aria_label("Cancel")
+                            } else {
+                                d.pressable(Role::Button, "Cancel", c.accent)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.act(
+                                            |m| {
+                                                m.cancel_create();
+                                                Vec::new()
+                                            },
+                                            cx,
+                                        )
+                                    }))
+                            }
+                        })
+                        .a11y_disabled(m.create_busy),
                     ),
             );
         }
@@ -465,6 +517,14 @@ impl DirectoryPicker {
             } else {
                 format!("dir-picker-entry-{i}")
             };
+            // DirectoryPicker.tsx:455-477: a `<button>` named by its text
+            // (the folder, then "macOS-protected" on a protected one,
+            // whose `title` describes it).
+            let name = if e.protected {
+                format!("{} macOS-protected", e.name)
+            } else {
+                e.name.clone()
+            };
             let mut row = hit(sel)
                 .flex()
                 .w_full()
@@ -476,6 +536,8 @@ impl DirectoryPicker {
                 .hover(move |d| d.bg(panel_2))
                 .child(icon("Folder", 14., h(c.accent)))
                 .child(div().font_family(fonts::MONO).child(e.name.clone()))
+                .when(e.protected, |d| d.aria_description(PROTECTED_TITLE))
+                .pressable(Role::Button, name, c.accent)
                 .on_click(cx.listener(move |this, ev: &gpui_kit::ClickEvent, _, cx| {
                     // A double-click's second press is the layer's (render).
                     if ev.click_count() < 2 {
@@ -483,7 +545,8 @@ impl DirectoryPicker {
                         this.opened_by_click = Some(p.clone());
                         this.act(|m| m.load(Some(p)), cx);
                     }
-                }));
+                }))
+                .a11y();
             if e.protected {
                 row = row
                     .child(
@@ -497,10 +560,7 @@ impl DirectoryPicker {
                             .child(icon("Lock", 12., muted))
                             .child("macOS-protected"),
                     )
-                    .tooltip(tooltip(
-                        "macOS-protected \u{2014} Claudius will ask before reading this folder"
-                            .into(),
-                    ));
+                    .tooltip(tooltip(PROTECTED_TITLE.into()));
             }
             list = list.child(row);
         }
@@ -529,9 +589,13 @@ impl DirectoryPicker {
                     .text_color(h(c.muted))
                     .child(m.data.as_ref().map(|d| d.path.clone()).unwrap_or_default()),
             )
+            // DirectoryPicker.tsx:486-498: Cancel, and "Pick this folder"
+            // (`disabled={!data}`).
             .child(
                 button("dir-picker-cancel", "Cancel", false, false, c)
-                    .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+                    .pressable(Role::Button, "Cancel", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.cancel(cx)))
+                    .a11y(),
             )
             .child(
                 button(
@@ -541,7 +605,15 @@ impl DirectoryPicker {
                     m.data.is_none(),
                     c,
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.pick_current(cx))),
+                .map(|d| {
+                    if m.data.is_none() {
+                        d.role(Role::Button).aria_label("Pick this folder")
+                    } else {
+                        d.pressable(Role::Button, "Pick this folder", c.foreground)
+                            .on_click(cx.listener(|this, _, _, cx| this.pick_current(cx)))
+                    }
+                })
+                .a11y_disabled(m.data.is_none()),
             )
             .into_any_element()
     }
@@ -558,7 +630,9 @@ impl DirectoryPicker {
         let (title, body) = tcc_heads_up_copy(category);
         let vp = window.viewport_size();
         let (vw, vh) = (f32::from(vp.width), f32::from(vp.height));
-        if !self.tcc_focus.is_focused(window) {
+        // The heads-up takes the focus, and leaves it on a button Tab moved
+        // it to.
+        if !self.tcc_focus.contains_focused(window, cx) {
             window.focus(&self.tcc_focus, cx);
         }
         let muted = h(c.muted);
@@ -624,9 +698,11 @@ impl DirectoryPicker {
                     .bg(a(c.panel_2, 40.))
                     .px(px(16.))
                     .py(px(12.))
+                    // DirectoryPicker.tsx:573-587.
                     .child(
-                        button("tcc-heads-up-cancel", "Cancel", false, false, c).on_click(
-                            cx.listener(|this, _, _, cx| {
+                        button("tcc-heads-up-cancel", "Cancel", false, false, c)
+                            .pressable(Role::Button, "Cancel", c.accent)
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(
                                     |m| {
                                         m.ack_cancel();
@@ -634,13 +710,18 @@ impl DirectoryPicker {
                                     },
                                     cx,
                                 )
-                            }),
-                        ),
+                            }))
+                            .a11y(),
                     )
                     .child(
-                        button("tcc-heads-up-continue", "Continue", true, false, c).on_click(
-                            cx.listener(|this, _, _, cx| this.act(PickerModel::ack_continue, cx)),
-                        ),
+                        button("tcc-heads-up-continue", "Continue", true, false, c)
+                            .pressable(Role::Button, "Continue", c.foreground)
+                            .on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.act(PickerModel::ack_continue, cx)
+                                }),
+                            )
+                            .a11y(),
                     ),
             );
         hit("tcc-heads-up-modal")

@@ -30,6 +30,8 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+
 use super::{EditKind, SettingsScreen, TextEditor, card_plain, catalog_view, field, section_title};
 use crate::ui::{Colors, icon, tooltip};
 
@@ -342,7 +344,7 @@ impl SettingsScreen {
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> Div {
-        let remove = remove_button(scope, &key, c, cx);
+        let remove = remove_button(scope, &key, c, cx).a11y();
         match RowKind::of(value) {
             RowKind::Boolean => {
                 let on = value.as_bool().unwrap_or(false);
@@ -386,9 +388,13 @@ impl SettingsScreen {
                                     .text_size(px(12.))
                                     .child(SharedString::from(key)),
                             )
+                            // page.tsx:1561-1571: a checkbox in a `<label>`, named by the key.
+                            .pressable(Role::CheckBox, toggle_key.clone(), c.accent)
+                            .toggle(on)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.toggle_other(scope, &toggle_key, cx);
-                            })),
+                            }))
+                            .a11y(),
                     )
                     .child(remove)
             }
@@ -408,7 +414,10 @@ impl SettingsScreen {
                             .flex_1()
                             .min_w_0()
                             .font_family(claudius_gpui_theme::fonts::MONO)
-                            .children(input.map(|i| Input::new(&i).text_size(px(12.)))),
+                            // page.tsx:1577-1606: named by its `Field`'s `<label>`, the key.
+                            .children(input.map(|i| {
+                                Input::new(&i).aria_label(key.clone()).text_size(px(12.))
+                            })),
                     )
                     .child(remove);
                 field(&key, control, c)
@@ -450,8 +459,10 @@ impl SettingsScreen {
                                     .font_family(claudius_gpui_theme::fonts::MONO)
                                     .text_size(px(11.))
                                     .line_height(px(20.))
+                                    // page.tsx:1643-1661: named by its `Field`'s `<label>`, the key.
                                     .children(state.map(|t| {
                                         Textarea::new(&t)
+                                            .aria_label(key.clone())
                                             .appearance(false)
                                             .small()
                                             .h_full()
@@ -519,14 +530,22 @@ impl SettingsScreen {
         if let Some(title) = check.title() {
             add = add.tooltip(tooltip(title.to_owned()));
         }
-        add = if check.addable() {
+        // page.tsx:1703-1711: `disabled` until the key can be added; the `title`
+        // ("Key already exists") is the description. The ring is the
+        // foreground: the button is filled with the accent.
+        if let Some(title) = check.title() {
+            add = add.aria_description(title);
+        }
+        let add = if check.addable() {
             add.cursor_pointer()
+                .pressable(Role::Button, "Add key", c.foreground)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.add_other_key(scope, window, cx);
                 }))
         } else {
-            add.opacity(0.4)
-        };
+            add.role(Role::Button).aria_label("Add key").opacity(0.4)
+        }
+        .a11y_disabled(!check.addable());
         div()
             .debug_selector(|| "other-add-row".into())
             .mt(px(4.))
@@ -561,6 +580,8 @@ fn remove_button(
     let owned = key.to_owned();
     div()
         .id(SharedString::from(selector.clone()))
+        // page.tsx:1535-1544: named by its `title`.
+        .pressable(Role::Button, "Remove key", c.accent)
         .debug_selector(move || selector.clone())
         .flex_none()
         .p(px(4.))

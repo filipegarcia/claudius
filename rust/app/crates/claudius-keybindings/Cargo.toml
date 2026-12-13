@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Roles, names, tab stops and the focus ring of the page's controls (U22j).
+claudius-a11y.workspace = true
 # `JSON.stringify` key order, JS `trim` and whitespace, truthiness.
 claudius-agent.workspace = true
 # `js_string`: `JSON.parse` / `JSON.stringify` with lone surrogates kept (as

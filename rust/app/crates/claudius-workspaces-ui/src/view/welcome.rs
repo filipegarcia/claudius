@@ -11,6 +11,7 @@
 
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::ThemeName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -264,7 +265,18 @@ impl WelcomeScreen {
                             icon("LogIn", 16., bg_fg)
                         })
                         .child(SIGN_IN)
-                        .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx))),
+                        // WelcomeSplash.tsx:146-158: `disabled={loginBusy}`
+                        // (no tab stop). The foreground's ring: the
+                        // accent's would not show on the accent button.
+                        .map(|d| {
+                            if busy {
+                                d.role(Role::Button).aria_label(SIGN_IN)
+                            } else {
+                                d.pressable(Role::Button, SIGN_IN, c.foreground)
+                                    .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx)))
+                            }
+                        })
+                        .a11y_disabled(busy),
                 ),
             )
             .children(self.error_line())
@@ -336,7 +348,19 @@ impl WelcomeScreen {
                         } else {
                             div().child(CONFIRM).into_any_element()
                         })
-                        .on_click(cx.listener(|this, _, _, cx| this.confirm(cx))),
+                        // WelcomeSplash.tsx:183-190: `disabled` while busy
+                        // or without a code. While busy its only content is
+                        // the spinner, so it has no name then.
+                        .map(|d| {
+                            let name = if busy { "" } else { CONFIRM };
+                            if can_confirm {
+                                d.pressable(Role::Button, name, c.foreground)
+                                    .on_click(cx.listener(|this, _, _, cx| this.confirm(cx)))
+                            } else {
+                                d.role(Role::Button).aria_label(name)
+                            }
+                        })
+                        .a11y_disabled(!can_confirm),
                 ),
             )
             .child(
@@ -353,7 +377,10 @@ impl WelcomeScreen {
                             .underline()
                             .cursor_pointer()
                             .child(REOPEN)
-                            .on_click(cx.listener(|this, _, _, cx| this.act(|m| m.reopen(), cx))),
+                            // WelcomeSplash.tsx:193-200: an `<a>`.
+                            .pressable(Role::Link, REOPEN, c.accent)
+                            .on_click(cx.listener(|this, _, _, cx| this.act(|m| m.reopen(), cx)))
+                            .a11y(),
                     )
                     .child(
                         hit("welcome-oauth-cancel")
@@ -361,6 +388,8 @@ impl WelcomeScreen {
                             .cursor_pointer()
                             .hover(move |d| d.text_color(fg))
                             .child(CANCEL)
+                            // WelcomeSplash.tsx:201-211.
+                            .pressable(Role::Button, CANCEL, c.accent)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(
                                     |m| {
@@ -369,7 +398,8 @@ impl WelcomeScreen {
                                     },
                                     cx,
                                 )
-                            })),
+                            }))
+                            .a11y(),
                     ),
             )
             .children(self.error_line())
@@ -474,7 +504,11 @@ impl Render for WelcomeScreen {
                     .cursor_pointer()
                     .child(icon("FolderPlus", 16., bg_fg))
                     .child(CREATE)
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::CreateWorkspace))),
+                    // WelcomeSplash.tsx:218-226. The foreground's ring: the
+                    // accent's would not show on the accent button.
+                    .pressable(Role::Button, CREATE, c.foreground)
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(WelcomeEvent::CreateWorkspace)))
+                    .a11y(),
             )
             .child(
                 hit("welcome-community-link")
@@ -494,9 +528,12 @@ impl Render for WelcomeScreen {
                     .hover(move |d| d.bg(panel_2))
                     .child(icon("Radio", 16., fg))
                     .child(COMMUNITY)
+                    // WelcomeSplash.tsx:227-234: a `<Link href="/community">`.
+                    .pressable(Role::Link, COMMUNITY, c.accent)
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.emit(WelcomeEvent::Navigate("/community".into()))
-                    })),
+                    }))
+                    .a11y(),
             );
         let column = div()
             .flex()

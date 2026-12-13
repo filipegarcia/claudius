@@ -16,6 +16,12 @@
 //!   640px wide);
 //! - the raw JSON is gpui-kit's plain `Textarea` (no spell check either
 //!   way), 28 rows tall.
+//!
+//! Accessibility (U22j): the Chat link, the Raw JSON / Form toggle, Add,
+//! Save and each row's Remove are `claudius-a11y` pressables with the role
+//! and name the React page gives them (the citations are at each site); a
+//! `disabled` Add or Save is marked and leaves the Tab order. The page's
+//! inputs have no label in the TS (placeholders only), so none here.
 
 use std::sync::Arc;
 
@@ -30,6 +36,8 @@ use gpui_kit::{
     Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful,
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
+
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 
 use crate::data::KeybindingsData;
 use crate::page::{KeybindingsPage, Out};
@@ -489,6 +497,8 @@ impl KeybindingsScreen {
             .text_size(px(12.))
             .child(
                 hit("keybindings-chat-link")
+                    // page.tsx:111-113: a `<Link>` named by its text.
+                    .pressable(Role::Link, "Chat", c.accent)
                     .flex()
                     .flex_none()
                     .items_center()
@@ -498,7 +508,8 @@ impl KeybindingsScreen {
                     .hover(move |d| d.text_color(fg))
                     .child(icon("ArrowLeft", 14., muted))
                     .child("Chat")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx)))
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("\u{b7}"))
             .child(icon("Keyboard", 14., muted))
@@ -541,6 +552,9 @@ impl KeybindingsScreen {
             })
             .child(
                 hit("keybindings-toggle-raw")
+                    // page.tsx:121-126: named by its text ("Raw JSON" /
+                    // "Form"); the TS gives it no pressed state.
+                    .pressable(Role::Button, p.toggle_label(), c.accent)
                     .ml_auto()
                     .flex_none()
                     .rounded(px(6.))
@@ -552,7 +566,8 @@ impl KeybindingsScreen {
                     .when(p.show_raw, |d| d.bg(panel))
                     .when(!p.show_raw, |d| d.bg(panel_2).hover(move |d| d.bg(panel)))
                     .child(p.toggle_label())
-                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.toggle_raw(), cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.toggle_raw(), cx)))
+                    .a11y(),
             )
             .child(
                 hit("keybindings-add")
@@ -570,7 +585,17 @@ impl KeybindingsScreen {
                     .when(!can_add, |d| d.opacity(0.4))
                     .child(icon("Plus", 12., fg))
                     .child(types::ADD)
-                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.add(), cx))),
+                    // page.tsx:127-133: named by its text;
+                    // `disabled={showRaw}` (no tab stop).
+                    .map(|d| {
+                        if can_add {
+                            d.pressable(Role::Button, types::ADD, c.accent)
+                                .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.add(), cx)))
+                        } else {
+                            d.role(Role::Button).aria_label(types::ADD)
+                        }
+                    })
+                    .a11y_disabled(!can_add),
             )
             .child(
                 hit("keybindings-save")
@@ -587,7 +612,19 @@ impl KeybindingsScreen {
                     .when(!can_save, |d| d.opacity(0.4))
                     .child(icon("Save", 12., white))
                     .child(p.save_label())
-                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.save(), cx))),
+                    // page.tsx:134-140: named by its text, "Save" or the
+                    // saving label; `disabled={!dirty || saving}` (no tab
+                    // stop). The ring is the foreground's: the accent's
+                    // would not show on the accent button.
+                    .map(|d| {
+                        if can_save {
+                            d.pressable(Role::Button, p.save_label(), c.foreground)
+                                .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.save(), cx)))
+                        } else {
+                            d.role(Role::Button).aria_label(p.save_label())
+                        }
+                    })
+                    .a11y_disabled(!can_save),
             )
     }
 
@@ -661,6 +698,8 @@ impl KeybindingsScreen {
         let red_500 = step("red-500");
         let amber = h(step("amber-300"));
         let remove = hit(format!("keybinding-remove-{i}"))
+            // page.tsx:187-193: an icon button, named by its `title`.
+            .pressable(Role::Button, types::REMOVE_TITLE, c.accent)
             .flex()
             .flex_none()
             .items_center()
@@ -675,7 +714,8 @@ impl KeybindingsScreen {
             .hover(move |d| d.bg(a(red_500, 20.)))
             .tooltip(tooltip(types::REMOVE_TITLE.into()))
             .child(icon("Trash2", 12., h(red)))
-            .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.remove(i), cx)));
+            .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.remove(i), cx)))
+            .a11y();
         let top = div()
             .flex()
             .gap(px(8.))

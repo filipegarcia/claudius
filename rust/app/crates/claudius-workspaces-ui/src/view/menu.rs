@@ -14,6 +14,7 @@
 
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role};
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -28,6 +29,9 @@ use super::{Colors, a, h, hex, hit, icon, step, tag};
 use crate::data::WorkspacesData;
 use crate::menu::{Dialog, MenuModel, Out};
 use crate::types::{PRESET_COLORS, WorkspaceInfo};
+
+/// "Clear N notifications"' sublabel (WorkspaceContextMenu.tsx:214).
+const CLEAR_SUBLABEL: &str = "Marks them read \u{2014} the tile badge clears";
 
 /// What the menu asks its host for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -210,7 +214,9 @@ impl Render for WorkspaceMenu {
         let (left, top) = self.model.place(f32::from(vp.width), f32::from(vp.height));
         self.shown = self.model.measured;
         let m = &self.model;
-        if m.dialog.is_none() && !self.focus.is_focused(window) {
+        // The panel takes the focus, and leaves it on an item Tab moved it
+        // to.
+        if m.dialog.is_none() && !self.focus.contains_focused(window, cx) {
             window.focus(&self.focus, cx);
         }
         let (muted, fg, panel_2) = (h(c.muted), h(c.foreground), h(c.panel_2));
@@ -281,14 +287,27 @@ impl Render for WorkspaceMenu {
                         )
                     })
                     .tooltip(super::tooltip(col.into()))
+                    // WorkspaceContextMenu.tsx:168-173: `role="menuitem"
+                    // aria-label="Use color #…"`, its `title` the color. The
+                    // swatch fills its box: the ring goes around it.
+                    .pressable(
+                        Role::MenuItem,
+                        format!("Use color {col}"),
+                        Ring::from(c.accent).outer(),
+                    )
+                    .aria_description(col)
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.act(|m| m.change_color(col), cx)),
-                    ),
+                    )
+                    .a11y(),
             );
         }
         let ws = &m.workspace;
         let panel = tag(div(), format!("workspace-context-menu-{}", ws.id))
             .id("ws-menu")
+            // WorkspaceContextMenu.tsx:132-133.
+            .role(Role::Menu)
+            .aria_label(format!("{} options", ws.name))
             .track_focus(&self.focus)
             .absolute()
             .left(px(left))
@@ -349,6 +368,10 @@ impl Render for WorkspaceMenu {
                     None,
                     false,
                 )
+                // WorkspaceContextMenu.tsx:268-271: `MenuButton` is a
+                // `role="menuitem"` named by its text (the label, then the
+                // sublabel).
+                .pressable(Role::MenuItem, "Rename\u{2026}", c.accent)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.act(
                         |m| {
@@ -357,7 +380,8 @@ impl Render for WorkspaceMenu {
                         },
                         cx,
                     )
-                })),
+                }))
+                .a11y(),
             )
             .child(
                 div()
@@ -378,9 +402,11 @@ impl Render for WorkspaceMenu {
                         None,
                         false,
                     )
+                    .pressable(Role::MenuItem, "Use letter icon", c.accent)
                     .on_click(
                         cx.listener(|this, _, _, cx| this.act(MenuModel::switch_to_letter, cx)),
-                    ),
+                    )
+                    .a11y(),
                 )
             })
             .child(
@@ -391,23 +417,32 @@ impl Render for WorkspaceMenu {
                     Some(m.settings_sublabel().into()),
                     false,
                 )
+                .pressable(
+                    Role::MenuItem,
+                    format!("Open settings\u{2026} {}", m.settings_sublabel()),
+                    c.accent,
+                )
                 .on_click(cx.listener(|this, _, _, cx| {
                     let outs = this.model.open_settings();
                     this.run(outs, cx);
-                })),
+                }))
+                .a11y(),
             )
             .when_some(m.clear_label(), |d, text| {
+                let name = format!("{text} {CLEAR_SUBLABEL}");
                 d.child(sep()).child(
                     item(
                         "ws-menu-clear",
                         "BellOff",
                         text,
-                        Some("Marks them read \u{2014} the tile badge clears".into()),
+                        Some(CLEAR_SUBLABEL.into()),
                         false,
                     )
+                    .pressable(Role::MenuItem, name, c.accent)
                     .on_click(
                         cx.listener(|this, _, _, cx| this.act(MenuModel::clear_notifications, cx)),
-                    ),
+                    )
+                    .a11y(),
                 )
             })
             .child(sep())
@@ -419,6 +454,11 @@ impl Render for WorkspaceMenu {
                     Some(m.delete_sublabel().into()),
                     true,
                 )
+                .pressable(
+                    Role::MenuItem,
+                    format!("Delete workspace {}", m.delete_sublabel()),
+                    c.accent,
+                )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.act(
                         |m| {
@@ -427,7 +467,8 @@ impl Render for WorkspaceMenu {
                         },
                         cx,
                     )
-                })),
+                }))
+                .a11y(),
             );
         let dialog = self.dialog(cx);
         let entity = cx.entity().downgrade();
@@ -456,7 +497,7 @@ impl Render for WorkspaceMenu {
                     });
                 }
             })
-            .child(panel)
+            .child(panel.a11y())
             .children(dialog)
     }
 }

@@ -17,6 +17,15 @@
 //!   `tracking::tracked`: GPUI has neither. A textarea's dragged height
 //!   lasts as long as the Auto mode tab stays open, as the browser's
 //!   inline height lasts until React remounts the section.
+//!
+//! Accessibility (U22j): every control is a `claudius-a11y` pressable with
+//! the role, name and state the React page gives it (the citations are at
+//! each site): the Chat link, the scope radio group (ScopeToggle.tsx), the
+//! file and tab buttons, the checkboxes (named by their `<label>`'s whole
+//! text), each rule's Remove, the add button (no name in the TS) and the
+//! reset. A `disabled` control is marked and leaves the Tab order. The
+//! failed save's banner is an alert. A rule's Remove hides until its row
+//! is hovered; a keyboard focus shows it.
 
 use std::sync::Arc;
 
@@ -35,6 +44,7 @@ use gpui_kit::{
     Subscription, TextRun, Window, div, font, px,
 };
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role};
 use claudius_dialog::{Ids, PageDialog, Spec};
 
 use crate::data::PermissionsData;
@@ -495,6 +505,18 @@ fn checkbox(id: &str, checked: bool, disabled: bool, c: &Colors) -> Stateful<Div
         .when(!disabled, |d| d.cursor_pointer())
 }
 
+/// A flag's accessible name: its `<label>`'s whole text, the title then
+/// the note (page.tsx:220-229).
+fn flag_name(flag: types::Flag) -> String {
+    format!("{} {}", flag.title(), flag.note())
+}
+
+/// A checkbox's focus ring: the accent, or the foreground on a checked
+/// box (the accent fills it, so an accent ring would not show).
+fn box_ring(checked: bool, c: &Colors) -> Ring {
+    Ring::from(if checked { c.foreground } else { c.accent })
+}
+
 /// A card: `rounded-lg border border-[var(--border)] bg-[var(--panel)]/40`.
 fn card(c: &Colors) -> Div {
     div()
@@ -600,9 +622,12 @@ impl Render for PermissionsScreen {
 }
 
 /// The failed save's banner (page.tsx:132-141): out of the scroll area.
-fn save_banner(e: String) -> Div {
+fn save_banner(e: String) -> impl IntoElement {
     let red = h(step("red-300"));
     tag(div(), "permissions-save-error")
+        .id("permissions-save-error")
+        // page.tsx:133-135: `role="alert"`.
+        .role(Role::Alert)
         .flex()
         .flex_none()
         .items_start()
@@ -622,6 +647,7 @@ fn save_banner(e: String) -> Div {
                 .child(icon("AlertTriangle", 14., red)),
         )
         .child(div().min_w_0().flex_1().child(e))
+        .a11y()
 }
 
 /// The rule syntax card (page.tsx:287-300).
@@ -759,6 +785,10 @@ impl PermissionsScreen {
         let toggle_side = |side: IaScope, cx: &mut Context<Self>| {
             let on = p.ia_scope == side;
             hit(format!("permissions-scope-{}", side.label().to_lowercase()))
+                // ScopeToggle.tsx:43-72: `role="radio"`, `aria-checked`,
+                // named by its text.
+                .pressable(Role::RadioButton, side.label(), c.accent)
+                .toggle(on)
                 .rounded(px(4.))
                 .px(px(8.))
                 .py(px(2.))
@@ -770,9 +800,15 @@ impl PermissionsScreen {
                 })
                 .child(side.label())
                 .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_ia_scope(side), cx)))
+                .a11y()
         };
         let toggle = div()
+            .id("permissions-scope-toggle")
             .debug_selector(|| "permissions-scope-toggle".into())
+            // ScopeToggle.tsx:32-42: `role="radiogroup"`, labelled by its
+            // `sr-only` "Scope".
+            .role(Role::RadioGroup)
+            .aria_label("Scope")
             .ml(px(8.))
             .flex()
             .flex_none()
@@ -784,7 +820,8 @@ impl PermissionsScreen {
             .p(px(2.))
             .text_size(px(10.))
             .child(toggle_side(IaScope::Workspace, cx))
-            .child(toggle_side(IaScope::Account, cx));
+            .child(toggle_side(IaScope::Account, cx))
+            .a11y();
         div()
             .debug_selector(|| "permissions-header".into())
             .flex()
@@ -799,6 +836,8 @@ impl PermissionsScreen {
             .text_size(px(12.))
             .child(
                 hit("permissions-chat-link")
+                    // page.tsx:119-121: a `<Link>` named by its text.
+                    .pressable(Role::Link, "Chat", c.accent)
                     .flex()
                     .flex_none()
                     .items_center()
@@ -808,7 +847,8 @@ impl PermissionsScreen {
                     .hover(move |d| d.text_color(fg))
                     .child(icon("ArrowLeft", 14., muted))
                     .child("Chat")
-                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx)))
+                    .a11y(),
             )
             .child(div().opacity(0.5).child("\u{b7}"))
             .child(div().font_weight(FontWeight::MEDIUM).child("Permissions"))
@@ -846,8 +886,13 @@ impl PermissionsScreen {
                     p.scope == scope,
                     c,
                 )
+                // page.tsx:146-158: named by its text, its `title` (the
+                // file's path) the description.
+                .pressable(Role::Button, scope.label(), c.accent)
+                .aria_description(scope.path())
                 .tooltip(tooltip(scope.path().into()))
-                .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_scope(scope), cx))),
+                .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_scope(scope), cx)))
+                .a11y(),
             );
         }
         row.child(
@@ -871,7 +916,11 @@ impl PermissionsScreen {
                     p.tab == tab,
                     c,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_tab(tab), cx))),
+                // page.tsx:176-188: plain buttons (the TS gives them no
+                // tab role or pressed state).
+                .pressable(Role::Button, tab.label(), c.accent)
+                .on_click(cx.listener(move |this, _, _, cx| this.act(|p| p.set_tab(tab), cx)))
+                .a11y(),
             );
         }
         row
@@ -895,9 +944,25 @@ impl PermissionsScreen {
                     .flex()
                     .items_start()
                     .gap(px(8.))
-                    .child(checkbox(flag.id(), on, disabled, c).mt(px(2.)).on_click(
-                        cx.listener(move |this, _, _, cx| this.act(|p| p.set_flag(flag, !on), cx)),
-                    ))
+                    .child(
+                        checkbox(flag.id(), on, disabled, c)
+                            .mt(px(2.))
+                            // page.tsx:206-230, :235-256, :261-283: a
+                            // checkbox in a `<label>`, named by the label's
+                            // whole text; `disabled={loading}` (no tab stop).
+                            .toggle(on)
+                            .map(|d| {
+                                if disabled {
+                                    d.role(Role::CheckBox).aria_label(flag_name(flag))
+                                } else {
+                                    d.pressable(Role::CheckBox, flag_name(flag), box_ring(on, c))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.act(|p| p.set_flag(flag, !on), cx)
+                                        }))
+                                }
+                            })
+                            .a11y_disabled(disabled),
+                    )
                     .child(
                         div()
                             .flex()
@@ -949,6 +1014,7 @@ impl PermissionsScreen {
         let muted = h(c.muted);
         let fg = h(c.foreground);
         let amber = h(step("amber-400"));
+        let accent = c.accent;
         let rules = p.list(kind);
         let allow = kind == RuleKind::Allow;
         let head = tag(div(), format!("permissions-column-head-{k}"))
@@ -1012,6 +1078,11 @@ impl PermissionsScreen {
                 )
                 .child(
                     hit(format!("permission-rule-remove-{k}-{i}"))
+                        // page.tsx:628-634: an icon button, named by its
+                        // `title`. It hides until the row is hovered; a
+                        // keyboard focus shows it too.
+                        .pressable(Role::Button, "Remove", c.accent)
+                        .focus_visible(move |s| Ring::from(accent).style(s).opacity(1.))
                         .flex_none()
                         .rounded(px(4.))
                         .p(px(2.))
@@ -1024,7 +1095,8 @@ impl PermissionsScreen {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let value = value.clone();
                             this.act(move |p| p.remove(kind, &value), cx)
-                        })),
+                        }))
+                        .a11y(),
                 );
             body = body.child(row);
         }
@@ -1070,9 +1142,22 @@ impl PermissionsScreen {
                         .when(can, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
                         .when(!can, |d| d.opacity(0.4))
                         .child(icon("Plus", 14., white))
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.act(|p| p.submit(kind), cx)),
-                        ),
+                        // page.tsx:652-658: the submit button holds an icon
+                        // and has no `aria-label`, text or `title`, so no
+                        // name (mirrored); `disabled` for a blank draft. The
+                        // ring is the foreground's: the accent's would not
+                        // show on the accent button.
+                        .map(|d| {
+                            if can {
+                                d.pressable(Role::Button, "", c.foreground)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.act(|p| p.submit(kind), cx)
+                                    }))
+                            } else {
+                                d.role(Role::Button).aria_label("")
+                            }
+                        })
+                        .a11y_disabled(!can),
                 ),
         );
         for (sel, pieces) in RuleLints::of(p.draft(kind), allow).warnings() {
@@ -1113,6 +1198,11 @@ impl PermissionsScreen {
         let muted = h(c.muted);
         let fg = h(c.foreground);
         let has = auto.has_config();
+        let reset_title = if has {
+            "Restore the default auto-mode configuration"
+        } else {
+            "Already at defaults"
+        };
         let reset = hit("auto-mode-reset")
             .ml_auto()
             .flex_none()
@@ -1127,16 +1217,20 @@ impl PermissionsScreen {
             .text_color(muted)
             .when(has, |d| d.cursor_pointer().hover(move |d| d.text_color(fg)))
             .when(!has, |d| d.opacity(0.4))
-            .tooltip(tooltip(
-                if has {
-                    "Restore the default auto-mode configuration"
-                } else {
-                    "Already at defaults"
-                }
-                .into(),
-            ))
+            .tooltip(tooltip(reset_title.into()))
             .child("Reset to defaults")
-            .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.ask_reset(), cx)));
+            // page.tsx:382-397: named by its text, its `title` the
+            // description; `disabled={!hasConfig}` (no tab stop).
+            .aria_description(reset_title)
+            .map(|d| {
+                if has {
+                    d.pressable(Role::Button, "Reset to defaults", c.accent)
+                        .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.ask_reset(), cx)))
+                } else {
+                    d.role(Role::Button).aria_label("Reset to defaults")
+                }
+            })
+            .a11y_disabled(!has);
         let mut intro: Vec<(&str, bool, Hsla)> = vec![
             (types::AUTO_MODE_INTRO, false, muted),
             ("~/.claude/settings.json", true, fg),
@@ -1178,9 +1272,21 @@ impl PermissionsScreen {
             .child(
                 checkbox("auto-mode-classify-all-shell", classify, false, c)
                     .mt(px(2.))
+                    // page.tsx:407-424: named by its `<label>`'s whole text.
+                    .pressable(
+                        Role::CheckBox,
+                        format!(
+                            "{} {}",
+                            types::CLASSIFY_ALL_SHELL_TITLE,
+                            types::CLASSIFY_ALL_SHELL_NOTE
+                        ),
+                        box_ring(classify, c),
+                    )
+                    .toggle(classify)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.act(|p| p.set_classify_all_shell(!classify), cx)
-                    })),
+                    }))
+                    .a11y(),
             )
             .child(
                 div()
@@ -1253,9 +1359,18 @@ impl PermissionsScreen {
                             .text_color(muted)
                             .child(
                                 checkbox(&format!("auto-mode-{id}-keep-defaults"), keep, false, c)
+                                    // page.tsx:505-513: named by its
+                                    // `<label>`'s text.
+                                    .pressable(
+                                        Role::CheckBox,
+                                        "Keep built-in rules",
+                                        box_ring(keep, c),
+                                    )
+                                    .toggle(keep)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.act(|p| p.set_keep_defaults(s, !keep), cx)
-                                    })),
+                                    }))
+                                    .a11y(),
                             )
                             .child("Keep built-in rules"),
                     ),
