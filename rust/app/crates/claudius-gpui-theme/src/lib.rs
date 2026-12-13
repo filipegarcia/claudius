@@ -27,6 +27,7 @@ pub mod fonts;
 pub mod icons;
 pub mod motion;
 pub mod resize;
+pub mod thin_scroll;
 pub mod tracking;
 
 use std::rc::Rc;

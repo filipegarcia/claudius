@@ -18,12 +18,16 @@ use std::sync::Arc;
 use claudius_chat::fixture::FixtureTranscripts;
 use claudius_composer::fixture::FixtureComposer;
 use claudius_composer::view::{
-    EDITOR_LEADING, EDITOR_MAX_PX, EDITOR_PAD_Y, editor_font, editor_line, editor_rows,
+    EDITOR_LEADING, EDITOR_MAX_PX, EDITOR_PAD_X, editor_capped, editor_font, editor_line,
+    editor_rows,
 };
 use claudius_composer::{ComposerTarget, ComposerView};
 use claudius_gpui_theme::ThemeName;
 use claudius_theme::chat::ChatSize;
-use gpui::{Bounds, Entity, Pixels, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use gpui::{
+    Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
+    TestDispatcher, TouchPhase, VisualTestContext, point, px, size,
+};
 use gpui_apple::AppleTextSystem;
 
 fn app() -> TestAppContext {
@@ -171,14 +175,14 @@ fn the_composer_s_draft_wraps_at_the_chat_size() {
 
 /// The text area's height, and the height `rows` line boxes of
 /// `leading-[1.7]` take at a font size: GPUI rounds a line height to a
-/// whole pixel, and gpui-component's text area pads its rows by 8 px
-/// above and below.
+/// whole pixel, and the text area has no padding above or below its rows,
+/// as a `<textarea>` (U21c2f).
 fn input(cx: &mut VisualTestContext) -> f32 {
     f32::from(bounds(cx, "composer-input").size.height)
 }
 
 fn rows_px(rows: usize, font: f32) -> f32 {
-    rows as f32 * (font * EDITOR_LEADING).round() + 2. * EDITOR_PAD_Y
+    rows as f32 * (font * EDITOR_LEADING).round()
 }
 
 fn draft(view: &Entity<ComposerView>, cx: &mut VisualTestContext, text: &str) {
@@ -324,40 +328,123 @@ fn bash_mode_s_rows_follow_its_own_font() {
     };
     draft(&view, cx, plain);
     assert_eq!(input(cx), sans);
-    // The cap is the bash font's: 9 rows of 32 px, where the sans 20 px
-    // stops at 8 rows of 34 px.
+    // The cap is the bash font's: 10 rows of 32 px are the 320 px
+    // exactly, where the sans 20 px has 9 whole rows of 34 px under it.
+    let ten = format!("!{}", "line\n".repeat(10));
+    draft(&view, cx, ten.trim_end());
+    assert_eq!(input(cx), rows_px(10, 18.6));
+    assert_eq!(input(cx), EDITOR_MAX_PX);
+    assert_eq!(scroll_top(&view, cx), 0., "ten rows fit: nothing to scroll");
     let many = format!("!{}", "line\n".repeat(40));
     draft(&view, cx, many.trim_end());
-    assert_eq!(input(cx), rows_px(9, 18.6));
-    assert_eq!((editor_rows(18.6), editor_rows(20.)), (9, 8));
+    assert_eq!(input(cx), EDITOR_MAX_PX);
+    assert_eq!(scroll_top(&view, cx), 40. * 32. - EDITOR_MAX_PX);
+    assert_eq!((editor_rows(18.6), editor_rows(20.)), (10, 9));
     // Mono is the wider face: the command takes more rows than its text
     // in the sans font, so the two fits above are told apart.
     assert!(
-        (fitted - 2. * EDITOR_PAD_Y) / editor_line(18.6)
-            > (sans - 2. * EDITOR_PAD_Y) / editor_line(20.),
+        fitted / editor_line(18.6) > sans / editor_line(20.),
         "mono {fitted} px, sans {sans} px"
     );
 }
 
+/// How far the text area scrolls down, in px (`scrollHeight -
+/// clientHeight`): where a long wheel turn over it leaves it, the text
+/// area's `scrollTop` then. The wheel is turned back up after.
+fn scroll_top(view: &Entity<ComposerView>, cx: &mut VisualTestContext) -> f32 {
+    let top = |cx: &mut VisualTestContext| {
+        -f32::from(cx.read(|cx| view.read(cx).editor().read(cx).scroll_offset().y))
+    };
+    let wheel = |cx: &mut VisualTestContext, dy: f32| {
+        let at = bounds(cx, "composer-input").center();
+        cx.simulate_event(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        settle(cx);
+    };
+    wheel(cx, -100_000.);
+    let end = top(cx);
+    wheel(cx, 100_000.);
+    assert_eq!(top(cx), 0., "and back to the first row");
+    end
+}
+
+fn lines(n: usize) -> String {
+    "line\n".repeat(n).trim_end().to_owned()
+}
+
+/// U21c2f: a `<textarea rows={1}>` with no padding (PromptInput.tsx:2221,
+/// :2242) is one line box tall, 24 px at the default 14 px, in a frame of
+/// `py-2` around the 32 px send button: 48 px and its border. (The box was
+/// 40 px and the frame 56: gpui-component's medium input pads its rows by
+/// 8 px above and below.) The text starts at the slot's left edge.
+#[test]
+fn the_one_row_text_area_has_no_padding() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, 1400.);
+    assert_eq!(input(cx), 24.);
+    assert_eq!(input(cx), editor_line(14.));
+    let frame = bounds(cx, "composer-frame");
+    assert_eq!(frame.size.height, px(FRAME_ONE_ROW));
+    // The 32 px send button is what holds the frame open, the one row
+    // sitting on its bottom edge (`items-end`).
+    let send = bounds(cx, "composer-send");
+    let slot = bounds(cx, "composer-input");
+    assert_eq!(send.size.height, px(32.));
+    assert_eq!(slot.bottom(), send.bottom());
+    assert_eq!(slot.top() - send.top(), px(8.));
+
+    // The rows' text starts at the slot's edge and is as wide as the slot:
+    // the input's own side padding hangs outside it.
+    draft(&view, cx, "one\ntwo");
+    let slot = bounds(cx, "composer-input");
+    let text = cx
+        .read(|cx| view.read(cx).editor().read(cx).text_bounds())
+        .expect("the text is laid out");
+    assert_eq!(text.left(), slot.left());
+    assert_eq!(text.size.width, slot.size.width);
+    assert_eq!(text.top(), slot.top());
+    assert_eq!(text.size.height, slot.size.height);
+    assert_eq!(EDITOR_PAD_X, 4.);
+
+    // Two and three rows add a line box each to the frame, once the box is
+    // taller than the button.
+    assert_eq!(input(cx), 48.);
+    let two = bounds(cx, "composer-frame").size.height;
+    assert_eq!(two, px(FRAME_ONE_ROW + 16.));
+    draft(&view, cx, "one\ntwo\nthree");
+    assert_eq!(bounds(cx, "composer-frame").size.height, two + px(24.));
+}
+
+/// The frame around a one-row box: `py-2` and the 32 px send button, and
+/// its 1 px border above and below.
+const FRAME_ONE_ROW: f32 = 50.;
+
 /// `Math.min(el.scrollHeight, DEFAULT_MAX_PX)` (PromptInput.tsx:426,
-/// :847): the box grows to 320 px and then scrolls. Natively the cap is
-/// the last whole row that keeps the padded box under it, at every size:
-/// 12 rows at 14 px, 8 at 20 px, 3 at 48 px (it was 12 rows whatever the
-/// size: 1000 px at 48 px).
+/// :847): the box grows by whole rows to 320 px, is 320 px exactly for
+/// any draft taller than that, and scrolls: 13 rows of 24 px are 312 px at
+/// the default 14 px and the 14th makes it 320, the last row cut mid-line
+/// (U21c2f; it stopped at the last whole row under the cap).
 #[test]
 fn the_text_area_stops_growing_at_the_ts_s_320_px() {
     assert_eq!(EDITOR_MAX_PX, 320.);
     assert_eq!(
         [13., 14., 20., 19.6, 48.].map(editor_rows),
-        [13, 12, 8, 9, 3]
+        [14, 13, 9, 9, 3]
     );
-    // A whole row always, and a row that fits exactly counts.
+    // A whole row always, and rows that fit exactly are not capped.
     assert_eq!(editor_rows(200.), 1);
-    assert_eq!(editor_line(44.7), 76.);
-    assert_eq!(editor_rows(44.7), 4, "4 x 76 + 16 is 320 exactly");
-    assert_eq!(editor_rows(0.), 12);
+    assert_eq!(editor_line(19.), 32.);
+    assert_eq!(editor_rows(19.), 10, "10 x 32 is 320 exactly");
+    assert!(!editor_capped(10, 19.) && editor_capped(11, 19.));
+    assert!(!editor_capped(13, 14.) && editor_capped(14, 14.));
+    assert!(!editor_capped(0, 14.) && !editor_capped(1, 14.));
+    assert_eq!(editor_rows(0.), 13);
 
-    let many = "line\n".repeat(40);
     for (size, font) in [
         (ChatSize::default(), 14.),
         (text(20.), 20.),
@@ -366,18 +453,82 @@ fn the_text_area_stops_growing_at_the_ts_s_320_px() {
         let mut app = app();
         let (view, cx) = open(&mut app, 1400.);
         set_size(&view, cx, size);
-        draft(&view, cx, many.trim_end());
-        let h = input(cx);
-        assert_eq!(h, rows_px(editor_rows(font), font), "at {font} px");
-        assert!(h <= EDITOR_MAX_PX && h > EDITOR_MAX_PX - editor_line(font));
+        let (whole, line) = (editor_rows(font), editor_line(font));
+        // The last whole row under the cap: the box is its rows, and
+        // nothing scrolls.
+        draft(&view, cx, &lines(whole));
+        assert_eq!(input(cx), rows_px(whole, font), "at {font} px");
+        assert!(input(cx) < EDITOR_MAX_PX);
+        assert_eq!(scroll_top(&view, cx), 0.);
+        // One row more: 320 px exactly, scrolled to the caret at the end
+        // by the part of a row that does not fit.
+        draft(&view, cx, &lines(whole + 1));
+        assert_eq!(input(cx), EDITOR_MAX_PX, "at {font} px");
+        let over = (whole + 1) as f32 * line - EDITOR_MAX_PX;
+        assert!(over > 0. && over < line, "mid-row: {over} of {line}");
+        assert_eq!(scroll_top(&view, cx), over, "at {font} px");
+        // 40 rows: still 320 px, and `scrollHeight - clientHeight` to
+        // scroll.
+        draft(&view, cx, &lines(40));
+        assert_eq!(input(cx), EDITOR_MAX_PX);
+        assert_eq!(scroll_top(&view, cx), 40. * line - EDITOR_MAX_PX);
+        // The frame is the box and `py-2`, and its border.
+        assert_eq!(
+            bounds(cx, "composer-frame").size.height,
+            px(EDITOR_MAX_PX + FRAME_ONE_ROW - 32.)
+        );
+        // Back under the cap, the box is its rows again.
+        draft(&view, cx, &lines(2));
+        assert_eq!(input(cx), rows_px(2, font));
     }
-    // The cap follows a size change with the draft in the box.
+    // The cap follows a size change with the draft in the box: 13 rows
+    // are 312 px at 14 px, and over the cap at 48 px (three rows fit).
     let mut app = app();
     let (view, cx) = open(&mut app, 1400.);
-    draft(&view, cx, many.trim_end());
-    assert_eq!(input(cx), rows_px(12, 14.));
+    draft(&view, cx, &lines(13));
+    assert_eq!(input(cx), rows_px(13, 14.));
+    set_size(&view, cx, text(48.));
+    assert_eq!(input(cx), EDITOR_MAX_PX);
+    set_size(&view, cx, ChatSize::default());
+    assert_eq!(input(cx), rows_px(13, 14.));
+    draft(&view, cx, &lines(3));
     set_size(&view, cx, text(48.));
     assert_eq!(input(cx), rows_px(3, 48.));
-    set_size(&view, cx, ChatSize::default());
-    assert_eq!(input(cx), rows_px(12, 14.));
+}
+
+/// A narrower window wraps a draft into more rows. When that takes it over
+/// the 320 px from the last whole row under it, the box's own row count
+/// does not change (13 rows either way), so gpui-component asks for no new
+/// frame: the composer does, and the next frame draws the 320 px. And back.
+#[test]
+fn a_draft_that_a_narrower_window_wraps_over_the_cap_is_capped() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, 1400.);
+    // 12 short rows and one that fills most of the 768 px column.
+    let long = format!("{}\n{}", lines(12), LONG.repeat(2).trim_end());
+    draft(&view, cx, &long);
+    assert_eq!(input(cx), rows_px(13, 14.));
+
+    let notified = Rc::new(Cell::new(0));
+    let n = notified.clone();
+    let _watch = cx.update(|_, cx| cx.observe(&view, move |_, _| n.set(n.get() + 1)));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    };
+    cx.simulate_resize(size(px(420.), px(600.)));
+    draw(cx);
+    assert_eq!(notified.get(), 1, "the frame that wrapped it asks for one");
+    draw(cx);
+    assert_eq!(input(cx), EDITOR_MAX_PX);
+    draw(cx);
+    assert_eq!(notified.get(), 1, "and no frame after that");
+
+    cx.simulate_resize(size(px(1400.), px(600.)));
+    draw(cx);
+    assert_eq!(notified.get(), 2);
+    draw(cx);
+    assert_eq!(input(cx), rows_px(13, 14.));
+    draw(cx);
+    assert_eq!(notified.get(), 2);
 }

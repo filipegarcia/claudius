@@ -78,9 +78,9 @@ use claudius_theme::chat::ChatSize;
 use claudius_theme::prompt::{ComposerState, PromptColor, composer_frame};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
-use gpui_kit::component::Icon;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, ClipboardEntry, ClipboardItem,
@@ -114,7 +114,7 @@ pub use voice::{
 
 /// The editor's rows before its first frame; from then on
 /// [`editor_rows`] of the drawn text size.
-const MAX_ROWS: usize = 12;
+const MAX_ROWS: usize = 13;
 
 /// `leading-[1.7]` (PromptInput.tsx:2243): the text area's line box is
 /// 1.7 x its own font size, whatever the Chat size.
@@ -124,9 +124,12 @@ pub const EDITOR_LEADING: f32 = 1.7;
 /// grows to before it scrolls.
 pub const EDITOR_MAX_PX: f32 = 320.;
 
-/// The text area's own padding above and below its rows: gpui-component's
-/// medium input (`Size::input_py`). The TS `<textarea>` has none.
-pub const EDITOR_PAD_Y: f32 = 8.;
+/// The text area's own padding left and right of its rows:
+/// gpui-component's extra-small input (`Size::input_px`), the one size
+/// with no padding above and below (`Size::input_py`). The TS
+/// `<textarea>` has no padding at all, so the box is drawn this much wider
+/// on each side than its slot.
+pub const EDITOR_PAD_X: f32 = 4.;
 
 /// One row of the text area at a font size: [`EDITOR_LEADING`] of it, as
 /// GPUI rounds a line height, to a whole pixel (23.8 px is 24).
@@ -134,19 +137,26 @@ pub fn editor_line(font_px: f32) -> f32 {
     (font_px * EDITOR_LEADING).round()
 }
 
-/// The most rows the text area grows to at a font size: the whole rows
-/// that keep the box, with its padding, within
-/// `Math.min(el.scrollHeight, DEFAULT_MAX_PX)` (PromptInput.tsx:847), and
-/// never less than one. gpui-component's auto-grow counts rows, so the
-/// cap is the last whole row under the TS's 320 px (12 rows of 24 px at
-/// the default 14 px), where the TS cuts a row mid-line.
+/// The most rows the text area grows to by its row count at a font size:
+/// the whole rows within `Math.min(el.scrollHeight, DEFAULT_MAX_PX)`
+/// (PromptInput.tsx:847), and never less than one (13 rows of 24 px at the
+/// default 14 px). gpui-component's auto-grow counts rows; a draft with
+/// more rows than these is [`editor_capped`].
 pub fn editor_rows(font_px: f32) -> usize {
     let line = editor_line(font_px);
     if line > 0. && line.is_finite() {
-        (((EDITOR_MAX_PX - 2. * EDITOR_PAD_Y) / line).floor() as usize).max(1)
+        ((EDITOR_MAX_PX / line).floor() as usize).max(1)
     } else {
         MAX_ROWS
     }
+}
+
+/// Whether a draft of `rows` wrapped rows is taller than
+/// [`EDITOR_MAX_PX`] at a font size: the box is then that height exactly
+/// and scrolls, its last row cut mid-line as the TS's `max` cuts it
+/// (PromptInput.tsx:847), instead of stopping at the last whole row.
+pub fn editor_capped(rows: usize, font_px: f32) -> bool {
+    rows as f32 * editor_line(font_px) > EDITOR_MAX_PX
 }
 
 /// The text area's font size: `--chat-text`, x0.93 in bash mode
@@ -2007,7 +2017,15 @@ impl ComposerView {
         )
     }
 
-    fn frame(&self, c: &Colors, text: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// `capped`: [`Self::fit_editor`]'s answer for this frame.
+    fn frame(
+        &self,
+        c: &Colors,
+        text: f32,
+        capped: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let tokens = Tokens::of(self.theme);
         let bash = self.model.is_bash_mode();
         let focused = self.focus_handle(cx).is_focused(window);
@@ -2071,6 +2089,11 @@ impl ComposerView {
             .text_size(px(editor_font(text, bash)))
             .line_height(gpui_kit::relative(EDITOR_LEADING))
             .when(bash, |e| e.font_family(fonts::MONO));
+        // A `<textarea>` has no padding (PromptInput.tsx:2242): the
+        // extra-small input is gpui-component's only size with none above
+        // and below its rows, and its text size is overridden above. Past
+        // 320 px the box is that height exactly (`fit_editor`).
+        let editor = editor.xsmall().when(capped, |e| e.h(px(EDITOR_MAX_PX)));
         let queue_btn = pending.then(|| {
             div()
                 .id("composer-queue")
@@ -2194,7 +2217,9 @@ impl ComposerView {
                     .flex_1()
                     .min_w_0()
                     .text_color(h(c.foreground))
-                    .child(editor),
+                    // The input's own side padding hangs outside the slot,
+                    // so the text starts at the slot's edge as in the TS.
+                    .child(div().mx(px(-EDITOR_PAD_X)).child(editor)),
             )
             .children(self.mic_button(cx))
             .children(queue_btn)
@@ -2579,18 +2604,30 @@ impl ComposerView {
     /// next keystroke (U21c2e). So after the frame that drew the new font,
     /// `set_auto_grow` counts the rows again, with the cap that font's
     /// line box gives ([`editor_rows`]).
-    fn fit_editor(&mut self, chat_text: f32, window: &mut Window, cx: &mut Context<Self>) {
+    ///
+    /// Returns whether the draft is taller than the TS's 320 px
+    /// ([`editor_capped`]), from the rows the last layout wrapped it into.
+    /// A layout that wraps it again (a new width or font) only asks for a
+    /// new frame when the box's own row count changes, which it does not
+    /// past the cap: so after each frame the count is read again, and a
+    /// different answer asks for the next frame.
+    fn fit_editor(&mut self, chat_text: f32, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let font = editor_font(chat_text, self.model.is_bash_mode());
-        if self.editor_fit == Some(font) {
-            return;
-        }
+        let wrapped = |this: &Self, cx: &App| this.editor.read(cx).display_map().wrap_row_count();
+        let capped = editor_capped(wrapped(self, cx), font);
+        let refit = self.editor_fit != Some(font);
         self.editor_fit = Some(font);
-        let rows = editor_rows(font);
         // After this frame: its prepaint is what wraps at the new font.
         cx.defer_in(window, move |this, _, cx| {
-            this.editor.update(cx, |e, cx| e.set_auto_grow(1, rows, cx));
-            cx.notify();
+            if refit {
+                let rows = editor_rows(font);
+                this.editor.update(cx, |e, cx| e.set_auto_grow(1, rows, cx));
+                cx.notify();
+            } else if editor_capped(wrapped(this, cx), font) != capped {
+                cx.notify();
+            }
         });
+        capped
     }
 }
 
@@ -2608,7 +2645,7 @@ impl Render for ComposerView {
         let c = self.colors();
         let (col, text) = density::chat_column(window.viewport_size().width, self.chat_size);
         let text = f32::from(text);
-        self.fit_editor(text, window, cx);
+        let capped = self.fit_editor(text, window, cx);
         let column = |d: Div| d.w_full().max_w(col).mx_auto();
         let suggestions = self.suggestions(&c, text, cx);
         let queue = self.queue_strip(&c, cx);
@@ -2626,7 +2663,7 @@ impl Render for ComposerView {
         if menu.is_none() {
             self.scrolled_to = None;
         }
-        let frame = self.frame(&c, text, window, cx);
+        let frame = self.frame(&c, text, capped, window, cx);
         let footer = self.footer(&c, text, cx);
         let chips = self.chips(&c, cx);
         let lightbox = self.lightbox_view(window, cx);

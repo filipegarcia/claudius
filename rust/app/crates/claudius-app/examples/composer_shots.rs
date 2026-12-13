@@ -109,6 +109,21 @@ mod shots {
                 keys: &[],
                 hover: None,
             },
+            // U21c2f: a draft taller than the TS's 320 px. The box is
+            // 320 px and scrolls, its last row cut mid-line.
+            Scene {
+                name: "capped-draft",
+                setup: |view, window, cx| {
+                    let draft = (1..=20)
+                        .map(|n| format!("{n}. a step of a long plan"))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    view.update(cx, |v, cx| v.inject(&draft, window, cx));
+                },
+                play: 0,
+                keys: &[],
+                hover: None,
+            },
             Scene {
                 name: "multiline-draft",
                 setup: |view, window, cx| {

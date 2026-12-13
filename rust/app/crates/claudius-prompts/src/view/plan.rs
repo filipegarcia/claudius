@@ -46,6 +46,9 @@ impl PlanView {
     /// PlanOverlay.tsx:98): 28 px, and 32 px from a 1536 px window.
     pub const LEADING: f32 = 28.;
     pub const LEADING_2XL: f32 = 32.;
+    /// The preview's greatest height, as a share of the window's
+    /// (`max-h-[70vh]`, PlanOverlay.tsx:98).
+    pub const PREVIEW_MAX_VH: f32 = 0.7;
 
     pub fn new(plan: PendingPlan, colors: Colors) -> Self {
         PlanView {
@@ -310,7 +313,8 @@ impl Render for PlanView {
             _ => div()
                 .id("plan-overlay-preview")
                 .debug_selector(|| "plan-overlay-preview".into())
-                .max_h(window.viewport_size().height * 0.6)
+                // `max-h-[70vh]` (PlanOverlay.tsx:98).
+                .max_h(window.viewport_size().height * Self::PREVIEW_MAX_VH)
                 .overflow_y_scroll()
                 .px(px(16.))
                 .py(px(16.))

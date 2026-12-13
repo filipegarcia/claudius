@@ -325,6 +325,7 @@ fn the_clamped_hook_reason_is_cut_to_three_lines_and_opens_whole() {
     let long = "error: the hook could not find its token ".repeat(20);
     let mixed = format!("{}\nthen a second line\nand a third", long.trim_end());
     let mut wholes = Vec::new();
+    let mut gutters = Vec::new();
     for stderr in [ten.join("\n"), long.trim_end().to_owned(), mixed] {
         let mut app = app();
         let (_, cx) = open(&mut app, &failed_hook(&stderr));
@@ -345,8 +346,16 @@ fn the_clamped_hook_reason_is_cut_to_three_lines_and_opens_whole() {
         let whole = text_in(cx, "hook-failure-reason-expanded");
         assert!(whole.0.height > px(3. * 20.), "opened: {stderr:?}");
         // The text keeps its place and width: only its length changes.
+        // (U21c2j: but for the 8 px of the scrollbar, when the opened
+        // text is taller than `max-h-60` and scrolls.)
+        let gutter = if drawn(cx, "hook-failure-reason-scrollbar") {
+            px(8.)
+        } else {
+            px(0.)
+        };
+        gutters.push(gutter);
         assert_eq!(whole.1, closed.1);
-        assert_eq!(whole.0.width, closed.0.width);
+        assert_eq!(whole.0.width, closed.0.width - gutter);
         // Closed and opened again: the same two layouts, not a stale one.
         click_hook_toggle(cx);
         assert_eq!(text_in(cx, "hook-failure-reason"), closed);
@@ -355,13 +364,15 @@ fn the_clamped_hook_reason_is_cut_to_three_lines_and_opens_whole() {
         wholes.push(whole.0.height);
     }
     assert_eq!(wholes[0], px(10. * 20.), "ten lines of text");
+    // Ten lines fit the 240 px; the long line's rows do not.
+    assert_eq!(gutters, [px(0.), px(8.), px(8.)]);
     // The wrapped line is as many rows as it is when never clamped, and
     // the two lines after it add two rows.
     let never_clamped = {
         let mut app = app();
         let width = {
             let (_, cx) = open(&mut app, &failed_hook(long.trim_end()));
-            reason_text(cx).size.width
+            reason_text(cx).size.width - gutters[1]
         };
         let text = SharedString::from(long.trim_end().to_owned());
         let (_, cx) = app.add_window_view(|_, _| Reference { text, width });
@@ -414,6 +425,14 @@ fn the_opened_hook_reason_scrolls_past_15rem() {
     assert_eq!(frame.size.height, px(240.));
     // `p-2` and the 1 px border.
     assert_eq!(text.origin.y, frame.origin.y + px(9.));
+    // U21c2j, `scroll-thin`: the scrollbar's 8 px strip stands inside the
+    // border at the right, and the text gives it its width.
+    let strip = bounds(cx, "hook-failure-reason-scrollbar");
+    assert_eq!(strip.size, size(px(8.), px(238.)));
+    assert_eq!(strip.right(), frame.right() - px(1.));
+    assert_eq!(strip.top(), frame.top() + px(1.));
+    assert_eq!(text.left(), frame.left() + px(9.));
+    assert_eq!(text.right() + px(8.), strip.left());
     // The pill ends under the box, not under the text.
     assert_eq!(
         bounds(cx, "hook-failure-pill").bottom() - frame.bottom(),
@@ -422,6 +441,7 @@ fn the_opened_hook_reason_scrolls_past_15rem() {
 
     wheel_reason(cx, -100.);
     assert_eq!(bounds(cx, "hook-failure-reason-expanded"), frame);
+    assert_eq!(bounds(cx, "hook-failure-reason-scrollbar"), strip);
     assert_eq!(reason_text(cx).origin.y, text.origin.y - px(100.));
     wheel_reason(cx, -100_000.);
     // To the end and no further: the last line is whole, above the
@@ -439,6 +459,10 @@ fn the_opened_hook_reason_scrolls_past_15rem() {
     click_hook_toggle(cx);
     let closed = bounds(cx, "hook-failure-reason");
     assert_eq!(closed.size.height, reason_height(3));
+    assert!(!drawn(cx, "hook-failure-reason-scrollbar"));
+    assert_eq!(closed.size.width, frame.size.width);
+    assert_eq!(closed.origin.x, frame.origin.x);
+    assert_eq!(reason_text(cx).size.width, closed.size.width - px(18.));
     let top = reason_text(cx).origin.y;
     assert_eq!(top, closed.origin.y + px(9.));
     let at = closed.center();
@@ -459,6 +483,8 @@ fn the_opened_hook_reason_scrolls_past_15rem() {
     click_hook_toggle(cx);
     let frame = bounds(cx, "hook-failure-reason-expanded");
     assert_eq!(frame.size.height, reason_height(11));
+    assert!(!drawn(cx, "hook-failure-reason-scrollbar"));
+    assert_eq!(reason_text(cx).size.width, frame.size.width - px(18.));
     let top = reason_text(cx).origin.y;
     wheel_reason(cx, -100.);
     assert_eq!(reason_text(cx).origin.y, top);
@@ -471,6 +497,7 @@ fn the_opened_hook_reason_scrolls_past_15rem() {
         bounds(cx, "hook-failure-reason-expanded").size.height,
         px(240.)
     );
+    assert!(drawn(cx, "hook-failure-reason-scrollbar"));
 }
 
 #[test]

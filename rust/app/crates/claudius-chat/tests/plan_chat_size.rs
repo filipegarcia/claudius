@@ -28,6 +28,7 @@ use claudius_chat::view::{
 use claudius_chat::{TranscriptChange, TranscriptSource, TranscriptView};
 use claudius_client::state::ChatState;
 use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::thin_scroll::THIN_PX;
 use claudius_theme::chat::{ChatSize, TEXT_MAX_PX, TEXT_MIN_PX};
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui::{
@@ -236,14 +237,28 @@ fn the_plan_preview_is_as_large_as_the_chat_size_says() {
         (user(17.), 17.),
         (user(TEXT_MAX_PX), 48.),
     ];
+    // U21c2j: a text too tall for the box (`max-h-96`) at the box's whole
+    // width scrolls, and the `scroll-thin` scrollbar takes 8 px from its
+    // width: it is laid out that much narrower.
     let mut wanted = Vec::new();
+    let mut scrolling = Vec::new();
     for (_, text) in sizes {
-        wanted.push(reference(&mut app, &md, inner, text, PLAN_LEADING));
+        let whole = reference(&mut app, &md, inner, text, PLAN_LEADING);
+        let scrolls = whole + px(2. * PAD_Y) > px(PREVIEW_MAX_H);
+        scrolling.push(scrolls);
+        wanted.push(if scrolls {
+            let narrow = reference(&mut app, &md, inner - px(THIN_PX), text, PLAN_LEADING);
+            assert!(narrow >= whole);
+            narrow
+        } else {
+            whole
+        });
     }
     assert!(
         all_differ(&wanted),
         "each size wraps differently: {wanted:?}"
     );
+    assert_eq!(scrolling, [false, true, false, true, true]);
 
     let (view, cx) = open(&mut app, &lines, 900.);
     click(cx, "tool-toggle:ExitPlanMode");
@@ -259,6 +274,12 @@ fn the_plan_preview_is_as_large_as_the_chat_size_says() {
         assert_eq!(preview.size.height, boxed(wanted));
         // The text size doesn't move the box's width: the reference's.
         assert_eq!(preview.size.width - px(2. * PAD_X), inner);
+        let scrolls = scrolling[sizes.iter().position(|s| s.1 == text).unwrap()];
+        assert_eq!(
+            cx.debug_bounds("tool-call-plan-scrollbar").is_some(),
+            scrolls,
+            "the scrollbar at {text} px"
+        );
     }
 }
 
@@ -605,22 +626,34 @@ fn wheel(cx: &mut VisualTestContext, selector: &'static str, dy: f32) {
 /// under the text, and the wheel moves the text inside the box, down to
 /// its last line and no further, and back. Returns what the card draws
 /// under the box.
+///
+/// U21c2j: it is `scroll-thin` too. The scrollbar's 8 px strip `bar`
+/// stands at the box's right edge, as tall as the box, and the text is
+/// that much narrower: `px-3`, the text, `px-3`, the strip.
 fn scrolls_in_its_box(
     cx: &mut VisualTestContext,
     outer: &'static str,
     inner: &'static str,
     card: &'static str,
+    bar: &'static str,
 ) -> Pixels {
     let (frame, text) = (bounds(cx, outer), bounds(cx, inner));
     assert!(text.size.height > px(PREVIEW_MAX_H), "the text is long");
     assert_eq!(frame.size.height, px(PREVIEW_MAX_H), "max-h-96");
     assert_eq!(text.origin.y, frame.origin.y + px(PAD_Y));
+    let strip = bounds(cx, bar);
+    assert_eq!(strip.size, size(px(THIN_PX), px(PREVIEW_MAX_H)));
+    assert_eq!(strip.right(), frame.right());
+    assert_eq!(strip.top(), frame.top());
+    assert_eq!(text.left(), frame.left() + px(PAD_X));
+    assert_eq!(text.right() + px(PAD_X), strip.left());
     // The card ends under the box, not under the text.
     let card_bottom = bounds(cx, card).bottom();
     assert!(card_bottom < text.bottom());
 
     wheel(cx, outer, -100.);
     assert_eq!(bounds(cx, outer), frame, "the box stays");
+    assert_eq!(bounds(cx, bar), strip, "and its scrollbar");
     assert_eq!(bounds(cx, inner).origin.y, text.origin.y - px(100.));
     // To the end: the last line and the bottom padding, no further.
     wheel(cx, outer, -100_000.);
@@ -649,6 +682,7 @@ fn a_long_plan_scrolls_in_a_box_of_24rem() {
         "tool-call-plan-preview",
         "tool-call-plan-text",
         "tool-call:ExitPlanMode",
+        "tool-call-plan-scrollbar",
     );
     // The row under the card keeps its place when the text grows.
     let read = bounds(cx, "tool-call:Read").origin.y;
@@ -666,6 +700,9 @@ fn a_long_plan_scrolls_in_a_box_of_24rem() {
     );
     assert_eq!(frame.size.height, text.size.height + px(2. * PAD_Y));
     assert!(frame.size.height < px(100.));
+    // No scrollbar, and the text has the box's whole width.
+    assert!(cx.debug_bounds("tool-call-plan-scrollbar").is_none());
+    assert_eq!(text.size.width, frame.size.width - px(2. * PAD_X));
     // The card under the box (its result) is the same in both.
     assert_eq!(
         bounds(cx, "tool-call:ExitPlanMode").bottom() - frame.bottom(),
@@ -696,7 +733,26 @@ fn a_long_drafted_report_scrolls_in_a_box_of_24rem() {
         "tool-call-feedback-draft",
         "tool-call-feedback-text",
         "tool-call:SendFeedback",
+        "tool-call-feedback-scrollbar",
     );
     // Its one caption line and the section's padding.
     assert!(under < px(40.), "{under:?} under the box");
+
+    // A short report: no scrollbar, the whole width.
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready();
+    s.tool(
+        "msg_1",
+        "toolu_fb",
+        "SendFeedback",
+        json!({"title": "Settings", "details": "The slider jumps."}),
+    );
+    s.replay_done();
+    let (_, cx) = open(&mut app, &s.lines(), 900.);
+    click(cx, "tool-toggle:SendFeedback");
+    assert!(cx.debug_bounds("tool-call-feedback-scrollbar").is_none());
+    assert_eq!(
+        bounds(cx, "tool-call-feedback-text").size.width,
+        bounds(cx, "tool-call-feedback-draft").size.width - px(2. * PAD_X)
+    );
 }

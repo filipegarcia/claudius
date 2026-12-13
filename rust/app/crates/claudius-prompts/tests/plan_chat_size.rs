@@ -109,6 +109,18 @@ fn open(
     (host, cx)
 }
 
+/// [`open`] in a window `height` tall.
+fn open_at(
+    app: &mut TestAppContext,
+    fixture: Arc<FixturePrompts>,
+    height: f32,
+) -> &mut VisualTestContext {
+    let (_, cx) = open(app, fixture, 1280.);
+    cx.simulate_resize(size(px(1280.), px(height)));
+    settle(cx);
+    cx
+}
+
 fn reference(app: &mut TestAppContext, md: &str, width: Pixels, text: f32) -> Pixels {
     reference_at(app, md, width, text, PlanView::LEADING)
 }
@@ -341,4 +353,41 @@ fn the_plan_overlay_s_line_height_grows_at_the_2xl_breakpoint() {
     cx.simulate_resize(size(px(1400.), px(TALL)));
     settle(cx);
     assert_eq!(height(cx), h28 + px(2. * PAD));
+}
+
+/// U21c2i: the preview is `max-h-[70vh] overflow-y-auto`
+/// (PlanOverlay.tsx:98): a plan longer than that stops at 0.7 of the
+/// window's height, whatever the height, and a shorter one is as tall as
+/// its text. (It stopped at 0.6.)
+#[test]
+fn the_plan_overlay_s_preview_stops_at_70vh() {
+    assert_eq!(PlanView::PREVIEW_MAX_VH, 0.7);
+    let long = vec![paragraph(); 7].join("\n\n");
+    let preview = |cx: &mut VisualTestContext| bounds(cx, "plan-overlay-preview").size.height;
+    for height in [1000., 1500., 2000.] {
+        let mut app = app();
+        let cx = open_at(&mut app, pending(&long), height);
+        assert_eq!(preview(cx), px(0.7 * height), "in a {height} px window");
+        // The panel around it fits the window under the overlay's 8vh.
+        let overlay = bounds(cx, "plan-overlay");
+        assert_eq!(overlay.size.height, px(height));
+        assert!(bounds(cx, "plan-overlay-preview").bottom() < px(0.96 * height));
+    }
+    // The same plan in a window tall enough for it is not cut, and a short
+    // plan is its own height in a short window.
+    let mut app = app();
+    let (_, cx) = open(&mut app, pending(&long), 1280.);
+    let whole = preview(cx);
+    assert!(
+        whole > px(2000. * 0.7) && whole < px(TALL * 0.7),
+        "{whole:?}"
+    );
+    let short = paragraph();
+    let mut app = self::app();
+    let (_, cx) = open(&mut app, pending(&short), 1280.);
+    let own = preview(cx);
+    let mut app = self::app();
+    let cx = open_at(&mut app, pending(&short), 1000.);
+    assert_eq!(preview(cx), own);
+    assert!(own < px(700.));
 }

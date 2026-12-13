@@ -19,6 +19,7 @@ use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role as AxRole};
 use claudius_gpui_theme::fonts;
+use claudius_gpui_theme::thin_scroll::thin_scroll_y;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -797,41 +798,46 @@ impl TranscriptView {
             // ToolCall.tsx:398-406 (CC 2.1.300): the plan preview follows
             // Settings → Chat size, `text-[length:var(--chat-text)]
             // leading-7 2xl:leading-8`, as the messages around it.
+            // `max-h-96 overflow-y-auto scroll-thin` (:403).
             CallMain::Plan(md) => section().child(label(c, "plan")).child(
-                text_px(div(), self.chat_text, self.reply_leading())
-                    .id(sid(format!("plan-preview:{}", md.key)))
-                    .debug_selector(|| "tool-call-plan-preview".into())
-                    .max_h(px(PREVIEW_MAX_H))
-                    .overflow_y_scroll()
-                    .rounded(px(4.))
-                    .bg(h(c.panel_2))
-                    .px(px(12.))
-                    .py(px(8.))
-                    .child(
-                        div()
-                            .debug_selector(|| "tool-call-plan-text".into())
-                            .child(self.md_section(md, self.chat_text, c, cx)),
-                    ),
-            ),
-            // ToolCall.tsx:413: the drafted report stays `text-sm
-            // leading-6` at every chat size.
-            CallMain::Feedback(md) => section()
-                .child(label(c, "drafted report"))
-                .child(
-                    text_px(div(), FEEDBACK_TEXT, FEEDBACK_LEADING)
-                        .id(sid(format!("feedback-draft:{}", md.key)))
-                        .debug_selector(|| "tool-call-feedback-draft".into())
+                thin_scroll_y(
+                    sid(format!("plan-preview:{}", md.key)),
+                    text_px(div(), self.chat_text, self.reply_leading())
+                        .debug_selector(|| "tool-call-plan-preview".into())
                         .max_h(px(PREVIEW_MAX_H))
-                        .overflow_y_scroll()
                         .rounded(px(4.))
                         .bg(h(c.panel_2))
                         .px(px(12.))
                         .py(px(8.))
                         .child(
                             div()
-                                .debug_selector(|| "tool-call-feedback-text".into())
-                                .child(self.md_section(md, FEEDBACK_TEXT, c, cx)),
+                                .debug_selector(|| "tool-call-plan-text".into())
+                                .child(self.md_section(md, self.chat_text, c, cx)),
                         ),
+                )
+                .bar_selector("tool-call-plan-scrollbar"),
+            ),
+            // ToolCall.tsx:413: the drafted report stays `text-sm
+            // leading-6` at every chat size.
+            CallMain::Feedback(md) => section()
+                .child(label(c, "drafted report"))
+                .child(
+                    thin_scroll_y(
+                        sid(format!("feedback-draft:{}", md.key)),
+                        text_px(div(), FEEDBACK_TEXT, FEEDBACK_LEADING)
+                            .debug_selector(|| "tool-call-feedback-draft".into())
+                            .max_h(px(PREVIEW_MAX_H))
+                            .rounded(px(4.))
+                            .bg(h(c.panel_2))
+                            .px(px(12.))
+                            .py(px(8.))
+                            .child(
+                                div()
+                                    .debug_selector(|| "tool-call-feedback-text".into())
+                                    .child(self.md_section(md, FEEDBACK_TEXT, c, cx)),
+                            ),
+                    )
+                    .bar_selector("tool-call-feedback-scrollbar"),
                 )
                 .child(
                     text_px(div(), 10., 14.)

@@ -47,6 +47,7 @@ use std::time::{Duration, Instant};
 
 use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role as AxRole};
 use claudius_client::{DisplayBlock, Role};
+use claudius_gpui_theme::thin_scroll::thin_scroll_y;
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons};
 use claudius_theme::chat::ChatSize;
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -2329,49 +2330,51 @@ impl TranscriptView {
                         // "…" (`tests/gpui_line_clamp.rs`). Opened, the box
                         // is `max-h-60 overflow-auto`.
                         let open = *expanded;
-                        d.child(
-                            text_px(div(), 10.5, HOOK_REASON_LEADING)
-                                .id(SharedString::from(format!("{reason_id}-reason")))
-                                .debug_selector(move || {
-                                    if open {
-                                        "hook-failure-reason-expanded".into()
-                                    } else {
-                                        "hook-failure-reason".into()
-                                    }
-                                })
-                                .ml(px(20.))
-                                .mt(px(4.))
-                                .p(px(8.))
-                                .rounded(px(6.))
-                                .border_1()
-                                .border_color(a(step("red-500"), 30.))
-                                .bg(a(step("red-500"), 10.))
-                                .text_color(h(step("red-200")))
-                                .font_family(fonts::MONO)
-                                .whitespace_normal()
-                                .when(open, |d| d.max_h(px(HOOK_REASON_MAX_H)).overflow_y_scroll())
-                                .child(
-                                    // The clamp is a text style: the inner box is
-                                    // as tall as the text gpui laid out, so a
-                                    // test sees a clamp from a clipped box.
-                                    div()
-                                        .when(!open, |d| {
-                                            d.line_clamp(HOOK_REASON_LINES).text_ellipsis()
-                                        })
-                                        .child(
-                                            div()
-                                                .debug_selector(|| {
-                                                    "hook-failure-reason-text".into()
-                                                })
-                                                .child(
-                                                    stderr
-                                                        .as_deref()
-                                                        .unwrap_or_default()
-                                                        .to_owned(),
-                                                ),
-                                        ),
-                                ),
-                        )
+                        let id = SharedString::from(format!("{reason_id}-reason"));
+                        let place = |d: Div| d.ml(px(20.)).mt(px(4.));
+                        let reason = text_px(div(), 10.5, HOOK_REASON_LEADING)
+                            .debug_selector(move || {
+                                if open {
+                                    "hook-failure-reason-expanded".into()
+                                } else {
+                                    "hook-failure-reason".into()
+                                }
+                            })
+                            .p(px(8.))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(a(step("red-500"), 30.))
+                            .bg(a(step("red-500"), 10.))
+                            .text_color(h(step("red-200")))
+                            .font_family(fonts::MONO)
+                            .whitespace_normal()
+                            .when(open, |d| d.max_h(px(HOOK_REASON_MAX_H)))
+                            .child(
+                                // The clamp is a text style: the inner box is
+                                // as tall as the text gpui laid out, so a
+                                // test sees a clamp from a clipped box.
+                                div()
+                                    .when(!open, |d| {
+                                        d.line_clamp(HOOK_REASON_LINES).text_ellipsis()
+                                    })
+                                    .child(
+                                        div()
+                                            .debug_selector(|| "hook-failure-reason-text".into())
+                                            .child(
+                                                stderr.as_deref().unwrap_or_default().to_owned(),
+                                            ),
+                                    ),
+                            );
+                        // Opened it is `max-h-60 overflow-auto scroll-thin`.
+                        d.child(if open {
+                            thin_scroll_y(id, reason)
+                                .border(1.)
+                                .frame(place)
+                                .bar_selector("hook-failure-reason-scrollbar")
+                                .into_any_element()
+                        } else {
+                            place(reason).id(id).into_any_element()
+                        })
                     })
             }
             Pill::Refusal { label, detail } => base
