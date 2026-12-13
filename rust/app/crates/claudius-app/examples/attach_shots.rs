@@ -4,7 +4,8 @@
 //! grant): two attached images (their chips over the box, their tokens in
 //! it), the first one open in the lightbox, then a large text paste in
 //! the box (it stays inline, as the TS keeps it, marked for
-//! `inline_pastes`).
+//! `inline_pastes`); and the two images with the keyboard focus on the
+//! first chip (U22c4: its outer accent ring, around the picture).
 //!
 //! `cargo run -p claudius-app --example attach_shots -- <out-dir>` (from
 //! rust/app) writes `<theme>-attach-<scene>.png` at 2x. macOS only.
@@ -25,6 +26,7 @@ mod shots {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
+    use claudius_a11y::{Ring, probe};
     use claudius_app::data::ShellData;
     use claudius_app::fixture::FixtureShellData;
     use claudius_app::shell::{Appearance, Shell};
@@ -36,7 +38,7 @@ mod shots {
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, ClipboardItem, Entity, HeadlessAppContext,
-        WindowBounds, WindowOptions, px, size,
+        Keystroke, WindowBounds, WindowOptions, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -45,6 +47,8 @@ mod shots {
         Images,
         Zoom,
         Paste,
+        /// [`Scene::Images`], the keyboard focus on the first chip.
+        FocusChip,
     }
 
     impl Scene {
@@ -53,6 +57,7 @@ mod shots {
                 Scene::Images => "images",
                 Scene::Zoom => "zoom",
                 Scene::Paste => "paste",
+                Scene::FocusChip => "focus-chip",
             }
         }
     }
@@ -97,6 +102,32 @@ mod shots {
         Ok(())
     }
 
+    /// Whether the accent is drawn just left of the control `id`.
+    fn ringed(
+        cx: &mut HeadlessAppContext,
+        handle: AnyWindowHandle,
+        theme: ThemeName,
+        id: &str,
+    ) -> anyhow::Result<bool> {
+        let at = cx.update_window(handle, |_, window, _| {
+            probe::find(window, id).and_then(|s| s.bounds)
+        })?;
+        let Some(at) = at else { return Ok(false) };
+        let image = cx.capture_screenshot(handle)?;
+        let scale = image.width() as f32 / 1280.;
+        let (x, y) = (
+            f32::from(at.origin.x) - 1.,
+            f32::from(at.origin.y) + (f32::from(at.size.height) / 2.).floor(),
+        );
+        let got = image.get_pixel(((x + 0.5) * scale) as u32, ((y + 0.5) * scale) as u32);
+        let want = gpui::Rgba::from(Ring::of(theme).color);
+        let byte = |v: f32| (v * 255.).round() as u8;
+        Ok([want.r, want.g, want.b]
+            .into_iter()
+            .zip(got.0)
+            .all(|(w, g)| byte(w).abs_diff(g) <= 3))
+    }
+
     fn shoot(theme: ThemeName, scene: Scene, out: &Path) -> anyhow::Result<PathBuf> {
         let mut cx = HeadlessAppContext::with_platform(
             Arc::new(AppleTextSystem::new()),
@@ -104,6 +135,7 @@ mod shots {
             || Ok(Some(Box::new(MetalHeadlessRenderer::new()?))),
         );
         cx.update(|cx| claudius_app::init(theme, cx));
+        probe::enable();
         let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
         let src = FixtureTranscripts::builtin();
         let fx = FixtureComposer::builtin(src.clone(), None);
@@ -138,7 +170,7 @@ mod shots {
         cx.update_window(handle, |_, window, cx| {
             let composer = shell.read(cx).composer().expect("the composer");
             composer.update(cx, |v, cx| match scene {
-                Scene::Images | Scene::Zoom => {
+                Scene::Images | Scene::Zoom | Scene::FocusChip => {
                     v.inject("Which of these two mockups reads better? ", window, cx);
                     let at = v.model().value().len();
                     v.editor()
@@ -176,6 +208,24 @@ mod shots {
             });
             draw(&mut cx, handle)?;
         }
+        if scene == Scene::FocusChip {
+            // Shift-Tab, as the keyboard, until the chip's ring is drawn.
+            let mut found = false;
+            for _ in 0..60 {
+                cx.update_window(handle, |_, window, cx| {
+                    window.focus_prev(cx);
+                    // A key no one binds: the keyboard is the last input,
+                    // so `focus_visible` (the ring) applies.
+                    window.dispatch_keystroke(Keystroke::parse("f19").expect("a key"), cx);
+                })?;
+                draw(&mut cx, handle)?;
+                if ringed(&mut cx, handle, theme, "composer-image-zoom-0")? {
+                    found = true;
+                    break;
+                }
+            }
+            anyhow::ensure!(found, "the first chip never showed its ring");
+        }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-attach-{}.png", theme.id(), scene.name()));
         image.save(&path)?;
@@ -189,7 +239,7 @@ mod shots {
             .ok_or_else(|| anyhow::anyhow!("usage: attach_shots <out-dir>"))?;
         std::fs::create_dir_all(&out)?;
         for theme in [ThemeName::Light, ThemeName::Dark] {
-            for scene in [Scene::Images, Scene::Zoom, Scene::Paste] {
+            for scene in [Scene::Images, Scene::Zoom, Scene::Paste, Scene::FocusChip] {
                 let path = shoot(theme, scene, &out)?;
                 println!("{}", path.display());
             }

@@ -66,6 +66,17 @@ fn type_scale() {
     assert_eq!(density::text("4xl"), None);
 }
 
+/// `2xl:` is `@media (width >= 96rem)`: 1536 px and up.
+#[test]
+fn the_2xl_variant_starts_at_1536_px() {
+    assert_eq!(density::BREAKPOINT_2XL_REM, 96.0);
+    assert!(!density::is_2xl(px(1535.)));
+    assert!(!density::is_2xl(px(1535.9)));
+    assert!(density::is_2xl(px(1536.)));
+    assert!(density::is_2xl(px(2000.)));
+    assert!(!density::is_2xl(px(0.)));
+}
+
 #[test]
 fn chat_column_follows_the_window_and_the_user_s_size() {
     let auto = ChatSize::default();

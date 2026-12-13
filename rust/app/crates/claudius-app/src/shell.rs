@@ -300,6 +300,38 @@ pub struct Shell {
     _subscriptions: Vec<gpui_kit::Subscription>,
 }
 
+/// The shell's store as the `localStorage` `claudius_theme`'s readers
+/// take: reads only. The writes and the DOM half of [`ThemeHost`] are the
+/// shell's own (`SettingsEvent`), so they do nothing here.
+///
+/// [`ThemeHost`]: claudius_theme::client::Host
+struct StoreHost<'a>(&'a LocalStore);
+
+impl claudius_theme::client::Host for StoreHost<'_> {
+    fn get_item(
+        &mut self,
+        key: &str,
+    ) -> Result<Option<String>, claudius_theme::client::StorageError> {
+        Ok(self.0.get(key).map(str::to_owned))
+    }
+
+    fn set_item(&mut self, _: &str, _: &str) -> Result<(), claudius_theme::client::StorageError> {
+        Ok(())
+    }
+
+    fn remove_item(&mut self, _: &str) -> Result<(), claudius_theme::client::StorageError> {
+        Ok(())
+    }
+
+    fn set_dataset(&mut self, _: &str, _: &str) {}
+
+    fn set_style_property(&mut self, _: &str, _: &str) {}
+
+    fn remove_style_property(&mut self, _: &str) {}
+
+    fn dispatch_event(&mut self, _: &str) {}
+}
+
 impl Shell {
     /// The shell with no transcripts: every session shows the splash.
     pub fn new(
@@ -1288,36 +1320,28 @@ impl Shell {
         cx.notify();
     }
 
-    /// Settings → Chat size as the store holds it: the column in rem and
-    /// the text in px, each `None` while automatic, clamped to the page's
-    /// bounds.
+    /// Settings → Chat size as the Settings page shows it: the column in
+    /// rem and the text in px, each `None` while automatic
+    /// ([`Self::chat_size`]).
     fn stored_chat_size(&self) -> (Option<f32>, Option<f32>) {
-        let parse_size = |key: &str| {
-            self.store
-                .get(key)
-                .and_then(|raw| raw.trim().parse::<f32>().ok())
-                .filter(|v| v.is_finite())
-        };
-        let chat_col = parse_size("claudius.chatColRem")
-            .map(|v| v.clamp(crate::settings::CHAT_COL_MIN, crate::settings::CHAT_COL_MAX));
-        let chat_text = parse_size("claudius.chatTextPx").map(|v| {
-            v.clamp(
-                crate::settings::CHAT_TEXT_MIN,
-                crate::settings::CHAT_TEXT_MAX,
-            )
-        });
-        (chat_col, chat_text)
+        let size = self.chat_size();
+        (
+            size.col_rem.map(|v| v as f32),
+            size.text_px.map(|v| v as f32),
+        )
     }
 
-    /// The same, as the chat reads it (`--chat-col` / `--chat-text`): the
-    /// transcript's rows, the plan previews, the composer, and the goal
-    /// and cap-breach banners' column (U21c2).
+    /// Settings → Chat size as the chat reads it (`--chat-col` /
+    /// `--chat-text`): the transcript's rows, the plan previews, the
+    /// composer, and the goal and cap-breach banners' column (U21c2).
+    ///
+    /// The store is read as `readSnapshot` reads `localStorage`
+    /// (`lib/client/chat-size.ts`, [`claudius_theme::chat::read_chat_size`]):
+    /// `""` and a missing key are automatic, anything else goes through
+    /// `Number()` (so `" "` is 0 and `"0x14"` is 20), a non-finite result
+    /// is automatic, and the rest is clamped to `CHAT_SIZE_BOUNDS`.
     pub(crate) fn chat_size(&self) -> claudius_theme::chat::ChatSize {
-        let (col, text) = self.stored_chat_size();
-        claudius_theme::chat::ChatSize {
-            col_rem: col.map(f64::from),
-            text_px: text.map(f64::from),
-        }
+        claudius_theme::chat::read_chat_size(&mut StoreHost(&self.store))
     }
 
     /// The Settings page follows the shell's theme.

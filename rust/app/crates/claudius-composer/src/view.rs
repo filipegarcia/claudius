@@ -112,8 +112,48 @@ pub use voice::{
     AudioSource, Capture, DEFAULT_LANGUAGE, MicLook, VoiceLink, VoiceStream, mic_look,
 };
 
-/// The editor's rows: one when empty, growing to the TS's 320 px cap.
+/// The editor's rows before its first frame; from then on
+/// [`editor_rows`] of the drawn text size.
 const MAX_ROWS: usize = 12;
+
+/// `leading-[1.7]` (PromptInput.tsx:2243): the text area's line box is
+/// 1.7 x its own font size, whatever the Chat size.
+pub const EDITOR_LEADING: f32 = 1.7;
+
+/// `DEFAULT_MAX_PX` (PromptInput.tsx:426): the height the text area
+/// grows to before it scrolls.
+pub const EDITOR_MAX_PX: f32 = 320.;
+
+/// The text area's own padding above and below its rows: gpui-component's
+/// medium input (`Size::input_py`). The TS `<textarea>` has none.
+pub const EDITOR_PAD_Y: f32 = 8.;
+
+/// One row of the text area at a font size: [`EDITOR_LEADING`] of it, as
+/// GPUI rounds a line height, to a whole pixel (23.8 px is 24).
+pub fn editor_line(font_px: f32) -> f32 {
+    (font_px * EDITOR_LEADING).round()
+}
+
+/// The most rows the text area grows to at a font size: the whole rows
+/// that keep the box, with its padding, within
+/// `Math.min(el.scrollHeight, DEFAULT_MAX_PX)` (PromptInput.tsx:847), and
+/// never less than one. gpui-component's auto-grow counts rows, so the
+/// cap is the last whole row under the TS's 320 px (12 rows of 24 px at
+/// the default 14 px), where the TS cuts a row mid-line.
+pub fn editor_rows(font_px: f32) -> usize {
+    let line = editor_line(font_px);
+    if line > 0. && line.is_finite() {
+        (((EDITOR_MAX_PX - 2. * EDITOR_PAD_Y) / line).floor() as usize).max(1)
+    } else {
+        MAX_ROWS
+    }
+}
+
+/// The text area's font size: `--chat-text`, x0.93 in bash mode
+/// (PromptInput.tsx:2244-2246).
+pub fn editor_font(chat_text: f32, bash: bool) -> f32 {
+    if bash { chat_text * 0.93 } else { chat_text }
+}
 
 gpui_kit::actions!(
     claudius_composer,
@@ -320,6 +360,9 @@ pub struct ComposerView {
     /// Settings → Chat size (`lib/client/chat-size.ts`): "auto" until the
     /// host sets it.
     chat_size: ChatSize,
+    /// The font size the text area's rows were last fitted to: see
+    /// [`Self::fit_editor`].
+    editor_fit: Option<f32>,
     applied_rev: u64,
     placeholder: &'static str,
     disabled: bool,
@@ -478,6 +521,7 @@ impl ComposerView {
             sudo,
             theme,
             chat_size: ChatSize::default(),
+            editor_fit: None,
             applied_rev: 0,
             placeholder,
             disabled: false,
@@ -2020,11 +2064,13 @@ impl ComposerView {
                 weak.update(cx, |v, cx| v.paste(item, window, cx))
                     .unwrap_or(false)
             });
-        let editor = if bash {
-            editor.font_family(fonts::MONO).text_size(px(text * 0.93))
-        } else {
-            editor.text_size(px(text))
-        };
+        // `leading-[1.7]` goes on the text area itself: gpui-component's
+        // input sets its own 1.25rem line height and only its own style
+        // refinement overrides that, so a line height on a parent is lost.
+        let editor = editor
+            .text_size(px(editor_font(text, bash)))
+            .line_height(gpui_kit::relative(EDITOR_LEADING))
+            .when(bash, |e| e.font_family(fonts::MONO));
         let queue_btn = pending.then(|| {
             div()
                 .id("composer-queue")
@@ -2148,7 +2194,6 @@ impl ComposerView {
                     .flex_1()
                     .min_w_0()
                     .text_color(h(c.foreground))
-                    .line_height(gpui_kit::relative(1.7))
                     .child(editor),
             )
             .children(self.mic_button(cx))
@@ -2524,6 +2569,31 @@ impl ComposerView {
     }
 }
 
+impl ComposerView {
+    /// Fits the text area's rows to a new font (the Chat size, the fluid
+    /// size of a wider window, or bash mode's mono).
+    ///
+    /// gpui-component wraps the text again in the frame that draws the
+    /// new font, but counts the box's rows only on an edit or a width
+    /// change: a draft already in the box kept its old height until the
+    /// next keystroke (U21c2e). So after the frame that drew the new font,
+    /// `set_auto_grow` counts the rows again, with the cap that font's
+    /// line box gives ([`editor_rows`]).
+    fn fit_editor(&mut self, chat_text: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let font = editor_font(chat_text, self.model.is_bash_mode());
+        if self.editor_fit == Some(font) {
+            return;
+        }
+        self.editor_fit = Some(font);
+        let rows = editor_rows(font);
+        // After this frame: its prepaint is what wraps at the new font.
+        cx.defer_in(window, move |this, _, cx| {
+            this.editor.update(cx, |e, cx| e.set_auto_grow(1, rows, cx));
+            cx.notify();
+        });
+    }
+}
+
 impl Render for ComposerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The sudo card's field takes focus on mount (PromptInput.tsx:2507,
@@ -2538,6 +2608,7 @@ impl Render for ComposerView {
         let c = self.colors();
         let (col, text) = density::chat_column(window.viewport_size().width, self.chat_size);
         let text = f32::from(text);
+        self.fit_editor(text, window, cx);
         let column = |d: Div| d.w_full().max_w(col).mx_auto();
         let suggestions = self.suggestions(&c, text, cx);
         let queue = self.queue_strip(&c, cx);

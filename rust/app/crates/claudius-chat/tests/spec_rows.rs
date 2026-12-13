@@ -29,7 +29,7 @@ use claudius_chat::rows::{Pill, Row};
 use claudius_chat::script::Script;
 use claudius_chat::view::{
     ABORTED_BADGE, ABORTED_TITLE, EARLIER_HISTORY_LINK, EARLIER_SAVED_LEAD, HOOK_REASON_LINES,
-    RowAction, history_href,
+    HOOK_REASON_MAX_H, RowAction, history_href,
 };
 use claudius_chat::{TranscriptChange, TranscriptSource, TranscriptView};
 use claudius_client::effect::{Effect, FetchOutcome};
@@ -38,8 +38,9 @@ use claudius_client::state::ChatState;
 use claudius_gpui_theme::ThemeName;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui::{
-    Bounds, Entity, Modifiers, Pixels, TestAppContext, TestDispatcher, VisualTestContext, point,
-    px, size,
+    Bounds, Context, Entity, InteractiveElement as _, IntoElement, Modifiers, ParentElement as _,
+    Pixels, Render, ScrollDelta, ScrollEvent, ScrollSource, SharedString, Styled as _,
+    TestAppContext, TestDispatcher, TouchPhase, VisualTestContext, Window, div, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -284,6 +285,191 @@ fn the_hook_reason_is_its_first_three_lines_until_opened() {
     assert_eq!(
         bounds(cx, "hook-failure-reason").size.height,
         reason_height(2)
+    );
+}
+
+/// The reason's text as the box sets it (`font-mono text-[10.5px]
+/// leading-5`), `width` wide, never clamped.
+struct Reference {
+    text: SharedString,
+    width: Pixels,
+}
+
+impl Render for Reference {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(
+            div()
+                .debug_selector(|| "reference".into())
+                .w(self.width)
+                .font_family(claudius_gpui_theme::fonts::MONO)
+                .text_size(px(10.5))
+                .line_height(px(20.))
+                .child(self.text.clone()),
+        )
+    }
+}
+
+/// The reason's text inside its box (`p-2` and the border around it).
+fn reason_text(cx: &mut VisualTestContext) -> Bounds<Pixels> {
+    bounds(cx, "hook-failure-reason-text")
+}
+
+/// U21j1: `line-clamp-3` (SystemPill.tsx:330) cuts the text itself, and
+/// the cut ends in "…". The clamped text is exactly its first three
+/// lines whether they come from the text's own line breaks, from one
+/// line that wraps, or from both; and the text opened is whole again each
+/// time (GPUI's bare clamp does neither: `tests/gpui_line_clamp.rs`).
+#[test]
+fn the_clamped_hook_reason_is_cut_to_three_lines_and_opens_whole() {
+    let ten: Vec<String> = (1..=10).map(|i| format!("line {i} of the trace")).collect();
+    let long = "error: the hook could not find its token ".repeat(20);
+    let mixed = format!("{}\nthen a second line\nand a third", long.trim_end());
+    let mut wholes = Vec::new();
+    for stderr in [ten.join("\n"), long.trim_end().to_owned(), mixed] {
+        let mut app = app();
+        let (_, cx) = open(&mut app, &failed_hook(&stderr));
+        // The text's size, and its place in its box (the transcript is
+        // anchored to its end, so the box itself moves as it grows).
+        let text_in = |cx: &mut VisualTestContext, frame: &'static str| {
+            let text = reason_text(cx);
+            (text.size, text.origin - bounds(cx, frame).origin)
+        };
+        let closed = text_in(cx, "hook-failure-reason");
+        assert_eq!(closed.0.height, px(3. * 20.), "clamped: {stderr:?}");
+        assert_eq!(closed.1, point(px(9.), px(9.)), "p-2 and the border");
+        assert_eq!(
+            bounds(cx, "hook-failure-reason").size.height,
+            reason_height(3)
+        );
+        click_hook_toggle(cx);
+        let whole = text_in(cx, "hook-failure-reason-expanded");
+        assert!(whole.0.height > px(3. * 20.), "opened: {stderr:?}");
+        // The text keeps its place and width: only its length changes.
+        assert_eq!(whole.1, closed.1);
+        assert_eq!(whole.0.width, closed.0.width);
+        // Closed and opened again: the same two layouts, not a stale one.
+        click_hook_toggle(cx);
+        assert_eq!(text_in(cx, "hook-failure-reason"), closed);
+        click_hook_toggle(cx);
+        assert_eq!(text_in(cx, "hook-failure-reason-expanded"), whole);
+        wholes.push(whole.0.height);
+    }
+    assert_eq!(wholes[0], px(10. * 20.), "ten lines of text");
+    // The wrapped line is as many rows as it is when never clamped, and
+    // the two lines after it add two rows.
+    let never_clamped = {
+        let mut app = app();
+        let width = {
+            let (_, cx) = open(&mut app, &failed_hook(long.trim_end()));
+            reason_text(cx).size.width
+        };
+        let text = SharedString::from(long.trim_end().to_owned());
+        let (_, cx) = app.add_window_view(|_, _| Reference { text, width });
+        cx.simulate_resize(size(px(1600.), px(2000.)));
+        settle(cx);
+        bounds(cx, "reference").size.height
+    };
+    assert!(never_clamped > px(3. * 20.));
+    assert_eq!(wholes[1], never_clamped);
+    assert_eq!(wholes[2], never_clamped + px(2. * 20.));
+
+    // Text that fits is not cut: one, two and three lines.
+    for (stderr, lines) in [("one", 1.), ("one\ntwo", 2.), ("one\ntwo\nthree", 3.)] {
+        let mut app = app();
+        let (_, cx) = open(&mut app, &failed_hook(stderr));
+        assert_eq!(reason_text(cx).size.height, px(lines * 20.));
+        click_hook_toggle(cx);
+        assert_eq!(reason_text(cx).size.height, px(lines * 20.));
+    }
+}
+
+/// A wheel turn of `dy` px over the opened reason.
+fn wheel_reason(cx: &mut VisualTestContext, dy: f32) {
+    let at = bounds(cx, "hook-failure-reason-expanded").center();
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    settle(cx);
+}
+
+/// U21j1: the opened reason is `max-h-60 overflow-auto`
+/// (SystemPill.tsx:330): 240 px with its padding and border, and the
+/// rest scrolls inside it.
+#[test]
+fn the_opened_hook_reason_scrolls_past_15rem() {
+    assert_eq!(HOOK_REASON_MAX_H, 240.);
+    // Forty lines: 800 px of text.
+    let forty: Vec<String> = (1..=40).map(|i| format!("line {i} of the trace")).collect();
+    let mut app = app();
+    let (_, cx) = open(&mut app, &failed_hook(&forty.join("\n")));
+    let under =
+        bounds(cx, "hook-failure-pill").bottom() - bounds(cx, "hook-failure-reason").bottom();
+    click_hook_toggle(cx);
+    let (frame, text) = (bounds(cx, "hook-failure-reason-expanded"), reason_text(cx));
+    assert_eq!(text.size.height, px(40. * 20.));
+    assert_eq!(frame.size.height, px(240.));
+    // `p-2` and the 1 px border.
+    assert_eq!(text.origin.y, frame.origin.y + px(9.));
+    // The pill ends under the box, not under the text.
+    assert_eq!(
+        bounds(cx, "hook-failure-pill").bottom() - frame.bottom(),
+        under
+    );
+
+    wheel_reason(cx, -100.);
+    assert_eq!(bounds(cx, "hook-failure-reason-expanded"), frame);
+    assert_eq!(reason_text(cx).origin.y, text.origin.y - px(100.));
+    wheel_reason(cx, -100_000.);
+    // To the end and no further: the last line is whole, above the
+    // border, with no more than the padding under it.
+    let end = reason_text(cx).bottom();
+    assert!(
+        end <= frame.bottom() - px(1.) && end >= frame.bottom() - px(9.),
+        "the last line ends at {end:?} in {frame:?}"
+    );
+    wheel_reason(cx, 100_000.);
+    assert_eq!(reason_text(cx), text);
+
+    // Closed again it is the three lines, from the top, and it doesn't
+    // scroll.
+    click_hook_toggle(cx);
+    let closed = bounds(cx, "hook-failure-reason");
+    assert_eq!(closed.size.height, reason_height(3));
+    let top = reason_text(cx).origin.y;
+    assert_eq!(top, closed.origin.y + px(9.));
+    let at = closed.center();
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(0.), px(-100.))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    settle(cx);
+    assert_eq!(reason_text(cx).origin.y, top);
+
+    // Eleven lines fit (220 px and the box's 18): no cap, nothing to scroll.
+    let eleven = forty[..11].join("\n");
+    let mut app = self::app();
+    let (_, cx) = open(&mut app, &failed_hook(&eleven));
+    click_hook_toggle(cx);
+    let frame = bounds(cx, "hook-failure-reason-expanded");
+    assert_eq!(frame.size.height, reason_height(11));
+    let top = reason_text(cx).origin.y;
+    wheel_reason(cx, -100.);
+    assert_eq!(reason_text(cx).origin.y, top);
+    // Twelve do not (240 + 18): the box stops at 240 px.
+    let twelve = forty[..12].join("\n");
+    let mut app = self::app();
+    let (_, cx) = open(&mut app, &failed_hook(&twelve));
+    click_hook_toggle(cx);
+    assert_eq!(
+        bounds(cx, "hook-failure-reason-expanded").size.height,
+        px(240.)
     );
 }
 

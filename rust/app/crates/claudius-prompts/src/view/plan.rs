@@ -42,8 +42,10 @@ pub struct PlanView {
 impl EventEmitter<PlanEvent> for PlanView {}
 
 impl PlanView {
-    /// The preview's line height (`leading-7`, PlanOverlay.tsx:98).
+    /// The preview's line height (`leading-7 2xl:leading-8`,
+    /// PlanOverlay.tsx:98): 28 px, and 32 px from a 1536 px window.
     pub const LEADING: f32 = 28.;
+    pub const LEADING_2XL: f32 = 32.;
 
     pub fn new(plan: PendingPlan, colors: Colors) -> Self {
         PlanView {
@@ -221,8 +223,15 @@ impl Render for PlanView {
         let plan = self.plan.plan.clone();
         let editing = self.form.editing;
         // PlanOverlay.tsx:94-99 (CC 2.1.300): the preview follows Settings
-        // → Chat size, `text-[length:var(--chat-text)] leading-7`.
-        let (_, chat_text) = density::chat_column(window.viewport_size().width, self.chat_size);
+        // → Chat size, `text-[length:var(--chat-text)] leading-7
+        // 2xl:leading-8`.
+        let width = window.viewport_size().width;
+        let (_, chat_text) = density::chat_column(width, self.chat_size);
+        let leading = if density::is_2xl(width) {
+            Self::LEADING_2XL
+        } else {
+            Self::LEADING
+        };
         let violet_fg = tint(&c, "violet-200", "violet-700");
         let header_btn = |id: &'static str, name: &str| {
             clickable(id)
@@ -306,7 +315,7 @@ impl Render for PlanView {
                 .px(px(16.))
                 .py(px(16.))
                 .text_size(chat_text)
-                .line_height(px(Self::LEADING))
+                .line_height(px(leading))
                 .child(
                     TextView::markdown(
                         "plan-overlay-markdown",

@@ -54,9 +54,15 @@ pub enum CardAction {
 /// (and adds the message column's 4px gap to none of them), so two cards
 /// sit 8px apart; flex doesn't collapse, so each side takes 2px of it.
 const CARD_MY: f32 = 2.;
-/// The plan preview's line height (`leading-7`, ToolCall.tsx:403), the
-/// replies' own.
-pub const PLAN_LEADING: f32 = 28.;
+/// The plan preview's line height (`leading-7 2xl:leading-8`,
+/// ToolCall.tsx:403), the replies' own: 28 px, and 32 px from a 1536 px
+/// window.
+pub const PLAN_LEADING: f32 = super::REPLY_LEADING;
+pub const PLAN_LEADING_2XL: f32 = super::REPLY_LEADING_2XL;
+/// `max-h-96 overflow-y-auto` on the plan preview and on the drafted
+/// report (ToolCall.tsx:403, :413): past 24rem the box scrolls instead of
+/// growing the card.
+pub const PREVIEW_MAX_H: f32 = 384.;
 /// The drafted report's `text-sm leading-6` (ToolCall.tsx:413).
 pub const FEEDBACK_TEXT: f32 = 14.;
 pub const FEEDBACK_LEADING: f32 = 24.;
@@ -790,15 +796,22 @@ impl TranscriptView {
         d = d.child(match &body.main {
             // ToolCall.tsx:398-406 (CC 2.1.300): the plan preview follows
             // Settings → Chat size, `text-[length:var(--chat-text)]
-            // leading-7`, as the messages around it.
+            // leading-7 2xl:leading-8`, as the messages around it.
             CallMain::Plan(md) => section().child(label(c, "plan")).child(
-                text_px(div(), self.chat_text, PLAN_LEADING)
+                text_px(div(), self.chat_text, self.reply_leading())
+                    .id(sid(format!("plan-preview:{}", md.key)))
                     .debug_selector(|| "tool-call-plan-preview".into())
+                    .max_h(px(PREVIEW_MAX_H))
+                    .overflow_y_scroll()
                     .rounded(px(4.))
                     .bg(h(c.panel_2))
                     .px(px(12.))
                     .py(px(8.))
-                    .child(self.md_section(md, self.chat_text, c, cx)),
+                    .child(
+                        div()
+                            .debug_selector(|| "tool-call-plan-text".into())
+                            .child(self.md_section(md, self.chat_text, c, cx)),
+                    ),
             ),
             // ToolCall.tsx:413: the drafted report stays `text-sm
             // leading-6` at every chat size.
@@ -806,12 +819,19 @@ impl TranscriptView {
                 .child(label(c, "drafted report"))
                 .child(
                     text_px(div(), FEEDBACK_TEXT, FEEDBACK_LEADING)
+                        .id(sid(format!("feedback-draft:{}", md.key)))
                         .debug_selector(|| "tool-call-feedback-draft".into())
+                        .max_h(px(PREVIEW_MAX_H))
+                        .overflow_y_scroll()
                         .rounded(px(4.))
                         .bg(h(c.panel_2))
                         .px(px(12.))
                         .py(px(8.))
-                        .child(self.md_section(md, FEEDBACK_TEXT, c, cx)),
+                        .child(
+                            div()
+                                .debug_selector(|| "tool-call-feedback-text".into())
+                                .child(self.md_section(md, FEEDBACK_TEXT, c, cx)),
+                        ),
                 )
                 .child(
                     text_px(div(), 10., 14.)

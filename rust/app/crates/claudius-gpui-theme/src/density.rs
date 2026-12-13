@@ -87,6 +87,16 @@ pub fn chat_column(window_width: Pixels, size: ChatSize) -> (Pixels, Pixels) {
     (pixels(col), pixels(text))
 }
 
+/// Tailwind's `--breakpoint-2xl: 96rem`: the `2xl:` variant's
+/// `@media (width >= 96rem)`, 1536 px.
+pub const BREAKPOINT_2XL_REM: f64 = 96.0;
+
+/// Whether a `2xl:` class applies in a window this wide (the viewport's
+/// width, as the media query reads it).
+pub fn is_2xl(window_width: Pixels) -> bool {
+    f64::from(f32::from(window_width)) >= BREAKPOINT_2XL_REM * tailwind::REM_PX
+}
+
 /// A radius token in whole px, as the theme file's `radius` fields take.
 pub(crate) fn radius_px(name: &str) -> usize {
     let r = radius(name).unwrap_or_else(|| panic!("{name} is not a radius"));

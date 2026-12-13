@@ -42,11 +42,12 @@ impl Render for Host {
     }
 }
 
-/// The same markdown in a box `width` wide at `text` px, `leading-7`.
+/// The same markdown in a box `width` wide at `text` px and `leading`.
 struct Reference {
     md: SharedString,
     width: Pixels,
     text: f32,
+    leading: f32,
 }
 
 impl Render for Reference {
@@ -56,7 +57,7 @@ impl Render for Reference {
                 .debug_selector(|| "reference".into())
                 .w(self.width)
                 .text_size(px(self.text))
-                .line_height(px(PlanView::LEADING))
+                .line_height(px(self.leading))
                 .child(TextView::markdown("reference-md", self.md.clone()).w_full()),
         )
     }
@@ -109,8 +110,24 @@ fn open(
 }
 
 fn reference(app: &mut TestAppContext, md: &str, width: Pixels, text: f32) -> Pixels {
+    reference_at(app, md, width, text, PlanView::LEADING)
+}
+
+/// How tall `md` is in a box `width` wide at `text` / `leading`.
+fn reference_at(
+    app: &mut TestAppContext,
+    md: &str,
+    width: Pixels,
+    text: f32,
+    leading: f32,
+) -> Pixels {
     let md = SharedString::from(md.to_owned());
-    let (_, cx) = app.add_window_view(|_, _| Reference { md, width, text });
+    let (_, cx) = app.add_window_view(|_, _| Reference {
+        md,
+        width,
+        text,
+        leading,
+    });
     cx.simulate_resize(size(px(3000.), px(TALL)));
     settle(cx);
     bounds(cx, "reference").size.height
@@ -254,15 +271,17 @@ fn a_plan_shown_later_starts_at_the_saved_size() {
 
 /// With no saved size the stylesheet's fluid tier applies: at a 2000 px
 /// window `--chat-text` is `clamp(1.0625rem, 0.6rem + 0.5vw, 1.75rem)`,
-/// 19.6 px (globals.css:152-155); a saved size wins there too.
+/// 19.6 px (globals.css:152-155); a saved size wins there too. A window
+/// that wide is past `2xl`: the line height is `2xl:leading-8`.
 #[test]
 fn the_automatic_size_of_a_wide_window_reaches_the_plan_overlay() {
     let md = paragraph();
     let mut app = app();
     let inner = text_width(&mut app, &md, 2000.);
-    let fluid = reference(&mut app, &md, inner, 19.6);
-    let small = reference(&mut app, &md, inner, 14.);
-    let saved = reference(&mut app, &md, inner, 26.);
+    let wide = PlanView::LEADING_2XL;
+    let fluid = reference_at(&mut app, &md, inner, 19.6, wide);
+    let small = reference_at(&mut app, &md, inner, 14., wide);
+    let saved = reference_at(&mut app, &md, inner, 26., wide);
     assert!(all_differ(&[fluid, small, saved]));
 
     let (host, cx) = open(&mut app, pending(&md), 2000.);
@@ -275,4 +294,51 @@ fn the_automatic_size_of_a_wide_window_reaches_the_plan_overlay() {
         bounds(cx, "plan-overlay-preview").size.height,
         saved + px(2. * PAD)
     );
+}
+
+/// U21c2b: `leading-7 2xl:leading-8` (PlanOverlay.tsx:98). Tailwind's
+/// `2xl` is `width >= 96rem`: the preview's lines are 28 px in a 1535 px
+/// window and 32 px from 1536 px, with the same saved text size.
+#[test]
+fn the_plan_overlay_s_line_height_grows_at_the_2xl_breakpoint() {
+    assert_eq!((PlanView::LEADING, PlanView::LEADING_2XL), (28., 32.));
+    let md = paragraph();
+    let mut app = app();
+    for (width, leading) in [(1535., 28.), (1536., 32.), (2000., 32.), (1280., 28.)] {
+        let inner = {
+            let (host, cx) = open(&mut app, pending(&md), width);
+            set_size(&host, cx, user(20.));
+            bounds(cx, "plan-overlay-preview").size.width - px(2. * PAD)
+        };
+        let wanted = reference_at(&mut app, &md, inner, 20., leading);
+        let other = reference_at(&mut app, &md, inner, 20., 60. - leading);
+        assert_ne!(wanted, other);
+        let (host, cx) = open(&mut app, pending(&md), width);
+        set_size(&host, cx, user(20.));
+        assert_eq!(
+            bounds(cx, "plan-overlay-preview").size.height,
+            wanted + px(2. * PAD),
+            "in a {width} px window"
+        );
+    }
+
+    // A window dragged across the breakpoint is laid out again.
+    let mut inner_at = |width: f32| {
+        let (host, cx) = open(&mut app, pending(&md), width);
+        set_size(&host, cx, user(20.));
+        bounds(cx, "plan-overlay-preview").size.width - px(2. * PAD)
+    };
+    let (narrow, wide) = (inner_at(1400.), inner_at(1600.));
+    let h28 = reference_at(&mut app, &md, narrow, 20., 28.);
+    let h32 = reference_at(&mut app, &md, wide, 20., 32.);
+    let (host, cx) = open(&mut app, pending(&md), 1400.);
+    set_size(&host, cx, user(20.));
+    let height = |cx: &mut VisualTestContext| bounds(cx, "plan-overlay-preview").size.height;
+    assert_eq!(height(cx), h28 + px(2. * PAD));
+    cx.simulate_resize(size(px(1600.), px(TALL)));
+    settle(cx);
+    assert_eq!(height(cx), h32 + px(2. * PAD));
+    cx.simulate_resize(size(px(1400.), px(TALL)));
+    settle(cx);
+    assert_eq!(height(cx), h28 + px(2. * PAD));
 }

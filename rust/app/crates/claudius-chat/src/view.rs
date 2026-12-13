@@ -30,7 +30,10 @@ pub mod pre_wrap;
 mod prompt_actions;
 mod working_view;
 
-pub use card_view::{CardAction, FEEDBACK_LEADING, FEEDBACK_TEXT, PLAN_LEADING, content_name};
+pub use card_view::{
+    CardAction, FEEDBACK_LEADING, FEEDBACK_TEXT, PLAN_LEADING, PLAN_LEADING_2XL, PREVIEW_MAX_H,
+    content_name,
+};
 pub use lightbox::label as lightbox_label;
 pub use math_view::MathImages;
 pub use pill_view::PillAction;
@@ -282,12 +285,26 @@ pub fn history_href(session_id: &str) -> String {
     format!("/sessions/{id}")
 }
 
+/// A reply's line height: `leading-7 2xl:leading-8`
+/// (AssistantMessage.tsx:137), 28 px, and 32 px from a 1536 px window.
+pub const REPLY_LEADING: f32 = 28.;
+pub const REPLY_LEADING_2XL: f32 = 32.;
+
+/// A prompt's line height: `leading-6 2xl:leading-7`
+/// (UserMessage.tsx:305-309), 24 px, and 28 px from a 1536 px window.
+pub const PROMPT_LEADING: f32 = 24.;
+pub const PROMPT_LEADING_2XL: f32 = 28.;
+
 /// How many lines of a failed hook's stderr show before the toggle opens
 /// the rest (`SystemPill.tsx:330`, `line-clamp-3`).
 pub const HOOK_REASON_LINES: usize = 3;
 
 /// The line height of that text (`leading-5`).
 const HOOK_REASON_LEADING: f32 = 20.;
+
+/// The opened reason's `max-h-60 overflow-auto` (`SystemPill.tsx:330`):
+/// past 15rem the box scrolls.
+pub const HOOK_REASON_MAX_H: f32 = 240.;
 
 /// What the host does with a card's link ([`TranscriptView::set_on_action`]).
 pub type ActionHandler = Box<dyn Fn(&CardAction, &mut Window, &mut App)>;
@@ -329,6 +346,9 @@ pub struct TranscriptView {
     chat_size: ChatSize,
     /// `--chat-text` in px as of the row being drawn (the cards read it).
     chat_text: f32,
+    /// Whether the window is at Tailwind's `2xl` (1536 px) as of the row
+    /// being drawn: the `2xl:leading-*` classes.
+    is_2xl: bool,
     opts: ViewOptions,
     builder: RowBuilder,
     /// The source's revision the rows were last built from (U05d).
@@ -439,6 +459,7 @@ impl TranscriptView {
             theme,
             chat_size: ChatSize::default(),
             chat_text: (claudius_theme::chat::CHAT_TEXT_REM * tailwind::REM_PX) as f32,
+            is_2xl: false,
             opts: ViewOptions::default(),
             builder: RowBuilder::default(),
             seen: None,
@@ -568,9 +589,30 @@ impl TranscriptView {
     /// `(--chat-col, --chat-text)` in this window, and the cards' copy of
     /// the text size.
     fn chat_column(&mut self, window: &Window) -> (gpui_kit::Pixels, f32) {
-        let (col, text) = density::chat_column(window.viewport_size().width, self.chat_size);
+        let width = window.viewport_size().width;
+        let (col, text) = density::chat_column(width, self.chat_size);
         self.chat_text = f32::from(text);
+        self.is_2xl = density::is_2xl(width);
         (col, self.chat_text)
+    }
+
+    /// `leading-7 2xl:leading-8`: the replies' and the plan preview's
+    /// line height in this window.
+    fn reply_leading(&self) -> f32 {
+        if self.is_2xl {
+            REPLY_LEADING_2XL
+        } else {
+            REPLY_LEADING
+        }
+    }
+
+    /// `leading-6 2xl:leading-7`: the prompts' line height in this window.
+    fn prompt_leading(&self) -> f32 {
+        if self.is_2xl {
+            PROMPT_LEADING_2XL
+        } else {
+            PROMPT_LEADING
+        }
     }
 
     /// Fixes the clock: the stamps' "today" and the timers' now (the
@@ -1438,7 +1480,7 @@ impl TranscriptView {
             .px(px(16.))
             .py(px(8.))
             .text_size(px(text))
-            .line_height(px(24.))
+            .line_height(px(self.prompt_leading()))
             .text_color(h(c.foreground))
             .flex()
             .flex_col()
@@ -1848,7 +1890,7 @@ impl TranscriptView {
             .flex_col()
             .gap(px(4.))
             .text_size(px(text))
-            .line_height(px(28.))
+            .line_height(px(self.reply_leading()))
             .text_color(h(c.foreground))
             .when(m.error_label.is_some(), |d| {
                 d.rounded(px(6.))
@@ -1912,6 +1954,7 @@ impl TranscriptView {
     fn system(&mut self, s: &SystemRow, c: &Colors, cx: &mut Context<Self>) -> Div {
         let key = Toggle::Pill(s.uuid.clone()).key();
         let toggle_id = SharedString::from(format!("pill-{}", s.uuid));
+        let reason_id = toggle_id.clone();
         let base = text_px(div(), 11., 16.).text_color(h(c.muted));
         match &s.pill {
             Pill::Plain {
@@ -2224,13 +2267,18 @@ impl TranscriptView {
                         // SystemPill.tsx:324-335: the reason always shows,
                         // its first lines until the toggle opens the rest.
                         //
-                        // Not `.line_clamp(3)`: gpui's wrapped-line cache
-                        // doesn't key on the clamp, so the same text opened
-                        // would keep the clamped layout. The lines past the
-                        // third are cut off instead (no ellipsis).
+                        // `line-clamp-3` is the clamp *with* its ellipsis:
+                        // GPUI's bare `line_clamp` neither counts the text's
+                        // own line breaks nor lets go of a clamped wrap when
+                        // the same text is opened (its wrapped-line cache
+                        // doesn't key on the clamp); with `text_ellipsis`
+                        // the text is cut to three lines first and ends in
+                        // "…" (`tests/gpui_line_clamp.rs`). Opened, the box
+                        // is `max-h-60 overflow-auto`.
                         let open = *expanded;
                         d.child(
                             text_px(div(), 10.5, HOOK_REASON_LEADING)
+                                .id(SharedString::from(format!("{reason_id}-reason")))
                                 .debug_selector(move || {
                                     if open {
                                         "hook-failure-reason-expanded".into()
@@ -2248,15 +2296,27 @@ impl TranscriptView {
                                 .text_color(h(step("red-200")))
                                 .font_family(fonts::MONO)
                                 .whitespace_normal()
+                                .when(open, |d| d.max_h(px(HOOK_REASON_MAX_H)).overflow_y_scroll())
                                 .child(
+                                    // The clamp is a text style: the inner box is
+                                    // as tall as the text gpui laid out, so a
+                                    // test sees a clamp from a clipped box.
                                     div()
                                         .when(!open, |d| {
-                                            d.max_h(px(
-                                                HOOK_REASON_LINES as f32 * HOOK_REASON_LEADING
-                                            ))
-                                            .overflow_hidden()
+                                            d.line_clamp(HOOK_REASON_LINES).text_ellipsis()
                                         })
-                                        .child(stderr.as_deref().unwrap_or_default().to_owned()),
+                                        .child(
+                                            div()
+                                                .debug_selector(|| {
+                                                    "hook-failure-reason-text".into()
+                                                })
+                                                .child(
+                                                    stderr
+                                                        .as_deref()
+                                                        .unwrap_or_default()
+                                                        .to_owned(),
+                                                ),
+                                        ),
                                 ),
                         )
                     })

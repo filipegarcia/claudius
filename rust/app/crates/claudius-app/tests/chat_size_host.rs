@@ -170,9 +170,14 @@ fn the_saved_size_reaches_the_rows_and_the_plan_overlay() {
     assert_eq!(sizes(&shell, cx), (saved, saved, saved));
 }
 
-/// The stored values are read as the Settings page reads them: clamped to
-/// `CHAT_SIZE_BOUNDS` (36-400 rem, 13-48 px), and "auto" when they aren't
-/// a number (the page writes `""` for automatic).
+/// The stored values are read as `readSnapshot` reads `localStorage`
+/// (`lib/client/chat-size.ts`:57-80): clamped to `CHAT_SIZE_BOUNDS`
+/// (36-400 rem, 13-48 px), and "auto" when they are `""` (what the page
+/// writes for automatic) or `Number()` makes nothing finite of them.
+///
+/// U21c2d: `Number()`, not a decimal parse. Blank text is 0, so the
+/// minimum; hex, binary and exponents are numbers; `Infinity` and a number
+/// with a unit are not.
 #[test]
 fn the_saved_size_is_clamped_and_an_unreadable_one_is_automatic() {
     for (text, col, want) in [
@@ -181,6 +186,20 @@ fn the_saved_size_is_clamped_and_an_unreadable_one_is_automatic() {
         ("", "", ChatSize::default()),
         ("large", "wide", ChatSize::default()),
         ("17", "", size_of(None, Some(17.))),
+        // `Number(" ")` is 0: the minimum, not automatic.
+        (" ", "\t\n", size_of(Some(36.), Some(13.))),
+        ("0x14", "0b101000", size_of(Some(40.), Some(20.))),
+        ("2e1", "4e1", size_of(Some(40.), Some(20.))),
+        (" 20 ", "\n40\n", size_of(Some(40.), Some(20.))),
+        ("17.5", "40.25", size_of(Some(40.25), Some(17.5))),
+        ("Infinity", "-Infinity", ChatSize::default()),
+        ("20px", "40rem", ChatSize::default()),
+        ("NaN", "1_0", ChatSize::default()),
+        // What a decimal parse reads and `Number()` does not.
+        ("inf", "nan", ChatSize::default()),
+        ("-1", "-0", size_of(Some(36.), Some(13.))),
+        // A value an `f32` cannot hold exactly comes through as written.
+        ("17.3", "40.1", size_of(Some(40.1), Some(17.3))),
     ] {
         let mut app = app();
         let (shell, cx) = open(

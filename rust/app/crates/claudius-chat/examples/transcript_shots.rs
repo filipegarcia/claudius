@@ -4,7 +4,9 @@
 //! `cargo run -p claudius-chat --example transcript_shots -- <out-dir> [prefix]`
 //! (from rust/app) writes `<theme>-<scene>.png` at 2x, only the scenes whose
 //! name starts with `prefix` when one is given. The `u22e-focus-*` scene
-//! moves the keyboard focus onto a card's toggle first, so its ring shows.
+//! moves the keyboard focus onto a card's toggle first, so its ring shows;
+//! the `u22c4-focus-*` scenes walk it onto a named control (a thumbnail,
+//! "Jump to latest"), whose ring is the outer one.
 //! macOS only.
 
 #[cfg(target_os = "macos")]
@@ -22,6 +24,7 @@ mod shots {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
+    use claudius_a11y::{Ring, probe};
     use claudius_chat::TranscriptView;
     use claudius_chat::cards::{CallStatus, Card};
     use claudius_chat::fixture::{
@@ -93,6 +96,8 @@ mod shots {
         src.insert("json-token", &json_token_turn(t));
         src.insert("u21j", &u21j_turn(t));
         src.insert("u21c2", &u21c2_turn(t));
+        src.insert("u21c2c", &u21c2c_turn(t));
+        src.insert("u21j1", &u21j1_turn(t));
         src.insert("jump", &jump_turns(t));
         src.insert(
             "cards-running",
@@ -330,6 +335,64 @@ mod shots {
         s.lines()
     }
 
+    /// U21c2c: a plan and a drafted report long enough to pass their
+    /// `max-h-96` (ToolCall.tsx:403, :413): each scrolls in its box.
+    fn u21c2c_turn(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
+        use serde_json::json;
+        let steps: String = (1..=24)
+            .map(|i| format!("{i}. Step {i}: move one reader into `lib/server/settings-io.ts` and keep its old export.\n"))
+            .collect();
+        let notes: String = (1..=24)
+            .map(|i| format!("- **Read {i}:** the loader opened the settings file again.\n"))
+            .collect();
+        let mut s = Script::new("u21c2c", t);
+        s.ready().replay_done();
+        s.user("Plan how to split the settings loader.");
+        s.text("msg_P", "Here's the plan.");
+        s.tool(
+            "msg_P",
+            "toolu_plan_300",
+            "ExitPlanMode",
+            json!({"plan": format!("## Plan: split the settings loader\n\n{steps}")}),
+        );
+        s.tool_result("toolu_plan_300", "User approved the plan.", false);
+        s.tool(
+            "msg_F",
+            "toolu_feedback",
+            "SendFeedback",
+            json!({"title": "Settings loader", "details": notes}),
+        );
+        s.lines()
+    }
+
+    /// U21j1: a failed hook whose stderr is twenty lines (three show, cut
+    /// with an ellipsis; opened, the box stops at `max-h-60` and scrolls),
+    /// and one whose stderr is a single long line.
+    fn u21j1_turn(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
+        let trace: Vec<String> = (1..=20)
+            .map(|i| format!("  at step {i} (hooks/pre-tool-use.sh:{})", 10 + i))
+            .collect();
+        let mut s = Script::new("u21j1", t);
+        s.ready().replay_done();
+        s.user("Now add the migration for the new column.");
+        s.hook(
+            "PreToolUse:Bash",
+            "PreToolUse",
+            Some(&format!(
+                "lint-staged: 20 files failed\n{}",
+                trace.join("\n")
+            )),
+        );
+        s.hook(
+            "PreToolUse:Edit",
+            "PreToolUse",
+            Some(&"error: the hook could not find its token in the environment; ".repeat(9)),
+        );
+        s.text("msg_1", "Both hooks failed before the tool ran.");
+        s.result();
+        s.lines()
+    }
+
     /// Both cards open, at the automatic chat size.
     fn open_plan(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
         open_cards(view, cx, &["toolu_plan_300", "toolu_feedback"], &[]);
@@ -452,6 +515,24 @@ mod shots {
                 name: "u21j-rows-open",
                 session: "u21j",
                 height: 500.,
+                setup: expand_hook_failures,
+            },
+            Scene {
+                name: "u21c2c-capped",
+                session: "u21c2c",
+                height: 1200.,
+                setup: open_plan,
+            },
+            Scene {
+                name: "u21j1-reason",
+                session: "u21j1",
+                height: 520.,
+                setup: |_, _| {},
+            },
+            Scene {
+                name: "u21j1-reason-open",
+                session: "u21j1",
+                height: 760.,
                 setup: expand_hook_failures,
             },
             Scene {
@@ -602,18 +683,102 @@ mod shots {
         ]
     }
 
-    /// U22e: scenes with the keyboard focus on a control, `back` tab stops
-    /// from the end (Shift-Tab's order), so its accent ring shows.
-    fn focus_scenes() -> Vec<(Scene, usize)> {
-        vec![(
-            Scene {
-                name: "u22e-focus-card-toggle",
-                session: "cards",
-                height: 1000.,
-                setup: |_, _| {},
-            },
-            2,
-        )]
+    /// Where a scene puts the keyboard focus.
+    #[derive(Clone, Copy)]
+    enum Focus {
+        Nowhere,
+        /// `n` tab stops from the end (Shift-Tab's order).
+        Back(usize),
+        /// On the control whose element id starts with this: Shift-Tab
+        /// until its outer ring is drawn.
+        On(&'static str),
+    }
+
+    /// The top of the list, away from the tail: "Jump to latest" shows.
+    fn scrolled_up(view: &mut TranscriptView, _: &mut Context<TranscriptView>) {
+        scroll_to(view, 0);
+    }
+
+    /// U22e and U22c4: scenes with the keyboard focus on a control, so its
+    /// accent ring shows: a card's toggle (the inset ring), and the two
+    /// controls with the outer ring, a prompt's thumbnail and "Jump to
+    /// latest".
+    fn focus_scenes() -> Vec<(Scene, Focus)> {
+        vec![
+            (
+                Scene {
+                    name: "u22e-focus-card-toggle",
+                    session: "cards",
+                    height: 1000.,
+                    setup: |_, _| {},
+                },
+                Focus::Back(2),
+            ),
+            (
+                Scene {
+                    name: "u22c4-focus-thumb",
+                    session: "lightbox",
+                    height: 420.,
+                    setup: |_, _| {},
+                },
+                Focus::On("thumb-"),
+            ),
+            (
+                Scene {
+                    name: "u22c4-focus-jump",
+                    session: "jump",
+                    height: 420.,
+                    setup: scrolled_up,
+                },
+                Focus::On("jump-to-latest"),
+            ),
+        ]
+    }
+
+    /// Shift-Tab `n` times, as the keyboard.
+    fn shift_tab(
+        cx: &mut HeadlessAppContext,
+        handle: AnyWindowHandle,
+        n: usize,
+    ) -> anyhow::Result<()> {
+        cx.update_window(handle, |_, window, cx| {
+            for _ in 0..n {
+                window.focus_prev(cx);
+            }
+            // A key no one binds: the keyboard is the last input, so
+            // `focus_visible` (the ring) applies.
+            window.dispatch_keystroke(Keystroke::parse("f19").expect("a key"), cx);
+        })?;
+        draw(cx, handle)
+    }
+
+    /// Whether the accent is drawn just left of the control `id`.
+    fn ringed(
+        cx: &mut HeadlessAppContext,
+        handle: AnyWindowHandle,
+        theme: ThemeName,
+        id: &str,
+    ) -> anyhow::Result<bool> {
+        let at = cx.update_window(handle, |_, window, _| {
+            probe::all(window)
+                .into_iter()
+                .filter(|s| s.path.last().is_some_and(|last| last.starts_with(id)))
+                .find_map(|s| s.bounds)
+        })?;
+        let Some(at) = at else { return Ok(false) };
+        let image = cx.capture_screenshot(handle)?;
+        let scale = image.width() as f32 / 900.;
+        let (x, y) = (
+            f32::from(at.origin.x) - 1.,
+            f32::from(at.origin.y) + (f32::from(at.size.height) / 2.).floor(),
+        );
+        let got = image.get_pixel(((x + 0.5) * scale) as u32, ((y + 0.5) * scale) as u32);
+        let want = gpui::Rgba::from(Ring::of(theme).color);
+        let byte = |v: f32| (v * 255.).round() as u8;
+        Ok([want.r, want.g, want.b]
+            .into_iter()
+            .zip(got.0)
+            .all(|(w, g)| byte(w).abs_diff(g) <= 3))
     }
 
     fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
@@ -634,7 +799,7 @@ mod shots {
         scene: &Scene,
         src: &Arc<FixtureTranscripts>,
         out: &Path,
-        back: usize,
+        focus: Focus,
     ) -> anyhow::Result<PathBuf> {
         let mut cx = HeadlessAppContext::with_platform(
             Arc::new(AppleTextSystem::new()),
@@ -645,6 +810,7 @@ mod shots {
             gpui_kit::init(cx);
             claudius_gpui_theme::init(theme, cx);
         });
+        probe::enable();
         let source: Arc<dyn claudius_chat::TranscriptSource> = src.clone();
         let session = scene.session;
         let (handle, view): (AnyWindowHandle, Entity<TranscriptView>) = cx.update(|cx| {
@@ -671,16 +837,20 @@ mod shots {
         draw(&mut cx, handle)?;
         cx.update(|cx| view.update(cx, |v, cx| (scene.setup)(v, cx)));
         draw(&mut cx, handle)?;
-        if back > 0 {
-            cx.update_window(handle, |_, window, cx| {
-                for _ in 0..back {
-                    window.focus_prev(cx);
+        match focus {
+            Focus::Nowhere => {}
+            Focus::Back(n) => shift_tab(&mut cx, handle, n)?,
+            Focus::On(id) => {
+                let mut found = false;
+                for _ in 0..40 {
+                    shift_tab(&mut cx, handle, 1)?;
+                    if ringed(&mut cx, handle, theme, id)? {
+                        found = true;
+                        break;
+                    }
                 }
-                // A key no one binds: the keyboard is the last input, so
-                // `focus_visible` (the ring) applies.
-                window.dispatch_keystroke(Keystroke::parse("f19").expect("a key"), cx);
-            })?;
-            draw(&mut cx, handle)?;
+                anyhow::ensure!(found, "{}: {id:?} never showed its ring", scene.name);
+            }
         }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-{}.png", theme.id(), scene.name));
@@ -697,9 +867,12 @@ mod shots {
         std::fs::create_dir_all(&out)?;
         let src = source();
         for theme in [ThemeName::Light, ThemeName::Dark] {
-            let all = scenes().into_iter().map(|s| (s, 0)).chain(focus_scenes());
-            for (scene, back) in all.filter(|(s, _)| s.name.starts_with(&only)) {
-                let path = shoot(theme, &scene, &src, &out, back)?;
+            let all = scenes()
+                .into_iter()
+                .map(|s| (s, Focus::Nowhere))
+                .chain(focus_scenes());
+            for (scene, focus) in all.filter(|(s, _)| s.name.starts_with(&only)) {
+                let path = shoot(theme, &scene, &src, &out, focus)?;
                 println!("{}", path.display());
             }
         }
