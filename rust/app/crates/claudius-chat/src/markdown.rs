@@ -15,6 +15,13 @@ use std::sync::Arc;
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::{AppContext as _, Context, Entity};
 
+use crate::markdown_a11y::{self, Plan};
+
+/// The note under a message that nests too deeply to format
+/// (`Markdown.tsx:534`).
+pub const TOO_DEEP_NOTE: &str =
+    "Shown as plain text: this message nests lists or quotes too deeply to format.";
+
 /// Parsed blocks kept (the U00a spike's rows-in-view at 4K, twice over).
 pub const CAPACITY: usize = 128;
 
@@ -194,6 +201,130 @@ impl MarkdownCache {
     }
 }
 
+/// How a block's text is shown, which decides its accessibility nodes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// Markdown; `math`: `<Markdown math>`.
+    Markdown { math: bool },
+    /// Plain text with the too-deep note under it
+    /// (`PlainMarkdownFallback`).
+    TooDeep,
+}
+
+struct A11yEntry {
+    text: Arc<str>,
+    shown: Shown,
+    plan: Arc<Plan>,
+    used: u64,
+}
+
+/// What the accessibility cache did, for the tests and the bench.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct A11yStats {
+    /// Plans alive now.
+    pub live: usize,
+    /// Plans built (each a parse of the block's whole text).
+    pub built: usize,
+    /// Renders that found their block's plan current.
+    pub reused: usize,
+}
+
+/// The accessibility nodes of the text blocks near the viewport (U22f): one
+/// [`Plan`] per block, built again only when the block's text changed, so a
+/// row that is drawn again (a hover, a tick, another row's delta) parses
+/// nothing. Kept like the parsed states: the least recently used are
+/// dropped past the capacity.
+///
+/// The view asks only while an assistive technology is connected
+/// (`Window::is_a11y_active`), so a transcript nobody reads with one builds
+/// nothing.
+pub struct A11yCache {
+    entries: HashMap<String, A11yEntry>,
+    tick: u64,
+    capacity: usize,
+    built: usize,
+    reused: usize,
+}
+
+impl Default for A11yCache {
+    fn default() -> Self {
+        A11yCache {
+            entries: HashMap::new(),
+            tick: 0,
+            capacity: CAPACITY,
+            built: 0,
+            reused: 0,
+        }
+    }
+}
+
+impl A11yCache {
+    pub fn stats(&self) -> A11yStats {
+        A11yStats {
+            live: self.entries.len(),
+            built: self.built,
+            reused: self.reused,
+        }
+    }
+
+    /// Block `key`'s plan, if it is alive (for the tests).
+    pub fn plan(&self, key: &str) -> Option<Arc<Plan>> {
+        self.entries.get(key).map(|e| e.plan.clone())
+    }
+
+    /// The plan for block `key` showing `text`, built when the block is new
+    /// or its text or the way it is shown changed.
+    pub fn get(&mut self, key: &str, text: &Arc<str>, shown: Shown) -> Arc<Plan> {
+        self.tick += 1;
+        let tick = self.tick;
+        if let Some(e) = self.entries.get_mut(key) {
+            e.used = tick;
+            if e.shown == shown && update(&e.text, text) == Update::Same {
+                self.reused += 1;
+                return e.plan.clone();
+            }
+        }
+        let nodes = match shown {
+            Shown::Markdown { math } => markdown_a11y::blocks(text, math),
+            Shown::TooDeep => markdown_a11y::plain(text, Some(TOO_DEEP_NOTE)),
+        };
+        let plan = Arc::new(markdown_a11y::encode(&nodes));
+        self.built += 1;
+        self.entries.insert(
+            key.to_owned(),
+            A11yEntry {
+                text: text.clone(),
+                shown,
+                plan: plan.clone(),
+                used: tick,
+            },
+        );
+        plan
+    }
+
+    /// Drops the least recently used plans past capacity (once a frame,
+    /// after the rows rendered).
+    pub fn evict(&mut self) {
+        let over = self.entries.len().saturating_sub(self.capacity);
+        if over == 0 {
+            return;
+        }
+        let mut by_age: Vec<(u64, String)> = self
+            .entries
+            .iter()
+            .map(|(k, e)| (e.used, k.clone()))
+            .collect();
+        by_age.sort_unstable();
+        for (_, key) in by_age.into_iter().take(over) {
+            self.entries.remove(&key);
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,5 +348,96 @@ mod tests {
         let old: Arc<str> = Arc::from("Hello");
         assert_eq!(update(&old, &Arc::from("Help")), Update::Replace);
         assert_eq!(update(&Arc::from(""), &Arc::from("x")), Update::Replace);
+    }
+
+    #[test]
+    fn a_blocks_nodes_are_built_once_per_text_and_way_of_showing() {
+        let mut cache = A11yCache::default();
+        let hello: Arc<str> = Arc::from("# Hello");
+        let first = cache.get("t:a:0", &hello, Shown::Markdown { math: true });
+        assert_eq!(
+            cache.stats(),
+            A11yStats {
+                live: 1,
+                built: 1,
+                reused: 0
+            }
+        );
+        // The same text, in the same allocation or another: the same plan.
+        let again = cache.get("t:a:0", &hello, Shown::Markdown { math: true });
+        let equal = cache.get(
+            "t:a:0",
+            &Arc::from("# Hello"),
+            Shown::Markdown { math: true },
+        );
+        assert!(Arc::ptr_eq(&first, &again) && Arc::ptr_eq(&first, &equal));
+        assert_eq!(
+            cache.stats(),
+            A11yStats {
+                live: 1,
+                built: 1,
+                reused: 2
+            }
+        );
+        // A grown text (a delta) builds again.
+        let grown = cache.get(
+            "t:a:0",
+            &Arc::from("# Hello\n\nworld"),
+            Shown::Markdown { math: true },
+        );
+        assert_eq!(grown.len(), first.len() + 2);
+        assert_eq!(
+            cache.stats(),
+            A11yStats {
+                live: 1,
+                built: 2,
+                reused: 2
+            }
+        );
+        // So does the same text shown another way: without math (the
+        // formula is its source again), or plain under the too-deep note.
+        let formula: Arc<str> = Arc::from("$$\nx\n$$");
+        let math = cache.get("t:a:0", &formula, Shown::Markdown { math: true });
+        assert!(math.is_empty());
+        let code = cache.get("t:a:0", &formula, Shown::Markdown { math: false });
+        assert_eq!(code.len(), 2);
+        assert_eq!(cache.stats().built, 4);
+        let noted = cache.get("t:a:0", &formula, Shown::TooDeep);
+        assert_eq!(noted.len(), 4);
+        assert_eq!(noted.nodes()[2].value(), Some(TOO_DEEP_NOTE));
+        // Another block has its own plan.
+        cache.get("t:a:1", &hello, Shown::Markdown { math: true });
+        assert_eq!(
+            cache.stats(),
+            A11yStats {
+                live: 2,
+                built: 6,
+                reused: 2
+            }
+        );
+        assert!(cache.plan("t:a:1").is_some() && cache.plan("t:b:0").is_none());
+    }
+
+    #[test]
+    fn the_least_recently_used_plans_go_past_capacity() {
+        let mut cache = A11yCache {
+            capacity: 2,
+            ..Default::default()
+        };
+        let text: Arc<str> = Arc::from("x");
+        for key in ["c", "b", "a"] {
+            cache.get(key, &text, Shown::TooDeep);
+        }
+        // `c` is used again, so `b` is the oldest (not `a`, the first by
+        // name).
+        cache.get("c", &text, Shown::TooDeep);
+        cache.evict();
+        assert!(cache.plan("a").is_some() && cache.plan("c").is_some());
+        assert!(cache.plan("b").is_none());
+        assert_eq!(cache.stats().live, 2);
+        cache.evict();
+        assert_eq!(cache.stats().live, 2);
+        cache.clear();
+        assert_eq!(cache.stats().live, 0);
     }
 }

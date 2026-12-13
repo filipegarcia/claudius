@@ -6,7 +6,9 @@
 //!
 //! `cargo run --release -p claudius-chat --example bench` (from rust/app).
 //! About one event in three is a tool call (a Bash, Edit or Read card);
-//! `BENCH_VERBOSE=ultra` scrolls with every card open. macOS only.
+//! `BENCH_VERBOSE=ultra` scrolls with every card open. `BENCH_A11Y=1`
+//! streams with the text blocks' accessibility nodes built (U22f), as
+//! with a screen reader connected. macOS only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -174,6 +176,10 @@ mod bench {
         src.insert_streaming("live", &history, stream);
         let src = Arc::new(src);
         let (handle, view) = open(cx, &src, "live");
+        // The headless window reports no assistive technology (U22f).
+        if std::env::var_os("BENCH_A11Y").is_some() {
+            cx.update(|cx| view.update(cx, |v, cx| v.set_a11y_always(true, cx)));
+        }
         for _ in 0..4 {
             frame(cx, handle);
         }
@@ -201,6 +207,7 @@ mod bench {
             ms,
         );
         println!("  markdown: {stats:?}");
+        println!("  a11y: {:?}", cx.update(|cx| view.read(cx).a11y_stats()));
         cx.update_window(handle, |_, window, _| window.remove_window())
             .ok();
     }

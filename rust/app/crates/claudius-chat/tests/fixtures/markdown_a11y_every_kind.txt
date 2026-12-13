@@ -1,0 +1,100 @@
+heading 1 "Release notes"
+paragraph "Plain text with emphasis, strong, deleted and inline code, a soft break, a hard break\nand a link to the docs in the middle."
+  text "Plain text with emphasis, strong, deleted and inline code, a soft break, a hard break\nand a "
+  link <https://example.com/docs> "link to the docs"
+  text " in the middle."
+heading 2 "Lists"
+list
+  item
+    marker "•"
+    text "First, with a "
+    link <https://example.com/item> "link in an item"
+  item
+    marker "•"
+    text "Second"
+    list ordered start=1
+      item
+        marker "1."
+        text "Nested one"
+      item
+        marker "2."
+        text "Nested two"
+        list
+          item
+            marker "•"
+            text "Deep"
+  item
+    marker "•"
+    text "Third"
+list ordered start=3
+  item
+    marker "3."
+    text "Starts at three"
+  item
+    marker "4."
+    text "Then four"
+list
+  item
+    marker "•"
+    checkbox checked
+    text "Done task"
+  item
+    marker "•"
+    checkbox
+    text "Open task"
+list
+  item
+    marker "•"
+    paragraph "A spread item"
+      text ^
+    paragraph "with a second paragraph"
+      text ^
+  item
+    marker "•"
+    paragraph "Its tight sibling"
+      text ^
+heading 3 "Code"
+code lang=rust "fn main() {}"
+  text ^
+code "indented code"
+  text ^
+quote
+  paragraph "A quote with a paragraph."
+    text ^
+  list
+    item
+      marker "•"
+      text "and a list"
+table 3x2
+  row
+    header "Name"
+    header "Value"
+  row
+    cell "one"
+    cell "1"
+      link <https://example.com/1> ^
+  row
+    cell "two"
+    cell "2"
+paragraph "Inline math x^2 and a price of $5 and $10."
+  text "Inline math "
+  math "x^2"
+  text " and a price of $5 and $10."
+math display "\\frac{1}{2}"
+math display "e^{i\\pi}"
+paragraph "A diagram"
+  image ^
+paragraph "A reference link, an [undefined one][nope] and a footnote[1]."
+  text "A "
+  link <https://example.com/ref> "reference link"
+  text ", an [undefined one][nope] and a footnote[1]."
+paragraph "[1]: The note."
+  text ^
+heading 6 "Deep heading with a link"
+  text "Deep heading with a "
+  link <https://example.com/h> "link"
+rule
+paragraph "<div>raw html stays text</div>"
+  text ^
+paragraph "https://example.com/autolink"
+  link <https://example.com/autolink> ^

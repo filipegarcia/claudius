@@ -1,0 +1,905 @@
+//! U22f: the transcript's markdown as accessibility nodes
+//! (`claudius_chat::markdown_a11y`), the pure part: GPUI's headless windows
+//! build no accessibility tree, so what a block pushes is asserted here, on
+//! the tree ([`markdown_a11y`], goldens) and on the AccessKit nodes made
+//! from it ([`encode`]).
+//!
+//! - `fixtures/markdown_a11y_every_kind.txt`: a handwritten document with
+//!   every block kind, nested lists and a link inside a list item.
+//! - `fixtures/markdown_a11y_fixture_messages.txt`: every text block of the
+//!   fixture transcripts ([`fixture::logs`]), as the rows show it.
+//!
+//! `UPDATE_GOLDEN=1 cargo test -p claudius-chat --test markdown_a11y`
+//! rewrites both; read the diff.
+
+use std::path::PathBuf;
+
+use claudius_chat::fixture;
+use claudius_chat::markdown_a11y::{
+    A11yNode, Kind, Plan, blocks, code_name, dump, encode, markdown_a11y, parse, plain,
+};
+use claudius_chat::rows::{AssistantBlock, Row, UserSegment, ViewOptions, rows};
+use gpui_kit::accesskit::{Action, NodeId, Rect, Role, Toggled};
+
+/// Every block kind `markdown-rs` makes with the transcript's options, with
+/// nested lists, a link inside a list item, a link reference, a task list,
+/// a table with a link in a cell, both kinds of math and an image.
+const EVERY_KIND: &str = r#"# Release notes
+
+Plain text with *emphasis*, **strong**, ~~deleted~~ and `inline code`, a
+soft break, a hard break\
+and a [link to the docs](https://example.com/docs "Docs") in the middle.
+
+## Lists
+
+- First, with a [link in an item](https://example.com/item)
+- Second
+  1. Nested one
+  2. Nested two
+     - Deep
+- Third
+
+3. Starts at three
+4. Then four
+
+* [x] Done task
+* [ ] Open task
+
++ A spread item
+
+  with a second paragraph
++ Its tight sibling
+
+### Code
+
+```rust
+fn main() {}
+```
+
+    indented code
+
+> A quote with a paragraph.
+>
+> - and a list
+
+| Name | Value |
+| ---- | ----- |
+| one  | [1](https://example.com/1) |
+| two  | 2 |
+
+Inline math $$x^2$$ and a price of $5 and $10.
+
+$$
+\frac{1}{2}
+$$
+
+```math
+e^{i\pi}
+```
+
+![A diagram](diagram.png)
+
+A [reference link][ref], an [undefined one][nope] and a footnote[^1].
+
+[ref]: https://example.com/ref
+
+[^1]: The note.
+
+###### Deep heading with a [link](https://example.com/h)
+
+---
+
+<div>raw html stays text</div>
+
+https://example.com/autolink
+"#;
+
+fn golden(name: &str, got: &str) {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&path, got).expect("the golden is written");
+        return;
+    }
+    let want = std::fs::read_to_string(&path).unwrap_or_default();
+    if want != got {
+        let at = want
+            .lines()
+            .zip(got.lines())
+            .position(|(a, b)| a != b)
+            .unwrap_or_else(|| want.lines().count().min(got.lines().count()));
+        panic!(
+            "{name} differs at line {}:\n  want: {:?}\n  got:  {:?}\n(UPDATE_GOLDEN=1 rewrites it)",
+            at + 1,
+            want.lines().nth(at),
+            got.lines().nth(at),
+        );
+    }
+}
+
+#[test]
+fn every_block_kind_maps_to_its_nodes() {
+    golden(
+        "markdown_a11y_every_kind.txt",
+        &dump(&blocks(EVERY_KIND, true)),
+    );
+}
+
+#[test]
+fn the_fixture_messages_map_to_their_nodes() {
+    let mut out = String::new();
+    let mut texts = 0;
+    for (id, log) in fixture::logs() {
+        // The synthetic history and the 6 KB reply repeat one paragraph.
+        if id == "synthetic" || id == "long" {
+            continue;
+        }
+        let state = fixture::replay(&id, &log);
+        for row in rows(&state, &ViewOptions::default()).rows {
+            let mut section = |who: &str, at: String, nodes: Vec<A11yNode>| {
+                texts += 1;
+                out.push_str(&format!("== {id} / {who} {at}\n{}", dump(&nodes)));
+            };
+            match row {
+                Row::User(u) => {
+                    for (n, seg) in u.body.iter().enumerate() {
+                        match seg {
+                            UserSegment::Markdown {
+                                text,
+                                too_deep: false,
+                                ..
+                            } => section("user", format!("segment {n}"), blocks(text, false)),
+                            UserSegment::Markdown { text, .. } => section(
+                                "user",
+                                format!("segment {n} (too deep)"),
+                                plain(text, Some(claudius_chat::markdown::TOO_DEEP_NOTE)),
+                            ),
+                            UserSegment::Plain { text } => {
+                                section("user", format!("segment {n} (plain)"), plain(text, None))
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Row::Assistant(m) => {
+                    for b in &m.blocks {
+                        if let AssistantBlock::Text {
+                            index,
+                            text,
+                            too_deep,
+                            math,
+                            ..
+                        } = b
+                        {
+                            let nodes = if *too_deep {
+                                plain(text, Some(claudius_chat::markdown::TOO_DEEP_NOTE))
+                            } else {
+                                blocks(text, *math)
+                            };
+                            section("assistant", format!("block {index}"), nodes);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(texts > 30, "the fixtures have text blocks: {texts}");
+    golden("markdown_a11y_fixture_messages.txt", &out);
+}
+
+fn one(markdown: &str, math: bool) -> A11yNode {
+    let mut nodes = blocks(markdown, math);
+    assert_eq!(nodes.len(), 1, "{markdown:?}: {}", dump(&nodes));
+    nodes.remove(0)
+}
+
+#[test]
+fn a_heading_is_named_by_its_text_at_its_level() {
+    for (level, md) in [(1, "# One"), (2, "## Two"), (6, "###### Six")] {
+        let h = one(md, true);
+        assert_eq!(h.kind, Kind::Heading { level });
+        assert_eq!(h.text, md.trim_start_matches('#').trim());
+        // Only text: no runs under it.
+        assert!(h.children.is_empty());
+    }
+    // A link in a heading is a node under it.
+    let h = one("## See [docs](https://d.example)", true);
+    assert_eq!(h.text, "See docs");
+    assert_eq!(
+        h.children.iter().map(|c| &c.kind).collect::<Vec<_>>(),
+        [
+            &Kind::Text,
+            &Kind::Link {
+                url: "https://d.example".into()
+            }
+        ]
+    );
+}
+
+#[test]
+fn a_paragraph_has_its_whole_text_and_its_runs() {
+    let p = one("One *two* **three** `four`\nfive", true);
+    assert_eq!(p.kind, Kind::Paragraph);
+    // The marks have no nodes, and a soft break is a space.
+    assert_eq!(p.text, "One two three four five");
+    assert_eq!(p.children.len(), 1);
+    assert_eq!(
+        (&p.children[0].kind, p.children[0].text.as_str()),
+        (&Kind::Text, "One two three four five")
+    );
+    // A hard break is a line break; runs of spaces fold.
+    assert_eq!(one("a\\\nb   c", true).text, "a\nb c");
+}
+
+#[test]
+fn a_link_is_its_text_and_target_between_the_text_runs() {
+    let p = one("Read [the *docs*](https://d.example/x?y=1) now.", true);
+    assert_eq!(p.text, "Read the docs now.");
+    let kinds: Vec<(&Kind, &str)> = p.children.iter().map(|c| (&c.kind, &*c.text)).collect();
+    assert_eq!(
+        kinds,
+        [
+            (&Kind::Text, "Read "),
+            (
+                &Kind::Link {
+                    url: "https://d.example/x?y=1".into()
+                },
+                "the docs"
+            ),
+            (&Kind::Text, " now."),
+        ]
+    );
+    // An autolink literal (GFM) is a link named by its URL.
+    let p = one("https://example.com/a", true);
+    assert_eq!(
+        p.children[0].kind,
+        Kind::Link {
+            url: "https://example.com/a".into()
+        }
+    );
+    // A reference resolves through its definition (the first one); without
+    // one it is text, and no link.
+    let nodes = blocks(
+        "[a][r] and [b][missing]\n\n[r]: https://one.example\n[r]: https://two.example",
+        true,
+    );
+    assert_eq!(nodes.len(), 1);
+    assert_eq!(nodes[0].text, "a and [b][missing]");
+    assert_eq!(
+        nodes[0].children[0].kind,
+        Kind::Link {
+            url: "https://one.example".into()
+        }
+    );
+    assert_eq!(
+        (&nodes[0].children[1].kind, &*nodes[0].children[1].text),
+        (&Kind::Text, " and [b][missing]")
+    );
+}
+
+#[test]
+fn lists_have_markers_items_nesting_and_task_states() {
+    let l = one("- a\n- b\n  1. c\n  2. d", true);
+    assert_eq!(
+        l.kind,
+        Kind::List {
+            ordered: false,
+            start: 1
+        }
+    );
+    assert_eq!(l.children.len(), 2);
+    let b = &l.children[1];
+    assert_eq!(b.kind, Kind::ListItem);
+    // The bullet, the tight item's text (no paragraph), the nested list.
+    assert_eq!(
+        (&b.children[0].kind, &*b.children[0].text),
+        (&Kind::Marker, "\u{2022}")
+    );
+    assert_eq!(
+        (&b.children[1].kind, &*b.children[1].text),
+        (&Kind::Text, "b")
+    );
+    let nested = &b.children[2];
+    assert_eq!(
+        nested.kind,
+        Kind::List {
+            ordered: true,
+            start: 1
+        }
+    );
+    assert_eq!(nested.children[1].children[0].text, "2.");
+
+    // `start` is kept (`Markdown.tsx:343-353`), and the markers count on.
+    let l = one("7. x\n8. y", true);
+    assert_eq!(
+        l.kind,
+        Kind::List {
+            ordered: true,
+            start: 7
+        }
+    );
+    let marks: Vec<&str> = l.children.iter().map(|i| &*i.children[0].text).collect();
+    assert_eq!(marks, ["7.", "8."]);
+
+    // A task's checkbox follows the marker.
+    let l = one("- [x] done\n- [ ] open", true);
+    let boxes: Vec<&Kind> = l.children.iter().map(|i| &i.children[1].kind).collect();
+    assert_eq!(
+        boxes,
+        [
+            &Kind::CheckBox { checked: true },
+            &Kind::CheckBox { checked: false }
+        ]
+    );
+    assert_eq!(l.children[0].children[2].text, "done");
+
+    // A loose list keeps its paragraphs, in every item (a blank line
+    // inside one item, or between two).
+    let kinds = |l: &A11yNode, i: usize| -> Vec<Kind> {
+        l.children[i]
+            .children
+            .iter()
+            .map(|c| c.kind.clone())
+            .collect()
+    };
+    let l = one("- a\n\n  b\n- c", true);
+    assert_eq!(
+        kinds(&l, 0),
+        [Kind::Marker, Kind::Paragraph, Kind::Paragraph]
+    );
+    assert_eq!(kinds(&l, 1), [Kind::Marker, Kind::Paragraph]);
+    let l = one("- a\n\n- c", true);
+    assert_eq!(kinds(&l, 0), [Kind::Marker, Kind::Paragraph]);
+    assert_eq!(kinds(&l, 1), [Kind::Marker, Kind::Paragraph]);
+
+    // A link inside an item is a node under the item.
+    let l = one("- see [x](https://x.example)", true);
+    assert_eq!(
+        l.children[0].children[2].kind,
+        Kind::Link {
+            url: "https://x.example".into()
+        }
+    );
+}
+
+#[test]
+fn a_code_block_has_its_language_and_code() {
+    let c = one("```rust\nfn main() {}\n```", true);
+    assert_eq!(
+        c.kind,
+        Kind::Code {
+            lang: Some("rust".into())
+        }
+    );
+    assert_eq!(c.text, "fn main() {}");
+    assert_eq!(
+        (&c.children[0].kind, &*c.children[0].text),
+        (&Kind::Text, "fn main() {}")
+    );
+    assert_eq!(one("```\nx\n```", true).kind, Kind::Code { lang: None });
+    assert_eq!(one("    indented", true).kind, Kind::Code { lang: None });
+    assert_eq!(code_name(Some("rust")), "Code, rust");
+    assert_eq!(code_name(None), "Code");
+}
+
+#[test]
+fn quotes_tables_rules_and_images_have_their_nodes() {
+    let q = one("> a\n>\n> b", true);
+    assert_eq!(q.kind, Kind::Quote);
+    assert_eq!(q.children.len(), 2);
+    assert_eq!(q.children[1].text, "b");
+
+    let t = one(
+        "| A | B |\n|---|---|\n| 1 | [2](https://t.example) |\n| 3 | 4 |",
+        true,
+    );
+    assert_eq!(
+        t.kind,
+        Kind::Table {
+            rows: 3,
+            columns: 2
+        }
+    );
+    assert!(t.children.iter().all(|r| r.kind == Kind::Row));
+    let cells = |r: usize| -> Vec<(&Kind, &str)> {
+        t.children[r]
+            .children
+            .iter()
+            .map(|c| (&c.kind, &*c.text))
+            .collect()
+    };
+    assert_eq!(
+        cells(0),
+        [(&Kind::ColumnHeader, "A"), (&Kind::ColumnHeader, "B")]
+    );
+    assert_eq!(cells(1), [(&Kind::Cell, "1"), (&Kind::Cell, "2")]);
+    // The cell's link is a node under it.
+    assert_eq!(
+        t.children[1].children[1].children[0].kind,
+        Kind::Link {
+            url: "https://t.example".into()
+        }
+    );
+
+    let nodes = blocks("a\n\n---\n\nb", true);
+    assert_eq!(nodes[1].kind, Kind::Rule);
+
+    let p = one("See ![the alt](pic.png) here", true);
+    assert_eq!(p.text, "See the alt here");
+    assert_eq!(
+        (&p.children[1].kind, &*p.children[1].text),
+        (&Kind::Image, "the alt")
+    );
+}
+
+#[test]
+fn math_is_a_node_only_where_the_view_typesets_it() {
+    // `$$…$$` in a line, a `$$` block and a `math` fence, with math on.
+    let p = one("So $$x^2$$ holds", true);
+    assert_eq!(p.text, "So x^2 holds");
+    assert_eq!(
+        (&p.children[1].kind, &*p.children[1].text),
+        (&Kind::Math { display: false }, "x^2")
+    );
+    let m = one("$$\n\\frac12\n$$", true);
+    assert_eq!(
+        (&m.kind, &*m.text),
+        (&Kind::Math { display: true }, "\\frac12")
+    );
+    let m = one("```math\ne^x\n```", true);
+    assert_eq!((&m.kind, &*m.text), (&Kind::Math { display: true }, "e^x"));
+
+    // A single dollar is never math: its literal source, and what it holds
+    // is prose (gpui-base's fallback).
+    let p = one("costs $5 and $10 today", true);
+    assert_eq!(p.text, "costs $5 and $10 today");
+    assert_eq!(p.children.len(), 1);
+    let p = one("a $*b* [c](https://c.example)$ d", true);
+    assert_eq!(p.text, "a $b c$ d");
+    assert_eq!(
+        p.children[1].kind,
+        Kind::Link {
+            url: "https://c.example".into()
+        }
+    );
+
+    // A span whose markup parses to plain text keeps its literal source
+    // (the escape stays as typed).
+    let p = one("x $a \\& b$ y", true);
+    assert_eq!(p.text, "x $a \\& b$ y");
+
+    // With math off (a prompt, a text past the dollar-run cap) nothing is:
+    // the inline source stays, a `$$` block and a `math` fence are code.
+    let p = one("So $$x^2$$ holds", false);
+    assert_eq!(p.text, "So $$x^2$$ holds");
+    assert_eq!(p.children.len(), 1);
+    assert_eq!(
+        one("$$\n\\frac12\n$$", false).kind,
+        Kind::Code { lang: None }
+    );
+    assert_eq!(
+        one("```math\ne^x\n```", false).kind,
+        Kind::Code {
+            lang: Some("math".into())
+        }
+    );
+}
+
+#[test]
+fn footnotes_definitions_and_plain_blocks() {
+    // A definition draws nothing; a footnote is "[id]: …" as gpui-base
+    // draws it, and its reference "[id]".
+    let nodes = blocks("x[^n]\n\n[^n]: the *note*\n\n[r]: https://r.example", true);
+    assert_eq!(nodes.len(), 2, "{}", dump(&nodes));
+    assert_eq!(nodes[0].text, "x[n]");
+    assert_eq!(
+        (&nodes[1].kind, &*nodes[1].text),
+        (&Kind::Paragraph, "[n]: the note")
+    );
+    assert_eq!(nodes[1].children.len(), 1);
+
+    // Raw HTML is off in the transcript: text, and markdown inside a tag
+    // is still markdown.
+    let p = one("<b>bold</b> text", true);
+    assert_eq!(p.text, "<b>bold</b> text");
+    let nodes = blocks("<div>\n*not raw*\n</div>", true);
+    assert_eq!(nodes.len(), 1, "{}", dump(&nodes));
+    assert_eq!(nodes[0].text, "<div> not raw </div>");
+
+    // The plain fallback: the text, then the note; blank ones are left out.
+    let nodes = plain("- - - deep", Some("the note"));
+    let texts: Vec<(&Kind, &str)> = nodes.iter().map(|n| (&n.kind, &*n.text)).collect();
+    assert_eq!(
+        texts,
+        [
+            (&Kind::Paragraph, "- - - deep"),
+            (&Kind::Paragraph, "the note")
+        ]
+    );
+    assert_eq!(plain("only", None).len(), 1);
+    assert!(plain("  \n", None).is_empty());
+    assert!(blocks("", true).is_empty());
+
+    // `markdown_a11y` over a parsed root is what `blocks` gives.
+    let root = parse(EVERY_KIND).expect("markdown-rs parses");
+    assert_eq!(
+        markdown_a11y(&root, EVERY_KIND, true),
+        blocks(EVERY_KIND, true)
+    );
+}
+
+/// The nodes `markdown-rs` never makes with the transcript's options (raw
+/// HTML, front matter and MDX are off, and a reference without its
+/// definition is already text), built by hand: the mapping is total over
+/// the AST.
+#[test]
+fn nodes_the_parser_never_makes_still_map() {
+    use markdown::mdast as md;
+    let text = |v: &str| {
+        md::Node::Text(md::Text {
+            value: v.into(),
+            position: None,
+        })
+    };
+    let para = |children| {
+        md::Node::Paragraph(md::Paragraph {
+            children,
+            position: None,
+        })
+    };
+    let link_ref = |label: &str, identifier: &str| {
+        md::Node::LinkReference(md::LinkReference {
+            children: vec![text(label)],
+            position: None,
+            reference_kind: md::ReferenceKind::Full,
+            identifier: identifier.into(),
+            label: None,
+        })
+    };
+    let image_ref = |alt: &str, identifier: &str| {
+        md::Node::ImageReference(md::ImageReference {
+            position: None,
+            alt: alt.into(),
+            reference_kind: md::ReferenceKind::Full,
+            identifier: identifier.into(),
+            label: None,
+        })
+    };
+    let root = md::Node::Root(md::Root {
+        position: None,
+        children: vec![
+            md::Node::Yaml(md::Yaml {
+                value: "a: 1".into(),
+                position: None,
+            }),
+            md::Node::Toml(md::Toml {
+                value: "a = 1".into(),
+                position: None,
+            }),
+            md::Node::Html(md::Html {
+                value: "<hr>".into(),
+                position: None,
+            }),
+            md::Node::MdxFlowExpression(md::MdxFlowExpression {
+                value: "1 + 1".into(),
+                position: None,
+                stops: vec![],
+            }),
+            md::Node::ListItem(md::ListItem {
+                children: vec![para(vec![text("stray")])],
+                position: None,
+                spread: false,
+                checked: None,
+            }),
+            md::Node::TableCell(md::TableCell {
+                children: vec![text("cell")],
+                position: None,
+            }),
+            para(vec![
+                link_ref("undefined", "nope"),
+                image_ref("no picture", "nope"),
+                link_ref(" defined", "yes"),
+                image_ref("picture", "yes"),
+                md::Node::MdxTextExpression(md::MdxTextExpression {
+                    value: "{x}".into(),
+                    position: None,
+                    stops: vec![],
+                }),
+                md::Node::Html(md::Html {
+                    value: "<b>".into(),
+                    position: None,
+                }),
+                // No position, so no source to claim it from: its TeX.
+                md::Node::InlineMath(md::InlineMath {
+                    value: "y".into(),
+                    position: None,
+                }),
+            ]),
+            md::Node::Definition(md::Definition {
+                position: None,
+                url: "https://yes.example".into(),
+                title: None,
+                identifier: "yes".into(),
+                label: None,
+            }),
+            text("bare text"),
+        ],
+    });
+    assert_eq!(
+        dump(&markdown_a11y(&root, "", true)),
+        "code lang=yaml \"a: 1\"
+  text ^
+code lang=toml \"a = 1\"
+  text ^
+paragraph \"<hr>\"
+  text ^
+code \"1 + 1\"
+  text ^
+item
+  marker \"\u{2022}\"
+  text \"stray\"
+paragraph \"cell\"
+  text ^
+paragraph \"undefined definedpicture{x}<b>y\"
+  text \"undefined\"
+  link <https://yes.example> \" defined\"
+  image \"picture\"
+  text \"{x}<b>y\"
+paragraph \"bare text\"
+  text ^
+"
+    );
+}
+
+/// The plan's nodes with fake ids (node `i` is id `100 + i`), by id.
+fn realized(plan: &Plan) -> Vec<(NodeId, gpui_kit::accesskit::Node)> {
+    let ids: Vec<NodeId> = (0..plan.len()).map(|i| NodeId(100 + i as u64)).collect();
+    plan.realize(&ids, None)
+}
+
+fn find(plan: &Plan, role: Role) -> Vec<&gpui_kit::accesskit::Node> {
+    plan.nodes().iter().filter(|n| n.role() == role).collect()
+}
+
+#[test]
+fn each_node_kind_becomes_its_accesskit_node() {
+    let plan = encode(&blocks(EVERY_KIND, true));
+
+    let headings = find(&plan, Role::Heading);
+    assert_eq!(
+        headings
+            .iter()
+            .map(|h| (h.label().unwrap(), h.level().unwrap()))
+            .collect::<Vec<_>>(),
+        [
+            ("Release notes", 1),
+            ("Lists", 2),
+            ("Code", 3),
+            ("Deep heading with a link", 6)
+        ]
+    );
+    assert!(headings.iter().all(|h| h.value().is_none()));
+
+    // A paragraph and a text run carry their text as the value, no label.
+    let paragraphs = find(&plan, Role::Paragraph);
+    assert!(
+        paragraphs[0]
+            .value()
+            .unwrap()
+            .starts_with("Plain text with emphasis")
+    );
+    assert!(
+        paragraphs
+            .iter()
+            .all(|p| p.label().is_none() && p.value().is_some())
+    );
+    let texts = find(&plan, Role::Label);
+    assert!(
+        texts
+            .iter()
+            .all(|t| t.label().is_none() && t.value().is_some())
+    );
+    assert!(texts.iter().any(|t| t.value() == Some(" in the middle.")));
+
+    // A link: its text, its URL, and Click.
+    let links = find(&plan, Role::Link);
+    assert_eq!(links[0].label(), Some("link to the docs"));
+    assert_eq!(links[0].url(), Some("https://example.com/docs"));
+    assert!(links.iter().all(|l| l.supports_action(Action::Click)));
+    assert!(links.iter().all(|l| l.value().is_none()));
+    assert_eq!(links.len(), plan.links().len());
+    for (i, url) in plan.links() {
+        assert_eq!(plan.nodes()[*i].role(), Role::Link);
+        assert_eq!(plan.nodes()[*i].url(), Some(url.as_ref()));
+    }
+    // Nothing else is clickable.
+    assert_eq!(
+        plan.nodes()
+            .iter()
+            .filter(|n| n.supports_action(Action::Click))
+            .count(),
+        links.len()
+    );
+
+    // Lists: the set's size on the list and its items, each item's place.
+    let lists = find(&plan, Role::List);
+    assert_eq!(
+        lists
+            .iter()
+            .map(|l| l.size_of_set().unwrap())
+            .collect::<Vec<_>>(),
+        [3, 2, 1, 2, 2, 2, 1]
+    );
+    let items = find(&plan, Role::ListItem);
+    assert_eq!(
+        items
+            .iter()
+            .take(3)
+            .map(|i| (i.position_in_set().unwrap(), i.size_of_set().unwrap()))
+            .collect::<Vec<_>>(),
+        [(1, 3), (2, 3), (1, 2)]
+    );
+    let markers = find(&plan, Role::ListMarker);
+    assert_eq!(markers[0].value(), Some("\u{2022}"));
+    assert!(markers.iter().any(|m| m.value() == Some("3.")));
+    assert!(markers.iter().any(|m| m.value() == Some("4.")));
+
+    // Tasks: disabled checkboxes, checked or not.
+    let boxes = find(&plan, Role::CheckBox);
+    assert_eq!(
+        boxes
+            .iter()
+            .map(|b| b.toggled().unwrap())
+            .collect::<Vec<_>>(),
+        [Toggled::True, Toggled::False]
+    );
+    assert!(boxes.iter().all(|b| b.is_disabled()));
+    assert!(
+        find(&plan, Role::Paragraph)
+            .iter()
+            .all(|p| !p.is_disabled())
+    );
+
+    // Code: "Code, <lang>" or "Code", the code as the value.
+    let code = find(&plan, Role::Code);
+    assert_eq!(
+        code.iter()
+            .map(|c| (c.label().unwrap(), c.value().unwrap()))
+            .collect::<Vec<_>>(),
+        [("Code, rust", "fn main() {}"), ("Code", "indented code")]
+    );
+
+    assert_eq!(find(&plan, Role::Blockquote).len(), 1);
+    assert_eq!(find(&plan, Role::Splitter).len(), 1);
+    let images = find(&plan, Role::Image);
+    assert_eq!(images[0].label(), Some("A diagram"));
+
+    // The table: counts, and each row's and cell's indices.
+    let table = find(&plan, Role::Table)[0];
+    assert_eq!(
+        (table.row_count(), table.column_count()),
+        (Some(3), Some(2))
+    );
+    assert_eq!(
+        find(&plan, Role::Row)
+            .iter()
+            .map(|r| r.row_index().unwrap())
+            .collect::<Vec<_>>(),
+        [0, 1, 2]
+    );
+    assert_eq!(
+        find(&plan, Role::ColumnHeader)
+            .iter()
+            .map(|c| (
+                c.label().unwrap(),
+                c.row_index().unwrap(),
+                c.column_index().unwrap()
+            ))
+            .collect::<Vec<_>>(),
+        [("Name", 0, 0), ("Value", 0, 1)]
+    );
+    assert_eq!(
+        find(&plan, Role::Cell)
+            .iter()
+            .map(|c| (
+                c.label().unwrap(),
+                c.row_index().unwrap(),
+                c.column_index().unwrap()
+            ))
+            .collect::<Vec<_>>(),
+        [("one", 1, 0), ("1", 1, 1), ("two", 2, 0), ("2", 2, 1)]
+    );
+    // A cell's link has no indices of its own.
+    assert!(
+        links
+            .iter()
+            .all(|l| l.row_index().is_none() && l.column_index().is_none())
+    );
+
+    // No formula node: the math plugin draws those (U05l); the TeX stays
+    // in the paragraph's value.
+    assert!(find(&plan, Role::Math).is_empty());
+    assert!(
+        paragraphs
+            .iter()
+            .any(|p| p.value().unwrap().starts_with("Inline math x^2 and"))
+    );
+}
+
+#[test]
+fn the_pushed_nodes_are_one_tree_under_the_block() {
+    let nodes = blocks(EVERY_KIND, true);
+    let plan = encode(&nodes);
+    assert!(!plan.is_empty());
+    let pushed = realized(&plan);
+    assert_eq!(pushed.len(), plan.len());
+    // The block keeps the nodes its elements drew, then its top-level
+    // nodes: one per top-level block that isn't a formula.
+    let ids: Vec<NodeId> = pushed.iter().map(|(id, _)| *id).collect();
+    let drawn = [NodeId(7), NodeId(8)];
+    let top = plan.block_children(&drawn, &ids);
+    assert_eq!(&top[..2], &drawn);
+    let formulas = nodes
+        .iter()
+        .filter(|n| matches!(n.kind, Kind::Math { .. }))
+        .count();
+    assert_eq!(formulas, 2);
+    assert_eq!(top.len() - 2, nodes.len() - formulas);
+    assert_eq!(top[2], NodeId(100), "the first heading");
+    // Every pushed node has exactly one parent: the block or another node.
+    let mut parents = vec![0usize; plan.len()];
+    for id in &top[2..] {
+        parents[(id.0 - 100) as usize] += 1;
+    }
+    for (_, node) in &pushed {
+        for child in node.children() {
+            parents[(child.0 - 100) as usize] += 1;
+        }
+    }
+    assert!(parents.iter().all(|&n| n == 1), "{parents:?}");
+    // In document order: a child comes after its parent.
+    for (id, node) in &pushed {
+        assert!(node.children().iter().all(|c| c.0 > id.0));
+    }
+    // A paragraph's children are its runs, in order.
+    let (_, first_paragraph) = pushed
+        .iter()
+        .find(|(_, n)| n.role() == Role::Paragraph)
+        .unwrap();
+    let roles: Vec<Role> = first_paragraph
+        .children()
+        .iter()
+        .map(|c| pushed[(c.0 - 100) as usize].1.role())
+        .collect();
+    assert_eq!(roles, [Role::Label, Role::Link, Role::Label]);
+    assert_eq!(plan.children(plan.top()[0]), &[] as &[usize]);
+
+    // The links' ids are their nodes'.
+    let clicks = plan.clicks(&ids);
+    assert_eq!(clicks.len(), plan.links().len());
+    for (id, url) in &clicks {
+        let node = &pushed[(id.0 - 100) as usize].1;
+        assert_eq!((node.role(), node.url()), (Role::Link, Some(url.as_ref())));
+    }
+
+    // Every node takes the block's bounds, when it has them.
+    assert!(pushed.iter().all(|(_, n)| n.bounds().is_none()));
+    let b = Rect {
+        x0: 1.,
+        y0: 2.,
+        x1: 3.,
+        y1: 4.,
+    };
+    assert!(
+        plan.realize(&ids, Some(b))
+            .iter()
+            .all(|(_, n)| n.bounds() == Some(b))
+    );
+
+    // An empty text pushes nothing.
+    let empty = encode(&[]);
+    assert!(empty.is_empty() && empty.top().is_empty());
+    assert_eq!(empty.block_children(&drawn, &[]), drawn);
+}

@@ -1,0 +1,348 @@
+== 8c1f0b2e-5d4a-4f7e-9a61-2b3c4d5e6f70 / assistant block 0
+paragraph "after"
+  text ^
+== 8c1f0b2e-5d4a-4f7e-9a61-2b3c4d5e6f70 / assistant block 0
+paragraph "later"
+  text ^
+== b7d24f19-6c3e-4a5b-9d8e-7f6a5b4c3d2e / user segment 0
+paragraph "Hello there"
+  text ^
+== b7d24f19-6c3e-4a5b-9d8e-7f6a5b4c3d2e / user segment 0
+paragraph "Real question"
+  text ^
+== b7d24f19-6c3e-4a5b-9d8e-7f6a5b4c3d2e / user segment 0
+paragraph "no uuid"
+  text ^
+== b7d24f19-6c3e-4a5b-9d8e-7f6a5b4c3d2e / user segment 0
+== b7d24f19-6c3e-4a5b-9d8e-7f6a5b4c3d2e / user segment 0
+paragraph "human origin"
+  text ^
+== b7d24f19-6c3e-4a5b-9d8e-7f6a5b4c3d2e / user segment 0
+paragraph "synthetic as a string"
+  text ^
+== b7d24f19-6c3e-4a5b-9d8e-7f6a5b4c3d2e / user segment 0
+paragraph "a null uuid"
+  text ^
+== b7d24f19-6c3e-4a5b-9d8e-7f6a5b4c3d2e / assistant block 0
+paragraph "answer"
+  text ^
+== b7d24f19-6c3e-4a5b-9d8e-7f6a5b4c3d2e / user segment 0
+paragraph "next"
+  text ^
+== b7d24f19-6c3e-4a5b-9d8e-7f6a5b4c3d2e / user segment 0
+paragraph "keep going \u{10f83d}"
+  text ^
+== b7d24f19-6c3e-4a5b-9d8e-7f6a5b4c3d2e / user segment 0 (plain)
+== e2a96d07-4b1c-4f3e-8d5a-6c7b8a9f0e1d / assistant block 0
+paragraph "next"
+  text ^
+== 0f4b8c2a-7e6d-4c5b-9a3f-2e1d0c9b8a7f / assistant block 0
+paragraph "hi"
+  text ^
+== a4c3e2f1-8b7a-4d6c-9e5f-3a2b1c0d9e8f / assistant block 1
+paragraph "All All green."
+  text ^
+== a4c3e2f1-8b7a-4d6c-9e5f-3a2b1c0d9e8f / assistant block 0
+paragraph "Found 3 TODOs."
+  text ^
+== c6e5d4f3-2a1b-4c0d-8e9f-7a6b5c4d3e2f / assistant block 0
+paragraph "Reading"
+  text ^
+== 3e9a7c41-0b2d-4e8f-8c6a-1d2e3f405162 / user segment 0
+paragraph "Port the app shell to GPUI: window, workspace rail, nav rail and the session tabs. Keep the routing testable without a window."
+  text ^
+== 3e9a7c41-0b2d-4e8f-8c6a-1d2e3f405162 / assistant block 1
+paragraph "I'll start from the React layout and keep the state machine separate from the view."
+  text ^
+== 3e9a7c41-0b2d-4e8f-8c6a-1d2e3f405162 / assistant block 0
+heading 2 "The shell is on GPUI"
+paragraph "The window, the two rails and the session strip now render natively. Three things changed:"
+  text ^
+list ordered start=1
+  item
+    marker "1."
+    text "Routing moved into ShellState, a pure state machine, so every redirect has a unit test."
+  item
+    marker "2."
+    text "The tab strip measures its tabs on one frame and fits them on the next."
+  item
+    marker "3."
+    text "Shortcuts go through shortcuts::bind, one table for the menu and the keymap."
+table 4x3
+  row
+    header "Piece"
+    header "React source"
+    header "Native"
+  row
+    cell "Workspace rail"
+    cell "WorkspaceSwitcher.tsx"
+    cell "yes"
+  row
+    cell "Nav rail"
+    cell "SideNav.tsx"
+    cell "yes"
+  row
+    cell "Session tabs"
+    cell "SessionTabs.tsx"
+    cell "yes"
+code lang=rust "/// Recomputes the hidden tabs; whether they changed.\npub(crate) fn refit(&mut self) -> bool {\n    let hidden = crate::tabs::hidden_tabs(&tabs, |id| self.tab_widths.get(id).copied(), self.strip_width, active);\n    if hidden != self.hidden {\n        self.hidden = hidden;\n        return true;\n    }\n    false\n}"
+  text ^
+paragraph "Next up is the transcript: a virtualized list over ChatState, with long rows folded."
+  text ^
+== 3e9a7c41-0b2d-4e8f-8c6a-1d2e3f405162 / user segment 0
+paragraph "How does it keep up with streaming?"
+  text ^
+== 3e9a7c41-0b2d-4e8f-8c6a-1d2e3f405162 / assistant block 0
+paragraph "Here is how the transcript keeps up with a streaming reply:"
+  text ^
+list
+  item
+    marker "•"
+    text "Each delta is appended to the open bubble's parsed state with push_str, so the markdown is never parsed again from the start."
+  item
+    marker "•"
+    text "Only rows near the viewport keep their parsed state; the rest are dropped and parse again if they scroll back in."
+  item
+    marker "•"
+    text "While you sit at the bottom the list follows the tail. Scroll up and it stays put."
+code lang=ts "export function nextPinGate(input: ScrollGateInput): boolean | null {\n  const distFromBottom = input.scrollHeight - input.scrollTop - input.clientHeight;\n  if (distFromBottom <= NEAR_BOTTOM_PX) return true;\n  if (input.scrollTop >= input.prevScrollTop - SCROLL_UP_EPS_PX) return null;\n  return false;\n}"
+  text ^
+paragraph "That's the React list's rule (lib/client/scroll-gate.ts); natively, GPUI's tail-follow mode does the same job."
+  text ^
+== d1c2b3a4-5e6f-4a7b-8c9d-0e1f2a3b4c5d / user segment 0
+paragraph "Port the tool call cards to the native transcript, and show me each kind."
+  text ^
+== d1c2b3a4-5e6f-4a7b-8c9d-0e1f2a3b4c5d / assistant block 0
+paragraph "I'll read the React cards first."
+  text ^
+== d1c2b3a4-5e6f-4a7b-8c9d-0e1f2a3b4c5d / assistant block 0
+paragraph "Every card kind is in the transcript above."
+  text ^
+== e5f4d3c2-b1a0-4f9e-8d7c-6b5a4f3e2d1c / user segment 0
+paragraph "Port the tool call cards to the native transcript, and show me each kind."
+  text ^
+== e5f4d3c2-b1a0-4f9e-8d7c-6b5a4f3e2d1c / assistant block 0
+paragraph "I'll read the React cards first."
+  text ^
+== e5f4d3c2-b1a0-4f9e-8d7c-6b5a4f3e2d1c / assistant block 2
+paragraph "Only the streaming row rebuilds; the others keep theirs."
+  text ^
+== blocks / user segment 0
+paragraph "Stream every kind of block."
+  text ^
+== blocks / assistant block 2
+paragraph "Only the streaming row rebuilds; the others keep theirs."
+  text ^
+== parity / user segment 0
+paragraph "Does cargo test cover src/**/*.rs? And is 2*3*4 still 24?"
+  text ^
+== parity / assistant block 0
+paragraph "Yes: the workspace glob covers every src/**/*.rs, and 234 is still 24."
+  text ^
+== parity / assistant block 0
+paragraph "The pill's box is clipped by its row. A few notes first: a lone backslash stays visible in \"\\\" and (\\), and C:\\Users\\me\\.claude keeps its separators as C:\\Users\\me\\.claude."
+  text ^
+list ordered start=1
+  item
+    marker "1."
+    text "Row 1 measures its height before paint, so the list can place the next one."
+  item
+    marker "2."
+    text "Row 2 measures its height before paint, so the list can place the next one."
+  item
+    marker "3."
+    text "Row 3 measures its height before paint, so the list can place the next one."
+  item
+    marker "4."
+    text "Row 4 measures its height before paint, so the list can place the next one."
+  item
+    marker "5."
+    text "Row 5 measures its height before paint, so the list can place the next one."
+  item
+    marker "6."
+    text "Row 6 measures its height before paint, so the list can place the next one."
+  item
+    marker "7."
+    text "Row 7 measures its height before paint, so the list can place the next one."
+  item
+    marker "8."
+    text "Row 8 measures its height before paint, so the list can place the next one."
+  item
+    marker "9."
+    text "Row 9 measures its height before paint, so the list can place the next one."
+  item
+    marker "10."
+    text "Row 10 measures its height before paint, so the list can place the next one."
+  item
+    marker "11."
+    text "Row 11 measures its height before paint, so the list can place the next one."
+  item
+    marker "12."
+    text "Row 12 measures its height before paint, so the list can place the next one."
+  item
+    marker "13."
+    text "Row 13 measures its height before paint, so the list can place the next one."
+  item
+    marker "14."
+    text "Row 14 measures its height before paint, so the list can place the next one."
+  item
+    marker "15."
+    text "Row 15 measures its height before paint, so the list can place the next one."
+  item
+    marker "16."
+    text "Row 16 measures its height before paint, so the list can place the next one."
+  item
+    marker "17."
+    text "Row 17 measures its height before paint, so the list can place the next one."
+  item
+    marker "18."
+    text "Row 18 measures its height before paint, so the list can place the next one."
+  item
+    marker "19."
+    text "Row 19 measures its height before paint, so the list can place the next one."
+  item
+    marker "20."
+    text "Row 20 measures its height before paint, so the list can place the next one."
+  item
+    marker "21."
+    text "Row 21 measures its height before paint, so the list can place the next one."
+  item
+    marker "22."
+    text "Row 22 measures its height before paint, so the list can place the next one."
+  item
+    marker "23."
+    text "Row 23 measures its height before paint, so the list can place the next one."
+  item
+    marker "24."
+    text "Row 24 measures its height before paint, so the list can place the next one."
+== limits / user segment 0
+paragraph "Port the rate-limit panels, then the countdown."
+  text ^
+== limits / assistant block 0
+paragraph "Starting with the panel under a hard stop: the countdown, then the next steps."
+  text ^
+== limits / assistant block 0
+paragraph "You've hit your session limit · resets 11:14am (Europe/Lisbon)"
+  text ^
+== limits / user segment 0
+paragraph "Try again on Opus 4."
+  text ^
+== limits / assistant block 0
+paragraph "We are experiencing high demand for Opus 4."
+  text ^
+paragraph "To continue immediately, use /model to switch to Claude Sonnet 4.5 and continue coding."
+  text ^
+== hooks / user segment 0
+paragraph "Format the changed files."
+  text ^
+== hooks / assistant block 0
+paragraph "Formatted. The PostToolUse hook failed on the Rust files (prettier has no parser for them); the formatting itself went through."
+  text ^
+== markdown / user segment 0
+paragraph "Write the release notes for the native transcript."
+  text ^
+== markdown / assistant block 0
+heading 1 "Release notes, 0.4"
+paragraph "The transcript now renders natively. A few highlights, with emphasis, strikethrough, inline code and a link."
+  text "The transcript now renders natively. A few highlights, with emphasis, strikethrough, inline code and a "
+  link <https://example.com/docs> "link"
+  text "."
+heading 2 "What changed"
+list ordered start=1
+  item
+    marker "1."
+    text "Rows are a pure model: rows(&ChatState, &ViewOptions)."
+    list
+      item
+        marker "•"
+        text "one decision per test, named after it"
+      item
+        marker "•"
+        text "no GPUI in the model"
+  item
+    marker "2."
+    text "The list is virtualized, so only the rows near the viewport lay out."
+  item
+    marker "3."
+    text "Long rows fold behind Show more."
+quote
+  paragraph "Streaming appends each delta to the parsed state instead of parsing the whole message again."
+    text ^
+list
+  item
+    marker "•"
+    checkbox checked
+    text "bubbles and markdown"
+  item
+    marker "•"
+    checkbox checked
+    text "highlighted code"
+  item
+    marker "•"
+    checkbox
+    text "tool cards (U06)"
+table 4x3
+  row
+    header "Row kind"
+    header "Source"
+    header "Folds"
+  row
+    cell "user"
+    cell "UserMessage.tsx"
+    cell "yes"
+  row
+    cell "assistant"
+    cell "AssistantMessage.tsx"
+    cell "yes"
+  row
+    cell "pill"
+    cell "SystemPill.tsx"
+    cell "no"
+paragraph "Math, inline: e^{i\\pi} + 1 = 0, and as a block:"
+  text "Math, inline: "
+  math "e^{i\\pi} + 1 = 0"
+  text ", and as a block:"
+math display "\\int_0^1 x^2 \\, dx = \\tfrac{1}{3}"
+rule
+paragraph "That's all for this release."
+  text ^
+== math / user segment 0
+paragraph "Typeset $$x^2$$ for me, and is $5 enough?"
+  text ^
+== math / assistant block 0
+paragraph "The roots are x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}, and Euler's identity e^{i\\pi} + 1 = 0 sits on the line too. Prices stay prose: $5 and $10."
+  text "The roots are "
+  math "x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}"
+  text ", and Euler's identity "
+  math "e^{i\\pi} + 1 = 0"
+  text " sits on the line too. Prices stay prose: $5 and $10."
+paragraph "The sum of the first n squares:"
+  text "The sum of the first "
+  math "n"
+  text " squares:"
+math display "\\sum_{k=1}^{n} k^2 = \\frac{n(n+1)(2n+1)}{6}"
+paragraph "A rotation by \\theta:"
+  text "A rotation by "
+  math "\\theta"
+  text ":"
+math display "R(\\theta) = \\begin{pmatrix} \\cos\\theta & -\\sin\\theta \\\\ \\sin\\theta & \\cos\\theta \\end{pmatrix}"
+paragraph "The full expansion scrolls sideways:"
+  text ^
+math display "(a+b)^{12} = a^{12} + 12a^{11}b + 66a^{10}b^2 + 220a^9b^3 + 495a^8b^4 + 792a^7b^5 + 924a^6b^6 + 792a^5b^7 + 495a^4b^8 + 220a^3b^9 + 66a^2b^{10} + 12ab^{11} + b^{12}"
+paragraph "An unfinished formula shows as its source: \\frac{1}{2"
+  text "An unfinished formula shows as its source: "
+  math "\\frac{1}{2"
+== code / user segment 0
+paragraph "Show me fold_cut and the pin gate."
+  text ^
+== code / assistant block 0
+paragraph "Here's the parser and its test:"
+  text ^
+code lang=rust "/// The fold point: the last line break at or before `cap`.\npub fn fold_cut(text: &str, cap: usize) -> Option<usize> {\n    if text.len() <= cap {\n        return None;\n    }\n    let mut cut = cap;\n    while !text.is_char_boundary(cut) {\n        cut -= 1;\n    }\n    Some(text[..cut].rfind('\\n').map_or(cut, |i| i + 1))\n}"
+  text ^
+paragraph "And the client side, in TypeScript:"
+  text ^
+code lang=ts "export function nextPinGate(input: ScrollGateInput): boolean | null {\n  const dist = input.scrollHeight - input.scrollTop - input.clientHeight;\n  if (dist <= NEAR_BOTTOM_PX) return true; // re-arm near the bottom\n  return input.scrollTop >= input.prevScrollTop - SCROLL_UP_EPS_PX ? null : false;\n}"
+  text ^
+code lang=bash "cargo test -p claudius-chat --lib rows::tests"
+  text ^

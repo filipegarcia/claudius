@@ -21,6 +21,7 @@
 //! one-second interval; it stops once every reset on the list has passed,
 //! when nothing it draws changes any more).
 
+mod block_a11y;
 mod card_view;
 pub mod lightbox;
 mod limit_panels;
@@ -30,6 +31,7 @@ pub mod pre_wrap;
 mod prompt_actions;
 mod working_view;
 
+pub use block_a11y::link_click;
 pub use card_view::{
     CardAction, FEEDBACK_LEADING, FEEDBACK_TEXT, PLAN_LEADING, PLAN_LEADING_2XL, PREVIEW_MAX_H,
     content_name,
@@ -62,7 +64,9 @@ use gpui_kit::{
 };
 
 use crate::cards::{Card, CardKind, FileLink};
-use crate::markdown::{MarkdownCache, MarkdownStats};
+pub use crate::markdown::TOO_DEEP_NOTE;
+use crate::markdown::{A11yCache, A11yStats, MarkdownCache, MarkdownStats, Shown};
+use crate::markdown_a11y::Plan;
 use crate::rate_limit::{self, Levers};
 use crate::rows::{
     AssistantBlock, AssistantRow, Fold, InlinePart, Pill, Placeholder, Row, RowBuilder, SystemRow,
@@ -356,6 +360,13 @@ pub struct TranscriptView {
     transcript: Transcript,
     list: ListState,
     md: MarkdownCache,
+    /// The text blocks' accessibility nodes (U22f).
+    a11y: A11yCache,
+    /// Whether this frame builds them: an assistive technology is
+    /// connected (`Window::is_a11y_active`, read as the view renders), or
+    /// [`Self::set_a11y_always`].
+    a11y_on: bool,
+    a11y_always: bool,
     ext: MarkdownExtensions,
     /// The registrations with the math plugins, per text size (U05b).
     /// The plugins take their colors from the global theme as they draw.
@@ -471,6 +482,9 @@ impl TranscriptView {
             },
             list,
             md: MarkdownCache::default(),
+            a11y: A11yCache::default(),
+            a11y_on: false,
+            a11y_always: false,
             ext: MarkdownExtensions::default().raw_html(false),
             math_ext: Vec::new(),
             math_images: Arc::default(),
@@ -540,6 +554,43 @@ impl TranscriptView {
             }),
             _ => None,
         })
+    }
+
+    /// What the accessibility cache did (the tests and the bench).
+    pub fn a11y_stats(&self) -> A11yStats {
+        self.a11y.stats()
+    }
+
+    /// The accessibility nodes the block with markdown cache key `key`
+    /// last pushed (`t:<uuid>:<index>` for a reply's text block, `u:` for a
+    /// prompt's, `fold:` before either while it is folded), if it was drawn
+    /// lately with accessibility on.
+    pub fn a11y_plan(&self, key: &str) -> Option<Arc<Plan>> {
+        self.a11y.plan(key)
+    }
+
+    /// Builds the text blocks' accessibility nodes whether or not an
+    /// assistive technology is connected: GPUI's headless windows never
+    /// report one, so the tests and the bench turn this on.
+    pub fn set_a11y_always(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.a11y_always != on {
+            self.a11y_always = on;
+            cx.notify();
+        }
+    }
+
+    /// `el`, a text block drawn under markdown cache key `key`, with its
+    /// accessibility nodes (U22f): built only while they are read, and only
+    /// when `text` or the way it is shown changed.
+    fn with_a11y(
+        &mut self,
+        key: &str,
+        text: &Arc<str>,
+        shown: Shown,
+        el: AnyElement,
+    ) -> AnyElement {
+        let plan = self.a11y_on.then(|| self.a11y.get(key, text, shown));
+        block_a11y::block_a11y(key, el, plan).into_any_element()
     }
 
     /// The rasterized formulas (U05b).
@@ -1231,7 +1282,7 @@ impl TranscriptView {
             self.ext.clone()
         };
         let state = self.md.get(&key, text, cx);
-        TextView::new(&state)
+        let el = TextView::new(&state)
             .selectable(true)
             // A right click on a link opens its menu (U18c); other clicks
             // open it as before.
@@ -1239,7 +1290,8 @@ impl TranscriptView {
             .style(self.md_style(text_px))
             .markdown_extensions(ext)
             .w_full()
-            .into_any_element()
+            .into_any_element();
+        self.with_a11y(&key, text, Shown::Markdown { math }, el)
     }
 
     fn render_row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1765,7 +1817,8 @@ impl TranscriptView {
             Fold::Folded { hidden_bytes, .. } => Some(format!("Show more ({})", kb(*hidden_bytes))),
         };
         let md = if too_deep {
-            plain_fallback(&shown, text, c)
+            let el = plain_fallback(&shown, text, c);
+            self.with_a11y(&format!("plain:{key}"), &shown, Shown::TooDeep, el)
         } else {
             self.markdown(key, &shown, text, math, cx)
         };
@@ -2472,10 +2525,6 @@ fn plain_fallback(text: &str, text_px: f32, c: &Colors) -> AnyElement {
         .into_any_element()
 }
 
-/// The note under a message that nests too deeply to format.
-pub const TOO_DEEP_NOTE: &str =
-    "Shown as plain text: this message nests lists or quotes too deeply to format.";
-
 fn centered_note(c: &Colors, text: &'static str, opacity: f32) -> Div {
     text_px(div(), 10., 14.)
         .debug_selector(move || {
@@ -2563,6 +2612,8 @@ fn thinking(
 impl Render for TranscriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.window = Some(window.window_handle());
+        // The rows render after this, in this frame's layout.
+        self.a11y_on = self.a11y_always || window.is_a11y_active();
         self.flush_tip_records(window, cx);
         let c = Colors::of(self.theme);
         let root = div()
@@ -2594,6 +2645,7 @@ impl Render for TranscriptView {
         self.pin_stuck = false;
         let sticky = self.sticky_prompt(window, cx);
         self.md.evict();
+        self.a11y.evict();
         let lightbox = self.lightbox_view(window, cx);
         let restore = self.restore_view(window, cx);
         root.child(list_el)

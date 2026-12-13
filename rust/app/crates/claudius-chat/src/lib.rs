@@ -11,12 +11,15 @@
 //!   [`markdown`] keeps the parsed markdown near the viewport, after
 //!   `Markdown.tsx`'s pre-passes in [`prepass`]; [`rate_limit`] is the
 //!   rate-limit pill's lines.
+//! - [`markdown_a11y`]: the markdown's text as accessibility nodes (U22f),
+//!   which `TextView` doesn't write.
 //! - [`tips`] and [`spinner`]: the working row's rotating tip and retry
 //!   line (U27); [`message_actions`]: a prompt's Copy, Restore files and
 //!   Rewind here.
 pub mod cards;
 pub mod fixture;
 pub mod markdown;
+pub mod markdown_a11y;
 pub mod math;
 pub mod message_actions;
 pub mod prepass;

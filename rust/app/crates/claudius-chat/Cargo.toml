@@ -44,6 +44,10 @@ indexmap = "2"
 # segmenter GPUI's own line wrapper uses (already in the lock), with
 # GPUI's features (no LSTM).
 icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
+# The text blocks' accessibility nodes (U22f) parse as gpui-base does
+# (`markdown-rs`, gpui-base's own parser and version; the math golden uses
+# it too).
+markdown = "=1.0.0"
 # Math (U05b): RaTeX, KaTeX's parser, layout rules and fonts in Rust (MIT;
 # the embedded KaTeX fonts are OFL-1.1), as U00a's spike prototyped it.
 ratex-layout = "=0.1.16"
@@ -56,9 +60,6 @@ unicode-properties = { version = "0.1", default-features = false, features = ["g
 
 [dev-dependencies]
 anyhow = "1"
-# The math golden parses as gpui-base does (`markdown-rs`, already in the
-# lock through gpui-base).
-markdown = "=1.0.0"
 # The bench's per-thread CPU clock (`CLOCK_THREAD_CPUTIME_ID`), as U00a's.
 libc = "0.2"
 # The screenshot example's PNGs.
