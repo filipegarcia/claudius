@@ -33,6 +33,8 @@
 //! - [`scroll`]: a control Tab focuses is scrolled into view, inside a
 //!   scroll area marked with [`FocusScroll::scroll_focus_into_view`]
 //!   (U22k2).
+//! - [`tab`]: [`tab_leaves`], so that Tab and Shift-Tab leave a multi-line
+//!   text field instead of indenting it, and stay inside a modal (U22i1).
 //!
 //! The `test-support` feature is for `[dev-dependencies]` only. It turns
 //! gpui-kit's own `test-support` on, and with it every [`A11yExtra`] around
@@ -47,6 +49,7 @@ pub mod extra;
 pub mod press;
 pub mod probe;
 pub mod scroll;
+pub mod tab;
 
 pub use announce::{Announcer, Politeness};
 pub use extra::{A11yExt, A11yExtra};
@@ -54,3 +57,4 @@ pub use gpui_kit::Role;
 pub use gpui_kit::accesskit::{Invalid, Live, Toggled};
 pub use press::{Place, Pressable, Ring};
 pub use scroll::{FocusScroll, FocusScrolled};
+pub use tab::tab_leaves;

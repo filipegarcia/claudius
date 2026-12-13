@@ -598,3 +598,67 @@ fn space_on_an_option_s_checkbox_ticks_it() {
     ui.press("space");
     assert_eq!(ui.node(&opt).toggled(), Some(Toggled::True));
 }
+
+// ---- text fields (U22k4a) ---------------------------
+
+impl Ui {
+    /// The text fields drawn, top to bottom then left to right: the role
+    /// and the accessible name of the editor gpui-component draws for each
+    /// (U22k4a, through U22h5's probe). A field without a label is named
+    /// by its placeholder, and "" is a field with neither.
+    fn fields(&mut self) -> Vec<(Role, String)> {
+        self.cx.update(|window, _| {
+            probe::fields(window)
+                .iter()
+                .map(|f| {
+                    (
+                        f.role().expect("a field's role"),
+                        f.name().unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect()
+        })
+    }
+}
+
+const LINE: Role = Role::TextInput;
+
+/// The install field and the catalog search have no label: their
+/// placeholders name them (page.tsx:362, :720). The marketplace source
+/// field is named by its `title` (page.tsx:372), and the marketplace add
+/// form's two by their `aria-label`s. The page has no multi-line field.
+#[test]
+fn the_text_fields_are_named() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePluginsData::demo());
+    let expected = [
+        "frontend-design@claude-plugins-official",
+        claudius_plugins::view::SOURCE_TITLE,
+        "Search by name, description, marketplace\u{2026}",
+        "name",
+        "owner/repo",
+    ];
+    assert_eq!(
+        ui.fields(),
+        expected.map(|name| (LINE, name.to_owned())),
+        "top to bottom"
+    );
+}
+
+/// An option's text or number field is named by its `<label>`
+/// (page.tsx:981-1010, U13p1b).
+#[test]
+fn an_option_s_field_is_named_by_its_label() {
+    let mut app = app();
+    let data = optbot(json!([
+        {"name": "token", "type": "string", "title": "API token"},
+        {"name": "retries", "type": "number", "title": "Retries"}
+    ]));
+    let mut ui = open(&mut app, data);
+    let before = ui.fields().len();
+    ui.click("plugin-row-head-optbot@test-mkt");
+    let names: Vec<String> = ui.fields().into_iter().map(|(_, name)| name).collect();
+    assert_eq!(names.len(), before + 2);
+    assert!(names.contains(&"API token".to_owned()), "{names:?}");
+    assert!(names.contains(&"Retries".to_owned()), "{names:?}");
+}

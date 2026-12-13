@@ -6,19 +6,24 @@
 //! shows the audit trail. A new root comes from the platform's folder
 //! dialog, where the web page has its own directory picker.
 
+use std::rc::Rc;
+
 use claudius_settings::import::{
     ImportDecision, ImportPause, ImportProgress, ImportWorkspace, counts_line, log_line,
 };
 use gpui_kit::component::input::{Input, InputState, Textarea};
 use gpui_kit::{
-    AnchoredPositionMode, AnyElement, AppContext as _, Context, Div, Entity, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred, div, point,
-    px,
+    AnchoredPositionMode, AnyElement, AppContext as _, Context, Div, Entity, FocusHandle,
+    FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, anchored,
+    deferred, div, point, px,
 };
 use serde_json::Value;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Ring, Role};
+use claudius_overlays::Overlay;
+use claudius_overlays::frame::FrameProps;
+use claudius_overlays::view::frame::Handler;
 
 use super::catalog_view::tint;
 use super::{SettingsScreen, card_plain, section_title};
@@ -41,7 +46,14 @@ pub(crate) struct ImportState {
     pub progress: Option<ImportProgress>,
     /// The collision panel's "Rename incoming…" box.
     pub rename: Option<Entity<InputState>>,
+    /// The dialog's own focus (the frame's Tab trap and Escape).
+    pub focus: Option<FocusHandle>,
 }
+
+/// The import dialog's id: the frame's selectors start with it
+/// (`import-dialog`, `import-dialog-title`, `import-dialog-subtitle`,
+/// `import-dialog-close`, `import-dialog-backdrop`).
+const IMPORT_DIALOG: &str = "import-dialog";
 
 /// A filled button (`bg-[var(--accent)] … text-white`), dimmed while
 /// disabled.
@@ -83,6 +95,26 @@ fn secondary(id: &'static str, label: &str, disabled: bool, c: &Colors) -> State
     } else {
         b.cursor_pointer()
     }
+}
+
+/// A button of the Backup card or of the import dialog, as a `<button
+/// disabled={…}>`: a pressable Button named `name`; while `disabled`, the
+/// named Button marked disabled, out of the Tab order and with no press.
+fn button(
+    b: Stateful<Div>,
+    name: &'static str,
+    ring: impl Into<Ring>,
+    disabled: bool,
+    cx: &mut Context<SettingsScreen>,
+    press: impl Fn(&mut SettingsScreen, &mut Window, &mut Context<SettingsScreen>) + 'static,
+) -> A11yExtra<Stateful<Div>> {
+    if disabled {
+        b.role(Role::Button).aria_label(name)
+    } else {
+        b.pressable(Role::Button, name, ring)
+            .on_click(cx.listener(move |this, _, window, cx| press(this, window, cx)))
+    }
+    .a11y_disabled(disabled)
 }
 
 /// The red box (`border-red-500/30 bg-red-500/10 text-red-300`).
@@ -348,45 +380,35 @@ impl SettingsScreen {
                     .flex()
                     .flex_wrap()
                     .gap(px(8.))
-                    .child(
-                        primary("backup-import-pick", "Choose file…", busy, c)
-                            .pressable(Role::Button, "Choose file…", c.foreground)
-                            .tab_stop(!busy)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.choose_import_file(window, cx)
-                            }))
-                            .a11y_disabled(busy),
-                    )
-                    .child(
-                        secondary(
-                            "backup-import-paste-toggle",
-                            if self.import.paste_open {
-                                "Hide paste"
-                            } else {
-                                "Paste JSON instead"
-                            },
-                            busy,
-                            c,
-                        )
-                        .when_bg(self.import.paste_open, c.panel)
-                        .pressable(
-                            Role::Button,
-                            if self.import.paste_open {
-                                "Hide paste"
-                            } else {
-                                "Paste JSON instead"
-                            },
+                    .child(button(
+                        primary("backup-import-pick", "Choose file…", busy, c),
+                        "Choose file…",
+                        c.foreground,
+                        busy,
+                        cx,
+                        |this, window, cx| this.choose_import_file(window, cx),
+                    ))
+                    .child({
+                        let label = if self.import.paste_open {
+                            "Hide paste"
+                        } else {
+                            "Paste JSON instead"
+                        };
+                        button(
+                            secondary("backup-import-paste-toggle", label, busy, c)
+                                .when_bg(self.import.paste_open, c.panel),
+                            label,
                             c.accent,
+                            busy,
+                            cx,
+                            |this, _, cx| {
+                                if !this.import.busy {
+                                    this.import.paste_open = !this.import.paste_open;
+                                    cx.notify();
+                                }
+                            },
                         )
-                        .tab_stop(!busy)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if !this.import.busy {
-                                this.import.paste_open = !this.import.paste_open;
-                                cx.notify();
-                            }
-                        }))
-                        .a11y_disabled(busy),
-                    ),
+                    }),
             );
         if self.import.paste_open
             && let Some(input) = &self.import_editor
@@ -394,23 +416,27 @@ impl SettingsScreen {
             let empty = claudius_agent::js::trim(&input.read(cx).value()).is_empty();
             import = import
                 .child(
+                    // Tab and Shift-Tab leave the box, as the `<textarea>`
+                    // (BackupSection.tsx:200), with no `tab_leaves`: an
+                    // auto-grow editor does not take the two keys (U22i1).
                     div()
                         .debug_selector(|| "backup-import-paste-textarea".into())
                         .child(Textarea::new(input).text_size(px(11.))),
                 )
-                .child(
+                .child(button(
                     primary(
                         "backup-import-paste-submit",
                         "Import pasted JSON",
                         busy || empty,
                         c,
                     )
-                    .self_start()
-                    .pressable(Role::Button, "Import pasted JSON", c.foreground)
-                    .tab_stop(!(busy || empty))
-                    .on_click(cx.listener(|this, _, window, cx| this.import_pasted(window, cx)))
-                    .a11y_disabled(busy || empty),
-                );
+                    .self_start(),
+                    "Import pasted JSON",
+                    c.foreground,
+                    busy || empty,
+                    cx,
+                    |this, window, cx| this.import_pasted(window, cx),
+                ));
         }
         section = section.child(
             div()
@@ -434,7 +460,12 @@ impl SettingsScreen {
         section
     }
 
-    /// The import's dialog, over the window, while it's open.
+    /// The import's dialog, over the window, while it's open: the shared
+    /// overlay frame, as the React dialog (`<Overlay title subtitle
+    /// width>`, ImportHealDialog.tsx:69-74, :329-334, :370). The frame
+    /// makes it a modal `Dialog` named by its title, with the header's
+    /// "Close", Escape, a click on the dimmed layer, and Tab kept inside
+    /// (U22j1).
     pub(super) fn import_dialog(
         &mut self,
         c: &Colors,
@@ -453,82 +484,44 @@ impl SettingsScreen {
             ImportProgress::Done { log, .. } => done_body(log, c, cx),
             ImportProgress::Error { error, log, .. } => error_body(error, log, c, cx),
         };
-        let mut titles = div().flex_1().flex().flex_col().gap(px(2.)).child(
-            div()
-                .debug_selector(|| "import-dialog-title".into())
-                .text_size(px(14.))
-                .font_weight(FontWeight::MEDIUM)
-                .child(title),
-        );
-        if let Some(sub) = subtitle {
-            titles = titles.child(
-                div()
-                    .debug_selector(|| "import-dialog-subtitle".into())
-                    .text_size(px(11.))
-                    .text_color(c.muted)
-                    .child(SharedString::from(sub)),
-            );
+        // The dialog holds the focus while it is open: when it opens, and
+        // again when a step removes the button that had it (the next pause
+        // draws other buttons). Without it neither Escape nor the frame's
+        // Tab trap would have a focus inside the dialog to act on.
+        let focus = self
+            .import
+            .focus
+            .get_or_insert_with(|| cx.focus_handle())
+            .clone();
+        if !focus.contains_focused(window, cx) {
+            window.focus(&focus, cx);
         }
-        let head = div()
-            .flex()
-            .items_start()
-            .gap(px(8.))
-            .px(px(20.))
-            .py(px(14.))
-            .border_b_1()
-            .border_color(c.border)
-            .child(titles)
-            .child(
-                div()
-                    .id("import-dialog-close")
-                    .debug_selector(|| "import-dialog-close".into())
-                    .px(px(4.))
-                    .text_size(px(14.))
-                    .text_color(c.muted)
-                    .cursor_pointer()
-                    .child("×")
-                    .pressable(Role::Button, "Close", c.accent)
-                    .on_click(cx.listener(|this, _, _, cx| this.close_import(cx)))
-                    .a11y(),
-            );
+        let this = cx.entity().downgrade();
+        let on_close: Handler = Rc::new(move |_, cx| {
+            this.update(cx, |this, cx| this.close_import(cx)).ok();
+        });
+        let mut frame = Overlay::new(
+            IMPORT_DIALOG,
+            FrameProps::with_width(width),
+            claudius_overlays::view::style::Colors::of(self.theme),
+            on_close,
+        )
+        .title(title)
+        .track_focus(&focus);
+        if let Some(sub) = subtitle {
+            frame = frame.subtitle(sub);
+        }
+        // `px-5 py-5` around the body (ImportHealDialog.tsx:75, :335, :371).
+        let frame = frame.child(body.px(px(20.)).py(px(20.))).render(window, cx);
+        // The frame's layer fills its parent: a window-sized box at the
+        // window's origin, drawn over the page.
         let vp = window.viewport_size();
-        let card = div()
-            .id("import-dialog")
-            .debug_selector(|| "import-dialog".into())
-            .w(px(width))
-            .max_w(vp.width - px(32.))
-            .max_h(vp.height - px(64.))
-            .overflow_y_scroll()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(c.border)
-            .bg(c.panel)
-            .text_color(c.foreground)
-            .shadow_2xl()
-            .flex()
-            .flex_col()
-            .child(head)
-            .child(body.px(px(20.)).py(px(20.)));
         Some(
             deferred(
                 anchored()
                     .position_mode(AnchoredPositionMode::Window)
                     .position(point(px(0.), px(0.)))
-                    .child(
-                        div()
-                            .id("import-dialog-backdrop")
-                            .occlude()
-                            .w(vp.width)
-                            .h(vp.height)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(Hsla {
-                                a: 0.4,
-                                ..gpui_kit::black()
-                            })
-                            .child(card),
-                    ),
+                    .child(div().relative().w(vp.width).h(vp.height).child(frame)),
             )
             .with_priority(2)
             .into_any_element(),
@@ -662,24 +655,22 @@ impl SettingsScreen {
                     .flex_wrap()
                     .items_center()
                     .gap(px(8.))
-                    .child(
-                        primary("import-collision-overwrite", "Overwrite local", busy, c)
-                            .pressable(Role::Button, "Overwrite local", c.foreground)
-                            .tab_stop(!busy)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.resolve_import(ImportDecision::Overwrite, cx)
-                            }))
-                            .a11y_disabled(busy),
-                    )
-                    .child(
-                        secondary("import-collision-skip", "Skip", busy, c)
-                            .pressable(Role::Button, "Skip", c.accent)
-                            .tab_stop(!busy)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.resolve_import(ImportDecision::Skip, cx)
-                            }))
-                            .a11y_disabled(busy),
-                    )
+                    .child(button(
+                        primary("import-collision-overwrite", "Overwrite local", busy, c),
+                        "Overwrite local",
+                        c.foreground,
+                        busy,
+                        cx,
+                        |this, _, cx| this.resolve_import(ImportDecision::Overwrite, cx),
+                    ))
+                    .child(button(
+                        secondary("import-collision-skip", "Skip", busy, c),
+                        "Skip",
+                        c.accent,
+                        busy,
+                        cx,
+                        |this, _, cx| this.resolve_import(ImportDecision::Skip, cx),
+                    ))
                     .child(
                         div()
                             .ml_auto()
@@ -692,16 +683,18 @@ impl SettingsScreen {
                                     .debug_selector(|| "import-collision-rename-input".into())
                                     .child(Input::new(&rename).text_size(px(12.))),
                             )
-                            .child(
+                            .child(button(
                                 secondary(
                                     "import-collision-rename",
                                     "Rename",
                                     busy || new_name.is_empty(),
                                     c,
-                                )
-                                .pressable(Role::Button, "Rename", c.accent)
-                                .tab_stop(!(busy || new_name.is_empty()))
-                                .on_click(cx.listener(|this, _, _, cx| {
+                                ),
+                                "Rename",
+                                c.accent,
+                                busy || new_name.is_empty(),
+                                cx,
+                                |this, _, cx| {
                                     // The box as it reads now, not as it
                                     // read when the button was drawn.
                                     let new_name = this
@@ -718,9 +711,8 @@ impl SettingsScreen {
                                             cx,
                                         );
                                     }
-                                }))
-                                .a11y_disabled(busy || new_name.is_empty()),
-                            ),
+                                },
+                            )),
                     ),
             )
     }
@@ -796,22 +788,22 @@ fn missing_root_panel(
             .flex()
             .flex_wrap()
             .gap(px(8.))
-            .child(
-                primary("import-heal-pick", "Pick new folder…", busy, c)
-                    .pressable(Role::Button, "Pick new folder…", c.foreground)
-                    .tab_stop(!busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.pick_heal_folder(window, cx)))
-                    .a11y_disabled(busy),
-            )
-            .child(
-                secondary("import-heal-skip", "Skip this workspace", busy, c)
-                    .pressable(Role::Button, "Skip this workspace", c.accent)
-                    .tab_stop(!busy)
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.resolve_import(ImportDecision::Skip, cx)),
-                    )
-                    .a11y_disabled(busy),
-            ),
+            .child(button(
+                primary("import-heal-pick", "Pick new folder…", busy, c),
+                "Pick new folder…",
+                c.foreground,
+                busy,
+                cx,
+                |this, window, cx| this.pick_heal_folder(window, cx),
+            ))
+            .child(button(
+                secondary("import-heal-skip", "Skip this workspace", busy, c),
+                "Skip this workspace",
+                c.accent,
+                busy,
+                cx,
+                |this, _, cx| this.resolve_import(ImportDecision::Skip, cx),
+            )),
     )
 }
 

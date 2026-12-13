@@ -89,6 +89,14 @@ mod shots {
                     ],
                 })]),
             ),
+            (
+                "import-error",
+                Act::Import(vec![json!({
+                    "state": "error", "importId": "imp-2",
+                    "error": "Bundle version 9 is newer than this Claudius understands",
+                    "log": [{ "wsIndex": 0, "workspaceId": "wks_z9", "action": "created" }],
+                })]),
+            ),
         ]
     }
 

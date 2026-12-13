@@ -548,3 +548,294 @@ fn tab_reaches_a_section_s_add_button_and_its_rows() {
     ui.press("enter");
     assert_eq!(ui.page(|p| p.auto.active.clone()), Some(second));
 }
+
+// ---- text fields (U22k4a) and the Tab ring (U22i1) ---------------------------
+
+/// A stop of the Tab ring: its focus, and its text field's role and name
+/// when it is one.
+type Stop = (FocusHandle, Option<(Role, String)>);
+
+impl Ui {
+    /// The text fields drawn, top to bottom then left to right: the role
+    /// and the accessible name of the editor gpui-component draws for each
+    /// (U22k4a, through U22h5's probe). A field without a label is named
+    /// by its placeholder, and "" is a field with neither.
+    fn fields(&mut self) -> Vec<(Role, String)> {
+        self.cx.update(|window, _| {
+            probe::fields(window)
+                .iter()
+                .map(|f| {
+                    (
+                        f.role().expect("a field's role"),
+                        f.name().unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect()
+        })
+    }
+
+    /// The text field that holds the focus: its role and name.
+    fn focused_field(&mut self) -> Option<(Role, String)> {
+        use gpui_kit::test::TestQueryExt as _;
+        self.cx.update(|window, _| {
+            window
+                .elements()
+                .into_iter()
+                .filter(|e| {
+                    e.path()
+                        .last()
+                        .is_some_and(|id| id.to_string() == "input-state")
+                })
+                .find(|e| e.focused() == Some(true))
+                .map(|e| {
+                    (
+                        e.role().expect("a field's role"),
+                        e.label().unwrap_or_default().to_owned(),
+                    )
+                })
+        })
+    }
+
+    /// The multi-line fields that keep Tab or Shift-Tab for themselves: a
+    /// click in each drawn one, then the key. Each is checked on its own,
+    /// wherever it sits in the ring.
+    fn fields_that_keep_tab(&mut self) -> Vec<(String, &'static str)> {
+        let areas: Vec<_> = self.cx.update(|window, _| {
+            probe::fields(window)
+                .into_iter()
+                .filter(|f| f.role() == Some(Role::MultilineTextInput))
+                .collect()
+        });
+        let mut kept = Vec::new();
+        for area in areas {
+            for key in ["tab", "shift-tab"] {
+                self.cx
+                    .simulate_click(area.bounds.center(), gpui::Modifiers::none());
+                self.settle();
+                let before = self.cx.update(|window, cx| window.focused(cx));
+                assert!(before.is_some(), "a click focuses {:?}", area.name());
+                self.cx.simulate_keystrokes(key);
+                self.settle();
+                if self.cx.update(|window, cx| window.focused(cx)) == before {
+                    kept.push((area.name().unwrap_or_default().to_owned(), key));
+                }
+            }
+        }
+        kept
+    }
+
+    /// One lap of the Tab ring with `key` ("tab" or "shift-tab"), from the
+    /// focused stop back to it: the stop each press lands on. A press that
+    /// leaves the focus where it was is a field that keeps the key: the
+    /// trap this looks for (a walk that only counts forward to a stop
+    /// before the field never sees it, U22kx).
+    #[track_caller]
+    fn lap(&mut self, key: &str) -> Vec<Stop> {
+        let focused = |ui: &mut Self| {
+            ui.cx
+                .update(|window, cx| window.focused(cx))
+                .expect("a focused stop")
+        };
+        let start = focused(self);
+        let mut stops: Vec<Stop> = Vec::new();
+        loop {
+            let before = focused(self);
+            self.cx.simulate_keystrokes(key);
+            self.settle();
+            let now = focused(self);
+            assert!(
+                now != before,
+                "{key} stays in {:?}, after {} stops",
+                self.focused_field(),
+                stops.len()
+            );
+            let field = self.focused_field();
+            let done = now == start;
+            stops.push((now, field));
+            if done {
+                return stops;
+            }
+            assert!(stops.len() < 400, "{key}: the ring does not close");
+        }
+    }
+}
+
+/// The text fields among a lap's stops, in the lap's order.
+fn fields_of(lap: &[Stop]) -> Vec<(Role, &str)> {
+    lap.iter()
+        .filter_map(|(_, f)| f.as_ref().map(|(role, name)| (*role, name.as_str())))
+        .collect()
+}
+
+/// A Shift-Tab lap visits the Tab lap's stops in the opposite order (both
+/// end on the stop they began on).
+#[track_caller]
+fn assert_mirrored(forth: &[Stop], back: &[Stop]) {
+    let handles = |lap: &[Stop]| lap.iter().map(|(h, _)| h.clone()).collect::<Vec<_>>();
+    let (mut f, b) = (handles(forth), handles(back));
+    assert_eq!(f.len(), b.len(), "the two laps have as many stops");
+    assert!(f.len() > 1, "more than one stop");
+    let last = f.len() - 1;
+    f[..last].reverse();
+    assert!(f == b, "Shift-Tab is Tab backwards");
+    for (i, stop) in f.iter().enumerate() {
+        assert!(!f[..i].contains(stop), "stop {i} comes twice in one lap");
+    }
+}
+
+/// A lap's fields from the field named `first` on (a lap starts wherever
+/// the focus was).
+#[track_caller]
+fn starting_at<'a>(fields: Vec<(Role, &'a str)>, first: &str) -> Vec<(Role, &'a str)> {
+    let at = fields
+        .iter()
+        .position(|(_, name)| *name == first)
+        .unwrap_or_else(|| panic!("{first:?} is not among {fields:?}"));
+    let mut fields = fields;
+    fields.rotate_left(at);
+    fields
+}
+
+const LINE: Role = Role::TextInput;
+const AREA: Role = Role::MultilineTextInput;
+
+/// The CLAUDE.md editor has no label in the TS (page.tsx:207-217): its
+/// placeholder names it.
+const EDITOR: &str = "(empty \u{2014} start typing to create the file)";
+
+fn named(fields: &[(Role, &str)]) -> Vec<(Role, String)> {
+    fields.iter().map(|(r, n)| (*r, (*n).to_owned())).collect()
+}
+
+/// Each field is named by its `aria-label` (the search, page.tsx:52) or
+/// its `<label>`'s text (page.tsx:490, :500, :509, :524, :912, :929), and
+/// the textareas are multi-line fields.
+#[test]
+fn the_create_forms_fields_are_named_by_their_labels() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    assert_eq!(
+        ui.fields(),
+        named(&[(LINE, "Search memory files"), (AREA, EDITOR)]),
+        "no form yet"
+    );
+    ui.click("auto-add");
+    assert_eq!(
+        ui.fields(),
+        named(&[
+            (LINE, "Search memory files"),
+            (AREA, EDITOR),
+            (LINE, "Name"),
+            (LINE, "Description"),
+            (LINE, "Filename"),
+            (AREA, "Body"),
+        ]),
+        "the memory form"
+    );
+    ui.click("auto-add");
+    ui.click("rules-add");
+    assert_eq!(
+        ui.fields(),
+        named(&[
+            (LINE, "Search memory files"),
+            (AREA, EDITOR),
+            (LINE, "Filename"),
+            (AREA, "Body"),
+        ]),
+        "the rule form"
+    );
+    // page.tsx:911-927: while the name lint speaks, the `<label>` holds
+    // the hint under the field too.
+    ui.type_into(Slot::RulesFilename, "bad name");
+    let hint = format!(
+        "Filename {}{}{}",
+        types::RULE_FILENAME_HINT_LEAD,
+        types::RULE_FILENAME_PATTERN,
+        types::RULE_FILENAME_HINT_TAIL
+    );
+    assert_eq!(ui.fields()[2], (LINE, hint));
+}
+
+/// The edit forms' fields (page.tsx:695, :703, :1011).
+#[test]
+fn the_edit_forms_fields_are_named_by_their_labels() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    ui.click("auto-row-user_role.md");
+    assert_eq!(
+        ui.fields(),
+        named(&[
+            (LINE, "Search memory files"),
+            (AREA, EDITOR),
+            (LINE, "Description"),
+            (AREA, "Body"),
+        ]),
+        "a memory"
+    );
+    ui.click("rules-row-testing.md");
+    assert_eq!(
+        ui.fields(),
+        named(&[
+            (LINE, "Search memory files"),
+            (AREA, EDITOR),
+            (AREA, "Body"),
+            (LINE, "Description"),
+            (AREA, "Body"),
+        ]),
+        "and a rule (its section is drawn beside the memories')"
+    );
+}
+
+/// Tab and Shift-Tab leave every textarea of the page, as a browser's
+/// `<textarea>` (page.tsx:207, :525, :930): the whole ring is lapped both
+/// ways with both create forms open, through the fields in the DOM's
+/// order.
+#[test]
+fn tab_laps_the_ring_both_ways_through_the_editor_and_the_create_forms() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    ui.click("auto-add");
+    ui.click("rules-add");
+    assert_eq!(ui.fields_that_keep_tab(), []);
+    let forth = ui.lap("tab");
+    assert_eq!(
+        starting_at(fields_of(&forth), "Search memory files"),
+        [
+            (LINE, "Search memory files"),
+            (AREA, EDITOR),
+            (LINE, "Name"),
+            (LINE, "Description"),
+            (LINE, "Filename"),
+            (AREA, "Body"),
+            (LINE, "Filename"),
+            (AREA, "Body"),
+        ]
+    );
+    let back = ui.lap("shift-tab");
+    assert_mirrored(&forth, &back);
+    // Neither key wrote into a field.
+    assert!(!ui.page(|p| p.claude_md.dirty));
+}
+
+/// The same with both edit forms open (page.tsx:704, :1012).
+#[test]
+fn tab_laps_the_ring_both_ways_through_the_edit_forms() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    ui.click("auto-row-user_role.md");
+    ui.click("rules-row-testing.md");
+    assert_eq!(ui.fields_that_keep_tab(), []);
+    let forth = ui.lap("tab");
+    assert_eq!(
+        starting_at(fields_of(&forth), "Search memory files"),
+        [
+            (LINE, "Search memory files"),
+            (AREA, EDITOR),
+            (LINE, "Description"),
+            (AREA, "Body"),
+            (AREA, "Body"),
+        ]
+    );
+    let back = ui.lap("shift-tab");
+    assert_mirrored(&forth, &back);
+}

@@ -102,6 +102,9 @@ tokio.workspace = true
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
+# The probe's text fields (`probe::fields`, U22h5) need the toolkit's
+# `test-support` feature: tests only.
+claudius-a11y = { workspace = true, features = ["test-support"] }
 # The sessions data's unit tests: a scripted `Transport`, and tokio's paused
 # clock for the unread feed's backoff.
 async-trait = "0.1"

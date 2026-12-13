@@ -297,3 +297,15 @@ fn escape_still_closes_once_the_pressed_allow_is_disabled() {
     ui.press("enter");
     assert_eq!(ui.closes(), 2);
 }
+
+/// The modal has no text field in any phase (FilePermissionsModal.tsx):
+/// nothing for U22k4a to name, and no multi-line field to trap Tab.
+#[test]
+fn the_modal_draws_no_text_field() {
+    let mut app = app();
+    let mut ui = open(&mut app, None);
+    assert!(ui.cx.update(|window, _| probe::fields(window)).is_empty());
+    let mut app = self::app();
+    let mut ui = open(&mut app, Some(FixturePriming::first_run()));
+    assert!(ui.cx.update(|window, _| probe::fields(window)).is_empty());
+}

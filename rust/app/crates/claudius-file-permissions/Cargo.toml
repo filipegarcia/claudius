@@ -23,6 +23,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 
 [dev-dependencies]
+# The probe's text fields (`probe::fields`, U22h5) need the toolkit's
+# `test-support` feature: tests only.
+claudius-a11y = { workspace = true, features = ["test-support"] }
 anyhow = "1"
 # The scan's and the marker's temp HOME and data dir.
 tempfile = "3"

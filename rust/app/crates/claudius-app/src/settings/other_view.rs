@@ -30,7 +30,7 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
 
 use super::{EditKind, SettingsScreen, TextEditor, card_plain, catalog_view, field, section_title};
 use crate::ui::{Colors, icon, tooltip};
@@ -446,7 +446,9 @@ impl SettingsScreen {
                             .flex_col()
                             .gap(px(4.))
                             .child(
-                                div()
+                                // Tab and Shift-Tab leave the field, as the
+                                // `<textarea>` (page.tsx:1646, U22i1).
+                                tab_leaves(div())
                                     .debug_selector(move || selector.clone())
                                     .flex()
                                     .flex_col()

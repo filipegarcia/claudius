@@ -21,7 +21,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
 
 use super::{SettingsScreen, card_plain, catalog_view, section_title};
 use crate::ui::{Colors, icon};
@@ -237,7 +237,9 @@ impl SettingsScreen {
                 c,
             ))
             .child(
-                div()
+                // Tab and Shift-Tab leave the field, as the `<textarea>`
+                // (page.tsx:552, U22i1).
+                tab_leaves(div())
                     .debug_selector(|| "settings-raw-textarea".into())
                     .flex()
                     .flex_col()

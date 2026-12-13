@@ -28,9 +28,9 @@ use claudius_workspaces_ui::{
     WorkspaceMenu, WorkspacesData,
 };
 use gpui::{
-    AppContext as _, Bounds, Context, Entity, EventEmitter, IntoElement, KeyDownEvent, KeyUpEvent,
-    Keystroke, Modifiers, Render, TestAppContext, TestDispatcher, VisualTestContext, Window,
-    WindowBounds, WindowOptions, px, size,
+    AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle, IntoElement, KeyDownEvent,
+    KeyUpEvent, Keystroke, Modifiers, Render, TestAppContext, TestDispatcher, VisualTestContext,
+    Window, WindowBounds, WindowOptions, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -1420,4 +1420,253 @@ fn the_code_panel_s_controls_follow_its_field() {
             ),
         }
     }
+}
+
+// ---- text fields (U22k4a) and the Tab ring (U22i1) ---------------------------
+
+/// A stop of the Tab ring: its focus, and its text field's role and name
+/// when it is one.
+type Stop = (FocusHandle, Option<(Role, String)>);
+
+impl<V: 'static, E: Clone> Ui<V, E> {
+    /// The text fields drawn, top to bottom then left to right: the role
+    /// and the accessible name of the editor gpui-component draws for each
+    /// (U22k4a, through U22h5's probe). A field without a label is named
+    /// by its placeholder, and "" is a field with neither.
+    fn fields(&mut self) -> Vec<(Role, String)> {
+        self.cx.update(|window, _| {
+            probe::fields(window)
+                .iter()
+                .map(|f| {
+                    (
+                        f.role().expect("a field's role"),
+                        f.name().unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect()
+        })
+    }
+
+    /// The text field that holds the focus: its role and name.
+    fn focused_field(&mut self) -> Option<(Role, String)> {
+        use gpui_kit::test::TestQueryExt as _;
+        self.cx.update(|window, _| {
+            window
+                .elements()
+                .into_iter()
+                .filter(|e| {
+                    e.path()
+                        .last()
+                        .is_some_and(|id| id.to_string() == "input-state")
+                })
+                .find(|e| e.focused() == Some(true))
+                .map(|e| {
+                    (
+                        e.role().expect("a field's role"),
+                        e.label().unwrap_or_default().to_owned(),
+                    )
+                })
+        })
+    }
+
+    /// The multi-line fields that keep Tab or Shift-Tab for themselves: a
+    /// click in each drawn one, then the key. Each is checked on its own,
+    /// wherever it sits in the ring.
+    fn fields_that_keep_tab(&mut self) -> Vec<(String, &'static str)> {
+        let areas: Vec<_> = self.cx.update(|window, _| {
+            probe::fields(window)
+                .into_iter()
+                .filter(|f| f.role() == Some(Role::MultilineTextInput))
+                .collect()
+        });
+        let mut kept = Vec::new();
+        for area in areas {
+            for key in ["tab", "shift-tab"] {
+                self.cx
+                    .simulate_click(area.bounds.center(), gpui::Modifiers::none());
+                self.settle();
+                let before = self.cx.update(|window, cx| window.focused(cx));
+                assert!(before.is_some(), "a click focuses {:?}", area.name());
+                self.cx.simulate_keystrokes(key);
+                self.settle();
+                if self.cx.update(|window, cx| window.focused(cx)) == before {
+                    kept.push((area.name().unwrap_or_default().to_owned(), key));
+                }
+            }
+        }
+        kept
+    }
+
+    /// One lap of the Tab ring with `key` ("tab" or "shift-tab"), from the
+    /// focused stop back to it: the stop each press lands on. A press that
+    /// leaves the focus where it was is a field that keeps the key: the
+    /// trap this looks for (a walk that only counts forward to a stop
+    /// before the field never sees it, U22kx).
+    #[track_caller]
+    fn lap(&mut self, key: &str) -> Vec<Stop> {
+        let focused = |ui: &mut Self| {
+            ui.cx
+                .update(|window, cx| window.focused(cx))
+                .expect("a focused stop")
+        };
+        let start = focused(self);
+        let mut stops: Vec<Stop> = Vec::new();
+        loop {
+            let before = focused(self);
+            self.cx.simulate_keystrokes(key);
+            self.settle();
+            let now = focused(self);
+            assert!(
+                now != before,
+                "{key} stays in {:?}, after {} stops",
+                self.focused_field(),
+                stops.len()
+            );
+            let field = self.focused_field();
+            let done = now == start;
+            stops.push((now, field));
+            if done {
+                return stops;
+            }
+            assert!(stops.len() < 400, "{key}: the ring does not close");
+        }
+    }
+}
+
+/// The text fields among a lap's stops, in the lap's order.
+fn fields_of(lap: &[Stop]) -> Vec<(Role, &str)> {
+    lap.iter()
+        .filter_map(|(_, f)| f.as_ref().map(|(role, name)| (*role, name.as_str())))
+        .collect()
+}
+
+/// A Shift-Tab lap visits the Tab lap's stops in the opposite order (both
+/// end on the stop they began on).
+#[track_caller]
+fn assert_mirrored(forth: &[Stop], back: &[Stop]) {
+    let handles = |lap: &[Stop]| lap.iter().map(|(h, _)| h.clone()).collect::<Vec<_>>();
+    let (mut f, b) = (handles(forth), handles(back));
+    assert_eq!(f.len(), b.len(), "the two laps have as many stops");
+    assert!(f.len() > 1, "more than one stop");
+    let last = f.len() - 1;
+    f[..last].reverse();
+    assert!(f == b, "Shift-Tab is Tab backwards");
+    for (i, stop) in f.iter().enumerate() {
+        assert!(!f[..i].contains(stop), "stop {i} comes twice in one lap");
+    }
+}
+
+/// A lap's fields from the field named `first` on (a lap starts wherever
+/// the focus was).
+#[track_caller]
+fn starting_at<'a>(fields: Vec<(Role, &'a str)>, first: &str) -> Vec<(Role, &'a str)> {
+    let at = fields
+        .iter()
+        .position(|(_, name)| *name == first)
+        .unwrap_or_else(|| panic!("{first:?} is not among {fields:?}"));
+    let mut fields = fields;
+    fields.rotate_left(at);
+    fields
+}
+
+const LINE: Role = Role::TextInput;
+const AREA: Role = Role::MultilineTextInput;
+
+fn named(fields: &[(Role, &str)]) -> Vec<(Role, String)> {
+    fields.iter().map(|(r, n)| (*r, (*n).to_owned())).collect()
+}
+
+/// The network allow-list sits under a `<div>`, not a `<label>`
+/// (WorkspaceForm.tsx:659): its placeholder names it.
+const DOMAINS: &str = "api.github.com\nregistry.npmjs.org";
+
+/// The form's fields with Advanced and the sandbox open, in the DOM's
+/// order: each named by its `Field`'s `<label>` (WorkspaceForm.tsx:324,
+/// :332, :567-601, :723-741); the letter field has neither a label nor a
+/// placeholder (:385).
+const FORM_FIELDS: [(Role, &str); 11] = [
+    (LINE, "Name"),
+    (LINE, "Root folder (absolute path)"),
+    (LINE, ""),
+    (LINE, "Spend cap (USD)"),
+    (LINE, "Fallback model"),
+    (LINE, "Token budget (soft)"),
+    (LINE, "Max turns"),
+    (AREA, DOMAINS),
+    (AREA, "System prompt append"),
+    (AREA, "Plan-mode instructions"),
+    (AREA, "Additional directories"),
+];
+
+#[test]
+fn the_form_s_fields_are_named_by_their_labels() {
+    let mut app = app();
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    assert_eq!(ui.fields(), named(&FORM_FIELDS[..3]), "Advanced is closed");
+    ui.click("ws-form-advanced");
+    let without: Vec<_> = FORM_FIELDS
+        .iter()
+        .filter(|(_, name)| *name != DOMAINS)
+        .copied()
+        .collect();
+    assert_eq!(ui.fields(), named(&without), "no sandbox, no allow-list");
+    ui.click("ws-form-sandbox");
+    assert_eq!(ui.fields(), named(&FORM_FIELDS));
+}
+
+/// The picker's new-folder field (DirectoryPicker.tsx:414-420) and the
+/// welcome page's code field (WelcomeSplash.tsx:171-173, a password box) have no label:
+/// their placeholders name them.
+#[test]
+fn the_picker_s_and_the_welcome_page_s_fields_are_named_by_their_placeholders() {
+    let mut app = app();
+    let mut ui = picker(&mut app, FixtureWorkspacesData::demo(), Some(PROJECTS));
+    assert_eq!(ui.fields(), [], "no create row yet");
+    ui.click("directory-picker-new-folder");
+    assert_eq!(ui.fields(), named(&[(LINE, "Folder name")]));
+    let mut app = self::app();
+    let mut ui = welcome(&mut app, false, |d| {
+        d.set_oauth_complete(Some(Ok(())));
+        d.hold_oauth(true);
+    });
+    assert_eq!(ui.fields(), [], "no code panel yet");
+    ui.click("welcome-login-btn");
+    ui.data.release_oauth();
+    ui.settle();
+    assert_eq!(phase(&mut ui), (Panel::Code, Phase::WaitingForCode));
+    assert_eq!(
+        ui.fields(),
+        named(&[(
+            Role::PasswordInput,
+            claudius_workspaces_ui::welcome::CODE_PLACEHOLDER
+        )]),
+        "a password field"
+    );
+}
+
+/// Tab and Shift-Tab leave the form's four textareas, as a browser's
+/// `<textarea>` (WorkspaceForm.tsx:659, :724, :733, :742): the dialog's
+/// whole ring is lapped both ways, through the fields in the DOM's order.
+#[test]
+fn tab_laps_the_form_s_ring_both_ways_through_its_textareas() {
+    let mut app = app();
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    ui.click("ws-form-advanced");
+    ui.click("ws-form-sandbox");
+    assert_eq!(ui.fields_that_keep_tab(), []);
+    let forth = ui.lap("tab");
+    assert_eq!(starting_at(fields_of(&forth), "Name"), FORM_FIELDS);
+    let back = ui.lap("shift-tab");
+    assert_mirrored(&forth, &back);
+    // Neither key wrote into a field.
+    let texts = ui.read(|f| {
+        [
+            Field::SandboxDomains,
+            Field::SysAppend,
+            Field::PlanInstr,
+            Field::AddlDirs,
+        ]
+        .map(|field| f.model().field(field).to_owned())
+    });
+    assert_eq!(texts, ["", "", "", ""]);
 }

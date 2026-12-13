@@ -1040,7 +1040,9 @@ fn a_failed_import_shows_its_error() {
     ui.settle();
     assert!(ui.drawn("import-error-text"));
     assert!(ui.drawn("import-log"));
-    assert!(!ui.drawn("import-dialog-subtitle"));
+    // No subtitle of its own: the frame's line says "Claudius"
+    // (Overlay.tsx:167, `subtitle ?? "Claudius"`).
+    assert!(ui.drawn("import-dialog-subtitle"));
     ui.click("import-dialog-close");
     assert!(!ui.drawn("import-dialog"));
 }

@@ -37,7 +37,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
 
 use crate::data::KeybindingsData;
 use crate::page::{KeybindingsPage, Out};
@@ -637,7 +637,9 @@ impl KeybindingsScreen {
             .map(|r| r.state.clone());
         // `rows={28}` at `leading-5`, `p-3`, the border.
         let height = types::RAW_ROWS as f32 * 20. + 24. + 2.;
-        tag(div(), "keybindings-raw".into())
+        // Tab and Shift-Tab leave the field, as the `<textarea>`
+        // (page.tsx:149, U22i1).
+        tab_leaves(tag(div(), "keybindings-raw".into()))
             .flex()
             .flex_col()
             .w_full()

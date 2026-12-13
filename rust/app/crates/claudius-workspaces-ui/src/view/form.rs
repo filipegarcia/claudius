@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
@@ -612,7 +612,10 @@ impl WorkspaceForm {
                         .when_some(name, |i, name| i.aria_label(name)),
                 )
                 .into_any_element(),
-            Some(Text::Area(i)) => input_frame(sel, c)
+            // Tab and Shift-Tab leave the field, as the `<textarea>`s
+            // (WorkspaceForm.tsx:659, :724, :733, :742), and stay in the
+            // dialog (U22i1).
+            Some(Text::Area(i)) => tab_leaves(input_frame(sel, c))
                 .when(mono, |d| d.font_family(fonts::MONO))
                 .child(
                     Textarea::new(i)

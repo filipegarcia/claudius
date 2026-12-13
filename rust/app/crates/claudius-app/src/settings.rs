@@ -1356,8 +1356,18 @@ impl Render for SettingsScreen {
                 cx,
             );
         }
-        for key in [ENV_NEW_KEY, ENV_NEW_VALUE] {
-            self.editor_for(scope, key, EditKind::Text, "", window, cx);
+        // page.tsx:951, :957: the add row's placeholders, which are also
+        // the two fields' names (they have no label).
+        for (key, placeholder) in [(ENV_NEW_KEY, "KEY"), (ENV_NEW_VALUE, "value")] {
+            self.editor_with(
+                scope,
+                key,
+                EditKind::Text,
+                "",
+                Some(placeholder),
+                window,
+                cx,
+            );
         }
         let worktree_text = |field: &str| match draft.get("worktree").and_then(|w| w.get(field)) {
             Some(Value::Array(items)) => items

@@ -17,12 +17,13 @@ use claudius_app::fixture::FixtureShellData;
 use claudius_app::route::Route;
 use claudius_app::settings::SettingsScreen;
 use claudius_app::shell::{Appearance, Shell};
+use claudius_core::settings_patch::SettingsPatch;
 use claudius_gpui_theme::ThemeName;
 use claudius_settings::fixture::FixtureSettingsData;
-use claudius_settings::{Scope, SettingsData};
+use claudius_settings::{Scope, SettingsData, SettingsFuture};
 use gpui::{
-    AppContext as _, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext,
-    TestDispatcher, VisualTestContext, WindowOptions, px, size,
+    AppContext as _, Entity, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -491,12 +492,7 @@ fn the_backup_card_s_buttons_are_named_by_their_text() {
     ui.click("backup-import-paste-toggle");
     button(&ui.find("backup-import-paste-toggle"), "Hide paste");
     // Nothing pasted yet: `disabled`.
-    let submit = ui.find("backup-import-paste-submit");
-    assert_eq!(
-        (submit.role(), submit.name()),
-        (Some(Role::Button), Some("Import pasted JSON"))
-    );
-    assert!(submit.disabled());
+    ui.disabled_button("backup-import-paste-submit", "Import pasted JSON");
 }
 
 #[test]
@@ -579,4 +575,723 @@ fn the_shortcuts_card_s_keybindings_link_is_a_link_the_keyboard_follows() {
     ui.press("enter");
     let after = route(&mut ui);
     assert!(after.contains("Keybindings"), "{before} -> {after}");
+}
+
+// ---- text fields (U22k4a) and the Tab ring (U22i1) ---------------------------
+
+/// A stop of the Tab ring: its focus, and its text field's role and name
+/// when it is one.
+type Stop = (FocusHandle, Option<(Role, String)>);
+
+impl Ui {
+    /// The text fields drawn, top to bottom then left to right: the role
+    /// and the accessible name of the editor gpui-component draws for each
+    /// (U22k4a, through U22h5's probe). A field without a label is named
+    /// by its placeholder, and "" is a field with neither.
+    fn fields(&mut self) -> Vec<(Role, String)> {
+        self.cx.update(|window, _| {
+            probe::fields(window)
+                .iter()
+                .map(|f| {
+                    (
+                        f.role().expect("a field's role"),
+                        f.name().unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect()
+        })
+    }
+
+    /// The text field that holds the focus: its role and name.
+    fn focused_field(&mut self) -> Option<(Role, String)> {
+        use gpui_kit::test::TestQueryExt as _;
+        self.cx.update(|window, _| {
+            window
+                .elements()
+                .into_iter()
+                .filter(|e| {
+                    e.path()
+                        .last()
+                        .is_some_and(|id| id.to_string() == "input-state")
+                })
+                .find(|e| e.focused() == Some(true))
+                .map(|e| {
+                    (
+                        e.role().expect("a field's role"),
+                        e.label().unwrap_or_default().to_owned(),
+                    )
+                })
+        })
+    }
+
+    /// The multi-line fields that keep Tab or Shift-Tab for themselves: a
+    /// click in each drawn one, then the key. Each is checked on its own,
+    /// wherever it sits in the ring.
+    fn fields_that_keep_tab(&mut self) -> Vec<(String, &'static str)> {
+        let areas: Vec<_> = self.cx.update(|window, _| {
+            probe::fields(window)
+                .into_iter()
+                .filter(|f| f.role() == Some(Role::MultilineTextInput))
+                .collect()
+        });
+        let mut kept = Vec::new();
+        for area in areas {
+            for key in ["tab", "shift-tab"] {
+                self.cx
+                    .simulate_click(area.bounds.center(), gpui::Modifiers::none());
+                self.settle();
+                let before = self.cx.update(|window, cx| window.focused(cx));
+                assert!(before.is_some(), "a click focuses {:?}", area.name());
+                self.cx.simulate_keystrokes(key);
+                self.settle();
+                if self.cx.update(|window, cx| window.focused(cx)) == before {
+                    kept.push((area.name().unwrap_or_default().to_owned(), key));
+                }
+            }
+        }
+        kept
+    }
+
+    /// One lap of the Tab ring with `key` ("tab" or "shift-tab"), from the
+    /// focused stop back to it: the stop each press lands on. A press that
+    /// leaves the focus where it was is a field that keeps the key: the
+    /// trap this looks for (a walk that only counts forward to a stop
+    /// before the field never sees it, U22kx).
+    #[track_caller]
+    fn lap(&mut self, key: &str) -> Vec<Stop> {
+        let focused = |ui: &mut Self| {
+            ui.cx
+                .update(|window, cx| window.focused(cx))
+                .expect("a focused stop")
+        };
+        let start = focused(self);
+        let mut stops: Vec<Stop> = Vec::new();
+        loop {
+            let before = focused(self);
+            self.cx.simulate_keystrokes(key);
+            // One frame is enough to draw the new focus, and this page's
+            // ring is long.
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+            self.cx.run_until_parked();
+            let now = focused(self);
+            assert!(
+                now != before,
+                "{key} stays in {:?}, after {} stops",
+                self.focused_field(),
+                stops.len()
+            );
+            let field = self.focused_field();
+            let done = now == start;
+            stops.push((now, field));
+            if done {
+                return stops;
+            }
+            assert!(stops.len() < 400, "{key}: the ring does not close");
+        }
+    }
+}
+
+/// The text fields among a lap's stops, in the lap's order.
+fn fields_of(lap: &[Stop]) -> Vec<(Role, &str)> {
+    lap.iter()
+        .filter_map(|(_, f)| f.as_ref().map(|(role, name)| (*role, name.as_str())))
+        .collect()
+}
+
+/// A Shift-Tab lap visits the Tab lap's stops in the opposite order (both
+/// end on the stop they began on).
+#[track_caller]
+fn assert_mirrored(forth: &[Stop], back: &[Stop]) {
+    let handles = |lap: &[Stop]| lap.iter().map(|(h, _)| h.clone()).collect::<Vec<_>>();
+    let (mut f, b) = (handles(forth), handles(back));
+    assert_eq!(f.len(), b.len(), "the two laps have as many stops");
+    assert!(f.len() > 1, "more than one stop");
+    let last = f.len() - 1;
+    f[..last].reverse();
+    assert!(f == b, "Shift-Tab is Tab backwards");
+    for (i, stop) in f.iter().enumerate() {
+        assert!(!f[..i].contains(stop), "stop {i} comes twice in one lap");
+    }
+}
+
+/// A lap's fields from the field named `first` on (a lap starts wherever
+/// the focus was).
+#[track_caller]
+fn starting_at<'a>(fields: Vec<(Role, &'a str)>, first: &str) -> Vec<(Role, &'a str)> {
+    let at = fields
+        .iter()
+        .position(|(_, name)| *name == first)
+        .unwrap_or_else(|| panic!("{first:?} is not among {fields:?}"));
+    let mut fields = fields;
+    fields.rotate_left(at);
+    fields
+}
+
+const LINE: Role = Role::TextInput;
+const AREA: Role = Role::MultilineTextInput;
+const SEARCH: (Role, &str) = (LINE, "Search settings");
+
+/// The user file with an object under a key the page has no control for:
+/// "Other" draws it as a JSON textarea.
+fn user_file_with_json() -> Value {
+    let mut file = user_file();
+    file["customObj"] = json!({ "a": 1 });
+    file
+}
+
+impl Ui {
+    /// How many drawn text fields have this role and name.
+    fn count(&mut self, role: Role, name: &str) -> usize {
+        self.fields()
+            .iter()
+            .filter(|(r, n)| *r == role && n == name)
+            .count()
+    }
+
+    /// The sliders' accessible names, top to bottom then left to right.
+    /// The probe's `fields` keeps text editors only; a gpui-component
+    /// `Slider` is under gpui-base's test observation too, so gpui-kit's
+    /// own role query reads it.
+    fn sliders(&mut self) -> Vec<String> {
+        use gpui_kit::test::TestQueryExt as _;
+        self.cx.update(|window, _| {
+            window
+                .find_all_by_role(Role::Slider)
+                .iter()
+                .map(|s| s.label().unwrap_or_default().to_owned())
+                .collect()
+        })
+    }
+}
+
+/// Each text field is named as the React page names it: the search by its
+/// `aria-label` (page.tsx:284), a `Field`'s input by its `<label>`
+/// (page.tsx:879-885; the Worktree ones hold their hint paragraph too,
+/// :713-740), the two "Custom threshold" boxes by their `<label htmlFor>`
+/// (RateLimitWarningSection.tsx:77-80, ContextWarningSection.tsx), an
+/// "Other" row by its key (page.tsx:1594, :1643), and a field without a
+/// label by its placeholder (page.tsx:951, :957, :1689).
+#[test]
+fn the_text_fields_are_named_by_their_labels() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file_with_json()));
+    for (role, name, count) in [
+        (SEARCH.0, SEARCH.1, 1),
+        (LINE, "Custom threshold", 2),
+        (LINE, "Model", 1),
+        (LINE, "Status line script", 1),
+        (LINE, "Refresh interval (s)", 1),
+        (LINE, "autoMemoryDirectory", 1),
+        (LINE, "claudeMdExcludes (comma-separated globs)", 1),
+        (
+            LINE,
+            "sparsePaths (comma-separated dirs) Directories to include when creating worktrees, via git sparse-checkout (cone mode). Dramatically faster in large monorepos.",
+            1,
+        ),
+        (
+            LINE,
+            "symlinkDirectories (comma-separated dirs) Directories symlinked from the main repository to each worktree to avoid disk bloat.",
+            1,
+        ),
+        // Environment: the add row's two fields; a row's value field has
+        // no label and no placeholder (page.tsx:925-931), so no name.
+        (LINE, "KEY", 1),
+        (LINE, "value", 1),
+        (LINE, "", 1),
+        // Other: a scalar row, a JSON row (a textarea), the new key.
+        (LINE, "customNum", 1),
+        (AREA, "customObj", 1),
+        (LINE, "newSettingKey", 1),
+    ] {
+        assert_eq!(ui.count(role, name), count, "{role:?} {name:?}");
+    }
+    // The paste box has no label: its placeholder (BackupSection.tsx:205).
+    let paste = "Paste the contents of a previously-exported claudius-backup-*.json here.";
+    assert_eq!(ui.count(AREA, paste), 0);
+    ui.click("backup-import-paste-toggle");
+    assert_eq!(ui.count(AREA, paste), 1);
+    // The raw JSON textarea has neither (page.tsx:552-562): no name, as in
+    // the TS. The search box is not drawn in this mode.
+    ui.click("settings-mode-toggle");
+    assert_eq!(ui.count(AREA, ""), 1);
+    assert_eq!(ui.count(SEARCH.0, SEARCH.1), 0);
+}
+
+/// ChatSizeSection.tsx:220-229: `aria-label={`${label} ${value}${unit}`}`
+/// on each range input, so the name follows the value.
+#[test]
+fn the_chat_size_sliders_are_named_by_their_label_and_value() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    let before = ui.sliders();
+    assert_eq!(before, ["Column width 60rem", "Body text 17px"]);
+    ui.click_node("chat-fit");
+    let after = ui.sliders();
+    assert_eq!(after.len(), 2);
+    assert!(
+        after[0].starts_with("Column width ") && after[0].ends_with("rem"),
+        "{after:?}"
+    );
+    assert_ne!(after[0], before[0], "the fitted width is in the name");
+    assert_eq!(after[1], before[1]);
+}
+
+/// Tab and Shift-Tab leave the raw JSON textarea, as a browser's
+/// `<textarea>` (page.tsx:552): the whole ring (the shell's and the
+/// page's) is lapped both ways through it.
+#[test]
+fn tab_laps_the_ring_both_ways_through_the_raw_json() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.click("settings-mode-toggle");
+    assert_eq!(ui.count(AREA, ""), 1);
+    let screen = ui.screen.clone();
+    let text = |ui: &mut Ui| {
+        ui.cx.read(|cx| {
+            let editor = screen.read(cx).raw_editor(Scope::User).expect("the editor");
+            editor.read(cx).value().to_string()
+        })
+    };
+    let before = text(&mut ui);
+    assert_eq!(ui.fields_that_keep_tab(), []);
+    // The ring is this mode's whole page (the cards that are not the
+    // scope's stay): a window of the usual height draws it faster.
+    ui.cx.simulate_resize(size(px(1440.), px(900.)));
+    ui.settle();
+    let forth = ui.lap("tab");
+    // The two "Custom threshold" boxes stay beside the raw JSON (their
+    // cards are not the scope's).
+    assert_eq!(
+        starting_at(fields_of(&forth), ""),
+        [
+            (AREA, ""),
+            (LINE, "Custom threshold"),
+            (LINE, "Custom threshold")
+        ]
+    );
+    let back = ui.lap("shift-tab");
+    assert_mirrored(&forth, &back);
+    assert_eq!(text(&mut ui), before, "neither key indented the JSON");
+}
+
+/// The same for an "Other" JSON row (page.tsx:1646).
+#[test]
+fn tab_laps_the_ring_both_ways_through_an_other_json_row() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file_with_json()));
+    ui.query("other");
+    assert_eq!(ui.count(AREA, "customObj"), 1);
+    assert_eq!(ui.fields_that_keep_tab(), []);
+    let forth = ui.lap("tab");
+    // The card's fields, after the search box (the filter also keeps a
+    // catalog field or two, which are not this test's).
+    let other: Vec<_> = starting_at(fields_of(&forth), SEARCH.1)
+        .into_iter()
+        .filter(|(_, name)| ["customNum", "customObj", "newSettingKey"].contains(name))
+        .collect();
+    assert_eq!(
+        other,
+        [
+            (LINE, "customNum"),
+            (AREA, "customObj"),
+            (LINE, "newSettingKey")
+        ]
+    );
+    let back = ui.lap("shift-tab");
+    assert_mirrored(&forth, &back);
+    assert!(
+        !ui.read(|s| s.is_dirty(Scope::User)),
+        "neither key edited the row"
+    );
+}
+
+/// The same for the import's paste box (BackupSection.tsx:200). It needs no
+/// `tab_leaves`: it grows with its text (`auto_grow`), and such an editor
+/// does not take Tab; this test is what says so.
+#[test]
+fn tab_laps_the_ring_both_ways_through_the_paste_box() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    ui.query("backup");
+    ui.click("backup-import-paste-toggle");
+    let paste = "Paste the contents of a previously-exported claudius-backup-*.json here.";
+    assert_eq!(ui.count(AREA, paste), 1);
+    assert_eq!(ui.fields_that_keep_tab(), []);
+    let forth = ui.lap("tab");
+    assert_eq!(
+        starting_at(fields_of(&forth), SEARCH.1),
+        [SEARCH, (AREA, paste)]
+    );
+    let back = ui.lap("shift-tab");
+    assert_mirrored(&forth, &back);
+    // Still empty: "Import pasted JSON" stays disabled.
+    assert!(ui.find("backup-import-paste-submit").disabled());
+}
+
+// ---- the import dialog (U22j1) -------------------------------------------------
+
+/// A settings source whose import steps never answer: a step in flight.
+struct Stuck(Arc<FixtureSettingsData>);
+
+impl SettingsData for Stuck {
+    fn settings(&self, scope: Scope, cwd: &str) -> SettingsFuture<Value> {
+        self.0.settings(scope, cwd)
+    }
+    fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SettingsFuture<()> {
+        self.0.save(scope, cwd, settings)
+    }
+    fn export_bundle(&self) -> SettingsFuture<Vec<u8>> {
+        self.0.export_bundle()
+    }
+    fn import_bundle(&self, text: String) -> SettingsFuture<Value> {
+        self.0.import_bundle(text)
+    }
+    fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SettingsFuture<()> {
+        self.0.save_patch(scope, cwd, patch)
+    }
+    fn resolve_import(&self, _: &str, _: i64, _: Value) -> SettingsFuture<Value> {
+        Box::pin(futures::future::pending())
+    }
+    fn cancel_import(&self, import_id: &str) -> SettingsFuture<()> {
+        self.0.cancel_import(import_id)
+    }
+    fn advisor_access(&self) -> SettingsFuture<(bool, bool)> {
+        self.0.advisor_access()
+    }
+}
+
+fn ws(id: &str, name: &str, root: &str) -> Value {
+    json!({ "id": id, "name": name, "rootPath": root })
+}
+
+fn paused_missing_root() -> Value {
+    json!({
+        "state": "paused", "importId": "imp-1", "processed": 1, "total": 3,
+        "pause": { "kind": "missing_root", "wsIndex": 1,
+                   "workspace": ws("wks_a1", "claudius", "/Users/old/claudius") },
+        "log": [{ "workspaceId": "wks_z9", "action": "created" }],
+    })
+}
+
+fn paused_collision() -> Value {
+    json!({
+        "state": "paused", "importId": "imp-1", "processed": 2, "total": 3,
+        "pause": { "kind": "path_collision", "wsIndex": 2,
+                   "incoming": ws("wks_new", "Laptop", "/Users/me/x"),
+                   "existing": ws("wks_old", "x", "/Users/me/x") },
+        "log": [],
+    })
+}
+
+fn done() -> Value {
+    json!({
+        "state": "done", "importId": "imp-1", "processed": 3, "total": 3,
+        "log": [{ "workspaceId": "wks_z9", "action": "created" }],
+    })
+}
+
+fn failed() -> Value {
+    json!({
+        "state": "error", "importId": "imp-2", "error": "bundle version 9 is newer",
+        "log": [{ "workspaceId": "wks_z9", "action": "created" }],
+    })
+}
+
+/// The Settings page with an import started, which answers `script` step
+/// by step (or never answers a step, when `stuck`).
+fn importing(
+    app: &mut TestAppContext,
+    script: Vec<Value>,
+    stuck: bool,
+) -> (Ui, Arc<FixtureSettingsData>) {
+    let data = Arc::new(
+        FixtureSettingsData::new(HashMap::from([(Scope::User, user_file())])).with_import(script),
+    );
+    let source: Arc<dyn SettingsData> = if stuck {
+        Arc::new(Stuck(data.clone()))
+    } else {
+        data.clone()
+    };
+    let mut ui = open(app, source);
+    ui.query("backup");
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.post_bundle("{}".into(), cx)));
+    ui.settle();
+    (ui, data)
+}
+
+impl Ui {
+    /// Whether the focus is inside the dialog's layer (its key context).
+    fn in_dialog(&mut self) -> bool {
+        self.cx.update(|window, _| {
+            window
+                .context_stack()
+                .iter()
+                .any(|c| c.contains(claudius_overlays::view::frame::CONTEXT))
+        })
+    }
+
+    /// Whether the import dialog is open.
+    fn importing(&mut self) -> bool {
+        self.read(|s| s.import_progress().is_some())
+    }
+
+    /// The dialog: a modal `Dialog` named by its title.
+    #[track_caller]
+    fn dialog(&mut self, title: &str) {
+        let d = self.find("import-dialog");
+        assert_eq!((d.role(), d.name()), (Some(Role::Dialog), Some(title)));
+        assert!(d.modal(), "{title}: modal");
+    }
+
+    /// A disabled button: marked, not a tab stop, not clickable.
+    #[track_caller]
+    fn disabled_button(&mut self, id: &str, name: &str) {
+        let b = self.find(id);
+        assert_eq!(
+            (b.role(), b.name()),
+            (Some(Role::Button), Some(name)),
+            "{id}"
+        );
+        assert!(b.disabled() && !b.focusable() && !b.clickable(), "{id}");
+    }
+
+    /// `key`, `n` times: the focus never leaves the dialog.
+    #[track_caller]
+    fn walk_inside(&mut self, key: &str, n: usize) {
+        for i in 0..n {
+            self.keys(key);
+            assert!(self.in_dialog(), "{key} {}: out of the dialog", i + 1);
+        }
+    }
+}
+
+/// ImportHealDialog.tsx:69-74: the frame is the shared overlay's, so a
+/// modal dialog named by its title; :128-137, :185-203: its buttons.
+#[test]
+fn a_paused_import_is_a_modal_dialog_with_named_buttons() {
+    let mut app = app();
+    let (mut ui, _) = importing(&mut app, vec![paused_missing_root()], false);
+    ui.dialog("Import paused \u{2014} needs your input");
+    // Overlay.tsx:183.
+    button(&ui.find("import-dialog-close"), "Close");
+    button(&ui.find("import-heal-pick"), "Pick new folder\u{2026}");
+    button(&ui.find("import-heal-skip"), "Skip this workspace");
+    let cancel = ui.find("import-cancel");
+    button(&cancel, "Cancel import");
+    assert_eq!(
+        cancel.description(),
+        Some("Cancels the remaining steps. Workspaces already imported stay.")
+    );
+    assert_eq!(ui.fields(), [SEARCH].map(|(r, n)| (r, n.to_owned())));
+}
+
+/// ImportHealDialog.tsx:257-291: the collision's three choices; the rename
+/// box has no label (its placeholder names it) and Rename is `disabled`
+/// until it holds a name.
+#[test]
+fn a_collision_s_buttons_and_its_rename_field() {
+    let mut app = app();
+    let (mut ui, _) = importing(&mut app, vec![paused_collision()], false);
+    ui.dialog("Import paused \u{2014} needs your input");
+    button(&ui.find("import-collision-overwrite"), "Overwrite local");
+    button(&ui.find("import-collision-skip"), "Skip");
+    assert_eq!(ui.count(LINE, "Rename incoming\u{2026}"), 1);
+    ui.disabled_button("import-collision-rename", "Rename");
+    ui.type_in("import-collision-rename-input", "Laptop copy");
+    button(&ui.find("import-collision-rename"), "Rename");
+    button(&ui.find("import-cancel"), "Cancel import");
+}
+
+/// ImportHealDialog.tsx:188, :197, :132: `disabled={busy}` while a step
+/// runs; the header's Close stays, and is then the dialog's only stop.
+#[test]
+fn while_a_step_runs_the_dialog_s_buttons_are_disabled_and_tab_only_finds_close() {
+    let mut app = app();
+    let (mut ui, _) = importing(&mut app, vec![paused_missing_root()], true);
+    ui.click("import-heal-skip");
+    ui.disabled_button("import-heal-pick", "Pick new folder\u{2026}");
+    ui.disabled_button("import-heal-skip", "Skip this workspace");
+    ui.disabled_button("import-cancel", "Cancel import");
+    button(&ui.find("import-dialog-close"), "Close");
+    assert!(ui.in_dialog());
+    ui.walk_inside("tab", 3);
+    ui.walk_inside("shift-tab", 3);
+    // The one stop is Close.
+    ui.press("enter");
+    assert!(!ui.importing());
+}
+
+/// ImportHealDialog.tsx:329-334, :356-363.
+#[test]
+fn a_finished_import_is_a_dialog_with_two_close_buttons() {
+    let mut app = app();
+    let (mut ui, data) = importing(&mut app, vec![done()], false);
+    ui.dialog("Import complete");
+    button(&ui.find("import-dialog-close"), "Close");
+    button(&ui.find("import-close"), "Close");
+    // The header's, then the footer's, and round again.
+    assert!(ui.in_dialog());
+    ui.walk_inside("tab", 5);
+    ui.walk_inside("shift-tab", 5);
+    let forth = ui.lap("tab");
+    assert_eq!(forth.len(), 2, "two stops");
+    let back = ui.lap("shift-tab");
+    assert_mirrored(&forth, &back);
+    ui.press("space");
+    assert!(!ui.importing());
+    assert!(data.cancelled().is_empty(), "closing cancels nothing");
+}
+
+/// ImportHealDialog.tsx:370, :392-399.
+#[test]
+fn a_failed_import_is_a_dialog_with_two_close_buttons() {
+    let mut app = app();
+    let (mut ui, _) = importing(&mut app, vec![failed()], false);
+    ui.dialog("Import failed");
+    button(&ui.find("import-dialog-close"), "Close");
+    button(&ui.find("import-close"), "Close");
+    assert!(ui.in_dialog());
+    ui.walk_inside("tab", 1);
+    let forth = ui.lap("tab");
+    assert_eq!(forth.len(), 2, "two stops");
+    let back = ui.lap("shift-tab");
+    assert_mirrored(&forth, &back);
+    ui.walk_inside("tab", 5);
+    ui.press("enter");
+    assert!(!ui.importing());
+}
+
+/// The dialog takes the focus when it opens, and Tab and Shift-Tab cycle
+/// through its own stops in the DOM's order (the header's Close, then the
+/// body's buttons) without ever reaching the page under it.
+#[test]
+fn tab_stays_inside_a_paused_import_and_walks_its_buttons_in_order() {
+    // (the key, how many times, what the pressed stop did)
+    for (key, n, did) in [
+        ("tab", 1, "closed"),
+        ("tab", 2, "asked for a folder"),
+        ("tab", 3, "skipped"),
+        ("tab", 4, "cancelled"),
+        ("tab", 5, "closed"),
+        ("shift-tab", 1, "cancelled"),
+        ("shift-tab", 2, "skipped"),
+        ("shift-tab", 4, "closed"),
+    ] {
+        let mut app = app();
+        let (mut ui, data) = importing(&mut app, vec![paused_missing_root(), done()], false);
+        assert!(ui.in_dialog(), "the dialog has the focus as it opens");
+        ui.walk_inside(key, n);
+        ui.press("enter");
+        let asked = ui.cx.did_prompt_for_paths();
+        let got = if asked {
+            "asked for a folder"
+        } else if !data.cancelled().is_empty() {
+            "cancelled"
+        } else if !data.resolved().is_empty() {
+            "skipped"
+        } else if !ui.importing() {
+            "closed"
+        } else {
+            "nothing"
+        };
+        assert_eq!(got, did, "{key} x {n}");
+    }
+}
+
+/// The collision's ring: Close, Overwrite, Skip, the rename box, (Rename
+/// while a name is typed), Cancel.
+#[test]
+fn tab_walks_a_collision_s_controls_in_order() {
+    let mut app = app();
+    let (mut ui, data) = importing(&mut app, vec![paused_collision(), done()], false);
+    ui.walk_inside("tab", 1);
+    let forth = ui.lap("tab");
+    assert_eq!(forth.len(), 5, "Rename is disabled: five stops");
+    assert_eq!(fields_of(&forth), [(LINE, "Rename incoming\u{2026}")]);
+    let back = ui.lap("shift-tab");
+    assert_mirrored(&forth, &back);
+    assert!(ui.in_dialog());
+    // The fourth stop is the rename box: typing goes to it, and Rename
+    // becomes the fifth.
+    let mut app = self::app();
+    let (mut ui, data2) = importing(&mut app, vec![paused_collision(), done()], false);
+    ui.walk_inside("tab", 4);
+    ui.cx.simulate_input("Laptop copy");
+    ui.settle();
+    ui.walk_inside("tab", 1);
+    ui.press("enter");
+    assert_eq!(
+        data2.resolved(),
+        vec![(
+            "imp-1".to_owned(),
+            2,
+            json!({ "kind": "rename", "newName": "Laptop copy" })
+        )]
+    );
+    assert!(data.resolved().is_empty());
+}
+
+/// A step that replaces the dialog's buttons leaves the focus in the
+/// dialog (the pressed button is gone), so Tab goes on inside it.
+#[test]
+fn the_focus_stays_in_the_dialog_when_a_step_replaces_its_buttons() {
+    let mut app = app();
+    let (mut ui, data) = importing(
+        &mut app,
+        vec![paused_missing_root(), paused_collision(), done()],
+        false,
+    );
+    // Close, "Pick new folder…", then "Skip this workspace".
+    ui.walk_inside("tab", 3);
+    ui.press("space");
+    assert_eq!(data.resolved().len(), 1);
+    assert!(ui.maybe("import-collision-overwrite").is_some());
+    assert!(ui.in_dialog(), "the next pause has the focus");
+    // Close, then "Overwrite local".
+    ui.walk_inside("tab", 2);
+    ui.press("enter");
+    assert_eq!(
+        data.resolved()[1].2,
+        json!({ "kind": "overwrite" }),
+        "Enter on the second stop"
+    );
+    ui.dialog("Import complete");
+    assert!(ui.in_dialog());
+}
+
+/// Overlay.tsx:125-132, :142: Escape and a click on the dimmed layer close
+/// the dialog (they do not cancel the import), and the keyboard is back on
+/// the page.
+#[test]
+fn escape_and_the_dimmed_layer_close_the_dialog_without_cancelling() {
+    let mut app = app();
+    let (mut ui, data) = importing(&mut app, vec![paused_missing_root()], false);
+    ui.keys("escape");
+    assert!(!ui.importing());
+    assert!(ui.maybe("import-dialog").is_none());
+    assert!(data.cancelled().is_empty());
+    // Tab works on the page again.
+    ui.keys("tab");
+    assert!(!ui.in_dialog());
+    assert!(ui.cx.update(|window, cx| window.focused(cx)).is_some());
+
+    let mut app = self::app();
+    let (mut ui, data) = importing(&mut app, vec![paused_missing_root()], false);
+    let layer = ui
+        .cx
+        .debug_bounds("import-dialog-backdrop")
+        .expect("the dimmed layer");
+    ui.cx.simulate_click(
+        layer.origin + gpui::point(px(8.), px(8.)),
+        Modifiers::none(),
+    );
+    ui.settle();
+    assert!(!ui.importing());
+    assert!(data.cancelled().is_empty());
 }

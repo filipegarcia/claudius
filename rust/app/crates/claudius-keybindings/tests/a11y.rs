@@ -304,3 +304,184 @@ fn enter_on_the_raw_toggle_switches_the_view() {
     ui.press("space");
     assert!(!ui.page(|p| p.show_raw));
 }
+
+// ---- text fields (U22k4a) and the Tab ring (U22i1) ---------------------------
+
+/// A stop of the Tab ring: its focus, and its text field's role and name
+/// when it is one.
+type Stop = (FocusHandle, Option<(Role, String)>);
+
+impl Ui {
+    /// The text fields drawn, top to bottom then left to right: the role
+    /// and the accessible name of the editor gpui-component draws for each
+    /// (U22k4a, through U22h5's probe). A field without a label is named
+    /// by its placeholder, and "" is a field with neither.
+    fn fields(&mut self) -> Vec<(Role, String)> {
+        self.cx.update(|window, _| {
+            probe::fields(window)
+                .iter()
+                .map(|f| {
+                    (
+                        f.role().expect("a field's role"),
+                        f.name().unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect()
+        })
+    }
+
+    /// The text field that holds the focus: its role and name.
+    fn focused_field(&mut self) -> Option<(Role, String)> {
+        use gpui_kit::test::TestQueryExt as _;
+        self.cx.update(|window, _| {
+            window
+                .elements()
+                .into_iter()
+                .filter(|e| {
+                    e.path()
+                        .last()
+                        .is_some_and(|id| id.to_string() == "input-state")
+                })
+                .find(|e| e.focused() == Some(true))
+                .map(|e| {
+                    (
+                        e.role().expect("a field's role"),
+                        e.label().unwrap_or_default().to_owned(),
+                    )
+                })
+        })
+    }
+
+    /// The multi-line fields that keep Tab or Shift-Tab for themselves: a
+    /// click in each drawn one, then the key. Each is checked on its own,
+    /// wherever it sits in the ring.
+    fn fields_that_keep_tab(&mut self) -> Vec<(String, &'static str)> {
+        let areas: Vec<_> = self.cx.update(|window, _| {
+            probe::fields(window)
+                .into_iter()
+                .filter(|f| f.role() == Some(Role::MultilineTextInput))
+                .collect()
+        });
+        let mut kept = Vec::new();
+        for area in areas {
+            for key in ["tab", "shift-tab"] {
+                self.cx
+                    .simulate_click(area.bounds.center(), gpui::Modifiers::none());
+                self.settle();
+                let before = self.cx.update(|window, cx| window.focused(cx));
+                assert!(before.is_some(), "a click focuses {:?}", area.name());
+                self.cx.simulate_keystrokes(key);
+                self.settle();
+                if self.cx.update(|window, cx| window.focused(cx)) == before {
+                    kept.push((area.name().unwrap_or_default().to_owned(), key));
+                }
+            }
+        }
+        kept
+    }
+
+    /// One lap of the Tab ring with `key` ("tab" or "shift-tab"), from the
+    /// focused stop back to it: the stop each press lands on. A press that
+    /// leaves the focus where it was is a field that keeps the key: the
+    /// trap this looks for (a walk that only counts forward to a stop
+    /// before the field never sees it, U22kx).
+    #[track_caller]
+    fn lap(&mut self, key: &str) -> Vec<Stop> {
+        let focused = |ui: &mut Self| {
+            ui.cx
+                .update(|window, cx| window.focused(cx))
+                .expect("a focused stop")
+        };
+        let start = focused(self);
+        let mut stops: Vec<Stop> = Vec::new();
+        loop {
+            let before = focused(self);
+            self.cx.simulate_keystrokes(key);
+            self.settle();
+            let now = focused(self);
+            assert!(
+                now != before,
+                "{key} stays in {:?}, after {} stops",
+                self.focused_field(),
+                stops.len()
+            );
+            let field = self.focused_field();
+            let done = now == start;
+            stops.push((now, field));
+            if done {
+                return stops;
+            }
+            assert!(stops.len() < 400, "{key}: the ring does not close");
+        }
+    }
+}
+
+/// The text fields among a lap's stops, in the lap's order.
+fn fields_of(lap: &[Stop]) -> Vec<(Role, &str)> {
+    lap.iter()
+        .filter_map(|(_, f)| f.as_ref().map(|(role, name)| (*role, name.as_str())))
+        .collect()
+}
+
+/// A Shift-Tab lap visits the Tab lap's stops in the opposite order (both
+/// end on the stop they began on).
+#[track_caller]
+fn assert_mirrored(forth: &[Stop], back: &[Stop]) {
+    let handles = |lap: &[Stop]| lap.iter().map(|(h, _)| h.clone()).collect::<Vec<_>>();
+    let (mut f, b) = (handles(forth), handles(back));
+    assert_eq!(f.len(), b.len(), "the two laps have as many stops");
+    assert!(f.len() > 1, "more than one stop");
+    let last = f.len() - 1;
+    f[..last].reverse();
+    assert!(f == b, "Shift-Tab is Tab backwards");
+    for (i, stop) in f.iter().enumerate() {
+        assert!(!f[..i].contains(stop), "stop {i} comes twice in one lap");
+    }
+}
+
+const LINE: Role = Role::TextInput;
+const AREA: Role = Role::MultilineTextInput;
+
+fn named(fields: &[(Role, &str)]) -> Vec<(Role, String)> {
+    fields.iter().map(|(r, n)| (*r, (*n).to_owned())).collect()
+}
+
+/// A binding row's five fields have no label: their placeholders name
+/// them (page.tsx:172-226). The raw JSON textarea has neither a label nor
+/// a placeholder (page.tsx:149-158): no name, as in the TS.
+#[test]
+fn a_row_s_fields_are_named_by_their_placeholders_and_the_raw_json_has_no_name() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureKeybindingsData::demo());
+    let rows = ui.page(|p| p.bindings.len());
+    assert!(rows > 0);
+    let row = [
+        (LINE, "chord (optional)"),
+        (LINE, "key (e.g. ctrl+s)"),
+        (LINE, "command (e.g. submit, interrupt, /clear)"),
+        (LINE, "when (optional, e.g. \"input.focused\")"),
+        (LINE, "args JSON (optional)"),
+    ];
+    assert_eq!(ui.fields(), named(&row.repeat(rows)));
+    ui.click("keybindings-toggle-raw");
+    assert_eq!(ui.fields(), named(&[(AREA, "")]));
+}
+
+/// Tab and Shift-Tab leave the raw JSON textarea, as a browser's
+/// `<textarea>` (page.tsx:149): the whole ring is lapped both ways through
+/// it.
+#[test]
+fn tab_laps_the_ring_both_ways_through_the_raw_json() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureKeybindingsData::demo());
+    ui.click("keybindings-toggle-raw");
+    let before = ui.cx.read(|cx| ui.screen.read(cx).raw_text(cx));
+    assert_eq!(ui.fields_that_keep_tab(), []);
+    let forth = ui.lap("tab");
+    assert_eq!(fields_of(&forth), [(AREA, "")]);
+    let back = ui.lap("shift-tab");
+    assert_mirrored(&forth, &back);
+    // Neither key indented the text.
+    assert_eq!(ui.cx.read(|cx| ui.screen.read(cx).raw_text(cx)), before);
+    assert!(!ui.page(|p| p.dirty));
+}

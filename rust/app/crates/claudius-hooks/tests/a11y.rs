@@ -493,3 +493,268 @@ fn tab_goes_on_to_refresh_add_the_scope_bar_and_the_form() {
     ui.press("space");
     assert!(ui.page(|p| p.form.as_ref().unwrap().is_on(Toggle::Async)));
 }
+
+// ---- text fields (U22k4a) and the Tab ring (U22i1) ---------------------------
+
+/// A stop of the Tab ring: its focus, and its text field's role and name
+/// when it is one.
+type Stop = (FocusHandle, Option<(Role, String)>);
+
+impl Ui {
+    /// The text fields drawn, top to bottom then left to right: the role
+    /// and the accessible name of the editor gpui-component draws for each
+    /// (U22k4a, through U22h5's probe). A field without a label is named
+    /// by its placeholder, and "" is a field with neither.
+    fn fields(&mut self) -> Vec<(Role, String)> {
+        self.cx.update(|window, _| {
+            probe::fields(window)
+                .iter()
+                .map(|f| {
+                    (
+                        f.role().expect("a field's role"),
+                        f.name().unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect()
+        })
+    }
+
+    /// The text field that holds the focus: its role and name.
+    fn focused_field(&mut self) -> Option<(Role, String)> {
+        use gpui_kit::test::TestQueryExt as _;
+        self.cx.update(|window, _| {
+            window
+                .elements()
+                .into_iter()
+                .filter(|e| {
+                    e.path()
+                        .last()
+                        .is_some_and(|id| id.to_string() == "input-state")
+                })
+                .find(|e| e.focused() == Some(true))
+                .map(|e| {
+                    (
+                        e.role().expect("a field's role"),
+                        e.label().unwrap_or_default().to_owned(),
+                    )
+                })
+        })
+    }
+
+    /// The multi-line fields that keep Tab or Shift-Tab for themselves: a
+    /// click in each drawn one, then the key. Each is checked on its own,
+    /// wherever it sits in the ring.
+    fn fields_that_keep_tab(&mut self) -> Vec<(String, &'static str)> {
+        let areas: Vec<_> = self.cx.update(|window, _| {
+            probe::fields(window)
+                .into_iter()
+                .filter(|f| f.role() == Some(Role::MultilineTextInput))
+                .collect()
+        });
+        let mut kept = Vec::new();
+        for area in areas {
+            for key in ["tab", "shift-tab"] {
+                self.cx
+                    .simulate_click(area.bounds.center(), gpui::Modifiers::none());
+                self.settle();
+                let before = self.cx.update(|window, cx| window.focused(cx));
+                assert!(before.is_some(), "a click focuses {:?}", area.name());
+                self.cx.simulate_keystrokes(key);
+                self.settle();
+                if self.cx.update(|window, cx| window.focused(cx)) == before {
+                    kept.push((area.name().unwrap_or_default().to_owned(), key));
+                }
+            }
+        }
+        kept
+    }
+
+    /// One lap of the Tab ring with `key` ("tab" or "shift-tab"), from the
+    /// focused stop back to it: the stop each press lands on. A press that
+    /// leaves the focus where it was is a field that keeps the key: the
+    /// trap this looks for (a walk that only counts forward to a stop
+    /// before the field never sees it, U22kx).
+    #[track_caller]
+    fn lap(&mut self, key: &str) -> Vec<Stop> {
+        let focused = |ui: &mut Self| {
+            ui.cx
+                .update(|window, cx| window.focused(cx))
+                .expect("a focused stop")
+        };
+        let start = focused(self);
+        let mut stops: Vec<Stop> = Vec::new();
+        loop {
+            let before = focused(self);
+            self.cx.simulate_keystrokes(key);
+            self.settle();
+            let now = focused(self);
+            assert!(
+                now != before,
+                "{key} stays in {:?}, after {} stops",
+                self.focused_field(),
+                stops.len()
+            );
+            let field = self.focused_field();
+            let done = now == start;
+            stops.push((now, field));
+            if done {
+                return stops;
+            }
+            assert!(stops.len() < 400, "{key}: the ring does not close");
+        }
+    }
+}
+
+/// The text fields among a lap's stops, in the lap's order.
+fn fields_of(lap: &[Stop]) -> Vec<(Role, &str)> {
+    lap.iter()
+        .filter_map(|(_, f)| f.as_ref().map(|(role, name)| (*role, name.as_str())))
+        .collect()
+}
+
+/// A Shift-Tab lap visits the Tab lap's stops in the opposite order (both
+/// end on the stop they began on).
+#[track_caller]
+fn assert_mirrored(forth: &[Stop], back: &[Stop]) {
+    let handles = |lap: &[Stop]| lap.iter().map(|(h, _)| h.clone()).collect::<Vec<_>>();
+    let (mut f, b) = (handles(forth), handles(back));
+    assert_eq!(f.len(), b.len(), "the two laps have as many stops");
+    assert!(f.len() > 1, "more than one stop");
+    let last = f.len() - 1;
+    f[..last].reverse();
+    assert!(f == b, "Shift-Tab is Tab backwards");
+    for (i, stop) in f.iter().enumerate() {
+        assert!(!f[..i].contains(stop), "stop {i} comes twice in one lap");
+    }
+}
+
+/// A lap's fields from the field named `first` on (a lap starts wherever
+/// the focus was).
+#[track_caller]
+fn starting_at<'a>(fields: Vec<(Role, &'a str)>, first: &str) -> Vec<(Role, &'a str)> {
+    let at = fields
+        .iter()
+        .position(|(_, name)| *name == first)
+        .unwrap_or_else(|| panic!("{first:?} is not among {fields:?}"));
+    let mut fields = fields;
+    fields.rotate_left(at);
+    fields
+}
+
+const LINE: Role = Role::TextInput;
+const AREA: Role = Role::MultilineTextInput;
+
+fn named(fields: &[(Role, &str)]) -> Vec<(Role, String)> {
+    fields.iter().map(|(r, n)| (*r, (*n).to_owned())).collect()
+}
+
+const SEARCH: (Role, &str) = (LINE, "Search hooks");
+const MATCHER: (Role, &str) = (LINE, "Matcher (string, pipe-list, or regex)");
+const TIMEOUT: (Role, &str) = (LINE, "Timeout (seconds)");
+const IF: (Role, &str) = (
+    LINE,
+    "If (rule filter \u{2014} runs only when tool call matches, e.g. Bash(git *))",
+);
+/// The `<label>` holds the hint under the field too (page.tsx:657-668).
+const MODEL: (Role, &str) = (
+    LINE,
+    "Model (optional) An alias like haiku or a full model id.",
+);
+
+/// The add form's fields for each handler type, top to bottom.
+fn form_fields(kind: &str) -> Vec<(Role, &'static str)> {
+    let own: &[(Role, &str)] = match kind {
+        // page.tsx:594.
+        "command" => &[(LINE, "Command"), TIMEOUT],
+        // page.tsx:606, :625.
+        "http" => &[(LINE, "URL"), (AREA, "Headers (JSON)"), TIMEOUT],
+        // page.tsx:639, :657.
+        "prompt" => &[(AREA, "Prompt"), MODEL, TIMEOUT],
+        "agent" => &[(AREA, "What to verify"), MODEL, TIMEOUT],
+        // page.tsx:673, :681: no timeout for an MCP tool.
+        "mcp_tool" => &[
+            (LINE, "MCP tool (mcp__server__tool)"),
+            (AREA, "Arguments (JSON)"),
+        ],
+        _ => unreachable!(),
+    };
+    let mut all = vec![SEARCH, MATCHER];
+    all.extend_from_slice(own);
+    all.push(IF);
+    all
+}
+
+fn with_form(app: &mut TestAppContext, kind: &str) -> Ui {
+    let mut ui = open(app, FixtureHooksData::demo());
+    ui.click("hooks-add");
+    if kind != "command" {
+        ui.click("hook-form-type");
+        ui.click(&format!("hook-form-type-option-{kind}"));
+    }
+    ui
+}
+
+/// The search is named by its `aria-label` (page.tsx:118), each form field
+/// by its `Field`'s `<label>` (page.tsx:797-803), for every handler type;
+/// the three textareas are multi-line fields.
+#[test]
+fn the_text_fields_are_named_by_their_labels() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    assert_eq!(ui.fields(), named(&[SEARCH]), "no form yet");
+    for kind in ["command", "http", "prompt", "agent", "mcp_tool"] {
+        let mut app = self::app();
+        let mut ui = with_form(&mut app, kind);
+        assert_eq!(ui.fields(), named(&form_fields(kind)), "{kind}");
+    }
+}
+
+/// Tab and Shift-Tab leave the form's textareas, as a browser's
+/// `<textarea>` (page.tsx:626, :640, :682): the whole ring is lapped both
+/// ways for each handler type that has one, through the fields in the
+/// DOM's order.
+fn laps_both_ways(kind: &str) {
+    let mut app = app();
+    let mut ui = with_form(&mut app, kind);
+    assert_eq!(ui.fields_that_keep_tab(), [], "{kind}");
+    let forth = ui.lap("tab");
+    assert_eq!(
+        starting_at(fields_of(&forth), SEARCH.1),
+        form_fields(kind),
+        "{kind}"
+    );
+    let back = ui.lap("shift-tab");
+    assert_mirrored(&forth, &back);
+    // Neither key wrote into a field.
+    let screen = ui.screen.clone();
+    let texts = ui.cx.read(|cx| screen.read(cx).texts(cx));
+    assert_eq!(
+        (
+            texts.headers.as_str(),
+            texts.prompt.as_str(),
+            texts.args.as_str()
+        ),
+        ("", "", ""),
+        "{kind}"
+    );
+}
+
+#[test]
+fn tab_laps_the_ring_both_ways_through_the_headers_textarea() {
+    laps_both_ways("http");
+}
+
+#[test]
+fn tab_laps_the_ring_both_ways_through_the_prompt_textarea() {
+    laps_both_ways("prompt");
+}
+
+#[test]
+fn tab_laps_the_ring_both_ways_through_the_agent_s_textarea() {
+    laps_both_ways("agent");
+}
+
+#[test]
+fn tab_laps_the_ring_both_ways_through_the_arguments_textarea() {
+    laps_both_ways("mcp_tool");
+}

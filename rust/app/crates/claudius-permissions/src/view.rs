@@ -44,7 +44,7 @@ use gpui_kit::{
     Subscription, TextRun, Window, div, font, px,
 };
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role};
+use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role, tab_leaves};
 use claudius_dialog::{Ids, PageDialog, Spec};
 
 use crate::data::PermissionsData;
@@ -1384,7 +1384,9 @@ impl PermissionsScreen {
                     .child(s.description()),
             )
             .child(
-                tag(div(), format!("auto-mode-{id}"))
+                // Tab and Shift-Tab leave the field, as the `<textarea>`
+                // (page.tsx:516, U22i1).
+                tab_leaves(tag(div(), format!("auto-mode-{id}")))
                     .relative()
                     .w_full()
                     .h(px(self.auto_area_height(ix)))

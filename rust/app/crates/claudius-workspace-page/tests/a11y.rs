@@ -545,3 +545,52 @@ fn an_enabled_save_is_the_last_tab_stop_and_enter_saves() {
     assert_eq!(patches(&ui), 1);
     assert!(ui.events().contains(&PageEvent::Refresh));
 }
+
+// ---- text fields (U22k4a) ---------------------------
+
+impl Ui {
+    /// The text fields drawn, top to bottom then left to right: the role
+    /// and the accessible name of the editor gpui-component draws for each
+    /// (U22k4a, through U22h5's probe). A field without a label is named
+    /// by its placeholder, and "" is a field with neither.
+    fn fields(&mut self) -> Vec<(Role, String)> {
+        self.cx.update(|window, _| {
+            probe::fields(window)
+                .iter()
+                .map(|f| {
+                    (
+                        f.role().expect("a field's role"),
+                        f.name().unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect()
+        })
+    }
+}
+
+const LINE: Role = Role::TextInput;
+
+/// The search is named by its `aria-label` (page.tsx:405) and each field
+/// by its `<label>`; the letter field has neither a label nor a
+/// placeholder (WorkspaceForm.tsx:385 / page.tsx:513), so no name. The
+/// page has no multi-line field.
+#[test]
+fn the_text_fields_are_named_by_their_labels() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let expected = [
+        "Search settings",
+        "Name",
+        "Root folder (absolute path)",
+        "",
+        "Model",
+        "Branch pattern",
+        "Template",
+        "Test against a branch",
+    ];
+    assert_eq!(
+        ui.fields(),
+        expected.map(|name| (LINE, name.to_owned())),
+        "top to bottom"
+    );
+}

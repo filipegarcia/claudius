@@ -40,7 +40,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_select::{self as select, Answer, PageSelect};
 
@@ -1468,7 +1468,9 @@ impl HooksScreen {
             )
         };
         let area = |sel: &str, input: &Entity<TextareaState>, mono: bool, name: &'static str| {
-            input_frame(format!("hook-form-{sel}"), mono, c)
+            // Tab and Shift-Tab leave the field, as the `<textarea>`s
+            // (page.tsx:626, :640, :682; U22i1).
+            tab_leaves(input_frame(format!("hook-form-{sel}"), mono, c))
                 .child(Textarea::new(input).text_size(px(12.)).aria_label(name))
         };
         let code = |s: &str| div().font_family(fonts::MONO).child(s.to_owned());

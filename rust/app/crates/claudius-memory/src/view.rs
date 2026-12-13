@@ -41,7 +41,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px, relative,
 };
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_select::{self as select, Answer, PageSelect};
 
@@ -1243,7 +1243,9 @@ impl MemoryScreen {
             self.resolved_view(cm.resolved.as_ref(), c)
         } else {
             let area = self.inputs.as_ref().and_then(|i| i.area(Slot::ClaudeMd));
-            tag("claudemd-editor")
+            // Tab and Shift-Tab leave the editor, as the `<textarea>`
+            // (page.tsx:207, U22i1).
+            tab_leaves(tag("claudemd-editor"))
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -1742,7 +1744,9 @@ impl MemoryScreen {
 
     fn area_input(&self, slot: Slot, selector: String, height: Option<f32>, c: &Colors) -> Div {
         let input = self.inputs.as_ref().and_then(|i| i.area(slot));
-        frame(c, false)
+        // Tab and Shift-Tab leave the field, as the `<textarea>`s
+        // (page.tsx:525, :704, :930, :1012; U22i1).
+        tab_leaves(frame(c, false))
             .debug_selector(move || selector.clone())
             .flex()
             .flex_col()
