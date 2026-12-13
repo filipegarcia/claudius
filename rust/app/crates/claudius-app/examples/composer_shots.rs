@@ -18,24 +18,60 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod shots {
     use std::path::{Path, PathBuf};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use claudius_app::data::ShellData;
     use claudius_app::fixture::FixtureShellData;
     use claudius_app::shell::{Appearance, Shell};
     use claudius_app::store::LocalStore;
-    use claudius_chat::TranscriptSource;
     use claudius_chat::fixture::FixtureTranscripts;
-    use claudius_composer::ComposerView;
+    use claudius_chat::{TranscriptChange, TranscriptSource};
+    use claudius_client::effect::{FetchOutcome, FetchRequest};
+    use claudius_client::state::ChatState;
     use claudius_composer::fixture::FixtureComposer;
+    use claudius_composer::{ComposerTarget, ComposerView, SessionCall};
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use claudius_theme::prompt::PromptColor;
+    use futures::channel::{mpsc, oneshot};
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, Keystroke, Modifiers,
-        MouseMoveEvent, PlatformInput, WindowBounds, WindowOptions, px, size,
+        MouseMoveEvent, PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase,
+        WindowBounds, WindowOptions, point, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
+    use serde_json::Value;
+
+    /// The fixture composer, but a `!sleep` command stays in flight: the
+    /// `sudo-running` scene's `bashRunning` (U22g4).
+    struct Held {
+        inner: Arc<FixtureComposer>,
+        bash: Mutex<Vec<oneshot::Sender<FetchOutcome>>>,
+    }
+
+    impl ComposerTarget for Held {
+        fn read(&self, session_id: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
+            self.inner.read(session_id, f)
+        }
+
+        fn subscribe(&self) -> mpsc::UnboundedReceiver<TranscriptChange> {
+            self.inner.subscribe()
+        }
+
+        fn call(&self, session_id: &str, call: SessionCall) -> oneshot::Receiver<Value> {
+            self.inner.call(session_id, call)
+        }
+
+        fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
+            let sleeps = req.body.as_deref().is_some_and(|b| b.contains("sleep"));
+            if req.url.ends_with("/bash") && sleeps {
+                let (tx, rx) = oneshot::channel();
+                self.bash.lock().unwrap().push(tx);
+                return rx;
+            }
+            self.inner.fetch(req)
+        }
+    }
 
     type Setup = fn(&Entity<ComposerView>, &mut gpui::Window, &mut gpui::App);
 
@@ -72,6 +108,8 @@ mod shots {
                 &[("claudius.chatTextPx", "20"), ("claudius.chatColRem", "40")]
             }
             "chat-size-20px" => &[("claudius.chatTextPx", "20")],
+            // U21c2l: the resize handle's pinned height.
+            "resize-pinned" => &[("claudius.prompt.maxHeight", "200")],
             _ => &[],
         }
     }
@@ -221,7 +259,8 @@ mod shots {
                 keys: &["tab"],
                 hover: None,
             },
-            // U22g: Shift-Tab into the queue strip rings a row's last button.
+            // U22g: Shift-Tab into the queue strip rings a row's last button
+            // (past the paperclip and, since U21c2l, the resize handle).
             Scene {
                 name: "focus-queue-row",
                 setup: |view, window, cx| {
@@ -229,7 +268,7 @@ mod shots {
                     submit(view, "Then run the app gate", window, cx);
                 },
                 play: 3,
-                keys: &["shift-tab", "shift-tab"],
+                keys: &["shift-tab", "shift-tab", "shift-tab"],
                 hover: None,
             },
             // U21fx: the pointer resting on the footer's send-now hint
@@ -243,6 +282,101 @@ mod shots {
                 play: 3,
                 keys: &[],
                 hover: Some("composer-send-now-hint"),
+            },
+            // U22g4: the sudo card, its field focused with a password in
+            // it; Run is a button.
+            Scene {
+                name: "sudo-card",
+                setup: |view, window, cx| {
+                    submit(view, "!sudo whoami", window, cx);
+                    let field = view.read(cx).sudo_input().clone();
+                    field.update(cx, |s, cx| s.set_value("hunter2", window, cx));
+                },
+                play: 0,
+                keys: &[],
+                hover: None,
+            },
+            // U22g4: the card while a `!` command runs: Run says
+            // "Running\u{2026}" at half opacity, and the field is disabled.
+            Scene {
+                name: "sudo-running",
+                setup: |view, window, cx| {
+                    submit(view, "!sleep 30", window, cx);
+                    submit(view, "!sudo whoami", window, cx);
+                },
+                play: 0,
+                keys: &[],
+                hover: None,
+            },
+            // U21fx1: a queue row's Edit shows its `title` on hover
+            // (QueueIndicator.tsx:138).
+            Scene {
+                name: "queue-tooltip",
+                setup: |view, window, cx| {
+                    submit(view, "Port the composer's queue strip", window, cx);
+                    submit(view, "Then run the app gate", window, cx);
+                    submit(view, "And summarize what changed", window, cx);
+                },
+                play: 3,
+                keys: &[],
+                hover: Some("queue-edit-0"),
+            },
+            // U21fx1: the keyword hint's `title` (PromptInput.tsx:2418).
+            Scene {
+                name: "keyword-hint-tooltip",
+                setup: |view, window, cx| {
+                    view.update(cx, |v, cx| v.inject("run a workflow", window, cx));
+                },
+                play: 0,
+                keys: &[],
+                hover: Some("composer-hint"),
+            },
+            // U21c2l: the pointer on the resize handle: its bar lights and
+            // its `title` shows (PromptInput.tsx:2050-2053).
+            Scene {
+                name: "resize-hover",
+                setup: |_, _, _| {},
+                play: 0,
+                keys: &[],
+                hover: Some("composer-resize-handle"),
+            },
+            // U21c2l: Shift-Tab twice from the empty box (Send is disabled):
+            // the paperclip, then the handle, with its ring and lit bar.
+            Scene {
+                name: "resize-focus",
+                setup: |_, _, _| {},
+                play: 0,
+                keys: &["shift-tab", "shift-tab"],
+                hover: None,
+            },
+            // U21c2l: a stored height of 200 px (`saved`): the box is that
+            // tall around a one-line draft.
+            Scene {
+                name: "resize-pinned",
+                setup: |view, window, cx| {
+                    view.update(cx, |v, cx| {
+                        v.inject("A pinned composer keeps its height", window, cx)
+                    });
+                },
+                play: 0,
+                keys: &[],
+                hover: None,
+            },
+            // U21c2l: the capped draft after a wheel turn over it: the
+            // editor's own scrollbar, which fades when the scrolling stops
+            // (`shoot` turns the wheel for this scene).
+            Scene {
+                name: "capped-draft-scrolled",
+                setup: |view, window, cx| {
+                    let draft = (1..=20)
+                        .map(|n| format!("{n}. a step of a long plan"))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    view.update(cx, |v, cx| v.inject(&draft, window, cx));
+                },
+                play: 0,
+                keys: &[],
+                hover: None,
             },
         ]
     }
@@ -303,7 +437,10 @@ mod shots {
                 },
             )
         })?;
-        let target = fx.clone();
+        let target: Arc<dyn ComposerTarget> = Arc::new(Held {
+            inner: fx.clone(),
+            bash: Mutex::default(),
+        });
         cx.update(|cx| shell.update(cx, |s, cx| s.set_composer_target(target, cx)));
         draw(&mut cx, handle)?;
         let session = cx
@@ -358,6 +495,29 @@ mod shots {
             })?;
             draw(&mut cx, handle)?;
             cx.advance_clock(Duration::from_millis(600));
+            draw(&mut cx, handle)?;
+        }
+        if scene.name == "capped-draft-scrolled" {
+            // A wheel turn of 120 px down over the box.
+            let at = cx
+                .update_window(handle, |_, window, _| {
+                    claudius_a11y::probe::fields(window)
+                        .first()
+                        .map(|n| n.bounds.center())
+                })?
+                .ok_or_else(|| anyhow::anyhow!("the box isn't drawn"))?;
+            cx.update_window(handle, |_, window, cx| {
+                window.dispatch_event(
+                    PlatformInput::Scroll(ScrollEvent {
+                        position: at,
+                        delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
+                        modifiers: Modifiers::none(),
+                        touch_phase: TouchPhase::Moved,
+                        source: ScrollSource::Pointer,
+                    }),
+                    cx,
+                );
+            })?;
             draw(&mut cx, handle)?;
         }
         let image = cx.capture_screenshot(handle)?;

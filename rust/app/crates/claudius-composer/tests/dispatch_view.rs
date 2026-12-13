@@ -152,7 +152,9 @@ fn open<'a>(
     let h = hosts.clone();
     cx.update(|_, cx| {
         cx.subscribe(&view, move |_, e: &ComposerEvent, _| {
-            let ComposerEvent::Host(host) = e;
+            let ComposerEvent::Host(host) = e else {
+                return;
+            };
             h.lock().unwrap().push(host.clone());
         })
         .detach();

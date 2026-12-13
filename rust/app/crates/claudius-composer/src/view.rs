@@ -63,6 +63,14 @@
 //! [`image_lightbox`], the transcript's lightbox too (U05n: Escape, the X
 //! or a click outside it closes it). Voice dictation is a seam: no mic
 //! button until U07c3.
+//!
+//! The resize handle (U21c2l, [`crate::resize`]) is the 8 px strip over
+//! the frame: a drag pins the text area's height (`userMaxPx`), a double
+//! click or a drag to the bottom gives it back to its content, the arrow
+//! keys move it by 24 px. The pinned height is the window's
+//! `localStorage` item `claudius.prompt.maxHeight`: the host hands it in
+//! ([`ComposerView::set_stored_max_height`]) and takes the writes
+//! ([`ComposerEvent::Store`]).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -78,17 +86,19 @@ use claudius_theme::chat::ChatSize;
 use claudius_theme::prompt::{ComposerState, PromptColor, composer_frame};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, ClipboardEntry, ClipboardItem,
-    Context, Div, Entity, EntityInputHandler as _, ExternalPaths, FocusHandle, Focusable as _,
-    FontWeight, HighlightStyle, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
-    Keystroke, ObjectFit, ParentElement as _, PathPromptOptions, Render, ScrollHandle,
+    Context, DispatchPhase, Div, Entity, EntityInputHandler as _, ExternalPaths, FocusHandle,
+    Focusable as _, FontWeight, HighlightStyle, Hsla, Image, ImageFormat, InteractiveElement as _,
+    IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ObjectFit, ParentElement as _, PathPromptOptions, Pixels, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Subscription, Task,
-    Window, deferred, div, img, px,
+    Window, canvas, deferred, div, img, px,
 };
 use serde_json::json;
 
@@ -98,6 +108,7 @@ use crate::intake;
 use crate::model::{
     AtMenuView, Composer, EmojiMenu, Incoming, Key, Menu, Out, SessionView, SlashMenu,
 };
+use crate::resize;
 use crate::rules::{self, HintState};
 use crate::target::{ComposerTarget, SessionCall};
 use crate::wide_drop::WideDrop;
@@ -157,6 +168,52 @@ pub fn editor_rows(font_px: f32) -> usize {
 /// (PromptInput.tsx:847), instead of stopping at the last whole row.
 pub fn editor_capped(rows: usize, font_px: f32) -> bool {
     rows as f32 * editor_line(font_px) > EDITOR_MAX_PX
+}
+
+/// The height the text area takes for a draft of `rows` wrapped rows with
+/// no pin (`autosize`, PromptInput.tsx:846-847): its rows, one at least,
+/// or [`EDITOR_MAX_PX`] when they are taller than that. It is what
+/// `ta.getBoundingClientRect().height` reads when a drag of the resize
+/// handle starts (:860).
+pub fn editor_height(rows: usize, font_px: f32) -> f32 {
+    if editor_capped(rows, font_px) {
+        EDITOR_MAX_PX
+    } else {
+        rows.max(1) as f32 * editor_line(font_px)
+    }
+}
+
+/// The rows gpui-component's auto-grow may count while the text area is
+/// pinned to `height` px by the resize handle (U21c2l): the whole rows
+/// within it, one at least, so that the box's own least height (its rows)
+/// never passes the pin and `Textarea::h` sets the height exactly.
+pub fn pinned_rows(height: f64, font_px: f32) -> usize {
+    let line = f64::from(editor_line(font_px));
+    if line > 0. && line.is_finite() && height.is_finite() {
+        ((height / line).floor() as usize).max(1)
+    } else {
+        1
+    }
+}
+
+/// `MouseEvent.clientY`: a whole CSS pixel.
+fn client_y(y: Pixels) -> f64 {
+    f64::from(f32::from(y)).floor()
+}
+
+/// The resize handle's hover group (`group`, PromptInput.tsx:2051).
+const RESIZE_GROUP: &str = "composer-resize";
+
+/// A drag of the resize handle (`onResizeHandleDown`'s closure,
+/// PromptInput.tsx:860-862).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ResizeDrag {
+    /// `startHeight`: the text area's height at the press.
+    start_height: f64,
+    /// `startY`.
+    start_y: f64,
+    /// `hardCap`, from the window's height at the press.
+    cap: f64,
 }
 
 /// The text area's font size: `--chat-text`, x0.93 in bash mode
@@ -347,6 +404,9 @@ pub const SUDO_FIELD_LABEL: &str = "Password";
 pub enum ComposerEvent {
     /// A slash command's host half (U07d).
     Host(Host),
+    /// The resize handle's write to the window's `localStorage` (U21c2l):
+    /// [`resize::STORAGE_KEY`] set or removed.
+    Store(resize::Store),
 }
 
 /// What the host knows that `handleSend` reads: whether a model picker
@@ -373,6 +433,17 @@ pub struct ComposerView {
     /// The font size the text area's rows were last fitted to: see
     /// [`Self::fit_editor`].
     editor_fit: Option<f32>,
+    /// `userMaxPx` (U21c2l, [`crate::resize`]): the height the resize
+    /// handle pinned the text area to, whatever its content.
+    user_max: Option<f64>,
+    /// `localStorage`'s [`resize::STORAGE_KEY`] item as the composer last
+    /// knew it: the host's ([`Self::set_stored_max_height`]), then its own
+    /// writes. A new mount reads it again ([`Self::remount`]).
+    stored_max: Option<String>,
+    /// The handle's drag in progress.
+    resize_drag: Option<ResizeDrag>,
+    /// The handle's own focus (`tabIndex={0}`, PromptInput.tsx:2028).
+    resize_focus: FocusHandle,
     applied_rev: u64,
     placeholder: &'static str,
     disabled: bool,
@@ -390,6 +461,9 @@ pub struct ComposerView {
     focus_probe: Option<FocusProbe>,
     /// The sudo card was drawn last frame (its field takes focus on mount).
     sudo_shown: bool,
+    /// The sudo card's own focus: its Tab trap's container (U22g4), and
+    /// where the focus goes when the card mounts with its field disabled.
+    sudo_trap: FocusHandle,
     /// The open picker's scroll, and the row it last scrolled to.
     menu_scroll: ScrollHandle,
     scrolled_to: Option<(&'static str, usize)>,
@@ -532,6 +606,10 @@ impl ComposerView {
             theme,
             chat_size: ChatSize::default(),
             editor_fit: None,
+            user_max: None,
+            stored_max: None,
+            resize_drag: None,
+            resize_focus: cx.focus_handle().tab_stop(true),
             applied_rev: 0,
             placeholder,
             disabled: false,
@@ -542,6 +620,7 @@ impl ComposerView {
             pending_focus: Pending::default(),
             focus_probe: None,
             sudo_shown: false,
+            sudo_trap: cx.focus_handle(),
             menu_scroll: ScrollHandle::new(),
             scrolled_to: None,
             host: HostFacts::default(),
@@ -598,6 +677,11 @@ impl ComposerView {
     /// The sudo modal's password field.
     pub fn sudo_input(&self) -> &Entity<InputState> {
         &self.sudo
+    }
+
+    /// The sudo card's own focus: its Tab trap's container (U22g4).
+    pub fn sudo_focus(&self) -> &FocusHandle {
+        &self.sudo_trap
     }
 
     pub fn toast(&self) -> Option<&str> {
@@ -686,6 +770,10 @@ impl ComposerView {
         self.scrolled_to = None;
         // ModeSelector unmounts with the page.
         self.mode_live.unmount();
+        // A new PromptInput reads `localStorage` again
+        // (PromptInput.tsx:444); a drag in progress was the old one's.
+        self.resize_drag = None;
+        self.pin(resize::read(self.stored_max.as_deref()), cx);
         // `set_value` clears the editor's undo history, as a new textarea
         // has none (`sync_editor` skips an editor already empty, and takes
         // the moved `text_rev` on the next bind).
@@ -901,6 +989,253 @@ impl ComposerView {
     pub fn interrupt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let outs = self.model.interrupt();
         self.run(outs, window, cx);
+    }
+
+    // ------------------------------------------------ the resize handle
+
+    /// The window's `localStorage` item [`resize::STORAGE_KEY`], from the
+    /// host: read as PromptInput's mount reads it (`useState`'s lazy
+    /// init, PromptInput.tsx:444-456). The composer's own writes leave as
+    /// [`ComposerEvent::Store`].
+    pub fn set_stored_max_height(&mut self, raw: Option<&str>, cx: &mut Context<Self>) {
+        self.stored_max = raw.map(str::to_owned);
+        self.pin(resize::read(raw), cx);
+    }
+
+    /// `userMaxPx`: the height the handle pinned the text area to.
+    pub fn user_max_px(&self) -> Option<f64> {
+        self.user_max
+    }
+
+    /// Whether the handle is being dragged.
+    pub fn resizing(&self) -> bool {
+        self.resize_drag.is_some()
+    }
+
+    /// The handle's focus (Tab reaches it; a press on it does not).
+    pub fn resize_focus(&self) -> &FocusHandle {
+        &self.resize_focus
+    }
+
+    /// `setUserMaxPx`, and the effect that re-pins the text area
+    /// (PromptInput.tsx:464-474): its rows are counted against the new
+    /// height at once.
+    fn pin(&mut self, px: Option<f64>, cx: &mut Context<Self>) {
+        if self.user_max == px {
+            return;
+        }
+        self.user_max = px;
+        if let Some(font) = self.editor_fit {
+            let rows = self.grow_rows(font);
+            self.editor.update(cx, |e, cx| e.set_auto_grow(1, rows, cx));
+        }
+        cx.notify();
+    }
+
+    /// The most rows the text area counts for itself at a font size: the
+    /// rows within the pin, else [`editor_rows`].
+    fn grow_rows(&self, font: f32) -> usize {
+        match self.user_max {
+            Some(height) => pinned_rows(height, font),
+            None => editor_rows(font),
+        }
+    }
+
+    /// A `localStorage` write: remembered for the next mount, and handed
+    /// to the host.
+    fn store(&mut self, write: resize::Store, cx: &mut Context<Self>) {
+        self.stored_max = match &write {
+            resize::Store::Set(value) => Some(value.clone()),
+            resize::Store::Remove => None,
+        };
+        cx.emit(ComposerEvent::Store(write));
+    }
+
+    /// `ta.getBoundingClientRect().height`: the pin, else what the draft's
+    /// rows take ([`editor_height`]).
+    fn text_area_height(&self, cx: &App) -> f64 {
+        if let Some(height) = self.user_max {
+            return height;
+        }
+        let rows = self.editor.read(cx).display_map().wrap_row_count();
+        let font = self.editor_fit.unwrap_or(14.);
+        f64::from(editor_height(rows, font))
+    }
+
+    /// `hardCap` (PromptInput.tsx:862) for this window.
+    fn resize_cap(window: &Window) -> f64 {
+        resize::hard_cap(f64::from(f32::from(window.viewport_size().height)))
+    }
+
+    /// `onResizeHandleDown` (PromptInput.tsx:857-862). Its
+    /// `preventDefault` keeps the focus where it is.
+    fn resize_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        window.prevent_default();
+        self.resize_drag = Some(ResizeDrag {
+            start_height: self.text_area_height(cx),
+            start_y: client_y(ev.position.y),
+            cap: Self::resize_cap(window),
+        });
+        cx.notify();
+    }
+
+    /// `onMove` (PromptInput.tsx:863-869): the height follows the pointer.
+    fn resize_moved(&mut self, y: Pixels, cx: &mut Context<Self>) {
+        let Some(d) = self.resize_drag else {
+            return;
+        };
+        let next = resize::dragged(d.start_height, d.start_y, client_y(y), d.cap);
+        self.pin(Some(next), cx);
+    }
+
+    /// `onUp` (PromptInput.tsx:870-894): the height is pinned and stored,
+    /// or, at the reset threshold or under it, given back to the content.
+    fn resize_released(&mut self, y: Pixels, cx: &mut Context<Self>) {
+        let Some(d) = self.resize_drag.take() else {
+            return;
+        };
+        let last = resize::dragged(d.start_height, d.start_y, client_y(y), d.cap);
+        match resize::released(last) {
+            Some(height) => {
+                self.pin(Some(height), cx);
+                self.store(resize::Store::Set(resize::stored(height)), cx);
+            }
+            None => self.reset_max_height(cx),
+        }
+        cx.notify();
+    }
+
+    /// `onResizeHandleDoubleClick` (PromptInput.tsx:899-907): the pin and
+    /// its stored value go, and the text area follows its content again.
+    pub fn reset_max_height(&mut self, cx: &mut Context<Self>) {
+        self.resize_drag = None;
+        self.pin(None, cx);
+        self.store(resize::Store::Remove, cx);
+        cx.notify();
+    }
+
+    /// Arrow Up (`up`) or Down on the focused handle
+    /// (PromptInput.tsx:2031-2046): the height moves by 24 px and is
+    /// stored.
+    pub fn nudge_max_height(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.text_area_height(cx);
+        let next = resize::nudged(current, up, Self::resize_cap(window));
+        self.pin(Some(next), cx);
+        self.store(resize::Store::Set(resize::stored(next)), cx);
+    }
+
+    /// The handle over the frame (PromptInput.tsx:2021-2054): a
+    /// `role="separator"` strip 8 px tall with a 48 px bar, a Tab stop,
+    /// its `title` as tooltip. The bar lights under the pointer and under
+    /// the keyboard focus (`group-hover`, `group-focus-visible`: a press
+    /// never focuses the handle, so its focus is the keyboard's).
+    fn resize_handle(&self, c: &Colors, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let inner = f64::from(f32::from(window.viewport_size().height));
+        let lit = a(c.accent, 60.);
+        let bar = if self.resize_focus.is_focused(window) {
+            lit
+        } else {
+            h(c.border)
+        };
+        let ring = Ring::from(c.accent);
+        div()
+            .id(resize::HANDLE_ID)
+            .debug_selector(|| resize::HANDLE_ID.into())
+            .track_focus(&self.resize_focus)
+            .role(Role::Splitter)
+            .aria_label(resize::HANDLE_LABEL)
+            .aria_orientation(gpui_kit::accesskit::Orientation::Horizontal)
+            .aria_min_numeric_value(resize::MIN_MAX_PX)
+            .aria_max_numeric_value(resize::aria_max(inner))
+            .aria_numeric_value(resize::aria_now(self.user_max))
+            .group(RESIZE_GROUP)
+            .w_full()
+            .h(px(resize::HANDLE_PX))
+            .cursor_ns_resize()
+            // The handle has no `focus:outline-none`: Chromium's own focus
+            // outline, which the toolkit's ring stands in for.
+            .focus_visible(move |s| ring.style(s))
+            .tooltip(tip(resize::HANDLE_TITLE.into()))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                    this.resize_down(ev, window, cx);
+                }),
+            )
+            // `onDoubleClick`: the second release over the handle.
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseUpEvent, _, cx| {
+                    if ev.click_count == 2 {
+                        this.reset_max_height(cx);
+                    }
+                }),
+            )
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                let up = match ev.keystroke.key.as_str() {
+                    "up" => true,
+                    "down" => false,
+                    _ => return,
+                };
+                // Not stopped: the TS's `e.preventDefault()` (:2034) keeps
+                // the page from scrolling, and the key still reaches the
+                // window's `keydown` listeners (an open question card's
+                // Up / Down, AskUserQuestionPrompt.tsx:285-293).
+                this.nudge_max_height(up, window, cx);
+            }))
+            .child(
+                div()
+                    .debug_selector(|| "composer-resize-bar".into())
+                    .mx_auto()
+                    .h(px(resize::HANDLE_BAR_H))
+                    .w(px(resize::HANDLE_BAR_W))
+                    .rounded_full()
+                    .bg(bar)
+                    .group_hover(RESIZE_GROUP, move |s| s.bg(lit)),
+            )
+            .a11y()
+            .into_any_element()
+    }
+
+    /// The drag's `window` listeners (`mousemove`, `mouseup`,
+    /// PromptInput.tsx:895-896), there while a drag is on: the pointer is
+    /// followed anywhere in the window. A move with the button no longer
+    /// down ends the drag there (a release the window never saw).
+    fn resize_listeners(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.resize_drag?;
+        let on_move = cx.entity().downgrade();
+        let on_up = on_move.clone();
+        Some(
+            canvas(
+                |_, _, _| (),
+                move |_, _, window, _| {
+                    window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                        if phase != DispatchPhase::Capture {
+                            return;
+                        }
+                        on_move
+                            .update(cx, |this, cx| {
+                                if ev.pressed_button == Some(MouseButton::Left) {
+                                    this.resize_moved(ev.position.y, cx);
+                                } else {
+                                    this.resize_released(ev.position.y, cx);
+                                }
+                            })
+                            .ok();
+                    });
+                    window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture && ev.button == MouseButton::Left {
+                            on_up
+                                .update(cx, |this, cx| this.resize_released(ev.position.y, cx))
+                                .ok();
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .size_0()
+            .into_any_element(),
+        )
     }
 
     // ----------------------------------------------------- attachments
@@ -1613,7 +1948,9 @@ impl ComposerView {
                             .hover(|d| d.text_color(h(c.foreground)))
                             .children(icon("Send", 12., h(c.muted)))
                             .child(rules::SEND_ALL_NOW)
-                            // QueueIndicator.tsx:74-82.
+                            // QueueIndicator.tsx:74-82; its `title` (:78)
+                            // is the hover tooltip too (U21fx1).
+                            .tooltip(tip(SEND_ALL_TITLE.into()))
                             .pressable(Role::Button, rules::SEND_ALL_NOW, c.accent)
                             .keeps_focus()
                             .aria_description(SEND_ALL_TITLE)
@@ -1657,6 +1994,7 @@ impl ComposerView {
                         .cursor_text()
                         .child(q.text.clone())
                         // QueueIndicator.tsx:93-100: named by the message.
+                        .tooltip(tip(rules::QUEUE_TEXT_TITLE.into()))
                         .pressable(Role::Button, q.text.clone(), c.accent)
                         .keeps_focus()
                         .aria_description(rules::QUEUE_TEXT_TITLE)
@@ -1669,7 +2007,9 @@ impl ComposerView {
                 .child(
                     self.queue_button(("queue-up", i), "ArrowUp", "Up", i > 0, c)
                         .debug_selector(move || format!("queue-up-{i}"))
-                        // QueueIndicator.tsx:103-111 (`disabled={i === 0}`).
+                        // QueueIndicator.tsx:103-111 (`disabled={i === 0}`;
+                        // a disabled button still shows its `title`).
+                        .tooltip(tip(rules::QUEUE_UP_TITLE.into()))
                         .aria_description(rules::QUEUE_UP_TITLE)
                         .map(|d| {
                             if i > 0 {
@@ -1689,6 +2029,7 @@ impl ComposerView {
                     self.queue_button(("queue-down", i), "ArrowDown", "Down", i + 1 < n, c)
                         .debug_selector(move || format!("queue-down-{i}"))
                         // QueueIndicator.tsx:112-120.
+                        .tooltip(tip(rules::QUEUE_DOWN_TITLE.into()))
                         .aria_description(rules::QUEUE_DOWN_TITLE)
                         .map(|d| {
                             if i + 1 < n {
@@ -1708,6 +2049,7 @@ impl ComposerView {
                     self.queue_button(("queue-now", i), "Send", "Send now", true, c)
                         .debug_selector(move || format!("queue-send-now-{i}"))
                         // QueueIndicator.tsx:124-131.
+                        .tooltip(tip(rules::QUEUE_SEND_NOW_TITLE.into()))
                         .pressable(Role::Button, "Send now", c.accent)
                         .keeps_focus()
                         .aria_description(rules::QUEUE_SEND_NOW_TITLE)
@@ -1721,6 +2063,7 @@ impl ComposerView {
                     self.queue_button(("queue-edit", i), "Pencil", "Edit", true, c)
                         .debug_selector(move || format!("queue-edit-{i}"))
                         // QueueIndicator.tsx:134-142.
+                        .tooltip(tip(rules::QUEUE_EDIT_TITLE.into()))
                         .pressable(Role::Button, "Edit", c.accent)
                         .keeps_focus()
                         .aria_description(rules::QUEUE_EDIT_TITLE)
@@ -1734,6 +2077,7 @@ impl ComposerView {
                     self.queue_button(("queue-remove", i), "X", "Remove", true, c)
                         .debug_selector(move || format!("queue-remove-{i}"))
                         // QueueIndicator.tsx:144-151.
+                        .tooltip(tip(rules::QUEUE_REMOVE_TITLE.into()))
                         .pressable(Role::Button, "Remove", c.accent)
                         .keeps_focus()
                         .aria_description(rules::QUEUE_REMOVE_TITLE)
@@ -1811,6 +2155,7 @@ impl ComposerView {
                     .child(hint.label)
                     .child(div().text_color(muted70).child("\u{b7} ignore"))
                     // PromptInput.tsx:2413-2423.
+                    .tooltip(tip(rules::HINT_DISMISS_TITLE.into()))
                     .pressable(
                         Role::Button,
                         format!("{} \u{b7} ignore", hint.label),
@@ -1834,6 +2179,7 @@ impl ComposerView {
                     .child(hint.ignored_label.unwrap_or_default())
                     .child(div().text_color(muted70).child("\u{b7} undo"))
                     // PromptInput.tsx:2424-2440.
+                    .tooltip(tip(rules::HINT_RESTORE_TITLE.into()))
                     .pressable(
                         Role::Button,
                         format!("{} \u{b7} undo", hint.ignored_label.unwrap_or_default()),
@@ -1921,7 +2267,7 @@ impl ComposerView {
         let running = self.model.bash_running();
         Some(
             // `role="dialog" aria-modal="true" aria-label="Enter sudo
-            // password"` (PromptInput.tsx:2512-2514).
+            // password"` (SudoPasswordModal, PromptInput.tsx:2511-2514).
             div()
                 .id("composer-sudo-modal")
                 .role(Role::Dialog)
@@ -1997,14 +2343,30 @@ impl ComposerView {
                                 .bg(a(step("amber-500"), 15.))
                                 .text_size(px(14.))
                                 .text_color(h(step("amber-300")))
-                                .cursor_pointer()
                                 .child(sudo_run_label(running))
-                                .pressable(Role::Button, sudo_run_label(running), c.accent)
-                                .keeps_focus()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.submit_sudo(window, cx);
-                                }))
-                                .a11y(),
+                                // `disabled={running}` with
+                                // `disabled:opacity-50` (:2569-2571): named,
+                                // no press, no Tab stop, so a second Enter
+                                // or click cannot send again (U22g4).
+                                .map(|d| {
+                                    if running {
+                                        d.role(Role::Button)
+                                            .aria_label(sudo_run_label(running))
+                                            .opacity(0.5)
+                                    } else {
+                                        d.cursor_pointer()
+                                            .pressable(
+                                                Role::Button,
+                                                sudo_run_label(running),
+                                                c.accent,
+                                            )
+                                            .keeps_focus()
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.submit_sudo(window, cx);
+                                            }))
+                                    }
+                                })
+                                .a11y_disabled(running),
                         ),
                 )
                 .child(
@@ -2012,17 +2374,26 @@ impl ComposerView {
                         "The password is sent once over a local request and never persisted.",
                     ),
                 )
+                // The TS dialog is a `fixed inset-0` layer over the page
+                // (:2516), so nothing under it can be reached; the native
+                // card is inline, and marked modal all the same. Tab and
+                // Shift-Tab stay inside it (gpui-base's focus trap, as
+                // claudius-overlays' modal frame): the field, Cancel, Run
+                // (U22g4).
+                .focus_trap("composer-sudo-modal", &self.sudo_trap)
                 .a11y_modal(true)
                 .into_any_element(),
         )
     }
 
-    /// `capped`: [`Self::fit_editor`]'s answer for this frame.
+    /// `height`: the text area's fixed height this frame, if it has one:
+    /// the resize handle's pin, else 320 px when [`Self::fit_editor`] says
+    /// the draft is taller than that.
     fn frame(
         &self,
         c: &Colors,
         text: f32,
-        capped: bool,
+        height: Option<f32>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -2092,8 +2463,12 @@ impl ComposerView {
         // A `<textarea>` has no padding (PromptInput.tsx:2242): the
         // extra-small input is gpui-component's only size with none above
         // and below its rows, and its text size is overridden above. Past
-        // 320 px the box is that height exactly (`fit_editor`).
-        let editor = editor.xsmall().when(capped, |e| e.h(px(EDITOR_MAX_PX)));
+        // 320 px the box is that height exactly (`fit_editor`), and a
+        // pinned one is its pin whatever it holds (`autosize`,
+        // PromptInput.tsx:839-845).
+        let editor = editor
+            .xsmall()
+            .when_some(height, |e, height| e.h(px(height)));
         let queue_btn = pending.then(|| {
             div()
                 .id("composer-queue")
@@ -2620,7 +2995,7 @@ impl ComposerView {
         // After this frame: its prepaint is what wraps at the new font.
         cx.defer_in(window, move |this, _, cx| {
             if refit {
-                let rows = editor_rows(font);
+                let rows = this.grow_rows(font);
                 this.editor.update(cx, |e, cx| e.set_auto_grow(1, rows, cx));
                 cx.notify();
             } else if editor_capped(wrapped(this, cx), font) != capped {
@@ -2637,8 +3012,14 @@ impl Render for ComposerView {
         // an effect: this frame), then the queued focus frames land.
         let sudo_up = self.model.sudo_prompt().is_some();
         if sudo_up && !self.sudo_shown {
-            let f = self.sudo.read(cx).focus_handle(cx);
-            window.focus(&f, cx);
+            // A `disabled` field takes no focus (`disabled={running}`,
+            // :2547): the card itself does then, so its Tab trap holds.
+            if self.model.bash_running() {
+                window.focus(&self.sudo_trap, cx);
+            } else {
+                let f = self.sudo.read(cx).focus_handle(cx);
+                window.focus(&f, cx);
+            }
         }
         self.sudo_shown = sudo_up;
         self.land_focus(window, cx);
@@ -2663,7 +3044,13 @@ impl Render for ComposerView {
         if menu.is_none() {
             self.scrolled_to = None;
         }
-        let frame = self.frame(&c, text, capped, window, cx);
+        let height = self
+            .user_max
+            .map(|h| h as f32)
+            .or(capped.then_some(EDITOR_MAX_PX));
+        let frame = self.frame(&c, text, height, window, cx);
+        let handle = self.resize_handle(&c, window, cx);
+        let resize_listeners = self.resize_listeners(cx);
         let footer = self.footer(&c, text, cx);
         let chips = self.chips(&c, cx);
         let lightbox = self.lightbox_view(window, cx);
@@ -2690,6 +3077,7 @@ impl Render for ComposerView {
             // ChatSurface's "Message queued." live region
             // (ChatSurface.tsx:2318) and ModeSelector's
             // (ModeSelector.tsx:120-127), both `sr-only`.
+            .children(resize_listeners)
             .child(sr_status(QUEUE_LIVE_ID, self.model.announcement()))
             .children(
                 (self.mode_shown && self.mode_words.is_some())
@@ -2711,6 +3099,7 @@ impl Render for ComposerView {
                             .children(sudo)
                             .children(chips)
                             .children(lightbox)
+                            .child(handle)
                             .child(frame)
                             .children(menu)
                             .child(footer),
@@ -2792,6 +3181,13 @@ impl ComposerView {
                     div()
                         .id(("composer-image-remove", i))
                         .debug_selector(move || format!("composer-image-remove-{i}"))
+                        // The X is its own `<button>` over the thumbnail's
+                        // corner (PromptInput.tsx:1990-1996): a press on it
+                        // is not one on the thumbnail under it, which
+                        // would open the lightbox and take the focus there
+                        // (U22g2). GPUI clicks every hitbox under the
+                        // pointer unless the upper one occludes.
+                        .occlude()
                         .absolute()
                         .top(px(-6.))
                         .right(px(-6.))

@@ -297,13 +297,26 @@ fn tab_skips_a_disabled_send() {
     let (view, mut cx) = open(&mut app, fx.clone());
     let cx = &mut cx;
     // An empty box: Send is disabled, so Tab from the box wraps to the
-    // first control, the paperclip, and one more Tab is the box again.
+    // first control, the resize handle (U21c2l: `tabIndex={0}`, over the
+    // frame, PromptInput.tsx:2028), then the paperclip, and one more Tab
+    // is the box again.
+    let on_handle = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| view.read(cx).resize_focus().is_focused(window))
+    };
     keys(cx, "tab");
     assert!(!in_box(&view, cx));
+    assert!(on_handle(cx), "the handle is the first stop");
     press(cx, "enter");
     assert_eq!(sends(&fx), Vec::<String>::new(), "nothing to press");
     keys(cx, "tab");
-    assert!(in_box(&view, cx), "attach, then the box: Send was skipped");
+    assert!(!in_box(&view, cx) && !on_handle(cx), "the paperclip");
+    press(cx, "enter");
+    assert_eq!(sends(&fx), Vec::<String>::new(), "nothing to press");
+    keys(cx, "tab");
+    assert!(
+        in_box(&view, cx),
+        "the handle, attach, then the box: Send was skipped"
+    );
 }
 
 #[test]
@@ -344,7 +357,14 @@ fn a_mouse_press_on_a_control_leaves_the_focus_in_the_box() {
     typed(cx, "a draft");
     let calls = fx.calls().len();
     let ids = presses_keep_the_focus(cx);
-    assert_eq!(ids.len(), 15, "{ids:?}");
+    // 15 buttons and the resize handle (U21c2l: its press is
+    // `preventDefault`ed too, PromptInput.tsx:858).
+    assert_eq!(ids.len(), 16, "{ids:?}");
+    assert!(ids.contains(&"composer-resize-handle".to_owned()));
+    // On the handle, that press and its release elsewhere were a drag:
+    // undo its pin.
+    view.update_in(cx, |v, _, cx| v.reset_max_height(cx));
+    settle(cx);
     assert_eq!(queued(&fx), ["alpha", "beta"]);
     assert_eq!(fx.calls().len(), calls, "nothing was clicked");
     assert_eq!(editor_text(&view, cx), "a draft");
@@ -438,8 +458,10 @@ fn shift_tab_walks_back_into_the_queue_and_the_keys_press_its_buttons() {
     send(cx, "running");
     send(cx, "alpha");
     send(cx, "beta");
-    // From the box, backwards: the paperclip, the last row's Remove, its
-    // Edit. Enter lifts the message into the box and focuses it.
+    // From the box, backwards: the paperclip, the resize handle (U21c2l),
+    // the last row's Remove, its Edit. Enter lifts the message into the
+    // box and focuses it.
+    keys(cx, "shift-tab");
     keys(cx, "shift-tab");
     keys(cx, "shift-tab");
     keys(cx, "shift-tab");
@@ -448,7 +470,9 @@ fn shift_tab_walks_back_into_the_queue_and_the_keys_press_its_buttons() {
     assert_eq!(queued(&fx), ["alpha"]);
     assert_eq!(editor_text(&view, cx), "beta");
     assert!(in_box(&view, cx), "a lift focuses the box");
-    // The paperclip, then the remaining row's Remove: Space removes it.
+    // The paperclip, the handle, then the remaining row's Remove: Space
+    // removes it.
+    keys(cx, "shift-tab");
     keys(cx, "shift-tab");
     keys(cx, "shift-tab");
     press(cx, "space");
@@ -719,6 +743,109 @@ fn the_emoji_picker_names_each_option_by_its_glyph_and_shortcode() {
         );
     }
     assert!(in_box(&view, cx));
+}
+
+/// Rests the pointer on the middle of the probed element `id` past the
+/// tooltip delay.
+fn hover_node(cx: &mut VisualTestContext, id: &str) {
+    let b = node(cx, id).bounds.expect("drawn");
+    cx.simulate_mouse_move(b.center(), None, Modifiers::default());
+    settle(cx);
+    cx.executor().advance_clock(Duration::from_millis(600));
+    settle(cx);
+}
+
+/// Takes the pointer off every control.
+fn hover_nothing(cx: &mut VisualTestContext) {
+    cx.simulate_mouse_move(gpui::point(px(1.), px(1.)), None, Modifiers::default());
+    settle(cx);
+    cx.executor().advance_clock(Duration::from_millis(600));
+    settle(cx);
+}
+
+/// U21fx1: each queue strip button's `title` (QueueIndicator.tsx:78-147)
+/// and the two keyword hints' (PromptInput.tsx:2418, :2436) is a hover
+/// tooltip, not only the accessible description.
+#[test]
+fn the_queue_strip_s_buttons_and_the_keyword_hints_show_their_titles_on_hover() {
+    let mut app = app();
+    let fx = fixture();
+    let (_view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    send(cx, "running");
+    send(cx, "alpha");
+    send(cx, "beta");
+    assert_eq!(queued(&fx), ["alpha", "beta"]);
+    let titles = [
+        SEND_ALL_TITLE,
+        rules::QUEUE_TEXT_TITLE,
+        rules::QUEUE_UP_TITLE,
+        rules::QUEUE_DOWN_TITLE,
+        rules::QUEUE_SEND_NOW_TITLE,
+        rules::QUEUE_EDIT_TITLE,
+        rules::QUEUE_REMOVE_TITLE,
+    ];
+    // The TS strings.
+    assert_eq!(
+        titles,
+        [
+            "Send all queued messages now (Ctrl+Enter) \u{2014} running tools move to the background",
+            "Edit (move text back into the prompt)",
+            "Move up in the queue",
+            "Move down in the queue",
+            "Send now \u{2014} skip the queue and run as the very next turn",
+            "Edit \u{2014} pull the text back into the composer",
+            "Remove from the queue",
+        ]
+    );
+    let shown = |cx: &mut VisualTestContext| -> Vec<&'static str> {
+        titles
+            .into_iter()
+            .filter(|t| tooltip_shown(cx, t))
+            .collect()
+    };
+    assert_eq!(shown(cx), Vec::<&str>::new(), "no hover yet");
+    // Every button of both rows, the disabled Up and Down too (a disabled
+    // `<button>` still shows its `title`).
+    let mut cases = vec![("queue-send-all-now".to_owned(), SEND_ALL_TITLE)];
+    for i in 0..2 {
+        for (id, title) in [
+            ("queue-text", rules::QUEUE_TEXT_TITLE),
+            ("queue-up", rules::QUEUE_UP_TITLE),
+            ("queue-down", rules::QUEUE_DOWN_TITLE),
+            ("queue-now", rules::QUEUE_SEND_NOW_TITLE),
+            ("queue-edit", rules::QUEUE_EDIT_TITLE),
+            ("queue-remove", rules::QUEUE_REMOVE_TITLE),
+        ] {
+            cases.push((format!("{id}-{i}"), title));
+        }
+    }
+    assert_eq!(cases.len(), 13);
+    for (id, title) in cases {
+        hover_node(cx, &id);
+        assert_eq!(shown(cx), [title], "{id}");
+        hover_nothing(cx);
+        assert_eq!(shown(cx), Vec::<&str>::new(), "{id}: gone with the pointer");
+    }
+    assert!(node(cx, "queue-up-0").disabled() && node(cx, "queue-down-1").disabled());
+    // A hover pressed nothing.
+    assert_eq!(queued(&fx), ["alpha", "beta"]);
+    // The keyword hints.
+    assert_eq!(rules::HINT_DISMISS_TITLE, "Dismiss this hint");
+    assert_eq!(rules::HINT_RESTORE_TITLE, "Restore this hint");
+    typed(cx, "run a workflow");
+    assert!(!tooltip_shown(cx, rules::HINT_DISMISS_TITLE));
+    hover_node(cx, "composer-hint");
+    assert!(tooltip_shown(cx, rules::HINT_DISMISS_TITLE));
+    assert!(!tooltip_shown(cx, rules::HINT_RESTORE_TITLE));
+    hover_nothing(cx);
+    assert!(!tooltip_shown(cx, rules::HINT_DISMISS_TITLE));
+    click(cx, "composer-keyword-hint-active");
+    hover_nothing(cx);
+    assert!(!tooltip_shown(cx, rules::HINT_RESTORE_TITLE));
+    hover_node(cx, "composer-hint");
+    assert!(tooltip_shown(cx, rules::HINT_RESTORE_TITLE));
+    assert!(!tooltip_shown(cx, rules::HINT_DISMISS_TITLE));
 }
 
 /// The box and the sudo field are named by their placeholders, as the

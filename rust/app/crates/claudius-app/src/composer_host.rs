@@ -449,7 +449,18 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ComposerEvent::Host(h) = e;
+        let h = match e {
+            ComposerEvent::Host(h) => h,
+            // The resize handle's `localStorage` write (U21c2l).
+            ComposerEvent::Store(write) => {
+                use claudius_composer::resize::{STORAGE_KEY, Store};
+                match write {
+                    Store::Set(value) => self.store.set(STORAGE_KEY, value),
+                    Store::Remove => self.store.remove(STORAGE_KEY),
+                }
+                return;
+            }
+        };
         match h.clone() {
             Host::Help { topic } => self.open_help(topic, window, cx),
             Host::Navigate(url) => {

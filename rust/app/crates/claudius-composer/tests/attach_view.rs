@@ -579,6 +579,65 @@ fn removing_the_zoomed_image_closes_the_lightbox() {
     );
 }
 
+/// U22g2: the X sits over the thumbnail's corner (`-right-1.5 -top-1.5`,
+/// PromptInput.tsx:1992), so its middle is inside the thumbnail. A click
+/// there is the X's alone: the image goes, no lightbox opens, and the focus
+/// stays in the box instead of going to the lightbox's handle.
+#[test]
+fn the_chips_x_does_not_click_the_thumbnail_under_it() {
+    let dir = Scratch::new("xonly");
+    let t = Target::new(&dir.0);
+    let mut app = app();
+    let (view, cx) = open(&mut app, &t);
+    for _ in 0..2 {
+        paste(
+            cx,
+            ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, png())),
+        );
+    }
+    let kept = images(&view, cx)[1].id.clone();
+    let in_box = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| gpui::Focusable::focus_handle(view.read(cx), cx).is_focused(window))
+    };
+    assert!(in_box(cx), "an attached image focuses the box");
+    // The X's middle is over the thumbnail: the case the task is about.
+    let x = cx.debug_bounds("composer-image-remove-0").expect("drawn");
+    let thumb = cx.debug_bounds("composer-image-zoom-0").expect("drawn");
+    assert!(thumb.contains(&x.center()), "{x:?} over {thumb:?}");
+    // A press on it, before the release: nothing opened.
+    cx.simulate_mouse_down(x.center(), gpui::MouseButton::Left, Modifiers::default());
+    settle(cx);
+    cx.simulate_mouse_up(x.center(), gpui::MouseButton::Left, Modifiers::default());
+    settle(cx);
+    assert_eq!(
+        images(&view, cx)
+            .iter()
+            .map(|i| i.id.clone())
+            .collect::<Vec<_>>(),
+        [kept],
+        "the X removed its image"
+    );
+    assert_eq!(
+        cx.update(|_, cx| view.read(cx).lightbox().map(str::to_owned)),
+        None,
+        "no lightbox"
+    );
+    assert!(cx.debug_bounds("composer-lightbox").is_none());
+    assert!(
+        !cx.update(|window, cx| view.read(cx).lightbox_focus().is_focused(window)),
+        "the lightbox's handle did not take the focus"
+    );
+    assert!(in_box(cx), "the focus stays in the box");
+    // The thumbnail itself still opens the lightbox, clear of the X.
+    let thumb = cx.debug_bounds("composer-image-zoom-0").expect("drawn");
+    cx.simulate_click(
+        gpui::point(thumb.left() + px(8.), thumb.bottom() - px(8.)),
+        Modifiers::default(),
+    );
+    settle(cx);
+    assert!(cx.debug_bounds("composer-lightbox").is_some());
+}
+
 #[test]
 fn an_image_chips_buttons_are_named_by_their_titles() {
     // U22g: the thumbnail and its X are image / icon buttons named by

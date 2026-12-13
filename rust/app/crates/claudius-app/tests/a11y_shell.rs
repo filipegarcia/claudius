@@ -731,12 +731,17 @@ fn tab_walks_rail_then_side_nav_then_tabs_then_page_then_composer() {
     // names one. Nine footer buttons here (five prompts, one
     // with no text to copy), so 13 or 14.
     assert!(matches!(count("page"), 13 | 14), "{runs:?}");
-    // The paperclip, the box, and Stop: this tab's turn is running
-    // (U22g).
-    assert_eq!(count("composer"), 3, "{:?}", composer_stops(cx));
+    // The resize handle over the frame (U21c2l: `tabIndex={0}`,
+    // PromptInput.tsx:2028), the paperclip, the box, and Stop: this tab's
+    // turn is running (U22g).
+    assert_eq!(count("composer"), 4, "{:?}", composer_stops(cx));
     assert_eq!(
         composer_stops(cx),
-        ["composer-attach", "composer-interrupt"]
+        [
+            "composer-attach",
+            "composer-interrupt",
+            "composer-resize-handle"
+        ]
     );
     // Back, forward, appearance.
     assert_eq!(count("other"), 3);

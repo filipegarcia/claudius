@@ -38,6 +38,9 @@
 //! - [`wide_drop`] (U07c4): the whole-chat drop zone's `dragOver`; the
 //!   host's chat container takes the drops and draws the view's overlay.
 //!
+//! - [`resize`] (U21c2l): the drag-to-resize handle's rules
+//!   (`userMaxPx`: its bounds, the reset gestures, the stored height).
+//!
 //! - [`focus`] (U07f, U07h): PromptInput's focus rules (the box takes focus
 //!   when the session becomes ready and when the window regains focus,
 //!   not from another text field or under a permission card) and the
@@ -50,6 +53,7 @@ pub mod focus;
 pub mod intake;
 pub mod mention;
 pub mod model;
+pub mod resize;
 pub mod rules;
 pub mod slash;
 pub mod target;
