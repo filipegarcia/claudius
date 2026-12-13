@@ -13,8 +13,8 @@
 //! - [`find`] / [`find_all`] / [`all`]: the nodes drawn in a window's last
 //!   frame by elements wrapped in [`crate::A11yExtra`] (while [`enable`] is
 //!   on for the thread) or in [`probed`] (always). Each is recorded after the
-//!   element's prepaint, keyed by its element-id path, and is gone once a
-//!   frame no longer draws it.
+//!   element's prepaint, keyed by its window and its element-id path, and
+//!   is gone once a frame no longer draws it.
 //!
 //! It sees the whole `accesskit::Node` those two calls write: role, name,
 //! description, value, toggled / expanded / selected, the Focus and Click
@@ -37,20 +37,51 @@
 //!
 //! Whole-window tree dumps need GPUI's test window to turn accessibility on:
 //! U22a (the decision) and U22n (the dump).
+//!
+//! # Text fields (U22h5)
+//!
+//! A gpui-component `Input` / `Textarea` is not an element a page can wrap:
+//! it hands its `aria_label` to its state, and the state's own view draws
+//! the editor element that carries the role, the name and the placeholder
+//! (gpui-component `input/input.rs` ~755-766, gpui-base
+//! `input/base/state.rs` ~5266-5275). gpui-base registers that editor with
+//! its own test observation (`.test_support()`, `state.rs` ~5443), which
+//! only exists with its `test-support` feature. With this crate's
+//! `test-support` feature (which turns gpui-kit's on), [`fields`] and
+//! [`field`] read it: the role, name, placeholder and value of every text
+//! field drawn in the window's last frame.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use gpui_kit::{
-    Bounds, Element, GlobalElementId, IntoElement, Pixels, Role, Window, WindowId,
+    Bounds, Element, GlobalElementId, IntoElement, Pixels, Role, Window,
     accesskit::{self, Action, Invalid, Live, Toggled},
 };
 
 use crate::extra::A11yExtra;
 
+/// Which window a node was drawn in: the address of the window's own text
+/// system, as gpui-base's test observation keys its windows
+/// (`test_support.rs`, `window_key`).
+///
+/// Not the `WindowId`: that counts from the same start in every `App`, so
+/// two apps on one thread (a test that builds a second `TestAppContext`
+/// while the first is alive) both call their first window by the same id,
+/// and the second window's queries found the first one's nodes too: a
+/// control "recorded twice at the same path", and [`find`] refusing it as
+/// ambiguous (U22k3). Each window owns its text system for as long as it
+/// lives, and a node is dropped with the window that drew it, so an
+/// address is never shared by two windows that both have nodes.
+type WindowKey = usize;
+
+fn window_key(window: &Window) -> WindowKey {
+    Rc::as_ptr(window.text_system()) as usize
+}
+
 thread_local! {
     static ENABLED: Cell<bool> = const { Cell::new(false) };
-    static REGISTRY: RefCell<Vec<(WindowId, Weak<Slot>)>> = const { RefCell::new(Vec::new()) };
+    static REGISTRY: RefCell<Vec<(WindowKey, Weak<Slot>)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Every [`crate::A11yExtra`] drawn on this thread from now on records its
@@ -117,7 +148,7 @@ pub fn find_path(window: &Window, suffix: &[&str]) -> Option<Snapshot> {
 /// Every probed element drawn in `window`'s last frame, in the order they
 /// were first drawn.
 pub fn all(window: &Window) -> Vec<Snapshot> {
-    let win = window.window_handle().window_id();
+    let win = window_key(window);
     REGISTRY.with(|r| {
         let mut r = r.borrow_mut();
         r.retain(|(_, slot)| slot.strong_count() > 0);
@@ -142,7 +173,7 @@ pub(crate) fn record<E: Element>(
 ) {
     let path = id.iter().map(ToString::to_string).collect();
     let snapshot = Snapshot::of(element, path, Some(bounds));
-    let win = window.window_handle().window_id();
+    let win = window_key(window);
     window.with_element_state(id, |slot: Option<Rc<Slot>>, _| {
         let slot = slot.unwrap_or_else(|| {
             let slot = Rc::new(Slot(RefCell::new(snapshot.clone())));
@@ -265,4 +296,96 @@ impl Snapshot {
     pub fn required(&self) -> bool {
         self.node.is_required()
     }
+}
+
+/// The id gpui-base gives every input's editor element (`input/base/
+/// state.rs`, `EDITOR_ELEMENT_ID`; private there). `tests/fields.rs` fails
+/// on a gpui-kit that renames it: no field is found.
+#[cfg(feature = "test-support")]
+const EDITOR_ID: &str = "input-state";
+
+/// A text field (a gpui-component `Input` or `Textarea`) as its editor was
+/// drawn: see the [module docs](self#text-fields-u22h5).
+#[cfg(feature = "test-support")]
+#[derive(Clone, Debug)]
+pub struct Field {
+    /// The editor's id path (outermost first; its own id, last, is
+    /// gpui-base's).
+    pub path: Vec<String>,
+    /// Where the editor was laid out.
+    pub bounds: Bounds<Pixels>,
+    role: Option<Role>,
+    name: Option<String>,
+    placeholder: Option<String>,
+    value: Option<String>,
+}
+
+#[cfg(feature = "test-support")]
+impl Field {
+    /// `TextInput`, `MultilineTextInput`, `SearchInput`, …; `None` for a
+    /// field made presentational.
+    pub fn role(&self) -> Option<Role> {
+        self.role
+    }
+
+    /// The accessible name: the field's `aria_label`, else its
+    /// placeholder (gpui-component's fallback).
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// The placeholder.
+    pub fn placeholder(&self) -> Option<&str> {
+        self.placeholder.as_deref()
+    }
+
+    /// The text in the field; `None` when it exposes none (a password).
+    pub fn value(&self) -> Option<&str> {
+        self.value.as_deref()
+    }
+}
+
+/// Every text field drawn in `window`'s last frame, top to bottom, then
+/// left to right.
+#[cfg(feature = "test-support")]
+pub fn fields(window: &Window) -> Vec<Field> {
+    use gpui_kit::test::TestQueryExt as _;
+
+    window
+        .elements()
+        .into_iter()
+        .filter(|e| {
+            e.path()
+                .last()
+                .is_some_and(|id| id.to_string() == EDITOR_ID)
+        })
+        .map(|e| Field {
+            path: e.path().iter().map(ToString::to_string).collect(),
+            bounds: e.bounds(),
+            role: e.role(),
+            name: e.label().map(str::to_owned),
+            placeholder: e.placeholder().map(str::to_owned),
+            value: e.value().map(str::to_owned),
+        })
+        .collect()
+}
+
+/// The drawn text field whose accessible name is `name`.
+///
+/// # Panics
+///
+/// If more than one drawn field has that name: use [`fields`].
+#[cfg(feature = "test-support")]
+pub fn field(window: &Window, name: &str) -> Option<Field> {
+    let mut found: Vec<Field> = fields(window)
+        .into_iter()
+        .filter(|f| f.name() == Some(name))
+        .collect();
+    assert!(
+        found.len() < 2,
+        "{} drawn text fields are named {name:?}: {:?}",
+        found.len(),
+        found.iter().map(|f| f.path.join("/")).collect::<Vec<_>>()
+    );
+    found.pop()
 }

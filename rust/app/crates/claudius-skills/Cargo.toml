@@ -30,6 +30,9 @@ tokio.workspace = true
 unicode-normalization = "0.1"
 
 [dev-dependencies]
+# The probe's text fields (`probe::fields`, U22h5) need the toolkit's
+# `test-support` feature: tests only.
+claudius-a11y = { workspace = true, features = ["test-support"] }
 anyhow = "1"
 # The answer readers' tests build `Response`s.
 bytes = "1"

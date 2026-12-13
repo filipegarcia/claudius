@@ -721,6 +721,40 @@ fn the_emoji_picker_names_each_option_by_its_glyph_and_shortcode() {
     assert!(in_box(&view, cx));
 }
 
+/// The box and the sudo field are named by their placeholders, as the
+/// TS's label-less `<textarea>` and `<input>` are (PromptInput.tsx:2551):
+/// read from the editors gpui-component draws (U22h5's probe; U22g could
+/// not see them).
+#[test]
+fn the_box_and_the_sudo_field_are_named_by_their_placeholders() {
+    let mut app = app();
+    let fx = fixture();
+    let (_view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    let fields = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| {
+            probe::fields(window)
+                .iter()
+                .map(|f| (f.role(), f.name().unwrap_or_default().to_owned()))
+                .collect::<Vec<_>>()
+        })
+    };
+    let the_box = (
+        Some(Role::MultilineTextInput),
+        "Message Claudius \u{2014} / for commands, @ for files/agents, drop or paste images, ! for shell"
+            .to_owned(),
+    );
+    assert_eq!(fields(cx), std::slice::from_ref(&the_box));
+    send(cx, "!sudo whoami");
+    let all = fields(cx);
+    assert_eq!(all.len(), 2, "the box and the card's field: {all:?}");
+    assert!(all.contains(&the_box));
+    assert!(
+        all.contains(&(Some(Role::PasswordInput), "Password".to_owned())),
+        "{all:?}"
+    );
+}
+
 // --------------------------------------------------------- the sudo card
 
 #[test]

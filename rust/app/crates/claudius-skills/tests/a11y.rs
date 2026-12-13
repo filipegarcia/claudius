@@ -425,3 +425,29 @@ fn the_search_field_and_the_editor_are_stops_and_tab_leaves_the_textarea() {
         ui.data.calls()
     );
 }
+
+/// The text fields drawn, top to bottom, as the editors gpui-component
+/// draws name them (U22k4, through U22h5's probe).
+fn field_names(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|window, _| {
+        probe::fields(window)
+            .iter()
+            .map(|f| f.name().unwrap_or_default().to_owned())
+            .collect()
+    })
+}
+
+/// The search box carries the TS's `aria-label`; the editor's textarea has
+/// no name, as in the TS (a mirrored quirk).
+#[test]
+fn the_search_field_is_named() {
+    let mut ui = open(&mut app(), FixtureSkillsData::demo());
+    assert_eq!(field_names(&mut ui.cx), ["Search skills", ""]);
+    let search = ui
+        .cx
+        .update(|window, _| probe::field(window, "Search skills"))
+        .expect("the search box");
+    assert_eq!(search.role(), Some(Role::TextInput));
+    // The TS gives it the same words as its placeholder.
+    assert_eq!(search.placeholder(), Some("Search skills"));
+}

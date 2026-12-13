@@ -21,6 +21,10 @@
 //!   unless the [`Ring`] is [`Ring::outer`]: see [`Place`].
 //! - `on_click` also gives the node AccessKit's Click action, so VoiceOver's
 //!   VO-Space presses it.
+//! - Inside a scroll area that follows the keyboard
+//!   ([`crate::FocusScroll::scroll_focus_into_view`]), a control Tab focuses
+//!   is scrolled into view, when its chain ends in a [`crate::A11yExtra`]
+//!   (`.a11y()`, …): see [`crate::scroll`].
 //! - With your own `track_focus(&handle)`, make the handle itself a tab stop
 //!   (`cx.focus_handle().tab_stop(true)`): GPUI applies the builder's
 //!   `tab_stop` only to the handle it creates for a `focusable()` element
@@ -32,6 +36,8 @@ use gpui_kit::{
     BoxShadow, Hsla, Role, SharedString, StatefulInteractiveElement, StyleRefinement, Styled,
     accesskit::Toggled, px,
 };
+
+use crate::scroll;
 
 /// The focus ring's width: Tailwind's `ring-2`, and about what Chromium's
 /// default `:focus-visible` outline draws on the React UI's buttons that
@@ -136,11 +142,17 @@ pub trait Pressable: StatefulInteractiveElement + Styled + Sized {
     /// `aria-label` (or its text, or its `title` for an icon button).
     fn pressable(self, role: Role, label: impl Into<SharedString>, ring: impl Into<Ring>) -> Self {
         let ring = ring.into();
-        self.role(role)
+        let mut this = self
+            .role(role)
             .aria_label(label)
             .focusable()
             .tab_stop(true)
-            .focus_visible(move |s| ring.style(s))
+            .focus_visible(move |s| ring.style(s));
+        // Tab's release arrives where the focus now is: inside a scroll
+        // area that follows the keyboard, that scrolls this control into
+        // view (see `crate::scroll`).
+        let id = this.interactivity().element_id.clone();
+        this.capture_key_up(move |event, window, cx| scroll::arm(&id, event, window, cx))
     }
 
     /// A switch or checkbox's state (`aria-checked` / `aria-pressed`): `true`

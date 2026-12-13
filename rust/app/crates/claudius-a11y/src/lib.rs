@@ -28,6 +28,15 @@
 //!   from an element in hand ([`probe::node_of`]) or as drawn in a window
 //!   ([`probe::find`], for elements wrapped in [`A11yExtra`] or
 //!   [`probe::Probe`]). See [`probe`] for what it can't see.
+//!   With the crate's `test-support` feature it also reads the text fields
+//!   gpui-component draws ([`probe::fields`], U22h5).
+//! - [`scroll`]: a control Tab focuses is scrolled into view, inside a
+//!   scroll area marked with [`FocusScroll::scroll_focus_into_view`]
+//!   (U22k2).
+//!
+//! The `test-support` feature is for `[dev-dependencies]` only. It turns
+//! gpui-kit's own `test-support` on, and with it every [`A11yExtra`] around
+//! a `Stateful<Div>` is also seen by gpui-kit's test queries (U21b1).
 //!
 //! The ratchet (`tests/ratchet.rs`) counts each crate's `.on_click(` on
 //! elements that are neither pressable nor a gpui-base control, against a
@@ -37,9 +46,11 @@ pub mod announce;
 pub mod extra;
 pub mod press;
 pub mod probe;
+pub mod scroll;
 
 pub use announce::{Announcer, Politeness};
 pub use extra::{A11yExt, A11yExtra};
 pub use gpui_kit::Role;
 pub use gpui_kit::accesskit::{Invalid, Live, Toggled};
 pub use press::{Place, Pressable, Ring};
+pub use scroll::{FocusScroll, FocusScrolled};

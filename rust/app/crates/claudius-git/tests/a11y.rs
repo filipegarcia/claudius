@@ -19,7 +19,8 @@ use claudius_git::view::{GitEvent, GitScreen};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
     AppContext as _, Entity, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    MouseButton, TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, px, size,
+    MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, TestAppContext, TestDispatcher,
+    VisualTestContext, WindowOptions, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -172,6 +173,22 @@ impl Ui {
         self.cx
             .update(|window, _| probe::find(window, id))
             .unwrap_or_else(|| panic!("{id} wasn't drawn"))
+    }
+
+    /// The text fields drawn, top to bottom: role, name, text.
+    fn fields(&mut self) -> Vec<(Option<Role>, String, String)> {
+        self.cx.update(|window, _| {
+            probe::fields(window)
+                .iter()
+                .map(|f| {
+                    (
+                        f.role(),
+                        f.name().unwrap_or_default().to_owned(),
+                        f.value().unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect()
+        })
     }
 
     fn focused(&mut self) -> Option<FocusHandle> {
@@ -788,6 +805,94 @@ fn the_arrows_walk_the_changes_without_a_click() {
     );
 }
 
+/// U22k4: the names of the page's text fields, as the editors
+/// gpui-component draws carry them.
+#[test]
+fn the_text_fields_are_named() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    // CommitBox.tsx:376 `aria-label="Commit message"` on the textarea; it
+    // is the page's only text field until the console or a filter opens.
+    assert_eq!(
+        ui.fields(),
+        [(
+            Some(Role::MultilineTextInput),
+            "Commit message".to_owned(),
+            String::new()
+        )]
+    );
+    ui.click("commit-message");
+    ui.type_text("fix: the thing");
+    assert_eq!(
+        ui.fields(),
+        [(
+            Some(Role::MultilineTextInput),
+            "Commit message".to_owned(),
+            "fix: the thing".to_owned()
+        )],
+        "the name stays once the placeholder is gone"
+    );
+
+    // While a draft is being generated the placeholder says so
+    // (CommitBox.tsx:380) and the name stays the `aria-label`: a field
+    // named by its placeholder alone would change its name here. The
+    // press and the next frame happen with no task run in between, so the
+    // fixture has not answered yet.
+    let mut app = self::app();
+    let mut ui = open(&mut app);
+    ui.click(&format!("change-check-worktree-{LIST}"));
+    let at = ui
+        .cx
+        .debug_bounds("commit-generate")
+        .expect("Generate is drawn")
+        .center();
+    let (generating, fields) = {
+        let screen = ui.screen.clone();
+        ui.cx.update(|window, cx| {
+            for event in [
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::none(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::none(),
+                    click_count: 1,
+                }),
+            ] {
+                window.dispatch_event(event, cx);
+            }
+            window.draw(cx).clear(cx);
+            let generating = screen
+                .read(cx)
+                .page()
+                .is_some_and(|p| p.commit_box.generating);
+            let fields: Vec<_> = probe::fields(window)
+                .iter()
+                .map(|f| {
+                    (
+                        f.name().map(str::to_owned),
+                        f.placeholder().map(str::to_owned),
+                    )
+                })
+                .collect();
+            (generating, fields)
+        })
+    };
+    assert!(generating, "the draft is still on its way");
+    assert_eq!(
+        fields,
+        [(
+            Some("Commit message".to_owned()),
+            Some("Generating commit message…".to_owned())
+        )]
+    );
+}
+
 /// The page after `n` Tabs from its arrival and a press of `key`.
 fn tabbed(app: &mut TestAppContext, n: usize, key: &'static str) -> Ui {
     let mut ui = open(app);
@@ -807,6 +912,9 @@ fn tab_walks_the_header_in_the_dom_order() {
     let mut app2 = app();
     let mut ui = tabbed(&mut app2, 2, "space");
     assert!(ui.page(|p| p.branches.open));
+    // A second app on this thread: the probe reads this window's nodes
+    // only (U22k3; `find` used to refuse the id as ambiguous here).
+    assert_control(&ui.find("git-chat-link"), Role::Link, "Chat");
     // The PR badge (page.tsx:1636) is the third stop; Fetch the fourth.
     let mut app4 = app();
     let ui = tabbed(&mut app4, 4, "enter");
@@ -980,4 +1088,58 @@ fn f4_and_the_rollback_chord_work_from_a_focused_control() {
             .iter()
             .any(|e| matches!(e, GitEvent::Navigate(_)))
     );
+}
+
+/// U22k2: Tab scrolls the control it focuses into the changes list, as a
+/// browser does in the TS's `overflow-y-auto` column; arriving on the page
+/// (which focuses it) scrolls nothing.
+#[test]
+fn tab_scrolls_the_focused_control_into_the_changes_list() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    // A short window: the 282 px list has 179 px.
+    ui.cx.simulate_resize(size(px(1440.), px(420.)));
+    ui.settle();
+    let area = ui.find("changes-scroll").bounds.unwrap();
+    let list_top = |ui: &mut Ui| ui.cx.debug_bounds("changes-list").unwrap().top();
+    // Arriving focused the page (ChangesList.tsx:403): nothing scrolled.
+    assert!(ui.focused().is_some());
+    assert_eq!(list_top(&mut ui), area.top());
+    let check = format!("change-check-worktree-{VIEWER}");
+    let before = ui.find(&check).bounds.unwrap();
+    assert!(before.bottom() > area.bottom(), "below the fold");
+
+    // Tab's presses and releases: the header (8 stops), the list's own
+    // three, the first group's button and its four rows of four, the
+    // second group's button and its first row. All of that is in view.
+    for _ in 0..33 {
+        ui.press("tab");
+    }
+    assert_eq!(list_top(&mut ui), area.top(), "nothing to show yet");
+    // The next stop is the DiffViewer row's checkbox, 15 px past the end.
+    ui.press("tab");
+    let shown = ui.find(&check).bounds.unwrap();
+    assert_eq!(shown.bottom(), area.bottom(), "its end at the area's end");
+    assert_eq!(
+        list_top(&mut ui),
+        area.top() - (before.bottom() - area.bottom())
+    );
+    ui.press("space");
+    assert!(
+        ui.page(|p| p.checked.contains(VIEWER)),
+        "the control Tab focused is the one that was shown"
+    );
+
+    // Shift-Tab, back up to the list's first control ("Select all
+    // changes"): the header row it is in was scrolled out, and is shown
+    // again by the least that shows each control on the way.
+    let scrolled = list_top(&mut ui);
+    for _ in 0..25 {
+        ui.press("shift-tab");
+    }
+    let all = ui.find("changes-select-all").bounds.unwrap();
+    assert!(all.top() >= area.top() && all.bottom() <= area.bottom());
+    assert!(list_top(&mut ui) > scrolled, "scrolled back up");
+    ui.press("space");
+    assert_eq!(ui.page(GitPage::all_checked), Some(true));
 }

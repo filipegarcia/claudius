@@ -13,7 +13,18 @@ claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true
 gpui-kit.workspace = true
 
+[features]
+# For `[dev-dependencies]` only: never turn it on from a normal dependency
+# (it would compile gpui-kit's test observation into the app). It turns
+# gpui-kit's own `test-support` on, and with it `probe::fields` /
+# `probe::field` read the text fields gpui-component draws (U22h5), and an
+# `A11yExtra` around a `Stateful<Div>` is seen by gpui-kit's test queries
+# (U21b1).
+test-support = ["gpui-kit/test-support"]
+
 [dev-dependencies]
+# This crate's own tests run with its `test-support` feature.
+claudius-a11y = { path = ".", features = ["test-support"] }
 # `TestAppContext` and `VisualTestContext` (as the pages' view tests).
 gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
 

@@ -533,3 +533,46 @@ fn tab_goes_through_the_form_s_fields_presets_and_buttons() {
     assert_eq!(ui.events(), vec![]);
     assert_eq!(cron(&mut ui), "*/5 * * * *");
 }
+
+/// The text fields drawn, top to bottom, as the editors gpui-component
+/// draws name them (U22k4, through U22h5's probe).
+fn field_names(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|window, _| {
+        probe::fields(window)
+            .iter()
+            .map(|f| f.name().unwrap_or_default().to_owned())
+            .collect()
+    })
+}
+
+/// The new-job form's fields are named by their `<label>`s, the cron
+/// field by `CronEditor`'s, and the prompt is a multi-line field.
+#[test]
+fn the_form_s_fields_are_named() {
+    let app = &mut app();
+    let mut ui = demo(app);
+    assert!(
+        field_names(&mut ui.cx).is_empty(),
+        "no field until the form"
+    );
+    ui.act(SchedulePage::open_form);
+    assert_eq!(
+        field_names(&mut ui.cx),
+        [
+            "Name",
+            "Cron expression",
+            "Prompt (or /slash command)",
+            "Working directory",
+            "Model (optional)",
+        ]
+    );
+    let (cron, prompt) = ui.cx.update(|window, _| {
+        (
+            probe::field(window, "Cron expression").expect("the cron field"),
+            probe::field(window, "Prompt (or /slash command)").expect("the prompt"),
+        )
+    });
+    // CronEditor.tsx:22: the placeholder is an example, not the name.
+    assert_eq!(cron.placeholder(), Some("*/5 * * * *"));
+    assert_eq!(prompt.role(), Some(Role::MultilineTextInput));
+}

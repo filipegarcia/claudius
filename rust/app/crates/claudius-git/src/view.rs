@@ -30,7 +30,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role, Toggled};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Ring, Role, Toggled};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
@@ -455,6 +455,9 @@ pub struct GitScreen {
     console_shown: Option<u64>,
     console_placeholder: Option<&'static str>,
     console_scroll: ScrollHandle,
+    /// The changes list's scroll: a control Tab focuses is scrolled into
+    /// view (U22k2), as a browser does in the TS's `overflow-y-auto` list.
+    changes_scroll: ScrollHandle,
     /// The entries count / open state the body was last scrolled for.
     console_scrolled: (usize, bool),
     menu_focus: Option<FocusHandle>,
@@ -582,6 +585,7 @@ impl GitScreen {
             console_shown: None,
             console_placeholder: None,
             console_scroll: ScrollHandle::new(),
+            changes_scroll: ScrollHandle::new(),
             console_scrolled: (0, false),
             menu_focus: None,
             menu_focused: false,
@@ -3185,6 +3189,7 @@ impl Render for GitScreen {
                                     .flex_1()
                                     .min_h_0()
                                     .overflow_y_scroll()
+                                    .scroll_focus_into_view(&self.changes_scroll)
                                     .child(changes),
                             )
                             .child(commit),

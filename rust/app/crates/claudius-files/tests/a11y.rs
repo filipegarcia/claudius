@@ -188,6 +188,13 @@ impl Ui {
             .unwrap_or_else(|| panic!("{id} wasn't drawn"))
     }
 
+    /// The drawn text field named `name`: its role and its placeholder.
+    fn field(&mut self, name: &str) -> Option<(Option<Role>, Option<String>)> {
+        self.cx.update(|window, _| {
+            probe::field(window, name).map(|f| (f.role(), f.placeholder().map(str::to_owned)))
+        })
+    }
+
     fn maybe(&mut self, id: &str) -> Option<probe::Snapshot> {
         self.cx.update(|window, _| probe::find(window, id))
     }
@@ -357,6 +364,44 @@ fn the_file_bar_s_buttons_are_named_and_save_says_when_it_is_off() {
     assert!(
         ui.maybe("files-find-button").is_none(),
         "no find in a binary"
+    );
+}
+
+/// U22k4: the text fields carry the TS's `aria-label`, not their
+/// placeholder, as the editors gpui-component draws say.
+#[test]
+fn the_text_fields_are_named() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    // page.tsx:346-347.
+    assert_eq!(
+        ui.field("Search files"),
+        Some((
+            Some(Role::TextInput),
+            Some("Search files (incl. nested folders)".to_owned())
+        ))
+    );
+    assert_eq!(ui.field("Search files (incl. nested folders)"), None);
+    assert_eq!(ui.field("Find in file"), None, "closed");
+    // FindInFile.tsx:165-166: the placeholder and the label are the same.
+    ui.click("files-row-notes.txt");
+    ui.click("files-find-button");
+    assert_eq!(
+        ui.field("Find in file"),
+        Some((Some(Role::TextInput), Some("Find in file".to_owned())))
+    );
+
+    // FindInFolder.tsx:172-173: "Search in <folder>…" is the placeholder.
+    let mut app = self::app();
+    let mut ui = open(&mut app, demo());
+    assert_eq!(ui.field("Find in folder"), None, "closed");
+    ui.click("files-find-folder");
+    let (role, placeholder) = ui.field("Find in folder").expect("the panel's field");
+    assert_eq!(role, Some(Role::TextInput));
+    let placeholder = placeholder.expect("it has a placeholder");
+    assert!(
+        placeholder.starts_with("Search in ") && placeholder.ends_with('\u{2026}'),
+        "{placeholder}"
     );
 }
 
@@ -699,4 +744,52 @@ fn a_mouse_press_on_a_control_leaves_the_focus_on_the_screen() {
         0,
         "and it saved nothing"
     );
+}
+
+/// U22k2: Tab scrolls the row it focuses into the tree's column, as a
+/// browser does in the TS's `overflow-y-auto` aside.
+#[test]
+fn tab_scrolls_the_focused_row_into_the_tree() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    // A short window: the tree's four rows (94 px) have 64 px.
+    ui.cx.simulate_resize(size(px(1280.), px(100.)));
+    ui.settle();
+    let area = ui.find("files-aside").bounds.unwrap();
+    let row = |ui: &mut Ui, name: &str| ui.find(&format!("files-row-1-{name}")).bounds.unwrap();
+    assert_eq!(row(&mut ui, "data/").top(), area.top());
+    assert!(
+        row(&mut ui, "notes.txt").top() > area.bottom(),
+        "the last row is below the fold"
+    );
+
+    // The focus comes in (the Chat link), then Tab's presses and releases:
+    // the search box, Find in folder, New file, New folder, `data/` and
+    // `src/`, all in view.
+    ui.tabs(1);
+    for _ in 0..6 {
+        ui.press("tab");
+    }
+    assert_eq!(
+        row(&mut ui, "data/").top(),
+        area.top(),
+        "nothing to show yet"
+    );
+    // `README.md` ends past the area, `notes.txt` is wholly outside.
+    ui.press("tab");
+    assert_eq!(row(&mut ui, "README.md").bottom(), area.bottom());
+    ui.press("tab");
+    assert_eq!(row(&mut ui, "notes.txt").bottom(), area.bottom());
+    ui.press("enter");
+    assert_eq!(
+        ui.page(|p| p.trees[0].selected.clone()).as_deref(),
+        Some("notes.txt"),
+        "the row Tab focused is the one that was shown"
+    );
+
+    // Shift-Tab back to `data/`: its start at the area's start again.
+    for _ in 0..3 {
+        ui.press("shift-tab");
+    }
+    assert_eq!(row(&mut ui, "data/").top(), area.top());
 }

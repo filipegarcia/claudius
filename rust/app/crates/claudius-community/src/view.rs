@@ -37,7 +37,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::FixedOffset;
-use claudius_a11y::{A11yExt as _, A11yExtra, Live, Pressable as _, Ring, Role};
+use claudius_a11y::{
+    A11yExt as _, A11yExtra, FocusScroll as _, FocusScrolled, Live, Pressable as _, Ring, Role,
+};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
@@ -1743,7 +1745,7 @@ impl CommunityScreen {
         chat: &Chat,
         c: &Colors,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> A11yExtra<Stateful<Div>> {
         // Stick to the bottom unless the user scrolled up (MessageList.tsx).
         if self.check_intent {
             self.check_intent = false;
@@ -1811,11 +1813,22 @@ impl CommunityScreen {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&self.scroll)
             .px(px(16.))
             .py(px(12.))
             .on_scroll(cx.listener(|this, _, _, cx| {
                 this.check_intent = true;
+                cx.notify();
+            }))
+            // A control Tab focuses is scrolled into view (U22k2), as a
+            // browser does. The list must not pull it back out: it keeps
+            // following the bottom only when that is where the reveal
+            // left it (the wheel's 80 px slack would hide a control
+            // again that was shown by a shorter scroll).
+            .scroll_focus_into_view(&self.scroll)
+            .on_focus_scroll(cx.listener(|this, _: &FocusScrolled, _, cx| {
+                let left = this.scroll.max_offset().y + this.scroll.offset().y;
+                this.follow = f32::from(left) < 1.;
+                this.check_intent = false;
                 cx.notify();
             }))
             .child(content)

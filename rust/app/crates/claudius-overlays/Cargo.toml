@@ -30,6 +30,9 @@ serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+# The probe's text fields (`probe::fields`, U22h5) need the toolkit's
+# `test-support` feature: tests only.
+claudius-a11y = { workspace = true, features = ["test-support"] }
 # The screenshot example's `main`.
 anyhow = "1"
 # `TestAppContext` and `VisualTestContext` (as claudius-app's tests).

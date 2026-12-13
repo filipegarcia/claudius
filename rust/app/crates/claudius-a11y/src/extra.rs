@@ -18,15 +18,23 @@
 //!
 //! While [`crate::probe::enable`] is on (tests), each one drawn also records
 //! its node for [`crate::probe::find`].
+//!
+//! It is also where the toolkit meets the element as it is drawn:
+//! - inside a scroll area ([`crate::FocusScroll`]) it is what Tab's focus
+//!   scrolls into view ([`crate::scroll`], U22k2);
+//! - with the crate's `test-support` feature (test builds only), a wrapped
+//!   `Stateful<Div>` is also registered with gpui-base's test observation,
+//!   so gpui-kit's `find_by_label` / `find_all_by_role` see it (U21b1): see
+//!   [`A11yExtra`]'s own docs.
 
 use gpui_kit::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
-    InteractiveElement, Interactivity, IntoElement, LayoutId, ParentElement, Pixels,
+    InteractiveElement, Interactivity, IntoElement, LayoutId, ParentElement, Pixels, ScrollHandle,
     StatefulInteractiveElement, StyleRefinement, Styled, Window,
     accesskit::{self, Invalid, Live},
 };
 
-use crate::probe;
+use crate::{probe, scroll};
 
 /// The extra properties, each written only when set.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -69,22 +77,111 @@ impl Extra {
     }
 }
 
+/// A `Stateful<Div>` under gpui-base's test observation (`.test_support()`).
+#[cfg(feature = "test-support")]
+type Seen = gpui_kit::base::ObservedElement<gpui_kit::Stateful<gpui_kit::Div>>;
+
+/// The wrapped element.
+// `Seen` only exists in test builds, where the element lives for one
+// frame: not worth an allocation per element to even the variants out.
+#[cfg_attr(feature = "test-support", allow(clippy::large_enum_variant))]
+enum Inner<E> {
+    Plain(E),
+    /// The same element once it is a `Stateful<Div>` about to be drawn in a
+    /// test build: see [`A11yExtra::observe`].
+    #[cfg(feature = "test-support")]
+    Seen(Seen),
+    /// Only while [`A11yExtra::observe`] moves the element.
+    #[cfg(feature = "test-support")]
+    Taken,
+}
+
+/// `$body` on the wrapped element, whichever form it is in.
+macro_rules! inner {
+    ($inner:expr, $e:ident => $body:expr) => {
+        match $inner {
+            Inner::Plain($e) => $body,
+            #[cfg(feature = "test-support")]
+            Inner::Seen($e) => $body,
+            #[cfg(feature = "test-support")]
+            Inner::Taken => unreachable!("the element is being moved"),
+        }
+    };
+}
+
+/// What [`A11yExtra`] keeps between prepaint and paint: the wrapped
+/// element's own state.
+#[cfg(not(feature = "test-support"))]
+#[doc(hidden)]
+pub type Prepainted<E> = <E as Element>::PrepaintState;
+
+/// What [`A11yExtra`] keeps between prepaint and paint: the wrapped
+/// element's own state, or the observed element's.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub enum Prepainted<E: Element> {
+    Plain(E::PrepaintState),
+    Seen(<Seen as Element>::PrepaintState),
+}
+
+/// `a` as the type it is: `E`'s associated types when `E` is the
+/// `Stateful<Div>` that [`Inner::Seen`] holds.
+#[cfg(feature = "test-support")]
+fn same<A: 'static, B: 'static>(a: A) -> B {
+    let mut a = Some(a);
+    (&mut a as &mut dyn std::any::Any)
+        .downcast_mut::<Option<B>>()
+        .and_then(Option::take)
+        .expect("the observed element is a Stateful<Div>")
+}
+
+/// [`same`], for a reference.
+#[cfg(feature = "test-support")]
+fn same_mut<A: 'static, B: 'static>(a: &mut A) -> &mut B {
+    (a as &mut dyn std::any::Any)
+        .downcast_mut::<B>()
+        .expect("the observed element is a Stateful<Div>")
+}
+
 /// An element whose AccessKit node also carries [`Extra`]: see the
 /// [module docs](self).
+///
+/// # In a test build (the `test-support` feature, U21b1)
+///
+/// gpui-kit's test queries (`gpui_kit::test::TestQueryExt`: `find_by_label`,
+/// `find_all_by_role`, `elements`) only list elements registered with
+/// gpui-base's `.test_support()`, which wraps the element in another type
+/// and so can't be added by [`crate::Pressable::pressable`] (it returns
+/// `Self`). With the feature on, a wrapped `Stateful<Div>` (what every
+/// pressable chain that ends in `.a11y()` / `.a11y_disabled(..)` / … is)
+/// registers itself that way as it is laid out, so those queries see its
+/// role, name, description, value and state. They don't see what [`Extra`]
+/// adds (the observation reads the bare element), and gpui-base can't tell
+/// whether such an element holds the focus (GPUI doesn't expose the handle
+/// `focusable()` makes), so its snapshot's `focused()` panics, as gpui-base
+/// documents: ask [`crate::probe`] or the window.
+///
+/// Without the feature (every production build: no crate turns it on
+/// outside `[dev-dependencies]`) none of that code is compiled, and this
+/// type is exactly the element and three small fields.
 pub struct A11yExtra<E> {
-    inner: E,
+    inner: Inner<E>,
     extra: Extra,
     /// [`crate::probe::Probe`] records whether or not the probe is enabled.
     always_record: bool,
+    /// The scroll area this element is, the ways it scrolls, and who
+    /// hears of a reveal.
+    area: Option<(ScrollHandle, scroll::Axes, Option<scroll::Listener>)>,
 }
 
 impl<E> A11yExtra<E> {
     /// `inner` with no extra property yet.
     pub fn new(inner: E) -> Self {
         Self {
-            inner,
+            inner: Inner::Plain(inner),
             extra: Extra::default(),
             always_record: false,
+            area: None,
         }
     }
 
@@ -136,6 +233,50 @@ impl<E> A11yExtra<E> {
     pub fn a11y_required(mut self, required: bool) -> Self {
         self.extra.required = required;
         self
+    }
+
+    /// The element is the scroll area that scrolls through `handle`
+    /// ([`crate::FocusScroll::scroll_focus_into_view`]).
+    pub(crate) fn scroll_area(mut self, handle: &ScrollHandle, axes: scroll::Axes) -> Self {
+        let listener = self.area.take().and_then(|(_, _, listener)| listener);
+        self.area = Some((handle.clone(), axes, listener));
+        self
+    }
+
+    /// Called after Tab's focus scrolled this scroll area, with how far: a
+    /// page that scrolls the area on its own rules (a list that sticks to
+    /// its bottom) learns here that the keyboard moved it. No effect on an
+    /// element that isn't a scroll area
+    /// ([`crate::FocusScroll::scroll_focus_into_view`]).
+    pub fn on_focus_scroll(
+        mut self,
+        listener: impl Fn(&scroll::FocusScrolled, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        if let Some((_, _, slot)) = self.area.as_mut() {
+            *slot = Some(std::rc::Rc::new(listener));
+        }
+        self
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl<E: Element> A11yExtra<E> {
+    /// Puts a `Stateful<Div>` under gpui-base's test observation, once,
+    /// when it is about to be drawn (so after the whole builder chain).
+    fn observe(&mut self) {
+        use gpui_kit::{Div, Stateful, TestSupportExt as _};
+        use std::any::TypeId;
+
+        if TypeId::of::<E>() != TypeId::of::<Stateful<Div>>()
+            || !matches!(self.inner, Inner::Plain(_))
+        {
+            return;
+        }
+        let Inner::Plain(element) = std::mem::replace(&mut self.inner, Inner::Taken) else {
+            unreachable!("checked above")
+        };
+        let div: Stateful<Div> = same(element);
+        self.inner = Inner::Seen(div.test_support());
     }
 }
 
@@ -191,13 +332,13 @@ impl<E: Element> IntoElement for A11yExtra<E> {
 
 impl<E: Styled> Styled for A11yExtra<E> {
     fn style(&mut self) -> &mut StyleRefinement {
-        self.inner.style()
+        inner!(&mut self.inner, e => e.style())
     }
 }
 
 impl<E: InteractiveElement> InteractiveElement for A11yExtra<E> {
     fn interactivity(&mut self) -> &mut Interactivity {
-        self.inner.interactivity()
+        inner!(&mut self.inner, e => e.interactivity())
     }
 }
 
@@ -205,20 +346,20 @@ impl<E: StatefulInteractiveElement> StatefulInteractiveElement for A11yExtra<E> 
 
 impl<E: ParentElement> ParentElement for A11yExtra<E> {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
-        self.inner.extend(elements);
+        inner!(&mut self.inner, e => e.extend(elements))
     }
 }
 
 impl<E: Element> Element for A11yExtra<E> {
     type RequestLayoutState = E::RequestLayoutState;
-    type PrepaintState = E::PrepaintState;
+    type PrepaintState = Prepainted<E>;
 
     fn id(&self) -> Option<ElementId> {
-        self.inner.id()
+        inner!(&self.inner, e => Element::id(e))
     }
 
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        self.inner.source_location()
+        inner!(&self.inner, e => e.source_location())
     }
 
     fn request_layout(
@@ -228,7 +369,18 @@ impl<E: Element> Element for A11yExtra<E> {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        self.inner.request_layout(id, inspector, window, cx)
+        #[cfg(feature = "test-support")]
+        self.observe();
+        match &mut self.inner {
+            Inner::Plain(e) => e.request_layout(id, inspector, window, cx),
+            #[cfg(feature = "test-support")]
+            Inner::Seen(e) => {
+                let (layout, state) = e.request_layout(id, inspector, window, cx);
+                (layout, same(state))
+            }
+            #[cfg(feature = "test-support")]
+            Inner::Taken => unreachable!("the element is being moved"),
+        }
     }
 
     fn prepaint(
@@ -240,9 +392,20 @@ impl<E: Element> Element for A11yExtra<E> {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        let state = self
-            .inner
-            .prepaint(id, inspector, bounds, layout, window, cx);
+        let state = match &mut self.inner {
+            #[cfg(not(feature = "test-support"))]
+            Inner::Plain(e) => e.prepaint(id, inspector, bounds, layout, window, cx),
+            #[cfg(feature = "test-support")]
+            Inner::Plain(e) => {
+                Prepainted::Plain(e.prepaint(id, inspector, bounds, layout, window, cx))
+            }
+            #[cfg(feature = "test-support")]
+            Inner::Seen(e) => {
+                Prepainted::Seen(e.prepaint(id, inspector, bounds, same_mut(layout), window, cx))
+            }
+            #[cfg(feature = "test-support")]
+            Inner::Taken => unreachable!("the element is being moved"),
+        };
         if let Some(id) = id
             && (self.always_record || probe::enabled())
         {
@@ -261,16 +424,49 @@ impl<E: Element> Element for A11yExtra<E> {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.inner
-            .paint(id, inspector, bounds, layout, prepaint, window, cx)
+        // Inside a scroll area: what Tab's focus scrolls into view. Before
+        // the element paints, while this element's dispatch node is still
+        // the active one (a child's paint makes its own active).
+        if let Some(area) = scroll::current()
+            && let Some(own) = Element::id(self)
+        {
+            scroll::listen(own, bounds, area, window);
+        }
+        // This element's own scroll area, for what it paints inside it.
+        let _entered = self
+            .area
+            .as_ref()
+            .map(|(handle, axes, listener)| scroll::enter(handle, *axes, listener.as_ref()));
+        match (&mut self.inner, prepaint) {
+            #[cfg(not(feature = "test-support"))]
+            (Inner::Plain(e), prepaint) => {
+                e.paint(id, inspector, bounds, layout, prepaint, window, cx)
+            }
+            #[cfg(feature = "test-support")]
+            (Inner::Plain(e), Prepainted::Plain(prepaint)) => {
+                e.paint(id, inspector, bounds, layout, prepaint, window, cx)
+            }
+            #[cfg(feature = "test-support")]
+            (Inner::Seen(e), Prepainted::Seen(prepaint)) => e.paint(
+                id,
+                inspector,
+                bounds,
+                same_mut(layout),
+                prepaint,
+                window,
+                cx,
+            ),
+            #[cfg(feature = "test-support")]
+            _ => unreachable!("an element is painted in the form it was prepainted in"),
+        }
     }
 
     fn a11y_role(&self) -> Option<gpui_kit::Role> {
-        self.inner.a11y_role()
+        inner!(&self.inner, e => e.a11y_role())
     }
 
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
-        self.inner.write_a11y_info(node);
+        inner!(&self.inner, e => e.write_a11y_info(node));
         self.extra.write(node);
     }
 
@@ -279,6 +475,19 @@ impl<E: Element> Element for A11yExtra<E> {
         prepaint: &mut Self::PrepaintState,
         builder: &mut gpui_kit::A11ySubtreeBuilder,
     ) {
-        self.inner.a11y_synthetic_children(prepaint, builder);
+        match (&mut self.inner, prepaint) {
+            #[cfg(not(feature = "test-support"))]
+            (Inner::Plain(e), prepaint) => e.a11y_synthetic_children(prepaint, builder),
+            #[cfg(feature = "test-support")]
+            (Inner::Plain(e), Prepainted::Plain(prepaint)) => {
+                e.a11y_synthetic_children(prepaint, builder)
+            }
+            #[cfg(feature = "test-support")]
+            (Inner::Seen(e), Prepainted::Seen(prepaint)) => {
+                e.a11y_synthetic_children(prepaint, builder)
+            }
+            #[cfg(feature = "test-support")]
+            _ => unreachable!("an element is painted in the form it was prepainted in"),
+        }
     }
 }

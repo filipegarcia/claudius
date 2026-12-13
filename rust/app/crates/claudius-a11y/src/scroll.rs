@@ -1,0 +1,245 @@
+//! A control focused from the keyboard is scrolled into view (U22k2).
+//!
+//! A browser scrolls a control into its scroll container when Tab focuses
+//! it; GPUI doesn't. Its `div` keeps an untracked scroll offset private to
+//! the element, gives a focused element no way to ask for its bounds, and
+//! only `List` honours `Window::request_autoscroll` (gpui-pre `window.rs`
+//! ~4512, `elements/list.rs` ~1281-1310; `div.rs` never takes it). So the
+//! toolkit does it, from two sides:
+//!
+//! - The scroll area names its `ScrollHandle`:
+//!   [`FocusScroll::scroll_focus_into_view`] on the scrolling element
+//!   (it also tracks the handle). While it paints its children it is the
+//!   innermost entry of this thread's stack of scroll areas.
+//! - Every [`crate::A11yExtra`] painted inside one keeps its bounds and
+//!   the areas around it in a key listener on its own dispatch node, and
+//!   every [`crate::Pressable::pressable`] says "the keyboard focus
+//!   reached me" when Tab's release arrives on it.
+//!
+//! **Only Tab.** Tab and Shift-Tab (not Control-, Command- or Option-Tab,
+//! which are shortcuts) move the focus on the key's press, so
+//! the release is dispatched along the new focus path (GPUI redraws a
+//! dirty window before it dispatches a key, `window.rs` ~6294). In the
+//! capture phase each pressable on that path arms the reveal with its own
+//! id, outermost first, so the innermost one — the focused control, or
+//! the control the focused element is in — wins. In the bubble phase the
+//! wrapper with that id, innermost first, scrolls its bounds into every
+//! area around it and disarms. A mouse click, a focus the page sets
+//! itself (`Window::focus`, a page that takes the focus as it mounts) and
+//! a shortcut that moves the focus send no Tab release, so they scroll
+//! nothing; neither does a Tab release that follows a mouse press
+//! (`Window::last_input_was_keyboard`).
+//!
+//! What it does not do:
+//! - a pressable whose chain doesn't end in an [`crate::A11yExtra`]
+//!   (`.a11y()`, `.a11y_disabled(..)`, …) has no bounds here and is not
+//!   scrolled;
+//! - a scroll area without [`FocusScroll::scroll_focus_into_view`] is not
+//!   scrolled (its offset is private to GPUI);
+//! - while Tab is held down, the focus moves on each repeat but the view
+//!   only follows on the release.
+//!
+//! The scroll is the least that shows the control ("nearest"): nothing
+//! when it is already inside the area, its near edge to the area's edge
+//! otherwise, its start when it is larger than the area. It never moves
+//! the area a way it doesn't scroll. A page that scrolls on its own (a list
+//! that sticks to its bottom) hears of a reveal through
+//! [`crate::A11yExtra::on_focus_scroll`], and what it then does with its
+//! handle wins: the toolkit only writes the offset once, on the key.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui_kit::{
+    App, Bounds, Element, ElementId, KeyUpEvent, Overflow, Pixels, Point, ScrollHandle,
+    StatefulInteractiveElement, Window, point, px,
+};
+
+use crate::extra::A11yExtra;
+
+/// What [`crate::A11yExtra::on_focus_scroll`]'s listener gets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FocusScrolled {
+    /// How far the area's content moved: `y > 0` is down (the area
+    /// scrolled towards its start), `y < 0` up (towards its end).
+    pub delta: Point<Pixels>,
+}
+
+pub(crate) type Listener = Rc<dyn Fn(&FocusScrolled, &mut Window, &mut App)>;
+
+/// The ways a scroll area scrolls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Axes {
+    pub x: bool,
+    pub y: bool,
+}
+
+/// One scroll area being painted, and the one around it.
+pub(crate) struct Area {
+    handle: ScrollHandle,
+    axes: Axes,
+    listener: Option<Listener>,
+    parent: Option<Rc<Area>>,
+}
+
+thread_local! {
+    /// The innermost scroll area whose children are being painted.
+    static CURRENT: RefCell<Option<Rc<Area>>> = const { RefCell::new(None) };
+    /// The id of the innermost pressable Tab's release reached.
+    static ARMED: RefCell<Option<ElementId>> = const { RefCell::new(None) };
+}
+
+/// Pops the area [`enter`] pushed, also when the paint unwinds.
+pub(crate) struct Entered(Option<Rc<Area>>);
+
+impl Drop for Entered {
+    fn drop(&mut self) {
+        let parent = self.0.take();
+        CURRENT.with(|c| *c.borrow_mut() = parent);
+    }
+}
+
+/// `handle`'s area is the innermost one until the result is dropped.
+pub(crate) fn enter(handle: &ScrollHandle, axes: Axes, listener: Option<&Listener>) -> Entered {
+    CURRENT.with(|c| {
+        let mut c = c.borrow_mut();
+        let parent = c.take();
+        *c = Some(Rc::new(Area {
+            handle: handle.clone(),
+            axes,
+            listener: listener.cloned(),
+            parent: parent.clone(),
+        }));
+        Entered(parent)
+    })
+}
+
+/// The innermost scroll area being painted.
+pub(crate) fn current() -> Option<Rc<Area>> {
+    CURRENT.with(|c| c.borrow().clone())
+}
+
+/// Whether `event` is the release of the key that moves the focus: Tab,
+/// alone or with Shift. With Control, Command or Option still held it is
+/// a shortcut's key (next tab, the app switcher), which moves no focus in
+/// a browser either.
+fn is_tab(event: &KeyUpEvent) -> bool {
+    let held = &event.keystroke.modifiers;
+    event.keystroke.key == "tab" && !(held.control || held.platform || held.alt)
+}
+
+/// A pressable's capture-phase key-up: Tab's release reached `id`.
+pub(crate) fn arm(id: &Option<ElementId>, event: &KeyUpEvent, window: &Window, cx: &mut App) {
+    let Some(id) = id else { return };
+    if !is_tab(event) || !window.last_input_was_keyboard() {
+        return;
+    }
+    let first = ARMED.with(|a| a.borrow_mut().replace(id.clone()).is_none());
+    if first {
+        // Nothing stays armed past this key: a pressable outside every
+        // scroll area, or one without a wrapper, has no one to disarm it.
+        cx.defer(|_| ARMED.with(|a| *a.borrow_mut() = None));
+    }
+}
+
+/// The key listener of a wrapper with the id `id`, painted at `bounds`
+/// inside `area`: call it in the paint phase, before the element paints
+/// (its own dispatch node is the active one only until a child paints).
+pub(crate) fn listen(id: ElementId, bounds: Bounds<Pixels>, area: Rc<Area>, window: &mut Window) {
+    window.on_key_event(move |event: &KeyUpEvent, phase, window, cx| {
+        if !phase.bubble() || !is_tab(event) {
+            return;
+        }
+        let mine = ARMED.with(|a| {
+            let mut a = a.borrow_mut();
+            let mine = a.as_ref() == Some(&id);
+            if mine {
+                *a = None;
+            }
+            mine
+        });
+        if mine {
+            reveal(bounds, &area, window, cx);
+        }
+    });
+}
+
+/// How far to move something spanning `lo..hi` so it shows in `view_lo..
+/// view_hi`, by the least: zero when it is inside (or covers the view).
+fn nearest(lo: Pixels, hi: Pixels, view_lo: Pixels, view_hi: Pixels) -> Pixels {
+    if lo < view_lo && hi > view_hi {
+        px(0.)
+    } else if lo < view_lo {
+        view_lo - lo
+    } else if hi > view_hi {
+        // Its end to the view's end, but never its start past the view's.
+        (view_hi - hi).max(view_lo - lo)
+    } else {
+        px(0.)
+    }
+}
+
+/// Scrolls `target` (window coordinates, as painted) into `area` and the
+/// areas around it, innermost first.
+fn reveal(mut target: Bounds<Pixels>, area: &Rc<Area>, window: &mut Window, cx: &mut App) {
+    let mut next = Some(area);
+    while let Some(area) = next {
+        let view = area.handle.bounds();
+        let max = area.handle.max_offset();
+        let offset = area.handle.offset();
+        let mut to = offset;
+        if area.axes.x && max.x > px(0.) {
+            let dx = nearest(target.left(), target.right(), view.left(), view.right());
+            to.x = (offset.x + dx).clamp(-max.x, px(0.));
+        }
+        if area.axes.y && max.y > px(0.) {
+            let dy = nearest(target.top(), target.bottom(), view.top(), view.bottom());
+            to.y = (offset.y + dy).clamp(-max.y, px(0.));
+        }
+        let delta = point(to.x - offset.x, to.y - offset.y);
+        if delta != Point::default() {
+            area.handle.set_offset(to);
+            if let Some(listener) = &area.listener {
+                listener(&FocusScrolled { delta }, window, cx);
+            }
+            window.refresh();
+        }
+        // What the area around this one has to show: the part of the
+        // control this area shows now.
+        target = Bounds::new(
+            point(target.left() + delta.x, target.top() + delta.y),
+            target.size,
+        )
+        .intersect(&view);
+        next = area.parent.as_ref();
+    }
+}
+
+/// Marks a scrolling element as a scroll area that follows the keyboard
+/// focus: see the [module docs](self).
+pub trait FocusScroll: StatefulInteractiveElement + Element + Sized {
+    /// The element scrolls through `handle` (this tracks it, as
+    /// `track_scroll`), and a control inside it that Tab focuses is
+    /// scrolled into view.
+    ///
+    /// Call it after the element's `overflow_scroll()` /
+    /// `overflow_x_scroll()` / `overflow_y_scroll()`: only the ways the
+    /// element scrolls then are moved (GPUI keeps an offset for the other
+    /// way too, and would draw it). An element that scrolls neither way
+    /// yet is taken to scroll both.
+    fn scroll_focus_into_view(mut self, handle: &ScrollHandle) -> A11yExtra<Self> {
+        let overflow = &self.interactivity().base_style.overflow;
+        let (x, y) = (
+            overflow.x == Some(Overflow::Scroll),
+            overflow.y == Some(Overflow::Scroll),
+        );
+        let axes = if x || y {
+            Axes { x, y }
+        } else {
+            Axes { x: true, y: true }
+        };
+        A11yExtra::new(self.track_scroll(handle)).scroll_area(handle, axes)
+    }
+}
+
+impl<E: StatefulInteractiveElement + Element> FocusScroll for E {}

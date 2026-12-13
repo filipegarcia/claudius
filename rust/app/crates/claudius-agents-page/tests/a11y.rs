@@ -462,3 +462,29 @@ fn tab_goes_on_into_the_editor_and_skips_a_disabled_save() {
         );
     }
 }
+
+/// The text fields drawn, top to bottom, as the editors gpui-component
+/// draws name them (U22k4, through U22h5's probe).
+fn field_names(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|window, _| {
+        probe::fields(window)
+            .iter()
+            .map(|f| f.name().unwrap_or_default().to_owned())
+            .collect()
+    })
+}
+
+/// The search box is named as the TS names it (`aria-label`).
+#[test]
+fn the_search_field_is_named() {
+    let app = &mut app();
+    let mut ui = demo(app);
+    assert_eq!(field_names(&mut ui.cx), ["Search agents"]);
+    let search = ui
+        .cx
+        .update(|window, _| probe::field(window, "Search agents"))
+        .expect("the search box");
+    assert_eq!(search.role(), Some(Role::TextInput));
+    // The TS gives it the same words as its placeholder.
+    assert_eq!(search.placeholder(), Some("Search agents"));
+}

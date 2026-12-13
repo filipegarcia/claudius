@@ -698,3 +698,36 @@ fn tab_visits_the_account_card_and_the_limits_panel_in_order() {
     let ui = nth(app, |ui| ui.act(|p| p.set_view(View::Limits)), 9, "enter");
     assert_eq!(ui.count(|c| matches!(c, Call::SaveLimits(..))), 0);
 }
+
+/// The text fields drawn, top to bottom, as the editors gpui-component
+/// draws name them (U22k4, through U22h5's probe).
+fn field_names(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|window, _| {
+        probe::fields(window)
+            .iter()
+            .map(|f| f.name().unwrap_or_default().to_owned())
+            .collect()
+    })
+}
+
+/// The four limits are named by their `<label>`s (LimitsPanel.tsx:90-146);
+/// their placeholders ("0 (disabled)") say nothing of what they cap.
+#[test]
+fn the_limits_panel_s_fields_are_named() {
+    let mut app = app();
+    let mut ui = open(&mut app, small());
+    assert!(
+        field_names(&mut ui.cx).is_empty(),
+        "the spend view has none"
+    );
+    ui.act(|p| p.set_view(View::Limits));
+    assert_eq!(
+        field_names(&mut ui.cx),
+        [
+            "Project daily cap (USD)",
+            "Per-session cap (USD)",
+            "Max web searches per session",
+            "Max subagent spawns per session",
+        ]
+    );
+}

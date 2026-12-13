@@ -661,3 +661,79 @@ fn the_chart_is_a_named_image_and_the_legend_a_named_list() {
         "{name}"
     );
 }
+
+/// The text fields drawn, top to bottom, as the editors gpui-component
+/// draws name them (U22k4, through U22h5's probe).
+fn field_names(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|window, _| {
+        probe::fields(window)
+            .iter()
+            .map(|f| f.name().unwrap_or_default().to_owned())
+            .collect()
+    })
+}
+
+/// Each field is named by its `<label>` (page.tsx:916-1271), in every
+/// shape the add-account form takes.
+#[test]
+fn the_add_form_s_fields_are_named() {
+    let app = &mut app();
+    let mut ui = demo(app);
+    assert!(
+        field_names(&mut ui.cx).is_empty(),
+        "no field until the form"
+    );
+    ui.click("accounts-add-btn");
+    assert_eq!(field_names(&mut ui.cx), ["Label"], "OAuth, by the browser");
+    ui.click("account-oauth-paste-fallback");
+    assert_eq!(
+        field_names(&mut ui.cx),
+        ["Label", "Secret"],
+        "a pasted token"
+    );
+    ui.click("account-add-kind");
+    ui.click("account-add-kind-api-key");
+    assert_eq!(field_names(&mut ui.cx), ["Label", "Secret"], "an API key");
+    ui.click("account-add-kind");
+    ui.click("account-add-kind-bedrock");
+    ui.click("account-bedrock-advanced-toggle");
+    assert_eq!(
+        field_names(&mut ui.cx),
+        [
+            "Label",
+            "AWS region (optional)",
+            "AWS profile name",
+            "Default model (optional)",
+            "Bedrock endpoint URL",
+        ],
+        "Bedrock by an AWS profile, advanced open"
+    );
+    ui.click("account-bedrock-auth");
+    ui.click("account-bedrock-auth-access-keys");
+    assert_eq!(
+        field_names(&mut ui.cx),
+        [
+            "Label",
+            "AWS region (optional)",
+            "Access key id",
+            "Secret access key",
+            "Session token (optional, temporary credentials)",
+            "Default model (optional)",
+            "Bedrock endpoint URL",
+        ],
+        "Bedrock by access keys"
+    );
+    ui.click("account-bedrock-auth");
+    ui.click("account-bedrock-auth-bearer-token");
+    assert_eq!(
+        field_names(&mut ui.cx),
+        [
+            "Label",
+            "AWS region (optional)",
+            "Bedrock API key",
+            "Default model (optional)",
+            "Bedrock endpoint URL",
+        ],
+        "Bedrock by an API key"
+    );
+}

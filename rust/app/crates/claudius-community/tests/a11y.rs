@@ -179,17 +179,11 @@ impl Ui {
         self.settle();
     }
 
-    /// The drawn node with this id. A row of the message list can be
-    /// recorded twice in one frame (the list prepaints again when it
-    /// sticks to the bottom), always at the same path: one element.
+    /// The drawn node with this id.
     fn find(&mut self, id: &str) -> probe::Snapshot {
-        let mut all = self.cx.update(|window, _| probe::find_all(window, id));
-        let last = all.pop().unwrap_or_else(|| panic!("{id} wasn't drawn"));
-        assert!(
-            all.iter().all(|s| s.path == last.path),
-            "{id} is one element"
-        );
-        last
+        self.cx
+            .update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("{id} wasn't drawn"))
     }
 
     /// The node of a control: its role, name and description, having
@@ -713,6 +707,43 @@ fn the_admin_panel_s_buttons_are_named() {
     );
 }
 
+/// U22k4: the admin panel's text fields, as the editors gpui-component
+/// draws name them: the keep field by its `aria-label`
+/// (AdminPanel.tsx:547), the others by their placeholders.
+#[test]
+fn the_admin_panel_s_fields_are_named() {
+    let app = &mut app();
+    let mut ui = panel(app);
+    let names: Vec<String> = ui.cx.update(|window, _| {
+        probe::fields(window)
+            .iter()
+            .map(|f| f.name().unwrap_or_default().to_owned())
+            .collect()
+    });
+    assert_eq!(
+        names,
+        [
+            "reason shown to users (optional)",
+            "Announcement\u{2026}",
+            "slug (e.g. announcements)",
+            "display name (e.g. #announcements)",
+            "description (optional)",
+            "keep most-recent N messages",
+            "alice",
+            "reason (optional)",
+            "word or phrase",
+            // The chat's own box, under the panel (Composer.tsx:92-112).
+            "Say something. Enter to send, Shift+Enter for newline.",
+        ],
+        "top to bottom"
+    );
+    let keep = ui
+        .cx
+        .update(|window, _| probe::field(window, "keep most-recent N messages"))
+        .expect("the keep field");
+    assert_eq!(keep.role(), Some(Role::TextInput));
+}
+
 #[test]
 fn the_admin_panel_s_gated_buttons_follow_their_fields() {
     let app = &mut app();
@@ -799,4 +830,67 @@ fn the_admin_panel_s_last_buttons_are_the_last_tab_stops() {
         "the last word was removed"
     );
     assert!(ui.drawn("community-admin-word-free crypto"));
+}
+
+/// U22k2: Tab scrolls the control it focuses into the message list, as a
+/// browser does, and the list, which follows its bottom, doesn't pull it
+/// back out.
+#[test]
+fn tab_scrolls_the_focused_control_into_the_message_list() {
+    let app = &mut app();
+    let mut ui = linus(app, true);
+    // A short window: the list has 260 px and sits at its bottom, the
+    // first messages above the fold.
+    ui.cx.simulate_resize(size(px(1100.), px(400.)));
+    ui.settle();
+    let area = ui.find("community-message-list").bounds.unwrap();
+    let at = |ui: &mut Ui, id: &str| ui.find(id).bounds.unwrap();
+    let inside =
+        |b: gpui::Bounds<gpui::Pixels>| b.top() >= area.top() && b.bottom() <= area.bottom();
+    let last = at(&mut ui, "community-delete-m6");
+    assert!(inside(last));
+    assert!(at(&mut ui, "community-message-nick-mod-team").top() < area.top());
+
+    // Shift-Tab from the box, presses and releases: m6's three buttons
+    // and m4's two are in view, and the list stays at its bottom.
+    ui.click("community-composer");
+    for _ in 0..5 {
+        ui.press("shift-tab");
+    }
+    assert_eq!(
+        at(&mut ui, "community-delete-m6"),
+        last,
+        "nothing to show yet"
+    );
+    // The sixth is m4's nickname, above the fold: its start comes to the
+    // area's start and stays there over the next frames.
+    ui.press("shift-tab");
+    let nick = at(&mut ui, "community-message-nick-mod-team");
+    assert_eq!(nick.top(), area.top());
+    ui.settle();
+    assert_eq!(at(&mut ui, "community-message-nick-mod-team"), nick);
+    ui.press("enter");
+    assert_eq!(
+        ui.peer().as_deref(),
+        Some("mod-team"),
+        "the control Tab focused is the one that was shown"
+    );
+}
+
+/// A click on a control in the list presses it and scrolls nothing (U22k2
+/// acts on Tab only).
+#[test]
+fn a_click_in_the_message_list_does_not_scroll_it() {
+    let app = &mut app();
+    let mut ui = linus(app, true);
+    ui.cx.simulate_resize(size(px(1100.), px(400.)));
+    ui.settle();
+    let before = ui.find("community-pin-m4").bounds.unwrap();
+    ui.cx.simulate_click(before.center(), Modifiers::none());
+    ui.settle();
+    assert_eq!(ui.posts(), ["POST /messages/m4/pin "], "the click landed");
+    assert_eq!(
+        ui.find("community-delete-m6").bounds.unwrap().top(),
+        262.0.into()
+    );
 }

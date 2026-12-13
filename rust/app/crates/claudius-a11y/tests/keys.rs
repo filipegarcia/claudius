@@ -337,3 +337,30 @@ fn the_probe_keys_by_window_and_path_and_forgets_what_is_gone() {
     cx_b.update(|window, cx| window.draw(cx).clear(cx));
     assert_eq!(cx_b.update(|window, _| probe::all(window).len()), 3);
 }
+
+/// U22k3: every `App` numbers its windows from the same start, so a test
+/// that opens a second app while the first is alive (as the pages' tests
+/// do: `let app = &mut app();` twice) has two windows with one `WindowId`
+/// on its thread. Each window's queries see its own nodes only.
+#[test]
+fn a_second_app_on_the_thread_has_its_own_nodes() {
+    let mut first = app();
+    let mut one = open(&mut first);
+    let mut second = app();
+    let mut two = open(&mut second);
+    let id = |ui: &mut Ui| ui.cx.update(|window, _| window.window_handle().window_id());
+    assert_eq!(id(&mut one), id(&mut two), "the same id in both apps");
+
+    for ui in [&mut two, &mut one] {
+        let (first, all) = ui
+            .cx
+            .update(|window, _| (probe::find(window, "first"), probe::all(window).len()));
+        assert_eq!(first.expect("first is drawn").name(), Some("First"));
+        assert_eq!(all, 2, "its own two controls");
+    }
+
+    // The first app's window goes: the second one's nodes stay.
+    drop(one);
+    drop(first);
+    assert_eq!(two.cx.update(|window, _| probe::all(window).len()), 2);
+}

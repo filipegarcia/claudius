@@ -23,7 +23,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -35,8 +35,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
     Focusable, FontWeight, Hsla, Image, ImageFormat, InteractiveElement, IntoElement, KeyBinding,
-    MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, Styled, Subscription,
-    Window, anchored, deferred, div, img, point, px,
+    MouseButton, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _, Styled,
+    Subscription, Window, anchored, deferred, div, img, point, px,
 };
 
 use claudius_dialog::{Ids, Look, PageDialog, Spec};
@@ -250,6 +250,10 @@ pub struct FilesScreen {
     find_shown: bool,
     folder_shown: bool,
     editor_sub: Option<Subscription>,
+    /// The tree column's scroll: a row or button Tab focuses is scrolled
+    /// into view (U22k2), as a browser does in the TS's `overflow-y-auto`
+    /// aside.
+    aside_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -317,6 +321,7 @@ impl FilesScreen {
             find_shown: false,
             folder_shown: false,
             editor_sub: None,
+            aside_scroll: ScrollHandle::new(),
             _subscriptions: subs,
         }
     }
@@ -944,6 +949,7 @@ impl FilesScreen {
             .overflow_y_scroll()
             .border_r_1()
             .border_color(c.border)
+            .scroll_focus_into_view(&self.aside_scroll)
             .child(body)
             .into_any_element()
     }

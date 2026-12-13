@@ -544,3 +544,53 @@ fn reconnect_all_in_flight_is_a_disabled_button_out_of_the_tab_order() {
     ui.press("enter");
     assert!(ui.page(|p| p.show_add));
 }
+
+/// The text fields drawn, top to bottom, as the editors gpui-component
+/// draws name them (U22k4, through U22h5's probe).
+fn field_names(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|window, _| {
+        probe::fields(window)
+            .iter()
+            .map(|f| f.name().unwrap_or_default().to_owned())
+            .collect()
+    })
+}
+
+/// Each field is named by its `Field`'s `<label>` (page.tsx:591-598): the
+/// line fields and the two JSON textareas, for both kinds of transport.
+#[test]
+fn the_form_s_fields_are_named() {
+    let mut ui = open(&mut app(), FixtureMcpData::demo());
+    assert!(
+        field_names(&mut ui.cx).is_empty(),
+        "no field until the form"
+    );
+    ui.click("mcp-add");
+    assert_eq!(
+        field_names(&mut ui.cx),
+        [
+            "Name",
+            "Command",
+            "Args (space-separated)",
+            "Env (JSON object)"
+        ],
+        "stdio"
+    );
+    let env = ui
+        .cx
+        .update(|window, _| probe::field(window, "Env (JSON object)"))
+        .expect("the Env textarea");
+    assert_eq!(env.role(), Some(Role::MultilineTextInput));
+    ui.click("mcp-form-transport");
+    ui.click("mcp-form-transport-http");
+    assert_eq!(
+        field_names(&mut ui.cx),
+        ["Name", "URL", "Headers (JSON object)"],
+        "http"
+    );
+    let headers = ui
+        .cx
+        .update(|window, _| probe::field(window, "Headers (JSON object)"))
+        .expect("the Headers textarea");
+    assert_eq!(headers.role(), Some(Role::MultilineTextInput));
+}

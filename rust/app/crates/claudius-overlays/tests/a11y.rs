@@ -615,3 +615,34 @@ fn a_diff_file_row_is_a_button_named_by_its_path_described_by_its_title() {
         assert!(row.focusable() && row.clickable());
     }
 }
+
+/// The text fields drawn, top to bottom, as the editors gpui-component
+/// draws name them (U22k4, through U22h5's probe).
+fn field_names(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|window, _| {
+        probe::fields(window)
+            .iter()
+            .map(|f| f.name().unwrap_or_default().to_owned())
+            .collect()
+    })
+}
+
+/// The palette's field carries the TS's `aria-label`
+/// (CommandPalette.tsx:321), not its placeholder (U22h's mutant P10).
+#[test]
+fn the_palette_s_field_is_named() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    assert!(
+        field_names(&mut ui.cx).is_empty(),
+        "no field until it opens"
+    );
+    let _palette = ui.palette();
+    assert_eq!(field_names(&mut ui.cx), [SEARCH_LABEL]);
+    let field = ui
+        .cx
+        .update(|window, _| probe::field(window, SEARCH_LABEL))
+        .expect("the palette's field");
+    assert_eq!(field.role(), Some(Role::TextInput));
+    assert_ne!(field.placeholder(), Some(SEARCH_LABEL));
+}

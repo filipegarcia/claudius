@@ -1,0 +1,618 @@
+//! A control Tab focuses is scrolled into its scroll area (U22k2), in a
+//! headless window under gpui-kit's `Root` (its Tab / Shift-Tab, as the
+//! app's windows): only on Tab's release, by the least that shows the
+//! control, through every area around it; never on a click, on a focus the
+//! page moves itself, or after the mouse; and a page that scrolls on its own
+//! hears of it and keeps the last word.
+//! macOS (the CoreText text system, as the pages' view tests).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::Arc;
+
+use claudius_a11y::{A11yExt as _, FocusScroll as _, FocusScrolled, Pressable as _, Role, probe};
+use claudius_gpui_theme::ThemeName;
+use gpui::{
+    AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ParentElement as _, Pixels, Point, Render,
+    ScrollHandle, StatefulInteractiveElement as _, Styled as _, TestAppContext, TestDispatcher,
+    VisualTestContext, Window, WindowOptions, div, point, prelude::FluentBuilder as _, px, size,
+};
+use gpui_apple::AppleTextSystem;
+
+/// The rows of the list, 30 px each in a 100 px area.
+const ROWS: usize = 10;
+
+struct Page {
+    /// The page's own focus (not a tab stop), as the shell focuses a page.
+    focus: FocusHandle,
+    /// The list's scroll.
+    list: ScrollHandle,
+    /// The scroll of the area around the list, when `nested`.
+    outer: ScrollHandle,
+    /// The list sits 150 px down a 200 px scroll area of its own.
+    nested: bool,
+    /// The page pins the list to its bottom on every render (a chat).
+    stick: bool,
+    /// The page stops pinning when the keyboard scrolls the list.
+    release: bool,
+    /// The list is a plain scroll area: it doesn't follow the focus.
+    plain: bool,
+    /// The list scrolls both ways, not only down.
+    both: bool,
+    /// Row 8 is 130 px tall: more than the list's area.
+    tall: bool,
+    /// The list scrolls across only.
+    across: bool,
+    /// The focus of an element that is no control, drawn last in the list
+    /// with the bare button's own id.
+    twin: FocusHandle,
+    /// What `on_focus_scroll` told the page.
+    heard: Vec<Point<Pixels>>,
+}
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.stick {
+            self.list.scroll_to_bottom();
+        }
+        let button = |id: gpui::ElementId, label: String| {
+            div().id(id).flex_none().w(px(80.)).h(px(24.)).pressable(
+                Role::Button,
+                label,
+                ThemeName::Dark,
+            )
+        };
+        // As wide as its rows, so an area that scrolls across has
+        // somewhere to go.
+        let mut rows = div().flex().flex_col().flex_none().w(px(300.));
+        for i in 0..ROWS {
+            // A row is a control with a control in its top-left corner.
+            rows = rows.child(
+                div()
+                    .id(("row", i))
+                    .flex_none()
+                    .w(px(300.))
+                    .h(px(if self.tall && i == 8 { 130. } else { 30. }))
+                    .pressable(Role::ListBoxOption, format!("Row {i}"), ThemeName::Dark)
+                    .when(i == 6, |row| {
+                        row.child(
+                            div()
+                                .id("in-row")
+                                // At the row's far end, past the area's.
+                                .ml(px(290.))
+                                .size(px(10.))
+                                .pressable(Role::Button, "In row 6", ThemeName::Dark)
+                                .a11y(),
+                        )
+                    })
+                    .a11y(),
+            );
+        }
+        // A pressable without a wrapper: the toolkit has no bounds for it.
+        rows = rows.child(button("bare".into(), "Bare".into()).h(px(30.)));
+        // Something focusable that is no pressable, in a wrapper whose id
+        // is the bare button's.
+        rows = rows.child(
+            div().id("holder").child(
+                div()
+                    .id("bare")
+                    .track_focus(&self.twin)
+                    .flex_none()
+                    .w(px(80.))
+                    .h(px(30.))
+                    .a11y(),
+            ),
+        );
+        let list = div()
+            .id("list")
+            .flex_none()
+            .w(px(200.))
+            .h(px(100.))
+            .map(|d| {
+                if self.both {
+                    d.overflow_scroll()
+                } else if self.across {
+                    d.overflow_x_scroll()
+                } else {
+                    d.overflow_y_scroll()
+                }
+            });
+        let list = if self.plain {
+            // Wrapped, so the probe sees it, but not following the focus.
+            list.track_scroll(&self.list)
+                .child(rows)
+                .a11y()
+                .into_any_element()
+        } else {
+            list.scroll_focus_into_view(&self.list)
+                .on_focus_scroll(cx.listener(|page, event: &FocusScrolled, _, cx| {
+                    page.heard.push(event.delta);
+                    if page.release {
+                        page.stick = false;
+                    }
+                    cx.notify();
+                }))
+                .child(rows)
+                .into_any_element()
+        };
+        let body = if self.nested {
+            div()
+                .id("outer")
+                .flex_none()
+                .h(px(200.))
+                .overflow_y_scroll()
+                .scroll_focus_into_view(&self.outer)
+                .child(div().flex_none().h(px(150.)))
+                .child(list)
+                .child(div().flex_none().h(px(150.)))
+                .into_any_element()
+        } else {
+            list
+        };
+        div()
+            .track_focus(&self.focus)
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(button("before".into(), "Before".into()).a11y())
+            .child(body)
+            .child(button("after".into(), "After".into()).a11y())
+    }
+}
+
+struct Ui {
+    page: Entity<Page>,
+    cx: VisualTestContext,
+}
+
+fn app() -> TestAppContext {
+    TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    )
+}
+
+fn open(app: &mut TestAppContext, set: impl FnOnce(&mut Page)) -> Ui {
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    probe::enable();
+    let (handle, page) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|cx| {
+                    let mut page = Page {
+                        focus: cx.focus_handle(),
+                        list: ScrollHandle::new(),
+                        outer: ScrollHandle::new(),
+                        nested: false,
+                        stick: false,
+                        release: false,
+                        plain: false,
+                        both: false,
+                        tall: false,
+                        across: false,
+                        twin: cx.focus_handle(),
+                        heard: Vec::new(),
+                    };
+                    set(&mut page);
+                    page
+                })
+            })
+        })
+        .unwrap();
+    let cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(600.), px(400.)));
+    let mut ui = Ui { page, cx };
+    ui.cx.update(|window, cx| {
+        let focus = ui.page.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    });
+    ui.settle();
+    ui
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn down(&mut self, key: &'static str) {
+        self.cx.simulate_event(KeyDownEvent {
+            keystroke: Keystroke::parse(key).unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        self.settle();
+    }
+
+    fn up(&mut self, key: &'static str) {
+        self.cx.simulate_event(KeyUpEvent {
+            keystroke: Keystroke::parse(key).unwrap(),
+        });
+        self.settle();
+    }
+
+    /// A key's press and release, `n` times, as a keyboard sends them.
+    fn press(&mut self, key: &'static str, n: usize) {
+        for _ in 0..n {
+            self.down(key);
+            self.up(key);
+        }
+    }
+
+    /// How far the list is scrolled down.
+    fn scrolled(&mut self) -> f32 {
+        let list = self.page.read_with(&self.cx, |p, _| p.list.clone());
+        f32::from(-list.offset().y)
+    }
+
+    fn outer_scrolled(&mut self) -> f32 {
+        let outer = self.page.read_with(&self.cx, |p, _| p.outer.clone());
+        f32::from(-outer.offset().y)
+    }
+
+    fn set_scrolled(&mut self, y: f32) {
+        let list = self.page.read_with(&self.cx, |p, _| p.list.clone());
+        list.set_offset(point(px(0.), px(-y)));
+        self.settle();
+    }
+
+    fn heard(&mut self) -> Vec<f32> {
+        self.page.read_with(&self.cx, |p, _| {
+            p.heard.iter().map(|d| f32::from(d.y)).collect()
+        })
+    }
+
+    fn bounds(&mut self, id: &str) -> Bounds<Pixels> {
+        self.cx
+            .update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("{id} is drawn"))
+            .bounds
+            .unwrap()
+    }
+
+    /// The drawn top and bottom of `id`.
+    fn span(&mut self, id: &str) -> (f32, f32) {
+        let b = self.bounds(id);
+        (f32::from(b.top()), f32::from(b.bottom()))
+    }
+
+    /// Whether `id` is drawn wholly inside the list's area.
+    fn shown(&mut self, id: &str) -> bool {
+        let (top, bottom) = self.span(id);
+        let (view_top, view_bottom) = self.span("list");
+        top >= view_top && bottom <= view_bottom
+    }
+
+    fn across(&mut self) -> f32 {
+        let list = self.page.read_with(&self.cx, |p, _| p.list.clone());
+        f32::from(-list.offset().x)
+    }
+
+    /// Whether the focus is on something other than the page itself.
+    fn focus_left_the_page(&mut self) -> bool {
+        let page = self.page.clone();
+        self.cx.update(|window, cx| {
+            let own = page.read(cx).focus.clone();
+            window.focused(cx).is_some_and(|f| f != own)
+        })
+    }
+}
+
+/// The page under Root: the button, the 100 px list at y 24, the button.
+fn plain(app: &mut TestAppContext) -> Ui {
+    open(app, |_| {})
+}
+
+#[test]
+fn tab_scrolls_a_control_below_the_fold_into_view_by_the_least() {
+    let mut app = app();
+    let mut ui = plain(&mut app);
+    assert_eq!(ui.span("list"), (24., 124.));
+
+    // Before, then rows 0, 1 and 2: all inside, nothing moves.
+    ui.press("tab", 4);
+    assert_eq!(ui.scrolled(), 0.);
+    assert!(ui.shown("row-2"));
+    assert_eq!(ui.heard(), Vec::<f32>::new());
+
+    // Row 3 is drawn at 114..144, 20 px past the area's end.
+    assert_eq!(ui.span("row-3"), (114., 144.));
+    ui.press("tab", 1);
+    assert_eq!(ui.scrolled(), 20., "its end to the area's end");
+    assert_eq!(ui.span("row-3"), (94., 124.));
+    assert!(ui.shown("row-3"));
+
+    // Each next row is one row further.
+    ui.press("tab", 1);
+    assert_eq!(ui.scrolled(), 50.);
+    assert!(ui.shown("row-4"));
+    assert_eq!(ui.heard(), [-20., -30.], "the area heard both, upwards");
+}
+
+#[test]
+fn shift_tab_scrolls_a_control_above_the_fold_back_by_the_least() {
+    let mut app = app();
+    let mut ui = plain(&mut app);
+    ui.press("tab", 6);
+    assert_eq!(ui.scrolled(), 50.);
+    // Rows 3 and 2 are inside (row 2 at 34..64); row 1 is at 4..34.
+    ui.press("shift-tab", 2);
+    assert_eq!(ui.scrolled(), 50.);
+    ui.press("shift-tab", 1);
+    assert_eq!(ui.scrolled(), 30., "its start to the area's start");
+    assert_eq!(ui.span("row-1"), (24., 54.));
+    assert_eq!(ui.heard(), [-20., -30., 20.]);
+}
+
+#[test]
+fn the_scroll_happens_on_tabs_release_and_on_no_other_key() {
+    let mut app = app();
+    let mut ui = plain(&mut app);
+    ui.press("tab", 4);
+    // The press moves the focus to row 3; nothing scrolls yet.
+    ui.down("tab");
+    assert_eq!(ui.scrolled(), 0.);
+    assert!(!ui.shown("row-3"));
+    // Another key's release doesn't either, nor Tab's while a shortcut's
+    // modifier is held.
+    ui.up("a");
+    ui.up("enter");
+    ui.up("ctrl-tab");
+    ui.up("cmd-tab");
+    ui.up("alt-shift-tab");
+    assert_eq!(ui.scrolled(), 0.);
+    ui.up("tab");
+    assert_eq!(ui.scrolled(), 20.);
+}
+
+#[test]
+fn a_click_does_not_scroll() {
+    let mut app = app();
+    let mut ui = plain(&mut app);
+    // Row 3 shows its first 10 px (114..124 of 114..144).
+    let at = point(px(50.), px(119.));
+    ui.cx.simulate_click(at, Modifiers::none());
+    ui.settle();
+    assert!(ui.focus_left_the_page(), "the click focused the row");
+    assert_eq!(ui.scrolled(), 0.);
+    // A later key that isn't Tab leaves it too.
+    ui.press("a", 1);
+    assert_eq!(ui.scrolled(), 0.);
+    assert_eq!(ui.heard(), Vec::<f32>::new());
+}
+
+#[test]
+fn a_focus_the_page_moves_itself_does_not_scroll() {
+    let mut app = app();
+    let mut ui = plain(&mut app);
+    // As a page that focuses a control when it mounts, or a shortcut:
+    // five stops on, to row 3, with no Tab.
+    for _ in 0..5 {
+        ui.cx.update(|window, cx| window.focus_next(cx));
+    }
+    ui.settle();
+    assert!(ui.focus_left_the_page());
+    assert_eq!(ui.scrolled(), 0.);
+    // Also once the keyboard is the last input.
+    ui.press("a", 1);
+    assert_eq!(ui.scrolled(), 0.);
+    assert!(!ui.shown("row-3"));
+}
+
+#[test]
+fn a_tab_release_after_the_mouse_does_not_scroll() {
+    let mut app = app();
+    let mut ui = plain(&mut app);
+    ui.press("tab", 4);
+    ui.down("tab");
+    // The pointer moves before the key comes up: the focus ring is gone
+    // (`focus_visible`), and so is the scroll.
+    ui.cx
+        .simulate_mouse_move(point(px(400.), px(300.)), None, Modifiers::none());
+    ui.settle();
+    ui.up("tab");
+    assert_eq!(ui.scrolled(), 0.);
+}
+
+#[test]
+fn the_innermost_control_is_the_one_shown() {
+    let mut app = app();
+    let mut ui = plain(&mut app);
+    // Before, rows 0..=6, then the 10 px control in row 6's corner.
+    ui.press("tab", 8);
+    // Row 6 (204..234 unscrolled) came into view by its end.
+    assert_eq!(ui.scrolled(), 110.);
+    ui.set_scrolled(60.);
+    // Row 6 is now at 144..174, its control at 144..154.
+    assert_eq!(ui.span("in-row"), (144., 154.));
+    ui.press("tab", 1);
+    assert_eq!(
+        ui.scrolled(),
+        90.,
+        "the control's end to the area's end, not its row's (110)"
+    );
+    assert_eq!(ui.span("in-row"), (114., 124.));
+}
+
+#[test]
+fn a_pressable_without_a_wrapper_is_not_scrolled() {
+    let mut app = app();
+    let mut ui = plain(&mut app);
+    // Back from After: the bare button near the list's end (324..354).
+    ui.press("shift-tab", 2);
+    assert!(ui.focus_left_the_page());
+    assert_eq!(ui.scrolled(), 0., "no bounds, no scroll");
+    // And it left nothing armed for a later release: the page focuses the
+    // element below it, which is no pressable but has a wrapper with the
+    // bare button's id, and a Tab release arrives there.
+    let twin = ui.page.read_with(&ui.cx, |p, _| p.twin.clone());
+    ui.cx.update(|window, cx| window.focus(&twin, cx));
+    ui.settle();
+    ui.up("tab");
+    assert_eq!(ui.scrolled(), 0., "the bare button's Tab is spent");
+}
+
+#[test]
+fn a_bare_pressable_s_tab_does_not_show_the_area_around_it() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| p.nested = true);
+    // Back from After to the bare button: the list it is in is itself
+    // inside a scroll area (and half out of it), but it is the control
+    // that would be shown, never something around it.
+    ui.press("shift-tab", 2);
+    assert!(ui.focus_left_the_page());
+    assert_eq!((ui.scrolled(), ui.outer_scrolled()), (0., 0.));
+}
+
+#[test]
+fn a_control_taller_than_the_area_shows_its_start() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| p.tall = true);
+    // Before, rows 0..=6, row 6's control, row 7.
+    ui.press("tab", 10);
+    assert_eq!(ui.scrolled(), 140., "row 7's end at the area's end");
+    // Row 8 is 130 px in a 100 px area: its start, not its end.
+    ui.press("tab", 1);
+    assert_eq!(ui.span("row-8").0, 24.);
+    assert_eq!(ui.scrolled(), 240.);
+    // Once it covers the area, a Tab release that reaches it again
+    // moves nothing.
+    ui.set_scrolled(250.);
+    ui.press("shift-tab", 1);
+    ui.set_scrolled(250.);
+    ui.press("tab", 1);
+    assert_eq!(ui.scrolled(), 250.);
+}
+
+#[test]
+fn an_area_that_does_not_follow_the_focus_is_left_alone() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| p.plain = true);
+    ui.press("tab", 6);
+    assert_eq!(ui.scrolled(), 0.);
+    assert!(!ui.shown("row-4"));
+}
+
+#[test]
+fn every_area_around_the_control_scrolls() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| p.nested = true);
+    // The outer area is at 24..224; the list starts 150 px down it.
+    assert_eq!(ui.span("outer"), (24., 224.));
+    assert_eq!(ui.span("list"), (174., 274.));
+    // Row 0 (174..204) is inside both.
+    ui.press("tab", 2);
+    assert_eq!((ui.scrolled(), ui.outer_scrolled()), (0., 0.));
+    // Row 1 (204..234) is inside the list, and 10 px past the outer area.
+    ui.press("tab", 1);
+    assert_eq!((ui.scrolled(), ui.outer_scrolled()), (0., 10.));
+    // Row 3: unscrolled at 264..294, 20 px past the list's end (274); in
+    // the outer area the list's end is 50 px past its own (224).
+    ui.press("tab", 2);
+    assert_eq!((ui.scrolled(), ui.outer_scrolled()), (20., 50.));
+    assert_eq!(ui.span("row-3"), (194., 224.));
+    assert_eq!(ui.heard(), [-20.], "the list heard its own share only");
+}
+
+#[test]
+fn a_reveal_asks_for_a_new_frame() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| p.nested = true);
+    ui.press("tab", 2);
+    ui.down("tab");
+    assert_eq!(ui.span("row-1"), (204., 234.));
+    // The release alone, with no frame forced after it: only the outer
+    // area moves (it has no listener, so no view is notified), and the
+    // window draws again because the toolkit asked.
+    ui.cx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("tab").unwrap(),
+    });
+    ui.cx.run_until_parked();
+    assert_eq!(ui.outer_scrolled(), 10.);
+    assert_eq!(ui.span("row-1"), (194., 224.), "drawn where it now is");
+}
+
+#[test]
+fn an_axis_the_area_cannot_scroll_stays_put() {
+    let mut app = app();
+    let mut ui = plain(&mut app);
+    // Row 6's control is at 290..300 across, in a 200 px wide area that
+    // scrolls down only.
+    ui.press("tab", 9);
+    assert_eq!(ui.across(), 0.);
+    assert_eq!(ui.scrolled(), 110.);
+}
+
+#[test]
+fn an_area_that_scrolls_both_ways_shows_the_control_both_ways() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| p.both = true);
+    ui.press("tab", 9);
+    assert_eq!(ui.across(), 100., "its far end to the area's");
+    assert_eq!(ui.scrolled(), 110.);
+}
+
+#[test]
+fn an_area_that_scrolls_across_only_is_not_moved_down() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| p.across = true);
+    // Row 6's control is 100 px past the area's far end and 180 px below
+    // it: the area shows it across, the only way it scrolls.
+    ui.press("tab", 9);
+    assert_eq!(ui.across(), 100.);
+    assert_eq!(ui.scrolled(), 0.);
+}
+
+#[test]
+fn the_area_around_shows_the_part_the_inner_area_shows() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| {
+        p.nested = true;
+        p.tall = true;
+    });
+    // Before, rows 0..=6, row 6's control, row 7, then row 8: 130 px in
+    // the 100 px list, so the list shows its first 100 px, and the outer
+    // area has to show those (the list's whole area: 50 px), not the 30 px
+    // of the row the list itself cuts off (80).
+    ui.press("tab", 11);
+    assert_eq!(ui.span("row-8").0, ui.span("list").0);
+    assert_eq!((ui.scrolled(), ui.outer_scrolled()), (240., 50.));
+}
+
+#[test]
+fn a_page_that_pins_its_list_keeps_the_last_word() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| p.stick = true);
+    // 10 rows, the bare button and its twin: 360 px in 100.
+    assert_eq!(ui.scrolled(), 260.);
+    ui.press("tab", 2);
+    // The toolkit showed row 0 and said so; the page pinned the list again.
+    assert_eq!(ui.heard(), [260.]);
+    assert_eq!(ui.scrolled(), 260.);
+}
+
+#[test]
+fn a_page_that_lets_go_on_a_reveal_keeps_the_control_in_view() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| {
+        p.stick = true;
+        p.release = true;
+    });
+    assert_eq!(ui.scrolled(), 260.);
+    ui.press("tab", 2);
+    assert_eq!(ui.heard(), [260.]);
+    assert_eq!(ui.scrolled(), 0.);
+    assert!(ui.shown("row-0"));
+}
