@@ -731,3 +731,67 @@ fn the_limits_panel_s_fields_are_named() {
         ]
     );
 }
+
+// ---- U22k2a, U22k2c: the page's scroll area follows Tab's focus -------------
+
+/// Tab, pressed and released, until what `at` finds has its end at
+/// `area`'s end: how many it took. Until then it stays below the area.
+fn tab_until_shown(
+    ui: &mut Ui,
+    area: gpui::Bounds<gpui::Pixels>,
+    at: impl Fn(&mut Ui) -> gpui::Bounds<gpui::Pixels>,
+) -> usize {
+    let mut steps = 0;
+    loop {
+        let b = at(ui);
+        if b.bottom() == area.bottom() {
+            return steps;
+        }
+        assert!(b.bottom() > area.bottom(), "step {steps}: above the end?");
+        assert!(steps < 120, "never came into view");
+        ui.press("tab");
+        steps += 1;
+    }
+}
+
+/// The spend view (page.tsx's `overflow-auto` body): "Refresh prices", at
+/// the page's end, comes into view by its end when Tab reaches it, and is
+/// the control Enter then presses.
+#[test]
+fn tab_scrolls_the_focused_control_into_the_page() {
+    let mut app = app();
+    let data = small();
+    let mut ui = open(&mut app, data.clone());
+    ui.cx.simulate_resize(size(px(1440.), px(400.)));
+    ui.settle();
+    let area = ui.find("cost-scroll").bounds.unwrap();
+    let prices = |ui: &mut Ui| ui.find("cost-refresh-prices").bounds.unwrap();
+    assert!(prices(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, prices);
+    assert!(steps > 0);
+    data.set_refresh(Answer::Pending);
+    ui.press("enter");
+    disabled(&ui.find("cost-refresh-prices"), "Fetching\u{2026}");
+}
+
+/// The limits view: its last field, a gpui-component `Input` in its frame
+/// (U22k2c), comes into view the same way, and takes what is typed.
+#[test]
+fn tab_scrolls_the_focused_field_into_the_page() {
+    let mut app = app();
+    let mut ui = open(&mut app, small());
+    ui.act(|p| p.set_view(View::Limits));
+    ui.cx.simulate_resize(size(px(1440.), px(260.)));
+    ui.settle();
+    let area = ui.find("cost-scroll").bounds.unwrap();
+    let frame = |ui: &mut Ui| ui.cx.debug_bounds("limits-max-subagents").unwrap();
+    assert!(frame(&mut ui).top() > area.bottom(), "below the fold");
+    let before = ui.fields();
+    let steps = tab_until_shown(&mut ui, area, frame);
+    assert!(steps > 0);
+    ui.cx.simulate_input("7");
+    ui.settle();
+    let after = ui.fields();
+    assert_eq!(after[..3], before[..3]);
+    assert_eq!(after[3], format!("{}7", before[3]), "the field Tab focused");
+}

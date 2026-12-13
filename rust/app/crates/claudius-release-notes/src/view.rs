@@ -34,7 +34,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use gpui_kit::AnimationExt as _;
@@ -768,10 +768,12 @@ impl Render for ReleaseNotesScreen {
             div()
                 .id("release-notes-scroll")
                 .debug_selector(|| "release-notes-scroll".into())
-                .track_scroll(&self.scroll)
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                // A control Tab focuses is scrolled into view (U22k2a), as
+                // a browser does in the TS's `overflow-auto`.
+                .scroll_focus_into_view(&self.scroll)
                 .child(content),
         )
     }

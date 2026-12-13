@@ -12,6 +12,9 @@
 //!   shell after a click in the side nav (the rails give it the focus,
 //!   U22d), or in the page's text field. The page's crates test the same
 //!   over a stand-in for the shell; here it is the shell itself.
+//! - Community arrives with the focus in its message box (U22k5b,
+//!   Composer.tsx:54-57), and the box takes it back when a room's stream
+//!   opens; Assets arrives with the shell's.
 //!
 //! The AccessKit nodes are read through `claudius-a11y`'s probe. macOS (the
 //! CoreText text system).
@@ -287,12 +290,13 @@ impl Ui {
         self.focused().expect("the shell's focus")
     }
 
-    /// The workspace rail's Community tile, clicked.
+    /// The workspace rail's Community tile, clicked: the page, and the
+    /// focus it arrives with (its message box's, Composer.tsx:54-57).
     fn go_community(&mut self) -> FocusHandle {
         self.click("sys-Community");
         assert_eq!(self.route(), Route::Community);
         assert!(self.drawn("community-room-general"), "linus's chat");
-        self.focused().expect("the shell's focus")
+        self.focused().expect("the message box's focus")
     }
 }
 
@@ -401,15 +405,52 @@ fn a_press_on_an_assets_control_leaves_the_focus_where_it_was() {
 
 // ---- Community --------------------------------------------------------------------
 
+/// Composer.tsx:54-57 (U22k5b): landing on Community drops the cursor in
+/// its message box, the page's last stop.
+#[test]
+fn community_arrives_with_the_focus_in_its_message_box() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let field = ui.go_community();
+    assert_eq!(ui.region(), "page");
+    // The empty box is the page's last stop (its Send is disabled): Tab
+    // leaves the page, Shift-Tab comes back to it.
+    ui.keys("tab");
+    assert_ne!(ui.region(), "page");
+    ui.keys("shift-tab");
+    assert_eq!(ui.focused(), Some(field));
+    ui.type_text("hi");
+    assert_eq!(ui.message_box().as_deref(), Some("hi"));
+    ui.keys("shift-tab");
+    assert_eq!(ui.region(), "page");
+    // Left and shown again, the page arrives the same way.
+    ui.go_assets();
+    assert_ne!(
+        ui.region(),
+        "page",
+        "the side nav's click: the shell's focus"
+    );
+    let again = ui.go_community();
+    assert_eq!(ui.region(), "page");
+    assert_eq!(ui.focused(), Some(again));
+    ui.type_text("!");
+    assert!(ui.message_box().is_some_and(|t| t.ends_with('!')));
+}
+
 #[test]
 fn the_first_tab_into_community_is_its_first_room() {
     let mut app = app();
     let mut ui = open(&mut app);
     ui.go_community();
-    assert_ne!(ui.region(), "page", "the click left the focus on the shell");
+    // The page arrives with the focus in its message box, its last stop
+    // (U22k5b): Tab goes on through the shell's controls and comes into
+    // the page at its start.
+    assert_eq!(ui.region(), "page");
+    let field = ui.focused().expect("the message box");
+    // ("other": the shell's stops after the page, outside its landmarks.)
     assert_eq!(
         ui.tab_into_the_page(60),
-        ["workspace-rail", "side-nav", "page"]
+        ["other", "workspace-rail", "side-nav", "page"]
     );
     let first = ui.focused().expect("the first room");
     // RoomList.tsx: the rooms come first; the second is "help".
@@ -417,11 +458,18 @@ fn the_first_tab_into_community_is_its_first_room() {
     ui.keys("tab");
     ui.press("enter");
     assert_eq!(ui.room(), "help");
-    // Back on the first room, Enter picks it; Shift-Tab leaves the page.
-    ui.keys("shift-tab");
+    // The room's stream opens and the box takes the focus back, as in the
+    // TS (`disabled` flips, Composer.tsx:54-57).
+    assert_eq!(ui.focused(), Some(field.clone()));
+    // Around to the first room again: Enter picks it (and the box has the
+    // focus again); Shift-Tab from the first room leaves the page.
+    ui.tab_into_the_page(60);
     assert_eq!(ui.focused(), Some(first.clone()));
     ui.press("enter");
     assert_eq!(ui.room(), "general");
+    assert_eq!(ui.focused(), Some(field));
+    ui.tab_into_the_page(60);
+    assert_eq!(ui.focused(), Some(first.clone()));
     ui.keys("shift-tab");
     assert_eq!(ui.region(), "side-nav");
     ui.keys("tab");
@@ -434,25 +482,20 @@ fn the_first_tab_into_community_is_its_first_room() {
     assert_ne!(next, "page");
 }
 
-/// A press on a page control leaves the focus where it was: on the shell,
-/// or in the message box, which so keeps the keys after a click on a room
-/// (in the TS the box takes the focus back when the room's stream opens,
-/// Composer.tsx:54-57) or on the bell.
+/// A press on a page control leaves the focus where it was: in the
+/// message box, which has it on arrival (U22k5b) and so keeps the keys
+/// after a click on a room or on the bell, or on the control Tab focused.
 #[test]
 fn a_press_on_a_community_control_leaves_the_focus_where_it_was() {
     let mut app = app();
     let mut ui = open(&mut app);
-    let shell = ui.go_community();
+    let field = ui.go_community();
+    assert_eq!(ui.region(), "page");
     ui.click("community-room-help");
     assert_eq!(ui.room(), "help");
-    assert_eq!(ui.focused(), Some(shell.clone()));
-    ui.keys("tab");
-    assert_eq!(ui.region(), "workspace-rail");
-
+    assert_eq!(ui.focused(), Some(field.clone()));
     ui.click("community-composer");
-    let field = ui.focused().expect("the message box");
-    assert_ne!(field, shell);
-    assert_eq!(ui.region(), "page");
+    assert_eq!(ui.focused(), Some(field.clone()));
     ui.click("community-room-general");
     assert_eq!(ui.room(), "general");
     assert_eq!(ui.focused(), Some(field.clone()));
@@ -467,12 +510,11 @@ fn a_press_on_a_community_control_leaves_the_focus_where_it_was() {
     assert_ne!(stop, field);
     ui.click("community-notifications-toggle");
     assert_eq!(ui.focused(), Some(stop.clone()));
-    // A press that takes the focused control off the page (another room:
-    // the control was a message's) leaves no focus behind: the shell
-    // takes it, and Tab starts again from its first control.
+    // A press on another room: its stream opens, and the box takes the
+    // focus back (`disabled` flips, Composer.tsx:54-57), from a control
+    // that left the page with its room.
     ui.click("community-room-help");
     assert_eq!(ui.room(), "help");
-    assert_eq!(ui.focused(), Some(shell));
-    ui.keys("tab");
-    assert_eq!(ui.region(), "workspace-rail");
+    assert_eq!(ui.focused(), Some(field));
+    assert_eq!(ui.region(), "page");
 }

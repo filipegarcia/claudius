@@ -254,3 +254,48 @@ fn tab_visits_the_controls_in_the_dom_s_order_and_enter_or_space_presses() {
         assert_eq!(nth_stop(7, key), nav("/".into()), "{key}");
     }
 }
+
+// ---- U22k2a: the page's scroll area follows Tab's focus ---------------------
+
+/// page.tsx's `overflow-auto` body: the "Prompt audit" row's link, the
+/// last stop and below the fold, comes into view by its end when Tab
+/// reaches it (the sixth Tab), and not before.
+#[test]
+fn tab_scrolls_the_focused_control_into_the_page() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureDoctorData::demo());
+    ui.cx.simulate_resize(size(px(1200.), px(250.)));
+    ui.settle();
+    let area = ui.find("doctor-scroll").bounds.unwrap();
+    // The lowest link drawn.
+    let id = ui
+        .cx
+        .update(|window, _| probe::all(window))
+        .iter()
+        .filter(|s| {
+            s.path
+                .last()
+                .is_some_and(|id| id.starts_with("doctor-link-"))
+        })
+        .max_by(|a, b| {
+            let top = |s: &probe::Snapshot| f32::from(s.bounds.unwrap().top());
+            top(a).total_cmp(&top(b))
+        })
+        .and_then(|s| s.path.last().cloned())
+        .expect("a link");
+    let link = |ui: &mut Ui| ui.find(&id).bounds.unwrap();
+    assert!(link(&mut ui).top() > area.bottom(), "below the fold");
+    let mut steps = 0;
+    while link(&mut ui).bottom() != area.bottom() {
+        assert!(link(&mut ui).bottom() > area.bottom(), "step {steps}");
+        assert!(steps < 6, "the link never came into view");
+        ui.press("tab");
+        steps += 1;
+    }
+    assert_eq!(steps, 6, "shown when Tab reached it");
+    ui.press("enter");
+    assert_eq!(
+        ui.events(),
+        vec![DoctorEvent::Navigate(format!("/{DEMO_WS}/memory"))]
+    );
+}

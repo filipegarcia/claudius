@@ -576,3 +576,159 @@ fn the_form_s_fields_are_named() {
     assert_eq!(cron.placeholder(), Some("*/5 * * * *"));
     assert_eq!(prompt.role(), Some(Role::MultilineTextInput));
 }
+
+/// Tabs until `at`'s end is the area's end: the control came into view by
+/// its end (U22k2a). The steps it took.
+fn tab_until_shown(
+    ui: &mut Ui,
+    area: gpui::Bounds<gpui::Pixels>,
+    at: impl Fn(&mut Ui) -> gpui::Bounds<gpui::Pixels>,
+) -> usize {
+    let mut steps = 0;
+    loop {
+        let b = at(ui);
+        if b.bottom() == area.bottom() {
+            return steps;
+        }
+        assert!(b.bottom() > area.bottom(), "step {steps}: above the end?");
+        assert!(steps < 80, "never came into view");
+        ui.press("tab");
+        steps += 1;
+    }
+}
+
+/// page.tsx's `<aside>` (`overflow-auto`): the last job, below the fold,
+/// comes into view by its end when Tab reaches it, and is the job Enter
+/// then selects.
+#[test]
+fn tab_scrolls_the_focused_job_into_the_aside() {
+    let mut app = app();
+    let mut ui = demo(&mut app);
+    ui.act(|p| p.active_id = None);
+    ui.cx.simulate_resize(size(px(1400.), px(260.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("schedule-aside").unwrap();
+    let row = |ui: &mut Ui| ui.find("schedule-job-job-backup").bounds.unwrap();
+    assert!(row(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, row);
+    assert!(steps > 0);
+    ui.press("enter");
+    assert_eq!(
+        ui.page(|p| p.active_id.clone()).as_deref(),
+        Some("job-backup"),
+        "the job Tab focused"
+    );
+}
+
+/// The runs column (`overflow-auto`): the same for a job's last run.
+#[test]
+fn tab_scrolls_the_focused_run_into_the_runs_list() {
+    let mut app = app();
+    let mut ui = demo(&mut app);
+    let runs = (0..30)
+        .map(|n| {
+            json!({"id": format!("run-x{n:02}"), "jobId": "job-digest",
+                   "startedAt": DEMO_NOW - 60_000.0 * f64::from(n + 1),
+                   "endedAt": DEMO_NOW - 60_000.0 * f64::from(n + 1) + 1_000.0,
+                   "status": "success"})
+        })
+        .collect();
+    ui.data.set_runs(runs);
+    ui.select("job-deps");
+    ui.select("job-digest");
+    ui.cx.simulate_resize(size(px(1400.), px(400.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("schedule-runs").unwrap();
+    let row = |ui: &mut Ui| ui.find("schedule-run-run-x29").bounds.unwrap();
+    assert!(row(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, row);
+    assert!(steps > 0);
+    ui.press("enter");
+    assert_eq!(
+        ui.page(|p| p.active_run_id.clone()).as_deref(),
+        Some("run-x29"),
+        "the run Tab focused"
+    );
+}
+
+/// The form (`overflow-auto`): its Cancel, below the fold, comes into view
+/// by its end when Tab reaches it, and Enter then closes the form.
+#[test]
+fn tab_scrolls_the_focused_control_into_the_form() {
+    let mut app = app();
+    let mut ui = demo(&mut app);
+    ui.act(SchedulePage::open_form);
+    ui.cx.simulate_resize(size(px(1400.), px(300.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("schedule-form").unwrap();
+    let cancel = |ui: &mut Ui| ui.find("schedule-form-cancel").bounds.unwrap();
+    assert!(cancel(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, cancel);
+    assert!(steps > 0);
+    ui.press("enter");
+    assert!(ui.page(|p| p.form.is_none()), "the button Tab focused");
+}
+
+/// The form's "Model" (a gpui-component `Input` in its frame, U22k2c): the
+/// same, and it takes what is typed.
+#[test]
+fn tab_scrolls_the_focused_field_into_the_form() {
+    let mut app = app();
+    let mut ui = demo(&mut app);
+    ui.act(SchedulePage::open_form);
+    ui.cx.simulate_resize(size(px(1400.), px(300.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("schedule-form").unwrap();
+    let frame = |ui: &mut Ui| ui.cx.debug_bounds("schedule-form-model").unwrap();
+    assert!(frame(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, frame);
+    assert!(steps > 0);
+    ui.cx.simulate_input("x");
+    ui.settle();
+    let fields = ui.page(|p| p.form.as_ref().unwrap().fields.clone());
+    assert!(fields.model.ends_with('x'), "the field Tab focused");
+    assert!(!fields.name.contains('x') && !fields.cwd.contains('x'));
+}
+
+/// The cron expression (CronEditor's `Input`) and the prompt (a
+/// `Textarea`), each in its frame: the same, in a window that ends just
+/// above the field.
+#[test]
+fn tab_scrolls_the_cron_and_prompt_fields_into_the_form() {
+    for sel in ["cron", "prompt"] {
+        let mut app = app();
+        let mut ui = demo(&mut app);
+        ui.act(SchedulePage::open_form);
+        let id: &'static str = if sel == "cron" {
+            "schedule-form-cron"
+        } else {
+            "schedule-form-prompt"
+        };
+        let frame = move |ui: &mut Ui| ui.cx.debug_bounds(id).unwrap();
+        let top = frame(&mut ui).top();
+        ui.cx.simulate_resize(size(px(1400.), top - px(8.)));
+        ui.settle();
+        let area = ui.cx.debug_bounds("schedule-form").unwrap();
+        assert!(
+            frame(&mut ui).top() > area.bottom(),
+            "{sel}: below the fold"
+        );
+        let before = ui.page(|p| p.form.as_ref().unwrap().fields.clone());
+        let steps = tab_until_shown(&mut ui, area, frame);
+        assert!(steps > 0, "{sel}");
+        ui.cx.simulate_input("x");
+        ui.settle();
+        let after = ui.page(|p| p.form.as_ref().unwrap().fields.clone());
+        let (was, now) = if sel == "cron" {
+            (&before.cron, &after.cron)
+        } else {
+            (&before.prompt, &after.prompt)
+        };
+        assert!(!was.contains('x') && now.contains('x'), "{sel}: {now:?}");
+        assert_eq!(
+            (&after.name, &after.cwd, &after.model),
+            (&before.name, &before.cwd, &before.model),
+            "{sel}: only the field Tab focused"
+        );
+    }
+}

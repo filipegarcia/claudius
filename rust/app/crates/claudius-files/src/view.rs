@@ -23,7 +23,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -261,6 +261,10 @@ pub struct FilesScreen {
     /// into view (U22k2), as a browser does in the TS's `overflow-y-auto`
     /// aside.
     aside_scroll: ScrollHandle,
+    /// Find in folder's results, the same (U22k2a). It lasts as long as
+    /// the panel is open (`scroll::area_handle`), so the results start at
+    /// their top each time it opens.
+    folder_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -329,6 +333,7 @@ impl FilesScreen {
             folder_shown: false,
             editor_sub: None,
             aside_scroll: ScrollHandle::new(),
+            folder_scroll: ScrollHandle::new(),
             _subscriptions: subs,
         }
     }
@@ -1935,6 +1940,7 @@ impl FilesScreen {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .scroll_focus_into_view(&self.folder_scroll)
                     .child(body),
             )
             .into_any_element()
@@ -2122,6 +2128,9 @@ fn dialog_spec(d: &Dialog) -> Spec {
 impl Render for FilesScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_widgets(window, cx);
+        if self.page.folder_find.is_some() {
+            self.folder_scroll = scroll::area_handle("files-folder-results-scroll", window, cx);
+        }
         let c = Colors::of(self.theme);
         let error = self.page.error.clone();
         let menu = self.menu(&c, window, cx);

@@ -39,6 +39,7 @@ use std::time::Duration;
 use chrono::FixedOffset;
 use claudius_a11y::{
     A11yExt as _, A11yExtra, FocusScroll as _, FocusScrolled, Live, Pressable as _, Ring, Role,
+    scroll,
 };
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
@@ -111,6 +112,10 @@ struct Inputs {
     composer: Entity<TextareaState>,
     /// The composer's placeholder as last set.
     placeholder: &'static str,
+    /// Composer.tsx:54-57's effect: its `[nick, disabled]` as last seen
+    /// while the composer was mounted (the room's column shown), `None`
+    /// while it wasn't.
+    composer_seen: Option<(Option<String>, bool)>,
     nick: Entity<InputState>,
     /// The DM thread's box and its placeholder as last set.
     dm: Entity<TextareaState>,
@@ -618,6 +623,13 @@ impl CommunityScreen {
             })
     }
 
+    /// Whether the message box has the focus (tests).
+    pub fn composer_focused(&self, window: &Window, cx: &App) -> bool {
+        self.inputs.as_ref().is_some_and(|i| {
+            gpui_kit::Focusable::focus_handle(i.composer.read(cx), cx).is_focused(window)
+        })
+    }
+
     /// The composer's text as shown (tests).
     pub fn composer_text(&self, cx: &App) -> Option<String> {
         self.inputs
@@ -729,6 +741,7 @@ impl CommunityScreen {
             self.inputs = Some(Inputs {
                 composer,
                 placeholder: "",
+                composer_seen: None,
                 nick,
                 dm,
                 dm_placeholder: String::new(),
@@ -740,13 +753,18 @@ impl CommunityScreen {
         }
         // The composer follows the page: cleared after a send, its
         // placeholder and `disabled`.
-        let (value, placeholder, enabled) = {
+        let (value, placeholder, enabled, seen) = {
             let p = self.page().expect("mounted");
             let c = p.chat.as_ref().expect("chat");
+            // CommunityChat.tsx:342, :468: the `<Composer>` is mounted in
+            // the room's column, which a DM thread replaces.
+            let mounted =
+                p.consent() == Some(Consent::Yes) && c.configured && c.dms.thread.is_none();
             (
                 c.composer.value.clone(),
                 p.composer_placeholder(),
                 p.can_type(),
+                mounted.then(|| (p.nick().map(str::to_owned), c.composer_disabled())),
             )
         };
         let Some(inputs) = self.inputs.as_mut() else {
@@ -763,6 +781,26 @@ impl CommunityScreen {
             }
             s.set_disabled(!enabled, cx);
         });
+        // Composer.tsx:54-57 (U22k5b): the message box takes the focus when
+        // the composer mounts and whenever `nick` or `disabled` changes,
+        // if there is a nick and it isn't disabled. A programmatic focus:
+        // nothing is scrolled for it (claudius-a11y's `scroll`).
+        if inputs.composer_seen != seen {
+            let usable = matches!(&seen, Some((Some(_), false)));
+            let unmounted = seen.is_none();
+            inputs.composer_seen = seen;
+            if usable {
+                inputs.composer.update(cx, |s, cx| s.focus(window, cx));
+            } else if unmounted
+                && gpui_kit::Focusable::focus_handle(inputs.composer.read(cx), cx)
+                    .is_focused(window)
+            {
+                // A browser drops the focus of an element that leaves the
+                // document; kept on a box no longer drawn, Tab would not
+                // move.
+                window.blur(cx);
+            }
+        }
         claudius_dialog::sync(&mut inputs.dialog, dialog, window, cx);
         self.sync_dm_inputs(window, cx);
         self.sync_admin_inputs(window, cx);
@@ -1233,13 +1271,22 @@ impl CommunityScreen {
         } else {
             self.main_column(p, chat, c, window, cx).into_any_element()
         };
-        let members = chat.is_admin.then(|| self.members(p, chat, c, cx));
+        // The members list and the admin panel scroll through handles that
+        // last while they are drawn, so Tab's focus is scrolled into view
+        // in them (U22k2a) and each still opens at its start.
+        let members = chat.is_admin.then(|| {
+            let scroll = scroll::area_handle("community-members-scroll", window, cx);
+            self.members(p, chat, &scroll, c, cx)
+        });
         // `adminOpen && community.isAdmin` (CommunityChat.tsx:507).
         let admin = chat
             .panel
             .as_ref()
             .filter(|_| chat.admin_open && chat.is_admin)
-            .map(|panel| self.admin_panel(p, chat, panel, c, cx));
+            .map(|panel| {
+                let scroll = scroll::area_handle("community-admin-scroll", window, cx);
+                self.admin_panel(p, chat, panel, &scroll, c, cx)
+            });
         let new_dm = chat
             .dms
             .new_dm
@@ -2132,6 +2179,7 @@ impl CommunityScreen {
         &self,
         p: &CommunityPage,
         chat: &Chat,
+        scroll: &ScrollHandle,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -2237,6 +2285,7 @@ impl CommunityScreen {
                         .id("community-members-scroll")
                         .flex_1()
                         .overflow_y_scroll()
+                        .scroll_focus_into_view(scroll)
                         .child(list),
                 )
             })

@@ -451,3 +451,41 @@ fn the_search_field_is_named() {
     // The TS gives it the same words as its placeholder.
     assert_eq!(search.placeholder(), Some("Search skills"));
 }
+
+// ---- U22k2a: the list follows Tab's focus -------------------------------------
+
+/// The aside (page.tsx's `overflow-auto` list): its last row, below the
+/// fold, comes into view by its end when Tab reaches it, and is the row
+/// Enter then opens.
+#[test]
+fn tab_scrolls_the_focused_row_into_the_list() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureSkillsData::demo());
+    ui.cx.simulate_resize(size(px(1280.), px(170.)));
+    ui.settle();
+    let area = ui.find("skills-aside").bounds.unwrap();
+    // The lowest row drawn.
+    let id = ui
+        .cx
+        .update(|window, _| probe::all(window))
+        .iter()
+        .filter(|s| s.path.last().is_some_and(|id| id.starts_with("skill-row-")))
+        .max_by(|a, b| {
+            let top = |s: &probe::Snapshot| f32::from(s.bounds.unwrap().top());
+            top(a).total_cmp(&top(b))
+        })
+        .and_then(|s| s.path.last().cloned())
+        .expect("a row");
+    let row = |ui: &mut Ui| ui.find(&id).bounds.unwrap();
+    assert!(row(&mut ui).top() > area.bottom(), "below the fold");
+    let mut steps = 0;
+    while row(&mut ui).bottom() != area.bottom() {
+        assert!(row(&mut ui).bottom() > area.bottom(), "step {steps}");
+        assert!(steps < 40, "the row never came into view");
+        ui.press("tab");
+        steps += 1;
+    }
+    ui.press("enter");
+    let name = ui.open_skill();
+    assert!(id.ends_with(&format!("-{name}")), "{id} opened {name}");
+}

@@ -37,7 +37,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Local;
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
+use claudius_a11y::{
+    A11yExt as _, A11yExtra, FocusScroll as _, Live, Pressable as _, Role, scroll,
+};
 use claudius_core::cron;
 use claudius_core::schedule_form::SCHEDULE_EFFORT_LEVELS;
 use claudius_gpui_theme::motion::pulse;
@@ -939,7 +941,11 @@ impl Render for ScheduleScreen {
                     .flex_col()
                     .size_full()
                     .overflow_y_scroll()
-                    .track_scroll(&self.aside_scroll)
+                    // A job or loop button Tab focuses is scrolled into
+                    // view (U22k2a), as a browser does in the TS's
+                    // `overflow-auto` aside. (It tracks the handle, as
+                    // `track_scroll`.)
+                    .scroll_focus_into_view(&self.aside_scroll)
                     .child(self.loops_group(p, &c, cx))
                     .child(self.jobs_list(p, now, stuck, &c, cx)),
             )
@@ -955,10 +961,14 @@ impl Render for ScheduleScreen {
                         .block_mouse_except_scroll(),
                 )
             });
+        // The form and the runs list follow Tab's focus too; their
+        // scroll lasts as long as each is drawn.
         let section = if let Some(form) = &p.form {
-            self.form(form, &c, cx).into_any_element()
+            let scroll = scroll::area_handle("schedule-form-scroll", window, cx);
+            self.form(form, &scroll, &c, cx).into_any_element()
         } else if let Some(job) = p.active() {
-            self.detail(p, job, now, &c, cx).into_any_element()
+            let scroll = scroll::area_handle("schedule-runs-scroll", window, cx);
+            self.detail(p, job, now, &scroll, &c, cx).into_any_element()
         } else {
             tagged("schedule-pick-job")
                 .flex()
@@ -1474,6 +1484,7 @@ impl ScheduleScreen {
         p: &SchedulePage,
         job: &Job,
         now: f64,
+        runs_scroll: &ScrollHandle,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -1617,7 +1628,7 @@ impl ScheduleScreen {
                 .child(div().min_w_0().truncate().text_color(muted).child(why))
                 .a11y_live(Live::Polite)
         });
-        let runs = self.runs_list(p, now, c, cx);
+        let runs = self.runs_list(p, now, runs_scroll, c, cx);
         let pane = match p.active_run() {
             Some(r) => self.transcript(p, r, c).into_any_element(),
             None => tagged("schedule-pick-run")
@@ -1660,9 +1671,10 @@ impl ScheduleScreen {
         &self,
         p: &SchedulePage,
         now: f64,
+        scroll: &ScrollHandle,
         c: &Colors,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> A11yExtra<Stateful<Div>> {
         let muted = h(c.muted);
         let tz = Local;
         let panel = h(c.panel);
@@ -1677,6 +1689,7 @@ impl ScheduleScreen {
             .overflow_y_scroll()
             .border_r_1()
             .border_color(h(c.border))
+            .scroll_focus_into_view(scroll)
             .child(
                 div()
                     .flex()
@@ -1884,18 +1897,27 @@ impl ScheduleScreen {
     }
 
     /// `JobForm` (page.tsx:413) with its `CronEditor`.
-    fn form(&self, form: &crate::page::Form, c: &Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn form(
+        &self,
+        form: &crate::page::Form,
+        scroll: &ScrollHandle,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> A11yExtra<Stateful<Div>> {
         let Some(i) = &self.inputs else {
-            return div().id("schedule-form");
+            return div().id("schedule-form").a11y();
         };
         // Each field is named by its `<Field label>` (page.tsx:834-840).
+        // (Tab's focus scrolls a field's frame into view, U22k2c.)
         let line = |sel: &str, label: &'static str, input: &Entity<InputState>, mono: bool| {
-            input_frame(sel, h(c.border), c).child(
-                Input::new(input)
-                    .aria_label(label)
-                    .h(px(30.))
-                    .text_size(px(if mono { 12. } else { 14. }))
-                    .when(mono, |d| d.font_family(fonts::MONO)),
+            scroll::field(
+                input_frame(sel, h(c.border), c).child(
+                    Input::new(input)
+                        .aria_label(label)
+                        .h(px(30.))
+                        .text_size(px(if mono { 12. } else { 14. }))
+                        .when(mono, |d| d.font_family(fonts::MONO)),
+                ),
             )
         };
         let v = &form.fields;
@@ -1914,6 +1936,7 @@ impl ScheduleScreen {
             .size_full()
             .overflow_y_scroll()
             .p(px(24.))
+            .scroll_focus_into_view(scroll)
             .child(
                 // page.tsx:474: an `<h2>`.
                 div()
@@ -1930,11 +1953,13 @@ impl ScheduleScreen {
             .child(field("Cron expression", self.cron_editor(&v.cron, i, c, cx), c))
             .child(field(
                 "Prompt (or /slash command)",
-                tab_leaves(input_frame("prompt", h(c.border), c)).child(
-                    Textarea::new(&i.prompt)
-                        .aria_label("Prompt (or /slash command)")
-                        .text_size(px(12.))
-                        .font_family(fonts::MONO),
+                scroll::field(
+                    tab_leaves(input_frame("prompt", h(c.border), c)).child(
+                        Textarea::new(&i.prompt)
+                            .aria_label("Prompt (or /slash command)")
+                            .text_size(px(12.))
+                            .font_family(fonts::MONO),
+                    ),
                 ),
                 c,
             ))
@@ -2119,14 +2144,16 @@ impl ScheduleScreen {
             .flex_col()
             .gap(px(8.))
             .child(
-                input_frame("cron", border, c).child(
-                    Input::new(&i.cron)
-                        // The `<Field label>` around the editor names its
-                        // first control, this field.
-                        .aria_label("Cron expression")
-                        .h(px(30.))
-                        .text_size(px(14.))
-                        .font_family(fonts::MONO),
+                scroll::field(
+                    input_frame("cron", border, c).child(
+                        Input::new(&i.cron)
+                            // The `<Field label>` around the editor names
+                            // its first control, this field.
+                            .aria_label("Cron expression")
+                            .h(px(30.))
+                            .text_size(px(14.))
+                            .font_family(fonts::MONO),
+                    ),
                 ),
             )
             .child(presets)

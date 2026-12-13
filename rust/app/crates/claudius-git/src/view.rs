@@ -33,7 +33,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Ring, Role, Toggled};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Ring, Role, Toggled, scroll};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
@@ -466,6 +466,10 @@ pub struct GitScreen {
     console_shown: Option<u64>,
     console_placeholder: Option<&'static str>,
     console_scroll: ScrollHandle,
+    /// The branch switcher's list: a branch Tab focuses is scrolled into
+    /// view (U22k2a). It lasts as long as the popover is open
+    /// (`scroll::area_handle`), so the list opens at its start each time.
+    branch_scroll: ScrollHandle,
     /// The changes list's scroll: a control Tab focuses is scrolled into
     /// view (U22k2), as a browser does in the TS's `overflow-y-auto` list.
     changes_scroll: ScrollHandle,
@@ -598,6 +602,7 @@ impl GitScreen {
             console_shown: None,
             console_placeholder: None,
             console_scroll: ScrollHandle::new(),
+            branch_scroll: ScrollHandle::new(),
             changes_scroll: ScrollHandle::new(),
             row_bounds: Rc::default(),
             console_scrolled: (0, false),
@@ -1389,7 +1394,8 @@ impl GitScreen {
         let mut list = div()
             .id("branch-switcher-list")
             .max_h(px(320.))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .scroll_focus_into_view(&self.branch_scroll);
         let section = |label: String| {
             div()
                 .px(px(12.))
@@ -3150,6 +3156,9 @@ impl Render for GitScreen {
         self.ensure_u12b_parts(window, cx);
         self.sync_inputs(window, cx);
         self.sync_u12b(window, cx);
+        if self.page().is_some_and(|p| p.branches.open) {
+            self.branch_scroll = scroll::area_handle("branch-switcher-scroll", window, cx);
+        }
         let spec = self.mounted.as_ref().and_then(|m| dialog_spec(&m.page));
         claudius_dialog::sync(&mut self.dialog, spec, window, cx);
         let c = Colors::of(self.theme);

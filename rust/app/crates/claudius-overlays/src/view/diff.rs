@@ -13,6 +13,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use claudius_a11y::scroll::{self, FocusScroll as _};
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_git::changes::DiffMode;
 use claudius_git::data::GitData;
@@ -182,8 +183,9 @@ impl DiffOverlayView {
             .into_any_element()
     }
 
-    fn files(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn files(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let c = self.colors;
+        let list_scroll = scroll::area_handle("diff-overlay-file-list-scroll", window, cx);
         let rows = self.model.rows().into_iter().map(|r| {
             let (path, mode) = (r.path.clone(), r.mode);
             tagged(format!("diff-overlay-file-{}", r.path))
@@ -230,6 +232,8 @@ impl DiffOverlayView {
             .border_r_1()
             .border_color(h(c.border))
             .py(px(4.))
+            // U22k2a: Tab shows the file it focuses.
+            .scroll_focus_into_view(&list_scroll)
             .children(rows);
         let pane = match self.model.pane() {
             Pane::Loading => self.message("diff-overlay-diff-loading", LOADING_DIFF, false),
@@ -263,7 +267,7 @@ impl Render for DiffOverlayView {
             Body::Error(e) => self.message("diff-overlay-error", e, true),
             Body::NotRepo => self.message("diff-overlay-not-repo", NOT_REPO, false),
             Body::Empty => self.message("diff-overlay-empty", EMPTY, false),
-            Body::Files => self.files(cx),
+            Body::Files => self.files(window, cx),
         };
         let this = cx.entity().downgrade();
         let on_close = Rc::new(move |_: &mut Window, cx: &mut App| {

@@ -28,7 +28,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use chrono::Local;
-use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Ring, Role, scroll};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_overlays::Overlay;
@@ -545,12 +545,16 @@ impl Render for AssetsScreen {
                 ),
             );
         }
+        // A tile or "Load more" that Tab focuses is scrolled into view
+        // (U22k2a), as a browser does in the TS's `overflow-auto` body.
+        let body_scroll = scroll::area_handle("assets-body-scroll", window, cx);
         let body = div()
             .id("assets-body")
             .debug_selector(|| "assets-body".into())
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .scroll_focus_into_view(&body_scroll)
             .child(inner);
         let detail = p.detail.as_ref().map(|d| self.detail(d, window, cx));
         let confirm = self.confirm(cx);
@@ -1070,7 +1074,8 @@ impl AssetsScreen {
                     .child(preview),
             )
             .child(dl);
-        let uses = self.uses(d, &c, cx);
+        let uses_scroll = scroll::area_handle("asset-uses-scroll", window, cx);
+        let uses = self.uses(d, &uses_scroll, &c, cx);
         let red = step("red-500");
         let delete_label = if d.deleting {
             "Deleting\u{2026}"
@@ -1145,7 +1150,13 @@ impl AssetsScreen {
     }
 
     /// The uses list (FileDetail.tsx:102).
-    fn uses(&self, d: &Detail, c: &Colors, cx: &mut Context<Self>) -> Div {
+    fn uses(
+        &self,
+        d: &Detail,
+        scroll: &gpui_kit::ScrollHandle,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let muted = h(c.muted);
         let panel_2 = h(c.panel_2);
         let list: AnyElement = match &d.uses {
@@ -1168,7 +1179,10 @@ impl AssetsScreen {
                     .flex()
                     .flex_col()
                     .max_h(px(192.))
-                    .overflow_y_scroll();
+                    .overflow_y_scroll()
+                    // The same for a use's link (FileDetail.tsx:106,
+                    // `max-h-48 overflow-auto`).
+                    .scroll_focus_into_view(scroll);
                 for (i, row) in u.iter().enumerate() {
                     ul = ul.child(
                         hit(format!("asset-use-{i}"))

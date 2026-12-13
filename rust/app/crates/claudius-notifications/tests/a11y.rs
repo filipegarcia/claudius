@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use claudius_a11y::{Role, probe};
 use claudius_gpui_theme::ThemeName;
-use claudius_notifications::fixture::{DEMO_NOW, FixtureNotificationsData};
+use claudius_notifications::fixture::{DEMO_NOW, FixtureNotificationsData, row};
 use claudius_notifications::os::{DeliverGate, NotifyState, OsNotifier};
 use claudius_notifications::state::Jump;
 use claudius_notifications::types::NotificationRow;
@@ -37,12 +37,16 @@ struct Ui {
 }
 
 fn open(app: &mut TestAppContext) -> Ui {
+    open_with(app, FixtureNotificationsData::demo())
+}
+
+fn open_with(app: &mut TestAppContext, data: FixtureNotificationsData) -> Ui {
     app.update(|cx| {
         gpui_kit::init(cx);
         claudius_gpui_theme::init(ThemeName::Dark, cx);
     });
     probe::enable();
-    let d: Arc<dyn NotificationsData> = Arc::new(FixtureNotificationsData::demo());
+    let d: Arc<dyn NotificationsData> = Arc::new(data);
     let o: Arc<dyn OsNotifier> = Arc::new(Os);
     let (handle, center) = app
         .update(|cx| {
@@ -267,4 +271,52 @@ fn turn_on_is_a_named_button_the_keyboard_presses() {
     ui.keys("tab");
     ui.press("enter");
     assert_eq!(ui.jumps(), vec![CenterEvent::RequestPermission]);
+}
+
+/// NotificationDrawer.tsx's list (`max-h-96 overflow-y-auto`): the last
+/// notification, below the fold, comes into view by its end when Tab
+/// reaches it, and is the one Enter then opens. Opened again, the list
+/// starts at its top.
+#[test]
+fn tab_scrolls_the_focused_row_into_the_list() {
+    let mut app = app();
+    let rows = (0..12)
+        .map(|n| {
+            row(
+                &format!("m{n:02}"),
+                "wks_demo",
+                Some(&format!("s{n:02}")),
+                "permission_request",
+                "Permission needed: Bash",
+                Some("ls"),
+                DEMO_NOW - 60_000. * f64::from(n + 1),
+            )
+        })
+        .collect();
+    let mut ui = open_with(&mut app, FixtureNotificationsData::new(rows));
+    ui.open_drawer();
+    let area = ui.find("notifications-list").bounds.unwrap();
+    let last = |ui: &mut Ui| ui.find("notification-row-m11").bounds.unwrap();
+    let first = |ui: &mut Ui| ui.find("notification-row-m00").bounds.unwrap();
+    assert!(last(&mut ui).top() > area.bottom(), "below the fold");
+    assert_eq!(first(&mut ui).top(), area.top());
+    let mut steps = 0;
+    while last(&mut ui).bottom() != area.bottom() {
+        assert!(last(&mut ui).bottom() > area.bottom(), "step {steps}");
+        assert!(steps < 80, "never came into view");
+        ui.press("tab");
+        steps += 1;
+    }
+    assert!(steps > 0);
+    assert!(first(&mut ui).bottom() < area.top(), "the list scrolled");
+    ui.press("enter");
+    assert!(!ui.is_open());
+    assert_eq!(
+        ui.jumps(),
+        vec![CenterEvent::Jump(Jump::Session("s11".into()))],
+        "the row Tab focused"
+    );
+    ui.open_drawer();
+    let area = ui.find("notifications-list").bounds.unwrap();
+    assert_eq!(first(&mut ui).top(), area.top(), "a new drawer, at its top");
 }

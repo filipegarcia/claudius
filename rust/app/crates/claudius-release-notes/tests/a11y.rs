@@ -312,3 +312,32 @@ fn tab_visits_the_controls_in_the_dom_s_order_and_enter_or_space_presses() {
     assert_eq!(nth_stop(2, "space"), (vec![], true, 25));
     assert_eq!(nth_stop(29, "space"), (vec![], false, 50));
 }
+
+// ---- U22k2a: the page's scroll area follows Tab's focus ---------------------
+
+/// page.tsx's `overflow-auto` body: the `/doctor` link, the last stop and
+/// far below the fold, comes into view by its end when Tab reaches it (the
+/// 31st Tab), and not before.
+#[test]
+fn tab_scrolls_the_focused_control_into_the_page() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureReleaseNotesData::demo());
+    ui.cx.simulate_resize(size(px(1280.), px(400.)));
+    ui.settle();
+    let area = ui.find("release-notes-scroll").bounds.unwrap();
+    let link = |ui: &mut Ui| ui.find("release-notes-doctor").bounds.unwrap();
+    assert!(link(&mut ui).top() > area.bottom(), "below the fold");
+    let mut steps = 0;
+    while link(&mut ui).bottom() != area.bottom() {
+        assert!(link(&mut ui).bottom() > area.bottom(), "step {steps}");
+        assert!(steps < 31, "the link never came into view");
+        ui.press("tab");
+        steps += 1;
+    }
+    assert_eq!(steps, 31, "shown when Tab reached it");
+    ui.press("enter");
+    assert_eq!(
+        ui.events(),
+        vec![ReleaseNotesEvent::Navigate("/doctor".into())]
+    );
+}

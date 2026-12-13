@@ -30,10 +30,24 @@
 //! nothing; neither does a Tab release that follows a mouse press
 //! (`Window::last_input_was_keyboard`).
 //!
+//! **Text fields** (U22k2c). A gpui-component `Input` / `Textarea` is no
+//! pressable and no [`crate::A11yExtra`], so nothing above sees it. What
+//! the field does itself when it gains the focus is ask the window for an
+//! autoscroll (gpui-base `input/base/element.rs` ~2512-2554,
+//! `request_reveal`: `window.request_autoscroll(..)`, on any focus, not
+//! only Tab's), and only GPUI's `List` takes such a request (gpui-pre
+//! `elements/list.rs` ~1299-1310; `window.rs` ~3679 drops it at the next
+//! frame): in a `div` that scrolls, nothing moves. So a page wraps the
+//! field (or the frame it draws around it) in [`field`]: the wrapper arms
+//! the reveal in the capture phase like a pressable, after the pressables
+//! around it and before the ones inside it, and scrolls its own bounds in
+//! the bubble phase. The same rule holds: only Tab's release, never a
+//! click or a focus the page sets.
+//!
 //! What it does not do:
 //! - a pressable whose chain doesn't end in an [`crate::A11yExtra`]
 //!   (`.a11y()`, `.a11y_disabled(..)`, …) has no bounds here and is not
-//!   scrolled;
+//!   scrolled; neither is a text field that isn't wrapped in [`field`];
 //! - a scroll area without [`FocusScroll::scroll_focus_into_view`] is not
 //!   scrolled (its offset is private to GPUI);
 //! - while Tab is held down, the focus moves on each repeat but the view
@@ -51,8 +65,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, Bounds, Element, ElementId, KeyUpEvent, Overflow, Pixels, Point, ScrollHandle,
-    StatefulInteractiveElement, Window, point, px,
+    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
+    KeyUpEvent, LayoutId, Overflow, Pixels, Point, ScrollHandle, StatefulInteractiveElement,
+    Window, point, px,
 };
 
 use crate::extra::A11yExtra;
@@ -82,11 +97,22 @@ pub(crate) struct Area {
     parent: Option<Rc<Area>>,
 }
 
+/// Who Tab's release reached last on its way in.
+#[derive(Clone, Debug, PartialEq)]
+enum Armed {
+    /// A pressable, by its element id.
+    Control(ElementId),
+    /// A [`field`] wrapper, by the number its paint took.
+    Field(u64),
+}
+
 thread_local! {
     /// The innermost scroll area whose children are being painted.
     static CURRENT: RefCell<Option<Rc<Area>>> = const { RefCell::new(None) };
-    /// The id of the innermost pressable Tab's release reached.
-    static ARMED: RefCell<Option<ElementId>> = const { RefCell::new(None) };
+    /// The innermost pressable or [`field`] Tab's release reached.
+    static ARMED: RefCell<Option<Armed>> = const { RefCell::new(None) };
+    /// The number the next [`field`] painted inside a scroll area takes.
+    static NEXT_FIELD: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// Pops the area [`enter`] pushed, also when the paint unwinds.
@@ -131,10 +157,16 @@ fn is_tab(event: &KeyUpEvent) -> bool {
 /// A pressable's capture-phase key-up: Tab's release reached `id`.
 pub(crate) fn arm(id: &Option<ElementId>, event: &KeyUpEvent, window: &Window, cx: &mut App) {
     let Some(id) = id else { return };
+    arm_with(Armed::Control(id.clone()), event, window, cx);
+}
+
+/// Tab's release reached `who` on its way in: the last one to say so is
+/// the one that is shown.
+fn arm_with(who: Armed, event: &KeyUpEvent, window: &Window, cx: &mut App) {
     if !is_tab(event) || !window.last_input_was_keyboard() {
         return;
     }
-    let first = ARMED.with(|a| a.borrow_mut().replace(id.clone()).is_none());
+    let first = ARMED.with(|a| a.borrow_mut().replace(who).is_none());
     if first {
         // Nothing stays armed past this key: a pressable outside every
         // scroll area, or one without a wrapper, has no one to disarm it.
@@ -142,23 +174,28 @@ pub(crate) fn arm(id: &Option<ElementId>, event: &KeyUpEvent, window: &Window, c
     }
 }
 
+/// Whether `who` is the one armed; it no longer is afterwards.
+fn disarm(who: &Armed) -> bool {
+    ARMED.with(|a| {
+        let mut a = a.borrow_mut();
+        let mine = a.as_ref() == Some(who);
+        if mine {
+            *a = None;
+        }
+        mine
+    })
+}
+
 /// The key listener of a wrapper with the id `id`, painted at `bounds`
 /// inside `area`: call it in the paint phase, before the element paints
 /// (its own dispatch node is the active one only until a child paints).
 pub(crate) fn listen(id: ElementId, bounds: Bounds<Pixels>, area: Rc<Area>, window: &mut Window) {
+    let who = Armed::Control(id);
     window.on_key_event(move |event: &KeyUpEvent, phase, window, cx| {
         if !phase.bubble() || !is_tab(event) {
             return;
         }
-        let mine = ARMED.with(|a| {
-            let mut a = a.borrow_mut();
-            let mine = a.as_ref() == Some(&id);
-            if mine {
-                *a = None;
-            }
-            mine
-        });
-        if mine {
+        if disarm(&who) {
             reveal(bounds, &area, window, cx);
         }
     });
@@ -243,3 +280,116 @@ pub trait FocusScroll: StatefulInteractiveElement + Element + Sized {
 }
 
 impl<E: StatefulInteractiveElement + Element> FocusScroll for E {}
+
+/// A text field (or anything else Tab focuses that is no pressable) that is
+/// scrolled into the scroll areas around it when Tab focuses it: see the
+/// [module docs](self). Made by [`field`].
+///
+/// It adds no layout node and no accessibility node: it is laid out and
+/// drawn as its child. Outside a scroll area that follows the keyboard it
+/// does nothing.
+pub struct FocusField {
+    child: AnyElement,
+}
+
+/// Wraps a gpui-component `Input` / `Textarea`, or the frame a page draws
+/// around one, so that Tab's focus scrolls it into view:
+///
+/// ```ignore
+/// scroll::field(Input::new(&self.name).aria_label("Name"))
+/// ```
+///
+/// What is shown is the wrapped element's whole box. A pressable inside
+/// it that takes the focus (a clear button) is shown instead, by itself;
+/// a pressable around it leaves the reveal to the field.
+pub fn field(child: impl IntoElement) -> FocusField {
+    FocusField {
+        child: child.into_any_element(),
+    }
+}
+
+impl IntoElement for FocusField {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for FocusField {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        // Before the child paints, while this element's dispatch node is
+        // the active one: the node is on the focus path of whatever takes
+        // the focus inside it.
+        if let Some(area) = current() {
+            let who = Armed::Field(NEXT_FIELD.with(|n| n.replace(n.get().wrapping_add(1))));
+            window.on_key_event(move |event: &KeyUpEvent, phase, window, cx| {
+                if phase.capture() {
+                    arm_with(who.clone(), event, window, cx);
+                } else if is_tab(event) && disarm(&who) {
+                    reveal(bounds, &area, window, cx);
+                }
+            });
+        }
+        self.child.paint(window, cx);
+    }
+}
+
+/// A `ScrollHandle` for a scroll area that comes and goes (a popover, a
+/// drawer, an overlay), to give to
+/// [`FocusScroll::scroll_focus_into_view`]: it lives exactly as long as
+/// the offset GPUI keeps for an untracked `div` does, that is while it is
+/// asked for in every frame, so the area opens at its start again the
+/// next time, as it did before it was marked. A handle kept in the view
+/// would remember where the area was scrolled the last time it was open.
+///
+/// Call it while the view is drawn (from `render`), with a key that is
+/// unique in the view.
+pub fn area_handle(key: impl Into<ElementId>, window: &mut Window, cx: &mut App) -> ScrollHandle {
+    window
+        .use_keyed_state(key, cx, |_, _| ScrollHandle::new())
+        .read(cx)
+        .clone()
+}

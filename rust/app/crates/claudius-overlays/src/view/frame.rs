@@ -26,6 +26,7 @@
 use std::any::Any;
 use std::rc::Rc;
 
+use claudius_a11y::scroll::{self, FocusScroll as _};
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -232,6 +233,8 @@ impl Overlay {
                 format!("{id}-close"),
                 on_close.clone(),
             ));
+        let body_scroll =
+            scroll::area_handle(SharedString::from(format!("{id}-body-scroll")), window, cx);
         let panel = tagged(id.clone())
             .w(px(props.panel_width(vw)))
             .max_h(px(props.max_height(vh)))
@@ -257,6 +260,9 @@ impl Overlay {
                     .min_h_0()
                     .flex_1()
                     .overflow_y_scroll()
+                    // U22k2a: Tab shows the control it focuses. The offset
+                    // lasts as long as the overlay is drawn.
+                    .scroll_focus_into_view(&body_scroll)
                     .children(children),
             );
         let panel = if props.layer_takes_pointer() {

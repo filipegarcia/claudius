@@ -31,7 +31,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
@@ -1053,25 +1053,28 @@ impl CostScreen {
                 );
             }
             let input = self.inputs.as_ref().map(|inputs| {
-                div()
-                    .w(px(if *wide { 256. } else { 128. }))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(h(c.border))
-                    .bg(h(c.panel_2))
-                    .px(px(8.))
-                    .py(px(4.))
-                    .debug_selector(move || (*id).into())
-                    .child(
-                        // LimitsPanel.tsx:214-218: the `<label>` wraps the
-                        // field; its first line names it.
-                        Input::new(&inputs[i])
-                            .aria_label(*label)
-                            .appearance(false)
-                            .font_family(fonts::MONO)
-                            .h(px(20.))
-                            .text_size(px(14.)),
-                    )
+                // (Tab's focus scrolls the field's frame into view, U22k2c.)
+                scroll::field(
+                    div()
+                        .w(px(if *wide { 256. } else { 128. }))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .bg(h(c.panel_2))
+                        .px(px(8.))
+                        .py(px(4.))
+                        .debug_selector(move || (*id).into())
+                        .child(
+                            // LimitsPanel.tsx:214-218: the `<label>` wraps
+                            // the field; its first line names it.
+                            Input::new(&inputs[i])
+                                .aria_label(*label)
+                                .appearance(false)
+                                .font_family(fonts::MONO)
+                                .h(px(20.))
+                                .text_size(px(14.)),
+                        ),
+                )
             });
             fields = fields.child(
                 div()
@@ -1911,10 +1914,12 @@ impl Render for CostScreen {
         root.child(self.header(&page, &c, cx)).child(
             div()
                 .id("cost-scroll")
-                .track_scroll(&self.scroll)
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                // A control or field Tab focuses is scrolled into view
+                // (U22k2a), as a browser does in the TS's `overflow-auto`.
+                .scroll_focus_into_view(&self.scroll)
                 .child(content),
         )
     }

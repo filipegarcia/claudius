@@ -594,3 +594,101 @@ fn the_form_s_fields_are_named() {
         .expect("the Headers textarea");
     assert_eq!(headers.role(), Some(Role::MultilineTextInput));
 }
+
+// ---- U22k2a, U22k2c: the page's scroll area follows Tab's focus -------------
+
+/// Tab, pressed and released, until what `at` finds has its end at
+/// `area`'s end: how many it took. Until then it stays below the area.
+fn tab_until_shown(
+    ui: &mut Ui,
+    area: gpui::Bounds<gpui::Pixels>,
+    at: impl Fn(&mut Ui) -> gpui::Bounds<gpui::Pixels>,
+) -> usize {
+    let mut steps = 0;
+    loop {
+        let b = at(ui);
+        if b.bottom() == area.bottom() {
+            return steps;
+        }
+        assert!(b.bottom() > area.bottom(), "step {steps}: above the end?");
+        assert!(steps < 80, "never came into view");
+        ui.press("tab");
+        steps += 1;
+    }
+}
+
+/// page.tsx's `overflow-auto` body: the last server's row, below the
+/// fold, comes into view by its end when Tab reaches it, and is the row
+/// Enter then opens.
+#[test]
+fn tab_scrolls_the_focused_row_into_the_page() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    ui.cx.simulate_resize(size(px(1280.), px(220.)));
+    ui.settle();
+    let area = ui.find("mcp-body").bounds.unwrap();
+    let id = ui
+        .cx
+        .update(|window, _| probe::all(window))
+        .iter()
+        .filter(|s| s.path.last().is_some_and(|id| id.starts_with("mcp-row-")))
+        .max_by(|a, b| {
+            let top = |s: &probe::Snapshot| f32::from(s.bounds.unwrap().top());
+            top(a).total_cmp(&top(b))
+        })
+        .and_then(|s| s.path.last().cloned())
+        .expect("a row");
+    let row = |ui: &mut Ui| ui.find(&id).bounds.unwrap();
+    assert!(row(&mut ui).top() > area.bottom(), "below the fold");
+    assert_eq!(ui.find(&id).expanded(), Some(false));
+    let steps = tab_until_shown(&mut ui, area, row);
+    assert!(steps > 0);
+    ui.press("enter");
+    assert_eq!(ui.find(&id).expanded(), Some(true), "the row Tab focused");
+}
+
+/// The add form's "Env" (a gpui-component `Textarea` in its frame,
+/// U22k2c): the same, and it takes what is typed.
+#[test]
+fn tab_scrolls_the_focused_field_into_the_page() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    ui.click("mcp-add");
+    ui.cx.simulate_resize(size(px(1280.), px(220.)));
+    ui.settle();
+    let area = ui.find("mcp-body").bounds.unwrap();
+    let frame = |ui: &mut Ui| ui.cx.debug_bounds("mcp-form-env").unwrap();
+    assert!(frame(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, frame);
+    assert!(steps > 0);
+    ui.cx.simulate_input("x");
+    ui.settle();
+    let texts = ui.texts();
+    assert!(texts.env.ends_with('x'), "the field Tab focused: {texts:?}");
+    assert!(!texts.name.contains('x') && !texts.command.contains('x') && !texts.args.contains('x'));
+}
+
+/// The form's "Args" (a single-line `Input` in its frame): the same, in a
+/// window that ends just above it.
+#[test]
+fn tab_scrolls_the_focused_single_line_field_into_the_page() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    ui.click("mcp-add");
+    let frame = |ui: &mut Ui| ui.cx.debug_bounds("mcp-form-args").unwrap();
+    let top = frame(&mut ui).top();
+    ui.cx.simulate_resize(size(px(1280.), top - px(8.)));
+    ui.settle();
+    let area = ui.find("mcp-body").bounds.unwrap();
+    assert!(frame(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, frame);
+    assert!(steps > 0);
+    ui.cx.simulate_input("x");
+    ui.settle();
+    let texts = ui.texts();
+    assert!(
+        texts.args.ends_with('x'),
+        "the field Tab focused: {texts:?}"
+    );
+    assert!(!texts.name.contains('x') && !texts.command.contains('x') && !texts.env.contains('x'));
+}

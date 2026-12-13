@@ -30,7 +30,7 @@
 
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
@@ -607,7 +607,6 @@ impl Render for DoctorScreen {
         let mut body = div()
             .id("doctor-scroll")
             .debug_selector(|| "doctor-scroll".into())
-            .track_scroll(&self.scroll)
             .flex()
             .flex_col()
             .items_center()
@@ -616,7 +615,11 @@ impl Render for DoctorScreen {
             .min_h_0()
             .overflow_y_scroll()
             .px(px(24.))
-            .py(px(24.));
+            .py(px(24.))
+            // A control Tab focuses is scrolled into view (U22k2a), as a
+            // browser does in the TS's `overflow-auto`. (It tracks the
+            // handle, as `track_scroll`.)
+            .scroll_focus_into_view(&self.scroll);
         for section in self.body(&page, wide, &c, cx) {
             body = body.child(section.max_w(px(768. - 48.)));
         }

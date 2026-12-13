@@ -1502,3 +1502,71 @@ fn tab_and_shift_tab_leave_the_commit_message() {
     ui.type_text("w");
     assert_eq!(message(&mut ui), "xz", "Shift-Tab left it");
 }
+
+// ---- U22k2a: the branch list follows Tab's focus ---------------------------
+
+/// The branch switcher's list (BranchSwitcher.tsx's `max-h-80
+/// overflow-y-auto`): a branch below the fold comes into view when Tab
+/// reaches it, by its end; opening the popover (which focuses its filter)
+/// scrolls nothing; and the list opens at its start again the next time.
+#[test]
+fn tab_scrolls_the_focused_branch_into_the_branch_list() {
+    let mut app = app();
+    let mut repo = FixtureGitData::demo().repo();
+    let model = repo
+        .branches
+        .iter()
+        .find(|b| b.is_local() && !b.current && b.upstream.is_none())
+        .expect("a plain local branch")
+        .clone();
+    for i in 0..30 {
+        let mut b = model.clone();
+        b.name = format!("topic/{i:02}");
+        repo.branches.push(b);
+    }
+    let mut ui = open_with(&mut app, FixtureGitData::new(repo));
+    ui.click("branch-switcher-button");
+    let area = ui.find("branch-switcher-list").bounds.unwrap();
+    let row = |ui: &mut Ui, i: usize| {
+        let b = ui.find(&format!("branch-row-local-topic/{i:02}")).bounds;
+        b.unwrap()
+    };
+    let first = row(&mut ui, 0);
+    let was = row(&mut ui, 20);
+    assert!(inside(first, area) && was.top() > area.bottom());
+
+    // Tab's presses and releases, down the list: two stops a branch (its
+    // button and its chevron). Branch 20 is shown by its end, when the
+    // focus reaches it and not before.
+    ui.data.clear_calls();
+    let mut steps = 0;
+    while row(&mut ui, 20).bottom() != area.bottom() {
+        assert!(steps < 80, "branch 20 never came into view");
+        if steps > 0 {
+            assert!(row(&mut ui, 20).bottom() > area.bottom(), "step {steps}");
+        }
+        ui.press("tab");
+        steps += 1;
+    }
+    assert!(row(&mut ui, 0).bottom() < area.top(), "the list scrolled");
+    ui.press("enter");
+    assert!(
+        matches!(
+            ui.data.actions().as_slice(),
+            [Call::Checkout { name, .. }] if name == "topic/20"
+        ),
+        "the control Tab focused is the one that was shown: {:?}",
+        ui.data.actions()
+    );
+
+    // Closed and opened again: at its start, as before it was marked.
+    if ui.page(|p| p.branches.open) {
+        ui.click("branch-switcher-button");
+    }
+    assert!(!ui.page(|p| p.branches.open));
+    ui.click("branch-switcher-button");
+    let area = ui.find("branch-switcher-list").bounds.unwrap();
+    // (one row further down: the branch checked out left "Current")
+    assert_eq!(row(&mut ui, 0).top(), first.top() + first.size.height);
+    assert!(inside(row(&mut ui, 0), area));
+}

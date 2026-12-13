@@ -30,7 +30,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_select::{self as select, Answer, PageSelect};
 
@@ -783,11 +783,15 @@ impl Render for McpScreen {
             }
             inner = inner.child(list);
         }
+        // A control or field Tab focuses is scrolled into view (U22k2a),
+        // as a browser does in the TS's `overflow-auto` body.
+        let body_scroll = scroll::area_handle("mcp-body-scroll", window, cx);
         let body = div()
             .id("mcp-body")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .scroll_focus_into_view(&body_scroll)
             .child(inner);
         let confirm = self.confirm(cx);
         root.child(header).child(body).children(confirm)
@@ -1357,17 +1361,22 @@ impl McpScreen {
         let scopes = self.form_select(FormSelect::Scope, cx);
         let transports = self.form_select(FormSelect::Transport, cx);
         // Each control is named by its `Field`'s `<label>` (page.tsx:591-598).
+        // (Tab's focus scrolls a field's frame into view, U22k2c.)
         let line = |sel: &str, label: &'static str, input: &Entity<InputState>| {
-            input_frame(format!("mcp-form-{sel}"), c).child(
-                Input::new(input)
-                    .aria_label(label)
-                    .h(px(28.))
-                    .text_size(px(12.)),
+            scroll::field(
+                input_frame(format!("mcp-form-{sel}"), c).child(
+                    Input::new(input)
+                        .aria_label(label)
+                        .h(px(28.))
+                        .text_size(px(12.)),
+                ),
             )
         };
         let area = |sel: &str, label: &'static str, input: &Entity<TextareaState>| {
-            tab_leaves(input_frame(format!("mcp-form-{sel}"), c))
-                .child(Textarea::new(input).aria_label(label).text_size(px(12.)))
+            scroll::field(
+                tab_leaves(input_frame(format!("mcp-form-{sel}"), c))
+                    .child(Textarea::new(input).aria_label(label).text_size(px(12.))),
+            )
         };
         let fields = if f.transport == Transport::Stdio {
             div()

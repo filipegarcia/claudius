@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use futures::StreamExt as _;
@@ -513,7 +513,7 @@ fn sel(s: String) -> impl Fn() -> String + 'static {
 }
 
 impl Render for NotificationCenter {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = Colors::of(self.host.theme);
         let unread = self.unread.total_unread();
         let trigger = div()
@@ -588,12 +588,23 @@ impl Render for NotificationCenter {
             .relative()
             .mb(px(12.))
             .child(trigger)
-            .when(self.center.open, |d| d.child(self.panel(&c, unread, cx)))
+            .when(self.center.open, |d| {
+                // The list follows Tab's focus (U22k2a); its scroll lasts
+                // as long as the drawer is open.
+                let scroll = scroll::area_handle("notifications-list-scroll", window, cx);
+                d.child(self.panel(&c, unread, &scroll, cx))
+            })
     }
 }
 
 impl NotificationCenter {
-    fn panel(&self, c: &Colors, unread: u32, cx: &mut Context<Self>) -> AnyElement {
+    fn panel(
+        &self,
+        c: &Colors,
+        unread: u32,
+        scroll: &gpui_kit::ScrollHandle,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let header = div()
             .flex()
             .items_center()
@@ -725,6 +736,7 @@ impl NotificationCenter {
                         .id("notifications-list")
                         .max_h(px(384.))
                         .overflow_y_scroll()
+                        .scroll_focus_into_view(scroll)
                         .child(list),
                 )
                 .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {

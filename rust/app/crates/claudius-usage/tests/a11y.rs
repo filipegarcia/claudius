@@ -737,3 +737,99 @@ fn the_add_form_s_fields_are_named() {
         "Bedrock by an API key"
     );
 }
+
+// ---- U22k2a, U22k2c: the page's scroll area follows Tab's focus -------------
+
+/// Tab, pressed and released, until what `at` finds has its end at
+/// `area`'s end: how many it took. Until then it stays below the area.
+fn tab_until_shown(
+    ui: &mut Ui,
+    area: gpui::Bounds<gpui::Pixels>,
+    at: impl Fn(&mut Ui) -> gpui::Bounds<gpui::Pixels>,
+) -> usize {
+    let mut steps = 0;
+    loop {
+        let b = at(ui);
+        if b.bottom() == area.bottom() {
+            return steps;
+        }
+        assert!(b.bottom() > area.bottom(), "step {steps}: above the end?");
+        assert!(steps < 120, "never came into view");
+        ui.press("tab");
+        steps += 1;
+    }
+}
+
+/// page.tsx's `overflow-auto` body: the "By project" table's first link,
+/// below the fold, comes into view by its end when Tab reaches it, and is
+/// the control Enter then presses.
+#[test]
+fn tab_scrolls_the_focused_control_into_the_page() {
+    let app = &mut app();
+    let mut ui = demo(app);
+    ui.cx.simulate_resize(size(px(1100.), px(250.)));
+    ui.settle();
+    let area = ui.find("usage-scroll").bounds.unwrap();
+    let id = ui
+        .cx
+        .update(|window, _| probe::all(window))
+        .iter()
+        .filter_map(|s| s.path.last().cloned())
+        .find(|id| id.starts_with("spend-project-link-"))
+        .expect("a project link");
+    let link = |ui: &mut Ui| ui.find(&id).bounds.unwrap();
+    assert!(link(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, link);
+    assert!(steps > 0);
+    assert_eq!(ui.events(), []);
+    ui.press("enter");
+    assert!(
+        matches!(ui.events().as_slice(), [UsageEvent::Navigate(to)] if to.ends_with("/cost")),
+        "{:?}",
+        ui.events()
+    );
+}
+
+/// The add-account form's "Label", a gpui-component `Input` in its frame
+/// (U22k2c): scrolled out above the area, it comes back by its start when
+/// Shift-Tab reaches it.
+#[test]
+fn tab_scrolls_the_focused_field_into_the_page() {
+    let app = &mut app();
+    let mut ui = demo(app);
+    ui.click("accounts-add-btn");
+    ui.cx.simulate_resize(size(px(1100.), px(150.)));
+    ui.settle();
+    let area = ui.find("usage-scroll").bounds.unwrap();
+    let frame = |ui: &mut Ui| ui.cx.debug_bounds("account-add-label").unwrap();
+    let value = |ui: &mut Ui| {
+        let label = ui
+            .cx
+            .update(|window, _| probe::field(window, "Label"))
+            .expect("the Label field");
+        label.value().unwrap_or_default().to_owned()
+    };
+    // Tab to the field: the stop where typing lands in it.
+    let mut steps = 0;
+    while value(&mut ui) != "w" {
+        assert!(steps < 30, "Tab never reached the Label field");
+        ui.press("tab");
+        ui.cx.simulate_input("w");
+        ui.settle();
+        steps += 1;
+    }
+    // The page scrolled to its end by hand: the field is above the area,
+    // and so is the stop after it, which Tab shows by its start.
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, _| s.scroll_to(100_000.)));
+    ui.settle();
+    assert!(frame(&mut ui).bottom() < area.top(), "above the fold");
+    ui.press("tab");
+    assert!(frame(&mut ui).bottom() <= area.top(), "still out, above");
+    ui.press("shift-tab");
+    assert_eq!(frame(&mut ui).top(), area.top(), "its start at the area's");
+    ui.cx.simulate_input("ork");
+    ui.settle();
+    assert_eq!(value(&mut ui), "work", "the field Shift-Tab focused");
+}

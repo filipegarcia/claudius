@@ -810,6 +810,60 @@ fn tab_scrolls_the_focused_row_into_the_tree() {
     assert_eq!(row(&mut ui, "data/").top(), area.top());
 }
 
+/// U22k2a: the same in Find in folder's results (FindInFolder.tsx's
+/// `overflow-y-auto` list): a hit below the fold comes into view by its
+/// end when Tab reaches it, and typing the query (which keeps the focus
+/// in the field) scrolls nothing.
+#[test]
+fn tab_scrolls_the_focused_hit_into_the_folder_results() {
+    let mut app = app();
+    let long: String = (0..40).map(|i| format!("hello {i}\n")).collect();
+    let mut ui = open(&mut app, demo().with_file("primary", "long.txt", &long));
+    ui.cx.simulate_resize(size(px(1280.), px(400.)));
+    ui.click("files-find-folder");
+    ui.typed("hello");
+    ui.wait();
+    let area = ui.find("files-folder-results").bounds.unwrap();
+    let hits = ui.page(|p| {
+        let f = p.folder_find.as_ref().unwrap();
+        f.matches.clone().unwrap_or_default()
+    });
+    let i = hits
+        .iter()
+        .position(|m| m.rel_path == "long.txt" && m.line == 30.0)
+        .expect("long.txt:30 matches");
+    let id = format!("files-folder-hit-{i}");
+    let was = ui.find(&id).bounds.unwrap();
+    assert!(was.top() > area.bottom(), "below the fold");
+
+    let mut steps = 0;
+    while ui.find(&id).bounds.unwrap().bottom() != area.bottom() {
+        assert!(steps < 80, "the hit never came into view");
+        if steps > 0 {
+            let at = ui.find(&id).bounds.unwrap();
+            assert!(at.bottom() > area.bottom(), "step {steps}: not yet");
+        }
+        ui.press("tab");
+        steps += 1;
+    }
+    ui.press("enter");
+    ui.wait();
+    assert!(ui.page(|p| p.folder_find.is_none()), "the hit was picked");
+    assert_eq!(
+        ui.page(|p| p.trees[0].selected.clone()).as_deref(),
+        Some("long.txt"),
+        "the hit Tab focused is the one that was shown"
+    );
+
+    // Opened again: the results start at their top.
+    ui.click("files-find-folder");
+    ui.typed("hello");
+    ui.wait();
+    let area = ui.find("files-folder-results").bounds.unwrap();
+    let first = ui.find("files-folder-hit-0").bounds.unwrap();
+    assert!(first.top() >= area.top() && first.bottom() <= area.bottom());
+}
+
 // ---- U22k6: the context menu ---------------------------------------------------
 
 /// The fixture, with the reveal request held until the test lets it go

@@ -12,7 +12,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use claudius_a11y::{Pressable as _, Role, Toggled, probe};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, Toggled, probe};
 use claudius_git::fixture::FixtureGitData;
 use claudius_gpui_theme::ThemeName;
 use claudius_overlays::fixture::FixtureOverlayData;
@@ -90,6 +90,11 @@ struct Host {
     /// A bare frame with these props and a pressable in its body.
     frame: Option<FrameProps>,
     closed: Rc<Cell<u32>>,
+    /// The bare frame's body holds this many buttons more, in a column.
+    rows: usize,
+    /// The last of them pressed.
+    pressed: Rc<Cell<Option<usize>>>,
+    diff: Option<Entity<DiffOverlayView>>,
 }
 
 impl Host {
@@ -102,6 +107,9 @@ impl Host {
             help: None,
             frame: None,
             closed: Rc::default(),
+            rows: 0,
+            pressed: Rc::default(),
+            diff: None,
         }
     }
 }
@@ -144,8 +152,23 @@ impl Render for Host {
                         .h(px(24.))
                         .child("Inner"),
                 )
+                .child(div().flex().flex_col().children((0..self.rows).map(|n| {
+                    let pressed = self.pressed.clone();
+                    div()
+                        .id(gpui::ElementId::Name(format!("bare-row-{n}").into()))
+                        .pressable(Role::Button, format!("Row {n}"), ThemeName::Dark)
+                        .on_click(move |_, _, _| pressed.set(Some(n)))
+                        .flex_none()
+                        .w(px(80.))
+                        .h(px(24.))
+                        .child("Row")
+                        .a11y()
+                })))
                 .render(window, cx),
             );
+        }
+        if let Some(d) = &self.diff {
+            root = root.child(d.clone());
         }
         root
     }
@@ -645,4 +668,95 @@ fn the_palette_s_field_is_named() {
         .expect("the palette's field");
     assert_eq!(field.role(), Some(Role::TextInput));
     assert_ne!(field.placeholder(), Some(SEARCH_LABEL));
+}
+
+/// Overlay.tsx's body (`overflow-y-auto`): a control below the fold comes
+/// into view by its end when Tab reaches it, and is the one Enter then
+/// presses. A frame drawn again starts at its top.
+#[test]
+fn tab_scrolls_the_focused_control_into_the_frame_s_body() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.cx.simulate_resize(size(px(1000.), px(400.)));
+    ui.host.update(&mut ui.cx, |h, _| h.rows = 40);
+    ui.frame(FrameProps::default());
+    let trap = ui.host.read_with(&ui.cx, |h, _| h.trap.clone());
+    ui.cx.update(|window, cx| window.focus(&trap, cx));
+    ui.settle();
+    let area = ui.cx.debug_bounds("bare-body").unwrap();
+    let row = |ui: &mut Ui, n: usize| ui.find(&format!("bare-row-{n}")).bounds.unwrap();
+    // The inner button (24 px) is above them.
+    assert_eq!(row(&mut ui, 0).top(), area.top() + px(24.));
+    assert!(row(&mut ui, 30).top() > area.bottom(), "below the fold");
+    let mut steps = 0;
+    while row(&mut ui, 30).bottom() != area.bottom() {
+        assert!(row(&mut ui, 30).bottom() > area.bottom(), "step {steps}");
+        assert!(steps < 80, "never came into view");
+        ui.press("tab");
+        steps += 1;
+    }
+    // The X, the inner button, rows 0 to 30.
+    assert_eq!(steps, 33);
+    ui.press("enter");
+    let pressed = ui.host.read_with(&ui.cx, |h, _| h.pressed.get());
+    assert_eq!(pressed, Some(30), "the button Tab focused");
+    // Closed and drawn again: at its top.
+    ui.host.update(&mut ui.cx, |h, cx| {
+        h.frame = None;
+        cx.notify();
+    });
+    ui.settle();
+    ui.frame(FrameProps::default());
+    let area = ui.cx.debug_bounds("bare-body").unwrap();
+    assert_eq!(row(&mut ui, 0).top(), area.top() + px(24.));
+}
+
+/// DiffOverlay.tsx's file list (`overflow-y-auto`): the same for the last
+/// changed file, which Enter then selects.
+#[test]
+fn tab_scrolls_the_focused_file_into_the_diff_overlay_s_list() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.cx.simulate_resize(size(px(1000.), px(400.)));
+    let mut repo = FixtureGitData::demo().repo();
+    for n in 0..40 {
+        let path = format!("zz/extra_{n:02}.rs");
+        repo.status
+            .files
+            .push(claudius_git::types::GitFileChange::new(&path, " ", "M"));
+    }
+    let git: Arc<dyn claudius_git::data::GitData> = Arc::new(FixtureGitData::new(repo));
+    let host = ui.host.clone();
+    let view = ui.cx.update(|window, cx| {
+        let view = cx.new(|cx| {
+            DiffOverlayView::new(Some("w".into()), "0:0", Some(git), ThemeName::Dark, cx)
+        });
+        host.update(cx, |h, cx| {
+            h.diff = Some(view.clone());
+            cx.notify();
+        });
+        let focus = view.read(cx).focus(cx);
+        window.focus(&focus, cx);
+        view
+    });
+    ui.settle();
+    let area = ui.cx.debug_bounds("diff-overlay-file-list").unwrap();
+    let rows = ui.cx.read(|cx| view.read(cx).model().rows());
+    let last = rows.last().unwrap().path.clone();
+    assert!(!rows.last().unwrap().selected);
+    let id = format!("diff-overlay-file-{last}");
+    let row = |ui: &mut Ui| ui.find(&id).bounds.unwrap();
+    assert!(row(&mut ui).top() > area.bottom(), "below the fold");
+    let mut steps = 0;
+    while row(&mut ui).bottom() != area.bottom() {
+        assert!(row(&mut ui).bottom() > area.bottom(), "step {steps}");
+        assert!(steps < 120, "never came into view");
+        ui.press("tab");
+        steps += 1;
+    }
+    assert!(steps > 0);
+    ui.press("enter");
+    let rows = ui.cx.read(|cx| view.read(cx).model().rows());
+    assert!(rows.last().unwrap().selected, "the file Tab focused");
+    assert_eq!(rows.iter().filter(|r| r.selected).count(), 1);
 }

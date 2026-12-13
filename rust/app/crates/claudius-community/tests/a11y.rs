@@ -550,10 +550,11 @@ fn tab_walks_the_chat_in_the_dom_s_order() {
 fn a_mouse_press_leaves_the_focus_in_the_message_box() {
     let app = &mut app();
     let mut ui = linus(app, false);
-    assert_eq!(ui.focused(), None);
-    ui.click("community-composer");
+    // The box has the focus on arrival (U22k5b); a click there keeps it.
     let field = ui.focused();
     assert!(field.is_some(), "the box took the focus");
+    ui.click("community-composer");
+    assert_eq!(ui.focused(), field);
     // A room, the bell, a nickname's button: the box keeps the keys.
     ui.click("community-room-help");
     assert_eq!(ui.room(), "help");
@@ -823,6 +824,10 @@ fn the_admin_panel_s_last_buttons_are_the_last_tab_stops() {
     let app = &mut app();
     let mut ui = panel(app);
     assert!(ui.drawn("community-admin-word-buy followers"));
+    // From nothing focused (the message box has the focus on arrival,
+    // U22k5b).
+    ui.cx.update(|window, cx| window.blur(cx));
+    ui.settle();
     ui.back_tabs(1);
     ui.press("enter");
     assert!(
@@ -966,6 +971,10 @@ fn tab_and_shift_tab_leave_the_multi_line_fields() {
         .position(|f| *f == Field::AnnounceBody)
         .unwrap();
     let slug = Field::ALL.iter().position(|f| *f == Field::Slug).unwrap();
+    // From nothing focused (the message box has the focus on arrival,
+    // U22k5b).
+    ui.cx.update(|window, cx| window.blur(cx));
+    ui.settle();
     ui.back_tabs(22);
     ui.cx.simulate_input("a");
     // (past Send, which the text enabled)
@@ -1144,4 +1153,335 @@ fn walk_panel(part: std::ops::Range<usize>) {
             Stop::Types(_) | Stop::Opens(_) => unreachable!(),
         }
     }
+}
+
+// ---- U22k2a, U22k2c: the other scroll areas follow Tab's focus ---------------
+
+fn within(b: gpui::Bounds<gpui::Pixels>, area: gpui::Bounds<gpui::Pixels>) -> bool {
+    b.top() >= area.top() && b.bottom() <= area.bottom()
+}
+
+/// Where a stop of the panel is drawn: a control's node, or the frame
+/// around a field.
+fn stop_bounds(ui: &mut Ui, i: usize) -> Option<gpui::Bounds<gpui::Pixels>> {
+    let id = match i {
+        0 => "community-admin-close",
+        2 => "community-admin-disable",
+        5 => "community-admin-announce-send",
+        9 => "community-admin-channel-create",
+        10 => "community-admin-clear",
+        12 => "community-admin-compact",
+        13 => "community-admin-members-refresh",
+        15 => "community-admin-member-dm-ada",
+        16 => "community-admin-member-dm-mod-team",
+        17 => "community-admin-member-dm-grace",
+        18 => "community-admin-member-dm-lurker",
+        22 => "community-admin-ban-purge",
+        23 => "community-admin-ban-add",
+        24 => "community-admin-ban-lift-1",
+        25 => "community-admin-ban-lift-2",
+        27 => "community-admin-word-add",
+        28 => "community-admin-word-remove-free crypto",
+        29 => "community-admin-word-remove-buy followers",
+        _ => {
+            return match PANEL[i] {
+                Stop::Types(f) => ui.cx.debug_bounds(sel(f.id())),
+                // The two selects and one's own row: not asserted.
+                _ => None,
+            };
+        }
+    };
+    ui.find(id).bounds
+}
+
+/// The admin panel's scroll area follows Tab's focus: every stop, control
+/// or text field, is inside it once Tab's release has reached it, by the
+/// least (its start at the area's start, walking up). The first step, a
+/// focus the test sets without a key, scrolls nothing.
+#[test]
+fn tab_scrolls_the_focused_control_and_field_into_the_admin_panel() {
+    let app = &mut app();
+    let mut ui = panel(app);
+    ui.typ(Field::AnnounceBody, "hi");
+    ui.typ(Field::Slug, "x");
+    ui.typ(Field::Name, "X");
+    ui.typ(Field::BanValue, "bob");
+    ui.typ(Field::Word, "spam");
+    ui.cx.update(|window, cx| window.blur(cx));
+    ui.cx.simulate_resize(size(px(1440.), px(420.)));
+    ui.settle();
+    let area = ui.find("community-admin-scroll").bounds.unwrap();
+    let last = PANEL.len() - 1;
+    let below = stop_bounds(&mut ui, last).unwrap();
+    assert!(
+        below.top() > area.bottom(),
+        "the last stop is below the fold"
+    );
+
+    // `Window::focus_prev`, no key: the last stop has the focus, and
+    // stays where it was.
+    ui.back_tabs(1);
+    assert_eq!(stop_bounds(&mut ui, last), Some(below));
+
+    // Shift-Tab, pressed and released, up the panel.
+    let mut shown_from_outside = Vec::new();
+    for i in (1..last).rev() {
+        let before = stop_bounds(&mut ui, i);
+        ui.press("shift-tab");
+        let Some(before) = before else { continue };
+        let after = stop_bounds(&mut ui, i).unwrap();
+        assert!(within(after, area), "stop {i}: {after:?} in {area:?}");
+        if within(before, area) {
+            assert_eq!(after, before, "stop {i} was in view: nothing moves");
+        } else {
+            shown_from_outside.push(i);
+            if i == last - 1 {
+                assert_eq!(after.bottom(), area.bottom(), "from below: its end");
+            } else {
+                assert_eq!(after.top(), area.top(), "stop {i}, from above: its start");
+            }
+        }
+    }
+    // The fields among them (U22k2c); the others were in view already,
+    // beside or under a stop shown before them.
+    let fields: Vec<Field> = shown_from_outside
+        .iter()
+        .filter_map(|i| match PANEL[*i] {
+            Stop::Types(f) => Some(f),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            Field::BanValue,
+            Field::Desc,
+            Field::Name,
+            Field::Slug,
+            Field::AnnounceBody,
+            Field::KillReason
+        ]
+    );
+    assert_eq!(
+        shown_from_outside,
+        [28, 20, 18, 17, 16, 15, 13, 12, 10, 9, 8, 7, 6, 5, 4, 2, 1]
+    );
+    // The focus is where the walk says: the stop before these, in the
+    // panel's header, closes it.
+    ui.press("shift-tab");
+    ui.press("enter");
+    assert!(!ui.drawn("community-admin-panel"));
+}
+
+/// The members list (MembersList.tsx:68).
+#[test]
+fn tab_scrolls_the_focused_member_into_the_members_list() {
+    let app = &mut app();
+    let data = FixtureCommunityData::demo_at(NOW);
+    data.set_admin(true);
+    let mut nicks: Vec<String> = (0..40).map(|i| format!("member-{i:02}")).collect();
+    nicks.push("linus".to_owned());
+    data.set_presence(nicks);
+    let mut ui = open(app, data, local(Some(Consent::Yes), Some("linus")));
+    ui.cx.update(|window, cx| window.blur(cx));
+    ui.cx.simulate_resize(size(px(1440.), px(420.)));
+    ui.settle();
+    let area = ui.find("community-members-scroll").bounds.unwrap();
+    let at = |ui: &mut Ui, id: &str| ui.find(id).bounds.unwrap();
+    let last = "community-member-member-39";
+    let was = at(&mut ui, last);
+    assert!(was.top() > area.bottom());
+    // The list is the last aside: `focus_prev` puts the focus on its last
+    // member and scrolls nothing; Tab's keys do.
+    ui.back_tabs(1);
+    assert_eq!(at(&mut ui, last), was);
+    ui.press("shift-tab");
+    let prev = at(&mut ui, "community-member-member-38");
+    assert_eq!(prev.bottom(), area.bottom(), "its end to the area's end");
+    ui.press("tab");
+    let shown = at(&mut ui, last);
+    assert_eq!(shown.bottom(), area.bottom());
+    ui.press("enter");
+    assert_eq!(ui.peer().as_deref(), Some("member-39"));
+}
+
+/// The DM thread (DMThread.tsx:105), which follows its bottom as the
+/// channel's list does: "Load older" at its top comes into view when
+/// Shift-Tab reaches it, and the thread doesn't pull it back out.
+#[test]
+fn tab_scrolls_the_focused_control_into_the_dm_thread() {
+    let app = &mut app();
+    let data = FixtureCommunityData::demo_at(NOW);
+    let many = (0..60)
+        .map(|i| {
+            claudius_community::fixture::dm(
+                &format!("x{i}"),
+                "grace",
+                "linus",
+                "hi",
+                NOW - 100_000. + i as f64,
+            )
+        })
+        .collect();
+    data.set_dms(many);
+    let mut ui = open(app, data, local(Some(Consent::Yes), Some("linus")));
+    ui.cx.simulate_resize(size(px(1100.), px(400.)));
+    ui.click("community-dm-conv-grace");
+    let area = ui.find("community-dm-messages").bounds.unwrap();
+    let older = ui.find("community-dm-load-older").bounds.unwrap();
+    assert!(
+        older.bottom() < area.top(),
+        "above the fold: the thread is at its end"
+    );
+    let asked = |ui: &Ui| {
+        ui.data
+            .log()
+            .iter()
+            .filter(|(w, _)| w == "dm_older")
+            .count()
+    };
+    let before = asked(&ui);
+
+    // A click in the box, then Shift-Tab's press and release.
+    ui.click("community-dm-composer");
+    assert_eq!(ui.find("community-dm-load-older").bounds, Some(older));
+    ui.press("shift-tab");
+    let shown = ui.find("community-dm-load-older").bounds.unwrap();
+    assert_eq!(shown.top(), area.top(), "its start to the area's start");
+    ui.settle();
+    assert_eq!(ui.find("community-dm-load-older").bounds, Some(shown));
+    ui.press("enter");
+    assert_eq!(
+        asked(&ui),
+        before + 1,
+        "the control Tab focused is the one shown"
+    );
+}
+
+// ---- U22k5b: the message box takes the focus on arrival ------------------------
+
+fn composer_focused(ui: &mut Ui) -> bool {
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|window, cx| screen.read(cx).composer_focused(window, cx))
+}
+
+fn composer_text(ui: &mut Ui) -> String {
+    let screen = ui.screen.clone();
+    ui.cx
+        .read(|cx| screen.read(cx).composer_text(cx).unwrap_or_default())
+}
+
+/// Composer.tsx:54-57: landing on the page drops the cursor in the box,
+/// and what is typed goes there. A programmatic focus: the message list,
+/// which has more than fits, stays where it was.
+#[test]
+fn the_message_box_has_the_focus_on_arrival() {
+    let app = &mut app();
+    let mut ui = linus(app, false);
+    assert!(composer_focused(&mut ui));
+    ui.cx.simulate_input("hi");
+    ui.settle();
+    assert_eq!(composer_text(&mut ui), "hi");
+
+    // A short window: the list overflows and sits at its end, as it does
+    // with nothing focused.
+    let at = |ui: &mut Ui| ui.find("community-message-list").bounds.unwrap();
+    // The top of the first control in the list and the end of the last.
+    let span = |ui: &mut Ui| {
+        let all = ui.cx.update(|window, _| probe::all(window));
+        let inside = all.iter().filter(|s| {
+            let n = s.path.len();
+            n > 1
+                && s.path[..n - 1]
+                    .iter()
+                    .any(|id| id == "community-message-list")
+        });
+        inside
+            .filter_map(|s| s.bounds)
+            .fold((f32::MAX, f32::MIN), |(t, b), r| {
+                (t.min(f32::from(r.top())), b.max(f32::from(r.bottom())))
+            })
+    };
+    let app = &mut self::app();
+    let mut ui = linus(app, false);
+    ui.cx.simulate_resize(size(px(1440.), px(420.)));
+    ui.settle();
+    assert!(composer_focused(&mut ui));
+    let focused = span(&mut ui);
+    let list = at(&mut ui);
+    assert!(focused.0 < f32::from(list.top()), "more than fits");
+    assert!(focused.1 <= f32::from(list.bottom()), "at its end");
+    ui.cx.update(|window, cx| window.blur(cx));
+    ui.settle();
+    assert!(!composer_focused(&mut ui));
+    assert_eq!(span(&mut ui), focused, "the same without the focus");
+}
+
+/// `if (!nick || disabled) return`: no focus without a nickname, nor
+/// while the community is off; it comes when `nick` or `disabled` changes.
+#[test]
+fn the_message_box_waits_for_a_nickname_and_a_connection() {
+    let app = &mut app();
+    let mut ui = open(
+        app,
+        FixtureCommunityData::demo_at(NOW),
+        local(Some(Consent::Yes), None),
+    );
+    assert!(!composer_focused(&mut ui), "no nickname");
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.act(|p| p.set_nick("linus"), cx)));
+    ui.settle();
+    assert!(composer_focused(&mut ui), "a nickname picked");
+
+    // Switched off, with the focus elsewhere: the disabled box doesn't
+    // take it. Back on: it has the focus again, wherever it was.
+    ui.cx.update(|window, cx| window.blur(cx));
+    ui.settle();
+    assert!(!composer_focused(&mut ui));
+    ui.data.push_frame(
+        "general",
+        json!({"type": "community_state", "enabled": false, "reason": null}),
+    );
+    ui.settle();
+    assert!(!composer_focused(&mut ui), "disabled");
+    ui.tabs(1);
+    assert!(!composer_focused(&mut ui));
+    ui.data.push_frame(
+        "general",
+        json!({"type": "community_state", "enabled": true, "reason": null}),
+    );
+    ui.settle();
+    assert!(composer_focused(&mut ui), "enabled again");
+
+    // The same nickname and state again: no new focus.
+    ui.cx.update(|window, cx| window.blur(cx));
+    ui.settle();
+    ui.badges(Badges::default());
+    ui.settle();
+    assert!(!composer_focused(&mut ui), "only when they change");
+}
+
+/// CommunityChat.tsx:342: a DM thread replaces the room's column, so the
+/// `<Composer>` is gone (and the focus with it, as a browser drops the
+/// focus of a removed element); back in the room it mounts again, focused.
+#[test]
+fn the_message_box_has_the_focus_again_after_a_dm_thread() {
+    let app = &mut app();
+    let mut ui = linus(app, false);
+    assert!(composer_focused(&mut ui));
+    ui.click("community-dm-conv-grace");
+    assert_eq!(ui.peer().as_deref(), Some("grace"));
+    assert_eq!(ui.focused(), None, "the box left with its column");
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(
+        composer_text(&mut ui),
+        "",
+        "nothing typed into a hidden box"
+    );
+    ui.click("community-dm-back");
+    assert_eq!(ui.peer(), None);
+    assert!(composer_focused(&mut ui));
 }

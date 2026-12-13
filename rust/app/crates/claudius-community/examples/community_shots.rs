@@ -371,9 +371,13 @@ mod shots {
             draw(&mut cx, handle)?;
         }
         if scene.name == FOCUS_SCENE {
-            // Nothing is focused yet, and gpui-kit binds Tab below a
-            // focused element: the first step is what its Tab runs.
-            cx.update_window(handle, |_, window, cx| window.focus_next(cx))?;
+            // From nothing focused (the message box has the focus on
+            // arrival, U22k5b). gpui-kit binds Tab below a focused element:
+            // the first step is what its Tab runs.
+            cx.update_window(handle, |_, window, cx| {
+                window.blur(cx);
+                window.focus_next(cx)
+            })?;
             draw(&mut cx, handle)?;
             for _ in 1..FOCUS_TABS {
                 press(&mut cx, handle, "tab")?;

@@ -144,6 +144,13 @@ fn stage() -> Stage {
         data: fixture,
     };
     stage.draw();
+    // The message box has the focus on arrival (U22k5b); the Tabs below
+    // are counted from nothing focused.
+    stage
+        .cx
+        .update_window(stage.handle, |_, window, cx| window.blur(cx))
+        .expect("the window");
+    stage.draw();
     stage
 }
 

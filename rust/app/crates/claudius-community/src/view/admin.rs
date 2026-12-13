@@ -10,7 +10,7 @@
 //! while the members load; the announcement box is three rows tall (its
 //! `resize-y` handle isn't drawn).
 
-use claudius_a11y::{Pressable as _, Role};
+use claudius_a11y::{FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::fonts;
 use claudius_select::{self as select, Answer, PageSelect};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -18,8 +18,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled, Subscription, Window, div, px,
+    IntoElement, ParentElement as _, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
 
 use super::{Colors, CommunityScreen, Finish as _, a, h, hit, icon, tag};
@@ -300,8 +300,9 @@ impl CommunityScreen {
         }
     }
 
-    /// `rounded-md border bg-panel-2 px-2 py-1 text-xs` around a field.
-    fn admin_field(&self, f: Field, c: &Colors) -> Div {
+    /// `rounded-md border bg-panel-2 px-2 py-1 text-xs` around a field. Tab's
+    /// focus scrolls the whole frame into the panel (U22k2c).
+    fn admin_field(&self, f: Field, c: &Colors) -> scroll::FocusField {
         let input = self
             .inputs
             .as_ref()
@@ -324,22 +325,24 @@ impl CommunityScreen {
                 .into_any_element(),
             None => div().into_any_element(),
         };
-        tag(
-            div()
-                .w_full()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(h(c.border))
-                .bg(h(c.panel_2))
-                // (gpui-kit's field pads its text itself)
-                .py(px(4.))
-                .text_size(px(12.))
-                .text_color(h(c.foreground))
-                .when(f.mono(), |d| d.font_family(fonts::MONO)),
-            f.id(),
+        scroll::field(
+            tag(
+                div()
+                    .w_full()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(h(c.border))
+                    .bg(h(c.panel_2))
+                    // (gpui-kit's field pads its text itself)
+                    .py(px(4.))
+                    .text_size(px(12.))
+                    .text_color(h(c.foreground))
+                    .when(f.mono(), |d| d.font_family(fonts::MONO)),
+                f.id(),
+            )
+            .when(f == Field::AnnounceBody, super::tab_leaves)
+            .child(el),
         )
-        .when(f == Field::AnnounceBody, super::tab_leaves)
-        .child(el)
     }
 
     /// The aside (AdminPanel.tsx:348).
@@ -348,6 +351,7 @@ impl CommunityScreen {
         p: &CommunityPage,
         chat: &Chat,
         panel: &AdminPanel,
+        scroll: &ScrollHandle,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -414,6 +418,7 @@ impl CommunityScreen {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .scroll_focus_into_view(scroll)
                     .child(body),
             )
     }

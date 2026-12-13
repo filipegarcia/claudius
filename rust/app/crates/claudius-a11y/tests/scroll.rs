@@ -10,7 +10,9 @@
 
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, FocusScrolled, Pressable as _, Role, probe};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, FocusScrolled, Pressable as _, Role, probe, scroll,
+};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
     AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
@@ -19,6 +21,7 @@ use gpui::{
     VisualTestContext, Window, WindowOptions, div, point, prelude::FluentBuilder as _, px, size,
 };
 use gpui_apple::AppleTextSystem;
+use gpui_kit::component::input::{Input, InputState};
 
 /// The rows of the list, 30 px each in a 100 px area.
 const ROWS: usize = 10;
@@ -49,10 +52,26 @@ struct Page {
     twin: FocusHandle,
     /// What `on_focus_scroll` told the page.
     heard: Vec<Point<Pixels>>,
+    /// Two text fields after the list's last rows (U22k2c): one wrapped in
+    /// `scroll::field`, at the top of a pressable row with 30 px under it,
+    /// and a bare one after it.
+    fields: bool,
+    wrapped: Entity<InputState>,
+    bare_field: Entity<InputState>,
+    /// The list scrolls through `scroll::area_handle`'s handle (kept in
+    /// `list` once drawn), not through one the page keeps.
+    keyed: bool,
+    /// The list isn't drawn.
+    hidden: bool,
 }
 
 impl Render for Page {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.keyed && !self.hidden {
+            self.list = scroll::area_handle("list-handle", window, cx);
+            // Another key: another handle (nothing scrolls through it).
+            self.outer = scroll::area_handle("other-handle", window, cx);
+        }
         if self.stick {
             self.list.scroll_to_bottom();
         }
@@ -104,6 +123,33 @@ impl Render for Page {
                     .a11y(),
             ),
         );
+        if self.fields {
+            rows = rows
+                .child(
+                    div()
+                        .id("field-row")
+                        .flex_none()
+                        .w(px(300.))
+                        .pressable(Role::Group, "Field row", ThemeName::Dark)
+                        .child(scroll::field(
+                            div()
+                                .id("wrapped-frame")
+                                .w(px(200.))
+                                .child(Input::new(&self.wrapped).aria_label("Wrapped"))
+                                .a11y(),
+                        ))
+                        .child(div().flex_none().h(px(30.)))
+                        .a11y(),
+                )
+                .child(
+                    div()
+                        .id("bare-frame")
+                        .flex_none()
+                        .w(px(200.))
+                        .child(Input::new(&self.bare_field).aria_label("Bare field"))
+                        .a11y(),
+                );
+        }
         let list = div()
             .id("list")
             .flex_none()
@@ -135,6 +181,11 @@ impl Render for Page {
                 }))
                 .child(rows)
                 .into_any_element()
+        };
+        let list = if self.hidden {
+            div().into_any_element()
+        } else {
+            list
         };
         let body = if self.nested {
             div()
@@ -182,7 +233,7 @@ fn open(app: &mut TestAppContext, set: impl FnOnce(&mut Page)) -> Ui {
     probe::enable();
     let (handle, page) = app
         .update(|cx| {
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
                 cx.new(|cx| {
                     let mut page = Page {
                         focus: cx.focus_handle(),
@@ -197,6 +248,11 @@ fn open(app: &mut TestAppContext, set: impl FnOnce(&mut Page)) -> Ui {
                         across: false,
                         twin: cx.focus_handle(),
                         heard: Vec::new(),
+                        fields: false,
+                        wrapped: cx.new(|cx| InputState::new(window, cx)),
+                        bare_field: cx.new(|cx| InputState::new(window, cx)),
+                        keyed: false,
+                        hidden: false,
                     };
                     set(&mut page);
                     page
@@ -615,4 +671,182 @@ fn a_page_that_lets_go_on_a_reveal_keeps_the_control_in_view() {
     assert_eq!(ui.heard(), [260.]);
     assert_eq!(ui.scrolled(), 0.);
     assert!(ui.shown("row-0"));
+}
+
+// ---- U22k2c: text fields ------------------------------------------------------
+
+impl Ui {
+    /// What the wrapped field holds.
+    fn wrapped(&mut self) -> String {
+        self.page
+            .read_with(&self.cx, |p, cx| p.wrapped.read(cx).value().to_string())
+    }
+
+    fn bare_field(&mut self) -> String {
+        self.page
+            .read_with(&self.cx, |p, cx| p.bare_field.read(cx).value().to_string())
+    }
+
+    fn type_text(&mut self, text: &str) {
+        self.cx.simulate_input(text);
+        self.settle();
+    }
+}
+
+#[test]
+fn tab_scrolls_a_wrapped_text_field_into_view_and_not_a_bare_one() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| p.fields = true);
+    let (view_top, view_bottom) = ui.span("list");
+    // Both fields are below the fold: after the 10 rows and the two 30 px
+    // elements, 360 px down a 100 px area.
+    let (top, bottom) = ui.span("wrapped-frame");
+    assert_eq!(top, view_top + 360.);
+    let height = bottom - top;
+    assert!(height > 0. && height + 30. < 100., "{height}");
+
+    // Back from After: the bare field. gpui-base's editor asks the window
+    // for an autoscroll, which a `div` doesn't take: nothing moves.
+    ui.press("shift-tab", 2);
+    ui.type_text("b");
+    assert_eq!(ui.bare_field(), "b", "the bare field has the focus");
+    assert_eq!(ui.scrolled(), 0.);
+    assert_eq!(ui.heard(), Vec::<f32>::new());
+
+    // Then the wrapped one: its end comes to the area's end. Its row's end
+    // is 30 px further down and stays out: the field is shown, not the
+    // pressable around it.
+    ui.press("shift-tab", 1);
+    ui.type_text("w");
+    assert_eq!(ui.wrapped(), "w", "the wrapped field has the focus");
+    assert_eq!(
+        ui.span("wrapped-frame"),
+        (view_bottom - height, view_bottom)
+    );
+    assert_eq!(ui.scrolled(), 360. + height - 100.);
+    assert_eq!(ui.span("field-row").1, view_bottom + 30.);
+    assert_eq!(ui.heard(), [100. - 360. - height]);
+
+    // Then the row itself, a control: all of it.
+    ui.press("shift-tab", 1);
+    assert_eq!(ui.span("field-row").1, view_bottom);
+    assert_eq!(ui.scrolled(), 360. + height - 100. + 30.);
+}
+
+#[test]
+fn a_wrapped_field_already_in_view_moves_nothing() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| p.fields = true);
+    let (_, view_bottom) = ui.span("list");
+    // Forward: Before, the rows and row 6's control (12), the bare button,
+    // then the field's row, a control: shown whole, the field with it.
+    ui.press("tab", 14);
+    assert_eq!(ui.span("field-row").1, view_bottom);
+    let at = ui.scrolled();
+    let frame = ui.span("wrapped-frame");
+    assert!(frame.1 < view_bottom);
+    // Into the field, which is inside what is shown.
+    ui.press("tab", 1);
+    ui.type_text("w");
+    assert_eq!(ui.wrapped(), "w");
+    assert_eq!(ui.scrolled(), at);
+    assert_eq!(ui.span("wrapped-frame"), frame);
+}
+
+#[test]
+fn a_field_is_scrolled_on_tab_s_release_only() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| p.fields = true);
+    // The page focuses the field itself (as a page that does on arrival):
+    // nothing scrolls, also once a key that isn't Tab comes up in it.
+    let wrapped = ui.page.read_with(&ui.cx, |p, _| p.wrapped.clone());
+    ui.cx
+        .update(|window, cx| wrapped.update(cx, |s, cx| s.focus(window, cx)));
+    ui.settle();
+    ui.type_text("w");
+    assert_eq!(ui.wrapped(), "w");
+    ui.up("a");
+    ui.up("enter");
+    ui.up("ctrl-tab");
+    assert_eq!(ui.scrolled(), 0.);
+    assert_eq!(ui.heard(), Vec::<f32>::new());
+
+    // Tab's press moves the focus into it; only the release scrolls, and
+    // not when the pointer moved in between.
+    ui.press("tab", 1);
+    ui.down("shift-tab");
+    assert_eq!(ui.scrolled(), 0.);
+    ui.cx
+        .simulate_mouse_move(point(px(400.), px(300.)), None, Modifiers::none());
+    ui.settle();
+    ui.up("shift-tab");
+    assert_eq!(ui.scrolled(), 0.);
+    ui.press("tab", 1);
+    ui.down("shift-tab");
+    ui.up("shift-tab");
+    assert!(ui.scrolled() > 0.);
+}
+
+#[test]
+fn a_wrapped_field_in_an_area_that_does_not_follow_the_focus_is_left_alone() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| {
+        p.fields = true;
+        p.plain = true;
+    });
+    ui.press("shift-tab", 3);
+    ui.type_text("w");
+    assert_eq!(ui.wrapped(), "w");
+    assert_eq!(ui.scrolled(), 0.);
+}
+
+#[test]
+fn a_wrapped_field_scrolls_every_area_around_it() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| {
+        p.fields = true;
+        p.nested = true;
+    });
+    let (_, outer_bottom) = ui.span("outer");
+    ui.press("shift-tab", 3);
+    let (_, list_bottom) = ui.span("list");
+    assert_eq!(ui.span("wrapped-frame").1, list_bottom);
+    assert_eq!(
+        list_bottom, outer_bottom,
+        "and the list's end in the outer area"
+    );
+    assert!(ui.outer_scrolled() > 0.);
+}
+
+// ---- `scroll::area_handle` -----------------------------------------------------
+
+#[test]
+fn an_area_handle_lasts_as_long_as_its_area_is_drawn() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| p.keyed = true);
+    ui.press("tab", 5);
+    assert_eq!(ui.scrolled(), 20., "it scrolls as a handle the page keeps");
+    assert_eq!(ui.outer_scrolled(), 0., "each key has its own handle");
+    ui.settle();
+    assert_eq!(
+        ui.scrolled(),
+        20.,
+        "and stays over the frames it is drawn in"
+    );
+    assert_eq!(ui.span("row-3"), (94., 124.));
+
+    // Gone for a frame and back, as a popover closed and opened again: at
+    // its start, as GPUI's own offset for an untracked `div`.
+    ui.page.update(&mut ui.cx, |p, cx| {
+        p.hidden = true;
+        cx.notify();
+    });
+    ui.settle();
+    ui.page.update(&mut ui.cx, |p, cx| {
+        p.hidden = false;
+        cx.notify();
+    });
+    ui.settle();
+    assert_eq!(ui.scrolled(), 0.);
+    assert_eq!(ui.span("row-3"), (114., 144.));
 }

@@ -39,7 +39,7 @@
 
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
@@ -1644,23 +1644,26 @@ impl UsageScreen {
         let Some(i) = &self.inputs else {
             return div().into_any_element();
         };
-        tagged(test_id)
-            .w_full()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(h(c.panel))
-            .px(px(8.))
-            .py(px(2.))
-            .child(
-                Input::new(i.get(slot))
-                    .aria_label(slot.label())
-                    .appearance(false)
-                    .when(mono, |d| d.font_family(fonts::MONO))
-                    .h(px(20.))
-                    .text_size(px(12.)),
-            )
-            .into_any_element()
+        // (Tab's focus scrolls the field's frame into view, U22k2c.)
+        scroll::field(
+            tagged(test_id)
+                .w_full()
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .bg(h(c.panel))
+                .px(px(8.))
+                .py(px(2.))
+                .child(
+                    Input::new(i.get(slot))
+                        .aria_label(slot.label())
+                        .appearance(false)
+                        .when(mono, |d| d.font_family(fonts::MONO))
+                        .h(px(20.))
+                        .text_size(px(12.)),
+                ),
+        )
+        .into_any_element()
     }
 
     fn add_form(&self, p: &UsagePage, c: &Colors, cx: &mut Context<Self>) -> Div {
@@ -3026,10 +3029,13 @@ impl Render for UsageScreen {
             .child(
                 div()
                     .id("usage-scroll")
-                    .track_scroll(&self.scroll)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    // A control or field Tab focuses is scrolled into
+                    // view (U22k2a), as a browser does in the TS's
+                    // `overflow-auto`.
+                    .scroll_focus_into_view(&self.scroll)
                     .child(content),
             )
             .children(confirm)

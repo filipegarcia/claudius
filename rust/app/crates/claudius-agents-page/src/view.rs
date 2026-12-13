@@ -31,7 +31,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -527,7 +527,10 @@ impl Render for AgentsScreen {
             .overflow_y_scroll()
             .border_r_1()
             .border_color(h(c.border))
-            .bg(a(c.panel, 60.));
+            .bg(a(c.panel, 60.))
+            // A row Tab focuses is scrolled into view (U22k2a), as a
+            // browser does in the TS's `overflow-auto` aside.
+            .scroll_focus_into_view(&scroll::area_handle("agents-aside-scroll", window, cx));
         for scope in p.visible_scopes() {
             aside = aside.child(self.scope_section(p, scope, &c, cx));
         }

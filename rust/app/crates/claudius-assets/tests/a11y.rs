@@ -569,3 +569,86 @@ fn a_press_in_the_detail_gives_the_focus_to_its_panel() {
     assert_eq!(ui.press_at("asset-use-0"), Some(panel));
     assert!(!ui.detail_open());
 }
+
+// ---- U22k2a: the page's scroll areas follow Tab's focus ---------------------
+
+/// Tab, pressed and released, until `id`'s end is at `area`'s end: how
+/// many it took. Until then `id` stays below the area.
+fn tab_until_shown(ui: &mut Ui, id: &str, area: gpui::Bounds<gpui::Pixels>) -> usize {
+    let mut steps = 0;
+    loop {
+        let at = ui.find(id).bounds.unwrap();
+        if at.bottom() == area.bottom() {
+            return steps;
+        }
+        assert!(at.bottom() > area.bottom(), "step {steps}: {id} is above?");
+        assert!(steps < 80, "{id} never came into view");
+        ui.key("tab");
+        steps += 1;
+    }
+}
+
+/// The gallery (page.tsx's `overflow-auto` body): the first tile of the
+/// last row, below the fold, comes into view by its end when Tab reaches
+/// it (the tiles of a row end together, so the row's first shows them
+/// all).
+#[test]
+fn tab_scrolls_the_focused_tile_into_the_gallery() {
+    let mut app = app();
+    let mut ui = demo(&mut app);
+    ui.cx.simulate_resize(size(px(1280.), px(330.)));
+    ui.settle();
+    let area = ui.find("assets-body").bounds.unwrap();
+    let first = ui.find("assets-tile-0").bounds.unwrap();
+    assert!(first.top() >= area.top());
+    let last = ui.find("assets-tile-10").bounds.unwrap();
+    assert!(
+        last.bottom() > area.bottom() && last.size.height < area.size.height,
+        "{last:?} {area:?}"
+    );
+    // The first tile of that row is the first one Tab reaches.
+    let row_start = (0..=10)
+        .find(|i| ui.find(&format!("assets-tile-{i}")).bounds.unwrap().top() == last.top())
+        .unwrap();
+    assert!(row_start > 0);
+    let id = format!("assets-tile-{row_start}");
+    let steps = tab_until_shown(&mut ui, &id, area);
+    assert!(steps > 0);
+    assert!(ui.find("assets-tile-0").bounds.unwrap().top() < first.top());
+    let hash = ui.page(|p| p.items[row_start].hash.clone());
+    ui.key("enter");
+    assert_eq!(
+        ui.page(|p| p.detail.as_ref().map(|d| d.asset.hash.clone())),
+        Some(hash),
+        "the tile Tab focused is the one that was shown"
+    );
+}
+
+/// The detail's uses (FileDetail.tsx:106, `max-h-48 overflow-auto`).
+#[test]
+fn tab_scrolls_the_focused_use_into_the_uses_list() {
+    let mut app = app();
+    let data = FixtureAssetsData::demo();
+    let uses = (0..20)
+        .map(|i| claudius_assets::types::UseRow {
+            session_id: format!("{:08x}-4e1c-4b8a-9d3f-{:012x}", 0x3fa8_5f64 + i, i),
+            message_uuid: format!("msg-{i}"),
+            ordinal: 1.0,
+            occurred_ms: 1_700_000_000_000.0 + i as f64,
+        })
+        .collect();
+    data.set_uses(&demo_hash(1), uses);
+    let mut ui = open(&mut app, data);
+    ui.click("assets-tile-0");
+    let area = ui.find("asset-uses").bounds.unwrap();
+    assert!(ui.find("asset-use-15").bounds.unwrap().top() > area.bottom());
+    let steps = tab_until_shown(&mut ui, "asset-use-15", area);
+    assert!(steps > 0);
+    let href = ui.page(|p| p.detail.as_ref().unwrap().uses.as_ref().unwrap()[15].href());
+    ui.key("enter");
+    assert_eq!(
+        ui.events(),
+        [AssetsEvent::Navigate(href)],
+        "the link Tab focused is the one that was shown"
+    );
+}
