@@ -40,14 +40,44 @@ test("the Usage page's logout help recommends claude auth logout (revokes MCP lo
   await expect(section).toContainText("claude auth logout");
   await expect(section).toContainText(/MCP server/);
   await expect(section).toContainText("couldn't revoke");
+  // The inline command is a pill like every other inline <code> on /usage.
+  await expect(section.locator("p code", { hasText: "claude auth logout" })).toHaveClass(/rounded/);
+  // Claudius only stores the account profiles added here, and those aren't
+  // signed out by the CLI — the copy points at Accounts for them.
+  await expect(section).toContainText("Claudius stores only the account profiles you add on this page");
+  await expect(section).toContainText("doesn't sign out a Claudius account profile");
+  await expect(section.locator('a[href="#accounts"]')).toHaveText("Accounts");
 
   // The raw rm is still there, but only as a fallback that says it skips MCP.
   const snippet = section.locator("pre");
   await expect(snippet).toContainText("Fallback without the claude CLI on PATH — does NOT revoke MCP logins");
+  await expect(snippet).toContainText("Linux/Windows only — on macOS the sign-in is in the Keychain");
   await expect(snippet).toContainText("rm ~/.claude/.credentials.json");
   // The CLI command comes first.
   const text = (await snippet.textContent()) ?? "";
   expect(text.indexOf("claude auth logout")).toBeLessThan(text.indexOf("rm ~/.claude/.credentials.json"));
 
+  // Let the header's "loading…" settle so the shot isn't mid-fetch.
+  await expect(page.getByText("loading…", { exact: true })).toHaveCount(0, { timeout: 15_000 });
   await page.screenshot({ path: resolve(SHOTS_DIR, "logout-help.png") });
+});
+
+test("/logout toasts the CLI sign-out and points at Accounts for a Claudius profile", async ({ page }) => {
+  // Same empty open-tabs stub as the 2.1.284 /rate-limit-options spec, so
+  // restored tabs can't block router.push("/usage").
+  await page.route("**/api/sessions/open-tabs*", async (route) => {
+    if (route.request().method() === "PUT") return route.fulfill({ json: { ok: true } });
+    return route.fulfill({ json: { activeId: null, tabs: [] } });
+  });
+  await page.goto("/");
+  const composer = page.getByTestId("prompt-input");
+  await expect(composer).toBeVisible({ timeout: 15_000 });
+  await composer.fill("/logout");
+  await page.getByTestId("prompt-send").click();
+
+  const toast = page.getByTestId("chat-toast");
+  await expect(toast).toBeVisible({ timeout: 5_000 });
+  await expect(toast).toContainText("claude auth logout");
+  await expect(toast).toContainText("Claudius account profile in Usage → Accounts");
+  await expect(page).toHaveURL(/\/usage$/, { timeout: 5_000 });
 });

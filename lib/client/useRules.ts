@@ -13,7 +13,8 @@ export type RuleScope = "user" | "project";
  * `useAutoMemory` (refetchTrigger + AbortController + setState-in-callback) but
  * there is no type/frontmatter — a rule file's content is the raw body.
  *
- * For "user" scope `cwd` is ignored (the dir is ~/.claude/rules). For "project"
+ * For "user" scope `cwd` is ignored (the dir is `<CLAUDE_CONFIG_DIR or ~/.claude>/rules`,
+ * per CC 2.1.347). For "project"
  * scope fetches are gated on a non-null `cwd`, like useAutoMemory.
  */
 export function useRules(scope: RuleScope, cwd: string | null) {

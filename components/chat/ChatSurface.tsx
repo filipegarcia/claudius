@@ -2111,7 +2111,11 @@ export default function ChatSurface({
           router.push("/usage");
           return true;
         case "logout":
-          showToast("Sign out with claude auth logout in a terminal (see the Usage page)");
+          // CC 2.1.347 — `claude auth logout` doesn't sign out a Claudius
+          // account profile; that's deleted/switched in Usage → Accounts.
+          showToast(
+            "Sign out with claude auth logout in a terminal; delete or switch a Claudius account profile in Usage → Accounts",
+          );
           router.push("/usage");
           return true;
         case "setup-bedrock":

@@ -536,17 +536,22 @@ export default function UsagePage() {
                 to revoke recently used logins" and warn naming any they
                 couldn't. A raw `rm` of the credentials file skips that (and on
                 macOS the sign-in lives in the Keychain anyway), so the CLI
-                command leads and the `rm` is only a labelled fallback. */}
+                command leads and the `rm` is only a labelled fallback. A Claudius
+                account profile isn't signed out by `claude auth logout` (its token
+                is injected per session), so the copy points at Accounts for that. */}
             <Section title="Logout / clear credentials" icon={LogOut} testId="usage-logout-help">
               <p className="mb-2 text-[11px] text-[var(--muted)]">
-                Claudius doesn&apos;t mint or store credentials — it reads whatever Claude Code itself
-                has authenticated. To sign out, run{" "}
-                <code className="font-mono text-[var(--foreground)]">claude auth logout</code> in a terminal: it
+                Claudius stores only the account profiles you add on this page; otherwise it uses
+                whatever Claude Code itself has authenticated. To sign out, run{" "}
+                <code className="whitespace-nowrap rounded bg-[var(--panel-2)] px-1">claude auth logout</code> in a terminal: it
                 signs you out, asks MCP servers to revoke recently used logins, and names any MCP server
-                logins it couldn&apos;t revoke. For other providers, revoke at the source.
+                logins it couldn&apos;t revoke. That doesn&apos;t sign out a Claudius account profile — delete
+                or switch it in{" "}
+                <a href="#accounts" className="text-[var(--accent)] hover:underline">Accounts</a>. For other
+                providers, revoke at the source.
               </p>
               <pre className="overflow-x-auto rounded-md border border-[var(--border)] bg-[var(--panel-2)] p-2 font-mono text-[11px] scroll-thin">
-                {`# Anthropic sign-in (also revokes recent MCP server logins)\nclaude auth logout\n\n# Fallback without the claude CLI on PATH — does NOT revoke MCP logins\n# (on macOS the sign-in is in the Keychain, not this file)\nrm ~/.claude/.credentials.json\n\n# API key (env)\nunset ANTHROPIC_API_KEY\n\n# Bedrock (uses AWS chain)\naws sso logout\n\n# Vertex (uses ADC)\ngcloud auth application-default revoke`}
+                {`# Anthropic sign-in (also revokes recent MCP server logins)\nclaude auth logout\n\n# Fallback without the claude CLI on PATH — does NOT revoke MCP logins\n# Linux/Windows only — on macOS the sign-in is in the Keychain\nrm ~/.claude/.credentials.json\n\n# API key (env)\nunset ANTHROPIC_API_KEY\n\n# Bedrock (uses AWS chain)\naws sso logout\n\n# Vertex (uses ADC)\ngcloud auth application-default revoke`}
               </pre>
             </Section>
 
