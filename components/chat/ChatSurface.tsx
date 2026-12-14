@@ -2106,7 +2106,7 @@ export default function ChatSurface({
           router.push("/usage");
           return true;
         case "logout":
-          showToast("Sign out from the Usage page");
+          showToast("Sign out with claude auth logout in a terminal (see the Usage page)");
           router.push("/usage");
           return true;
         case "setup-bedrock":
