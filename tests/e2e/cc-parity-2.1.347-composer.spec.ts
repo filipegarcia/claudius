@@ -4,12 +4,15 @@
  *     line's indentation when you send it". The composer sent `text.trim()`;
  *     now only leading blank lines and trailing whitespace go.
  *   - "Fixed path lists such as @./ … Enter or Tab could overwrite another
- *     word or pick a file with a similar name". The open @ menu now follows
- *     the caret, and accepting a row only ever replaces the token it was
- *     showing (all of it, so a mid-token caret leaves no stray tail).
+ *     word or pick a file with a similar name". The open @ (and /) menu
+ *     follows the caret only within the token being typed and closes when
+ *     the caret lands anywhere else, a completed mention included; accepting
+ *     a row only ever replaces the token it was showing (all of it, so a
+ *     mid-token caret leaves no stray tail).
  *   - "[VSCode] Fixed the microphone button looking ready before it was
  *     recording, so that your first words were lost". The mic only turns red
- *     once audio flows; until then it shows a neutral "starting" spinner.
+ *     once audio flows; until then it shows a neutral "starting" spinner, and
+ *     a click on it cancels at once.
  *
  * The chat backend, `/api/fs/list` and the voice routes are mocked; the
  * voice-stream `EventSource` is the same fake the 2.1.311 voice specs use, and
@@ -102,9 +105,13 @@ async function mockVoice(page: Page): Promise<void> {
         release = r;
       });
       (window as unknown as { __releaseMic?: () => void }).__releaseMic = () => release();
+      const streams: MediaStream[] = [];
+      (window as unknown as { __micStreams?: MediaStream[] }).__micStreams = streams;
       md.getUserMedia = async (constraints?: MediaStreamConstraints) => {
         await gate;
-        return real(constraints);
+        const stream = await real(constraints);
+        streams.push(stream);
+        return stream;
       };
     }
   });
@@ -142,10 +149,11 @@ test("leading blank lines and trailing whitespace are still dropped", async ({ p
   expect(inputs[0]).toBe("  if (x) {\n    run()\n  }");
 });
 
-test("moving the caret onto another @mention never lets Enter overwrite it", async ({ page }) => {
+test("moving the caret onto a completed @mention never lets Enter overwrite it", async ({ page }) => {
   const { inputs } = await setup(page, (q) => {
     if (q === "sr") return [dir("src/"), file("src/index.ts")];
-    if (q === "a.ts") return [file("a.ts"), file("lib/a.ts")];
+    // No exact `a.ts` row: a menu reopened on `@a.ts` would pick `lib/a.ts`.
+    if (q === "a.ts") return [file("lib/a.ts")];
     return [];
   });
   await page.goto("/");
@@ -172,15 +180,16 @@ test("moving the caret onto another @mention never lets Enter overwrite it", asy
     .poll(() => composer.evaluate((el: HTMLTextAreaElement) => el.selectionStart))
     .toBe("see @a.ts".length);
 
-  // The menu follows the caret to `@a.ts` instead of keeping `sr`'s rows.
-  await expect(page.getByText("lib/a.ts")).toBeVisible();
+  // `@a.ts` was completed earlier, not being typed: the menu closes rather
+  // than reopening there, and `sr`'s rows are gone too.
   await expect(page.getByText("src/index.ts")).toHaveCount(0);
-
-  await page.keyboard.press("Enter");
-  // `@a.ts` is untouched (re-picking it is a no-op) and `@sr` too.
-  await expect(composer).toHaveValue("see @a.ts and @sr");
+  await page.waitForTimeout(300);
   await expect(page.getByText("lib/a.ts")).toHaveCount(0);
-  expect(inputs).toHaveLength(0);
+
+  // So Enter just sends the prompt as written: neither mention is rewritten.
+  await page.keyboard.press("Enter");
+  await expect.poll(() => inputs.length).toBe(1);
+  expect(inputs[0]).toBe("see @a.ts and @sr");
 });
 
 test("moving the caret off the @token closes the menu", async ({ page }) => {
@@ -198,6 +207,23 @@ test("moving the caret off the @token closes the menu", async ({ page }) => {
   await expect(page.getByText("src/index.ts")).toHaveCount(0);
   await page.keyboard.press("Tab");
   await expect(composer).not.toHaveValue(/@src/);
+});
+
+test("moving the caret off the /token closes the slash menu", async ({ page }) => {
+  await setup(page);
+  await page.goto("/");
+
+  const composer = page.getByTestId("prompt-input");
+  await expect(composer).toBeEnabled({ timeout: 15_000 });
+  await composer.focus();
+  await composer.pressSequentially("see /comp");
+  await expect(page.getByTestId("slash-command-row").first()).toBeVisible();
+
+  // ←×5 steps out of `/comp` onto the space before it: no token there.
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft");
+  await expect(page.getByTestId("slash-command-row")).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(composer).toHaveValue("see /comp");
 });
 
 test("a pick with the caret mid-token replaces the whole token, leaving no stray tail", async ({ page }) => {
@@ -235,7 +261,8 @@ test("the mic shows a starting state until it is actually recording", async ({ p
 
   // The mic is still being acquired: no red "recording" look yet.
   await expect(mic).toHaveAttribute("data-state", "starting");
-  await expect(mic).toHaveAttribute("title", "Starting microphone…");
+  await expect(mic).toHaveAttribute("title", "Starting microphone… Click to cancel.");
+  await expect(mic).toHaveAttribute("aria-busy", "true");
   await expect(mic).not.toHaveClass(/bg-red-500/);
   await expect(mic).not.toHaveClass(/animate-pulse/);
   await expect(mic.locator("svg.animate-spin")).toBeVisible();
@@ -251,7 +278,31 @@ test("the mic shows a starting state until it is actually recording", async ({ p
   await expect(mic).toHaveAttribute("data-state", "recording");
   await expect(mic).toHaveClass(/bg-red-500/);
   await expect(mic).toHaveAttribute("title", "Stop dictation");
+  await expect(mic).toHaveAttribute("aria-busy", "false");
 });
+
+/** Record every `data-state` the mic button takes from here on. */
+async function watchMicStates(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="prompt-mic"]')!;
+    const seen: string[] = [el.getAttribute("data-state") ?? ""];
+    (window as unknown as { __micStates?: string[] }).__micStates = seen;
+    new MutationObserver(() => seen.push(el.getAttribute("data-state") ?? "")).observe(el, {
+      attributes: true,
+      attributeFilter: ["data-state"],
+    });
+  });
+}
+
+const micStates = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __micStates: string[] }).__micStates);
+
+const liveMicTracks = (page: Page) =>
+  page.evaluate(() =>
+    ((window as unknown as { __micStreams?: MediaStream[] }).__micStreams ?? []).flatMap((s) =>
+      s.getTracks().filter((t) => t.readyState === "live").map((t) => t.kind),
+    ),
+  );
 
 test("clicking the mic while it's starting cancels dictation", async ({ page }) => {
   await mockVoice(page);
@@ -264,20 +315,49 @@ test("clicking the mic while it's starting cancels dictation", async ({ page }) 
   await mic.click();
   await expect(mic).toHaveAttribute("data-state", "starting");
 
+  await watchMicStates(page);
+  const closed = page.waitForRequest((r) => r.url().includes("/api/voice/close") && r.method() === "POST");
   await mic.click();
-  // A keeping stop waits for the upstream's close before dictation ends.
-  await page.waitForFunction(() => Boolean((window as unknown as { __voiceES?: unknown }).__voiceES));
-  await page.evaluate(() =>
-    (window as unknown as { __voiceES: { emit: (n: string, d: string) => void } }).__voiceES.emit(
-      "close",
-      JSON.stringify({ code: 1000, reason: "" }),
-    ),
-  );
-  await expect(mic).toHaveAttribute("data-state", "idle");
+  // Nothing was captured yet, so there's nothing to wait for: the cancel
+  // tears dictation down at once, without the upstream's close.
+  await expect(mic).toHaveAttribute("data-state", "idle", { timeout: 1_000 });
+  await expect(mic).toHaveAttribute("title", "Voice dictation");
+  await closed;
 
-  // A mic granted after the cancel is never wired up.
+  // The permission prompt is answered (mic granted) afterwards, with no
+  // upstream close ever arriving: the mic is never wired up.
   await page.evaluate(() => (window as unknown as { __releaseMic: () => void }).__releaseMic());
-  await page.waitForTimeout(300);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __micStreams: MediaStream[] }).__micStreams.length)).toBe(1);
+  await page.waitForTimeout(400);
   await expect(mic).toHaveAttribute("data-state", "idle");
   await expect(mic).not.toHaveClass(/bg-red-500/);
+  expect(await micStates(page)).not.toContain("recording");
+  expect(await liveMicTracks(page)).toEqual([]);
+});
+
+test("a mic granted just as the cancel lands never reaches recording", async ({ page }) => {
+  await mockVoice(page);
+  await setup(page);
+  await page.goto("/");
+
+  const composer = page.getByTestId("prompt-input");
+  await expect(composer).toBeEnabled({ timeout: 15_000 });
+  const mic = page.getByTestId("prompt-mic");
+  await mic.click();
+  await expect(mic).toHaveAttribute("data-state", "starting");
+  await watchMicStates(page);
+
+  // Grant the mic and click cancel in the same task: the click lands first,
+  // the grant resolves right behind it, before any close from the upstream.
+  await page.evaluate(() => {
+    (window as unknown as { __releaseMic: () => void }).__releaseMic();
+    (document.querySelector('[data-testid="prompt-mic"]') as HTMLButtonElement).click();
+  });
+  await expect(mic).toHaveAttribute("data-state", "idle", { timeout: 1_000 });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __micStreams: MediaStream[] }).__micStreams.length)).toBe(1);
+  await page.waitForTimeout(400);
+  await expect(mic).toHaveAttribute("data-state", "idle");
+  expect(await micStates(page)).not.toContain("recording");
+  // The granted stream was released, so the OS mic indicator goes off.
+  expect(await liveMicTracks(page)).toEqual([]);
 });

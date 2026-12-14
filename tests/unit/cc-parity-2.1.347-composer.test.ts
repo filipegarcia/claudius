@@ -7,7 +7,8 @@
  */
 import { describe, expect, test } from "vitest";
 import { outgoingPromptText } from "@/lib/shared/outgoing-prompt-text";
-import { atTokenBeforeCaret, spliceCaretToken } from "@/components/chat/at-mention";
+import { atTokenBeforeCaret, caretToken, followCaretToken, spliceCaretToken } from "@/components/chat/at-mention";
+import { micToggleAction } from "@/lib/shared/voice-stop-notice";
 
 describe("outgoingPromptText", () => {
   test("keeps the first line's indentation", () => {
@@ -32,13 +33,22 @@ describe("outgoingPromptText", () => {
     expect(outgoingPromptText(" !ls -la ")).toBe("!ls -la");
   });
 
+  test("code opening with a comment keeps its indent (not a command head)", () => {
+    expect(outgoingPromptText("  // note\n  x()")).toBe("  // note\n  x()");
+    expect(outgoingPromptText("\n    /* block */\n    y()\n")).toBe("    /* block */\n    y()");
+    expect(outgoingPromptText("  / spaced")).toBe("  / spaced");
+    // A real command head is still fully trimmed.
+    expect(outgoingPromptText("  /compact")).toBe("/compact");
+    expect(outgoingPromptText("  /path/to/file")).toBe("/path/to/file");
+  });
+
   test("whitespace-only text becomes empty", () => {
     expect(outgoingPromptText("   \n\t \n ")).toBe("");
     expect(outgoingPromptText("")).toBe("");
   });
 
   test("is idempotent (the queue path applies it to text the composer already shaped)", () => {
-    for (const s of ["    const x = 1;\n    y()", "\n\n  a\n", "  /compact ", " !ls", "plain", "  \n"]) {
+    for (const s of ["    const x = 1;\n    y()", "\n\n  a\n", "  /compact ", " !ls", "plain", "  \n", "  // c\n  x()", "  /* b */"]) {
       const once = outgoingPromptText(s);
       expect(outgoingPromptText(once)).toBe(once);
     }
@@ -124,5 +134,43 @@ describe("spliceCaretToken (/)", () => {
   test("caret on a different word: no edit", () => {
     const value = "/rev and /comp";
     expect(spliceCaretToken(value, "/rev".length, "/", "comp", "compact")).toBeNull();
+  });
+});
+
+describe("caretToken / followCaretToken (CC 2.1.347 caret-follow)", () => {
+  test("caretToken reads the token body and its sigil index", () => {
+    expect(caretToken("see @a.ts and @sr", 17, "@")).toEqual({ query: "sr", start: 14 });
+    expect(caretToken("see @a.ts and @sr", 9, "@")).toEqual({ query: "a.ts", start: 4 });
+    expect(caretToken("see @a.ts and @sr", 13, "@")).toBeNull();
+    expect(caretToken("x /comp", 7, "/")).toEqual({ query: "comp", start: 2 });
+  });
+
+  test("follows the caret within the token being typed", () => {
+    // `@foobar`, opened at 0; the caret arrows back to `@foo|bar`.
+    expect(followCaretToken("@foobar", 4, "@", 0)).toBe("foo");
+    expect(followCaretToken("@foobar", 7, "@", 0)).toBe("foobar");
+    expect(followCaretToken("/compact", 5, "/", 0)).toBe("comp");
+  });
+
+  test("landing at the end of a completed mention closes instead of reopening", () => {
+    // The menu was opened for `@sr` (sigil at 14); a click lands after `@a.ts`.
+    expect(followCaretToken("see @a.ts and @sr", 9, "@", 14)).toBeNull();
+  });
+
+  test("moving off every token closes the menu", () => {
+    expect(followCaretToken("see @a.ts and @sr", 13, "@", 14)).toBeNull();
+    expect(followCaretToken("x /comp y", 9, "/", 2)).toBeNull();
+  });
+
+  test("a closed menu (no open token) never reopens on a caret move", () => {
+    expect(followCaretToken("see @a.ts", 9, "@", null)).toBeNull();
+  });
+});
+
+describe("micToggleAction (CC 2.1.347)", () => {
+  test("idle starts, starting cancels, recording stops", () => {
+    expect(micToggleAction({ listening: false, recording: false })).toBe("start");
+    expect(micToggleAction({ listening: true, recording: false })).toBe("cancel");
+    expect(micToggleAction({ listening: true, recording: true })).toBe("stop");
   });
 });

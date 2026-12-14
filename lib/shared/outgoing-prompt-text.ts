@@ -8,15 +8,20 @@
  * and the whitespace after the last one are dropped, so the first line keeps
  * its indentation.
  *
- * A prompt whose trimmed text starts with `/` or `!` is still fully trimmed:
- * slash commands (`  /compact`) are parsed from the start of the text, and a
- * ` !ls` that didn't route to bash mode goes out as it always did.
+ * A prompt whose trimmed text starts with a command head (`/` followed by a
+ * name character) or `!` is still fully trimmed: slash commands (`  /compact`)
+ * are parsed from the start of the text, and a ` !ls` that didn't route to
+ * bash mode goes out as it always did. Code that opens with a comment
+ * (`  // note`, or a `/*` block comment) isn't a command, so it keeps its
+ * indent too (CC 2.1.347).
  *
  * Idempotent, so the queue path (`enqueue`) can apply it again to text the
  * composer already shaped.
  */
+const COMMAND_HEAD_RE = /^\/[^\s/*]/;
+
 export function outgoingPromptText(text: string): string {
   const trimmed = text.trim();
-  if (trimmed.startsWith("/") || trimmed.startsWith("!")) return trimmed;
+  if (COMMAND_HEAD_RE.test(trimmed) || trimmed.startsWith("!")) return trimmed;
   return text.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
 }

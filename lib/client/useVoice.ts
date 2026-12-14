@@ -400,7 +400,11 @@ export function useVoice(
         });
         // The session may have ended (self-stop / user stop) while the
         // permission prompt was up — don't attach a live mic to nothing.
-        if (stateRef.current.sessionId !== sessionId) {
+        // CC 2.1.347 — a stop the user pressed counts too, even while its
+        // session id is still set (a keeping `stop()` only clears it once the
+        // upstream's close lands): `stop()` already ran its track cleanup, so
+        // a stream assigned now would stay live and turn the button red.
+        if (stateRef.current.sessionId !== sessionId || stateRef.current.userStopped) {
           for (const track of stream.getTracks()) {
             try { track.stop(); } catch { /* ignore */ }
           }
@@ -431,6 +435,14 @@ export function useVoice(
         // Same race: `cleanup()` already closed ctx + tracks — wiring a
         // source onto the closed context would throw into the error path.
         if (stateRef.current.sessionId !== sessionId) return;
+        // CC 2.1.347 — the user stopped while the recorder module loaded:
+        // release the mic now rather than wiring it into a stopped session.
+        if (stateRef.current.userStopped) {
+          for (const track of stream.getTracks()) {
+            try { track.stop(); } catch { /* ignore */ }
+          }
+          return;
+        }
         const source = ctx.createMediaStreamSource(stream);
         const worklet = new AudioWorkletNode(ctx, "voice-recorder");
         stateRef.current.workletNode = worklet;
@@ -465,8 +477,9 @@ export function useVoice(
 
         source.connect(worklet);
         // CC 2.1.347 — audio is captured from here on: only now does the mic
-        // button turn red. (A cleanup during setup already returned above.)
-        if (stateRef.current.sessionId === sessionId) setRecording(true);
+        // button turn red. (A cleanup or user stop during setup already
+        // returned above.)
+        if (stateRef.current.sessionId === sessionId && !stateRef.current.userStopped) setRecording(true);
         // The worklet has no audio output (transcription only), so
         // we don't connect it to ctx.destination. This also avoids
         // a brief feedback loop on some setups.

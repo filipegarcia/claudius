@@ -18,7 +18,7 @@ import { SlashArgPicker, SlashCommandPicker } from "./SlashCommandPicker";
 import { AtMentionPicker } from "./AtMentionPicker";
 import { EmojiShortcodePicker } from "./EmojiShortcodePicker";
 import { filterEmojiShortcodes, lookupEmojiShortcode, parseEmojiTrigger } from "@/lib/shared/emoji-shortcodes";
-import { atMentionToken, atTokenBeforeCaret, atTokenBlocksEnter, spliceCaretToken } from "./at-mention";
+import { atMentionToken, atTokenBlocksEnter, caretToken, followCaretToken, spliceCaretToken } from "./at-mention";
 import { ImageLightbox } from "./ImageLightbox";
 import { useVoice } from "@/lib/client/useVoice";
 import { useSdkCommands } from "@/lib/client/useSdkCommands";
@@ -40,6 +40,7 @@ import {
 } from "@/lib/shared/invisible-unicode";
 import { isMcpPromptHead, slashTokenBeforeCaret } from "@/lib/shared/slash-commands";
 import { outgoingPromptText } from "@/lib/shared/outgoing-prompt-text";
+import { micToggleAction } from "@/lib/shared/voice-stop-notice";
 import {
   applySlashArg,
   slashArgNeedsModels,
@@ -365,6 +366,13 @@ export function PromptInput({
    */
   const [slashAtStart, setSlashAtStart] = useState(false);
   const [atQuery, setAtQuery] = useState<string | null>(null);
+  /**
+   * CC 2.1.347 — where the `@` / `/` token the open menu was opened for
+   * starts (its sigil's index), so a caret move only carries the menu along
+   * within that token. See `followCaretToken`.
+   */
+  const atTokenStartRef = useRef<number | null>(null);
+  const slashTokenStartRef = useRef<number | null>(null);
   /**
    * CC 2.1.331 — the `@` token the file menu last reported as having no rows
    * (null: it has rows, or is still searching). See `atTokenBlocksEnter`.
@@ -917,7 +925,11 @@ export function PromptInput({
   });
 
   function toggleVoice() {
-    if (voice.listening) return voice.stop();
+    // CC 2.1.347 — a click while the mic is still starting cancels outright
+    // (nothing was captured yet, so no transcript to wait for).
+    const action = micToggleAction(voice);
+    if (action === "stop") return voice.stop();
+    if (action === "cancel") return voice.stop({ discardTranscript: true });
     baseRef.current = value;
     interimRef.current = "";
     voice.start();
@@ -1535,6 +1547,7 @@ export function PromptInput({
     // one `/word`. The boundary requirement means `https://x` and `a/b` don't
     // trigger it. Skipped when slash is disabled.
     const slashTok = disableSlash ? null : slashTokenBeforeCaret(before);
+    slashTokenStartRef.current = slashTok == null ? null : caret - slashTok.length - 1;
     setSlashQuery(slashTok);
     setPickerOpen(slashTok != null);
     // Leading slash = the whole input is a single `/word` (what used to be the
@@ -1545,8 +1558,9 @@ export function PromptInput({
     // menu takes over for `/model`, `/effort`, `/advisor` and `/color`.
     setSlashArg(disableSlash ? null : slashArgTokenBeforeCaret(nextValue, caret));
     // @-mention: capture the active token if it starts with @
-    const atMatch = /(^|\s)@([^\s@]*)$/.exec(before);
-    setAtQuery(atMatch ? atMatch[2] : null);
+    const atTok = caretToken(nextValue, caret, "@");
+    atTokenStartRef.current = atTok?.start ?? null;
+    setAtQuery(atTok?.query ?? null);
     // :shortcode: emoji autocomplete — same trailing-token shape as @-mention,
     // gated by the emojiCompletionEnabled setting.
     setEmojiQuery(emojiCompletionEnabled ? parseEmojiTrigger(before) : null);
@@ -2542,19 +2556,28 @@ export function PromptInput({
               autosize();
             }}
             onKeyDown={onKeyDown}
-            // CC 2.1.347 — the open @ menu follows the caret: moving it onto
-            // another @token re-searches for that token, and off any token
-            // closes the menu, so its rows never belong to a word the caret
-            // left. Only an open menu follows; a closed one (e.g. over a
-            // recalled prompt, CC 2.1.300) stays closed until the next edit.
+            // CC 2.1.347 — the open @ and / menus follow the caret only
+            // within the token being typed (re-searching with the part before
+            // the caret). Moving onto any other token, a completed mention
+            // included, or off every token closes them, so their rows never
+            // belong to a word the caret left and Enter/Tab can't rewrite it.
+            // Only an open menu follows; a closed one (e.g. over a recalled
+            // prompt, CC 2.1.300) stays closed until the next edit.
             onSelect={(e) => {
               if (composingRef.current) return;
               const el = e.currentTarget;
-              const tok =
-                el.selectionStart === el.selectionEnd
-                  ? atTokenBeforeCaret(el.value.slice(0, el.selectionStart ?? el.value.length))
-                  : null;
-              setAtQuery((prev) => (prev == null ? prev : tok));
+              const collapsed = el.selectionStart === el.selectionEnd;
+              const caret = el.selectionStart ?? el.value.length;
+              const atTok = collapsed ? followCaretToken(el.value, caret, "@", atTokenStartRef.current) : null;
+              setAtQuery((prev) => (prev == null ? prev : atTok));
+              const slashTok = collapsed ? followCaretToken(el.value, caret, "/", slashTokenStartRef.current) : null;
+              if (slashTok == null) {
+                setPickerOpen(false);
+                setSlashQuery(null);
+                setSlashAtStart(false);
+              } else {
+                setSlashQuery((prev) => (prev == null ? prev : slashTok));
+              }
             }}
             onPaste={onPaste}
             rows={1}
@@ -2597,6 +2620,8 @@ export function PromptInput({
               // "starting" spinner instead of the red recording look.
               data-state={voice.recording ? "recording" : voice.listening ? "starting" : "idle"}
               onClick={toggleVoice}
+              // CC 2.1.347 — busy while the mic is still being acquired.
+              aria-busy={voice.listening && !voice.recording}
               // Hover title surfaces the last voice error so silent
               // failures (denied permission, no Claude.ai account,
               // upstream drop) don't look like a broken button. The
@@ -2607,7 +2632,7 @@ export function PromptInput({
                   : voice.recording
                     ? "Stop dictation"
                     : voice.listening
-                      ? "Starting microphone…"
+                      ? "Starting microphone… Click to cancel."
                       : voice.notice
                       ? `${voice.notice} Click to dictate again.`
                       : "Voice dictation"
