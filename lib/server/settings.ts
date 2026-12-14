@@ -436,6 +436,8 @@ export type ClaudeSettings = {
   // with a dedicated "Feedback draft" label in the transcript (see
   // `ToolCall.tsx`'s `SendFeedback` special-case) instead of the generic
   // tool-call JSON dump.
+  // SDK 0.3.347 — deprecated upstream: the `SendFeedback` tool is gone and
+  // the key is now a no-op that still loads. Kept so existing files round-trip.
   feedbackDrafts?: "notify" | "quiet" | "off";
   // SDK 0.3.257 — clock format / time zone. Honored in Claudius's browser UI
   // (CC 2.1.257 / F4): resolved by `lib/shared/time-format.ts` and applied to

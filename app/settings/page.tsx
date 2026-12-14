@@ -1283,7 +1283,7 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     type: "enum",
     section: "Storage & sessions",
     options: ["notify", "quiet", "off"],
-    desc: 'How loudly Claude\'s model-drafted feedback reports (the SendFeedback tool) are surfaced: "notify" (default/absent) shows a one-line notice when a draft is queued for review at /feedback, "quiet" shows only the footer counter, "off" disables the tool entirely so drafts are never queued.',
+    desc: "Deprecated (SDK 0.3.347): Claude no longer drafts feedback, so this has no effect. Settings files that still hold it keep loading.",
   },
   {
     key: "respectGitignore",
