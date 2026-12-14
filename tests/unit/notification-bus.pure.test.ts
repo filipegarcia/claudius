@@ -92,6 +92,25 @@ describe("mapEventToKind", () => {
     });
   });
 
+  test("a non-blocking permission_request gets its own title (CC 2.1.347)", () => {
+    const out = mapEventToKind(
+      {
+        type: "permission_request",
+        requestId: "req-nb",
+        toolName: "Bash",
+        toolUseId: "tu-nb",
+        input: { command: "git push" },
+        title: "Claude wants to run git push",
+        nonBlocking: true,
+      },
+      SESSION_CTX,
+      emptyIdleMap(),
+    );
+    expect(out?.title).toBe("Auto mode blocked an action — My session");
+    expect(out?.body).toBe("Claude wants to run git push");
+    expect(out?.kind).toBe("permission_request");
+  });
+
   test("permission_request body falls back to toolName when title is absent", () => {
     const out = mapEventToKind(
       {

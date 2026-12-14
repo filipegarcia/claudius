@@ -2429,7 +2429,9 @@ export default function ChatSurface({
   // to the browser tab or window, and when one arrives. Each prompt is read
   // once per visit.
   const waiting = waitingPromptAnnouncement({
-    permission: session.pendingPermission,
+    // CC 2.1.347 — the modal's ask (the one stalling the turn) first; a
+    // docked non-blocking ask is announced as such, after the others.
+    permission: session.pendingBlockingPermission ?? session.pendingNonBlockingPermission,
     ask: session.pendingAsk,
     elicitation: session.pendingElicitation,
     plan: session.pendingPlan,
@@ -3891,7 +3893,9 @@ export default function ChatSurface({
         ready={session.ready}
         pending={session.pending}
         ctxSummary={ctxSummary}
-        pendingPermission={session.pendingPermission}
+        // CC 2.1.347 — the prompt Claude is waiting on comes first; a docked
+        // non-blocking ask only when no blocking one is up.
+        pendingPermission={session.pendingBlockingPermission ?? session.pendingNonBlockingPermission}
         latestTodos={session.latestTodos}
         recentEdits={session.recentEdits}
         backgroundBashes={session.backgroundBashes}

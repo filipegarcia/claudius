@@ -7,9 +7,11 @@
  * leave its message box in place. Claudius used to show every permission
  * request as a full-screen modal over the composer. A non-blocking one now
  * docks above the composer (no backdrop, composer still usable) with Allow
- * once / Always allow / Dismiss; the server sends the user's next message
- * instead of queueing it behind the card (unit-tested in
- * tests/unit/cc-parity-2.1.347-nonblocking-permission.test.ts).
+ * once / Allow for this session / Dismiss; the server sends the user's next
+ * message instead of queueing it behind the card, and that turn reads
+ * "running" (unit-tested in
+ * tests/unit/cc-parity-2.1.347-nonblocking-permission.test.ts). Here a
+ * message sent while the card is up reaches POST /input and the card stays.
  *
  * The stream and the permission POST are mocked — nothing runs.
  *
@@ -46,6 +48,9 @@ const EVENTS: SdkEvent[] = [
     suggestedRules: [{ toolName: "Bash", ruleContent: "git push:*" }],
     nonBlocking: true,
   },
+  // What a real idle session with only this ask pending broadcasts, so the
+  // header reads "Needs input", not "Idle", next to the Activity panel.
+  { type: "turn_status", status: "needs_input" },
 ];
 
 test.beforeEach(async ({ page }) => {
@@ -59,23 +64,29 @@ test("an action auto mode blocked docks above the composer instead of covering i
     posts.push(route.request().postDataJSON() as Record<string, unknown>);
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
   });
+  const inputs: Array<Record<string, unknown>> = [];
+  await page.route(`**/api/sessions/${FAKE_SESSION_ID}/input`, async (route: Route) => {
+    inputs.push(route.request().postDataJSON() as Record<string, unknown>);
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
+  });
 
   await page.goto("/");
   const card = page.getByTestId("permission-nonblocking");
   await expect(card).toBeVisible({ timeout: 15_000 });
-  await expect(card).toContainText("Auto mode blocked this — Claude continued without it. Allow it now?");
+  await expect(card).toContainText("Auto mode blocked this, so Claude finished without it. Allow it now?");
   await expect(card.getByTestId("permission-nonblocking-command")).toHaveText("git push origin release/2.4.0");
 
   // Not a modal: no backdrop, no centered permission card.
   await expect(page.locator("[data-permission-modal]")).toHaveCount(0);
   await expect(page.getByTestId("permission-card")).toHaveCount(0);
 
-  // Three choices, all enabled; Always allow names the narrow rule.
+  // Three choices, all enabled; "Allow for this session" names the narrow rule.
   const allowOnce = page.getByTestId("permission-nonblocking-allow-once");
   const always = page.getByTestId("permission-nonblocking-always");
   const dismiss = page.getByTestId("permission-nonblocking-dismiss");
   await expect(allowOnce).toBeEnabled();
   await expect(always).toBeEnabled();
+  await expect(always).toContainText("Allow for this session");
   await expect(always).toContainText("Bash(git push:*)");
   await expect(dismiss).toBeEnabled();
 
@@ -93,7 +104,20 @@ test("an action auto mode blocked docks above the composer instead of covering i
   const [cardBox, composerBox] = await Promise.all([card.boundingBox(), composer.boundingBox()]);
   expect(cardBox!.y + cardBox!.height).toBeLessThanOrEqual(composerBox!.y);
 
+  // The Activity panel doesn't claim Claude is waiting on it.
+  await expect(page.getByTestId("permission-pending-nonblocking")).toContainText("Auto mode blocked an action");
+  await expect(page.getByText("Waiting on your approval")).toHaveCount(0);
+
   await page.screenshot({ path: resolve(SCREENSHOT_DIR, "nonblocking-permission.png"), fullPage: false });
+
+  // Sending while the card is up goes out (the server sends rather than
+  // queues it) and leaves the card in place.
+  await composer.press("Enter");
+  await expect.poll(() => inputs.length).toBe(1);
+  expect(inputs[0]).toMatchObject({ text: "also tag the release" });
+  await expect(composer).toHaveValue("");
+  await expect(card).toBeVisible();
+  expect(posts).toHaveLength(0);
 
   await allowOnce.click();
   await expect(card).toHaveCount(0);

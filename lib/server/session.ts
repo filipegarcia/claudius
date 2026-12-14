@@ -4347,6 +4347,18 @@ export class Session {
     this.broadcastPromptSettled("permission", requestId);
 
     if (decision.kind === "deny") {
+      if (pending.meta.nonBlocking) {
+        // CC 2.1.347 — Dismiss on the docked "auto mode blocked this" card.
+        // The call already ended as blocked by auto mode, in a turn that's
+        // over; don't arm the "Not run · rejected" re-stamp for its id (the
+        // user didn't reject it mid-turn). The deny still answers the engine.
+        // Nothing is running, so the status can drop to idle: say so, and
+        // drain a queued message.
+        pending.resolve({ behavior: "deny", message: decision.message ?? "User denied" });
+        this.broadcastTurnStatusIfChanged();
+        void this.flushQueueIfIdle().catch(() => {});
+        return true;
+      }
       this.markUserRejected(pending.meta.toolUseId);
       pending.resolve({ behavior: "deny", message: decision.message ?? "User denied" });
       return true;
@@ -8606,9 +8618,10 @@ export class Session {
   /**
    * CC 2.1.347 — like `hasPendingUserPrompts()`, but leaves out permission
    * asks Claude isn't waiting on (`meta.nonBlocking`: an action auto mode
-   * blocked, offered after the turn ended). Such an ask still counts for
-   * `getStatus()` ("needs_input", so the tab dot shows it waiting) and for
-   * the idle reaper; it just mustn't hold up the user's next message.
+   * blocked, offered after the turn ended). Such an ask still counts for the
+   * idle reaper, and makes an otherwise idle session read "needs_input" (see
+   * `getStatus()`), but it mustn't hold up the user's next message, and a
+   * turn that message starts reads "running".
    */
   private hasBlockingUserPrompts(): boolean {
     for (const p of this.pendingPermissions.values()) {
@@ -8932,8 +8945,10 @@ export class Session {
    * three pending-decision maps) into a two-state answer so the StatusDot
    * stays readable.
    *
-   *   - `"running"`  → a turn is in flight, OR a permission / ask-user /
-   *                    plan-mode prompt is open and waiting for the user.
+   *   - `"needs_input"` → a permission / ask-user / plan-mode / elicitation
+   *                    prompt Claude is waiting on is open; or nothing is
+   *                    running and only a non-blocking ask (CC 2.1.347) is.
+   *   - `"running"`  → a turn (or a foreground subagent) is in flight.
    *   - `"idle"`     → in memory, last result has been received, no pending
    *                    decisions. The session is ready to accept new input.
    */
@@ -8942,9 +8957,14 @@ export class Session {
     // elicitation) is "needs_input", not "running": the agent can't progress
     // until the user answers. Checked first so it wins over `turnInFlight`,
     // which stays true while the turn is parked on the prompt.
-    if (this.hasPendingUserPrompts()) return "needs_input";
+    if (this.hasBlockingUserPrompts()) return "needs_input";
     if (this.turnInFlight) return "running";
     if (this.hasActiveSubagents()) return "running";
+    // CC 2.1.347 — a non-blocking ask (the docked "auto mode blocked this"
+    // card) only reads "needs_input" when nothing is running: Claude isn't
+    // waiting on it, so a message sent while it's up must read "running"
+    // (and broadcast a turn_status) like any other turn.
+    if (this.hasPendingUserPrompts()) return "needs_input";
     return "idle";
   }
 

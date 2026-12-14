@@ -684,7 +684,10 @@ export function mapEventToKind(
     case "permission_request":
       return {
         kind: "permission_request",
-        title: waitingIn("Claude needs permission"),
+        // CC 2.1.347 — a non-blocking ask (an action auto mode blocked,
+        // offered after Claude finished without it): Claude doesn't need
+        // anything to carry on, so don't say it does.
+        title: waitingIn(event.nonBlocking ? "Auto mode blocked an action" : "Claude needs permission"),
         body: event.title ?? event.toolName,
         payload: {
           toolName: event.toolName,

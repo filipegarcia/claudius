@@ -16,7 +16,13 @@
  */
 
 export type WaitingPromptInput = {
-  permission?: { requestId: string; toolName: string; displayName?: string } | null;
+  /**
+   * CC 2.1.347 — `nonBlocking`: an action auto mode blocked, offered (docked
+   * above the message box) after Claude finished without it. Claude isn't
+   * waiting on it, so it's announced as such and only when no other prompt
+   * is up.
+   */
+  permission?: { requestId: string; toolName: string; displayName?: string; nonBlocking?: true } | null;
   ask?: { requestId: string; questions?: readonly unknown[] } | null;
   elicitation?: { requestId: string; serverName: string; mode?: "form" | "url" } | null;
   plan?: { requestId: string } | null;
@@ -29,7 +35,7 @@ export type WaitingPromptAnnouncement = {
 };
 
 export function waitingPromptAnnouncement(p: WaitingPromptInput): WaitingPromptAnnouncement | null {
-  if (p.permission) {
+  if (p.permission && !p.permission.nonBlocking) {
     const tool = (p.permission.displayName || p.permission.toolName || "a tool").trim();
     return {
       key: `permission:${p.permission.requestId}`,
@@ -54,6 +60,14 @@ export function waitingPromptAnnouncement(p: WaitingPromptInput): WaitingPromptA
     return {
       key: `ask:${p.ask.requestId}`,
       message: n > 1 ? `Claude is waiting for your answers to ${n} questions.` : "Claude is waiting for your answer to a question.",
+    };
+  }
+  if (p.permission?.nonBlocking) {
+    // CC 2.1.347 — ranked last: the prompts above stall Claude; this doesn't.
+    const tool = (p.permission.displayName || p.permission.toolName || "a tool").trim();
+    return {
+      key: `permission:${p.permission.requestId}`,
+      message: `Auto mode blocked Claude from using ${tool}. You can allow it above the message box.`,
     };
   }
   return null;
