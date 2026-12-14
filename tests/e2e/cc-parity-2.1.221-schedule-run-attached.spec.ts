@@ -125,7 +125,10 @@ test.describe("CC 2.1.221 — Schedule run kind: attached vs unattended", () => 
     // RunTranscript's JSDoc.
     await page.getByText(/unattended/i).first().click();
     await expect(page.getByText(/^Started$/)).toBeVisible();
-    await expect(page.getByText("running", { exact: true })).toBeVisible();
+    // CC 2.1.347 — the pane's Status reads like the runs-list pill ("Live").
+    await expect(
+      page.getByText("Status", { exact: true }).locator("xpath=following-sibling::span[1]"),
+    ).toHaveText("Live");
     await expect(page.getByText(/background/i)).toHaveCount(0);
   });
 });

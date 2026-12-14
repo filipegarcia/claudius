@@ -38,7 +38,7 @@ export type Job = {
 /**
  * CC 2.1.347 — "Fixed scheduled tasks showing a run as completed when it had
  * ended with a question from Claude": `needs_input` is a finished run that
- * stopped on a question nobody could answer (see `runEndedWithQuestion`).
+ * stopped on a question nobody could answer (see `questionRunNote`).
  */
 export type RunStatus = "running" | "success" | "error" | "cancelled" | "skipped" | "needs_input";
 

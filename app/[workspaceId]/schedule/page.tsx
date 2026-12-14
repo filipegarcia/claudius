@@ -50,11 +50,12 @@ const STATUS_TONES: Record<RunStatus, string> = {
   error: "border-red-500/40 bg-red-500/10 text-red-200",
   cancelled: "border-amber-500/40 bg-amber-500/10 text-amber-200",
   skipped: "border-[var(--border)] bg-[var(--panel-2)] text-[var(--muted)]",
-  // CC 2.1.347 — a run that ended on a question is waiting, not Completed.
-  needs_input: "border-amber-400/50 bg-amber-400/10 text-amber-100",
+  // CC 2.1.347 — a run that stopped on a question, not Completed. Blue, so it
+  // reads apart from amber `cancelled` and from sky `running`.
+  needs_input: "border-blue-400/50 bg-blue-500/15 text-blue-200",
 };
 
-/** Pill / detail text for a run status; other statuses show as they are. */
+/** Pill and detail-pane text for a run status; others show as they are. */
 function runStatusLabel(status: RunStatus): string {
   if (status === "running") return "Live";
   // CC 2.1.347 — words, not the raw `needs_input` code.
@@ -836,7 +837,7 @@ function RunTranscript({
       <div className="flex flex-wrap gap-3 border-b border-[var(--border)] pb-2">
         <Stat label="Started" value={new Date(run.startedAt).toLocaleString()} />
         {run.endedAt && <Stat label="Ended" value={new Date(run.endedAt).toLocaleString()} />}
-        <Stat label="Status" value={run.status === "needs_input" ? runStatusLabel(run.status) : run.status} />
+        <Stat label="Status" value={runStatusLabel(run.status)} />
         {run.costUsd != null && <Stat label="Cost" value={fmtUsd(run.costUsd)} />}
         {typeof run.inputTokens === "number" && (
           <Stat label="In tok" value={run.inputTokens.toLocaleString()} />

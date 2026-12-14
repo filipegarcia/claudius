@@ -3,9 +3,14 @@
  * as completed when it had ended with a question from Claude".
  *
  * Claudius's scheduled jobs run with no one to answer an AskUserQuestion, so
- * a run that ends on one is recorded as `needs_input` (with a readable note)
- * instead of `success`. The Schedule page shows it as an amber "Needs input"
- * pill, never the raw code, and a completed run keeps its own pill.
+ * a run that ends on one is recorded as `needs_input` instead of `success`,
+ * with a past-tense note carrying the question. The Schedule page shows it as
+ * a blue "Needs input" pill (apart from amber `cancelled`), never the raw
+ * code, and a completed run keeps its own pill.
+ *
+ * The fixture mirrors what the server records: an AskUserQuestion tool_use,
+ * the SDK's denial tool_result, Claude's text question, then the result whose
+ * `permission_denials` lists the question.
  *
  * The Schedule page's read endpoints are mocked (same pattern as
  * cc-parity-2.1.302-schedule-runs); the server-side recording is covered by
@@ -38,6 +43,19 @@ const JOB = {
   lastStatus: "needs_input",
 };
 
+const QUESTION = "Should the notes cover only `main`, or the release branches too?";
+const NOTE = `Claude stopped on a question nobody was there to answer: ${QUESTION}`;
+const ASK_INPUT = {
+  questions: [
+    {
+      question: QUESTION,
+      header: "Scope",
+      options: [{ label: "Only main" }, { label: "Release branches too" }],
+      multiSelect: false,
+    },
+  ],
+};
+
 const RUNS = [
   {
     id: "run-question",
@@ -45,7 +63,7 @@ const RUNS = [
     startedAt: NOW - 600_000,
     endedAt: NOW - 600_000 + 18_400,
     status: "needs_input",
-    note: "ended_with_question",
+    note: NOTE,
     costUsd: 0.0312,
     transcript: [
       {
@@ -54,9 +72,49 @@ const RUNS = [
           type: "assistant",
           parent_tool_use_id: null,
           message: {
+            id: "msg_ask",
             role: "assistant",
-            content: [{ type: "text", text: "Should the notes cover only `main`, or the release branches too?" }],
+            content: [{ type: "tool_use", id: "toolu_ask", name: "AskUserQuestion", input: ASK_INPUT }],
           },
+        },
+      },
+      {
+        type: "sdk",
+        message: {
+          type: "user",
+          parent_tool_use_id: null,
+          message: {
+            role: "user",
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: "toolu_ask",
+                is_error: true,
+                content: "This session has no way to ask the user; the question was not shown.",
+              },
+            ],
+          },
+        },
+      },
+      {
+        type: "sdk",
+        message: {
+          type: "assistant",
+          parent_tool_use_id: null,
+          message: { id: "msg_text", role: "assistant", content: [{ type: "text", text: QUESTION }] },
+        },
+      },
+      {
+        type: "sdk",
+        message: {
+          type: "result",
+          subtype: "success",
+          is_error: true,
+          result: QUESTION,
+          total_cost_usd: 0.0312,
+          permission_denials: [
+            { tool_name: "AskUserQuestion", tool_use_id: "toolu_ask", tool_input: ASK_INPUT, auto_mode_unchecked: "nobody_to_ask" },
+          ],
         },
       },
     ],
@@ -94,10 +152,12 @@ test("a scheduled run that ended with a question reads Needs input, not complete
   const askPill = page.getByTestId("run-status-run-question");
   await expect(askPill).toBeVisible();
   await expect(askPill).toHaveText("Needs input");
-  // Amber, not the emerald "success" tone.
-  await expect(askPill).toHaveClass(/amber/);
-  await expect(askPill).not.toHaveClass(/emerald/);
-  await expect(page.getByText(/· Claude asked a question and is waiting for an answer$/)).toBeVisible();
+  // Blue: not the emerald "success" tone, nor amber "cancelled", nor sky "running".
+  await expect(askPill).toHaveClass(/blue/);
+  await expect(askPill).not.toHaveClass(/emerald|amber|sky/);
+  // The row's note is past tense, promises nothing, and shows what was asked.
+  await expect(page.getByText(`· ${NOTE}`, { exact: false })).toBeVisible();
+  await expect(page.getByText(/waiting for an answer|needs your input/i)).toHaveCount(0);
 
   // A completed run keeps its own pill.
   const okPill = page.getByTestId("run-status-run-ok");
@@ -106,7 +166,10 @@ test("a scheduled run that ended with a question reads Needs input, not complete
 
   // Neither the raw status nor the raw note code leaks into the page.
   await page.getByTestId("run-status-run-question").click();
-  await expect(page.getByText("Should the notes cover only")).toBeVisible();
+  await expect(page.getByText("Status", { exact: true }).locator("xpath=following-sibling::span[1]")).toHaveText(
+    "Needs input",
+  );
+  await expect(page.locator("pre").filter({ hasText: '"name":"AskUserQuestion"' })).toBeVisible();
   await expect(page.getByText("needs_input")).toHaveCount(0);
   await expect(page.getByText("ended_with_question")).toHaveCount(0);
 

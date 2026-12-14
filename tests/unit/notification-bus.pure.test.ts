@@ -348,15 +348,12 @@ describe("mapEventToKind", () => {
     expect(out?.payload).toEqual({ status: "errored" });
   });
 
-  test("CC 2.1.347 — run_finished needs_input asks for the user's answer", () => {
-    const out = mapEventToKind(
-      { type: "run_finished", status: "needs_input", note: "Claude asked a question and is waiting for an answer" },
-      SCHED_CTX,
-      emptyIdleMap(),
-    );
+  test("CC 2.1.347 — run_finished needs_input says the run stopped on a question", () => {
+    const note = "Claude stopped on a question nobody was there to answer: Which branch?";
+    const out = mapEventToKind({ type: "run_finished", status: "needs_input", note }, SCHED_CTX, emptyIdleMap());
     expect(out?.kind).toBe("scheduled_run_finished");
-    expect(out?.title).toBe("Scheduled run needs your input");
-    expect(out?.body).toBe("Claude asked a question and is waiting for an answer");
+    expect(out?.title).toBe("Scheduled run stopped on a question");
+    expect(out?.body).toBe(note);
   });
 
   test("unknown event types return null", () => {
