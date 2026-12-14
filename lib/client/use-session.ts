@@ -41,6 +41,7 @@ import type {
 import type { Tip } from "@/lib/shared/tips";
 import type { ApiRetryState } from "@/lib/client/api-retry";
 import { costFromTokens } from "@/lib/shared/cost-pricing";
+import { promptCacheTtlFromUsage, type PromptCacheTtl } from "@/lib/shared/prompt-cache";
 import {
   isForkedCopy,
   readCronMaxAgeMs,
@@ -1196,6 +1197,12 @@ export function useSession(opts?: {
   // no-op instead of resetting the clock mid-turn.
   const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null);
   const [lastTurnCompletedAt, setLastTurnCompletedAt] = useState<number | null>(null);
+  // CC 2.1.347 — the 5m/1h bucket the last main-thread cache write landed in
+  // (from `usage.cache_creation`), for the status line's "cache Nm" chip. Only
+  // moved by a call that actually wrote to cache, so a pure cache hit keeps the
+  // last known value; subagent calls are ignored (they run on
+  // `subagentPromptCacheTtl`, not the main conversation's TTL).
+  const [observedPromptCacheTtl, setObservedPromptCacheTtl] = useState<PromptCacheTtl | null>(null);
   // tabId of whichever client currently holds the write lock for this session.
   // Null means no holder is registered (no live subscriber sent a tabId yet).
   // readOnly is derived: holderId !== null && holderId !== myTabId.
@@ -2015,6 +2022,7 @@ export function useSession(opts?: {
     pendingRef.current = false;
     setTurnStartedAt(null);
     setLastTurnCompletedAt(null);
+    setObservedPromptCacheTtl(null);
     setMessages([]);
     setSystemEntries([]);
     setToolProgress({});
@@ -3092,6 +3100,10 @@ export function useSession(opts?: {
             output_tokens?: number;
             cache_read_input_tokens?: number;
             cache_creation_input_tokens?: number;
+            cache_creation?: {
+              ephemeral_5m_input_tokens?: number;
+              ephemeral_1h_input_tokens?: number;
+            } | null;
           };
         };
         const sdkUuid = msg.uuid;
@@ -3200,6 +3212,10 @@ export function useSession(opts?: {
           // Don't override the main lastAssistantUuid — deltas anchor to top-level.
           return;
         }
+        // CC 2.1.347 — main-thread only (after the subagent return above):
+        // remember which TTL bucket this call's cache write used.
+        const cacheTtl = promptCacheTtlFromUsage(beta.usage);
+        if (cacheTtl) setObservedPromptCacheTtl(cacheTtl);
         // Hard rate-limit hit. The SDK reports the *wall* as an assistant
         // message ("You've hit your session limit · resets …") rather than a
         // structured `rate_limit_event`, so the rich `RateLimitPill` never
@@ -7285,6 +7301,7 @@ export function useSession(opts?: {
     backgroundTasks,
     turnStartedAt,
     lastTurnCompletedAt,
+    observedPromptCacheTtl,
     readOnly: holderTabId !== null && holderTabId !== myTabId,
     takeOver,
     messages: sortedMessages,

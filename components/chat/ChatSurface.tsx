@@ -44,6 +44,8 @@ import { useEmojiCompletionEnabled } from "@/lib/client/useEmojiCompletionEnable
 import { useSpellcheckEnabled } from "@/lib/client/useSpellcheckEnabled";
 import { useProseMaxWidth } from "@/lib/client/useProseMaxWidth";
 import { useClockOptions } from "@/lib/client/useClockOptions";
+import { usePromptCacheTtl } from "@/lib/client/usePromptCacheTtl";
+import { PROMPT_CACHE_TTL_MS, resolvePromptCacheTtl } from "@/lib/shared/prompt-cache";
 import { useShowMessageTimestamps } from "@/lib/client/useShowMessageTimestamps";
 import { MessageTimestampsProvider } from "@/lib/client/message-timestamps-context";
 import { ClockOptionsProvider } from "@/lib/client/clock-options-context";
@@ -563,6 +565,9 @@ export default function ChatSurface({
   // context so every message-bubble timestamp and the StatusLine turn-end
   // clock honor the user's clock settings.
   const clockOptions = useClockOptions(session.cwd);
+  // CC 2.1.347 — explicit user-scope `promptCacheTtl` (null = auto) for the
+  // StatusLine's "cache Nm" chip.
+  const promptCacheTtlSetting = usePromptCacheTtl(session.cwd);
   // CC 2.1.290 — user-scope `showMessageTimestamps` (default on).
   const showMessageTimestamps = useShowMessageTimestamps(session.cwd);
   // CC 2.1.287 (F9) — force reduced motion when the setting is on (the OS
@@ -2737,6 +2742,13 @@ export default function ChatSurface({
   const { enabled: resumeSummaryEnabled, setEnabled: setResumeSummaryEnabled } =
     useResumeFromSummaryEnabled();
   const lastActivity = useMemo(() => lastActivityAt(session.messages), [session.messages]);
+  // CC 2.1.347 — TTL for the StatusLine's prompt-cache countdown: explicit
+  // setting, else the bucket the last main-thread cache write used, else null
+  // (chip hidden — never guessed from the subscription type).
+  const promptCacheTtl = resolvePromptCacheTtl({
+    setting: promptCacheTtlSetting,
+    observed: session.observedPromptCacheTtl,
+  });
   // `${sessionId}:${lastActivityAt}` of the offer the user last answered. A
   // new message moves lastActivityAt, so the offer can return the next time
   // this session goes stale — but never re-pops for the same idle stretch.
@@ -3260,6 +3272,8 @@ export default function ChatSurface({
           backgroundTasks={session.backgroundTasks}
           turnStartedAt={session.turnStartedAt}
           lastTurnCompletedAt={session.lastTurnCompletedAt}
+          promptCacheLastActivityAt={lastActivity}
+          promptCacheTtlMs={promptCacheTtl ? PROMPT_CACHE_TTL_MS[promptCacheTtl] : null}
           runningHook={session.runningHook}
           // CC 2.1.271 — a real tool (not a thinking row) is executing; and the
           // turn is resuming after the output-token limit.

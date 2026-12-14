@@ -25,6 +25,7 @@ import { formatElapsed, useElapsedSeconds } from "@/lib/client/use-elapsed";
 import { formatClockTime } from "@/lib/client/format-message-time";
 import { useClockOptionsContext } from "@/lib/client/clock-options-context";
 import { workingStatusLabel } from "@/lib/shared/turn-status-label";
+import { promptCacheMinutesLeft } from "@/lib/shared/prompt-cache";
 import type { FocusLevel } from "@/lib/client/useFocusMode";
 import { cn } from "@/lib/utils/cn";
 import { worktreeBadge } from "@/lib/client/worktree";
@@ -76,6 +77,14 @@ type Props = {
   resumingThought?: boolean;
   /** Epoch ms the most recently completed turn ended, or `null`/`undefined` before any turn has finished. Renders as "done H:MM AM/PM" once idle. */
   lastTurnCompletedAt?: number | null;
+  /**
+   * CC 2.1.347 — "[VSCode] … the minutes left on the prompt cache". Epoch ms
+   * of the newest message the model saw, and the main conversation's cache
+   * TTL in ms (null when unknown). Together they drive the idle-only
+   * "cache Nm" chip; either missing → no chip.
+   */
+  promptCacheLastActivityAt?: number | null;
+  promptCacheTtlMs?: number | null;
   permissionMode: PermissionMode;
   model: string | null;
   /** Main-thread agent name (SDK Options.agent), or null for the default agent. */
@@ -191,6 +200,8 @@ export function StatusLine({
   toolActive,
   resumingThought,
   lastTurnCompletedAt,
+  promptCacheLastActivityAt,
+  promptCacheTtlMs,
   permissionMode,
   model,
   mainAgent,
@@ -276,6 +287,15 @@ export function StatusLine({
     status !== "working" && typeof lastTurnCompletedAt === "number"
       ? formatClockTime(lastTurnCompletedAt, clock)
       : null;
+
+  // CC 2.1.347 — minutes left on the prompt cache, only while the session
+  // is settled (idle, or idle with background tasks). Hidden while starting
+  // or working: a turn in flight is refreshing the cache anyway.
+  const cacheMinutesLeft = usePromptCacheMinutesLeft(
+    promptCacheLastActivityAt,
+    promptCacheTtlMs,
+    status === "idle" || status === "background",
+  );
 
   const ctx = typeof contextPercent === "number" ? Math.round(contextPercent) : null;
   const ctxLevel: "ok" | "warn" | "danger" =
@@ -713,9 +733,56 @@ export function StatusLine({
             done {doneAt}
           </span>
         )}
+        {/* CC 2.1.347 — prompt-cache countdown. Decorative like `done`, so it
+            sits at the end and collapses under the same @3xl threshold. */}
+        {!zen && typeof cacheMinutesLeft === "number" && (
+          <span
+            data-testid="status-line-prompt-cache"
+            className="hidden whitespace-nowrap opacity-70 @3xl/statusline:inline"
+            title={`Prompt cache expires in about ${cacheMinutesLeft} min — after that, the next message re-sends the context uncached`}
+          >
+            cache {cacheMinutesLeft}m
+          </span>
+        )}
       </div>
     </div>
   );
+}
+
+/**
+ * CC 2.1.347 — whole minutes left on the prompt cache, or null (expired,
+ * unknown, or `active` false). Re-renders once a minute, aligned to the
+ * moment the rounded-up value changes so the chip never lags a stale "1m"
+ * past expiry. The clock lives in state (react-hooks/purity) and is re-read
+ * right away whenever the inputs change, so a fresh turn never renders
+ * against a clock from before it.
+ */
+function usePromptCacheMinutesLeft(
+  lastActivityAt: number | null | undefined,
+  ttlMs: number | null | undefined,
+  active: boolean,
+): number | null {
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!active || typeof lastActivityAt !== "number" || typeof ttlMs !== "number") return;
+    const expiresAt = lastActivityAt + ttlMs;
+    let id: number | undefined;
+    const tick = () => {
+      const now = Date.now();
+      setNowMs(now);
+      const leftMs = expiresAt - now;
+      if (leftMs <= 0) return;
+      // Next boundary where ceil(leftMs / 60s) drops; +50ms to land past it.
+      const untilNext = (leftMs % 60_000 || 60_000) + 50;
+      id = window.setTimeout(tick, untilNext);
+    };
+    id = window.setTimeout(tick, 0);
+    return () => window.clearTimeout(id);
+  }, [lastActivityAt, ttlMs, active]);
+
+  if (!active) return null;
+  return promptCacheMinutesLeft({ lastActivityAt, ttlMs, now: nowMs });
 }
 
 /**

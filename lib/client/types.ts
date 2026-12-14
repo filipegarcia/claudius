@@ -20,6 +20,7 @@ import type {
   TokenExpiringNudgeEvent,
 } from "@/lib/shared/events";
 import type { Tip } from "@/lib/shared/tips";
+import type { PromptCacheTtl } from "@/lib/shared/prompt-cache";
 import type { SearchFound } from "@/lib/shared/search-found";
 import type { SpinnerVerbs } from "@/lib/shared/spinner-verbs";
 import type { CwdMarker } from "@/lib/client/link-cwd";
@@ -1246,6 +1247,12 @@ export type ChatState = {
    * "done H:MM AM/PM" label. Stamped on the `pending` true→false edge.
    */
   lastTurnCompletedAt: number | null;
+  /**
+   * CC 2.1.347 — the TTL bucket ("5m"/"1h") the last main-thread prompt-cache
+   * write used, read from `usage.cache_creation`; null until one is seen.
+   * Feeds `StatusLine`'s "cache Nm" chip via `resolvePromptCacheTtl`.
+   */
+  observedPromptCacheTtl: PromptCacheTtl | null;
   /**
    * Scheduled loops the agent has armed in this session (CronCreate +
    * ScheduleWakeup). Keyed by the loop's stable id (cron id for crons,

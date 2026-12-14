@@ -5,7 +5,13 @@
  * threaded through a new SSE field.
  */
 import { describe, expect, test } from "vitest";
-import { computePromptCacheStats } from "@/lib/shared/prompt-cache";
+import {
+  computePromptCacheStats,
+  PROMPT_CACHE_TTL_MS,
+  promptCacheMinutesLeft,
+  promptCacheTtlFromUsage,
+  resolvePromptCacheTtl,
+} from "@/lib/shared/prompt-cache";
 
 describe("computePromptCacheStats", () => {
   test("no prompt tokens yet — ratios are null, cold", () => {
@@ -72,5 +78,73 @@ describe("computePromptCacheStats", () => {
       cacheWriteTokens: 0,
       warm: false,
     });
+  });
+});
+
+// CC 2.1.347 — the status line's "cache Nm" chip.
+describe("promptCacheTtlFromUsage", () => {
+  test("1h bucket wins", () => {
+    expect(
+      promptCacheTtlFromUsage({
+        cache_creation: { ephemeral_5m_input_tokens: 10, ephemeral_1h_input_tokens: 5 },
+      }),
+    ).toBe("1h");
+  });
+  test("5m bucket only", () => {
+    expect(
+      promptCacheTtlFromUsage({
+        cache_creation: { ephemeral_5m_input_tokens: 10, ephemeral_1h_input_tokens: 0 },
+      }),
+    ).toBe("5m");
+  });
+  test("no write (pure cache hit), missing buckets, or no usage → null", () => {
+    expect(
+      promptCacheTtlFromUsage({
+        cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 },
+      }),
+    ).toBeNull();
+    expect(promptCacheTtlFromUsage({})).toBeNull();
+    expect(promptCacheTtlFromUsage({ cache_creation: null })).toBeNull();
+    expect(promptCacheTtlFromUsage(undefined)).toBeNull();
+  });
+});
+
+describe("resolvePromptCacheTtl", () => {
+  test("an explicit setting wins over the observed bucket", () => {
+    expect(resolvePromptCacheTtl({ setting: "5m", observed: "1h" })).toBe("5m");
+    expect(resolvePromptCacheTtl({ setting: "1h", observed: null })).toBe("1h");
+  });
+  test("unset/auto falls back to the observed bucket", () => {
+    expect(resolvePromptCacheTtl({ setting: undefined, observed: "1h" })).toBe("1h");
+    expect(resolvePromptCacheTtl({ setting: "auto", observed: "5m" })).toBe("5m");
+  });
+  test("unset with nothing observed is unknown — never guessed", () => {
+    expect(resolvePromptCacheTtl({ setting: undefined, observed: null })).toBeNull();
+    expect(resolvePromptCacheTtl({ setting: "bogus", observed: undefined })).toBeNull();
+  });
+});
+
+describe("promptCacheMinutesLeft", () => {
+  const at = 1_000_000_000_000;
+  const fiveMin = PROMPT_CACHE_TTL_MS["5m"];
+  const oneHour = PROMPT_CACHE_TTL_MS["1h"];
+
+  test("rounds remaining time up to whole minutes", () => {
+    expect(promptCacheMinutesLeft({ lastActivityAt: at, ttlMs: fiveMin, now: at })).toBe(5);
+    expect(promptCacheMinutesLeft({ lastActivityAt: at, ttlMs: fiveMin, now: at + 61_000 })).toBe(4);
+    expect(promptCacheMinutesLeft({ lastActivityAt: at, ttlMs: fiveMin, now: at + 4 * 60_000 + 59_000 })).toBe(1);
+    expect(promptCacheMinutesLeft({ lastActivityAt: at, ttlMs: oneHour, now: at + 30 * 60_000 })).toBe(30);
+  });
+  test("null once expired", () => {
+    expect(promptCacheMinutesLeft({ lastActivityAt: at, ttlMs: fiveMin, now: at + fiveMin })).toBeNull();
+    expect(promptCacheMinutesLeft({ lastActivityAt: at, ttlMs: fiveMin, now: at + fiveMin + 1 })).toBeNull();
+  });
+  test("null when activity or TTL is unknown", () => {
+    expect(promptCacheMinutesLeft({ lastActivityAt: null, ttlMs: fiveMin, now: at })).toBeNull();
+    expect(promptCacheMinutesLeft({ lastActivityAt: at, ttlMs: null, now: at })).toBeNull();
+    expect(promptCacheMinutesLeft({ lastActivityAt: at, ttlMs: 0, now: at })).toBeNull();
+  });
+  test("a clock read from before the activity never exceeds the TTL", () => {
+    expect(promptCacheMinutesLeft({ lastActivityAt: at, ttlMs: fiveMin, now: at - 10 * 60_000 })).toBe(5);
   });
 });
