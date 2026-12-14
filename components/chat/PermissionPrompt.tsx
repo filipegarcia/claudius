@@ -147,7 +147,12 @@ export function PermissionPrompt({ request, onResolve, autoModeAvailable, onSwit
   // Split view: two panes can each be showing a prompt; a keypress belongs to
   // the pane the user is working in, never to both.
   const paneActiveRef = useChatPaneActiveRef();
+  // CC 2.1.347 — the docked non-blocking card binds no window Escape: the
+  // composer stays usable under it, and an Esc meant for the composer must
+  // not dismiss an ask Claude isn't even waiting on.
+  const nonBlocking = !!request.nonBlocking;
   useEffect(() => {
+    if (nonBlocking) return;
     function onKey(e: KeyboardEvent) {
       if (isImeComposing(e)) return; // CC 2.1.329: the IME owns a composing key
       if (!paneActiveRef.current) return;
@@ -162,7 +167,7 @@ export function PermissionPrompt({ request, onResolve, autoModeAvailable, onSwit
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onResolve, paneActiveRef]);
+  }, [onResolve, paneActiveRef, nonBlocking]);
 
   // `defaultToNo`: put focus on the decline action explicitly rather than
   // relying on the `autoFocus` DOM attribute, which is unreliable once this
@@ -178,11 +183,112 @@ export function PermissionPrompt({ request, onResolve, autoModeAvailable, onSwit
   // click / Tab to the buttons, and Escape still denies.
   useEffect(() => {
     if (!request.defaultToNo) return;
+    if (request.nonBlocking) return; // CC 2.1.347 — docked card never takes focus
     if (isTypingInField(document.activeElement)) return;
     denyButtonRef.current?.focus();
     // Runs once per request — `requestId` is a stable per-prompt identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request.requestId]);
+
+  // CC 2.1.347 — "Added a prompt to allow an action that auto mode blocked,
+  // shown when Claude stops without it". Claude already moved on, so this
+  // isn't a modal: a card docked above the composer (which stays usable)
+  // offering Allow once / Always allow, plus Dismiss (a deny, so the session
+  // doesn't read "needs input" forever). The engine runs the action itself
+  // once the ask resolves to allow.
+  if (nonBlocking) {
+    const command = typeof request.input.command === "string" ? request.input.command : null;
+    const commandVis = command ? visualizeInvisibleUnicode(command) : null;
+    const dockedHiddenCount =
+      summaryVis.count + (descriptionVis?.count ?? 0) + (commandVis?.count ?? 0) + (mcpNameVis?.count ?? 0);
+    return (
+      <div
+        data-testid="permission-nonblocking"
+        role="region"
+        aria-label="Action auto mode blocked"
+        className="mx-auto mb-2 w-full max-w-[var(--chat-col)] rounded-lg border border-amber-500/40 bg-[var(--panel)] shadow-lg"
+      >
+        <div className="flex items-start gap-2.5 px-3 py-2.5">
+          <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-amber-500/15 text-amber-300">
+            <ShieldAlert className="h-3.5 w-3.5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-medium text-amber-200">
+              Auto mode blocked this — Claude continued without it. Allow it now?
+            </div>
+            <div
+              data-testid="permission-nonblocking-title"
+              className="mt-0.5 text-sm [overflow-wrap:anywhere]"
+            >
+              {summary}
+              {request.mcpServer && (
+                <span className="ml-1.5 font-mono text-[10px] text-[var(--muted)]">
+                  (MCP · {mcpNameVis?.visualized ?? request.mcpServer.name})
+                </span>
+              )}
+            </div>
+            {descriptionVis && (
+              <div className="mt-0.5 max-h-16 overflow-y-auto text-xs text-[var(--muted)] [overflow-wrap:anywhere] scroll-thin">
+                {descriptionVis.visualized}
+              </div>
+            )}
+            {commandVis && (
+              <pre
+                data-testid="permission-nonblocking-command"
+                className="mt-1 max-h-24 overflow-auto rounded bg-[var(--panel-2)] px-2 py-1 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere] scroll-thin"
+              >
+                {commandVis.visualized}
+              </pre>
+            )}
+            {dockedHiddenCount > 0 && (
+              <div
+                data-testid="permission-hidden-chars"
+                className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-300"
+              >
+                <Shield className="h-3 w-3 shrink-0" />
+                Contains {dockedHiddenCount} hidden/bidi character{dockedHiddenCount === 1 ? "" : "s"}, shown as{" "}
+                <code className="font-mono">‹U+…›</code>.
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] bg-[var(--panel-2)]/50 px-3 py-2">
+          <button
+            data-testid="permission-nonblocking-allow-once"
+            onClick={() => onResolve({ kind: "allow_once" })}
+            className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-xs text-white hover:opacity-90"
+          >
+            Allow once
+          </button>
+          {!hideAlwaysButtons && (
+            <button
+              data-testid="permission-nonblocking-always"
+              onClick={() => onResolve({ kind: "allow_always_session" })}
+              title={
+                alwaysRuleLabels.length > 0
+                  ? `Allow ${alwaysRuleLabels.join(", ")} for the rest of this session`
+                  : `Allow every ${request.toolName} call for the rest of this session`
+              }
+              className="rounded-md border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1 text-xs hover:bg-[var(--panel-2)]"
+            >
+              Always allow
+              {alwaysRuleLabels.length > 0 && (
+                <code className="ml-1.5 font-mono text-[10px] text-[var(--muted)]">{alwaysRuleLabels.join(", ")}</code>
+              )}
+            </button>
+          )}
+          <button
+            data-testid="permission-nonblocking-dismiss"
+            onClick={() => onResolve({ kind: "deny" })}
+            title="Leave it blocked"
+            className="ml-auto rounded-md border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1 text-xs text-[var(--muted)] hover:bg-[var(--panel-2)] hover:text-[var(--foreground)]"
+          >
+            Dismiss
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

@@ -88,7 +88,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   //     empty queue            → dispatch immediately. Normal fast path.
   const forceQueue = !!body.forceQueue;
   const dispatchMode = session.effectiveQueueDispatchMode;
-  const isIdle = session.getStatus() === "idle";
+  // CC 2.1.347 — `isIdleForDispatch`, not `getStatus() === "idle"`: while a
+  // docked "auto mode blocked this" card is up (an ask Claude isn't waiting
+  // on) the session reads "needs_input", but the message is sent, not queued.
+  const isIdle = session.isIdleForDispatch();
   const queueLen = await session.queueLength();
   const shouldEnqueue =
     forceQueue ||

@@ -3105,14 +3105,16 @@ export default function ChatSurface({
         />
       )}
 
-      {session.pendingPermission && (
+      {/* CC 2.1.347 — only asks Claude is waiting on get the modal; a
+          `nonBlocking` one docks above the composer (see below). */}
+      {session.pendingBlockingPermission && (
         <PermissionPrompt
           // Keyed per request so the deny panel / feedback text of an
           // answered prompt don't carry over to the next one in the queue.
-          key={session.pendingPermission.requestId}
-          request={session.pendingPermission}
-          queueTotal={session.pendingPermissionCount}
-          onResolve={(d) => session.resolvePermission(session.pendingPermission!.requestId, d)}
+          key={session.pendingBlockingPermission.requestId}
+          request={session.pendingBlockingPermission}
+          queueTotal={session.pendingBlockingPermissionCount}
+          onResolve={(d) => session.resolvePermission(session.pendingBlockingPermission!.requestId, d)}
           autoModeAvailable={!autoModeDisabled && session.permissionMode !== "auto"}
           onSwitchToAutoMode={() => void session.setPermissionMode("auto")}
         />
@@ -3120,8 +3122,10 @@ export default function ChatSurface({
 
       {/* MCP elicitation — form input or a URL to open (sign-in). Shown only
           when no permission prompt is up so two modals never stack; a
-          pending permission is the agent's own tool call and goes first. */}
-      {!session.pendingPermission && session.pendingElicitation && (
+          pending permission is the agent's own tool call and goes first.
+          (CC 2.1.347 — a docked non-blocking ask isn't a modal, so it
+          doesn't hold the elicitation back.) */}
+      {!session.pendingBlockingPermission && session.pendingElicitation && (
         <McpElicitationPrompt
           key={session.pendingElicitation.requestId}
           request={session.pendingElicitation}
@@ -3738,6 +3742,16 @@ export default function ChatSurface({
             recap={session.sessionRecap}
             onDismiss={session.dismissRecap}
           />
+          {/* CC 2.1.347 — "a prompt to allow an action that auto mode
+              blocked, shown when Claude stops without it". Claude isn't
+              waiting on it, so it docks here and the composer stays usable. */}
+          {session.pendingNonBlockingPermission && (
+            <PermissionPrompt
+              key={session.pendingNonBlockingPermission.requestId}
+              request={session.pendingNonBlockingPermission}
+              onResolve={(d) => session.resolvePermission(session.pendingNonBlockingPermission!.requestId, d)}
+            />
+          )}
           <div data-pane-name="composer">
             <PromptInput
               ready={session.ready}

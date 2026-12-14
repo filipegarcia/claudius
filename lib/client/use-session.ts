@@ -1216,6 +1216,14 @@ export function useSession(opts?: {
   const [pendingAsks, setPendingAsks] = useState<AskUserQuestionEvent[]>([]);
   const [pendingElicitations, setPendingElicitations] = useState<McpElicitationRequestEvent[]>([]);
   const pendingPermission = pendingPermissions[0] ?? null;
+  // CC 2.1.347 — a non-blocking ask (an action auto mode blocked, offered
+  // after the turn ended) docks above the composer while Claude carries on,
+  // so it can't be the modal's head: a blocking ask raised behind it would
+  // otherwise sit unseen and stall the turn. Split the queue by kind; each
+  // half keeps its FIFO order.
+  const blockingPermissions = useMemo(() => pendingPermissions.filter((p) => !p.nonBlocking), [pendingPermissions]);
+  const pendingBlockingPermission = blockingPermissions[0] ?? null;
+  const pendingNonBlockingPermission = pendingPermissions.find((p) => p.nonBlocking) ?? null;
   const pendingAsk = pendingAsks[0] ?? null;
   const pendingElicitation = pendingElicitations[0] ?? null;
   // Ids of prompts this tab has seen leave (answered here, or
@@ -7284,6 +7292,9 @@ export function useSession(opts?: {
     queue,
     pendingPermission,
     pendingPermissionCount: pendingPermissions.length,
+    pendingBlockingPermission,
+    pendingBlockingPermissionCount: blockingPermissions.length,
+    pendingNonBlockingPermission,
     pendingAsk,
     pendingAskCount: pendingAsks.length,
     pendingElicitation,
