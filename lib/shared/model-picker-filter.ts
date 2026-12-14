@@ -2,7 +2,7 @@
  * CC 2.1.334 parity — "Added a search box to /model when the list has more
  * than 25 models, matching names and model IDs."
  *
- * Curated `modelPicker.entries` in append mode and LLM-gateway catalogs can
+ * Curated `modelPicker.options` in append mode and LLM-gateway catalogs can
  * push the picker well past a screenful. Above this many rows the
  * ModelPicker shows a search box; at or below it the list stays as-is.
  */

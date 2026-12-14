@@ -32,6 +32,7 @@ import {
   type PreToolUseHookInput,
   type Query,
   type SDKControlGetUsageResponse,
+  type SDKControlInterruptResponse,
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -162,7 +163,11 @@ import {
   readEndedLoopWakeup,
   type SessionLoop,
 } from "@/lib/shared/session-loops";
-import { isScheduleWakeupStop } from "@/lib/shared/stop-self-paced-loop";
+import {
+  cancelLiveWakeups,
+  isScheduleWakeupStop,
+  readCancelledLoopWakeups,
+} from "@/lib/shared/stop-self-paced-loop";
 import { isSyntheticApiMessage, matchesUsageLimitPrefix } from "@/lib/shared/rate-limit-prefixes";
 import {
   findModelInfo,
@@ -1935,6 +1940,8 @@ export class Session {
   readonly sandboxNetworkStrictAllowlist?: boolean;
   /** CC 2.1.341 — forwarded as `Options.sandbox.credentials.preset: "none"` under an enabled sandbox. */
   readonly sandboxAllowSavedLogins?: boolean;
+  /** SDK 0.3.346 — forwarded as `Options.sandbox.allowNewRepositories` (macOS: git clone/init under the cwd). */
+  readonly sandboxAllowNewRepositories?: boolean;
   /**
    * Enable the 1M-token context window beta — when true the Options.betas
    * array carries `context-1m-2025-08-07`. Only meaningful for Sonnet 4/4.5;
@@ -2616,6 +2623,7 @@ export class Session {
     sandboxNetworkAllowedDomains?: string[];
     sandboxNetworkStrictAllowlist?: boolean;
     sandboxAllowSavedLogins?: boolean;
+    sandboxAllowNewRepositories?: boolean;
     enable1mContext?: boolean;
     persistSession?: boolean;
     additionalDirectories?: string[];
@@ -2651,6 +2659,7 @@ export class Session {
     this.sandboxNetworkAllowedDomains = opts.sandboxNetworkAllowedDomains;
     this.sandboxNetworkStrictAllowlist = opts.sandboxNetworkStrictAllowlist;
     this.sandboxAllowSavedLogins = opts.sandboxAllowSavedLogins;
+    this.sandboxAllowNewRepositories = opts.sandboxAllowNewRepositories;
     this.enable1mContext = opts.enable1mContext;
     this.persistSession = opts.persistSession;
     this.additionalDirectories = opts.additionalDirectories;
@@ -3322,7 +3331,8 @@ export class Session {
       ...(this.fallbackModel ? { fallbackModel: this.fallbackModel } : {}),
       // Sandbox shell commands. autoAllowBashIfSandboxed avoids permission
       // hammering once the sandbox is on; failIfUnavailable:false lets it
-      // degrade gracefully on macOS (no bubblewrap) rather than failing the
+      // degrade gracefully where the sandbox is unavailable (e.g. Linux without
+      // bubblewrap) rather than failing the
       // whole query. The SDK leaves the actual access policy to the existing
       // Bash/WebFetch permission rules.
       // sandboxFilesystemDisabled (CC 2.1.216) only has an effect nested under
@@ -3343,6 +3353,12 @@ export class Session {
               // "Let sandboxed commands read saved logins" turns that off.
               ...(this.sandboxAllowSavedLogins
                 ? { credentials: { preset: "none" as const } }
+                : {}),
+              // SDK 0.3.346 — macOS: let sandboxed commands `git clone` /
+              // `git init` in the working directory (the sandbox otherwise
+              // keeps git hooks/config read-only there). Linux/WSL ignore it.
+              ...(this.sandboxAllowNewRepositories
+                ? { allowNewRepositories: true }
                 : {}),
               // CC 2.1.219 — network egress allow-list. `allowedDomains`
               // names the hosts the sandboxed process may reach;
@@ -5573,9 +5589,21 @@ export class Session {
    * queue — most relevant to the `sendInput` "mid-turn user inject" path
    * (`wasMidTurn`), which pushes a second message onto the SDK's own
    * input queue while a turn is in flight.
+   *
+   * CC 2.1.346 — "Fixed Stop not ending a /loop that sets its own pace".
+   * `opts.userStop` is set ONLY by the Stop button's route: that interrupt
+   * also cancels pending self-paced `/loop` wake-ups (`ScheduleWakeup`), so
+   * the loop doesn't re-arm itself after the user stopped it. Any internal
+   * interrupt must leave it unset — it would otherwise end the user's loop.
+   * Cron loops are untouched either way. `cancelledLoopWakeups` is the
+   * count the CLI reports (0 on older CLIs and internal interrupts).
    */
-  async interrupt(): Promise<{ stillQueued: string[] }> {
-    if (!this.query) return { stillQueued: [] };
+  async interrupt(
+    opts: { userStop?: boolean } = {},
+  ): Promise<{ stillQueued: string[]; cancelledLoopWakeups: number }> {
+    if (!this.query) return { stillQueued: [], cancelledLoopWakeups: 0 };
+    // Taken before any await: only wake-ups armed up to the Stop are ended.
+    const stopAt = Date.now();
     // CC 2.1.316 parity — "Self-hosted runner: Fixed a message sent while
     // Claude was working being answered after a Stop, once the session's
     // process had been replaced". Stop leaves queued messages in place and
@@ -5596,8 +5624,27 @@ export class Session {
         // best-effort — worst case is the pre-2.1.316 behaviour
       }
     }
-    const receipt = await this.query.interrupt().catch(() => undefined);
-    return { stillQueued: receipt?.still_queued ?? [] };
+    // `cancelLoopWakeups` is an `@internal` field of the SDK's interrupt
+    // options (sent as `cancel_loop_wakeups`; the receipt then carries a
+    // numeric `cancelled_loop_wakeups`) — the public d.ts declares
+    // `interrupt()` with no params. Cast the object, not a detached method:
+    // `interrupt` needs its `this`.
+    const query = this.query as unknown as {
+      interrupt(o?: { cancelLoopWakeups?: boolean }): Promise<
+        (SDKControlInterruptResponse & { cancelled_loop_wakeups?: number }) | undefined
+      >;
+    };
+    const receipt = await (opts.userStop ? query.interrupt({ cancelLoopWakeups: true }) : query.interrupt()).catch(
+      () => undefined,
+    );
+    const cancelledLoopWakeups = opts.userStop ? readCancelledLoopWakeups(receipt) : 0;
+    if (cancelledLoopWakeups > 0) {
+      // Same marking as a `ScheduleWakeup { stop: true }`; the event lets every
+      // tab's rail (which only reduces SDK frames) flip its chip too.
+      cancelLiveWakeups(this.scheduledLoops.values(), stopAt);
+      this.broadcast({ type: "loop_wakeups_cancelled", at: stopAt, count: cancelledLoopWakeups });
+    }
+    return { stillQueued: receipt?.still_queued ?? [], cancelledLoopWakeups };
   }
 
   /**
@@ -6082,9 +6129,7 @@ export class Session {
           if (isScheduleWakeupStop(tu.input)) {
             if (this.appliedWakeupStops.has(tu.id)) continue;
             this.appliedWakeupStops.add(tu.id);
-            for (const v of this.scheduledLoops.values()) {
-              if (v.kind === "wakeup" && !v.cancelled && v.startedAt <= observedAt) v.cancelled = true;
-            }
+            cancelLiveWakeups(this.scheduledLoops.values(), observedAt);
             continue;
           }
           const inp = tu.input as {
@@ -6166,9 +6211,7 @@ export class Session {
             !this.appliedWakeupStops.has(tr.tool_use_id)
           ) {
             this.appliedWakeupStops.add(tr.tool_use_id);
-            for (const v of this.scheduledLoops.values()) {
-              if (v.kind === "wakeup" && !v.cancelled && v.startedAt <= observedAt) v.cancelled = true;
-            }
+            cancelLiveWakeups(this.scheduledLoops.values(), observedAt);
           }
           continue;
         }
@@ -7344,6 +7387,7 @@ export class Session {
     sandboxNetworkAllowedDomains?: string[];
     sandboxNetworkStrictAllowlist?: boolean;
     sandboxAllowSavedLogins?: boolean;
+    sandboxAllowNewRepositories?: boolean;
     enable1mContext?: boolean;
     persistSession?: boolean;
     additionalDirectories?: string[];
@@ -7368,6 +7412,7 @@ export class Session {
       sandboxNetworkAllowedDomains: this.sandboxNetworkAllowedDomains,
       sandboxNetworkStrictAllowlist: this.sandboxNetworkStrictAllowlist,
       sandboxAllowSavedLogins: this.sandboxAllowSavedLogins,
+      sandboxAllowNewRepositories: this.sandboxAllowNewRepositories,
       enable1mContext: this.enable1mContext,
       persistSession: this.persistSession,
       additionalDirectories: this.additionalDirectories,

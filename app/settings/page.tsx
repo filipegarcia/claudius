@@ -8,13 +8,19 @@ import { useActiveCwd } from "@/lib/client/useActiveCwd";
 import { useSettings } from "@/lib/client/useSettings";
 import type {
   ClaudeSettings,
-  ModelPickerSettings,
   ModelPricingSettings,
   SettingsScope,
 } from "@/lib/server/settings";
+import {
+  curatedPickerOptions,
+  normalizeModelPicker,
+  type ModelPickerOption,
+  type ModelPickerSettings,
+} from "@/lib/shared/model-picker-settings";
 import { useTheme, THEMES, type ThemeId } from "@/lib/client/theme";
 import { useLinkTarget } from "@/lib/client/link-target";
 import { LINK_TARGETS } from "@/lib/shared/link-target";
+import { autoMemoryValueFor, effectiveAutoMemory } from "@/lib/shared/auto-memory-setting";
 import { useIsElectron } from "@/lib/client/useElectron";
 import { EDITORS, useEditor, type EditorId } from "@/lib/client/ide";
 import { UpdaterSettingsSection } from "@/components/updater/UpdaterSettingsSection";
@@ -155,6 +161,8 @@ export default function SettingsPage() {
           return;
         }
         toWrite = parsed as ClaudeSettings;
+      } else {
+        toWrite = dropBlankModelPickerRows(draft);
       }
       // Clearing `dirty` here (rather than letting the post-save refetch
       // do it) is what lets the re-seed guard above protect unsaved edits.
@@ -688,8 +696,19 @@ export default function SettingsPage() {
                   <ToggleRow
                     label="autoMemoryEnabled"
                     note={overrideNote("autoMemoryEnabled")}
-                    checked={Boolean(draft.autoMemoryEnabled)}
-                    onChange={(b) => update({ autoMemoryEnabled: b ? true : undefined })}
+                    testId="settings-auto-memory-enabled"
+                    // CC 2.1.345 — absent means inherited (default on);
+                    // unchecking writes `false`, checking removes the key
+                    // (or writes `true` only to override an inherited `false`).
+                    checked={effectiveAutoMemory(scope, settings.scopes, draft.autoMemoryEnabled)}
+                    onChange={(b) =>
+                      update({
+                        autoMemoryEnabled: autoMemoryValueFor(
+                          b,
+                          effectiveAutoMemory(scope, settings.scopes, undefined),
+                        ),
+                      })
+                    }
                     description="Enable auto-memory for this project. When false, Claude will not read from or write to the auto-memory directory."
                   />
                   )}
@@ -950,17 +969,20 @@ function ToggleRow({
   checked,
   onChange,
   note,
+  testId,
 }: {
   label: string;
   description: string;
   checked: boolean;
   onChange: (b: boolean) => void;
   note?: React.ReactNode;
+  testId?: string;
 }) {
   const row = (
     <label className="flex cursor-pointer items-start gap-3 rounded-md border border-[var(--border)] bg-[var(--panel-2)]/40 p-2">
       <input
         type="checkbox"
+        data-testid={testId}
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
         className="mt-0.5 h-3.5 w-3.5"
@@ -1128,7 +1150,8 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     // Claude Code 2.1.243 — curate the /model picker with an ordered,
     // labeled list of models. Rendered with a custom list editor —
     // `ModelPickerCatalogField` below — since the value is a structured
-    // {mode, entries[]} object, not a scalar. `type` is a formality here
+    // {options[], replaceBuiltInOptions} object (the SDK shape; CC 2.1.345),
+    // not a scalar. `type` is a formality here
     // (the custom-field early-return in `CatalogField` short-circuits
     // before it's read).
     key: "modelPicker",
@@ -1946,13 +1969,48 @@ function CatalogField({
 /**
  * Custom catalog row for `modelPicker` (Claude Code 2.1.243) — curate the
  * `/model` picker with an ordered, labeled list of models. The value is a
- * structured `{mode, entries[]}` object, so it gets a small list editor
- * (add/remove/reorder rows of id + label) instead of the generic scalar
- * inputs, and a mode toggle for "append after the built-in lineup" vs
- * "replace it entirely". Applied server-side by
+ * structured `{options[], replaceBuiltInOptions}` object, so it gets a small
+ * list editor (add/remove rows of model + label) instead of the generic
+ * scalar inputs, and a toggle for "append after the built-in lineup" vs
+ * "replace it" (Default row + these options). Applied server-side by
  * `lib/server/model-picker-curation.ts` to whatever `/api/models` and
  * `/api/sessions/[id]/model` already return.
+ *
+ * CC 2.1.345 — this editor used to write Claudius's own `{mode, entries}`
+ * shape, which the SDK doesn't read (and which hid an `opusplan` row set the
+ * SDK way). It now reads either shape via `normalizeModelPicker` and always
+ * writes the SDK's `{options, replaceBuiltInOptions}` — so the first edit of
+ * a legacy value migrates it. Unedited per-row fields (`description`,
+ * `behavesAs`) are preserved.
  */
+/**
+ * Save-time cleanup for the `modelPicker` editor: drop blank rows
+ * (`{model: ""}` from "Add model" never filled in) so the engine never sees
+ * an empty model id. Done at save, not in the editor's `commit`, because
+ * the editor renders from the draft — filtering there would make a freshly
+ * added row vanish before the user can type. Only touches an SDK-shape
+ * `options` array that actually has a blank row; a legacy `{mode, entries}`
+ * value is left as-is (it migrates on its first real edit).
+ */
+function dropBlankModelPickerRows(settings: ClaudeSettings): ClaudeSettings {
+  const raw = (settings as Record<string, unknown>).modelPicker;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return settings;
+  const picker = raw as ModelPickerSettings;
+  if (!Array.isArray(picker.options)) return settings;
+  const isBlank = (o: unknown) =>
+    Boolean(o) && typeof o === "object" && typeof (o as ModelPickerOption).model === "string" &&
+    (o as ModelPickerOption).model.trim().length === 0;
+  if (!picker.options.some(isBlank)) return settings;
+  const options = picker.options.filter((o) => !isBlank(o));
+  const next = { ...settings } as Record<string, unknown>;
+  if (options.length === 0 && picker.replaceBuiltInOptions !== true) {
+    delete next.modelPicker;
+  } else {
+    next.modelPicker = { ...picker, options };
+  }
+  return next as ClaudeSettings;
+}
+
 function ModelPickerCatalogField({
   value,
   set,
@@ -1960,21 +2018,32 @@ function ModelPickerCatalogField({
   value: unknown;
   set: (v: unknown) => void;
 }) {
-  const current: ModelPickerSettings =
-    value && typeof value === "object" ? (value as ModelPickerSettings) : {};
-  const entries = current.entries ?? [];
-  const mode = current.mode ?? "append";
-  const isSet = entries.length > 0;
+  const picker = normalizeModelPicker(value);
+  const { options, replaceBuiltInOptions } = picker;
+  const isSet = options.length > 0 || replaceBuiltInOptions;
+  // Replace with nothing to replace with collapses /model to the Default row.
+  const replaceIsEmpty = replaceBuiltInOptions && curatedPickerOptions(picker).length === 0;
 
-  const commit = (next: ModelPickerSettings) => {
-    // Persist whenever there's an entry to curate OR the mode was
-    // explicitly flipped to "replace" — a bare `entries.length > 0` check
-    // would silently discard a "replace" pick made before the first row is
-    // added (the next `set(undefined)` would forget it, and the following
-    // "add entry" commit would start from an empty `current` again).
-    const hasEntries = Boolean(next.entries && next.entries.length > 0);
-    const hasNonDefaultMode = next.mode === "replace";
-    set(hasEntries || hasNonDefaultMode ? next : undefined);
+  const commit = (nextOptions: ModelPickerOption[], nextReplace: boolean) => {
+    // Persist whenever there's an option to curate OR replace was
+    // explicitly turned on — a bare `options.length > 0` check would
+    // silently discard a "replace" pick made before the first row is added
+    // (the next `set(undefined)` would forget it).
+    if (nextOptions.length === 0 && !nextReplace) {
+      set(undefined);
+      return;
+    }
+    const next: ModelPickerSettings = { options: nextOptions };
+    if (nextReplace) next.replaceBuiltInOptions = true;
+    set(next);
+  };
+
+  const updateOption = (i: number, patch: Partial<ModelPickerOption>) => {
+    const next = options.slice();
+    const merged: ModelPickerOption = { ...next[i], ...patch };
+    if (!merged.label) delete merged.label;
+    next[i] = merged;
+    commit(next, replaceBuiltInOptions);
   };
 
   return (
@@ -1995,51 +2064,54 @@ function ModelPickerCatalogField({
       </div>
       <p className="mb-2 text-[11px] leading-4 text-[var(--muted)]">
         Curate the /model picker with an ordered, labeled list of models (any id spelling,
-        including Vertex/Bedrock ids).
+        including Vertex/Bedrock ids, or an alias such as opusplan).
       </p>
       <div className="mb-2 flex items-center gap-2 text-[11px]">
         <span className="text-[var(--muted)]">Mode:</span>
         <select
           data-testid="model-picker-mode"
-          value={mode}
-          onChange={(e) =>
-            commit({ ...current, mode: e.target.value as "append" | "replace" })
-          }
+          value={replaceBuiltInOptions ? "replace" : "append"}
+          onChange={(e) => commit(options, e.target.value === "replace")}
           className="rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-1.5 py-1 text-[11px] focus:outline-none"
         >
           <option value="append">Append after built-in lineup</option>
-          <option value="replace">Replace built-in lineup</option>
+          <option value="replace">Replace built-in lineup (keeps Default)</option>
         </select>
       </div>
+      {replaceIsEmpty && (
+        <div
+          data-testid="model-picker-replace-empty-warning"
+          className="mb-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-300"
+        >
+          Replace with no models leaves only Default in /model — add a model or switch to Append.
+        </div>
+      )}
       <ul className="space-y-1.5">
-        {entries.map((entry, i) => (
+        {options.map((option, i) => (
           <li key={i} className="flex items-center gap-1.5">
             <input
               data-testid="model-picker-entry-id"
-              value={entry.id}
-              placeholder="claude-opus-4-8@20260115 / bedrock:anthropic.claude-…"
-              onChange={(e) => {
-                const next = entries.slice();
-                next[i] = { ...next[i], id: e.target.value };
-                commit({ ...current, entries: next });
-              }}
+              value={option.model}
+              placeholder="opusplan / claude-opus-4-8@20260115 / bedrock:anthropic.claude-…"
+              onChange={(e) => updateOption(i, { model: e.target.value })}
               className="min-w-0 flex-[2] rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 font-mono text-[11px] focus:outline-none"
             />
             <input
               data-testid="model-picker-entry-label"
-              value={entry.label ?? ""}
+              value={option.label ?? ""}
               placeholder="Label (optional)"
-              onChange={(e) => {
-                const next = entries.slice();
-                next[i] = { ...next[i], label: e.target.value || undefined };
-                commit({ ...current, entries: next });
-              }}
+              onChange={(e) => updateOption(i, { label: e.target.value || undefined })}
               className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 text-[11px] focus:outline-none"
             />
             <button
               type="button"
               data-testid="model-picker-entry-remove"
-              onClick={() => commit({ ...current, entries: entries.filter((_, j) => j !== i) })}
+              onClick={() =>
+                commit(
+                  options.filter((_, j) => j !== i),
+                  replaceBuiltInOptions,
+                )
+              }
               className="shrink-0 rounded-md border border-[var(--border)] bg-[var(--panel-2)] p-1 text-[var(--muted)] hover:text-red-400"
               title="Remove"
             >
@@ -2051,7 +2123,7 @@ function ModelPickerCatalogField({
       <button
         type="button"
         data-testid="model-picker-add-entry"
-        onClick={() => commit({ ...current, entries: [...entries, { id: "" }] })}
+        onClick={() => commit([...options, { model: "" }], replaceBuiltInOptions)}
         className="mt-2 flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 text-[11px] hover:bg-[var(--panel)]"
       >
         <Plus className="h-3 w-3" /> Add model

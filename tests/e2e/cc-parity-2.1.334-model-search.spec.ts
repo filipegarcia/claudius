@@ -2,7 +2,7 @@
  * CC 2.1.334 parity — "Added a search box to /model when the list has more
  * than 25 models, matching names and model IDs."
  *
- * Curated `modelPicker.entries` in append mode and LLM-gateway catalogs can
+ * Curated `modelPicker.options` in append mode and LLM-gateway catalogs can
  * exceed 25 rows. Above that the ModelPicker shows an autofocused search box
  * that narrows the model rows by display name or model id
  * (`filterModels` in lib/shared/model-picker-filter.ts). The Effort row stays

@@ -4,7 +4,10 @@ import { applyModelPickerCuration, type CuratedModelInfo } from "@/lib/server/mo
 /**
  * Pure-function coverage for the `modelPicker` setting (Claude Code
  * 2.1.243 — "curate the /model picker with an ordered, labeled list of
- * models... appended to or replacing the built-in lineup").
+ * models... appended to or replacing the built-in lineup"), in the SDK's
+ * `{options, replaceBuiltInOptions}` shape (CC 2.1.345). Legacy
+ * `{mode, entries}` and opusplan cases live in
+ * cc-parity-2.1.345-model-picker-opusplan.test.ts.
  */
 
 const BUILTIN: CuratedModelInfo[] = [
@@ -16,12 +19,12 @@ describe("applyModelPickerCuration", () => {
   test("returns the list unchanged when no setting is configured", () => {
     expect(applyModelPickerCuration(BUILTIN, undefined)).toBe(BUILTIN);
     expect(applyModelPickerCuration(BUILTIN, {})).toBe(BUILTIN);
-    expect(applyModelPickerCuration(BUILTIN, { entries: [] })).toBe(BUILTIN);
+    expect(applyModelPickerCuration(BUILTIN, { options: [] })).toBe(BUILTIN);
   });
 
   test("append mode (default) adds curated entries after the built-in lineup", () => {
     const result = applyModelPickerCuration(BUILTIN, {
-      entries: [{ id: "bedrock:anthropic.claude-opus-4-8", label: "Org Opus (Bedrock)" }],
+      options: [{ model: "bedrock:anthropic.claude-opus-4-8", label: "Org Opus (Bedrock)" }],
     });
     expect(result).toHaveLength(3);
     expect(result[0].value).toBe("sonnet");
@@ -34,8 +37,8 @@ describe("applyModelPickerCuration", () => {
 
   test("append mode skips a curated id that's already in the list", () => {
     const result = applyModelPickerCuration(BUILTIN, {
-      mode: "append",
-      entries: [{ id: "opus", label: "Renamed Opus" }],
+      replaceBuiltInOptions: false,
+      options: [{ model: "opus", label: "Renamed Opus" }],
     });
     // Exact-value dedup: the SDK's richer "opus" entry wins, not the thin
     // curated stub — curating a model that's already present is a no-op.
@@ -43,12 +46,12 @@ describe("applyModelPickerCuration", () => {
     expect(result[1]).toBe(BUILTIN[1]);
   });
 
-  test("replace mode returns ONLY the curated entries, in configured order", () => {
+  test("replace mode returns ONLY the curated options, in configured order (no Default row in input)", () => {
     const result = applyModelPickerCuration(BUILTIN, {
-      mode: "replace",
-      entries: [
-        { id: "vertex:claude-opus-4-8@20260115" },
-        { id: "claude-haiku-4-5", label: "House Haiku" },
+      replaceBuiltInOptions: true,
+      options: [
+        { model: "vertex:claude-opus-4-8@20260115" },
+        { model: "claude-haiku-4-5", label: "House Haiku" },
       ],
     });
     expect(result).toEqual([
@@ -65,9 +68,9 @@ describe("applyModelPickerCuration", () => {
     ]);
   });
 
-  test("filters out entries with a blank id", () => {
+  test("filters out options with a blank model", () => {
     const result = applyModelPickerCuration(BUILTIN, {
-      entries: [{ id: "  " }, { id: "" }],
+      options: [{ model: "  " }, { model: "" }],
     });
     expect(result).toBe(BUILTIN);
   });

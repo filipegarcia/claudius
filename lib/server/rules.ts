@@ -71,9 +71,15 @@ export async function listRules(scope: RuleScope, projectCwd?: string | null): P
     const p = join(dir, name);
     try {
       const s = await fs.stat(p);
+      // CC 2.1.345 — "Fixed rules in ~/.claude/rules being ignored when that
+      // folder has a link that Claude Code can't read". `stat` follows links,
+      // so a dangling link already lands in the catch; a link (or entry) that
+      // resolves to a directory named `x.md` would otherwise be listed and
+      // then blow up every reader with EISDIR. Only regular files are rules.
+      if (!s.isFile()) continue;
       out.push({ name, path: p, size: s.size, modifiedMs: s.mtimeMs });
     } catch {
-      // skip
+      // skip (dangling link / vanished between readdir and stat)
     }
   }
   out.sort((a, b) => b.modifiedMs - a.modifiedMs);

@@ -186,7 +186,11 @@ export async function searchFs(opts: ListOptions): Promise<ListResult> {
     max: opts.walkMax ?? 5000,
     maxDepth: opts.walkMaxDepth ?? 6,
   });
-  const q = (opts.query ?? "").trim().toLowerCase();
+  // CC 2.1.346 — "Fixed the @ list attaching the wrong file, or none, for some
+  // names with non-English letters": macOS may store `café.md` decomposed
+  // (NFD) while typed text is composed (NFC), so they never matched. Compare
+  // both in NFC; the entry keeps its real on-disk name.
+  const q = (opts.query ?? "").trim().normalize("NFC").toLowerCase();
   if (!q) return { entries: all.slice(0, opts.limit ?? 200), truncated };
   // Score by closest match: prefix > substring > subsequence. On top of
   // that, a match against the entry's own filename outranks one that only
@@ -198,7 +202,7 @@ export async function searchFs(opts: ListOptions): Promise<ListResult> {
   type Scored = { e: FsEntry; score: number };
   const scored: Scored[] = [];
   for (const e of all) {
-    const hay = e.relPath.toLowerCase();
+    const hay = e.relPath.normalize("NFC").toLowerCase();
     let score = -1;
     if (hay.startsWith(q)) score = 1000 - hay.length;
     else {

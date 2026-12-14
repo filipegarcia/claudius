@@ -235,7 +235,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // ── Info / meta ──────────────────────────────────────────────────────
   { id: "help", name: "help", description: "Show all slash commands and shortcuts.", category: "info", handler: "native" },
   { id: "status", name: "status", description: "Show session/account/connectivity status.", category: "info", handler: "native" },
-  { id: "release-notes", name: "release-notes", description: "Open the changelog.", category: "info", handler: "native" },
+  // CC 2.1.345 — `/release-notes` was renamed `/changelog` (what's new since
+  // your last update, searchable); the old name still works as an alias. The
+  // id stays `release-notes` so ChatSurface's `runNative` case still matches.
+  { id: "release-notes", name: "changelog", aliases: ["release-notes"], description: "What's new since your last update; searchable.", category: "info", handler: "native" },
   { id: "feedback", name: "feedback", aliases: ["bug"], description: "Submit feedback via GitHub Issues.", category: "info", handler: "native" },
   { id: "insights", name: "insights", description: "Generate report on session patterns.", category: "info", handler: "sdk" },
   { id: "team-onboarding", name: "team-onboarding", description: "Generate team onboarding guide.", category: "info", handler: "sdk" },
@@ -249,7 +252,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // new "Prompt audit" section (`app/doctor/page.tsx`) instead of just the
   // top of the page. See `ChatSurface.tsx`'s `case "doctor":`.
   { id: "doctor", name: "doctor", aliases: ["checkup"], description: "Full setup checkup — diagnose and fix installation/auth/git/permissions issues.", category: "info", handler: "native", argsHint: "[prompt-audit]" },
-  { id: "powerup", name: "powerup", description: "Open the Release notes (Claudius's feature-tour surface).", category: "info", handler: "native" },
+  { id: "powerup", name: "powerup", description: "Open the Changelog (Claudius's feature-tour surface).", category: "info", handler: "native" },
   { id: "add-dir", name: "add-dir", description: "Add a working directory to this session.", category: "info", handler: "native", argsHint: "<path>" },
   { id: "worktrees", name: "worktrees", aliases: ["worktree"], description: "Open a chat session in a git worktree.", category: "session", handler: "native" },
   { id: "files", name: "files", description: "Browse files in the active workspace.", category: "session", handler: "native" },
@@ -303,6 +306,46 @@ const ALIAS_INDEX: Map<string, SlashCommand> = (() => {
 
 export function findSlashCommand(nameOrAlias: string): SlashCommand | undefined {
   return ALIAS_INDEX.get(nameOrAlias);
+}
+
+/** Registry primary names, and the alias-only names (never a primary name). */
+const REGISTRY_PRIMARY_NAMES: ReadonlySet<string> = new Set(SLASH_COMMANDS.map((c) => c.name));
+const REGISTRY_ALIASES: ReadonlySet<string> = new Set(
+  SLASH_COMMANDS.flatMap((c) => c.aliases ?? []).filter((a) => !REGISTRY_PRIMARY_NAMES.has(a)),
+);
+
+/** Whether the SDK rows named `name` include an unmarked one and no marked one. */
+function onlyUnmarkedRowsNamed(name: string, sdkCommands: readonly SdkSlashCommandInfo[]): boolean {
+  let hasUnmarked = false;
+  for (const c of sdkCommands) {
+    if (c?.name !== name) continue;
+    if (c.builtin === true) return false;
+    hasUnmarked = true;
+  }
+  return hasUnmarked;
+}
+
+/**
+ * CC 2.1.346 (FIX) — "Fixed typing /review or /new running a built-in command
+ * instead of your own command of that name". Per the SDK's `SlashCommand`
+ * contract, "a typed alias runs a command that has it as its name, when one
+ * exists" — so when the user defines `/new`, typing `/new` runs their command,
+ * not the built-in `/clear` that `new` aliases.
+ *
+ * True when `head` is one of the registry's ALIASES (`new`, `reset`, `bug`, …)
+ * — not any registry entry's primary name — and the SDK lists an unmarked
+ * (non-`builtin`) row with exactly that name and no marked row of it (an older
+ * Claude Code listing a name twice runs the marked row). Primary-name
+ * collisions are deliberately excluded: bundled skills are unmarked too, so a
+ * skill sharing a primary name (`schedule`, `review`) must not steal
+ * Claudius's handler — that case stays with {@link userCommandShadowsBuiltin}.
+ */
+export function userCommandOwnsAlias(
+  head: string,
+  sdkCommands: readonly SdkSlashCommandInfo[] | undefined,
+): boolean {
+  if (!sdkCommands || !REGISTRY_ALIASES.has(head)) return false;
+  return onlyUnmarkedRowsNamed(head, sdkCommands);
 }
 
 /**
@@ -471,7 +514,9 @@ export type SdkSlashCommandInfo = {
  * The curated registry stays the source of truth for commands it defines —
  * notably the `handler` field (native vs. sdk vs. external) that decides
  * whether the web app intercepts a command or forwards it — so a command
- * present in both keeps its registry entry.
+ * present in both keeps its registry entry. Exception (CC 2.1.346): a registry
+ * ALIAS the user has defined as their own command (see
+ * {@link userCommandOwnsAlias}) is surfaced as the user's row instead.
  */
 export function mergeSuggestions(
   sdkSlashCommands: string[] | undefined,
@@ -482,9 +527,19 @@ export function mergeSuggestions(
   const claimed = new Set<string>();
 
   for (const cmd of SLASH_COMMANDS) {
-    out.push({ ...cmd, source: "registry" });
+    // CC 2.1.346 — an alias the user owns (their own `/new`) no longer belongs
+    // to the registry entry: drop it from the row (so `/new` doesn't also rank
+    // `/clear` in the picker) and leave the name unclaimed so the user's row
+    // is surfaced below.
+    const aliases = (cmd.aliases ?? []).filter((a) => !userCommandOwnsAlias(a, richCommands));
+    const entry: SlashSuggestion = { ...cmd, source: "registry" };
+    if (cmd.aliases && aliases.length !== cmd.aliases.length) {
+      if (aliases.length > 0) entry.aliases = aliases;
+      else delete entry.aliases;
+    }
+    out.push(entry);
     claimed.add(cmd.name);
-    for (const a of cmd.aliases ?? []) claimed.add(a);
+    for (const a of aliases) claimed.add(a);
   }
 
   const skillSet = new Set(sdkSkills ?? []);

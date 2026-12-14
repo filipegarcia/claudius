@@ -64,6 +64,13 @@ export type WorkspaceDefaults = {
    */
   sandboxAllowSavedLogins?: boolean;
   /**
+   * SDK 0.3.346 — `Options.sandbox.allowNewRepositories`: on macOS, let
+   * sandboxed commands clone or create git repositories in the working
+   * directory (the sandbox otherwise keeps `.git` hooks/config read-only
+   * there). Linux/WSL don't need it. Only meaningful with `sandboxEnabled`.
+   */
+  sandboxAllowNewRepositories?: boolean;
+  /**
    * Enable the 1M-token context window beta (SDK `Options.betas` →
    * `context-1m-2025-08-07`). Only meaningful for Sonnet 4/4.5 — newer models
    * (Fable, Opus 4.6+, Sonnet 4.6+/5) ship a 1M window by default, so the

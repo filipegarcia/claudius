@@ -149,3 +149,72 @@ export function decideWhatsNew(lastSeen: string | null, current: string): WhatsN
 export function laterVersion(a: string | null, b: string): string {
   return isVersion(a) && compareVersions(a, b) > 0 ? a : b;
 }
+
+/** What `rememberSeenVersion` persists: the newest version seen, and the one before it. */
+export type SeenVersions = { lastSeen: string | null; previousSeen: string | null };
+
+/**
+ * CC 2.1.345 — `/changelog` "shows what's new since your last update". The
+ * What's new window advances last-seen to the running version the moment it
+ * auto-shows, so on the changelog page last-seen always equals the current
+ * build. Keep the version it advanced FROM as `previousSeen`: that's the
+ * user's "last update" baseline.
+ *
+ * Only a real upgrade (a valid old version, strictly older than `version`)
+ * moves `previousSeen`. A first run has nothing to remember, and re-recording
+ * the same (or an older) version is a no-op — otherwise a second call would
+ * collapse "new since your last update" to nothing.
+ */
+export function advanceSeenVersions(
+  prev: SeenVersions,
+  version: string,
+): SeenVersions & { lastSeen: string } {
+  const lastSeen = laterVersion(prev.lastSeen, version);
+  const upgraded = isVersion(prev.lastSeen) && compareVersions(lastSeen, prev.lastSeen) > 0;
+  return {
+    lastSeen,
+    previousSeen: upgraded ? prev.lastSeen : isVersion(prev.previousSeen) ? prev.previousSeen : null,
+  };
+}
+
+/**
+ * The baseline "since your last update" is measured from, or null when
+ * there's none (fresh install, or no update recorded yet).
+ *
+ * If last-seen is still behind the running build (the window hasn't
+ * advanced it yet — dev server, or the notes failed to load), last-seen
+ * itself is the baseline; otherwise it's the version before it.
+ */
+export function sinceLastUpdate(seen: SeenVersions, current: string): string | null {
+  if (isVersion(seen.lastSeen) && isVersion(current) && compareVersions(current, seen.lastSeen) > 0) {
+    return seen.lastSeen;
+  }
+  return isVersion(seen.previousSeen) ? seen.previousSeen : null;
+}
+
+/** Whether `tag` shipped after `since` and is part of the running build (`<= current`). */
+export function isNewSince(tag: string, since: string | null, current: string): boolean {
+  if (since === null) return false;
+  return compareVersions(tag, since) > 0 && compareVersions(tag, current) <= 0;
+}
+
+/**
+ * CC 2.1.345 — the changelog is searchable. Case-insensitive literal
+ * substring over the tag (`v` optional, it's a substring either way) and
+ * each entry's text and scope — so a maintenance-only release (no entries)
+ * is still found by its version. Plain `includes`, never a RegExp built
+ * from the query. A blank query returns `notes` unchanged.
+ */
+export function filterReleaseNotes(notes: ReleaseNote[], query: string): ReleaseNote[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return notes;
+  return notes.filter(
+    (n) =>
+      n.tag.toLowerCase().includes(q) ||
+      n.groups.some((g) =>
+        g.entries.some(
+          (e) => e.text.toLowerCase().includes(q) || (e.scope ?? "").toLowerCase().includes(q),
+        ),
+      ),
+  );
+}

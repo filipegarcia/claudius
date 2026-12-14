@@ -48,6 +48,7 @@ import { useShowMessageTimestamps } from "@/lib/client/useShowMessageTimestamps"
 import { MessageTimestampsProvider } from "@/lib/client/message-timestamps-context";
 import { ClockOptionsProvider } from "@/lib/client/clock-options-context";
 import { StreamDisconnectedProvider } from "@/lib/client/stream-status-context";
+import { ComposerDraftProvider } from "@/lib/client/composer-draft-context";
 import { TranscriptFindProvider } from "@/lib/client/transcript-find-context";
 import { useReducedMotionSetting } from "@/lib/client/useReducedMotionSetting";
 import { HelpOverlay } from "@/components/overlays/HelpOverlay";
@@ -142,7 +143,7 @@ import { ResumeFromSummaryPanel } from "@/components/chat/ResumeFromSummaryPanel
 import { useResumeFromSummaryEnabled } from "@/lib/client/useResumeFromSummary";
 import { lastActivityAt, staleResumeOffer } from "@/lib/shared/resume-from-summary";
 import { useNotificationsContext } from "@/components/notifications/NotificationsProvider";
-import { findSlashCommand, isMcpPromptHead, isSlashCommandHead, resolveFastCommandArgs, userCommandShadowsBuiltin } from "@/lib/shared/slash-commands";
+import { findSlashCommand, isMcpPromptHead, isSlashCommandHead, resolveFastCommandArgs, userCommandOwnsAlias, userCommandShadowsBuiltin } from "@/lib/shared/slash-commands";
 import { renameToastText } from "@/lib/shared/rename-warning";
 import { messageSubagentDraft } from "@/lib/client/open-task";
 
@@ -531,6 +532,12 @@ export default function ChatSurface({
     } | undefined
   >(undefined);
   const draftTokenRef = useRef(0);
+  // CC 2.1.345 — transcript cards (the Workflow card's Resume) prefill this
+  // pane's composer through ComposerDraftProvider; PromptInput focuses it.
+  const injectComposerDraft = useCallback((text: string) => {
+    draftTokenRef.current += 1;
+    setDraftInjection({ token: draftTokenRef.current, text });
+  }, []);
   const limits = useLimits(session.cwd);
   // Auto mode escape hatch (Claude Code TUI parity, 2.1.207's
   // `disableAutoMode` setting). Hides "Auto" from the ModeSelector dropdown
@@ -2306,7 +2313,7 @@ export default function ChatSurface({
         case "powerup":
           // No animated tour in Claudius. The Release notes page is the
           // closest analog — it's where "what's new in this version" lives.
-          showToast("Feature tour lives on the Release notes page");
+          showToast("Feature tour lives on the Changelog page");
           router.push("/release-notes");
           return true;
 
@@ -2497,7 +2504,10 @@ export default function ChatSurface({
         // built-in (/usage, /context, /cost, /stats, …) must run the user's
         // command, not Claudius's native dialog. When the SDK reports a
         // non-builtin command of this name, forward to the SDK first.
-        if (userCommandShadowsBuiltin(head, sdkCommands)) {
+        // CC 2.1.346 — likewise a user command named like a built-in's ALIAS
+        // (`/new` → `/clear`): a typed alias runs the command that has it as
+        // its name, so the user's `/new` goes to the SDK, not native clear.
+        if (userCommandShadowsBuiltin(head, sdkCommands) || userCommandOwnsAlias(head, sdkCommands)) {
           return delivered(session.send(text, undefined, { asSlashCommand: true, reportsFailureInline: true }));
         }
         const cmd = findSlashCommand(head);
@@ -3775,6 +3785,7 @@ export default function ChatSurface({
     <ClockOptionsProvider value={clockOptions}>
     <MessageTimestampsProvider value={showMessageTimestamps}>
     <StreamDisconnectedProvider value={session.streamStatus === "reconnecting"}>
+    <ComposerDraftProvider value={injectComposerDraft}>
     <div className={isSplitPane ? "flex h-full w-full min-w-0" : "flex h-full"}>
       <div role="status" aria-live="polite" className="sr-only" data-testid="chat-live-announcer">
         {liveAnnouncement}
@@ -3861,7 +3872,8 @@ export default function ChatSurface({
         onOpenBash={setOpenBash}
         onMessageTask={(t) => {
           // CC 2.1.319 — "Earlier in this session" → Message: prefill, don't
-          // send; the model's SendMessage resumes the finished subagent.
+          // send; the model's SendMessage resumes the finished subagent (or,
+          // CC 2.1.345, reaches a running one at its next step).
           draftTokenRef.current += 1;
           setDraftInjection({ token: draftTokenRef.current, text: messageSubagentDraft(t.taskId) });
         }}
@@ -3889,6 +3901,7 @@ export default function ChatSurface({
 
       {!splitOpen && paneOverlays}
     </div>
+    </ComposerDraftProvider>
     </StreamDisconnectedProvider>
     </MessageTimestampsProvider>
     </ClockOptionsProvider>

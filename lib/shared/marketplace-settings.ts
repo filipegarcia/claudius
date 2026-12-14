@@ -24,7 +24,7 @@
  * unit-testable.
  */
 
-import { lintMarketplaceName } from "./plugin-ref-lint";
+import { lintMarketplaceName, lintMarketplaceUrl } from "./plugin-ref-lint";
 
 /** A source object; kept loose because the SDK union is wide and extensible. */
 export type MarketplaceSource = Record<string, unknown> & { source?: unknown };
@@ -179,6 +179,11 @@ export function validateAddSource(source: unknown): { ok: true } | { ok: false; 
     if (typeof url !== "string" || !/^https?:\/\//.test(url)) {
       return { ok: false, error: "URL source needs an http(s) marketplace.json URL." };
     }
+    // CC 2.1.346 — an Anthropic website (claude.com/plugins, …) is never a
+    // marketplace catalog; refuse it and name the official marketplace's
+    // GitHub source instead of writing a source that can only fail to fetch.
+    const webLint = lintMarketplaceUrl(url);
+    if (webLint) return { ok: false, error: webLint.message };
     return { ok: true };
   }
   return { ok: false, error: "Unsupported source kind for add; edit settings.json directly." };

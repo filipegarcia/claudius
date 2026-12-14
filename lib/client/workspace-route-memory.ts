@@ -9,9 +9,9 @@
  *
  * Only workspace-scoped paths are remembered. Global routes
  * (`/community`, `/plugins`, `/settings`, `/usage`, `/customize/*`,
- * `/doctor`, `/release-notes`, `/updater`) aren't meaningfully "in" a
- * workspace, so writing them would clobber the user's actual last
- * project location. We blacklist rather than whitelist — new
+ * `/doctor`, `/release-notes` and its `/changelog` alias, `/updater`)
+ * aren't meaningfully "in" a workspace, so writing them would clobber the
+ * user's actual last project location. We blacklist rather than whitelist — new
  * workspace-scoped pages get added under `app/[workspaceId]/`
  * regularly and a whitelist would silently miss them.
  *
@@ -36,6 +36,7 @@ export function isWorkspaceScopedPath(pathname: string): boolean {
     pathname.startsWith("/customize") ||
     pathname.startsWith("/doctor") ||
     pathname.startsWith("/release-notes") ||
+    pathname.startsWith("/changelog") ||
     pathname.startsWith("/updater")
   );
 }
