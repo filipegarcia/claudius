@@ -784,7 +784,10 @@ export function mapEventToKind(
         title:
           event.status === "success"
             ? "Scheduled run finished"
-            : `Scheduled run ${event.status}`,
+            : // CC 2.1.347 — a run that ended on a question is waiting, not done.
+              event.status === "needs_input"
+              ? "Scheduled run needs your input"
+              : `Scheduled run ${event.status}`,
         body: event.note ?? undefined,
         payload: {
           status: event.status,

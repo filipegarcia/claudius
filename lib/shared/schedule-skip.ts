@@ -24,6 +24,12 @@ export const RUN_INTERRUPTED = "interrupted";
 export const RUN_AUTO_MODE_UNCHECKED = "auto_mode_unchecked";
 /** The final result said `is_error: true` but carried no text of its own. */
 export const RUN_ENDED_ON_ERROR = "result_is_error";
+/**
+ * CC 2.1.347 — "Fixed scheduled tasks showing a run as completed when it had
+ * ended with a question from Claude". The run stopped on an AskUserQuestion
+ * nobody could answer; it is waiting, not Completed.
+ */
+export const RUN_ENDED_WITH_QUESTION = "ended_with_question";
 
 const NOTE_TEXT: Record<string, string> = {
   [SKIP_PREVIOUS_RUN]: "The previous run was still in progress",
@@ -32,6 +38,7 @@ const NOTE_TEXT: Record<string, string> = {
   [RUN_INTERRUPTED]: "Claudius stopped while this run was in progress",
   [RUN_AUTO_MODE_UNCHECKED]: "Auto mode couldn't check an action, so it was refused",
   [RUN_ENDED_ON_ERROR]: "The run ended on an error",
+  [RUN_ENDED_WITH_QUESTION]: "Claude asked a question and is waiting for an answer",
 };
 
 /** Longest error text from a result kept as a run note. */
@@ -58,6 +65,40 @@ export function resultRunNote(r: ResultFields): string | undefined {
   const text = typeof r.result === "string" ? r.result.trim() : "";
   if (!text) return RUN_ENDED_ON_ERROR;
   return text.length > RESULT_NOTE_MAX ? `${text.slice(0, RESULT_NOTE_MAX - 1)}…` : text;
+}
+
+const ASK_USER_QUESTION = "AskUserQuestion";
+
+type AssistantFields = {
+  parent_tool_use_id?: string | null;
+  message?: { content?: unknown };
+};
+
+/**
+ * CC 2.1.347 — true when a run's final `result` shows it ended on a question
+ * from Claude. Scheduled runs use `permissionPrompts: "none"`, so the SDK
+ * denies AskUserQuestion at once and lists it in `permission_denials` (the
+ * authoritative record); a tool_use block named AskUserQuestion in the last
+ * top-level assistant message is the backstop. An error subtype (max turns,
+ * an execution error) means the turn broke off, so that stays a failure.
+ * Plain-text questions are not guessed at.
+ */
+export function runEndedWithQuestion(
+  r: ResultFields,
+  lastTopLevelAssistant?: AssistantFields | null,
+): boolean {
+  if (r.subtype && r.subtype !== "success") return false;
+  if (r.permission_denials?.some((d) => d.tool_name === ASK_USER_QUESTION)) return true;
+  if (!lastTopLevelAssistant || lastTopLevelAssistant.parent_tool_use_id != null) return false;
+  const content = lastTopLevelAssistant.message?.content;
+  if (!Array.isArray(content)) return false;
+  return content.some(
+    (b) =>
+      !!b &&
+      typeof b === "object" &&
+      (b as { type?: unknown }).type === "tool_use" &&
+      (b as { name?: unknown }).name === ASK_USER_QUESTION,
+  );
 }
 
 /** Readable text for a known run note; unknown notes pass through unchanged. */

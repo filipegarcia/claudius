@@ -348,6 +348,17 @@ describe("mapEventToKind", () => {
     expect(out?.payload).toEqual({ status: "errored" });
   });
 
+  test("CC 2.1.347 — run_finished needs_input asks for the user's answer", () => {
+    const out = mapEventToKind(
+      { type: "run_finished", status: "needs_input", note: "Claude asked a question and is waiting for an answer" },
+      SCHED_CTX,
+      emptyIdleMap(),
+    );
+    expect(out?.kind).toBe("scheduled_run_finished");
+    expect(out?.title).toBe("Scheduled run needs your input");
+    expect(out?.body).toBe("Claude asked a question and is waiting for an answer");
+  });
+
   test("unknown event types return null", () => {
     // mode_changed, model_changed, ready, replay_done etc. all flow through
     // the same switch — none should produce a notification row.
