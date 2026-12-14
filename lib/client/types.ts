@@ -1254,6 +1254,12 @@ export type ChatState = {
    */
   observedPromptCacheTtl: PromptCacheTtl | null;
   /**
+   * CC 2.1.347 — epoch ms (stream start) of the last real main-thread API call
+   * that read from or wrote to the prompt cache; null before one, and after a
+   * compaction or conversation reset. The chip's countdown starts here.
+   */
+  promptCacheTouchedAt: number | null;
+  /**
    * Scheduled loops the agent has armed in this session (CronCreate +
    * ScheduleWakeup). Keyed by the loop's stable id (cron id for crons,
    * tool_use_id for one-shot wake-ups). Lives in client state only — these

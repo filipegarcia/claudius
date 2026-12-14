@@ -2,17 +2,19 @@
  * Claude Code 2.1.347 parity — "[VSCode] Added to the new look … the minutes
  * left on the prompt cache".
  *
- * Nothing crosses the wire for this, so Claudius derives it client-side: the
- * newest message the model saw (`lastActivityAt`) plus the main conversation's
- * cache TTL. The TTL is the explicit `promptCacheTtl` setting, or — on auto —
- * the 5m/1h bucket the last main-thread cache write reported in
- * `usage.cache_creation`. With neither, nothing is shown (a wrong countdown
- * is worse than none). The StatusLine renders `cache Nm` only while idle.
+ * Nothing crosses the wire for this, so Claudius derives it client-side: when
+ * the last real (non-`<synthetic>`) main-thread API call read from or wrote to
+ * the cache, plus the main conversation's cache TTL. The TTL is the 5m/1h
+ * bucket the last main-thread cache write reported in `usage.cache_creation`
+ * (mixed buckets → 5m), or — before any write has been seen — the explicit
+ * user-scope `promptCacheTtl` setting. With neither, nothing is shown (a wrong
+ * countdown is worse than none). The StatusLine renders `cache Nm` only while
+ * idle.
  *
  * The SSE stream is mocked (same harness as the 2.1.246 turn-duration spec).
- * `/api/settings` is passed through with `promptCacheTtl` stripped so the
- * developer's own setting can't decide the outcome — the chip here comes
- * from the observed usage bucket alone.
+ * `/api/settings` is passed through with `promptCacheTtl` stripped (or forced,
+ * where a test says so) so the developer's own setting can't decide the
+ * outcome.
  *
  * Screenshot target: docs/cc-parity/2.1.347/prompt-cache-chip.png
  */
@@ -32,7 +34,11 @@ function sseBody(events: SdkEvent[]): string {
   return events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
 }
 
-async function mockChatBackend(page: Page, events: SdkEvent[]): Promise<void> {
+async function mockChatBackend(
+  page: Page,
+  events: SdkEvent[],
+  promptCacheTtlSetting?: "5m" | "1h",
+): Promise<void> {
   await page.route("**/api/sessions", async (route: Route) => {
     if (route.request().method() !== "POST") return route.fallback();
     return route.fulfill({
@@ -78,14 +84,18 @@ async function mockChatBackend(page: Page, events: SdkEvent[]): Promise<void> {
     }),
   );
 
-  // Pass the real settings through, minus `promptCacheTtl` (= automatic).
+  // Pass the real settings through, minus `promptCacheTtl` (= automatic), or
+  // with it forced to `promptCacheTtlSetting`.
   await page.route(
     (url) => url.pathname === "/api/settings",
     async (route: Route) => {
       if (route.request().method() !== "GET") return route.fallback();
       const res = await route.fetch();
       const json = (await res.json().catch(() => null)) as { settings?: Record<string, unknown> } | null;
-      if (json?.settings) delete json.settings.promptCacheTtl;
+      if (json?.settings) {
+        if (promptCacheTtlSetting) json.settings.promptCacheTtl = promptCacheTtlSetting;
+        else delete json.settings.promptCacheTtl;
+      }
       return route.fulfill({ response: res, json });
     },
   );
@@ -107,12 +117,17 @@ function userEvent(uuid: string, text: string, at: number): SdkEvent {
   };
 }
 
-/** A main-thread assistant reply; `cacheCreation` sets the 5m/1h write buckets. */
+/**
+ * A main-thread assistant reply; `cacheCreation` sets the 5m/1h write buckets,
+ * `cacheRead` the tokens served from cache, `model` the reported model
+ * (`"<synthetic>"` for a turn that never reached the API).
+ */
 function assistantEvent(
   uuid: string,
   text: string,
   at: number,
   cacheCreation?: { ephemeral_5m_input_tokens: number; ephemeral_1h_input_tokens: number },
+  opts: { cacheRead?: number; model?: string } = {},
 ): SdkEvent {
   const written = cacheCreation
     ? cacheCreation.ephemeral_5m_input_tokens + cacheCreation.ephemeral_1h_input_tokens
@@ -126,12 +141,12 @@ function assistantEvent(
       parent_tool_use_id: null,
       message: {
         id: `msg_${uuid}`,
-        model: "claude-sonnet-4-6",
+        model: opts.model ?? "claude-sonnet-4-6",
         content: [{ type: "text", text }],
         usage: {
-          input_tokens: 12,
-          output_tokens: 48,
-          cache_read_input_tokens: 0,
+          input_tokens: opts.model === "<synthetic>" ? 0 : 12,
+          output_tokens: opts.model === "<synthetic>" ? 0 : 48,
+          cache_read_input_tokens: opts.cacheRead ?? 0,
           cache_creation_input_tokens: written,
           ...(cacheCreation ? { cache_creation: cacheCreation } : {}),
         },
@@ -156,6 +171,9 @@ test.describe("Prompt-cache minutes-left chip (CC 2.1.347)", () => {
         "The scheduler stores cron jobs in SQLite and wakes once a minute to fire any that are due. Each run is recorded so missed runs can be reported after a restart.",
         now - 5_000,
         { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 18_432 },
+        // A warm prefix read back too, so the rail's CACHE tile agrees with
+        // the chip in the screenshot.
+        { cacheRead: 12_288 },
       ),
       { type: "replay_done", hasMoreAbove: false },
       { type: "turn_status", status: "idle" },
@@ -173,7 +191,10 @@ test.describe("Prompt-cache minutes-left chip (CC 2.1.347)", () => {
     await expect(chip).toHaveText(/^cache \d+m$/);
     // 1h bucket, last activity ~5s ago → 60 minutes left (rounded up).
     await expect(chip).toHaveText("cache 60m");
-    await expect(chip).toHaveAttribute("title", /Prompt cache expires in about 60 min/);
+    await expect(chip).toHaveAttribute(
+      "title",
+      "Prompt cache expires in about 60 min — after that, the next message rebuilds the cache (slower, billed as a cache write)",
+    );
 
     await page.screenshot({ path: resolve(SHOTS_DIR, "prompt-cache-chip.png"), fullPage: false });
   });
@@ -210,5 +231,53 @@ test.describe("Prompt-cache minutes-left chip (CC 2.1.347)", () => {
     await expect(page.getByTestId("status-line-text")).toHaveText("Idle", { timeout: 15_000 });
     await expect(page.getByText("Hi there.")).toBeVisible();
     await expect(page.getByTestId("status-line-prompt-cache")).toHaveCount(0);
+  });
+
+  test("a <synthetic> reply doesn't restart the countdown", async ({ page }) => {
+    await activateClaudiusWorkspace(page);
+    const now = Date.now();
+    // A real 1h write 40 min ago, then a turn that never reached the API
+    // (the CLI's `<synthetic>` error reply) 5s ago: ~20 min left, not 60.
+    await mockChatBackend(page, [
+      ...PRELUDE,
+      userEvent("u-1", "first question", now - 41 * 60_000),
+      assistantEvent("a-1", "First answer.", now - 40 * 60_000, {
+        ephemeral_5m_input_tokens: 0,
+        ephemeral_1h_input_tokens: 4_096,
+      }),
+      userEvent("u-2", "second question", now - 10_000),
+      assistantEvent("a-2", "API Error: Connection error.", now - 5_000, undefined, { model: "<synthetic>" }),
+      { type: "replay_done", hasMoreAbove: false },
+      { type: "turn_status", status: "idle" },
+    ]);
+    await page.goto("/");
+    await expect(page.getByTestId("status-line-text")).toHaveText("Idle", { timeout: 15_000 });
+    await expect(page.getByText("API Error: Connection error.")).toBeVisible();
+    await expect(page.getByTestId("status-line-prompt-cache")).toHaveText("cache 20m");
+  });
+
+  test("the observed bucket beats the user-scope setting", async ({ page }) => {
+    await activateClaudiusWorkspace(page);
+    const now = Date.now();
+    // User scope says 1h, but the engine (project setting / env override)
+    // actually wrote to the 5m bucket — the chip follows the write.
+    await mockChatBackend(
+      page,
+      [
+        ...PRELUDE,
+        userEvent("u-1", "hello", now - 10_000),
+        assistantEvent("a-1", "Hi.", now - 5_000, {
+          ephemeral_5m_input_tokens: 2_048,
+          ephemeral_1h_input_tokens: 0,
+        }),
+        { type: "replay_done", hasMoreAbove: false },
+        { type: "turn_status", status: "idle" },
+      ],
+      "1h",
+    );
+    await page.goto("/");
+    await expect(page.getByTestId("status-line-text")).toHaveText("Idle", { timeout: 15_000 });
+    await expect(page.getByText("Hi.", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("status-line-prompt-cache")).toHaveText("cache 5m");
   });
 });

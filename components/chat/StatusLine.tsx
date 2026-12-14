@@ -79,8 +79,8 @@ type Props = {
   lastTurnCompletedAt?: number | null;
   /**
    * CC 2.1.347 — "[VSCode] … the minutes left on the prompt cache". Epoch ms
-   * of the newest message the model saw, and the main conversation's cache
-   * TTL in ms (null when unknown). Together they drive the idle-only
+   * the last real main-thread API call read from or wrote to the cache, and
+   * the main conversation's cache TTL in ms (null when unknown). Together they drive the idle-only
    * "cache Nm" chip; either missing → no chip.
    */
   promptCacheLastActivityAt?: number | null;
@@ -739,7 +739,7 @@ export function StatusLine({
           <span
             data-testid="status-line-prompt-cache"
             className="hidden whitespace-nowrap opacity-70 @3xl/statusline:inline"
-            title={`Prompt cache expires in about ${cacheMinutesLeft} min — after that, the next message re-sends the context uncached`}
+            title={`Prompt cache expires in about ${cacheMinutesLeft} min — after that, the next message rebuilds the cache (slower, billed as a cache write)`}
           >
             cache {cacheMinutesLeft}m
           </span>
@@ -756,6 +756,10 @@ export function StatusLine({
  * past expiry. The clock lives in state (react-hooks/purity) and is re-read
  * right away whenever the inputs change, so a fresh turn never renders
  * against a clock from before it.
+ *
+ * Not built on `useElapsedSeconds`: that ticks every second from a start time,
+ * while this needs at most one wake-up per minute, aligned to the instant the
+ * rounded-up count drops, and must stop once the cache has expired.
  */
 function usePromptCacheMinutesLeft(
   lastActivityAt: number | null | undefined,

@@ -2748,8 +2748,9 @@ export default function ChatSurface({
   const { enabled: resumeSummaryEnabled, setEnabled: setResumeSummaryEnabled } =
     useResumeFromSummaryEnabled();
   const lastActivity = useMemo(() => lastActivityAt(session.messages), [session.messages]);
-  // CC 2.1.347 — TTL for the StatusLine's prompt-cache countdown: explicit
-  // setting, else the bucket the last main-thread cache write used, else null
+  // CC 2.1.347 — TTL for the StatusLine's prompt-cache countdown: the bucket
+  // the last main-thread cache write used (it reflects every settings source
+  // and the env override), else the explicit user-scope setting, else null
   // (chip hidden — never guessed from the subscription type).
   const promptCacheTtl = resolvePromptCacheTtl({
     setting: promptCacheTtlSetting,
@@ -3278,7 +3279,10 @@ export default function ChatSurface({
           backgroundTasks={session.backgroundTasks}
           turnStartedAt={session.turnStartedAt}
           lastTurnCompletedAt={session.lastTurnCompletedAt}
-          promptCacheLastActivityAt={lastActivity}
+          // CC 2.1.347 — when a real API call last touched the cache, not the
+          // newest message (a turn that never reached the model adds bubbles
+          // without refreshing the cache).
+          promptCacheLastActivityAt={session.promptCacheTouchedAt}
           promptCacheTtlMs={promptCacheTtl ? PROMPT_CACHE_TTL_MS[promptCacheTtl] : null}
           runningHook={session.runningHook}
           // CC 2.1.271 — a real tool (not a thinking row) is executing; and the

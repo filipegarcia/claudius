@@ -70,14 +70,18 @@ export function computePromptCacheStats(usage: {
  * CC 2.1.347 parity — "[VSCode] Added to the new look … the minutes left on
  * the prompt cache". Nothing crosses the wire for this (the SDK has no
  * countdown field; `cache_ttl` / `prompt_cache_warm` exist only on hook
- * inputs), so like the `/cost` line above it is derived client-side: the last
- * activity timestamp plus the main conversation's cache TTL.
+ * inputs), so like the `/cost` line above it is derived client-side: when the
+ * last real main-thread API call touched the cache (`promptCacheTouchAt`) plus
+ * the main conversation's cache TTL.
  *
- * The TTL is only ever taken from something that states it — the user's
- * explicit `promptCacheTtl` setting, or the 5m/1h bucket the last main-thread
- * cache write actually landed in. "auto" without an observed write resolves to
- * null and the chip stays hidden: a wrong countdown is worse than none, so the
- * subscription type alone is never used to guess.
+ * The TTL is only ever taken from something that states it — the 5m/1h bucket
+ * the last main-thread cache write actually landed in, or, before any write
+ * has been seen, the user's explicit `promptCacheTtl` setting. The observed
+ * bucket wins because the client only sees the user-scope setting, while the
+ * engine also honours project/local/managed settings and
+ * `CLAUDE_CODE_PROMPT_CACHE_TTL`. With neither the chip stays hidden: a wrong
+ * countdown is worse than none, so the subscription type alone is never used
+ * to guess.
  */
 export type PromptCacheTtl = "5m" | "1h";
 
@@ -86,8 +90,10 @@ export const PROMPT_CACHE_TTL_MS: Record<PromptCacheTtl, number> = {
   "1h": 60 * 60_000,
 };
 
-/** The `cache_creation` bucket split the API reports on an assistant `usage`. */
+/** The cache fields the API reports on an assistant `usage`. */
 export type PromptCacheUsage = {
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
   cache_creation?: {
     ephemeral_5m_input_tokens?: number | null;
     ephemeral_1h_input_tokens?: number | null;
@@ -98,26 +104,65 @@ export type PromptCacheUsage = {
  * The TTL a single API call's cache write used, from its usage buckets, or
  * null when the call wrote nothing to cache (a pure cache hit) — callers keep
  * the last known value in that case rather than forgetting it.
+ *
+ * A write with both buckets non-zero is "5m": with mixed TTLs the API requires
+ * 1h breakpoints before 5m ones, so the newest part of the conversation sits
+ * in the 5m segment and the next message only hits the 1h prefix once 5
+ * minutes pass (CC 2.1.347).
  */
 export function promptCacheTtlFromUsage(usage: PromptCacheUsage): PromptCacheTtl | null {
   const buckets = usage?.cache_creation;
   if (!buckets) return null;
-  if ((Number(buckets.ephemeral_1h_input_tokens) || 0) > 0) return "1h";
   if ((Number(buckets.ephemeral_5m_input_tokens) || 0) > 0) return "5m";
+  if ((Number(buckets.ephemeral_1h_input_tokens) || 0) > 0) return "1h";
   return null;
 }
 
 /**
- * Resolve the main conversation's prompt-cache TTL: an explicit `"5m"`/`"1h"`
- * setting wins; on unset/"auto" fall back to what the last cache write
- * reported; otherwise null (unknown — show nothing).
+ * CC 2.1.347 — when a main-thread assistant message refreshed the prompt
+ * cache, or null when it didn't. Only a real API call counts: the
+ * `<synthetic>` messages the CLI fabricates for a turn that never reached the
+ * model (retries exhausted, the rate-limit wall, auth errors) touch nothing,
+ * and neither does a call that neither read from nor wrote to the cache.
+ * Prefers the stream-start time (the cache is refreshed when the request is
+ * served, not when the reply finishes) and falls back to the envelope's own
+ * timestamp. Never `Date.now()`: on a replay without timestamps that would
+ * show a fresh countdown for a cache that may be long gone.
+ */
+export function promptCacheTouchAt(input: {
+  model: unknown;
+  usage: PromptCacheUsage;
+  streamStartAt: number | null | undefined;
+  at: number | null | undefined;
+}): number | null {
+  if (input.model === "<synthetic>") return null;
+  const u = input.usage;
+  if (!u) return null;
+  const buckets = u.cache_creation;
+  const touched =
+    (Number(u.cache_read_input_tokens) || 0) > 0 ||
+    (Number(u.cache_creation_input_tokens) || 0) > 0 ||
+    (Number(buckets?.ephemeral_5m_input_tokens) || 0) > 0 ||
+    (Number(buckets?.ephemeral_1h_input_tokens) || 0) > 0;
+  if (!touched) return null;
+  if (typeof input.streamStartAt === "number" && Number.isFinite(input.streamStartAt)) return input.streamStartAt;
+  if (typeof input.at === "number" && Number.isFinite(input.at)) return input.at;
+  return null;
+}
+
+/**
+ * Resolve the main conversation's prompt-cache TTL: the bucket the last cache
+ * write reported wins (it reflects every settings source and the env override,
+ * which the client can't see); the explicit user-scope `"5m"`/`"1h"` setting
+ * only covers the time before any write has been seen; otherwise null
+ * (unknown — show nothing). CC 2.1.347.
  */
 export function resolvePromptCacheTtl(input: {
   setting: unknown;
   observed: PromptCacheTtl | null | undefined;
 }): PromptCacheTtl | null {
-  if (input.setting === "5m" || input.setting === "1h") return input.setting;
-  return input.observed === "5m" || input.observed === "1h" ? input.observed : null;
+  if (input.observed === "5m" || input.observed === "1h") return input.observed;
+  return input.setting === "5m" || input.setting === "1h" ? input.setting : null;
 }
 
 /**

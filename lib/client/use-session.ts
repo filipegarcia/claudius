@@ -41,7 +41,7 @@ import type {
 import type { Tip } from "@/lib/shared/tips";
 import type { ApiRetryState } from "@/lib/client/api-retry";
 import { costFromTokens } from "@/lib/shared/cost-pricing";
-import { promptCacheTtlFromUsage, type PromptCacheTtl } from "@/lib/shared/prompt-cache";
+import { promptCacheTouchAt, promptCacheTtlFromUsage, type PromptCacheTtl } from "@/lib/shared/prompt-cache";
 import {
   isForkedCopy,
   readCronMaxAgeMs,
@@ -1203,6 +1203,16 @@ export function useSession(opts?: {
   // last known value; subagent calls are ignored (they run on
   // `subagentPromptCacheTtl`, not the main conversation's TTL).
   const [observedPromptCacheTtl, setObservedPromptCacheTtl] = useState<PromptCacheTtl | null>(null);
+  // CC 2.1.347 — epoch ms the last real (non-`<synthetic>`) main-thread API
+  // call read from or wrote to the prompt cache, taken from its stream start.
+  // The chip counts down from here rather than from the newest message: a
+  // turn that fails before reaching the model still adds bubbles but leaves
+  // the cache untouched. Cleared on compaction / conversation reset, since the
+  // next request runs on a new prefix and won't hit the old one.
+  const [promptCacheTouchedAt, setPromptCacheTouchedAt] = useState<number | null>(null);
+  // Main-thread `message_start` time per Anthropic message id, consumed by the
+  // terminal assistant event to stamp `promptCacheTouchedAt`.
+  const promptCacheStreamStartRef = useRef<Map<string, number>>(new Map());
   // tabId of whichever client currently holds the write lock for this session.
   // Null means no holder is registered (no live subscriber sent a tabId yet).
   // readOnly is derived: holderId !== null && holderId !== myTabId.
@@ -2023,6 +2033,8 @@ export function useSession(opts?: {
     setTurnStartedAt(null);
     setLastTurnCompletedAt(null);
     setObservedPromptCacheTtl(null);
+    setPromptCacheTouchedAt(null);
+    promptCacheStreamStartRef.current.clear();
     setMessages([]);
     setSystemEntries([]);
     setToolProgress({});
@@ -3216,6 +3228,17 @@ export function useSession(opts?: {
         // remember which TTL bucket this call's cache write used.
         const cacheTtl = promptCacheTtlFromUsage(beta.usage);
         if (cacheTtl) setObservedPromptCacheTtl(cacheTtl);
+        // …and when it last touched the cache (real calls with a cache read or
+        // write only; stream-start time preferred over this envelope's).
+        const cacheTouchAt = promptCacheTouchAt({
+          model: (beta as { model?: string }).model,
+          usage: beta.usage,
+          streamStartAt: promptCacheStreamStartRef.current.get(messageId),
+          at: ev.at,
+        });
+        if (cacheTouchAt !== null) {
+          setPromptCacheTouchedAt((prev) => (prev !== null && prev >= cacheTouchAt ? prev : cacheTouchAt));
+        }
         // Hard rate-limit hit. The SDK reports the *wall* as an assistant
         // message ("You've hit your session limit · resets …") rather than a
         // structured `rate_limit_event`, so the rich `RateLimitPill` never
@@ -3632,6 +3655,11 @@ export function useSession(opts?: {
             updateEffortWait(effortRequestStarted(effortWaitRef.current));
           }
           scopeMessageIdRef.current.set(scopeKey, evt.message.id);
+          // CC 2.1.347 — the cache is refreshed when the request is served, so
+          // remember when the main-thread stream started for the chip.
+          if (subagentParent === null && typeof ev.at === "number") {
+            promptCacheStreamStartRef.current.set(evt.message.id, ev.at);
+          }
           // Initialize a (possibly empty) scratch so subsequent
           // content_block_start events have a slot. No bubble yet — we wait
           // for the first content_block_start so an empty placeholder bubble
@@ -4153,6 +4181,9 @@ export function useSession(opts?: {
           ) {
             const uuid = (msg as { uuid?: string }).uuid ?? crypto.randomUUID();
             const anchor = lastAssistantUuidRef.current;
+            // CC 2.1.347 — on resume this record is the only compaction marker;
+            // the old cached prefix is gone, so drop the chip's timestamp.
+            setPromptCacheTouchedAt(null);
             // The record content IS the full compaction summary — capture it so
             // the divider can expand it on demand (the CLI's ctrl+o view).
             let summaryText = "";
@@ -4763,6 +4794,9 @@ export function useSession(opts?: {
               (sysAny as { compactMetadata?: unknown }).compactMetadata,
           );
           pendingCompactRef.current = false;
+          // CC 2.1.347 — the next request runs on the summary, not the old
+          // cached prefix: stop counting down for it.
+          setPromptCacheTouchedAt(null);
           setSystemEntries((prev) =>
             mergeCompactBoundary(
               // CC 2.1.336 — a compaction landed: drop any earlier failure line.
@@ -5358,6 +5392,8 @@ export function useSession(opts?: {
           timestamp?: string;
         };
         const anchor = lastAssistantUuidRef.current;
+        // CC 2.1.347 — a fresh conversation won't hit the old cached prefix.
+        setPromptCacheTouchedAt(null);
         setSystemEntries((prev) => [
           ...prev,
           {
@@ -7302,6 +7338,7 @@ export function useSession(opts?: {
     turnStartedAt,
     lastTurnCompletedAt,
     observedPromptCacheTtl,
+    promptCacheTouchedAt,
     readOnly: holderTabId !== null && holderTabId !== myTabId,
     takeOver,
     messages: sortedMessages,
