@@ -7,7 +7,7 @@
  * check — so a memory Claude (or another session) rewrote after the form
  * opened was silently clobbered on Save. The editor now sends back the mtime
  * it loaded the file with; a mismatch is refused (409) and the form shows a
- * conflict notice with a Reload action instead.
+ * conflict notice with a Reload action (which asks before discarding the draft).
  *
  * Real fs, nothing mocked: the memory file is seeded on disk, opened in the
  * form, edited, then rewritten out-of-band before Save. Runs against a
@@ -99,13 +99,14 @@ test.describe("Memory editor refuses a stale save (CC 2.1.347 parity)", () => {
         (r) => r.url().includes("/api/memory/auto") && r.request().method() === "PATCH",
       );
       // Scoped to the memory form: the CLAUDE.md pane has its own Save.
-      await page.locator("form").getByRole("button", { name: "Save", exact: true }).click();
+      const saveButton = page.locator("form").getByRole("button", { name: "Save", exact: true });
+      await saveButton.click();
       expect((await patched).status()).toBe(409);
 
       const conflict = page.getByTestId("memory-save-conflict");
       await expect(conflict).toBeVisible();
       await expect(conflict).toContainText(
-        "This memory changed on disk since you opened it — reload to see the latest before saving.",
+        "This memory changed on disk since you opened it. Reload to get the latest (your unsaved edits will be discarded).",
       );
       const reload = page.getByTestId("memory-save-conflict-reload");
       await expect(reload).toBeVisible();
@@ -114,10 +115,25 @@ test.describe("Memory editor refuses a stale save (CC 2.1.347 parity)", () => {
       // The other session's write survived the save attempt.
       expect(readFileSync(target, "utf8")).toBe(outOfBand);
 
+      // Keep the Delete/Save row in frame so the shot shows the full form.
+      await saveButton.scrollIntoViewIfNeeded();
       await page.waitForTimeout(200);
       await page.screenshot({ path: resolve(SHOTS_DIR, "memory-stale-save.png"), fullPage: false });
 
-      // Reload pulls the on-disk version into the form and clears the notice.
+      // Reload discards the draft, so it asks first. Dismissing keeps the draft
+      // and the notice.
+      let dialogMessage = "";
+      page.once("dialog", (d) => {
+        dialogMessage = d.message();
+        void d.dismiss();
+      });
+      await reload.click();
+      expect(dialogMessage).toBe("Discard your edits and load the version on disk?");
+      await expect(body).toHaveValue("Deploys happen Tuesdays and Thursdays.\n");
+      await expect(conflict).toBeVisible();
+
+      // Accepting pulls the on-disk version into the form and clears the notice.
+      page.once("dialog", (d) => void d.accept());
       await reload.click();
       await expect(page.getByRole("textbox", { name: "Body" })).toHaveValue(
         "Deploys are frozen until the 2.0 launch.\n",

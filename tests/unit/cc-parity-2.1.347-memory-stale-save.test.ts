@@ -77,6 +77,15 @@ describe("auto-memory stale-save guard (CC 2.1.347)", () => {
     expect((await fs.readFile(target())).equals(before)).toBe(true);
   });
 
+  test("the stale copy warns that Reload discards the unsaved edits", () => {
+    // CC 2.1.347 — Reload remounts the form from disk, so the notice must not
+    // suggest the user's draft survives it.
+    expect(STALE_MEMORY_ERROR).toMatch(/changed on disk since you opened it/);
+    expect(STALE_MEMORY_ERROR).toMatch(/Reload/);
+    expect(STALE_MEMORY_ERROR).toMatch(/unsaved edits will be discarded/);
+    expect(STALE_MEMORY_ERROR).not.toMatch(/before saving/);
+  });
+
   test("a matching expectedModifiedMs lets the write through", async () => {
     const opened = await readMemoryFileWithStat(cwd, "notes.md");
     const r = await patchMemoryFile(cwd, {

@@ -302,7 +302,7 @@ export type PatchMemoryInput = {
 };
 
 export const STALE_MEMORY_ERROR =
-  "This memory changed on disk since you opened it — reload to see the latest before saving.";
+  "This memory changed on disk since you opened it. Reload to get the latest (your unsaved edits will be discarded).";
 
 export type PatchMemoryResult =
   | { ok: true; path: string; parsed: ParsedMemory }
