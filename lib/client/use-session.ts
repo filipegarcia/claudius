@@ -144,6 +144,7 @@ import {
 import { stripSubagentHandBackFrame } from "@/lib/shared/subagent-handback";
 import { isSessionUrlPath } from "@/lib/shared/chat-window-path";
 import { coerceToolInput } from "@/lib/shared/tool-input";
+import { outgoingPromptText } from "@/lib/shared/outgoing-prompt-text";
 
 type SDKContentBlock =
   | { type: "text"; text: string }
@@ -6246,9 +6247,11 @@ export function useSession(opts?: {
   const enqueue = useCallback(
     async (text: string, images?: AttachedImage[]): Promise<SendResult> => {
       const id = sessionIdRef.current;
-      const trimmed = text.trim();
-      if (!trimmed && (!images || images.length === 0)) return { ok: true };
+      if (!text.trim() && (!images || images.length === 0)) return { ok: true };
       if (!id) return { ok: false, error: "no session" };
+      // CC 2.1.347 — a staged message keeps its first line's indentation too
+      // (pasted code), like a direct send; see `outgoingPromptText`.
+      const outgoing = outgoingPromptText(text);
       // Explicit "stage this for later" — bypass the server's idle check
       // with `forceQueue: true` so a fresh send doesn't sneak in front of
       // the already-staged item. The `queue:updated` SSE echo will paint
@@ -6258,7 +6261,7 @@ export function useSession(opts?: {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            text: trimmed,
+            text: outgoing,
             ...(images && images.length ? { images } : {}),
             forceQueue: true,
           }),

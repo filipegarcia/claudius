@@ -43,6 +43,16 @@ export interface UseVoiceResult {
   supported: boolean;
   /** True from the moment `start()` is called until upstream confirms close. */
   listening: boolean;
+  /**
+   * CC 2.1.347 parity — "[VSCode] Fixed the microphone button looking ready
+   * before it was recording, so that your first words were lost". True from
+   * when mic audio starts flowing into the recorder worklet until dictation
+   * ends (same end as `listening`); `listening` turns
+   * true on `start()`, before the permission prompt, `getUserMedia` and the
+   * worklet load, and nothing said in that gap is captured. The mic button
+   * shows "recording" from this; every other caller keeps using `listening`.
+   */
+  recording: boolean;
   /** Latest error message, or null. Cleared by the next successful `start()`. */
   error: string | null;
   /**
@@ -115,6 +125,7 @@ export function useVoice(
   onTranscript: (text: string, isFinal: boolean) => void,
 ): UseVoiceResult {
   const [listening, setListening] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Lazy initializer runs once per component instance. On the server
@@ -199,6 +210,7 @@ export function useVoice(
     s.upstreamReady = false;
     s.pendingChunks = [];
     setListening(false);
+    setRecording(false);
   }, []);
 
   // The session ended without the user pressing stop. Surface why (CC
@@ -452,6 +464,9 @@ export function useVoice(
         };
 
         source.connect(worklet);
+        // CC 2.1.347 — audio is captured from here on: only now does the mic
+        // button turn red. (A cleanup during setup already returned above.)
+        if (stateRef.current.sessionId === sessionId) setRecording(true);
         // The worklet has no audio output (transcription only), so
         // we don't connect it to ctx.destination. This also avoids
         // a brief feedback loop on some setups.
@@ -568,5 +583,5 @@ export function useVoice(
     return () => cleanup();
   }, [cleanup]);
 
-  return { supported, listening, error, notice, dismissNotice, start, stop };
+  return { supported, listening, recording, error, notice, dismissNotice, start, stop };
 }

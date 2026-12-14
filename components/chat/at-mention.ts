@@ -159,3 +159,56 @@ export function heldEnterOutcome(state: {
   if (state.loading) return "wait";
   return state.rows === 0 ? "send" : "drop";
 }
+
+/** The `@` token body right before the caret (no `@`), or null when there is none. */
+export function atTokenBeforeCaret(before: string): string | null {
+  const m = /(^|\s)@([^\s@]*)$/.exec(before);
+  return m ? m[2] : null;
+}
+
+/**
+ * Token shapes for {@link spliceCaretToken}: `@` mentions stop at whitespace
+ * or another `@` (as `refreshPickerState` reads them); `/` commands stop at
+ * whitespace (as `slashTokenBeforeCaret` reads them).
+ */
+const TOKEN_SHAPES = {
+  "@": { before: /(^|\s)@([^\s@]*)$/, tail: /^[^\s@]*/ },
+  "/": { before: /(^|\s)\/(\S*)$/, tail: /^\S*/ },
+} as const;
+
+/**
+ * CC 2.1.347 parity — "Fixed path lists such as @./ … Enter or Tab could
+ * overwrite another word or pick a file with a similar name".
+ *
+ * Accepting a menu row used to rewrite whatever `@token` sat before the caret,
+ * whichever token that was. If the caret had moved onto another mention after
+ * the menu opened (`see @a.ts and @sr`, caret back after `@a.ts`), the pick
+ * for `sr` replaced `@a.ts`. It also kept the part of the token after the
+ * caret, so a pick with the caret mid-token (`@foo|bar`) left `bar` behind as
+ * a stray word.
+ *
+ * Now the token before the caret must still be the one the menu is showing
+ * (`query`, the token body without its sigil). If it isn't, or there is no
+ * token, this returns null and the caller closes the menu without editing.
+ * Otherwise the whole token, including any part after the caret, becomes
+ * `<sigil><insert> `. When the text after the token already starts with a
+ * space, that space is reused rather than doubled. `caret` in the result sits
+ * just after the inserted space.
+ */
+export function spliceCaretToken(
+  value: string,
+  caret: number,
+  sigil: "@" | "/",
+  query: string,
+  insert: string,
+): { next: string; caret: number } | null {
+  const shape = TOKEN_SHAPES[sigil];
+  const before = value.slice(0, caret);
+  const m = shape.before.exec(before);
+  if (!m || m[2] !== query) return null;
+  const start = m.index + m[1].length;
+  const after = value.slice(caret);
+  const rest = after.slice((shape.tail.exec(after)?.[0] ?? "").length);
+  const head = `${value.slice(0, start)}${sigil}${insert} `;
+  return { next: head + rest.replace(/^ /, ""), caret: head.length };
+}
