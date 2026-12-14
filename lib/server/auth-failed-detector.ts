@@ -18,6 +18,24 @@
  */
 
 /**
+ * CC 2.1.347 — "Fixed Claude Code telling you to run /login or sign in when a
+ * firewall, proxy or organization policy refuses a request (403)". The
+ * bundled CLI now words that refusal as
+ *   "<host>, or a proxy in front of it, refused the request (HTTP 403) ·
+ *    Fix: if you use a web proxy make sure it allows <host>; if your
+ *    organization restricts by IP, check this machine is allowed"
+ * and the assistant error frame can still carry `error:
+ * 'authentication_failed'`. Signing in again won't help, so the sign-in
+ * nudge must stay quiet. Anchored on that exact phrase, never a bare "403"
+ * (a real gateway/Bedrock credential 403 is still an auth failure) and not
+ * on "refused the request" alone ("Gateway refused the request" can be a
+ * genuine credential failure).
+ */
+export function isRequestRefusedText(text: string): boolean {
+  return !!text && text.toLowerCase().includes("refused the request (http 403)");
+}
+
+/**
  * True when `text` looks like an authentication-side 401 from Anthropic.
  * Anchored on BOTH the status code and the word "authenticat" so a bare
  * "401" inside an unrelated payload (a uuid fragment, a port number)
@@ -25,6 +43,9 @@
  */
 export function isAuthFailedErrorText(text: string): boolean {
   if (!text) return false;
+  // CC 2.1.347 — a firewall / proxy / org-policy 403 refusal isn't a sign-in
+  // failure, even though it mentions HTTP 403.
+  if (isRequestRefusedText(text)) return false;
   const t = text.toLowerCase();
   // The bare phrase "failed to authenticate" is the SDK's prefix on the
   // synthetic body — match it directly so we trip even if the 401 isn't in
@@ -80,13 +101,18 @@ export function isAuthFailedSignal(sdkMessage: unknown): boolean {
     message?: unknown;
   };
   if (m.type !== "assistant") return false;
+  const text = extractAssistantText(m.message);
+  // (0) CC 2.1.347 — a firewall / proxy / org-policy 403 refusal can still be
+  // tagged `authentication_failed`; its text wins over the tag so the panel
+  // doesn't send the user to fix a credential that isn't the problem.
+  if (isRequestRefusedText(text)) return false;
   // (1) Structured signal. `cloud_credential_error` (SDK 0.3.267) is the
   // Bedrock/Vertex/Foundry-gateway credential failure — same remediation
   // (fix the credential / switch profile), so CC 2.1.273 fires the nudge for
   // it too, not just the Anthropic-direct `authentication_failed`.
   if (m.error === "authentication_failed" || m.error === "cloud_credential_error") return true;
   // (2) Text fallback.
-  return isAuthFailedErrorText(extractAssistantText(m.message));
+  return isAuthFailedErrorText(text);
 }
 
 /**
