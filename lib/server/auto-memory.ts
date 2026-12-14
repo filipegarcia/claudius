@@ -94,13 +94,37 @@ export async function listAutoMemory(projectCwd: string): Promise<MemoryFile[]> 
 }
 
 export async function readMemoryFile(projectCwd: string, name: string): Promise<string | null> {
+  return (await readMemoryFileWithStat(projectCwd, name))?.content ?? null;
+}
+
+/**
+ * CC 2.1.347 parity — "Fixed Claude overwriting saved memories that it hadn't
+ * read". The memory editor round-trips `modifiedMs` (the file's mtime) as an
+ * optimistic-concurrency token: it's sent back as `expectedModifiedMs` on save
+ * and `patchMemoryFile` refuses with 409 when the file has changed since.
+ *
+ * The stat runs *before* the read: if the file changes in between, the client
+ * holds newer content paired with an older mtime, so its next save gets a
+ * spurious 409 (safe). Stat-after-read would pair old content with the new
+ * mtime and let that save clobber the change silently.
+ */
+export async function readMemoryFileWithStat(
+  projectCwd: string,
+  name: string,
+): Promise<{ content: string; modifiedMs: number } | null> {
   // Strict whitelist on `name` — must be a *.md filename, no path components.
   if (!/^[\w.\-]+\.md$/.test(name)) return null;
-  const p = join(autoMemoryDir(projectCwd), name);
+  const dir = resolve(autoMemoryDir(projectCwd));
+  const p = resolve(dir, name);
+  if (!p.startsWith(dir + sep)) return null;
   try {
+    const st = await fs.stat(p);
     const bytes = await fs.readFile(p);
     const detected = detectTextEncoding(bytes);
-    return detected.editable ? decodeText(bytes, detected.encoding) : decodePreview(bytes, detected.guess);
+    const content = detected.editable
+      ? decodeText(bytes, detected.encoding)
+      : decodePreview(bytes, detected.guess);
+    return { content, modifiedMs: st.mtimeMs };
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     if (e.code === "ENOENT") return null;
@@ -268,11 +292,26 @@ export type PatchMemoryInput = {
   description?: string;
   type?: MemoryType;
   body?: string;
+  /**
+   * CC 2.1.347 — the `modifiedMs` the editor loaded the file with
+   * (`readMemoryFileWithStat`). When set and the file's current mtime differs,
+   * the patch is refused (409, `code: "stale"`) and nothing is written.
+   * Omitted keeps the old last-writer-wins behaviour.
+   */
+  expectedModifiedMs?: number;
 };
+
+export const STALE_MEMORY_ERROR =
+  "This memory changed on disk since you opened it — reload to see the latest before saving.";
 
 export type PatchMemoryResult =
   | { ok: true; path: string; parsed: ParsedMemory }
-  | { ok: false; status: 400 | 404 | 409 | 500; error: string };
+  /**
+   * `code: "stale"` marks the CC 2.1.347 concurrency refusal so the UI can
+   * offer Reload — distinct from the other 409s (unwritable encoding, blocked
+   * MEMORY.md index), where reloading wouldn't help.
+   */
+  | { ok: false; status: 400 | 404 | 409 | 500; error: string; code?: "stale" };
 
 /**
  * Rewrite an existing memory file in place. `name` is identity and is
@@ -289,6 +328,28 @@ export async function patchMemoryFile(
   }
   if (input.type && !["user", "feedback", "project", "reference"].includes(input.type)) {
     return { ok: false, status: 400, error: "invalid type" };
+  }
+  if (input.expectedModifiedMs !== undefined) {
+    // CC 2.1.347 — refuse to overwrite a memory that changed on disk (Claude's
+    // own Write/Edit, another session, a hand edit) since the editor loaded
+    // it. Checked before anything is read or written; strict equality is
+    // safe because a float mtimeMs round-trips through JSON exactly.
+    const safeDir = resolve(autoMemoryDir(projectCwd));
+    const statTarget = resolve(safeDir, input.filename);
+    if (!statTarget.startsWith(safeDir + sep)) {
+      return { ok: false, status: 400, error: "invalid filename" };
+    }
+    let currentMs: number;
+    try {
+      currentMs = (await fs.stat(statTarget)).mtimeMs;
+    } catch (err) {
+      const e = err as NodeJS.ErrnoException;
+      if (e.code === "ENOENT") return { ok: false, status: 404, error: "not found" };
+      return { ok: false, status: 500, error: e.message };
+    }
+    if (currentMs !== input.expectedModifiedMs) {
+      return { ok: false, status: 409, error: STALE_MEMORY_ERROR, code: "stale" };
+    }
   }
   const target = join(autoMemoryDir(projectCwd), input.filename);
   let raw: string;
