@@ -46,8 +46,8 @@ async function mockGit(
       json: {
         isRepo: true,
         repoRoot: process.cwd(),
+        // A named branch: the real server only reports `head` when detached.
         branch: "fix/flaky-login",
-        head: "4f2c9e1",
         ahead: 0,
         behind: 0,
         files: [
