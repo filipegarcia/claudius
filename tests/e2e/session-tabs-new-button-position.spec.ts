@@ -36,16 +36,45 @@ async function waitForBoundSession(page: Page, opts: { not?: string } = {}): Pro
   return id!;
 }
 
-/** Rightmost visible tab in the strip (data-tab-hidden="false"). */
-async function lastVisibleTabBox(page: Page) {
-  const visible = page.locator('[data-testid="session-tab"][data-tab-hidden="false"]');
-  const count = await visible.count();
-  expect(count, "at least one visible tab is required for this assertion").toBeGreaterThan(0);
-  // The visible tabs render in document order, so the last in DOM is the
-  // rightmost on screen.
-  const box = await visible.nth(count - 1).boundingBox();
-  expect(box, "last visible tab must have a bounding box").toBeTruthy();
-  return box!;
+type Edge = { left: number; right: number };
+
+/**
+ * Every rect these assertions compare, read in ONE synchronous DOM pass.
+ *
+ * Separate `boundingBox()` calls can straddle a re-layout. A tab's label keeps
+ * resolving after it opens (id prefix "747e8ea9" → "Dec 11 at 8:27 PM", ~9
+ * more mono chars ≈ 63px), and an unread badge can land on it. On CI the
+ * "+" was read 63px right of a tab box read a moment earlier, even though
+ * the "+" (the scroller's next sibling) is flush in every real frame.
+ *
+ * `lastVisibleTab` is the rightmost tab marked `data-tab-hidden="false"`
+ * (tabs render in document order), or null while none is. Right after a tab
+ * opens, the strip smooth-scrolls it into view and can briefly mark every
+ * tab hidden.
+ */
+async function stripGeometry(page: Page) {
+  return page.evaluate(() => {
+    const edge = (el: Element | null | undefined) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right };
+    };
+    const visible = document.querySelectorAll(
+      '[data-testid="session-tab"][data-tab-hidden="false"]',
+    );
+    return {
+      visibleCount: visible.length,
+      lastVisibleTab: edge(visible[visible.length - 1]),
+      plus: edge(document.querySelector('button[title="New session tab"]')),
+      chevron: edge(document.querySelector('[data-testid="session-tabs-overflow"]')),
+      closeAll: edge(document.querySelector('button[title="Close all tabs"]')),
+    };
+  });
+}
+
+/** px between the last visible tab's right edge and the "+" left edge. */
+function plusGap(lastTab: Edge, plus: Edge): number {
+  return plus.left - lastTab.right;
 }
 
 test.describe("Session tabs — '+' button sits flush to the right of the last tab", () => {
@@ -75,38 +104,35 @@ test.describe("Session tabs — '+' button sits flush to the right of the last t
       await newTabBtn.click();
       last = await waitForBoundSession(page, { not: last });
     }
-    const visibleCount = await page
-      .locator('[data-testid="session-tab"][data-tab-hidden="false"]')
-      .count();
-    expect(visibleCount).toBe(3);
+    await expect(
+      page.locator('[data-testid="session-tab"][data-tab-hidden="false"]'),
+    ).toHaveCount(3);
 
     // No chevron expected at this viewport width.
     await expect(page.getByTestId("session-tabs-overflow")).toHaveCount(0);
 
-    const lastTab = await lastVisibleTabBox(page);
-    const plusBox = await newTabBtn.boundingBox();
-    expect(plusBox).toBeTruthy();
-    const closeAllBox = await page
-      .locator('button[title="Close all tabs"]')
-      .boundingBox();
-    expect(closeAllBox).toBeTruthy();
-
-    // ── Assertion 1: "+" hugs the right edge of the last tab.
-    // The new layout places the button as the strip's last child, so its
-    // left edge should be within a couple of pixels of the last tab's
-    // right edge (gap-px on the strip adds 1px between siblings).
-    const gap = plusBox!.x - (lastTab.x + lastTab.width);
-    expect(gap, `expected '+' to sit flush after the last tab — gap was ${gap}px`).toBeLessThan(8);
-    expect(gap, "gap must be non-negative (button is AFTER the tab)").toBeGreaterThanOrEqual(-1);
-
-    // ── Assertion 2: "+" is NOT at the bar's far right.
-    // There must be substantial empty space between the "+" right edge
-    // and the close-all "[x]" left edge.
-    const trailingSpace = closeAllBox!.x - (plusBox!.x + plusBox!.width);
-    expect(
-      trailingSpace,
-      `expected empty space between '+' and '[x]' — was ${trailingSpace}px`,
-    ).toBeGreaterThan(200);
+    // Each sample is one atomic read (see stripGeometry); polling only rides
+    // out the frames where labels / badges are still landing.
+    // ── Assertion 1: "+" hugs the right edge of the last tab. The button is
+    // the scroller's next sibling, so its left edge sits within a couple of
+    // pixels of the last tab's right edge (gap-px adds 1px between siblings).
+    // ── Assertion 2: "+" is NOT at the bar's far right: substantial empty
+    // space between the "+" right edge and the close-all "[x]" left edge.
+    await expect
+      .poll(
+        async () => {
+          const g = await stripGeometry(page);
+          if (!g.lastVisibleTab || !g.plus || !g.closeAll) return "strip not rendered";
+          const gap = plusGap(g.lastVisibleTab, g.plus);
+          if (gap >= 8) return `'+' not flush after the last tab — gap was ${gap}px`;
+          if (gap < -1) return `'+' overlaps the last tab — gap was ${gap}px`;
+          const trailing = g.closeAll.left - g.plus.right;
+          if (trailing <= 200) return `'+' pinned toward the far right — only ${trailing}px before [x]`;
+          return "ok";
+        },
+        { message: "'+' hugs the last tab, with empty space before [x]", timeout: 10_000 },
+      )
+      .toBe("ok");
   });
 
   test("overflow: '+' hugs the last VISIBLE tab and still sits inside the strip", async ({
@@ -145,33 +171,28 @@ test.describe("Session tabs — '+' button sits flush to the right of the last t
       .count();
     expect(hiddenCount, "test only makes sense when something overflowed").toBeGreaterThan(0);
 
-    // Overflow re-measures tab widths asynchronously (ResizeObserver), so the
-    // chevron can appear a frame or two before the last visible tab / "+"
-    // settle. Poll the gap until it converges rather than sampling once.
+    // The strip is still smooth-scrolling the newest tab into view, and while
+    // it does it can mark every tab hidden. The old check ran a hard
+    // expect(visible > 0) inside this poll, and the throw ended the poll on
+    // its first sample (CI: failed 0.1s in, mid-scroll). Report "not yet"
+    // instead and let the poll retry, sampling everything atomically.
+    // ── "+" hugs the last VISIBLE tab and stays to the LEFT of the chevron
+    // and the close-all button.
     await expect
       .poll(
         async () => {
-          const lastTab = await lastVisibleTabBox(page);
-          const plus = await newTabBtn.boundingBox();
-          return plus ? plus.x - (lastTab.x + lastTab.width) : Number.NaN;
+          const g = await stripGeometry(page);
+          if (!g.lastVisibleTab) return "no tab marked visible yet";
+          if (!g.plus || !g.chevron || !g.closeAll) return "strip controls not rendered";
+          const gap = plusGap(g.lastVisibleTab, g.plus);
+          if (gap >= 8) return `'+' not flush after the last visible tab — gap was ${gap}px`;
+          if (gap < -1) return `'+' overlaps the last visible tab — gap was ${gap}px`;
+          if (g.plus.right > g.chevron.left + 1) return "'+' overlaps the chevron";
+          if (g.plus.right >= g.closeAll.left) return "'+' overlaps close-all";
+          return "ok";
         },
-        { message: "expected '+' to sit flush after the last visible tab", timeout: 5_000 },
+        { message: "'+' hugs the last visible tab, inside the strip", timeout: 10_000 },
       )
-      .toBeLessThan(8);
-
-    const lastTab = await lastVisibleTabBox(page);
-    const plusBox = await newTabBtn.boundingBox();
-    const chevronBox = await overflowBtn.boundingBox();
-    const closeAllBox = await page
-      .locator('button[title="Close all tabs"]')
-      .boundingBox();
-    expect(plusBox && chevronBox && closeAllBox).toBeTruthy();
-
-    const gap = plusBox!.x - (lastTab.x + lastTab.width);
-    expect(gap).toBeGreaterThanOrEqual(-1);
-
-    // ── "+" stays to the LEFT of the chevron and the close-all button.
-    expect(plusBox!.x + plusBox!.width).toBeLessThanOrEqual(chevronBox!.x + 1);
-    expect(plusBox!.x + plusBox!.width).toBeLessThan(closeAllBox!.x);
+      .toBe("ok");
   });
 });

@@ -25,6 +25,26 @@ import {
   type Page,
 } from "@playwright/test";
 
+/**
+ * Time-budget multiplier for the packaged smokes: 2 when the x64 app runs on
+ * an Apple-silicon host, so every launch goes through Rosetta (the release
+ * pipeline's `macos-x64-smoke` job), and 1 everywhere else.
+ *
+ * Under Rosetta a cold boot on a slow runner outran the native budget
+ * (v0.3.337.2). Attempt 1 spent its whole 120 s inside `electron.launch`
+ * and never finished attaching to Chromium's DevTools socket. The retry
+ * launched in 37 s, waited 69 s for the main window, and was cut off by the
+ * 150 s test timeout while the titlebar was still rendering: slow, not hung.
+ * Passing x64 tests already take 2.1–2.5 min each against that 150 s cap.
+ * A crash still fails fast; this only stops a slow boot reading as a hang.
+ */
+export const PACKAGED_SLOWDOWN =
+  process.platform === "darwin" &&
+  process.arch === "arm64" &&
+  process.env.CLAUDIUS_PACKAGED_ARCH === "x64"
+    ? 2
+    : 1;
+
 export type LaunchedPackaged = {
   app: ElectronApplication;
   /**
@@ -80,8 +100,9 @@ export async function launchPackaged(
     // launch path rather than papering over it.
     args: [`--user-data-dir=${userData}`],
     // Packaged cold start = require("next") inside the asar + app.prepare()
-    // + first SSR. Generous ceiling so a slow runner doesn't read as a hang.
-    timeout: 120_000,
+    // + first SSR. Generous ceiling so a slow runner doesn't read as a hang
+    // (doubled under Rosetta — see PACKAGED_SLOWDOWN).
+    timeout: 120_000 * PACKAGED_SLOWDOWN,
     env: {
       ...process.env,
       HOME: home,
@@ -131,7 +152,7 @@ export async function launchPackaged(
  */
 export async function waitForMainWindow(
   app: ElectronApplication,
-  timeoutMs = 90_000,
+  timeoutMs = 90_000 * PACKAGED_SLOWDOWN,
 ): Promise<Page> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {

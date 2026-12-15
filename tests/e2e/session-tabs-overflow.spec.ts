@@ -83,34 +83,55 @@ test.describe("Session tabs — overflow scrolls, chevron lists out-of-view tabs
     // poll until the strip stops settling: right after the last tab opens the
     // strip is still scrolling it into view, so a tab can flip hidden/visible
     // between two separate count() calls and make the total read N-1 or N+1.
+    // "Settled" also needs the active tab in view. Mid smooth-scroll the strip
+    // can mark EVERY tab hidden, and the counts still agree with each other
+    // then (0 + 7 === 7, chevron "7"). CI accepted that frame, took 7 as the
+    // expected menu size, and the menu, opened after the scroll landed,
+    // correctly listed 6.
     const tabs = page.locator('[data-testid="session-tab"]');
     const readBuckets = () =>
       tabs.evaluateAll((els) => ({
         visible: els.filter((el) => el.getAttribute("data-tab-hidden") === "false").length,
         hidden: els.filter((el) => el.getAttribute("data-tab-hidden") === "true").length,
+        activeVisible: els.some(
+          (el) =>
+            el.getAttribute("data-tab-active") === "true" &&
+            el.getAttribute("data-tab-hidden") === "false",
+        ),
       }));
     await expect
       .poll(
         async () => {
           const b = await readBuckets();
           const chevron = Number((await overflowBtn.textContent())?.trim());
-          return b.visible + b.hidden === ids.length && b.hidden === chevron;
+          return b.activeVisible && b.visible + b.hidden === ids.length && b.hidden === chevron;
         },
-        { timeout: 5_000 },
+        { timeout: 10_000 },
       )
       .toBe(true);
-    const { hidden: hiddenCount } = await readBuckets();
-    // The active (most recent) tab must be one of the visible ones.
-    const activeVisible = page.locator(
-      '[data-testid="session-tab"][data-tab-active="true"][data-tab-hidden="false"]',
-    );
-    await expect(activeVisible).toHaveCount(1);
 
-    // Open the popover; it lists exactly the hidden ones.
+    // Open the popover; it lists exactly the hidden ones. Compare ids, read
+    // in one DOM pass and polled: a label resolving or a badge landing can
+    // still re-reveal the active tab after this point, shifting what's
+    // hidden, and the menu re-renders from the same state when it does.
     await overflowBtn.click();
     const menu = page.getByTestId("session-tabs-overflow-menu");
     await expect(menu).toBeVisible();
-    await expect(page.getByTestId("session-tabs-overflow-item")).toHaveCount(hiddenCount);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const ids = (sel: string) =>
+              Array.from(document.querySelectorAll(sel), (el) => el.getAttribute("data-tab-id") ?? "")
+                .sort()
+                .join(",");
+            const listed = ids('[data-testid="session-tabs-overflow-item"]');
+            const hidden = ids('[data-testid="session-tab"][data-tab-hidden="true"]');
+            return listed && listed === hidden ? "match" : `menu [${listed}] vs strip-hidden [${hidden}]`;
+          }),
+        { message: "the chevron menu lists exactly the out-of-view tabs", timeout: 10_000 },
+      )
+      .toBe("match");
 
     // Pick one — the first hidden item should be ids[0] (the original session,
     // which got pushed into overflow as new tabs were appended).

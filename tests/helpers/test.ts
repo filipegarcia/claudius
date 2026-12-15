@@ -43,6 +43,52 @@ import { launchElectron, teardownElectron, type LaunchedElectron } from "../elec
 export { expect } from "@playwright/test";
 export type * from "@playwright/test";
 
+/**
+ * Retry API calls that hit a dev-server keep-alive reset.
+ *
+ * Every Playwright APIRequestContext (the `request` fixture, `page.request`,
+ * `playwright.request.newContext()`) sends its calls through ONE process-wide
+ * keep-alive agent (playwright-core's `httpHappyEyeballsAgent`,
+ * `keepAlive: true`). `next dev` closes an idle keep-alive socket after
+ * Node's default 5 s. When a test's first API call picks up that pooled
+ * socket at the moment the server closes it, the call fails with
+ * `read ECONNRESET` within milliseconds, before any route handler runs. This
+ * failed tests in 11 of 16 recent CI e2e runs (1–5 tests each), mostly on a
+ * test's first `GET /api/workspaces` or `PUT /api/sessions/open-tabs`.
+ *
+ * Playwright's `maxRetries` option exists for this: it retries ECONNRESET
+ * only (backing off 250 ms, then 500 ms), and every other error still fails
+ * at once. There's no config-level default, so the worker fixture below
+ * gives every request method a default once per worker. A call that passes
+ * its own `maxRetries` keeps it.
+ */
+const API_RESET_RETRIES = 2;
+const API_METHODS = ["fetch", "get", "head", "post", "put", "patch", "delete"] as const;
+const RETRIES_INSTALLED = Symbol.for("claudius.e2e.apiResetRetries");
+
+type RequestOptions = { maxRetries?: number } & Record<string, unknown>;
+type RequestMethod = (this: unknown, url: unknown, options?: RequestOptions) => Promise<unknown>;
+
+/** Exported for the spec that proves it (`api-reset-retries.spec.ts`). */
+export function installApiResetRetries(proto: object): void {
+  const target = proto as Record<string | symbol, unknown>;
+  if (target[RETRIES_INSTALLED]) return;
+  for (const name of API_METHODS) {
+    const orig = target[name];
+    if (typeof orig !== "function") continue;
+    const wrapped: RequestMethod = function (url, options) {
+      return (orig as RequestMethod).call(this, url, { maxRetries: API_RESET_RETRIES, ...options });
+    };
+    target[name] = wrapped;
+  }
+  target[RETRIES_INSTALLED] = true;
+}
+
+type ClaudiusWorkerFixtures = {
+  /** Auto fixture: installs {@link installApiResetRetries} once per worker. */
+  apiResetRetries: void;
+};
+
 type ClaudiusFixtures = {
   /**
    * True when the current test is running under the `chromium-electron`
@@ -53,7 +99,20 @@ type ClaudiusFixtures = {
   isElectron: boolean;
 };
 
-export const test = base.extend<ClaudiusFixtures>({
+export const test = base.extend<ClaudiusFixtures, ClaudiusWorkerFixtures>({
+  apiResetRetries: [
+    async ({ playwright }, use) => {
+      // Every APIRequestContext shares one class, so patching the prototype
+      // of a throwaway context covers `request`, `page.request` and any
+      // context a spec creates itself.
+      const probe = await playwright.request.newContext();
+      installApiResetRetries(Object.getPrototypeOf(probe));
+      await probe.dispose();
+      await use();
+    },
+    { scope: "worker", auto: true },
+  ],
+
   isElectron: async ({}, use, testInfo) => {
     await use(testInfo.project.name === "chromium-electron");
   },
