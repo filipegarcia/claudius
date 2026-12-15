@@ -84,7 +84,7 @@ export function encodingReadOnlyReason(
     detected.guess === "legacy"
       ? `isn't saved as UTF-8 (likely Windows-1252, Shift-JIS or GBK)`
       : detected.guess === "binary"
-        ? "contains NUL bytes (binary, or UTF-16 without a byte-order mark)"
+        ? "contains NUL bytes (binary, or UTF-16 Claudius couldn't identify)"
         : `is saved as ${detected.label}`;
   return `This ${fileName} ${what}. Claudius opens it read-only so saving can't corrupt it.`;
 }

@@ -133,21 +133,27 @@ export default function SessionDetailPage() {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.text();
     };
+    // `ClipboardItem` with a promise keeps the click's user activation
+    // while the transcript loads (Safari drops it across an `await` before
+    // `writeText`); fall back to `writeText` where it's missing or the
+    // browser refuses a promised value.
+    const viaItem = async () => {
+      const blob = fetchText().then((t) => new Blob([t], { type: "text/plain" }));
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+    };
+    const viaText = async () => navigator.clipboard.writeText(await fetchText());
     try {
-      // `ClipboardItem` with a promise keeps the click's user activation
-      // while the transcript loads (Safari drops it across an `await`
-      // before `writeText`); fall back to `writeText` where it's missing.
-      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
-        const blob = fetchText().then((t) => new Blob([t], { type: "text/plain" }));
-        await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+      if (!navigator.clipboard) throw new Error("clipboard unavailable");
+      if (typeof ClipboardItem !== "undefined" && typeof navigator.clipboard.write === "function") {
+        await viaItem().catch(viaText);
       } else {
-        await navigator.clipboard.writeText(await fetchText());
+        await viaText();
       }
       setCopyState("copied");
     } catch {
       setCopyState("failed");
     }
-    copyResetRef.current = window.setTimeout(() => setCopyState("idle"), 2000);
+    copyResetRef.current = window.setTimeout(() => setCopyState("idle"), 1500);
   };
 
   const onForkFull = async () => {
@@ -245,13 +251,17 @@ export default function SessionDetailPage() {
               onClick={onCopyConversation}
               disabled={copyState === "copying"}
               data-testid="session-copy-conversation"
-              title="Copy the whole conversation as plain text (the same text Export downloads)"
+              title={
+                copyState === "failed"
+                  ? "Couldn't copy — the clipboard may be unavailable here (it needs https or localhost). Use Export to download it instead."
+                  : "Copy the whole conversation as plain text (the same text Export downloads)"
+              }
               className={cn(
                 "flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-0.5 hover:bg-[var(--panel)]",
                 copyState === "failed" && "border-red-500/30 text-red-300",
               )}
             >
-              {copyState === "copied" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+              {copyState === "copied" ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
               <span aria-live="polite">
                 {copyState === "copied"
                   ? "Copied"
