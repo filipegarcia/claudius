@@ -49,7 +49,7 @@ export async function getPrStatus(cwd: string): Promise<PrBadge | null> {
     if (host === "github") {
       const { stdout } = await execFileP(
         "gh",
-        ["pr", "view", branch, "--json", "number,state,isDraft,statusCheckRollup,title,url"],
+        ["pr", "view", branch, "--json", "number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid"],
         {
           cwd,
           timeout: EXEC_TIMEOUT_MS,

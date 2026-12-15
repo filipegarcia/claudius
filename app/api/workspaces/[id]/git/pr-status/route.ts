@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getWorkspace } from "@/lib/server/workspaces-store";
 import { customizationSrcDir, getCustomization } from "@/lib/server/customizations-store";
 import { getPrStatus } from "@/lib/server/pr-status";
+import { getBaseDivergence } from "@/lib/server/git";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +13,10 @@ export const dynamic = "force-dynamic";
  * registry (not a client-supplied path). `{ badge: null }` when there's no
  * open PR/MR, the CLI is missing/unauthenticated, or the remote isn't a
  * recognized host — the UI then shows nothing.
+ *
+ * CC 2.1.348 — also `base`: how far the branch is behind its base (the PR's
+ * base branch, else the remote's default) and whether an open PR has commits
+ * to pull. `null` when there's no base to compare against.
  */
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -26,5 +31,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     rootPath = ws.rootPath;
   }
   const badge = await getPrStatus(rootPath);
-  return NextResponse.json({ badge });
+  const open = badge && (badge.state === "open" || badge.state === "draft");
+  const base = await getBaseDivergence(rootPath, {
+    prBase: badge?.baseRefName,
+    prHeadOid: open ? badge?.headRefOid : undefined,
+  });
+  return NextResponse.json({ badge, base });
 }

@@ -33,6 +33,7 @@ import { useWorkspaces } from "@/lib/client/useWorkspaces";
 import { useGitStatus } from "@/lib/client/useGitStatus";
 import { renderCommitPrefix } from "@/lib/shared/commit-prefix";
 import { prBadgeLabel, type PrBadge } from "@/lib/shared/pr-badge";
+import { baseDivergenceLabel, type BaseDivergence } from "@/lib/shared/base-divergence";
 import { cn } from "@/lib/utils/cn";
 
 type DiffPayload = { diff: string; binary: boolean };
@@ -121,18 +122,30 @@ export default function GitPage() {
     setLastPrKey(prKey);
     setPrBadge(null);
   }
+  // CC 2.1.348 parity — how far the branch is behind its base (the PR's base,
+  // else the remote's default branch) and whether the open PR has commits to
+  // pull. Rides on the same request; cleared with the badge on a branch
+  // change, and re-read when HEAD or the upstream counts move (a Fetch, Pull
+  // or commit) so the chips don't go stale.
+  const [baseDivergence, setBaseDivergence] = useState<BaseDivergence | null>(null);
+  if (lastPrKey !== prKey && baseDivergence) setBaseDivergence(null);
+  const prRefreshKey = prKey ? `${prKey}|${data?.head ?? ""}|${data?.ahead ?? 0}|${data?.behind ?? 0}` : "";
   useEffect(() => {
-    if (!prKey) return;
+    if (!prRefreshKey) return;
     const controller = new AbortController();
     fetch(`/api/workspaces/${wsId}/git/pr-status`, { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
-      .then((j: { badge?: PrBadge | null } | null) => setPrBadge(j?.badge ?? null))
+      .then((j: { badge?: PrBadge | null; base?: BaseDivergence | null } | null) => {
+        setPrBadge(j?.badge ?? null);
+        setBaseDivergence(j?.base ?? null);
+      })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
         setPrBadge(null);
+        setBaseDivergence(null);
       });
     return () => controller.abort();
-  }, [prKey, wsId]);
+  }, [prRefreshKey, wsId]);
 
   // IntelliJ-style: rows have checkboxes, not just radios. The selection set
   // is the "what will get committed" set; ChangesList drives this.
@@ -1551,7 +1564,13 @@ export default function GitPage() {
           <span className="opacity-50">·</span>
           <GitBranch className="h-3.5 w-3.5 text-[var(--muted)]" />
           <span className="font-medium">Git</span>
-          {active && <span className="font-mono text-[var(--muted)]">{active.rootPath}</span>}
+          {active && (
+            // min-w-0 + truncate: a long path gives way to the branch chips
+            // (CC 2.1.348) instead of pushing the toolbar off-screen.
+            <span className="min-w-0 truncate font-mono text-[var(--muted)]" title={active.rootPath}>
+              {active.rootPath}
+            </span>
+          )}
           {data?.isRepo && (
             <>
               <span className="opacity-50">·</span>
@@ -1607,6 +1626,25 @@ export default function GitPage() {
               {prBadge.checks === "failing" && <span className="text-red-400">✗</span>}
               {prBadge.checks === "pending" && <span className="text-amber-400">•</span>}
             </a>
+          )}
+          {baseDivergence && baseDivergence.behind > 0 && (
+            <span
+              data-testid="git-behind-base"
+              title={baseDivergenceLabel(baseDivergence).title}
+              className="shrink-0 whitespace-nowrap rounded bg-[var(--panel-2)] px-1.5 py-0.5 font-mono text-[10px] text-amber-300/90"
+            >
+              {baseDivergenceLabel(baseDivergence).text}
+            </span>
+          )}
+          {baseDivergence?.prHasNewCommits && (
+            <span
+              data-testid="git-pr-new-commits"
+              title="The pull request has new commits this branch doesn't have yet. Fetch, then Pull to bring them in."
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-sky-400/40 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+            >
+              <CloudDownload className="h-3 w-3" />
+              New commits
+            </span>
           )}
           <div className="ml-auto flex items-center gap-1">
             <button

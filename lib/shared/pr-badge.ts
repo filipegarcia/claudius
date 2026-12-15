@@ -17,6 +17,10 @@ export type PrBadge = {
   title?: string;
   state: PrState;
   checks: PrChecks;
+  /** CC 2.1.348 — the branch the PR/MR merges into (`baseRefName` / `target_branch`). */
+  baseRefName?: string;
+  /** CC 2.1.348 — the PR/MR's head commit (`headRefOid` / `sha`), to spot commits to pull. */
+  headRefOid?: string;
 };
 
 function asRecord(v: unknown): Record<string, unknown> | null {
@@ -24,7 +28,7 @@ function asRecord(v: unknown): Record<string, unknown> | null {
 }
 
 /**
- * Normalize `gh pr view --json number,state,isDraft,statusCheckRollup,title,url`
+ * Normalize `gh pr view --json number,state,isDraft,statusCheckRollup,title,url,baseRefName,headRefOid`
  * output into a {@link PrBadge}. Returns `null` for an unusable shape (no number).
  * GitHub `state` is OPEN/MERGED/CLOSED; a draft OPEN PR reports `isDraft:true`.
  * The rollup is an array of check runs; failing beats pending beats passing.
@@ -67,6 +71,8 @@ export function normalizeGithubPr(raw: unknown): PrBadge | null {
     title: typeof o.title === "string" ? o.title : undefined,
     state,
     checks,
+    ...(typeof o.baseRefName === "string" && o.baseRefName ? { baseRefName: o.baseRefName } : {}),
+    ...(typeof o.headRefOid === "string" && o.headRefOid ? { headRefOid: o.headRefOid } : {}),
   };
 }
 
@@ -102,6 +108,8 @@ export function normalizeGitlabMr(raw: unknown): PrBadge | null {
     title: typeof o.title === "string" ? o.title : undefined,
     state,
     checks,
+    ...(typeof o.target_branch === "string" && o.target_branch ? { baseRefName: o.target_branch } : {}),
+    ...(typeof o.sha === "string" && o.sha ? { headRefOid: o.sha } : {}),
   };
 }
 
