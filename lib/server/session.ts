@@ -2005,6 +2005,14 @@ export class Session {
    * sessions see the user's name instead of a generated one.
    */
   private pendingTitleMirror: string | null = null;
+  /**
+   * CC 2.1.348 parity — "Fixed a session rename … sometimes reverting to the
+   * old name". Bumped when a rename starts and again when it lands, so an
+   * async title lookup (`sendFreshTitle` on every subscribe, the start-up
+   * load) that began before the rename finished can tell its result is stale
+   * and doesn't overwrite — and re-broadcast — the old name.
+   */
+  private titleSeq = 0;
 
   private inputQueue = new AsyncQueue<SDKUserMessage>();
   private query: Query | null = null;
@@ -2982,10 +2990,12 @@ export class Session {
       // `resolveSessionTitle` for the precedence — we never derive a title
       // from prompt text.
       try {
+        const seq = this.titleSeq;
         const local = await getSessionTitle(this.cwd, this.resumeFrom);
         const info = local ? null : await getSessionInfo(this.resumeFrom, { dir: this.cwd });
         const next = resolveSessionTitle({ local, info });
-        if (next) this.title = next;
+        // CC 2.1.348 — a rename made while this was loading wins.
+        if (next && seq === this.titleSeq) this.title = next;
       } catch {
         // non-fatal — header just shows the prefix fallback
       }
@@ -3915,6 +3925,7 @@ export class Session {
   async rename(title: string): Promise<{ ok: true; warning?: string } | { ok: false; error: string }> {
     const trimmed = title.trim();
     if (!trimmed) return { ok: false, error: "title required" };
+    this.titleSeq += 1;
     // The sessions index is authoritative — it works regardless of whether
     // the SDK's JSONL exists yet. If this throws we fail the whole
     // operation; the user sees the error and the title doesn't change.
@@ -3951,6 +3962,7 @@ export class Session {
       this.pendingTitleMirror = toldEngine ? null : trimmed;
     }
     this.title = trimmed;
+    this.titleSeq += 1;
     this.broadcast({ type: "session_title", title: trimmed });
     return warning ? { ok: true, warning } : { ok: true };
   }
@@ -9049,6 +9061,9 @@ export class Session {
 
   private async sendFreshTitle(fn: Subscriber): Promise<void> {
     try {
+      // CC 2.1.348 — snapshot before the awaits: a rename that starts or
+      // lands while we look the title up makes our answer stale.
+      const seq = this.titleSeq;
       // Local rename store wins — that's the authoritative override for
       // titles set inside Claudius (and survives across SDK weirdness).
       const local = await getSessionTitle(this.cwd, this.id).catch(() => null);
@@ -9060,7 +9075,11 @@ export class Session {
       // reload / late subscribe can no longer morph the title into the
       // last user message.
       const next = resolveSessionTitle({ local, info });
-      if (next && next !== this.title) {
+      if (seq !== this.titleSeq) {
+        // A rename moved the title while we were reading the old one — don't
+        // revert it. Just echo the current name to this subscriber.
+        if (this.title) fn({ type: "session_title", title: this.title });
+      } else if (next && next !== this.title) {
         // Title moved (e.g. TUI rename arrived after start()). Broadcast
         // to every subscriber and persist into the index.
         this.title = next;
