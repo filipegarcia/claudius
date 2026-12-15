@@ -54,7 +54,10 @@ describe("detectTextEncoding", () => {
   test("UTF-32 BOMs and BOM-less NUL-bearing bytes are unsupported", () => {
     expect(detectTextEncoding(bytes(0xff, 0xfe, 0x00, 0x00, 0x68, 0, 0, 0))).toMatchObject({ guess: "utf-32" });
     expect(detectTextEncoding(bytes(0x89, 0x50, 0x4e, 0x47, 0x00, 0x00))).toMatchObject({ guess: "binary" });
-    expect(detectTextEncoding(utf16le("no bom"))).toMatchObject({ encoding: "unsupported", guess: "binary" });
+    // CC 2.1.348 — BOM-less UTF-16 text is no longer lumped in with binary:
+    // it's still unsupported (read-only) but previews as text. See
+    // cc-parity-2.1.348-utf16-nobom.test.ts.
+    expect(detectTextEncoding(utf16le("no bom"))).toMatchObject({ encoding: "unsupported", guess: "utf-16le-nobom" });
   });
 
   test("a UTF-16LE BOM over an odd byte count is not editable", () => {
