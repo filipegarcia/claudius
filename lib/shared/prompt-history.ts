@@ -25,7 +25,11 @@ export type SentPromptEntry<I extends HistoryImage = HistoryImage> = {
 };
 
 /** The part of an attached image prompt history cares about. */
-export type HistoryImage = { ordinal: number };
+export type HistoryImage = { ordinal: number; data?: string };
+
+function sameImages(a: readonly HistoryImage[], b: readonly HistoryImage[]): boolean {
+  return a.length === b.length && a.every((im, i) => im.data === b[i].data);
+}
 
 /**
  * One recall entry. `images` holds the attachments whose `[Image #N]` token
@@ -94,12 +98,17 @@ export function buildPromptHistoryEntries<I extends HistoryImage>(
   const push = (entry: PromptHistoryEntry<I>) => {
     if (!entry.text && entry.images.length === 0) return;
     const prev = out[out.length - 1];
-    // A lifted text (no images) right after the same prompt sent with images
-    // still collapses — compare like-for-like, tokens stripped.
+    // Consecutive duplicates collapse, compared like-for-like (tokens
+    // stripped) — so a lifted text (no images) right after the same prompt
+    // sent with images still collapses, keeping the copy with the images.
+    // The same words sent again with a *different* screenshot are a new
+    // entry, not a duplicate: recall must not re-attach the older image.
     if (prev && normalizeHistoryText(prev.text) === normalizeHistoryText(entry.text)) {
-      // Keep whichever copy carries the images.
-      if (entry.images.length > prev.images.length) out[out.length - 1] = entry;
-      return;
+      if (entry.images.length === 0) return;
+      if (prev.images.length === 0 || sameImages(prev.images, entry.images)) {
+        out[out.length - 1] = entry;
+        return;
+      }
     }
     out.push(entry);
   };

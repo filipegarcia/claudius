@@ -2645,8 +2645,9 @@ export default function ChatSurface({
   // ── Prompt history (shell-style recall) ─────────────────────────────────
   // The previously sent user prompts, oldest → newest, for the composer's
   // Cmd/Ctrl+↑/↓ recall. We flatten each user message's text blocks and hand
-  // them to `buildPromptHistoryEntries`, which strips the `[Image #N]` attachment
-  // tokens, drops empties, and collapses consecutive duplicates so repeated
+  // them to `buildPromptHistoryEntries`, which strips the `[Image #N]`
+  // attachment tokens that have no image to re-attach (CC 2.1.348 keeps the
+  // rest), drops empties, and collapses consecutive duplicates so repeated
   // re-runs don't pad the history. CC 2.1.295 parity — queued messages lifted
   // back into the composer this session are merged in chronologically too.
   const liftedForSession = session.sessionId ? liftedHistory[session.sessionId] : undefined;

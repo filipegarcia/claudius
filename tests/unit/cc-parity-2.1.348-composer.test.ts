@@ -95,3 +95,39 @@ describe("buildPromptHistoryEntries — images ride along (CC 2.1.348)", () => {
     expect(down).toMatchObject({ kind: "show", text: "half-written", draft: true });
   });
 });
+
+describe("buildPromptHistoryEntries — duplicate collapse with images (CC 2.1.348 review)", () => {
+  type DImg = { ordinal: number; data: string };
+  const shot = (data: string): DImg => ({ ordinal: 1, data });
+
+  test("the same words with a newer screenshot are a new entry, not a duplicate", () => {
+    const entries = buildPromptHistoryEntries<DImg>([
+      { text: "[Image #1] still broken", images: [shot("C")] },
+      { text: "[Image #1] still broken", images: [shot("D")] },
+    ]);
+    expect(entries.map((e) => e.images[0]?.data)).toEqual(["C", "D"]);
+  });
+
+  test("an identical re-send (same image) still collapses", () => {
+    const entries = buildPromptHistoryEntries<DImg>([
+      { text: "[Image #1] still broken", images: [shot("C")] },
+      { text: "[Image #1] still broken", images: [shot("C")] },
+    ]);
+    expect(entries).toHaveLength(1);
+  });
+
+  test("a text-only copy after the image copy keeps the image copy; the reverse upgrades to it", () => {
+    expect(
+      buildPromptHistoryEntries<DImg>([
+        { text: "[Image #1] look", images: [shot("C")] },
+        { text: "look" },
+      ]),
+    ).toEqual([{ text: "[Image #1] look", images: [shot("C")] }]);
+    expect(
+      buildPromptHistoryEntries<DImg>([
+        { text: "look" },
+        { text: "[Image #1] look", images: [shot("C")] },
+      ]),
+    ).toEqual([{ text: "[Image #1] look", images: [shot("C")] }]);
+  });
+});
