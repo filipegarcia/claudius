@@ -15,13 +15,24 @@
  * (`  // note`, or a `/*` block comment) isn't a command, so it keeps its
  * indent too (CC 2.1.347).
  *
+ * CC 2.1.348 parity — "Fixed a stray space being added to the prompt when a
+ * new line follows a pasted image". A pasted image goes in as `[Image #N] `
+ * (with a trailing space, so typed text doesn't glue onto the token). A
+ * Shift+Enter right after it left `[Image #1] \nnext line`, and the model got
+ * a text block starting with `" \n"`. The space after an image token is
+ * dropped when a line break follows it.
+ *
  * Idempotent, so the queue path (`enqueue`) can apply it again to text the
  * composer already shaped.
  */
 const COMMAND_HEAD_RE = /^\/[^\s/*]/;
+const IMAGE_TOKEN_SPACE_BEFORE_NEWLINE_RE = /(\[Image #\d+\])[ \t]+(?=\r?\n)/g;
 
 export function outgoingPromptText(text: string): string {
   const trimmed = text.trim();
   if (COMMAND_HEAD_RE.test(trimmed) || trimmed.startsWith("!")) return trimmed;
-  return text.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
+  return text
+    .replace(IMAGE_TOKEN_SPACE_BEFORE_NEWLINE_RE, "$1")
+    .replace(/^(?:[ \t]*\r?\n)+/, "")
+    .trimEnd();
 }
