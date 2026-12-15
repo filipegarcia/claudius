@@ -44,6 +44,16 @@ export type PermissionRequestEvent = {
    */
   autoModeUnchecked?: true;
   /**
+   * CC 2.1.347 — "a prompt to allow an action that auto mode blocked, shown
+   * when Claude stops without it". Claude is NOT waiting on this answer (the
+   * turn that tried the call has ended), so the card docks above the composer
+   * instead of covering it, and the ask doesn't hold up the next message.
+   * Allowing still lets the engine run the action. Forwarded from
+   * `canUseTool`'s options (`nonBlocking`, sent at runtime but left out of the
+   * SDK's public type).
+   */
+  nonBlocking?: true;
+  /**
    * CC 2.1.235 — the narrow permission rules an "Always allow" click will
    * write, derived from the SDK's `canUseTool` `suggestions` (e.g.
    * `Bash(git status:*)` rather than a blanket `Bash` grant). Shown next to

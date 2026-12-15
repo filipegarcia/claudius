@@ -14,7 +14,13 @@ import { join, resolve } from "node:path";
  * take effect. Empty / whitespace-only values count as unset, matching the
  * engine's own fallback to `~/.claude`.
  *
- * Scope: only the Memory page's user CLAUDE.md uses this. The account-profile
+ * CC 2.1.347 parity — "Changed (breaking) CLAUDE_CONFIG_DIR: when it's set,
+ * ~/.claude instructions stop loading … link its rules to ~/.claude/rules".
+ * User rules (`rulesDir("user")` in rules.ts → `<this dir>/rules`) follow it
+ * too, so the Memory page and /doctor list the rules the engine loads.
+ *
+ * Scope: only the Memory page's user CLAUDE.md and user rules (plus /doctor's
+ * rule-size check, which reads them through rules.ts) use this. The account-profile
  * mirror (`realClaudeDir` in accounts-store.ts) and the other Claudius
  * readers of `~/.claude` (settings, agents, skills, projects/) still use the
  * default dir; switching the mirror would re-point every profile's

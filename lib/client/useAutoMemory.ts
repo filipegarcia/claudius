@@ -45,15 +45,20 @@ export function useAutoMemory(cwd: string | null) {
     setRefetchTrigger((n) => n + 1);
   }, []);
 
+  /**
+   * CC 2.1.347 — returns the file's `modifiedMs` (mtime) with its content so
+   * the editor can send it back as `expectedModifiedMs` and a save against a
+   * memory that changed on disk since is refused instead of clobbering it.
+   */
   const readFile = useCallback(
-    async (name: string): Promise<string | null> => {
+    async (name: string): Promise<{ content: string; modifiedMs: number } | null> => {
       if (!cwd) return null;
       const res = await fetch(
         `/api/memory/auto?cwd=${encodeURIComponent(cwd)}&file=${encodeURIComponent(name)}`,
       );
       if (!res.ok) return null;
-      const data = (await res.json()) as { name: string; content: string };
-      return data.content;
+      const data = (await res.json()) as { name: string; content: string; modifiedMs: number };
+      return { content: data.content, modifiedMs: data.modifiedMs };
     },
     [cwd],
   );
@@ -86,8 +91,14 @@ export function useAutoMemory(cwd: string | null) {
   const updateMemory = useCallback(
     async (
       filename: string,
-      input: { description?: string; type?: "user" | "feedback" | "project" | "reference"; body?: string },
-    ): Promise<{ ok: true } | { ok: false; status: number; error: string }> => {
+      input: {
+        description?: string;
+        type?: "user" | "feedback" | "project" | "reference";
+        body?: string;
+        /** CC 2.1.347 — the `modifiedMs` from `readFile`; a mismatch → 409 `stale`. */
+        expectedModifiedMs?: number;
+      },
+    ): Promise<{ ok: true } | { ok: false; status: number; error: string; stale?: boolean }> => {
       if (!cwd) return { ok: false, status: 0, error: "no cwd" };
       const res = await fetch(
         `/api/memory/auto?cwd=${encodeURIComponent(cwd)}&filename=${encodeURIComponent(filename)}`,
@@ -98,8 +109,13 @@ export function useAutoMemory(cwd: string | null) {
         },
       );
       if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        return { ok: false, status: res.status, error: err.error ?? `HTTP ${res.status}` };
+        const err = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+        return {
+          ok: false,
+          status: res.status,
+          error: err.error ?? `HTTP ${res.status}`,
+          stale: res.status === 409 && err.code === "stale",
+        };
       }
       refresh();
       return { ok: true };

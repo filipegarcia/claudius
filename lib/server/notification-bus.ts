@@ -684,7 +684,10 @@ export function mapEventToKind(
     case "permission_request":
       return {
         kind: "permission_request",
-        title: waitingIn("Claude needs permission"),
+        // CC 2.1.347 — a non-blocking ask (an action auto mode blocked,
+        // offered after Claude finished without it): Claude doesn't need
+        // anything to carry on, so don't say it does.
+        title: waitingIn(event.nonBlocking ? "Auto mode blocked an action" : "Claude needs permission"),
         body: event.title ?? event.toolName,
         payload: {
           toolName: event.toolName,
@@ -784,7 +787,11 @@ export function mapEventToKind(
         title:
           event.status === "success"
             ? "Scheduled run finished"
-            : `Scheduled run ${event.status}`,
+            : // CC 2.1.347 — a run that ended on a question isn't done. Past
+              // tense: the run is over and there is nowhere to answer it.
+              event.status === "needs_input"
+              ? "Scheduled run stopped on a question"
+              : `Scheduled run ${event.status}`,
         body: event.note ?? undefined,
         payload: {
           status: event.status,

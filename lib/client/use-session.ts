@@ -41,6 +41,7 @@ import type {
 import type { Tip } from "@/lib/shared/tips";
 import type { ApiRetryState } from "@/lib/client/api-retry";
 import { costFromTokens } from "@/lib/shared/cost-pricing";
+import { promptCacheTouchAt, promptCacheTtlFromUsage, type PromptCacheTtl } from "@/lib/shared/prompt-cache";
 import {
   isForkedCopy,
   readCronMaxAgeMs,
@@ -144,6 +145,7 @@ import {
 import { stripSubagentHandBackFrame } from "@/lib/shared/subagent-handback";
 import { isSessionUrlPath } from "@/lib/shared/chat-window-path";
 import { coerceToolInput } from "@/lib/shared/tool-input";
+import { outgoingPromptText } from "@/lib/shared/outgoing-prompt-text";
 
 type SDKContentBlock =
   | { type: "text"; text: string }
@@ -1195,6 +1197,22 @@ export function useSession(opts?: {
   // no-op instead of resetting the clock mid-turn.
   const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null);
   const [lastTurnCompletedAt, setLastTurnCompletedAt] = useState<number | null>(null);
+  // CC 2.1.347 — the 5m/1h bucket the last main-thread cache write landed in
+  // (from `usage.cache_creation`), for the status line's "cache Nm" chip. Only
+  // moved by a call that actually wrote to cache, so a pure cache hit keeps the
+  // last known value; subagent calls are ignored (they run on
+  // `subagentPromptCacheTtl`, not the main conversation's TTL).
+  const [observedPromptCacheTtl, setObservedPromptCacheTtl] = useState<PromptCacheTtl | null>(null);
+  // CC 2.1.347 — epoch ms the last real (non-`<synthetic>`) main-thread API
+  // call read from or wrote to the prompt cache, taken from its stream start.
+  // The chip counts down from here rather than from the newest message: a
+  // turn that fails before reaching the model still adds bubbles but leaves
+  // the cache untouched. Cleared on compaction / conversation reset, since the
+  // next request runs on a new prefix and won't hit the old one.
+  const [promptCacheTouchedAt, setPromptCacheTouchedAt] = useState<number | null>(null);
+  // Main-thread `message_start` time per Anthropic message id, consumed by the
+  // terminal assistant event to stamp `promptCacheTouchedAt`.
+  const promptCacheStreamStartRef = useRef<Map<string, number>>(new Map());
   // tabId of whichever client currently holds the write lock for this session.
   // Null means no holder is registered (no live subscriber sent a tabId yet).
   // readOnly is derived: holderId !== null && holderId !== myTabId.
@@ -1216,6 +1234,14 @@ export function useSession(opts?: {
   const [pendingAsks, setPendingAsks] = useState<AskUserQuestionEvent[]>([]);
   const [pendingElicitations, setPendingElicitations] = useState<McpElicitationRequestEvent[]>([]);
   const pendingPermission = pendingPermissions[0] ?? null;
+  // CC 2.1.347 — a non-blocking ask (an action auto mode blocked, offered
+  // after the turn ended) docks above the composer while Claude carries on,
+  // so it can't be the modal's head: a blocking ask raised behind it would
+  // otherwise sit unseen and stall the turn. Split the queue by kind; each
+  // half keeps its FIFO order.
+  const blockingPermissions = useMemo(() => pendingPermissions.filter((p) => !p.nonBlocking), [pendingPermissions]);
+  const pendingBlockingPermission = blockingPermissions[0] ?? null;
+  const pendingNonBlockingPermission = pendingPermissions.find((p) => p.nonBlocking) ?? null;
   const pendingAsk = pendingAsks[0] ?? null;
   const pendingElicitation = pendingElicitations[0] ?? null;
   // Ids of prompts this tab has seen leave (answered here, or
@@ -2006,6 +2032,9 @@ export function useSession(opts?: {
     pendingRef.current = false;
     setTurnStartedAt(null);
     setLastTurnCompletedAt(null);
+    setObservedPromptCacheTtl(null);
+    setPromptCacheTouchedAt(null);
+    promptCacheStreamStartRef.current.clear();
     setMessages([]);
     setSystemEntries([]);
     setToolProgress({});
@@ -3083,6 +3112,10 @@ export function useSession(opts?: {
             output_tokens?: number;
             cache_read_input_tokens?: number;
             cache_creation_input_tokens?: number;
+            cache_creation?: {
+              ephemeral_5m_input_tokens?: number;
+              ephemeral_1h_input_tokens?: number;
+            } | null;
           };
         };
         const sdkUuid = msg.uuid;
@@ -3190,6 +3223,21 @@ export function useSession(opts?: {
           }
           // Don't override the main lastAssistantUuid — deltas anchor to top-level.
           return;
+        }
+        // CC 2.1.347 — main-thread only (after the subagent return above):
+        // remember which TTL bucket this call's cache write used.
+        const cacheTtl = promptCacheTtlFromUsage(beta.usage);
+        if (cacheTtl) setObservedPromptCacheTtl(cacheTtl);
+        // …and when it last touched the cache (real calls with a cache read or
+        // write only; stream-start time preferred over this envelope's).
+        const cacheTouchAt = promptCacheTouchAt({
+          model: (beta as { model?: string }).model,
+          usage: beta.usage,
+          streamStartAt: promptCacheStreamStartRef.current.get(messageId),
+          at: ev.at,
+        });
+        if (cacheTouchAt !== null) {
+          setPromptCacheTouchedAt((prev) => (prev !== null && prev >= cacheTouchAt ? prev : cacheTouchAt));
         }
         // Hard rate-limit hit. The SDK reports the *wall* as an assistant
         // message ("You've hit your session limit · resets …") rather than a
@@ -3607,6 +3655,11 @@ export function useSession(opts?: {
             updateEffortWait(effortRequestStarted(effortWaitRef.current));
           }
           scopeMessageIdRef.current.set(scopeKey, evt.message.id);
+          // CC 2.1.347 — the cache is refreshed when the request is served, so
+          // remember when the main-thread stream started for the chip.
+          if (subagentParent === null && typeof ev.at === "number") {
+            promptCacheStreamStartRef.current.set(evt.message.id, ev.at);
+          }
           // Initialize a (possibly empty) scratch so subsequent
           // content_block_start events have a slot. No bubble yet — we wait
           // for the first content_block_start so an empty placeholder bubble
@@ -4128,6 +4181,9 @@ export function useSession(opts?: {
           ) {
             const uuid = (msg as { uuid?: string }).uuid ?? crypto.randomUUID();
             const anchor = lastAssistantUuidRef.current;
+            // CC 2.1.347 — on resume this record is the only compaction marker;
+            // the old cached prefix is gone, so drop the chip's timestamp.
+            setPromptCacheTouchedAt(null);
             // The record content IS the full compaction summary — capture it so
             // the divider can expand it on demand (the CLI's ctrl+o view).
             let summaryText = "";
@@ -4738,6 +4794,9 @@ export function useSession(opts?: {
               (sysAny as { compactMetadata?: unknown }).compactMetadata,
           );
           pendingCompactRef.current = false;
+          // CC 2.1.347 — the next request runs on the summary, not the old
+          // cached prefix: stop counting down for it.
+          setPromptCacheTouchedAt(null);
           setSystemEntries((prev) =>
             mergeCompactBoundary(
               // CC 2.1.336 — a compaction landed: drop any earlier failure line.
@@ -5333,6 +5392,8 @@ export function useSession(opts?: {
           timestamp?: string;
         };
         const anchor = lastAssistantUuidRef.current;
+        // CC 2.1.347 — a fresh conversation won't hit the old cached prefix.
+        setPromptCacheTouchedAt(null);
         setSystemEntries((prev) => [
           ...prev,
           {
@@ -6238,9 +6299,11 @@ export function useSession(opts?: {
   const enqueue = useCallback(
     async (text: string, images?: AttachedImage[]): Promise<SendResult> => {
       const id = sessionIdRef.current;
-      const trimmed = text.trim();
-      if (!trimmed && (!images || images.length === 0)) return { ok: true };
+      if (!text.trim() && (!images || images.length === 0)) return { ok: true };
       if (!id) return { ok: false, error: "no session" };
+      // CC 2.1.347 — a staged message keeps its first line's indentation too
+      // (pasted code), like a direct send; see `outgoingPromptText`.
+      const outgoing = outgoingPromptText(text);
       // Explicit "stage this for later" — bypass the server's idle check
       // with `forceQueue: true` so a fresh send doesn't sneak in front of
       // the already-staged item. The `queue:updated` SSE echo will paint
@@ -6250,7 +6313,7 @@ export function useSession(opts?: {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            text: trimmed,
+            text: outgoing,
             ...(images && images.length ? { images } : {}),
             forceQueue: true,
           }),
@@ -7274,6 +7337,8 @@ export function useSession(opts?: {
     backgroundTasks,
     turnStartedAt,
     lastTurnCompletedAt,
+    observedPromptCacheTtl,
+    promptCacheTouchedAt,
     readOnly: holderTabId !== null && holderTabId !== myTabId,
     takeOver,
     messages: sortedMessages,
@@ -7284,6 +7349,9 @@ export function useSession(opts?: {
     queue,
     pendingPermission,
     pendingPermissionCount: pendingPermissions.length,
+    pendingBlockingPermission,
+    pendingBlockingPermissionCount: blockingPermissions.length,
+    pendingNonBlockingPermission,
     pendingAsk,
     pendingAskCount: pendingAsks.length,
     pendingElicitation,

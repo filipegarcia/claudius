@@ -35,7 +35,12 @@ export type Job = {
   lastSkipAt?: number;
 };
 
-export type RunStatus = "running" | "success" | "error" | "cancelled" | "skipped";
+/**
+ * CC 2.1.347 — "Fixed scheduled tasks showing a run as completed when it had
+ * ended with a question from Claude": `needs_input` is a finished run that
+ * stopped on a question nobody could answer (see `questionRunNote`).
+ */
+export type RunStatus = "running" | "success" | "error" | "cancelled" | "skipped" | "needs_input";
 
 export type Run = {
   id: string;

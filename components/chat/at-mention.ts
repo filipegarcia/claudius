@@ -159,3 +159,98 @@ export function heldEnterOutcome(state: {
   if (state.loading) return "wait";
   return state.rows === 0 ? "send" : "drop";
 }
+
+/**
+ * The `@` token ending at the caret: start-or-whitespace, `@`, then a body
+ * that stops at whitespace or another `@`. The one definition the menu
+ * (`refreshPickerState`), the caret-follow and the guarded splice all read,
+ * so they can't drift apart (CC 2.1.347). No `g` flag, so sharing is safe.
+ */
+const AT_TOKEN_BEFORE_RE = /(^|\s)@([^\s@]*)$/;
+
+/** The `@` token body right before the caret (no `@`), or null when there is none. */
+export function atTokenBeforeCaret(before: string): string | null {
+  const m = AT_TOKEN_BEFORE_RE.exec(before);
+  return m ? m[2] : null;
+}
+
+/**
+ * Token shapes for {@link spliceCaretToken}: `@` mentions stop at whitespace
+ * or another `@` (as `refreshPickerState` reads them); `/` commands stop at
+ * whitespace (as `slashTokenBeforeCaret` reads them).
+ */
+const TOKEN_SHAPES = {
+  "@": { before: AT_TOKEN_BEFORE_RE, tail: /^[^\s@]*/ },
+  "/": { before: /(^|\s)\/(\S*)$/, tail: /^\S*/ },
+} as const;
+
+/**
+ * The `@` / `/` token ending at the caret: its body (no sigil) and the index
+ * of its sigil in `value`. Null when the caret isn't at the end of (or inside)
+ * such a token.
+ */
+export function caretToken(
+  value: string,
+  caret: number,
+  sigil: "@" | "/",
+): { query: string; start: number } | null {
+  const m = TOKEN_SHAPES[sigil].before.exec(value.slice(0, caret));
+  return m ? { query: m[2], start: m.index + m[1].length } : null;
+}
+
+/**
+ * CC 2.1.347 — what an open @ or / menu does when the caret moves (click,
+ * arrow keys). It follows the caret only within the token the user is still
+ * typing, the one whose sigil sits at `openStart`, re-querying with the part
+ * before the caret (`@foo|bar` → `foo`). Landing on any other token, such as
+ * the end of a mention already completed earlier in the prompt, closes the
+ * menu instead (null) rather than reopening it there, so a following Enter
+ * can't swap that mention for the top row. Moving off every token closes it
+ * too.
+ */
+export function followCaretToken(
+  value: string,
+  caret: number,
+  sigil: "@" | "/",
+  openStart: number | null,
+): string | null {
+  if (openStart == null) return null;
+  const tok = caretToken(value, caret, sigil);
+  return tok && tok.start === openStart ? tok.query : null;
+}
+
+/**
+ * CC 2.1.347 parity — "Fixed path lists such as @./ … Enter or Tab could
+ * overwrite another word or pick a file with a similar name".
+ *
+ * Accepting a menu row used to rewrite whatever `@token` sat before the caret,
+ * whichever token that was. If the caret had moved onto another mention after
+ * the menu opened (`see @a.ts and @sr`, caret back after `@a.ts`), the pick
+ * for `sr` replaced `@a.ts`. It also kept the part of the token after the
+ * caret, so a pick with the caret mid-token (`@foo|bar`) left `bar` behind as
+ * a stray word.
+ *
+ * Now the token before the caret must still be the one the menu is showing
+ * (`query`, the token body without its sigil). If it isn't, or there is no
+ * token, this returns null and the caller closes the menu without editing.
+ * Otherwise the whole token, including any part after the caret, becomes
+ * `<sigil><insert> `. When the text after the token already starts with a
+ * space, that space is reused rather than doubled. `caret` in the result sits
+ * just after the inserted space.
+ */
+export function spliceCaretToken(
+  value: string,
+  caret: number,
+  sigil: "@" | "/",
+  query: string,
+  insert: string,
+): { next: string; caret: number } | null {
+  const shape = TOKEN_SHAPES[sigil];
+  const tok = caretToken(value, caret, sigil);
+  if (!tok || tok.query !== query) return null;
+  const { start } = tok;
+  const after = value.slice(caret);
+  const rest = after.slice((shape.tail.exec(after)?.[0] ?? "").length);
+  const head = `${value.slice(0, start)}${sigil}${insert} `;
+  return { next: head + rest.replace(/^ /, ""), caret: head.length };
+}

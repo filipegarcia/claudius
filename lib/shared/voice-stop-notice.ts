@@ -107,3 +107,17 @@ export function parseVoiceCloseFrame(data: unknown): { code: number | null; reas
     return { code: null, reason: null };
   }
 }
+
+/**
+ * CC 2.1.347 — what a click on the mic button does. While the mic is still
+ * starting (`listening` but not yet `recording`) no audio has been captured,
+ * so there is no final transcript to wait for: the click cancels, tearing
+ * dictation down at once (`stop({ discardTranscript: true })`) so the button
+ * goes straight back to idle and a mic granted afterwards is never wired up.
+ * Only a recording session gets the keeping stop that waits for the upstream
+ * to finalize the last words.
+ */
+export function micToggleAction(state: { listening: boolean; recording: boolean }): "start" | "stop" | "cancel" {
+  if (!state.listening) return "start";
+  return state.recording ? "stop" : "cancel";
+}

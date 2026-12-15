@@ -532,13 +532,26 @@ export default function UsagePage() {
               </div>
             </Section>
 
-            <Section title="Logout / clear credentials" icon={LogOut}>
+            {/* CC 2.1.347 — "/logout and claude auth logout … ask MCP servers
+                to revoke recently used logins" and warn naming any they
+                couldn't. A raw `rm` of the credentials file skips that (and on
+                macOS the sign-in lives in the Keychain anyway), so the CLI
+                command leads and the `rm` is only a labelled fallback. A Claudius
+                account profile isn't signed out by `claude auth logout` (its token
+                is injected per session), so the copy points at Accounts for that. */}
+            <Section title="Logout / clear credentials" icon={LogOut} testId="usage-logout-help">
               <p className="mb-2 text-[11px] text-[var(--muted)]">
-                Claudius doesn&apos;t mint or store credentials — it reads whatever Claude Code itself
-                has authenticated. To sign out, clear the credentials file or revoke at the source.
+                Claudius stores only the account profiles you add on this page; otherwise it uses
+                whatever Claude Code itself has authenticated. To sign out, run{" "}
+                <code className="whitespace-nowrap rounded bg-[var(--panel-2)] px-1">claude auth logout</code> in a terminal: it
+                signs you out, asks MCP servers to revoke recently used logins, and names any MCP server
+                logins it couldn&apos;t revoke. That doesn&apos;t sign out a Claudius account profile — delete
+                or switch it in{" "}
+                <a href="#accounts" className="text-[var(--accent)] hover:underline">Accounts</a>. For other
+                providers, revoke at the source.
               </p>
               <pre className="overflow-x-auto rounded-md border border-[var(--border)] bg-[var(--panel-2)] p-2 font-mono text-[11px] scroll-thin">
-                {`# Anthropic OAuth\nrm ~/.claude/.credentials.json\n\n# API key (env)\nunset ANTHROPIC_API_KEY\n\n# Bedrock (uses AWS chain)\naws sso logout\n\n# Vertex (uses ADC)\ngcloud auth application-default revoke`}
+                {`# Anthropic sign-in (also revokes recent MCP server logins)\nclaude auth logout\n\n# Fallback without the claude CLI on PATH — does NOT revoke MCP logins\n# Linux/Windows only — on macOS the sign-in is in the Keychain\nrm ~/.claude/.credentials.json\n\n# API key (env)\nunset ANTHROPIC_API_KEY\n\n# Bedrock (uses AWS chain)\naws sso logout\n\n# Vertex (uses ADC)\ngcloud auth application-default revoke`}
               </pre>
             </Section>
 
@@ -559,14 +572,16 @@ export default function UsagePage() {
 function Section({
   title,
   icon: Icon,
+  testId,
   children,
 }: {
   title: string;
   icon: typeof Building2;
+  testId?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-[var(--border)] bg-[var(--panel)]/40 p-4">
+    <section data-testid={testId} className="rounded-lg border border-[var(--border)] bg-[var(--panel)]/40 p-4">
       <h2 className="mb-3 flex items-center gap-2 text-sm font-medium">
         <Icon className="h-4 w-4 text-[var(--accent)]" /> {title}
       </h2>

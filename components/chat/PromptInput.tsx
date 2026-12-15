@@ -12,13 +12,13 @@ import {
   type KeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, Hourglass, Image as ImageIcon, Mic, MicOff, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, Hourglass, Image as ImageIcon, Loader2, Mic, MicOff, Paperclip, Square, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { SlashArgPicker, SlashCommandPicker } from "./SlashCommandPicker";
 import { AtMentionPicker } from "./AtMentionPicker";
 import { EmojiShortcodePicker } from "./EmojiShortcodePicker";
 import { filterEmojiShortcodes, lookupEmojiShortcode, parseEmojiTrigger } from "@/lib/shared/emoji-shortcodes";
-import { atMentionToken, atTokenBlocksEnter } from "./at-mention";
+import { atMentionToken, atTokenBlocksEnter, caretToken, followCaretToken, spliceCaretToken } from "./at-mention";
 import { ImageLightbox } from "./ImageLightbox";
 import { useVoice } from "@/lib/client/useVoice";
 import { useSdkCommands } from "@/lib/client/useSdkCommands";
@@ -39,6 +39,8 @@ import {
   stripInvisibleUnicode,
 } from "@/lib/shared/invisible-unicode";
 import { isMcpPromptHead, slashTokenBeforeCaret } from "@/lib/shared/slash-commands";
+import { outgoingPromptText } from "@/lib/shared/outgoing-prompt-text";
+import { micToggleAction } from "@/lib/shared/voice-stop-notice";
 import {
   applySlashArg,
   slashArgNeedsModels,
@@ -364,6 +366,13 @@ export function PromptInput({
    */
   const [slashAtStart, setSlashAtStart] = useState(false);
   const [atQuery, setAtQuery] = useState<string | null>(null);
+  /**
+   * CC 2.1.347 — where the `@` / `/` token the open menu was opened for
+   * starts (its sigil's index), so a caret move only carries the menu along
+   * within that token. See `followCaretToken`.
+   */
+  const atTokenStartRef = useRef<number | null>(null);
+  const slashTokenStartRef = useRef<number | null>(null);
   /**
    * CC 2.1.331 — the `@` token the file menu last reported as having no rows
    * (null: it has rows, or is still searching). See `atTokenBlocksEnter`.
@@ -916,7 +925,11 @@ export function PromptInput({
   });
 
   function toggleVoice() {
-    if (voice.listening) return voice.stop();
+    // CC 2.1.347 — a click while the mic is still starting cancels outright
+    // (nothing was captured yet, so no transcript to wait for).
+    const action = micToggleAction(voice);
+    if (action === "stop") return voice.stop();
+    if (action === "cancel") return voice.stop({ discardTranscript: true });
     baseRef.current = value;
     interimRef.current = "";
     voice.start();
@@ -1333,8 +1346,12 @@ export function PromptInput({
       });
       return;
     }
-    const text = strippedValue.trim();
-    if (!text && images.length === 0) return;
+    if (!strippedValue.trim() && images.length === 0) return;
+    // CC 2.1.347 — "[VSCode] Fixed code pasted at the start of a line losing
+    // its first line's indentation when you send it". Only the blank lines
+    // before the text and the whitespace after it are dropped; a `/` or `!`
+    // head is still fully trimmed (see `outgoingPromptText`).
+    const text = outgoingPromptText(strippedValue);
     // Checked after the bounces above, so a send that bounces keeps dictating.
     // The held send re-runs every check on the box as it is at dispatch time.
     if (voiceAction === "defer") {
@@ -1530,6 +1547,7 @@ export function PromptInput({
     // one `/word`. The boundary requirement means `https://x` and `a/b` don't
     // trigger it. Skipped when slash is disabled.
     const slashTok = disableSlash ? null : slashTokenBeforeCaret(before);
+    slashTokenStartRef.current = slashTok == null ? null : caret - slashTok.length - 1;
     setSlashQuery(slashTok);
     setPickerOpen(slashTok != null);
     // Leading slash = the whole input is a single `/word` (what used to be the
@@ -1540,8 +1558,9 @@ export function PromptInput({
     // menu takes over for `/model`, `/effort`, `/advisor` and `/color`.
     setSlashArg(disableSlash ? null : slashArgTokenBeforeCaret(nextValue, caret));
     // @-mention: capture the active token if it starts with @
-    const atMatch = /(^|\s)@([^\s@]*)$/.exec(before);
-    setAtQuery(atMatch ? atMatch[2] : null);
+    const atTok = caretToken(nextValue, caret, "@");
+    atTokenStartRef.current = atTok?.start ?? null;
+    setAtQuery(atTok?.query ?? null);
     // :shortcode: emoji autocomplete — same trailing-token shape as @-mention,
     // gated by the emojiCompletionEnabled setting.
     setEmojiQuery(emojiCompletionEnabled ? parseEmojiTrigger(before) : null);
@@ -1834,16 +1853,16 @@ export function PromptInput({
   function insertAtMention(rel: string) {
     const el = taRef.current;
     const caret = el?.selectionStart ?? value.length;
-    const before = value.slice(0, caret);
-    const after = value.slice(caret);
-    const replaced = before.replace(/(^|\s)@([^\s@]*)$/, (_m, pre) => `${pre}@${rel} `);
-    const next = replaced + after;
-    setValue(next);
+    // CC 2.1.347 — only the token the menu is showing is replaced, all of it
+    // (including any part after the caret). If the caret has moved onto
+    // another word since, close the menu and leave the text alone.
+    const spliced = atQuery == null ? null : spliceCaretToken(value, caret, "@", atQuery, rel);
     setAtQuery(null);
+    if (!spliced) return;
+    setValue(spliced.next);
     requestAnimationFrame(() => {
       el?.focus();
-      const pos = replaced.length;
-      el?.setSelectionRange(pos, pos);
+      el?.setSelectionRange(spliced.caret, spliced.caret);
       autosize();
     });
   }
@@ -1858,19 +1877,19 @@ export function PromptInput({
   function insertSlashCommand(cmd: string) {
     const el = taRef.current;
     const caret = el?.selectionStart ?? value.length;
-    const before = value.slice(0, caret);
-    const after = value.slice(caret);
-    const replaced = before.replace(/(^|\s)\/(\S*)$/, (_m, pre) => `${pre}/${cmd} `);
-    const next = replaced + after;
-    setValue(next);
+    // CC 2.1.347 — same guard as insertAtMention: only the `/token` the menu
+    // is showing is replaced (all of it), never a word the caret moved to.
+    const spliced = slashQuery == null ? null : spliceCaretToken(value, caret, "/", slashQuery, cmd);
     setSlashQuery(null);
     setSlashAtStart(false);
     setPickerOpen(false);
+    if (!spliced) return;
+    const { next, caret: pos } = spliced;
+    setValue(next);
     // CC 2.1.335 — completing `/mo` to `/model ` opens its argument menu.
-    setSlashArg(disableSlash ? null : slashArgTokenBeforeCaret(next, replaced.length));
+    setSlashArg(disableSlash ? null : slashArgTokenBeforeCaret(next, pos));
     requestAnimationFrame(() => {
       el?.focus();
-      const pos = replaced.length;
       el?.setSelectionRange(pos, pos);
       autosize();
     });
@@ -2537,6 +2556,29 @@ export function PromptInput({
               autosize();
             }}
             onKeyDown={onKeyDown}
+            // CC 2.1.347 — the open @ and / menus follow the caret only
+            // within the token being typed (re-searching with the part before
+            // the caret). Moving onto any other token, a completed mention
+            // included, or off every token closes them, so their rows never
+            // belong to a word the caret left and Enter/Tab can't rewrite it.
+            // Only an open menu follows; a closed one (e.g. over a recalled
+            // prompt, CC 2.1.300) stays closed until the next edit.
+            onSelect={(e) => {
+              if (composingRef.current) return;
+              const el = e.currentTarget;
+              const collapsed = el.selectionStart === el.selectionEnd;
+              const caret = el.selectionStart ?? el.value.length;
+              const atTok = collapsed ? followCaretToken(el.value, caret, "@", atTokenStartRef.current) : null;
+              setAtQuery((prev) => (prev == null ? prev : atTok));
+              const slashTok = collapsed ? followCaretToken(el.value, caret, "/", slashTokenStartRef.current) : null;
+              if (slashTok == null) {
+                setPickerOpen(false);
+                setSlashQuery(null);
+                setSlashAtStart(false);
+              } else {
+                setSlashQuery((prev) => (prev == null ? prev : slashTok));
+              }
+            }}
             onPaste={onPaste}
             rows={1}
             disabled={inputDisabled || bashRunning}
@@ -2570,7 +2612,16 @@ export function PromptInput({
             <button
               type="button"
               data-testid={`${testIdPrefix}-mic`}
+              // CC 2.1.347 — "[VSCode] Fixed the microphone button looking
+              // ready before it was recording, so that your first words were
+              // lost". `listening` turns true on click, but audio only flows
+              // once the mic is granted and wired to the recorder
+              // (`recording`). Until then the button shows a neutral
+              // "starting" spinner instead of the red recording look.
+              data-state={voice.recording ? "recording" : voice.listening ? "starting" : "idle"}
               onClick={toggleVoice}
+              // CC 2.1.347 — busy while the mic is still being acquired.
+              aria-busy={voice.listening && !voice.recording}
               // Hover title surfaces the last voice error so silent
               // failures (denied permission, no Claude.ai account,
               // upstream drop) don't look like a broken button. The
@@ -2578,9 +2629,11 @@ export function PromptInput({
               title={
                 voice.error
                   ? `Voice: ${voice.error}`
-                  : voice.listening
+                  : voice.recording
                     ? "Stop dictation"
-                    : voice.notice
+                    : voice.listening
+                      ? "Starting microphone… Click to cancel."
+                      : voice.notice
                       ? `${voice.notice} Click to dictate again.`
                       : "Voice dictation"
               }
@@ -2591,14 +2644,22 @@ export function PromptInput({
               }
               className={cn(
                 "flex h-7 w-7 shrink-0 items-center justify-center rounded-md",
-                voice.listening
+                voice.recording
                   ? "bg-red-500/90 text-white animate-pulse"
-                  : voice.error || voice.notice
-                    ? "text-amber-500 hover:bg-[var(--panel)]"
-                    : "text-[var(--muted)] hover:bg-[var(--panel)]",
+                  : voice.listening
+                    ? "text-[var(--foreground)] bg-[var(--panel)]"
+                    : voice.error || voice.notice
+                      ? "text-amber-500 hover:bg-[var(--panel)]"
+                      : "text-[var(--muted)] hover:bg-[var(--panel)]",
               )}
             >
-              {voice.listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+              {voice.recording ? (
+                <MicOff className="h-3.5 w-3.5" />
+              ) : voice.listening ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Mic className="h-3.5 w-3.5" />
+              )}
             </button>
           )}
           {pending && (

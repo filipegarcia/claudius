@@ -3,12 +3,15 @@ import { promises as fs } from "node:fs";
 import { query, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { nextFireAfter } from "@/lib/shared/cron";
 import {
+  NO_TOOL_CALLS,
+  questionRunNote,
   RUN_ENDED_WITHOUT_RESULT,
   RUN_INTERRUPTED,
   resultRunNote,
   runNoteText,
   SKIP_FOLDER_MISSING,
   SKIP_PREVIOUS_RUN,
+  trackLastToolCalls,
 } from "@/lib/shared/schedule-skip";
 import type { ServerEvent } from "@/lib/shared/events";
 import { notificationBus } from "./notification-bus";
@@ -329,6 +332,10 @@ class Scheduler {
     let finalStatus: RunStatus = "success";
     let note: string | undefined;
     let sawResult = false;
+    // CC 2.1.347 — the tool calls in the latest main-thread (not subagent)
+    // assistant message that made any: a denied AskUserQuestion among them
+    // means the run ended on that question rather than moving past it.
+    let lastToolCalls = NO_TOOL_CALLS;
 
     try {
       const options: Options = {
@@ -352,6 +359,9 @@ class Scheduler {
         const env: ServerEvent = { type: "sdk", message: msg };
         transcript.push(env);
         this.broadcastRun(runId, env);
+        if (msg.type === "assistant") {
+          lastToolCalls = trackLastToolCalls(lastToolCalls, msg);
+        }
         if (msg.type === "result") {
           sawResult = true;
           const r = msg as Parameters<typeof resultRunNote>[0] & {
@@ -361,10 +371,17 @@ class Scheduler {
           costUsd += r.total_cost_usd ?? 0;
           inputTokens += r.usage?.input_tokens ?? 0;
           outputTokens += r.usage?.output_tokens ?? 0;
-          // CC 2.1.337 — `success` + `is_error: true` (an API error, or an
-          // action auto mode couldn't check) is a failed run, not Completed.
+          // CC 2.1.347 — a run that ended on a question from Claude stopped
+          // there; it isn't Completed (and isn't failed, even when the denied
+          // question made the result `is_error`).
+          // CC 2.1.337 — otherwise `success` + `is_error: true` (an API error,
+          // or an action auto mode couldn't check) is a failed run.
+          const question = questionRunNote(r, lastToolCalls);
           const failure = resultRunNote(r);
-          if (failure) {
+          if (question) {
+            finalStatus = "needs_input";
+            note = question;
+          } else if (failure) {
             finalStatus = "error";
             note = failure;
           }
@@ -380,8 +397,12 @@ class Scheduler {
       const message = err instanceof Error ? err.message : String(err);
       // CC 2.1.337 — after an `is_error` result the SDK also throws (the CLI
       // exits 1). Keep the result's reason; the exit message says less.
-      if (finalStatus !== "error" || !note) note = message;
-      finalStatus = "error";
+      // CC 2.1.347 — likewise a run that already ended on a question stays
+      // "needs input": the throw is the exit after that result.
+      if (finalStatus !== "needs_input") {
+        if (finalStatus !== "error" || !note) note = message;
+        finalStatus = "error";
+      }
       const errEv: ServerEvent = { type: "error", message };
       transcript.push(errEv);
       this.broadcastRun(runId, errEv);

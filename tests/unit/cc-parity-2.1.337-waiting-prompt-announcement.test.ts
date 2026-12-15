@@ -67,4 +67,25 @@ describe("waitingPromptAnnouncement", () => {
     expect(waitingPromptAnnouncement({ ...all, permission: null, elicitation: null })?.key).toBe("plan:p1");
     expect(waitingPromptAnnouncement({ ask: all.ask })?.key).toBe("ask:a1");
   });
+
+  // CC 2.1.347 — a non-blocking ask (an action auto mode blocked, docked
+  // above the message box after Claude finished) isn't something Claude is
+  // waiting on: say what it is, and only when nothing else is up.
+  test("a non-blocking permission ask is announced as blocked by auto mode", () => {
+    expect(
+      waitingPromptAnnouncement({ permission: { requestId: "nb1", toolName: "Bash", nonBlocking: true } }),
+    ).toEqual({
+      key: "permission:nb1",
+      message: "Auto mode blocked Claude from using Bash. You can allow it above the message box.",
+    });
+  });
+
+  test("a non-blocking permission ask yields to every prompt Claude is waiting on", () => {
+    const nb = { requestId: "nb1", toolName: "Bash", nonBlocking: true as const };
+    expect(
+      waitingPromptAnnouncement({ permission: nb, elicitation: { requestId: "e1", serverName: "linear" } })?.key,
+    ).toBe("elicitation:e1");
+    expect(waitingPromptAnnouncement({ permission: nb, plan: { requestId: "p1" } })?.key).toBe("plan:p1");
+    expect(waitingPromptAnnouncement({ permission: nb, ask: { requestId: "a1", questions: [{}] } })?.key).toBe("ask:a1");
+  });
 });

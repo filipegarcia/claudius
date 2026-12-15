@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
-import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
+import { userClaudeDir } from "./claude-config-dir";
 import { assertAbsoluteUserPath, PathInjectionError } from "./safe-path";
 import { decodePreview, decodeText, detectTextEncoding, encodeText } from "@/lib/shared/text-encoding";
 
@@ -31,8 +31,14 @@ export function isValidRuleFilename(name: string): boolean {
 
 /**
  * Resolve the rules directory for a scope.
- *  - "user"    → ~/.claude/rules
+ *  - "user"    → <userClaudeDir()>/rules — `~/.claude/rules`, or
+ *                `$CLAUDE_CONFIG_DIR/rules` when that env var is set.
  *  - "project" → <projectCwd>/.claude/rules (cwd must be an absolute path).
+ *
+ * CC 2.1.347 parity — "Changed (breaking) CLAUDE_CONFIG_DIR: when it's set,
+ * ~/.claude instructions stop loading … link its rules to ~/.claude/rules".
+ * The engine now reads user rules from the config dir only, so the Memory
+ * page's user rules follow the same dir as the user CLAUDE.md (claudemd.ts).
  *
  * `assertAbsoluteUserPath` rejects relative paths / null bytes and throws
  * `PathInjectionError` (which the route maps to 400). For project scope a
@@ -40,7 +46,7 @@ export function isValidRuleFilename(name: string): boolean {
  */
 export function rulesDir(scope: RuleScope, projectCwd?: string | null): string {
   if (scope === "user") {
-    return join(homedir(), ".claude", "rules");
+    return join(userClaudeDir(), "rules");
   }
   if (!projectCwd) {
     throw new PathInjectionError("project scope requires an absolute cwd");

@@ -4170,6 +4170,12 @@ export class Session {
         // SDK 0.3.339 — auto mode's check didn't run; the card says so and
         // offers a one-shot allow only.
         autoModeUnchecked: ctx.autoModeUnchecked,
+        // CC 2.1.347 — an action auto mode blocked, offered after the turn
+        // that tried it ended: Claude isn't waiting on the answer. The SDK
+        // sends `nonBlocking` at runtime but leaves it out of the `.d.ts`,
+        // hence the cast. Kept in `meta`, so the reconnect re-emit and
+        // /pending-prompts carry it too (a reload shows the docked card).
+        nonBlocking: (ctx as { nonBlocking?: unknown }).nonBlocking === true ? true : undefined,
         // SDK 0.3.274 — which MCP server is serving this tool and where its
         // definition came from (source: "sdk" | "plugin" | a config scope).
         // Forwarded as-is so the UI can show it; never used here to bypass
@@ -4341,6 +4347,18 @@ export class Session {
     this.broadcastPromptSettled("permission", requestId);
 
     if (decision.kind === "deny") {
+      if (pending.meta.nonBlocking) {
+        // CC 2.1.347 — Dismiss on the docked "auto mode blocked this" card.
+        // The call already ended as blocked by auto mode, in a turn that's
+        // over; don't arm the "Not run · rejected" re-stamp for its id (the
+        // user didn't reject it mid-turn). The deny still answers the engine.
+        // Nothing is running, so the status can drop to idle: say so, and
+        // drain a queued message.
+        pending.resolve({ behavior: "deny", message: decision.message ?? "User denied" });
+        this.broadcastTurnStatusIfChanged();
+        void this.flushQueueIfIdle().catch(() => {});
+        return true;
+      }
       this.markUserRejected(pending.meta.toolUseId);
       pending.resolve({ behavior: "deny", message: decision.message ?? "User denied" });
       return true;
@@ -8597,6 +8615,36 @@ export class Session {
     );
   }
 
+  /**
+   * CC 2.1.347 — like `hasPendingUserPrompts()`, but leaves out permission
+   * asks Claude isn't waiting on (`meta.nonBlocking`: an action auto mode
+   * blocked, offered after the turn ended). Such an ask still counts for the
+   * idle reaper, and makes an otherwise idle session read "needs_input" (see
+   * `getStatus()`), but it mustn't hold up the user's next message, and a
+   * turn that message starts reads "running".
+   */
+  private hasBlockingUserPrompts(): boolean {
+    for (const p of this.pendingPermissions.values()) {
+      if (!p.meta.nonBlocking) return true;
+    }
+    return (
+      this.pendingAskQuestions.size > 0 ||
+      this.pendingPlans.size > 0 ||
+      this.pendingElicitations.size > 0
+    );
+  }
+
+  /**
+   * CC 2.1.347 — true when a new message can go straight to the SDK: no turn
+   * or subagent running and no prompt Claude is waiting on. Same as
+   * `getStatus() === "idle"` except that a non-blocking permission ask (the
+   * docked "auto mode blocked this" card) doesn't count. Used by the input
+   * route's send-vs-queue decision and by `flushQueueIfIdle`.
+   */
+  isIdleForDispatch(): boolean {
+    return !this.hasBlockingUserPrompts() && !this.turnInFlight && !this.hasActiveSubagents();
+  }
+
   // ────────────────────────── server-side message queue ──────────────────────
   //
   // Lifecycle: messages typed while the agent is mid-turn (or while an
@@ -8827,7 +8875,9 @@ export class Session {
     // for the rebuilt session.
     if (this.thinkingReplayRecoveryScheduled) return;
     if (this.isDraining) return;
-    if (this.getStatus() !== "idle") return;
+    // CC 2.1.347 — not `getStatus() === "idle"`: a docked non-blocking
+    // permission ask (Claude isn't waiting on it) mustn't stall the queue.
+    if (!this.isIdleForDispatch()) return;
     this.isDraining = true;
     try {
       await this.loadQueueIfNeeded();
@@ -8835,7 +8885,7 @@ export class Session {
       // Re-check status after any await — a fresh sendInput from the route
       // could have flipped us back to running between the guard above and
       // the popHead below.
-      if (this.getStatus() !== "idle") return;
+      if (!this.isIdleForDispatch()) return;
       const head = await popQueueHead(this.cwd, this.id, opts?.unlessHeld ? { unlessHeld: true } : undefined);
       if (!head) return;
       this.queueCache = this.queueCache.filter((r) => r.uuid !== head.uuid);
@@ -8895,8 +8945,10 @@ export class Session {
    * three pending-decision maps) into a two-state answer so the StatusDot
    * stays readable.
    *
-   *   - `"running"`  → a turn is in flight, OR a permission / ask-user /
-   *                    plan-mode prompt is open and waiting for the user.
+   *   - `"needs_input"` → a permission / ask-user / plan-mode / elicitation
+   *                    prompt Claude is waiting on is open; or nothing is
+   *                    running and only a non-blocking ask (CC 2.1.347) is.
+   *   - `"running"`  → a turn (or a foreground subagent) is in flight.
    *   - `"idle"`     → in memory, last result has been received, no pending
    *                    decisions. The session is ready to accept new input.
    */
@@ -8905,9 +8957,14 @@ export class Session {
     // elicitation) is "needs_input", not "running": the agent can't progress
     // until the user answers. Checked first so it wins over `turnInFlight`,
     // which stays true while the turn is parked on the prompt.
-    if (this.hasPendingUserPrompts()) return "needs_input";
+    if (this.hasBlockingUserPrompts()) return "needs_input";
     if (this.turnInFlight) return "running";
     if (this.hasActiveSubagents()) return "running";
+    // CC 2.1.347 — a non-blocking ask (the docked "auto mode blocked this"
+    // card) only reads "needs_input" when nothing is running: Claude isn't
+    // waiting on it, so a message sent while it's up must read "running"
+    // (and broadcast a turn_status) like any other turn.
+    if (this.hasPendingUserPrompts()) return "needs_input";
     return "idle";
   }
 

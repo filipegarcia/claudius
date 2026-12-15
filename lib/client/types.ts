@@ -20,6 +20,7 @@ import type {
   TokenExpiringNudgeEvent,
 } from "@/lib/shared/events";
 import type { Tip } from "@/lib/shared/tips";
+import type { PromptCacheTtl } from "@/lib/shared/prompt-cache";
 import type { SearchFound } from "@/lib/shared/search-found";
 import type { SpinnerVerbs } from "@/lib/shared/spinner-verbs";
 import type { CwdMarker } from "@/lib/client/link-cwd";
@@ -920,6 +921,19 @@ export type ChatState = {
    * "1 of N" (Claude Code 2.1.286 parity).
    */
   pendingPermissionCount: number;
+  /**
+   * CC 2.1.347 — oldest pending request Claude is waiting on (not
+   * `nonBlocking`): the one the modal shows. Null when none.
+   */
+  pendingBlockingPermission: PermissionRequestEvent | null;
+  /** How many blocking requests are queued, for the modal's "1 of N". */
+  pendingBlockingPermissionCount: number;
+  /**
+   * CC 2.1.347 — oldest `nonBlocking` request (an action auto mode blocked,
+   * offered after Claude stopped without it): shown as a card docked above
+   * the composer, not a modal. Null when none.
+   */
+  pendingNonBlockingPermission: PermissionRequestEvent | null;
   errors: string[];
   /**
    * CC 2.1.311 — the SDK process behind this session ended on its own (an
@@ -1233,6 +1247,18 @@ export type ChatState = {
    * "done H:MM AM/PM" label. Stamped on the `pending` true→false edge.
    */
   lastTurnCompletedAt: number | null;
+  /**
+   * CC 2.1.347 — the TTL bucket ("5m"/"1h") the last main-thread prompt-cache
+   * write used, read from `usage.cache_creation`; null until one is seen.
+   * Feeds `StatusLine`'s "cache Nm" chip via `resolvePromptCacheTtl`.
+   */
+  observedPromptCacheTtl: PromptCacheTtl | null;
+  /**
+   * CC 2.1.347 — epoch ms (stream start) of the last real main-thread API call
+   * that read from or wrote to the prompt cache; null before one, and after a
+   * compaction or conversation reset. The chip's countdown starts here.
+   */
+  promptCacheTouchedAt: number | null;
   /**
    * Scheduled loops the agent has armed in this session (CronCreate +
    * ScheduleWakeup). Keyed by the loop's stable id (cron id for crons,

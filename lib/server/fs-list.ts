@@ -220,9 +220,21 @@ export async function searchFs(opts: ListOptions): Promise<ListResult> {
       }
     }
     if (score > 0) {
-      const slash = hay.lastIndexOf("/");
-      const basename = slash >= 0 ? hay.slice(slash + 1) : hay;
-      if (basename.includes(q)) score += 10000;
+      // CC 2.1.347 — "[VSCode] Fixed @-mention suggestions … ranking an exact
+      // name low". A file named exactly as typed ranked behind longer names
+      // that merely contained it (`session.ts` after `use-session.ts`). The
+      // filename now earns tiered credit: exact name > name without its
+      // extension > name prefix > name contains. The path score above still
+      // orders entries within a tier. A directory's relPath ends in `/`,
+      // which used to leave it no filename at all; strip it (and one from
+      // the query, so `src/` matches the `src` folder by name).
+      const h = hay.endsWith("/") ? hay.slice(0, -1) : hay;
+      const qName = q.endsWith("/") ? q.slice(0, -1) : q;
+      const basename = h.slice(h.lastIndexOf("/") + 1);
+      if (qName && basename === qName) score += 30000;
+      else if (qName && basename.replace(/\.[^.]*$/, "") === qName) score += 20000;
+      else if (qName && basename.startsWith(qName)) score += 15000;
+      else if (qName && basename.includes(qName)) score += 10000;
       scored.push({ e, score });
     }
   }
