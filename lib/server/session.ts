@@ -3003,8 +3003,10 @@ export class Session {
       // Even for fresh (non-resume) sessions, check our index in case
       // the user renamed this session id in a previous boot of Claudius.
       try {
+        const seq = this.titleSeq;
         const local = await getSessionTitle(this.cwd, this.id);
-        if (local) {
+        // CC 2.1.348 — a rename made while this was loading wins.
+        if (local && seq === this.titleSeq) {
           this.title = local;
           // CC 2.1.309 — a rename made before the first turn of an earlier
           // boot may never have reached the JSONL (the in-memory pending
@@ -3925,7 +3927,6 @@ export class Session {
   async rename(title: string): Promise<{ ok: true; warning?: string } | { ok: false; error: string }> {
     const trimmed = title.trim();
     if (!trimmed) return { ok: false, error: "title required" };
-    this.titleSeq += 1;
     // The sessions index is authoritative — it works regardless of whether
     // the SDK's JSONL exists yet. If this throws we fail the whole
     // operation; the user sees the error and the title doesn't change.
@@ -3936,6 +3937,9 @@ export class Session {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
+    // CC 2.1.348 — the stored name changed: any title lookup already in
+    // flight read the old one and must not apply it (see `titleSeq`).
+    this.titleSeq += 1;
     // CC 2.1.309 parity — tell the running engine too, the way an IDE host
     // does (`rename_session` with source "host", which the CLI counts as a
     // user rename). Without it the live process keeps its generated name,
@@ -9081,8 +9085,11 @@ export class Session {
         if (this.title) fn({ type: "session_title", title: this.title });
       } else if (next && next !== this.title) {
         // Title moved (e.g. TUI rename arrived after start()). Broadcast
-        // to every subscriber and persist into the index.
+        // to every subscriber and persist into the index. Bump the sequence
+        // so a slower concurrent lookup (another tab subscribing) that read
+        // an older title can't land after this one.
         this.title = next;
+        this.titleSeq += 1;
         this.broadcast({ type: "session_title", title: next });
         upsertSession({
           id: this.id,
