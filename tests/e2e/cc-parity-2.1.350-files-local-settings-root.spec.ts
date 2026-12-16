@@ -25,7 +25,11 @@ mkdirSync(SHOTS_DIR, { recursive: true });
 test.describe("CC 2.1.349 — Files lists settings.local.json additionalDirectories", () => {
   test("a folder listed only in settings.local.json is a browsable root", async ({ page, baseURL }) => {
     const root = mkdtempSync(join(tmpdir(), "claudius-local-roots-"));
-    const extra = mkdtempSync(join(tmpdir(), "claudius-local-extra-"));
+    // Fixed-name folder inside a temp parent so the root's label (and the
+    // screenshot) is the same on every run.
+    const extraParent = mkdtempSync(join(tmpdir(), "claudius-local-extra-"));
+    const extra = join(extraParent, "team-shared-notes");
+    mkdirSync(extra);
     writeFileSync(join(root, "README.md"), "# scratch project\n");
     writeFileSync(join(extra, "shared-notes.md"), "# notes kept outside the repo\n");
     mkdirSync(join(root, ".claude"), { recursive: true });
@@ -65,7 +69,7 @@ test.describe("CC 2.1.349 — Files lists settings.local.json additionalDirector
       if (claudius) await page.request.post(`${baseURL}/api/workspaces/${claudius.id}/select`).catch(() => {});
       await page.request.delete(`${baseURL}/api/workspaces/${ws.id}`).catch(() => {});
       rmSync(root, { recursive: true, force: true });
-      rmSync(extra, { recursive: true, force: true });
+      rmSync(extraParent, { recursive: true, force: true });
     }
   });
 });

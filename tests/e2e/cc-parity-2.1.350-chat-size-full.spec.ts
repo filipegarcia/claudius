@@ -33,6 +33,8 @@ test.afterEach(async ({ page }) => {
 test.describe("CC 2.1.349 — Chat size: Full", () => {
   test("Full makes the chat column fill the pane and survives a reload", async ({ page }) => {
     await page.goto("/settings");
+    // Let the settings load settle so the header doesn't read "loading…".
+    await expect(page.getByText("loading…", { exact: true })).toHaveCount(0, { timeout: 15_000 });
     const section = page.getByTestId("settings-chat-size");
     await section.scrollIntoViewIfNeeded({ timeout: 15_000 });
 
