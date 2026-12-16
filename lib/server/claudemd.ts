@@ -2,7 +2,7 @@ import { constants as fsConstants, promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { assertWithin } from "./safe-path";
-import { userClaudeDir } from "./claude-config-dir";
+import { strandedDefaultInstructions, userClaudeDir } from "./claude-config-dir";
 import {
   decodePreview,
   decodeText,
@@ -45,6 +45,13 @@ export type ScopeFile = {
    * CLAUDE_CONFIG_DIR points elsewhere".
    */
   displayPath?: string;
+  /**
+   * CC 2.1.349 parity, "user" scope only — instruction files left in
+   * `~/.claude` that the engine no longer loads because `CLAUDE_CONFIG_DIR`
+   * points elsewhere (`~/.claude/CLAUDE.md`, `~/.claude/rules/`). Omitted when
+   * there are none.
+   */
+  strandedDefaults?: string[];
   /**
    * CC 2.1.335 parity — "Fixed `/import` destroying an existing `CLAUDE.md`
    * that isn't saved as UTF-8". The file's sniffed encoding (`utf-8` for a
@@ -169,7 +176,13 @@ export async function readScope(scope: ClaudeMdScope, projectCwd: string): Promi
   const file = await readScopeFile(scope, projectCwd);
   // CC 2.1.334 parity — the user scope can live outside ~/.claude now
   // (CLAUDE_CONFIG_DIR), so hand the Memory page a ready-to-show label.
-  return scope === "user" ? { ...file, displayPath: relativeFromHome(file.path) } : file;
+  if (scope !== "user") return file;
+  const stranded = await strandedDefaultInstructions();
+  return {
+    ...file,
+    displayPath: relativeFromHome(file.path),
+    ...(stranded.length > 0 ? { strandedDefaults: stranded } : {}),
+  };
 }
 
 async function readScopeFile(scope: ClaudeMdScope, projectCwd: string): Promise<ScopeFile> {
