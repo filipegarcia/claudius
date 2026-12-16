@@ -127,6 +127,45 @@ describe("workspace-roots union", () => {
     expect(await resolveWorkspaceRoot(ws.id, "garbage")).toBeNull();
   });
 
+  // CC 2.1.349 parity — "Fixed skills and agents not loading from trusted
+  // folders listed in permissions.additionalDirectories in
+  // .claude/settings.local.json". The engine honours that file, so the Files
+  // browser lists its folders too, after the project ones (stable ids).
+  test("appends local-scope settings.local.json extras last, deduped against the rest", async () => {
+    const a = join(home.home, "a");
+    const b = join(home.home, "b");
+    const c = join(home.home, "c");
+    const ws = await createWorkspace({ name: "Proj", rootPath: projectRoot });
+    const settingsDir = join(projectRoot, ".claude");
+    await fs.mkdir(settingsDir, { recursive: true });
+    await fs.writeFile(join(settingsDir, "settings.json"), JSON.stringify({ permissions: { additionalDirectories: [a] } }));
+    await fs.writeFile(
+      join(settingsDir, "settings.local.json"),
+      JSON.stringify({ permissions: { additionalDirectories: [b, a, c] } }),
+    );
+
+    const roots = await listWorkspaceRoots(ws);
+    expect(roots.map((r) => r.id)).toEqual(["primary", "extra:0", "extra:1", "extra:2"]);
+    expect(roots.map((r) => r.source)).toEqual(["primary", "settings", "local-settings", "local-settings"]);
+    expect(roots.map((r) => r.absPath)).toEqual([projectRoot, a, b, c]);
+    expect((await resolveWorkspaceRoot(ws.id, "extra:2"))?.root.absPath).toBe(c);
+  });
+
+  test("a malformed settings.json doesn't drop the settings.local.json roots", async () => {
+    const b = join(home.home, "b");
+    const ws = await createWorkspace({ name: "Proj", rootPath: projectRoot });
+    const settingsDir = join(projectRoot, ".claude");
+    await fs.mkdir(settingsDir, { recursive: true });
+    await fs.writeFile(join(settingsDir, "settings.json"), "{ nope");
+    await fs.writeFile(join(settingsDir, "settings.local.json"), JSON.stringify({ permissions: { additionalDirectories: [b] } }));
+
+    const roots = await listWorkspaceRoots(ws);
+    expect(roots.map((r) => [r.source, r.absPath])).toEqual([
+      ["primary", projectRoot],
+      ["local-settings", b],
+    ]);
+  });
+
   test("resolveWorkspaceRoot returns null when the workspace itself is unknown", async () => {
     expect(await resolveWorkspaceRoot("ws_does_not_exist", "primary")).toBeNull();
   });
