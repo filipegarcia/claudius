@@ -40,17 +40,3 @@ export function installedPluginRefs(
   }
   return out;
 }
-
-/**
- * True when the Installed list should flag a row as "enabled, not installed":
- * a live session reported its loaded plugins, the row is switched on in some
- * scope, yet the engine didn't load it. Without a live session the loaded
- * list is empty for an unrelated reason, so nothing is flagged.
- */
-export function isEnabledButNotLoaded(input: {
-  hasLiveList: boolean;
-  loaded: boolean;
-  enabledInAnyScope: number;
-}): boolean {
-  return input.hasLiveList && !input.loaded && input.enabledInAnyScope > 0;
-}

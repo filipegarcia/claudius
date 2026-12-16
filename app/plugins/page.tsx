@@ -24,7 +24,7 @@ import { SideNav } from "@/components/nav/SideNav";
 import { useActiveCwd } from "@/lib/client/useActiveCwd";
 import { enabledPluginState, VERSION_LIST_NOT_ENABLED_MESSAGE, versionListNote } from "@/lib/shared/enabled-plugin-value";
 import { pluginRowState } from "@/lib/shared/managed-plugins";
-import { installedPluginRefs, isEnabledButNotLoaded } from "@/lib/shared/plugin-install-state";
+import { installedPluginRefs } from "@/lib/shared/plugin-install-state";
 import { usePlugins, type InstalledPlugin } from "@/lib/client/usePlugins";
 import type { AvailablePlugin } from "@/lib/server/plugins";
 import type { SettingsScope } from "@/lib/server/settings";
@@ -264,11 +264,6 @@ export default function PluginsPage() {
                       enabledInScope={enabledPluginState(active?.enabledPlugins?.[row.id]) === "on"}
                       enabledInAnyScope={row.enabledIn}
                       versionListIn={row.versionListIn}
-                      notInstalled={isEnabledButNotLoaded({
-                        hasLiveList: !!sessionId && !plugins.installedError,
-                        loaded: !!row.installed,
-                        enabledInAnyScope: row.enabledIn.length,
-                      })}
                       orgDecision={
                         Object.hasOwn(plugins.managedPlugins, row.id) ? plugins.managedPlugins[row.id] : undefined
                       }
@@ -828,7 +823,6 @@ function PluginRow({
   enabledInScope,
   enabledInAnyScope,
   versionListIn,
-  notInstalled,
   orgDecision,
   onToggle,
   scope,
@@ -840,11 +834,6 @@ function PluginRow({
   enabledInScope: boolean;
   enabledInAnyScope: SettingsScope[];
   versionListIn: SettingsScope[];
-  /**
-   * CC 2.1.349 — switched on in settings but the live session didn't load it
-   * (the engine no longer auto-installs a project's enabled plugins).
-   */
-  notInstalled: boolean;
   /** CC 2.1.335 — true/false when managed settings decide this plugin. */
   orgDecision?: boolean;
   onToggle: (enabled: boolean) => Promise<void> | void;
@@ -886,16 +875,6 @@ function PluginRow({
           {installed?.source && installed.source !== installed.name && (
             <span className="font-mono text-[10px] text-[var(--muted)]">{installed.source}</span>
           )}
-          {notInstalled && (
-            <span
-              data-testid="plugin-not-installed"
-              title="Enabled in settings, but this session didn't load it. Claude Code no longer installs a project's enabled plugins for you — install it from Available plugins below."
-              className="ml-2 inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200"
-            >
-              <AlertTriangle className="h-3 w-3" />
-              not installed
-            </span>
-          )}
           {rowState.orgBadge && (
             <span
               id={orgBadgeId}
@@ -934,7 +913,7 @@ function PluginRow({
           {/* Only for a plugin turned on but not loaded. A version-list entry
               (CC 2.1.323) is off, which its own note below explains. */}
           {!installed && rowState.effectiveOn && (
-            <span className="ml-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
+            <span data-testid="plugin-not-installed" className="ml-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
               configured but not installed
             </span>
           )}

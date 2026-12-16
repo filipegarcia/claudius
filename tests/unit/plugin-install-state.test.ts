@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { installedPluginRefs, isEnabledButNotLoaded } from "@/lib/shared/plugin-install-state";
+import { installedPluginRefs } from "@/lib/shared/plugin-install-state";
 
 // CC 2.1.349 parity — a plugin merely enabled in a project's settings is not
 // installed any more; the Plugins page must still offer Install for it.
@@ -25,16 +25,5 @@ describe("installedPluginRefs", () => {
     expect(refs.has("off@mkt")).toBe(true);
     // A version list leaves the plugin off but says nothing about install state.
     expect(refs.has("ver@mkt")).toBe(false);
-  });
-});
-
-describe("isEnabledButNotLoaded", () => {
-  test("flags an enabled row the live session didn't load", () => {
-    expect(isEnabledButNotLoaded({ hasLiveList: true, loaded: false, enabledInAnyScope: 1 })).toBe(true);
-  });
-  test("never flags without a live list, when loaded, or when not enabled", () => {
-    expect(isEnabledButNotLoaded({ hasLiveList: false, loaded: false, enabledInAnyScope: 1 })).toBe(false);
-    expect(isEnabledButNotLoaded({ hasLiveList: true, loaded: true, enabledInAnyScope: 1 })).toBe(false);
-    expect(isEnabledButNotLoaded({ hasLiveList: true, loaded: false, enabledInAnyScope: 0 })).toBe(false);
   });
 });

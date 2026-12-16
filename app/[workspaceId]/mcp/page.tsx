@@ -486,7 +486,7 @@ function ServerRow({
           </Link>{" "}
           (<code className="font-mono">disabledMcpjsonServers</code>).
         </div>
-      ) : sessionId && statusLoaded && !status && (
+      ) : sessionId && statusLoaded && !status && !server.configErrors?.length && (
         // CC 2.1.327 — a configured server the live session doesn't know
         // about (added mid-session, or a project server that wasn't
         // approved) used to render with no badge and no actions.
