@@ -77,6 +77,7 @@ import {
   isHistoryRecallKey,
   stepPromptHistory,
   type HistoryCursor,
+  type PromptHistoryEntry,
 } from "@/lib/shared/prompt-history";
 import {
   applyEditToRanges,
@@ -164,8 +165,9 @@ type Props = {
    * Previously sent user prompts for the current session, oldest → newest.
    * Drives shell-style history recall: Cmd/Ctrl+↑ walks back through these,
    * Cmd/Ctrl+↓ walks forward and finally restores the in-progress draft.
+   * CC 2.1.348 — each entry carries the images it was sent with.
    */
-  promptHistory?: string[];
+  promptHistory?: PromptHistoryEntry<AttachedImage>[];
   /** When true, Send is force-disabled (e.g. session spending cap reached). */
   sendDisabled?: boolean;
   /**
@@ -466,6 +468,15 @@ export function PromptInput({
   // needs to trigger its own render — and a ref sidesteps the
   // set-state-in-effect rule when we reset on session change below.
   const histRef = useRef<HistoryCursor>(IDLE_HISTORY_CURSOR);
+  // CC 2.1.348 — the draft's images, stashed alongside `histRef.current.stash`
+  // when browsing begins: a recalled entry now brings its own images, so the
+  // draft's have to wait somewhere for Cmd/Ctrl+↓ to put them back.
+  const histImagesStashRef = useRef<AttachedImage[]>([]);
+  // The history entry text last put in the box by Cmd/Ctrl+↑/↓, or null. While
+  // the box still shows exactly that (unedited), the draft save persists the
+  // stashed draft instead; once the user edits the recalled prompt, the edit
+  // is what they're working on and is saved as-is (CC 2.1.348).
+  const histShownRef = useRef<string | null>(null);
   // CC 2.1.288 — the draft (text + pasted images) that Ctrl+C / double-Esc last
   // wiped, so a plain ↑ on the empty composer can restore it. Null when nothing
   // is stashed (a fresh session, or already restored). CC 2.1.326 — paste
@@ -703,12 +714,21 @@ export function PromptInput({
       // message via QueueIndicator Edit) would otherwise silently discard the
       // draft it overwrites. Stash it in the cleared-draft slot so a plain ↑
       // on the emptied composer brings it back, text + images.
+      // CC 2.1.348 — mid Cmd/Ctrl+↑ browse, the user's own draft is the
+      // history stash (the box shows an old prompt): stash that, and end the
+      // browse so the injected text isn't treated as a recalled entry.
+      const browsing = histRef.current.idx !== null && histShownRef.current === value;
+      const ownText = browsing ? histRef.current.stash : value;
+      const ownImages = browsing ? histImagesStashRef.current : images;
       if (
-        shouldStashClearedDraft(value, images.length) &&
-        value !== draftInjection.text
+        shouldStashClearedDraft(ownText, ownImages.length) &&
+        ownText !== draftInjection.text
       ) {
-        clearedDraftRef.current = stashClearedDraft(value, images, pasteRangesRef.current);
+        clearedDraftRef.current = stashClearedDraft(ownText, ownImages, browsing ? [] : pasteRangesRef.current);
       }
+      histRef.current = IDLE_HISTORY_CURSOR;
+      histImagesStashRef.current = [];
+      histShownRef.current = null;
       setValue(draftInjection.text);
       if (draftInjection.recalled) closePickers();
       else refreshPickerState(draftInjection.text, draftInjection.text.length);
@@ -753,6 +773,13 @@ export function PromptInput({
   //      runs after this one in render order and overwrites.
   const userTypedRef = useRef(false);
   const seededForSessionRef = useRef<string | null>(null);
+  // CC 2.1.348 parity — "[VSCode] Fixed an unsent prompt … sometimes being
+  // lost when VS Code is closed and reopened". Text typed before the seed GET
+  // resolved was never saved: the save effect bailed on the seed guard, and
+  // the seed's typed-guard return changed no state, so nothing re-ran it until
+  // the next keystroke — closing the tab lost a quickly typed prompt. Bumped
+  // when the seed lands after the user typed, to re-arm the save.
+  const [seedTick, setSeedTick] = useState(0);
   // The newest edit the debounced save hasn't written yet (see race note 2).
   const pendingDraftRef = useRef<PendingDraft | null>(null);
   // Live composer state for async continuations (a failed send resolves
@@ -788,6 +815,8 @@ export function PromptInput({
     // Switching sessions means a different history — abandon any in-progress
     // recall so the next Cmd/Ctrl+↑ starts fresh from the new session's tail.
     histRef.current = IDLE_HISTORY_CURSOR;
+    histImagesStashRef.current = [];
+    histShownRef.current = null;
     // A cleared/replaced draft stashed for ↑-restore belongs to the old
     // session's composer — don't let it surface in this session's tab.
     clearedDraftRef.current = null;
@@ -820,7 +849,11 @@ export function PromptInput({
         // save-effect's seededForSessionRef guard never opens, and every
         // subsequent keystroke aborts. Order matters here.
         seededForSessionRef.current = seedingFor;
-        if (userTypedRef.current) return; // user beat the fetch — don't clobber
+        if (userTypedRef.current) {
+          // User beat the fetch — don't clobber, but do save what they typed.
+          setSeedTick((t) => t + 1);
+          return;
+        }
         const text = data?.text ?? "";
         const imgs = Array.isArray(data?.images) ? data!.images! : [];
         setValue(text);
@@ -839,7 +872,10 @@ export function PromptInput({
         // Mark the session as "seeded" even on failure so subsequent edits
         // start saving — falling back to an empty composer is fine, and
         // missing the seed shouldn't disable persistence for the session.
-        if (!cancelled) seededForSessionRef.current = seedingFor;
+        if (!cancelled) {
+          seededForSessionRef.current = seedingFor;
+          if (userTypedRef.current) setSeedTick((t) => t + 1);
+        }
       });
     return () => {
       cancelled = true;
@@ -863,18 +899,30 @@ export function PromptInput({
     if (seededForSessionRef.current !== sessionId) return;
     if (!userTypedRef.current && value === "" && images.length === 0) return;
     const id = sessionId;
+    // CC 2.1.348 parity — "Fixed a half-written prompt being lost when you
+    // pressed ↑ and then opened a dialog". While Cmd/Ctrl+↑ is browsing, the
+    // box shows an old prompt and the half-written draft lives only in the
+    // history stash; saving `value` here overwrote the stored draft with the
+    // recalled prompt, and a tab switch (which resets the cursor) or reload
+    // lost the draft for good. Persist the stashed draft instead — but only
+    // while the recalled prompt is untouched: once the user edits it (and
+    // browsing survives edits since CC 2.1.332), the edit is their work.
+    const browsing = histRef.current.idx !== null && histShownRef.current === value;
+    const draft = browsing
+      ? { text: histRef.current.stash, images: histImagesStashRef.current }
+      : { text: value, images };
     // CC 2.1.299 parity — remember what this timer would have written, so a
     // session switch / unmount inside the 500ms window can flush it instead
     // of losing it. Recorded only past the guards above: on the switch
     // render `value` still holds the OLD session's text while `sessionId` is
     // already the new one, and the seed guard is what keeps the two apart.
-    pendingDraftRef.current = { sessionId: id, text: value, images };
+    pendingDraftRef.current = { sessionId: id, ...draft };
     const t = setTimeout(() => {
       pendingDraftRef.current = null;
       fetch(`/api/sessions/${id}/prompt-draft`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: value, images }),
+        body: JSON.stringify(draft),
       }).catch(() => {
         // Persistence is best-effort — if the network is down the user
         // still has the in-memory textarea; we'll save again on the next
@@ -882,7 +930,8 @@ export function PromptInput({
       });
     }, 500);
     return () => clearTimeout(t);
-  }, [sessionId, value, images]);
+    // `seedTick` re-runs the save once a late seed lands (see above).
+  }, [sessionId, value, images, seedTick]);
 
   // CC 2.1.299 parity — "[VSCode] Fixed an unsent prompt and its attachments
   // being lost when switching to another session and back". The debounce
@@ -1153,6 +1202,8 @@ export function PromptInput({
     setEmojiQuery(null);
     ordinalCounterRef.current = 0;
     histRef.current = IDLE_HISTORY_CURSOR;
+    histImagesStashRef.current = [];
+    histShownRef.current = null;
     userTypedRef.current = false;
     // The command is consumed — a session switch must not flush it back.
     pendingDraftRef.current = null;
@@ -1231,6 +1282,8 @@ export function PromptInput({
     setEmojiQuery(null);
     ordinalCounterRef.current = 0;
     histRef.current = IDLE_HISTORY_CURSOR;
+    histImagesStashRef.current = [];
+    histShownRef.current = null;
   }
 
   /**
@@ -1432,6 +1485,8 @@ export function PromptInput({
     ordinalCounterRef.current = 0;
     // Sending ends any history browse; the just-sent prompt becomes the new tail.
     histRef.current = IDLE_HISTORY_CURSOR;
+    histImagesStashRef.current = [];
+    histShownRef.current = null;
     // Submitting consumes the draft. Reset the "typed" flag so subsequent
     // session-switches still seed cleanly, and tell the server to clear.
     userTypedRef.current = false;
@@ -1662,12 +1717,38 @@ export function PromptInput({
     // CC 2.1.332 — edits to a recalled prompt no longer end the browse (see
     // `stepPromptHistory`): ↓ still walks back to the stashed draft, and an
     // edited entry keeps its edit.
-    const step = stepPromptHistory(promptHistory ?? [], histRef.current, value, dir);
+    const entries = promptHistory ?? [];
+    const wasBrowsing = histRef.current.idx !== null;
+    const step = stepPromptHistory(
+      entries.map((e) => e.text),
+      histRef.current,
+      value,
+      dir,
+    );
     // Not browsing (or nothing to recall) — let the caret move.
     if (step.kind === "pass") return false;
+    // Entering history: the draft's images wait with its text.
+    if (!wasBrowsing) histImagesStashRef.current = images;
     histRef.current = step.cursor;
     // At the oldest entry — swallow so the caret doesn't jump.
     if (step.kind === "stay") return true;
+    // CC 2.1.348 parity — "Fixed `↑` bringing back a stopped prompt without
+    // its image". A recalled entry re-attaches the images it was sent with
+    // (only those whose token the shown text still carries — an edit may
+    // have removed one); ↓ back to the draft restores the draft's images.
+    const shown = step.draft
+      ? histImagesStashRef.current
+      : (entries[step.cursor.idx ?? -1]?.images ?? []).filter((im) =>
+          step.text.includes(`[Image #${im.ordinal}]`),
+        );
+    if (step.draft) histImagesStashRef.current = [];
+    // Only an unedited entry counts as "just browsing" (see the draft save);
+    // walking back onto an entry the user edited shows their edit, which is
+    // their work and gets saved as such.
+    histShownRef.current =
+      !step.draft && step.text === entries[step.cursor.idx ?? -1]?.text ? step.text : null;
+    ordinalCounterRef.current = ordinalFloorAfterRestore(ordinalCounterRef.current, shown);
+    setImages(shown);
     // A history entry keeps the menus closed; the restored draft resyncs them.
     applyRecalledText(step.text, !step.draft);
     return true;

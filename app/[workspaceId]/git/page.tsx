@@ -16,6 +16,7 @@ import {
   CloudDownload,
   Sparkles,
   GitPullRequest,
+  GitCommitHorizontal,
 } from "lucide-react";
 import { SideNav } from "@/components/nav/SideNav";
 import {
@@ -33,6 +34,7 @@ import { useWorkspaces } from "@/lib/client/useWorkspaces";
 import { useGitStatus } from "@/lib/client/useGitStatus";
 import { renderCommitPrefix } from "@/lib/shared/commit-prefix";
 import { prBadgeLabel, type PrBadge } from "@/lib/shared/pr-badge";
+import { baseDivergenceLabel, type BaseDivergence } from "@/lib/shared/base-divergence";
 import { cn } from "@/lib/utils/cn";
 
 type DiffPayload = { diff: string; binary: boolean };
@@ -79,6 +81,9 @@ const MUTATING_GIT_SUBCOMMANDS = new Set([
 /** Mirror of server's DEFAULT_TIMEOUT_MS in `lib/server/shell.ts`, in seconds. */
 const SHELL_TIMEOUT_SEC = 120;
 
+/** CC 2.1.348 — how often the base / PR chips re-read while the tab is visible. */
+const PR_STATUS_REPOLL_MS = 60_000;
+
 /**
  * Squash a raw git stderr (which may include the multi-line output of a
  * pre-commit hook) down to a single one-liner suitable for an inline error
@@ -104,7 +109,16 @@ export default function GitPage() {
   const wsId = active?.id ?? null;
   const router = useRouter();
 
-  const { data, error: statusError, loading: statusLoading, refresh } = useGitStatus(wsId);
+  const { data, error: statusError, loading: statusLoading, refresh: refreshStatus } = useGitStatus(wsId);
+  // CC 2.1.348 — every explicit refresh (after a Fetch, Pull, commit, merge,
+  // rebase… or the refresh button) also re-reads the base / PR chips below:
+  // a Fetch can move `origin/main` without changing anything `git status`
+  // reports, so the status poll alone can't tell those chips to update.
+  const [prNonce, setPrNonce] = useState(0);
+  const refresh = useCallback(async () => {
+    setPrNonce((n) => n + 1);
+    await refreshStatus();
+  }, [refreshStatus]);
 
   // CC 2.1.234 (H7) — the current branch's PR (GitHub) / MR (GitLab) badge, via
   // `gh` / `glab`. Best-effort: null when there's no open PR/MR, the CLI is
@@ -121,18 +135,41 @@ export default function GitPage() {
     setLastPrKey(prKey);
     setPrBadge(null);
   }
+  // CC 2.1.348 parity — how far the branch is behind its base (the PR's base,
+  // else the remote's default branch) and whether the open PR has commits to
+  // pull. Rides on the same request; cleared with the badge on a branch
+  // change, and re-read when the upstream counts move, after every explicit
+  // refresh (`prNonce`: Fetch, Pull, commit…), and every minute while the tab
+  // is visible — so a push to the PR from elsewhere shows up without a reload
+  // (`gh` answers are cached 30s server-side, so this stays cheap).
+  const [baseDivergence, setBaseDivergence] = useState<BaseDivergence | null>(null);
+  if (lastPrKey !== prKey && baseDivergence) setBaseDivergence(null);
+  const prRefreshKey = prKey ? `${prKey}|${data?.ahead ?? 0}|${data?.behind ?? 0}|${prNonce}` : "";
   useEffect(() => {
-    if (!prKey) return;
+    if (!prRefreshKey) return;
     const controller = new AbortController();
-    fetch(`/api/workspaces/${wsId}/git/pr-status`, { signal: controller.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j: { badge?: PrBadge | null } | null) => setPrBadge(j?.badge ?? null))
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        setPrBadge(null);
-      });
-    return () => controller.abort();
-  }, [prKey, wsId]);
+    const load = () =>
+      fetch(`/api/workspaces/${wsId}/git/pr-status`, { signal: controller.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j: { badge?: PrBadge | null; base?: BaseDivergence | null } | null) => {
+          setPrBadge(j?.badge ?? null);
+          setBaseDivergence(j?.base ?? null);
+        })
+        .catch((err: unknown) => {
+          if (err instanceof DOMException && err.name === "AbortError") return;
+          setPrBadge(null);
+          setBaseDivergence(null);
+        });
+    void load();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, PR_STATUS_REPOLL_MS);
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [prRefreshKey, wsId]);
+  const baseChip = baseDivergence && baseDivergence.behind > 0 ? baseDivergenceLabel(baseDivergence) : null;
 
   // IntelliJ-style: rows have checkboxes, not just radios. The selection set
   // is the "what will get committed" set; ChangesList drives this.
@@ -1551,7 +1588,13 @@ export default function GitPage() {
           <span className="opacity-50">·</span>
           <GitBranch className="h-3.5 w-3.5 text-[var(--muted)]" />
           <span className="font-medium">Git</span>
-          {active && <span className="font-mono text-[var(--muted)]">{active.rootPath}</span>}
+          {active && (
+            // min-w-0 + truncate: a long path gives way to the branch chips
+            // (CC 2.1.348) instead of pushing the toolbar off-screen.
+            <span className="min-w-0 truncate font-mono text-[var(--muted)]" title={active.rootPath}>
+              {active.rootPath}
+            </span>
+          )}
           {data?.isRepo && (
             <>
               <span className="opacity-50">·</span>
@@ -1607,6 +1650,25 @@ export default function GitPage() {
               {prBadge.checks === "failing" && <span className="text-red-400">✗</span>}
               {prBadge.checks === "pending" && <span className="text-amber-400">•</span>}
             </a>
+          )}
+          {baseChip && (
+            <span
+              data-testid="git-behind-base"
+              title={baseChip.title}
+              className="shrink-0 whitespace-nowrap rounded bg-[var(--panel-2)] px-1.5 py-0.5 font-mono text-[10px] text-amber-300/90"
+            >
+              {baseChip.text}
+            </span>
+          )}
+          {baseDivergence?.prHasNewCommits && (
+            <span
+              data-testid="git-pr-new-commits"
+              title="The pull request has new commits this branch doesn't have yet. Fetch, then Pull to bring them in. (Also shown when this branch was rebased or rewritten locally and not pushed yet.)"
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-sky-400/40 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+            >
+              <GitCommitHorizontal className="h-3 w-3" />
+              New commits
+            </span>
           )}
           <div className="ml-auto flex items-center gap-1">
             <button

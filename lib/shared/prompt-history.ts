@@ -13,10 +13,31 @@
  */
 
 /** A prompt the user actually sent (a `role: "user"` transcript message). */
-export type SentPromptEntry = {
+export type SentPromptEntry<I extends HistoryImage = HistoryImage> = {
   text: string;
   /** Epoch ms the message was observed; absent on some replay paths. */
   at?: number;
+  /**
+   * CC 2.1.348 — the images sent with the prompt, matched to its
+   * `[Image #N]` tokens by `ordinal`. Recall brings them back.
+   */
+  images?: readonly I[];
+};
+
+/** The part of an attached image prompt history cares about. */
+export type HistoryImage = { ordinal: number; data?: string };
+
+function sameImages(a: readonly HistoryImage[], b: readonly HistoryImage[]): boolean {
+  return a.length === b.length && a.every((im, i) => im.data === b[i].data);
+}
+
+/**
+ * One recall entry. `images` holds the attachments whose `[Image #N]` token
+ * the entry's `text` still carries (empty for a text-only prompt).
+ */
+export type PromptHistoryEntry<I extends HistoryImage = HistoryImage> = {
+  text: string;
+  images: I[];
 };
 
 /** A queued message pulled back into the composer via QueueIndicator Edit. */
@@ -27,9 +48,11 @@ export type LiftedPromptEntry = {
 };
 
 /**
- * Normalise one history entry: strip the `[Image #N]` attachment tokens (the
- * images themselves aren't recalled, so leaving the tokens would send dangling
+ * Normalise one history entry: strip the `[Image #N]` attachment tokens (an
+ * entry with no images to re-attach would otherwise send dangling
  * references), collapse the double spaces that leaves behind, and trim.
+ * Entries that do carry their images keep the tokens — see
+ * `buildPromptHistoryEntries`.
  */
 export function normalizeHistoryText(text: string): string {
   return text
@@ -39,34 +62,72 @@ export function normalizeHistoryText(text: string): string {
 }
 
 /**
+ * CC 2.1.348 parity — "Fixed `↑` bringing back a stopped prompt without its
+ * image". A prompt sent with images keeps the `[Image #N]` tokens of the
+ * images it carries (so recall can re-attach them); tokens with no matching
+ * image are still stripped, as before. Whitespace is tidied the same way as
+ * {@link normalizeHistoryText}.
+ */
+function historyEntryFor<I extends HistoryImage>(raw: string, images: readonly I[] = []): PromptHistoryEntry<I> {
+  if (images.length === 0) return { text: normalizeHistoryText(raw), images: [] };
+  const have = new Set(images.map((im) => im.ordinal));
+  const text = raw
+    .replace(/\[Image #(\d+)\]/g, (tok, n: string) => (have.has(Number(n)) ? tok : ""))
+    .replace(/ {2,}/g, " ")
+    .trim();
+  const kept = images.filter((im) => text.includes(`[Image #${im.ordinal}]`));
+  return { text: kept.length > 0 ? text : normalizeHistoryText(text), images: kept };
+}
+
+/**
  * Build the recall list, oldest → newest. Sent prompts keep their transcript
  * order; each lifted text is slotted in before the first sent prompt that was
  * observed after it (sent prompts without a timestamp never pull a lift ahead
  * of them — the lift is newer than anything we can't date). Empties are
  * dropped and consecutive duplicates collapse, so lifting A and re-sending it
- * unchanged leaves a single A entry.
+ * unchanged leaves a single A entry. Entries keep the images they were sent
+ * with (CC 2.1.348).
  */
+export function buildPromptHistoryEntries<I extends HistoryImage>(
+  sent: readonly SentPromptEntry<I>[],
+  lifted: readonly LiftedPromptEntry[] = [],
+): PromptHistoryEntry<I>[] {
+  const pending = [...lifted].sort((a, b) => a.at - b.at);
+  let li = 0;
+  const out: PromptHistoryEntry<I>[] = [];
+  const push = (entry: PromptHistoryEntry<I>) => {
+    if (!entry.text && entry.images.length === 0) return;
+    const prev = out[out.length - 1];
+    // Consecutive duplicates collapse, compared like-for-like (tokens
+    // stripped) — so a lifted text (no images) right after the same prompt
+    // sent with images still collapses, keeping the copy with the images.
+    // The same words sent again with a *different* screenshot are a new
+    // entry, not a duplicate: recall must not re-attach the older image.
+    if (prev && normalizeHistoryText(prev.text) === normalizeHistoryText(entry.text)) {
+      if (entry.images.length === 0) return;
+      if (prev.images.length === 0 || sameImages(prev.images, entry.images)) {
+        out[out.length - 1] = entry;
+        return;
+      }
+    }
+    out.push(entry);
+  };
+  for (const s of sent) {
+    if (s.at != null) {
+      while (li < pending.length && pending[li].at < s.at) push(historyEntryFor<I>(pending[li++].text));
+    }
+    push(historyEntryFor(s.text, s.images));
+  }
+  while (li < pending.length) push(historyEntryFor<I>(pending[li++].text));
+  return out;
+}
+
+/** {@link buildPromptHistoryEntries}, texts only. */
 export function buildPromptHistory(
   sent: readonly SentPromptEntry[],
   lifted: readonly LiftedPromptEntry[] = [],
 ): string[] {
-  const pending = [...lifted].sort((a, b) => a.at - b.at);
-  let li = 0;
-  const out: string[] = [];
-  const push = (raw: string) => {
-    const text = normalizeHistoryText(raw);
-    if (!text) return;
-    if (out.length > 0 && out[out.length - 1] === text) return;
-    out.push(text);
-  };
-  for (const s of sent) {
-    if (s.at != null) {
-      while (li < pending.length && pending[li].at < s.at) push(pending[li++].text);
-    }
-    push(s.text);
-  }
-  while (li < pending.length) push(pending[li++].text);
-  return out;
+  return buildPromptHistoryEntries(sent, lifted).map((e) => e.text);
 }
 
 /**
@@ -81,7 +142,7 @@ export function historyEntryIndex(history: readonly string[], draft: string): nu
   const last = history.length - 1;
   // Compare like-for-like: entries are stored normalized (image markers
   // stripped), so a lifted "[Image #1] fix this" matches "fix this".
-  if (history[last] === normalizeHistoryText(draft) && last > 0) return last - 1;
+  if (normalizeHistoryText(history[last]) === normalizeHistoryText(draft) && last > 0) return last - 1;
   return last;
 }
 

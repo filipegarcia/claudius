@@ -167,7 +167,7 @@ import { badgeAdvisorLabel, resolveAdvisorCommandArg } from "@/lib/shared/adviso
 import { describeReloadPluginsResult } from "@/lib/shared/reload-plugins";
 import { scheduledLoopCancelPrompt } from "@/lib/shared/stop-self-paced-loop";
 import {
-  buildPromptHistory,
+  buildPromptHistoryEntries,
   type LiftedPromptEntry,
   type SentPromptEntry,
 } from "@/lib/shared/prompt-history";
@@ -2645,19 +2645,22 @@ export default function ChatSurface({
   // ── Prompt history (shell-style recall) ─────────────────────────────────
   // The previously sent user prompts, oldest → newest, for the composer's
   // Cmd/Ctrl+↑/↓ recall. We flatten each user message's text blocks and hand
-  // them to `buildPromptHistory`, which strips the `[Image #N]` attachment
-  // tokens, drops empties, and collapses consecutive duplicates so repeated
+  // them to `buildPromptHistoryEntries`, which strips the `[Image #N]`
+  // attachment tokens that have no image to re-attach (CC 2.1.348 keeps the
+  // rest), drops empties, and collapses consecutive duplicates so repeated
   // re-runs don't pad the history. CC 2.1.295 parity — queued messages lifted
   // back into the composer this session are merged in chronologically too.
   const liftedForSession = session.sessionId ? liftedHistory[session.sessionId] : undefined;
+  // CC 2.1.348 — entries keep the images they were sent with, so recalling a
+  // (stopped) prompt brings its screenshot back too.
   const promptHistory = useMemo(() => {
-    const sent: SentPromptEntry[] = [];
+    const sent: SentPromptEntry<AttachedImage>[] = [];
     for (const m of session.messages) {
       if (m.role !== "user") continue;
       const text = m.blocks.map((b) => (b.kind === "text" ? b.text : "")).join("");
-      sent.push({ text, at: m.createdAt });
+      sent.push({ text, at: m.createdAt, images: m.images });
     }
-    return buildPromptHistory(sent, liftedForSession);
+    return buildPromptHistoryEntries(sent, liftedForSession);
   }, [session.messages, liftedForSession]);
 
   // ── Context-warning Compact action ──────────────────────────────────────

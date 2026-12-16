@@ -532,7 +532,7 @@ export default function FilesPage() {
                   {!open.binary && open.encoding && open.encoding !== "utf-8" && open.encodingLabel && (
                     <span
                       data-testid="files-encoding-badge"
-                      title="Saved back in this encoding"
+                      title={open.readOnlyReason ? "Detected encoding (read-only)" : "Saved back in this encoding"}
                       className="shrink-0 rounded bg-[var(--panel-2)] px-1 py-px font-mono text-[9px] uppercase tracking-wide text-[var(--muted)]"
                     >
                       {open.encodingLabel}

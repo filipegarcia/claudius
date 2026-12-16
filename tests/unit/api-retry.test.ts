@@ -106,6 +106,55 @@ describe("describeApiRetry", () => {
   });
 });
 
+// SDK 0.3.348: `usage_limit` on SDKAPIRetryMessage.
+describe("describeApiRetry — usage_limit", () => {
+  const now = Date.UTC(2026, 0, 1, 12, 0, 0);
+  const resetsAt = Math.floor(now / 1000) + 2 * 3600 + 5 * 60;
+
+  test("names the limit type and the remaining wait", () => {
+    const { message, showStatusLink } = describeApiRetry(
+      retry({ usageLimit: { rateLimitType: "five_hour", resetsAt } }),
+      now,
+    );
+    expect(message).toMatch(/^Waiting for your 5-hour usage limit to reset \(~2h 5m, /);
+    expect(showStatusLink).toBe(false);
+  });
+
+  test("falls back to a generic label when no limit type is named", () => {
+    const { message } = describeApiRetry(
+      retry({ usageLimit: { resetsAt: Math.floor(now / 1000) + 600 } }),
+      now,
+    );
+    expect(message).toMatch(/^Waiting for your usage limit to reset \(~10m, /);
+  });
+
+  test("unknown future limit types use the generic label", () => {
+    const { message } = describeApiRetry(
+      retry({ usageLimit: { rateLimitType: "some_new_limit", resetsAt } }),
+      now,
+    );
+    expect(message).toContain("your usage limit");
+  });
+
+  test("a reset time already in the past reads as moments", () => {
+    const { message } = describeApiRetry(
+      retry({ usageLimit: { rateLimitType: "seven_day", resetsAt: Math.floor(now / 1000) - 30 } }),
+      now,
+    );
+    expect(message).toContain("weekly usage limit");
+    expect(message).toContain("~moments");
+  });
+
+  test("usage_limit takes priority over attempt-based and overload copy", () => {
+    const { message, showStatusLink } = describeApiRetry(
+      retry({ attempt: 3, error: "overloaded", usageLimit: { resetsAt } }),
+      now,
+    );
+    expect(message).toMatch(/^Waiting for your usage limit/);
+    expect(showStatusLink).toBe(false);
+  });
+});
+
 test("ANTHROPIC_STATUS_URL is the public status page", () => {
   expect(ANTHROPIC_STATUS_URL).toBe("https://status.anthropic.com");
 });

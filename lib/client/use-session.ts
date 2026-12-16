@@ -5118,6 +5118,9 @@ export function useSession(opts?: {
             // SDK 0.3.261: present only when the retry was caused by no
             // response headers arriving within the first-byte timeout.
             no_response?: { waited_ms?: number; retry_wait_ms?: number } | null;
+            // SDK 0.3.348: present only while an unattended retry waits for
+            // the account's usage limit to reset. `resets_at` is unix seconds.
+            usage_limit?: { rate_limit_type?: string; resets_at?: number } | null;
           };
           setApiRetry({
             attempt: typeof rt.attempt === "number" ? rt.attempt : 1,
@@ -5130,6 +5133,13 @@ export function useSession(opts?: {
               typeof rt.no_response.waited_ms === "number" &&
               typeof rt.no_response.retry_wait_ms === "number"
                 ? { waitedMs: rt.no_response.waited_ms, retryWaitMs: rt.no_response.retry_wait_ms }
+                : undefined,
+            usageLimit:
+              rt.usage_limit && typeof rt.usage_limit.resets_at === "number"
+                ? {
+                    rateLimitType: rt.usage_limit.rate_limit_type,
+                    resetsAt: rt.usage_limit.resets_at,
+                  }
                 : undefined,
           });
           return;

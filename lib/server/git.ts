@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import type { BaseDivergence } from "@/lib/shared/base-divergence";
 
 const execFileP = promisify(execFile);
 
@@ -1316,4 +1317,95 @@ export function isGitError(x: unknown): x is GitError {
     typeof (x as { code?: unknown }).code === "string" &&
     "message" in x
   );
+}
+
+/**
+ * CC 2.1.348 parity — "Improved Remote Control and cloud sessions on desktop
+ * and web: they now show how far the branch is behind its base, and when its
+ * pull request has new commits to pull".
+ *
+ * The git page's ↑/↓ counts measure against the branch's *upstream*
+ * (`origin/<branch>`), so a feature branch that's up to date with its own
+ * remote looked current while `main` moved on, and a PR pushed to from
+ * elsewhere only showed after a manual compare. This works out both:
+ *
+ * - `behind` / `ahead` against the base — the PR's base branch when there is
+ *   one (`prBase`), else the remote's default branch (`origin/HEAD`) —
+ *   counted against `origin/<base>` (or a local `<base>` if there's no
+ *   remote-tracking ref). As of the last fetch: this never fetches.
+ * - `prHasNewCommits` — the open PR's head commit (`prHeadOid`, from `gh` /
+ *   `glab`) is neither HEAD nor already in it, so there's something to pull.
+ *   A head commit this clone doesn't have yet counts as new.
+ *
+ * Returns null outside a repo, on a detached HEAD, or when no base is known.
+ * Best-effort: any git failure maps to null / false rather than throwing.
+ */
+export type { BaseDivergence };
+
+const SHA_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/;
+
+export async function getBaseDivergence(
+  cwd: string,
+  opts: { prBase?: string; prHeadOid?: string } = {},
+): Promise<BaseDivergence | null> {
+  const root = await getRepoRoot(cwd);
+  if (!root) return null;
+  const quiet = async (args: string[]): Promise<string | null> => {
+    try {
+      return (await git(args, root, { timeoutMs: 5_000 })).stdout.trim();
+    } catch {
+      return null;
+    }
+  };
+  const branch = await quiet(["rev-parse", "--abbrev-ref", "HEAD"]);
+  if (!branch || branch === "HEAD") return null;
+
+  let base = opts.prBase && isValidRefName(opts.prBase) ? opts.prBase : null;
+  if (!base) {
+    // "origin/main" → "main". Set by clone; absent on some repos.
+    const def = await quiet(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+    const name = def?.startsWith("origin/") ? def.slice("origin/".length) : null;
+    base = name && isValidRefName(name) ? name : null;
+  }
+  if (!base) return null;
+
+  let baseRef: string | null = null;
+  for (const [full, short] of [
+    [`refs/remotes/origin/${base}`, `origin/${base}`],
+    [`refs/heads/${base}`, base],
+  ] as const) {
+    if (await quiet(["rev-parse", "--verify", "--quiet", `${full}^{commit}`])) {
+      baseRef = short;
+      break;
+    }
+  }
+
+  let behind = 0;
+  let ahead = 0;
+  if (baseRef && base !== branch) {
+    const counts = await quiet(["rev-list", "--left-right", "--count", `HEAD...${baseRef}`, "--"]);
+    const m = counts ? /^(\d+)\s+(\d+)$/.exec(counts) : null;
+    if (m) {
+      ahead = Number(m[1]);
+      behind = Number(m[2]);
+    }
+  }
+
+  let prHasNewCommits = false;
+  const oid = opts.prHeadOid?.toLowerCase();
+  if (oid && SHA_RE.test(oid)) {
+    const head = await quiet(["rev-parse", "HEAD"]);
+    if (head && head !== oid) {
+      try {
+        // Exit 0: the PR head is already in HEAD. Exit 1: it isn't.
+        // Anything else (128 — the commit isn't in this clone yet): new too.
+        await git(["merge-base", "--is-ancestor", oid, "HEAD"], root, { timeoutMs: 5_000 });
+      } catch {
+        prHasNewCommits = true;
+      }
+    }
+  }
+
+  if (!baseRef && !prHasNewCommits) return null;
+  return { base, baseRef: baseRef ?? base, behind, ahead, prHasNewCommits };
 }

@@ -61,8 +61,15 @@ test.describe("modelPicker opusplan row (CC 2.1.345)", () => {
 
     const newWorkspaceBtn = page.locator('button[title="New workspace"]').first();
     await expect(newWorkspaceBtn).toBeVisible({ timeout: 30_000 });
-    await newWorkspaceBtn.click();
-    await expect(page.getByText("Name", { exact: true })).toBeVisible({ timeout: 10_000 });
+    // The server-rendered button is visible before React hydrates, so a
+    // click right after `toBeVisible` can land on a handler-less node under
+    // load (seen in full-suite runs). Retry the click until the form mounts —
+    // the same guard as app-functionality.spec.ts.
+    const formNameLabel = page.getByText("Name", { exact: true });
+    await expect(async () => {
+      await newWorkspaceBtn.click();
+      await expect(formNameLabel).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
     await page.getByRole("textbox", { name: "Name" }).fill("Opus Plan workspace");
 
     const modelsResponse = page.waitForResponse(
