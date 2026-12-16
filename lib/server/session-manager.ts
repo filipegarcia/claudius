@@ -1,4 +1,5 @@
 import { Session } from "./session";
+import { queueReminder } from "./system-reminders";
 import type { CreateSessionRequest } from "@/lib/shared/events";
 
 /**
@@ -250,7 +251,7 @@ export class SessionManager {
    */
   async recoverInPlace(
     id: string,
-    opts: { resumeAt: string; replayPrompt: string },
+    opts: { resumeAt: string; replayPrompt: string; reminder?: string | null },
   ): Promise<{ ok: true } | { ok: false; reason: "gone" | "max_attempts" }> {
     const existing = this.sessions.get(id);
     if (!existing) return { ok: false, reason: "gone" };
@@ -267,6 +268,12 @@ export class SessionManager {
       resume: id,
       resumeSessionAt: opts.resumeAt,
     });
+    // CC 2.1.349 parity: the dropped turn's tool calls already ran, but the
+    // rewind hides them from the transcript. Queue the "may have run already"
+    // note on the NEW instance (the reminder queue is keyed by instance, so
+    // queueing on `existing` would be lost) — sendInput drains it onto the
+    // re-sent prompt's queued content only, never the visible echo.
+    if (opts.reminder) queueReminder(session, "replayed-turn", opts.reminder);
     // Re-drive the dropped turn. sendInput enqueues the prompt; the rebuilt
     // query consumes it once it finishes replaying the truncated history.
     session.sendInput(opts.replayPrompt);

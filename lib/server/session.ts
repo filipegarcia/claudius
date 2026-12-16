@@ -140,6 +140,7 @@ import { extractUserPromptText, isAnchorableUserPrompt } from "@/lib/shared/user
 import { stripPastedContentTags } from "@/lib/shared/large-paste";
 import {
   planThinkingReplayRecovery,
+  buildReplayedTurnReminder,
   thinkingReplayErrorFrom,
 } from "./thinking-replay-recovery";
 import { extractReadPaths } from "@/lib/shared/read-tool-paths";
@@ -8021,6 +8022,7 @@ export class Session {
       const res = await sessionManager.recoverInPlace(this.id, {
         resumeAt: plan.resumeAt,
         replayPrompt: plan.replayPrompt,
+        reminder: buildReplayedTurnReminder(plan.droppedToolUses),
       });
       if (!res.ok) {
         this.broadcast({

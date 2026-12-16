@@ -80,7 +80,79 @@ export type ThinkingReplayRecoveryPlan = {
   replayPrompt: string;
   /** uuid of that user prompt (for logging / dedupe). */
   replayPromptUuid: string;
+  /**
+   * Short labels (`Edit src/a.ts`, `Bash: npm test`) for every tool call the
+   * dropped turn made. Those calls already ran — edits are on disk, commands
+   * executed — but the rewind hides them from the rebuilt transcript, so the
+   * engine's own "may have run already" note (CC 2.1.349) never fires. The
+   * caller turns these into a next-turn reminder via
+   * `buildReplayedTurnReminder`. Empty when the turn made no tool calls.
+   */
+  droppedToolUses: string[];
 };
+
+/** Longest label kept per dropped tool call (commands can be very long). */
+const TOOL_LABEL_MAX = 120;
+/** Most dropped tool calls listed by name before collapsing to "+N more". */
+const TOOL_LIST_MAX = 12;
+
+function clip(s: string, max: number): string {
+  const one = s.replace(/\s+/g, " ").trim();
+  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+}
+
+/**
+ * Human-readable label for one `tool_use` block: the tool name plus the input
+ * field that identifies what it touched (file path, command, URL, pattern).
+ */
+export function describeToolUse(name: string, input: unknown): string {
+  const i = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const pick = (k: string) => (typeof i[k] === "string" && i[k] ? (i[k] as string) : null);
+  const target =
+    pick("file_path") ?? pick("notebook_path") ?? pick("path") ?? pick("url") ?? pick("pattern");
+  if (target) return clip(`${name} ${target}`, TOOL_LABEL_MAX);
+  const command = pick("command");
+  if (command) return clip(`${name}: ${command}`, TOOL_LABEL_MAX);
+  return name;
+}
+
+/** Collect labels for every tool_use block in assistant records `from..end`. */
+function collectToolUses(messages: SessionMessage[], from: number): string[] {
+  const out: string[] = [];
+  for (let i = from; i < messages.length; i++) {
+    const m = messages[i];
+    if (m.type !== "assistant") continue;
+    const content = (m.message as { content?: unknown } | null)?.content;
+    if (!Array.isArray(content)) continue;
+    for (const block of content) {
+      const b = block as { type?: string; name?: unknown; input?: unknown } | null;
+      if (b?.type !== "tool_use" && b?.type !== "server_tool_use") continue;
+      if (typeof b.name !== "string" || !b.name) continue;
+      out.push(describeToolUse(b.name, b.input));
+    }
+  }
+  return out;
+}
+
+/**
+ * Body of the next-turn `<system-reminder>` that rides the re-sent prompt
+ * after a thinking-replay recovery, or null when the dropped turn made no
+ * tool calls (then there is nothing that could be repeated). Mirrors Claude
+ * Code 2.1.349's "a resumed session … Claude is now told that it may have run
+ * already" for Claudius's own replay path.
+ */
+export function buildReplayedTurnReminder(droppedToolUses: string[]): string | null {
+  if (droppedToolUses.length === 0) return null;
+  const shown = droppedToolUses.slice(0, TOOL_LIST_MAX).map((t) => `- ${t}`);
+  const more = droppedToolUses.length - shown.length;
+  if (more > 0) shown.push(`- …and ${more} more`);
+  return [
+    "This request is being retried after an API error interrupted your previous attempt at it.",
+    "That attempt already made these tool calls, which may have taken effect (edits applied, commands run) even though they are no longer in the conversation:",
+    ...shown,
+    "Check the current state (re-read files, inspect git status) before repeating any of them, and don't redo work that already landed.",
+  ].join("\n");
+}
 
 /** True when an assistant record carries a thinking/redacted_thinking block. */
 function assistantHasThinking(m: SessionMessage): boolean {
@@ -162,6 +234,9 @@ export function planThinkingReplayRecovery(
         resumeAt: m.uuid,
         replayPrompt,
         replayPromptUuid: messages[promptIdx].uuid,
+        // Everything from the prompt onward is dropped by the rewind — the
+        // poisoned turn and any later turns that also failed on replay.
+        droppedToolUses: collectToolUses(messages, promptIdx + 1),
       };
     }
   }
