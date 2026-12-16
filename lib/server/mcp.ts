@@ -75,7 +75,43 @@ export type ConfiguredServer = {
    * never writes that file (the CLI rewrites it constantly), so they are
    * read-only here. Omitted for servers in Claudius's own config files. */
   source?: "claude-json";
+  /** CC 2.1.349 parity — mistakes in this entry's shape (missing `type` /
+   * `command` / `url`, unknown `type`) that stop the engine from loading it at
+   * all. Omitted when the entry is well-formed. */
+  configErrors?: string[];
 };
+
+/** CC 2.1.349 parity — an MCP config file that couldn't be read as a whole,
+ * so none of its servers are listed. `displayPath` is `~`-relative /
+ * workspace-relative for the banner. */
+export type McpConfigFileError = { displayPath: string; reason: string };
+
+const KNOWN_MCP_TYPES = new Set(["stdio", "http", "sse", "ws"]);
+
+/** Pure — CC 2.1.349 parity ("[VSCode] Fixed the MCP servers dialog giving no
+ * reason when a server didn't load because of a mistake in its config, such
+ * as a missing `type`"). Returns why the engine would refuse this entry, or
+ * an empty list when it is well-formed. */
+export function findConfigShapeErrors(config: unknown): string[] {
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    return ["isn't a JSON object — each server needs { \"command\": … } or { \"type\": \"http\", \"url\": … }"];
+  }
+  const c = config as Record<string, unknown>;
+  const type = c.type;
+  const has = (k: string) => typeof c[k] === "string" && (c[k] as string).trim() !== "";
+  if (type !== undefined && (typeof type !== "string" || !KNOWN_MCP_TYPES.has(type))) {
+    return [`unknown "type" ${JSON.stringify(type)} — use "stdio", "http" or "sse"`];
+  }
+  if (type === "http" || type === "sse" || type === "ws") {
+    return has("url") ? [] : [`missing "url" — a "${type}" server needs the address to connect to`];
+  }
+  // stdio, explicit or implied by a missing type.
+  if (has("command")) return [];
+  if (type === undefined && has("url")) {
+    return ['missing "type" — a server with a "url" needs "type": "http" (or "sse")'];
+  }
+  return ['missing "command" — a stdio server needs the program to run'];
+}
 
 const HAS_EDGE_WHITESPACE = /^\s|\s$/;
 
@@ -203,22 +239,68 @@ export function hasTopLevelServers(json: unknown): boolean {
   );
 }
 
+/**
+ * Read an MCP JSON file for the /mcp list. Unlike `readJson`, a file that
+ * doesn't parse (or lists its servers at the top level) is recorded in
+ * `fileErrors` and contributes no servers, instead of failing the whole list
+ * — CC 2.1.349 parity: one broken `.mcp.json` used to 500 `GET /api/mcp`, so
+ * the page dropped every server (including valid user ones) and showed bare
+ * parser text that didn't name the file.
+ */
+async function readMcpJsonForList(
+  p: string,
+  displayPath: string,
+  fileErrors: McpConfigFileError[],
+): Promise<McpJsonShape | null> {
+  let json: McpJsonShape | null;
+  try {
+    json = await readJson<McpJsonShape>(p);
+  } catch (err) {
+    const reason = err instanceof SyntaxError ? `invalid JSON: ${err.message}` : err instanceof Error ? err.message : String(err);
+    fileErrors.push({ displayPath, reason });
+    return null;
+  }
+  if (json !== null && (typeof json !== "object" || Array.isArray(json))) {
+    fileErrors.push({ displayPath, reason: 'the file must be a JSON object with an "mcpServers" key' });
+    return null;
+  }
+  if (hasTopLevelServers(json)) {
+    fileErrors.push({ displayPath, reason: 'servers are listed at the top level — move them under "mcpServers"' });
+    return null;
+  }
+  const servers = json?.mcpServers;
+  if (servers !== undefined && (servers === null || typeof servers !== "object" || Array.isArray(servers))) {
+    fileErrors.push({ displayPath, reason: '"mcpServers" must be an object keyed by server name' });
+    return null;
+  }
+  return json;
+}
+
 export async function listConfigured(cwd: string): Promise<ConfiguredServer[]> {
+  return (await listConfiguredWithErrors(cwd)).servers;
+}
+
+/** `listConfigured` plus the config files that couldn't be read
+ * (CC 2.1.349 parity — see `readMcpJsonForList`). */
+export async function listConfiguredWithErrors(
+  cwd: string,
+): Promise<{ servers: ConfiguredServer[]; fileErrors: McpConfigFileError[] }> {
   const out: ConfiguredServer[] = [];
+  const fileErrors: McpConfigFileError[] = [];
 
   // user — settings.json mcpServers + ~/.claude/mcp.json
   const userSettings = await readSettings("user", cwd);
   for (const [name, cfg] of Object.entries(userSettings.mcpServers ?? {})) {
     out.push({ scope: "user", name, config: cfg as McpServerConfig });
   }
-  const userJson = await readJson<McpJsonShape>(userMcpJsonPath());
+  const userJson = await readMcpJsonForList(userMcpJsonPath(), "~/.claude/mcp.json", fileErrors);
   for (const [name, cfg] of Object.entries(userJson?.mcpServers ?? {})) {
     if (out.some((s) => s.scope === "user" && s.name === name)) continue;
     out.push({ scope: "user", name, config: cfg });
   }
 
   // project — .mcp.json
-  const projJson = await readJson<McpJsonShape>(projectMcpJsonPath(cwd));
+  const projJson = await readMcpJsonForList(projectMcpJsonPath(cwd), ".mcp.json", fileErrors);
   for (const [name, cfg] of Object.entries(projJson?.mcpServers ?? {})) {
     out.push({ scope: "project", name, config: cfg });
   }
@@ -252,12 +334,16 @@ export async function listConfigured(cwd: string): Promise<ConfiguredServer[]> {
   }
 
   for (const server of out) {
-    const warnings = findConfigWhitespaceWarnings(server.config);
+    const configErrors = findConfigShapeErrors(server.config);
+    if (configErrors.length > 0) server.configErrors = configErrors;
+    // The whitespace scan uses `in` on the config, which throws on a non-object.
+    const warnings =
+      server.config && typeof server.config === "object" ? findConfigWhitespaceWarnings(server.config) : [];
     if (warnings.length > 0) server.warnings = warnings;
     if (server.scope === "project" && rejected.has(server.name)) server.rejected = true;
   }
 
-  return out;
+  return { servers: out, fileErrors };
 }
 
 type CliGlobalConfigShape = {

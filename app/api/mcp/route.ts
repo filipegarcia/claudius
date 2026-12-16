@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import {
-  listConfigured,
+  listConfiguredWithErrors,
   McpJsonShapeError,
   upsertServer,
   type McpScope,
@@ -25,8 +25,9 @@ export async function GET(req: Request) {
   const sessionId = url.searchParams.get("sessionId");
 
   let configured;
+  let configFileErrors;
   try {
-    configured = await listConfigured(cwd);
+    ({ servers: configured, fileErrors: configFileErrors } = await listConfiguredWithErrors(cwd));
   } catch (err) {
     return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
@@ -49,6 +50,8 @@ export async function GET(req: Request) {
   return NextResponse.json({
     cwd,
     configured: redactMcpServerList(configured),
+    // CC 2.1.349 — config files that didn't parse; their servers are missing.
+    configFileErrors,
     status: redactMcpServerList(status),
     statusError,
   });

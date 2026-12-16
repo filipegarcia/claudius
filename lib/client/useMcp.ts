@@ -12,7 +12,12 @@ export type ConfiguredServer = {
   rejected?: true;
   /** From the `claude` CLI's `~/.claude.json` (`claude mcp add`): read-only. */
   source?: "claude-json";
+  /** CC 2.1.349 — why the engine won't load this entry (missing `type`, …). */
+  configErrors?: string[];
 };
+
+/** CC 2.1.349 — an MCP config file that didn't parse; its servers are missing. */
+export type McpConfigFileError = { displayPath: string; reason: string };
 
 export type LiveStatus = {
   name: string;
@@ -126,6 +131,7 @@ export function reconnectOutcome(
  */
 export function useMcp(cwd: string | null, sessionId: string | null) {
   const [configured, setConfigured] = useState<ConfiguredServer[]>([]);
+  const [configFileErrors, setConfigFileErrors] = useState<McpConfigFileError[]>([]);
   const [status, setStatus] = useState<LiveStatus[]>([]);
   const [statusError, setStatusError] = useState<string | null>(null);
   // CC 2.1.327 — which session `status` was actually read from. `sessionId`
@@ -151,12 +157,14 @@ export function useMcp(cwd: string | null, sessionId: string | null) {
         }
         return (await res.json()) as {
           configured: ConfiguredServer[];
+          configFileErrors?: McpConfigFileError[];
           status: LiveStatus[] | null;
           statusError: string | null;
         };
       })
       .then((d) => {
         setConfigured(d.configured);
+        setConfigFileErrors(d.configFileErrors ?? []);
         setStatus(d.status ?? []);
         setStatusError(d.statusError);
         setStatusSessionId(sessionId && d.status != null ? sessionId : null);
@@ -304,6 +312,7 @@ export function useMcp(cwd: string | null, sessionId: string | null) {
 
   return {
     configured,
+    configFileErrors,
     status,
     statusError,
     statusLoaded,
