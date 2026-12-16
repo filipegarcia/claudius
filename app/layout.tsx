@@ -55,8 +55,11 @@ const themeBootstrap = `(() => {
   // Chat-size overrides (sliders in /settings → Chat size).
   try {
     var clamp = function(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); };
-    var c = parseFloat(localStorage.getItem('claudius.chatColRem'));
-    if (isFinite(c)) {
+    var cRaw = localStorage.getItem('claudius.chatColRem');
+    var c = parseFloat(cRaw);
+    if (cRaw === 'full') {
+      document.documentElement.style.setProperty('--chat-col', '100%');
+    } else if (isFinite(c)) {
       document.documentElement.style.setProperty('--chat-col', clamp(c, 36, 400) + 'rem');
     }
     var f = parseFloat(localStorage.getItem('claudius.chatTextPx'));

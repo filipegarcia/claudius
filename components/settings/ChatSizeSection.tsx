@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Sparkles, Wrench, ChevronRight, RotateCcw, Maximize2 } from "lucide-react";
+import { Sparkles, Wrench, ChevronRight, RotateCcw, Maximize2, MoveHorizontal } from "lucide-react";
 import { CHAT_SIZE_BOUNDS, useChatSize } from "@/lib/client/chat-size";
 import { cn } from "@/lib/utils/cn";
 
@@ -21,15 +21,15 @@ import { cn } from "@/lib/utils/cn";
  * re-cap internally.
  */
 export function ChatSizeSection() {
-  const { size, setColRem, setTextPx, reset } = useChatSize();
+  const { size, setColRem, setColFull, setTextPx, reset } = useChatSize();
 
   // Resolve the currently-applied values for the slider thumbs and labels.
   // `null` (auto) renders as a midpoint that the user can drag from without
   // losing context — but we tag the field with "auto" so the user knows the
   // stylesheet is in control until they actually move it.
-  const colAuto = size.colRem == null;
+  const colFull = size.colFull;
+  const colAuto = size.colRem == null && !colFull;
   const textAuto = size.textPx == null;
-  const colValue = size.colRem ?? 60;
   const textValue = size.textPx ?? 17;
 
   // Measure the preview pane so the "Fit" button can set the column to the
@@ -59,6 +59,7 @@ export function ChatSizeSection() {
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
   }, []);
+  // Full parks the thumb at the right end: the column is as wide as it gets.
   const colSliderMax = Math.max(
     CHAT_SIZE_BOUNDS.colMinRem + 1,
     Math.min(viewportRem, CHAT_SIZE_BOUNDS.colMaxRem),
@@ -66,6 +67,7 @@ export function ChatSizeSection() {
   // Only label the max as "screen" when the viewport is the binding constraint
   // — on a hypothetical >400rem display the hard ceiling kicks in first, and
   // calling that "screen" would be wrong.
+  const colValue = colFull ? colSliderMax : (size.colRem ?? 60);
   const colMaxLabel =
     viewportRem <= CHAT_SIZE_BOUNDS.colMaxRem
       ? `${colSliderMax} rem · screen`
@@ -93,10 +95,26 @@ export function ChatSizeSection() {
                 type="button"
                 onClick={onFit}
                 className="flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 text-[11px] text-[var(--muted)] hover:text-[var(--foreground)]"
-                title="Set the column to the full width of the preview pane"
+                title="Set the column to the current width of the preview pane (a fixed size)"
               >
                 <Maximize2 className="h-3 w-3" />
                 Fit
+              </button>
+              <button
+                type="button"
+                onClick={setColFull}
+                aria-pressed={colFull}
+                data-testid="chat-size-full"
+                className={cn(
+                  "flex items-center gap-1 rounded-md border px-2 py-1 text-[11px]",
+                  colFull
+                    ? "border-[var(--accent)]/50 bg-[var(--accent)]/15 text-[var(--foreground)]"
+                    : "border-[var(--border)] bg-[var(--panel-2)] text-[var(--muted)] hover:text-[var(--foreground)]",
+                )}
+                title="Let the chat fill the whole pane, and keep filling it as the window or panels resize"
+              >
+                <MoveHorizontal className="h-3 w-3" />
+                Full
               </button>
               <button
                 type="button"
@@ -120,6 +138,7 @@ export function ChatSizeSection() {
               step={1}
               value={colValue}
               auto={colAuto}
+              tag={colFull ? "full" : undefined}
               onChange={(n) => setColRem(n)}
               /* Pixel hint matches a 16px root — same conversion the stylesheet uses. */
               hint={`~${Math.round(colValue * 16)} px`}
@@ -180,6 +199,7 @@ function SliderField({
   step,
   value,
   auto,
+  tag,
   onChange,
   hint,
   maxLabel,
@@ -191,6 +211,8 @@ function SliderField({
   step: number;
   value: number;
   auto: boolean;
+  /** Overrides the value readout with a mode tag (the column's "full"). */
+  tag?: string;
   onChange: (n: number) => void;
   hint?: string;
   /** Override for the right-side label under the slider — used by the column
@@ -202,13 +224,21 @@ function SliderField({
       <div className="mb-1.5 flex items-baseline justify-between gap-2 text-[10px] uppercase tracking-wide text-[var(--muted)]">
         <span>{label}</span>
         <span className="font-mono normal-case tracking-normal">
-          <span className={cn("text-[var(--foreground)]", auto && "opacity-60")}>
-            {value}
-            <span className="ml-0.5 opacity-60">{unit}</span>
-          </span>
-          {auto ? (
-            <span className="ml-2 rounded bg-[var(--panel-2)] px-1 text-[9px] uppercase tracking-wide text-[var(--muted)]">
-              auto
+          {!tag && (
+            <span className={cn("text-[var(--foreground)]", auto && "opacity-60")}>
+              {value}
+              <span className="ml-0.5 opacity-60">{unit}</span>
+            </span>
+          )}
+          {tag || auto ? (
+            <span
+              data-testid={tag ? `chat-size-tag-${tag}` : undefined}
+              className={cn(
+                "rounded px-1 text-[9px] uppercase tracking-wide",
+                tag ? "bg-[var(--accent)]/15 text-[var(--foreground)]" : "ml-2 bg-[var(--panel-2)] text-[var(--muted)]",
+              )}
+            >
+              {tag ?? "auto"}
             </span>
           ) : (
             hint && (
