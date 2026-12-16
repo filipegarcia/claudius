@@ -62,7 +62,7 @@ describe("empty .mcp.json", () => {
     // failing outright (see cc-parity-2.1.350-mcp-config-errors.test.ts)…
     const { servers, fileErrors } = await listConfiguredWithErrors(cwd);
     expect(servers).toEqual([]);
-    expect(fileErrors).toEqual([{ displayPath: ".mcp.json", reason: expect.stringMatching(/^invalid JSON: /) }]);
+    expect(fileErrors).toEqual([{ displayPath: ".mcp.json", reason: expect.stringMatching(/^invalid JSON/) }]);
     // …and writing into it still refuses rather than overwriting it.
     await expect(upsertServer("project", cwd, "fs", { command: "npx" })).rejects.toThrow();
   });

@@ -58,18 +58,25 @@ export async function strandedDefaultInstructions(): Promise<string[]> {
   const override = process.env.CLAUDE_CONFIG_DIR;
   if (!override || override.trim().length === 0) return [];
   const defaultDir = join(homedir(), ".claude");
-  if ((await realOrResolved(userClaudeDir())) === (await realOrResolved(defaultDir))) return [];
+  const overrideDir = userClaudeDir();
+  if ((await realOrResolved(overrideDir)) === (await realOrResolved(defaultDir))) return [];
+  // A file the user already linked (or copied the link of) into the override
+  // folder loads again — following the notice's own advice must clear it.
+  const linked = async (name: string) =>
+    (await realOrResolved(join(overrideDir, name))) === (await realOrResolved(join(defaultDir, name)));
 
   const out: string[] = [];
   try {
     const st = await fs.stat(join(defaultDir, "CLAUDE.md"));
-    if (st.isFile()) out.push("~/.claude/CLAUDE.md");
+    if (st.isFile() && !(await linked("CLAUDE.md"))) out.push("~/.claude/CLAUDE.md");
   } catch {
     // missing — nothing stranded
   }
   try {
     const entries = await fs.readdir(join(defaultDir, "rules"), { recursive: true });
-    if (entries.some((e) => String(e).toLowerCase().endsWith(".md"))) out.push("~/.claude/rules/");
+    if (entries.some((e) => String(e).toLowerCase().endsWith(".md")) && !(await linked("rules"))) {
+      out.push("~/.claude/rules/");
+    }
   } catch {
     // missing — nothing stranded
   }

@@ -129,6 +129,20 @@ export default function PluginsPage() {
     return [...map.values()].sort((a, b) => a.id.localeCompare(b.id));
   }, [plugins.installed, plugins.scopes, plugins.managedPlugins]);
 
+  // CC 2.1.349 — only what the live session loaded (or has present but off)
+  // counts as installed, so an enabled-but-uninstalled plugin offers Install.
+  const installedRefs = useMemo(
+    () =>
+      installedPluginRefs({
+        live: plugins.installedLive,
+        loaded: plugins.installed,
+        scopes: plugins.scopes,
+        managedPlugins: plugins.managedPlugins,
+        pluginErrors: plugins.pluginErrors,
+      }),
+    [plugins.installedLive, plugins.installed, plugins.scopes, plugins.managedPlugins, plugins.pluginErrors],
+  );
+
   const active = plugins.scopes.find((s) => s.scope === scope);
   // A refused toggle belongs to this workspace's settings file: drop it when
   // the workspace changes or once that file loads again.
@@ -228,7 +242,7 @@ export default function PluginsPage() {
               plugins={plugins.available}
               loading={plugins.availableLoading}
               error={plugins.availableError}
-              installedRefs={installedPluginRefs(plugins.installed, plugins.scopes)}
+              installedRefs={installedRefs}
               sessionId={sessionId}
               onInstall={(ref) => plugins.install(ref)}
               onRefresh={() => plugins.refreshAvailable()}

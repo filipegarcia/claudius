@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { makeTempHome, type TmpHome } from "./helpers/tmp-home";
-import { findConfigShapeErrors, listConfigured, listConfiguredWithErrors } from "@/lib/server/mcp";
+import {
+  describeJsonSyntaxError,
+  findConfigShapeErrors,
+  listConfigured,
+  listConfiguredWithErrors,
+} from "@/lib/server/mcp";
 
 /**
  * CC 2.1.349 parity — "[VSCode] Fixed the MCP servers dialog giving no reason
@@ -58,7 +63,7 @@ describe("listConfiguredWithErrors", () => {
     expect(servers.map((s) => s.name)).toEqual(["u"]);
     expect(fileErrors).toHaveLength(1);
     expect(fileErrors[0].displayPath).toBe(".mcp.json");
-    expect(fileErrors[0].reason).toMatch(/^invalid JSON: /);
+    expect(fileErrors[0].reason).toMatch(/^invalid JSON at position \d+ \(line 1 column \d+\)$/);
     // The plain list no longer throws over it either.
     await expect(listConfigured(cwd)).resolves.toHaveLength(1);
   });
@@ -84,5 +89,23 @@ describe("listConfiguredWithErrors", () => {
     expect(byName.remote.configErrors?.[0]).toMatch(/missing "type"/);
     expect(byName.ok.configErrors).toBeUndefined();
     expect(byName.bad.configErrors?.[0]).toMatch(/isn't a JSON object/);
+  });
+});
+
+describe("describeJsonSyntaxError", () => {
+  test("keeps the position but never V8's quoted excerpt of the file", () => {
+    const parse = (t: string) => {
+      try {
+        JSON.parse(t);
+      } catch (e) {
+        return e as SyntaxError;
+      }
+      throw new Error("parsed");
+    };
+    const secret = '{"mcpServers":{"x":{"headers":{"Authorization":"Bearer sk-SECRET"}} oops';
+    const reason = describeJsonSyntaxError(parse(secret));
+    expect(reason).toMatch(/^invalid JSON/);
+    expect(reason).not.toContain("sk-SECRET");
+    expect(describeJsonSyntaxError(parse("{ nope"))).not.toContain("nope");
   });
 });

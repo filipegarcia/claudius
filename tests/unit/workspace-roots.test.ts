@@ -151,6 +151,15 @@ describe("workspace-roots union", () => {
     expect((await resolveWorkspaceRoot(ws.id, "extra:2"))?.root.absPath).toBe(c);
   });
 
+  test("a relative settings entry resolves against the project, not the server cwd", async () => {
+    const ws = await createWorkspace({ name: "Proj", rootPath: projectRoot });
+    const settingsDir = join(projectRoot, ".claude");
+    await fs.mkdir(settingsDir, { recursive: true });
+    await fs.writeFile(join(settingsDir, "settings.local.json"), JSON.stringify({ permissions: { additionalDirectories: ["../shared"] } }));
+    const roots = await listWorkspaceRoots(ws);
+    expect(roots[1].absPath).toBe(join(home.home, "shared"));
+  });
+
   test("a malformed settings.json doesn't drop the settings.local.json roots", async () => {
     const b = join(home.home, "b");
     const ws = await createWorkspace({ name: "Proj", rootPath: projectRoot });

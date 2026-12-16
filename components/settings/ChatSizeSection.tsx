@@ -102,16 +102,20 @@ export function ChatSizeSection() {
               </button>
               <button
                 type="button"
-                onClick={setColFull}
+                onClick={() => setColFull(!colFull)}
                 aria-pressed={colFull}
                 data-testid="chat-size-full"
                 className={cn(
                   "flex items-center gap-1 rounded-md border px-2 py-1 text-[11px]",
                   colFull
-                    ? "border-[var(--accent)]/50 bg-[var(--accent)]/15 text-[var(--foreground)]"
+                    ? "border-[var(--accent)]/50 bg-[var(--accent)]/15 text-[var(--accent)]"
                     : "border-[var(--border)] bg-[var(--panel-2)] text-[var(--muted)] hover:text-[var(--foreground)]",
                 )}
-                title="Let the chat fill the whole pane, and keep filling it as the window or panels resize"
+                title={
+                  colFull
+                    ? "Filling the pane — click to go back to the automatic width"
+                    : "Let the chat fill the whole pane, and keep filling it as the window or panels resize"
+                }
               >
                 <MoveHorizontal className="h-3 w-3" />
                 Full
@@ -235,7 +239,7 @@ function SliderField({
               data-testid={tag ? `chat-size-tag-${tag}` : undefined}
               className={cn(
                 "rounded px-1 text-[9px] uppercase tracking-wide",
-                tag ? "bg-[var(--accent)]/15 text-[var(--foreground)]" : "ml-2 bg-[var(--panel-2)] text-[var(--muted)]",
+                tag ? "bg-[var(--accent)]/15 text-[var(--accent)]" : "ml-2 bg-[var(--panel-2)] text-[var(--muted)]",
               )}
             >
               {tag ?? "auto"}
@@ -255,7 +259,7 @@ function SliderField({
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
         className="w-full accent-[var(--accent)]"
-        aria-label={`${label} ${value}${unit}`}
+        aria-label={tag ? `${label} ${tag}` : `${label} ${value}${unit}`}
       />
       <div className="mt-0.5 flex justify-between font-mono text-[9px] text-[var(--muted)]/60">
         <span>

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { makeTempHome, type TmpHome } from "./helpers/tmp-home";
 import { strandedDefaultInstructions } from "@/lib/server/claude-config-dir";
-import { readScope } from "@/lib/server/claudemd";
+import { readAllScopes, readScope, withConfigDirNotice } from "@/lib/server/claudemd";
 
 /**
  * CC 2.1.349 parity — "[VSCode] Added a one-time notice when
@@ -50,15 +50,29 @@ describe("strandedDefaultInstructions", () => {
     await expect(strandedDefaultInstructions()).resolves.toEqual(["~/.claude/CLAUDE.md", "~/.claude/rules/"]);
   });
 
-  test("readScope('user') carries it; other scopes don't", async () => {
+  test("following the notice's advice (linking into the override) clears it", async () => {
+    const override = join(home.home, "work-config");
+    process.env.CLAUDE_CONFIG_DIR = override;
+    await fs.writeFile(join(home.home, ".claude", "rules", "team", "style.md"), "be terse\n");
+    await fs.mkdir(override, { recursive: true });
+    await fs.symlink(join(home.home, ".claude", "CLAUDE.md"), join(override, "CLAUDE.md"));
+    await expect(strandedDefaultInstructions()).resolves.toEqual(["~/.claude/rules/"]);
+    await fs.symlink(join(home.home, ".claude", "rules"), join(override, "rules"));
+    await expect(strandedDefaultInstructions()).resolves.toEqual([]);
+  });
+
+  test("withConfigDirNotice puts it on the user scope only, with the folder label", async () => {
     process.env.CLAUDE_CONFIG_DIR = join(home.home, "work-config");
-    const user = await readScope("user", home.home);
+    const scopes = withConfigDirNotice(await readAllScopes(home.home), await strandedDefaultInstructions());
+    const user = scopes.find((f) => f.scope === "user")!;
     expect(user.displayPath).toBe("~/work-config/CLAUDE.md");
     expect(user.strandedDefaults).toEqual(["~/.claude/CLAUDE.md"]);
-    const local = await readScope("local", home.home);
-    expect(local.strandedDefaults).toBeUndefined();
-
-    delete process.env.CLAUDE_CONFIG_DIR;
+    expect(user.configDirDisplay).toBe("~/work-config");
+    expect(scopes.find((f) => f.scope === "local")!.strandedDefaults).toBeUndefined();
+    // Nothing stranded → scopes come back untouched.
+    const plain = await readAllScopes(home.home);
+    expect(withConfigDirNotice(plain, [])).toBe(plain);
+    // readScope itself stays cheap: it never computes the notice.
     expect((await readScope("user", home.home)).strandedDefaults).toBeUndefined();
   });
 });

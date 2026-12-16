@@ -24,7 +24,7 @@ import { readSettings } from "./settings";
  *     Files browser has to list its folders too.
  *
  * If the page read only (1), `/add-dir` would silently fail to add the
- * directory to the browser. Reading both — and de-duping in a deterministic
+ * directory to the browser. Reading all of them — and de-duping in a deterministic
  * order so the `extra:<n>` id stays stable across calls — is the truthful
  * "what can the agent read" set.
  *
@@ -90,7 +90,9 @@ export async function listWorkspaceRoots(ws: Workspace): Promise<WorkspaceRoot[]
         : [];
       for (const raw of fromSettings) {
         if (typeof raw !== "string" || !raw.trim()) continue;
-        const abs = resolve(raw);
+        // A relative entry is relative to the project, as the engine and
+        // `permission-symlink.ts` read it — not to Claudius's own cwd.
+        const abs = resolve(primary, raw);
         if (seen.has(abs)) continue;
         seen.add(abs);
         out.push({ id: `extra:${out.length - 1}`, absPath: abs, source });

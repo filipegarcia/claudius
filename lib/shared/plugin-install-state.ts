@@ -16,27 +16,41 @@ import { enabledPluginState } from "./enabled-plugin-value";
  * plugin this machine never installed showed a green "installed" pill and no
  * Install button, leaving no way to install it from the UI.
  *
- * Now a ref counts as installed when:
- *   - the engine actually loaded it (the session's `reload_plugins` list), or
- *   - some scope explicitly turns it **off** — a disabled plugin is missing
- *     from the engine's loaded list but is almost always installed, and
- *     offering Install for it would just bounce off "already installed".
+ * With a live loaded list (`live`), a ref counts as installed when:
+ *   - the engine actually loaded it (the session's `reload_plugins` list),
+ *   - it is present but switched off — an explicit `false` / version-list
+ *     entry in some scope, or disabled by the org — so it's missing from the
+ *     loaded list for a reason that isn't "not installed", or
+ *   - it failed to load (`pluginErrors`): the load-error card explains it,
+ *     and offering Install would contradict that card.
+ * Merely enabling it (or the org requiring it) no longer counts.
  *
- * Merely enabling it, a version list, or an org requirement no longer counts.
+ * Without a live list (no session yet, session gone, reload failed) nothing
+ * is known about install state, so it keeps the old reading — anything a
+ * settings scope or the org mentions counts as installed — rather than
+ * offering Install for every plugin the user already has.
  */
-export function installedPluginRefs(
-  loaded: ReadonlyArray<{ name: string; source?: string }>,
-  scopes: ReadonlyArray<{ enabledPlugins: Record<string, unknown> }>,
-): Set<string> {
+export function installedPluginRefs(input: {
+  live: boolean;
+  loaded: ReadonlyArray<{ name: string; source?: string }>;
+  scopes: ReadonlyArray<{ enabledPlugins: Record<string, unknown> }>;
+  managedPlugins?: Readonly<Record<string, boolean>>;
+  pluginErrors?: ReadonlyArray<{ plugin: string }>;
+}): Set<string> {
   const out = new Set<string>();
-  for (const p of loaded) {
-    const id = p.source ?? p.name;
+  const add = (id: string) => {
     if (id.includes("@")) out.add(id);
-  }
-  for (const s of scopes) {
+  };
+  for (const p of input.loaded) add(p.source ?? p.name);
+  for (const s of input.scopes) {
     for (const [id, value] of Object.entries(s.enabledPlugins)) {
-      if (id.includes("@") && enabledPluginState(value) === "off") out.add(id);
+      const state = enabledPluginState(value);
+      if (!input.live || state !== "on") add(id);
     }
   }
+  for (const [id, decision] of Object.entries(input.managedPlugins ?? {})) {
+    if (!input.live || decision === false) add(id);
+  }
+  for (const e of input.pluginErrors ?? []) add(e.plugin);
   return out;
 }

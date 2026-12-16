@@ -240,6 +240,16 @@ export function hasTopLevelServers(json: unknown): boolean {
 }
 
 /**
+ * "invalid JSON" plus where, without V8's quoted excerpt of the file — that
+ * excerpt can include a header or env secret the /mcp page otherwise redacts
+ * (CC 2.1.346).
+ */
+export function describeJsonSyntaxError(err: SyntaxError): string {
+  const where = /at position \d+(?: \(line \d+ column \d+\))?/.exec(err.message)?.[0];
+  return where ? `invalid JSON ${where}` : "invalid JSON";
+}
+
+/**
  * Read an MCP JSON file for the /mcp list. Unlike `readJson`, a file that
  * doesn't parse (or lists its servers at the top level) is recorded in
  * `fileErrors` and contributes no servers, instead of failing the whole list
@@ -256,7 +266,7 @@ async function readMcpJsonForList(
   try {
     json = await readJson<McpJsonShape>(p);
   } catch (err) {
-    const reason = err instanceof SyntaxError ? `invalid JSON: ${err.message}` : err instanceof Error ? err.message : String(err);
+    const reason = err instanceof SyntaxError ? describeJsonSyntaxError(err) : err instanceof Error ? err.message : String(err);
     fileErrors.push({ displayPath, reason });
     return null;
   }

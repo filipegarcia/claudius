@@ -2,7 +2,7 @@ import { constants as fsConstants, promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { assertWithin } from "./safe-path";
-import { strandedDefaultInstructions, userClaudeDir } from "./claude-config-dir";
+import { userClaudeDir } from "./claude-config-dir";
 import {
   decodePreview,
   decodeText,
@@ -52,6 +52,9 @@ export type ScopeFile = {
    * there are none.
    */
   strandedDefaults?: string[];
+  /** With `strandedDefaults`: the `~`-relative config folder the engine reads
+   * instead (the notice's copy and its per-folder dismissal key). */
+  configDirDisplay?: string;
   /**
    * CC 2.1.335 parity — "Fixed `/import` destroying an existing `CLAUDE.md`
    * that isn't saved as UTF-8". The file's sniffed encoding (`utf-8` for a
@@ -176,13 +179,7 @@ export async function readScope(scope: ClaudeMdScope, projectCwd: string): Promi
   const file = await readScopeFile(scope, projectCwd);
   // CC 2.1.334 parity — the user scope can live outside ~/.claude now
   // (CLAUDE_CONFIG_DIR), so hand the Memory page a ready-to-show label.
-  if (scope !== "user") return file;
-  const stranded = await strandedDefaultInstructions();
-  return {
-    ...file,
-    displayPath: relativeFromHome(file.path),
-    ...(stranded.length > 0 ? { strandedDefaults: stranded } : {}),
-  };
+  return scope === "user" ? { ...file, displayPath: relativeFromHome(file.path) } : file;
 }
 
 async function readScopeFile(scope: ClaudeMdScope, projectCwd: string): Promise<ScopeFile> {
@@ -273,6 +270,22 @@ export async function writeScope(
   await fs.mkdir(dirname(path), { recursive: true });
   await fs.writeFile(path, encodeText(content, encoding));
   return { path };
+}
+
+/**
+ * CC 2.1.349 parity — attach the Memory page's `CLAUDE_CONFIG_DIR` notice
+ * data to the user scope. Pure; the GET route computes `stranded` (only for
+ * the page's scope list, not every `readScope` caller) and passes `[]` when
+ * an account profile is active, since a profile's config dir mirrors
+ * `~/.claude` and the engine does load those files then.
+ */
+export function withConfigDirNotice(scopes: ScopeFile[], stranded: string[]): ScopeFile[] {
+  if (stranded.length === 0) return scopes;
+  return scopes.map((f) =>
+    f.scope === "user"
+      ? { ...f, strandedDefaults: stranded, configDirDisplay: relativeFromHome(userClaudeDir()) }
+      : f,
+  );
 }
 
 export async function readAllScopes(projectCwd: string): Promise<ScopeFile[]> {

@@ -167,10 +167,12 @@ export function useChatSize() {
     window.dispatchEvent(new Event(SAME_TAB_EVENT));
   }, []);
 
-  /** Fill the chat pane (tracks resizes). A slider move switches back to rem. */
-  const setColFull = useCallback(() => {
+  /** Fill the chat pane (tracks resizes), or turn that off (back to the
+   *  automatic width). A slider move also switches back to rem. */
+  const setColFull = useCallback((on: boolean) => {
     try {
-      window.localStorage.setItem(COL_KEY, CHAT_COL_FULL);
+      if (on) window.localStorage.setItem(COL_KEY, CHAT_COL_FULL);
+      else window.localStorage.removeItem(COL_KEY);
     } catch {
       // ignore
     }

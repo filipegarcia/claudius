@@ -41,6 +41,8 @@ export function usePlugins(cwd: string | null, sessionId: string | null) {
   const [managedPlugins, setManagedPlugins] = useState<ManagedPluginDecisions>({});
   const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
   const [installedError, setInstalledError] = useState<string | null>(null);
+  /** CC 2.1.349 — `installed` came from a live session's reload (authoritative). */
+  const [installedLive, setInstalledLive] = useState(false);
   const [pluginErrors, setPluginErrors] = useState<PluginLoadError[]>([]);
   const [available, setAvailable] = useState<AvailablePlugin[]>([]);
   const [availableLoading, setAvailableLoading] = useState(true);
@@ -62,6 +64,7 @@ export function usePlugins(cwd: string | null, sessionId: string | null) {
         scopes: PluginsByScope[];
         managedPlugins?: ManagedPluginDecisions;
         installed: InstalledPlugin[];
+        installedLive?: boolean;
         installedError: string | null;
         pluginErrors?: PluginLoadError[];
       };
@@ -69,6 +72,7 @@ export function usePlugins(cwd: string | null, sessionId: string | null) {
       setManagedPlugins(d.managedPlugins ?? {});
       setInstalled(d.installed ?? []);
       setInstalledError(d.installedError);
+      setInstalledLive(d.installedLive === true);
       setPluginErrors(d.pluginErrors ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -257,6 +261,7 @@ export function usePlugins(cwd: string | null, sessionId: string | null) {
     managedPlugins,
     installed,
     installedError,
+    installedLive,
     pluginErrors,
     available,
     availableLoading,

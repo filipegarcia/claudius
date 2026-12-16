@@ -78,8 +78,8 @@ export default function FilesPage() {
   // findable without first having to expand its group.
   const [query, setQuery] = useState("");
   // Multi-root state: the deduped union of workspace.defaults.additionalDirectories
-  // and project-scope `settings.permissions.additionalDirectories` (what `/add-dir`
-  // writes), sourced server-side from /api/workspaces/:id/roots so the indices
+  // and `settings.permissions.additionalDirectories` from project-scope settings.json
+  // (what `/add-dir` writes) and settings.local.json, sourced server-side from /api/workspaces/:id/roots so the indices
   // map to the same absolute paths the files API will resolve later. `null`
   // while loading; an empty extras list (just primary) is just the array of one.
   const [roots, setRoots] = useState<WorkspaceRoot[] | null>(null);

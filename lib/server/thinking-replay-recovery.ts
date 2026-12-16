@@ -82,7 +82,8 @@ export type ThinkingReplayRecoveryPlan = {
   replayPromptUuid: string;
   /**
    * Short labels (`Edit src/a.ts`, `Bash: npm test`) for every tool call the
-   * dropped turn made. Those calls already ran — edits are on disk, commands
+   * dropped turn made that could have changed something (read-only tools are
+   * left out). Those calls already ran — edits are on disk, commands
    * executed — but the rewind hides them from the rebuilt transcript, so the
    * engine's own "may have run already" note (CC 2.1.349) never fires. The
    * caller turns these into a next-turn reminder via
@@ -96,8 +97,35 @@ const TOOL_LABEL_MAX = 120;
 /** Most dropped tool calls listed by name before collapsing to "+N more". */
 const TOOL_LIST_MAX = 12;
 
+/**
+ * Tools that only read. Their calls can't have changed anything, so they're
+ * left out of the "may have already run" list — otherwise a turn that
+ * explores first and edits last fills the cap with reads and hides the edit.
+ */
+const READ_ONLY_TOOLS = new Set([
+  "Read",
+  "Grep",
+  "Glob",
+  "LS",
+  "NotebookRead",
+  "WebSearch",
+  "web_search",
+  "WebFetch",
+  "web_fetch",
+  "TodoWrite",
+  "TaskList",
+  "TaskGet",
+  "TaskOutput",
+  "BashOutput",
+  "ToolSearch",
+  "ListMcpResourcesTool",
+  "ReadMcpResourceTool",
+]);
+
 function clip(s: string, max: number): string {
-  const one = s.replace(/\s+/g, " ").trim();
+  // Drop any literal reminder tag so a command that mentions it can't close
+  // the `<system-reminder>` block this label is embedded in.
+  const one = s.replace(/<\/?system-reminder>/gi, "").replace(/\s+/g, " ").trim();
   return one.length > max ? `${one.slice(0, max - 1)}…` : one;
 }
 
@@ -108,9 +136,10 @@ function clip(s: string, max: number): string {
 export function describeToolUse(name: string, input: unknown): string {
   const i = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const pick = (k: string) => (typeof i[k] === "string" && i[k] ? (i[k] as string) : null);
-  const target =
-    pick("file_path") ?? pick("notebook_path") ?? pick("path") ?? pick("url") ?? pick("pattern");
+  const target = pick("file_path") ?? pick("notebook_path") ?? pick("path") ?? pick("url");
   if (target) return clip(`${name} ${target}`, TOOL_LABEL_MAX);
+  const description = pick("description");
+  if (description && (name === "Agent" || name === "Task")) return clip(`${name}: ${description}`, TOOL_LABEL_MAX);
   const command = pick("command");
   if (command) return clip(`${name}: ${command}`, TOOL_LABEL_MAX);
   return name;
@@ -127,7 +156,7 @@ function collectToolUses(messages: SessionMessage[], from: number): string[] {
     for (const block of content) {
       const b = block as { type?: string; name?: unknown; input?: unknown } | null;
       if (b?.type !== "tool_use" && b?.type !== "server_tool_use") continue;
-      if (typeof b.name !== "string" || !b.name) continue;
+      if (typeof b.name !== "string" || !b.name || READ_ONLY_TOOLS.has(b.name)) continue;
       out.push(describeToolUse(b.name, b.input));
     }
   }

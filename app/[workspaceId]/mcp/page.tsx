@@ -332,14 +332,27 @@ function ServerRow({
   // view when the call failed or the server still fails / needs sign-in.
   const { stillFailing, showCause } = reconnectOutcome(reconnect, status);
   const isOpen = open || showCause;
-  const cfg = server.config as McpServerConfig & { url?: string; command?: string; args?: string[] };
+  // CC 2.1.349 — a malformed entry (a string, null, an array) is listed with
+  // its `configErrors` now, so read fields off a normalized object, never the
+  // raw value (`"url" in "npx foo"` throws).
+  const rawCfg: unknown = server.config;
+  const cfg = (rawCfg && typeof rawCfg === "object" && !Array.isArray(rawCfg) ? rawCfg : {}) as {
+    type?: unknown;
+    url?: unknown;
+    command?: unknown;
+    args?: unknown;
+  };
   const transport =
-    cfg.type === "http" || cfg.type === "sse"
+    cfg.type === "http" || cfg.type === "sse" || cfg.type === "ws"
       ? cfg.type
-      : cfg.command || (server.config as McpServerConfig & { command?: string }).command
+      : typeof cfg.command === "string" && cfg.command
       ? "stdio"
       : "?";
-  const target = "url" in cfg && cfg.url ? cfg.url : `${cfg.command ?? ""} ${(cfg.args ?? []).join(" ")}`.trim();
+  const args = Array.isArray(cfg.args) ? cfg.args.filter((a): a is string => typeof a === "string") : [];
+  const target =
+    typeof cfg.url === "string" && cfg.url
+      ? cfg.url
+      : `${typeof cfg.command === "string" ? cfg.command : ""} ${args.join(" ")}`.trim();
 
   return (
     <li className="rounded-lg border border-[var(--border)] bg-[var(--panel)]/40">
@@ -486,7 +499,16 @@ function ServerRow({
           </Link>{" "}
           (<code className="font-mono">disabledMcpjsonServers</code>).
         </div>
-      ) : sessionId && statusLoaded && !status && !server.configErrors?.length && (
+      ) : server.configErrors?.length && !status ? (
+        // CC 2.1.349 — the engine skips a malformed entry, so "start a new chat
+        // to connect it" would be wrong advice; say why on the collapsed row.
+        <div
+          data-testid={`mcp-config-error-hint-${server.name}`}
+          className="-mt-1 pr-3 pb-2 pl-14 text-[11px] text-red-300"
+        >
+          Not loaded — {server.configErrors.join("; ")}.
+        </div>
+      ) : sessionId && statusLoaded && !status && (
         // CC 2.1.327 — a configured server the live session doesn't know
         // about (added mid-session, or a project server that wasn't
         // approved) used to render with no badge and no actions.
@@ -541,14 +563,6 @@ function ServerRow({
               {status?.status === "needs-auth"
                 ? "Still needs sign-in — this server won't connect until you authenticate it."
                 : "Still failing to connect, and the server gave no reason."}
-            </div>
-          )}
-          {server.configErrors && server.configErrors.length > 0 && (
-            <div
-              data-testid={`mcp-config-error-${server.name}`}
-              className="mb-2 rounded-md border border-red-500/30 bg-red-500/10 px-2 py-1 text-[11px] text-red-300"
-            >
-              Not loaded — {server.configErrors.join("; ")}.
             </div>
           )}
           {server.warnings && server.warnings.length > 0 && (

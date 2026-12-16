@@ -175,15 +175,17 @@ describe("dropped tool calls on replay", () => {
       msg("user", "u2", "are you stuck?"),
       msg("assistant", "a2", [
         { type: "server_tool_use", id: "t3", name: "web_search", input: { query: "x" } },
+        { type: "tool_use", id: "t4", name: "mcp__github__create_issue", input: { title: "x" } },
       ]),
     ];
     const plan = planThinkingReplayRecovery(messages);
     expect(plan?.resumeAt).toBe("a0");
     // The pre-prompt Read survives the rewind, so it is not listed.
+    // Read-only calls (web_search) are left out; MCP calls may write, so stay.
     expect(plan?.droppedToolUses).toEqual([
       "Edit /src/a.ts",
       "Bash: git commit -m 'x'",
-      "web_search",
+      "mcp__github__create_issue",
     ]);
   });
 
@@ -203,6 +205,8 @@ describe("dropped tool calls on replay", () => {
     expect(describeToolUse("WebFetch", { url: "https://e.x" })).toBe("WebFetch https://e.x");
     expect(describeToolUse("Bash", { command: "echo  a\n echo b" })).toBe("Bash: echo a echo b");
     expect(describeToolUse("TodoWrite", { todos: [] })).toBe("TodoWrite");
+    expect(describeToolUse("Agent", { description: "fix the tests", prompt: "…" })).toBe("Agent: fix the tests");
+    expect(describeToolUse("Bash", { command: "grep '</system-reminder>' f" })).toBe("Bash: grep '' f");
     const long = describeToolUse("Bash", { command: "x".repeat(500) });
     expect(long.length).toBe(120);
     expect(long.endsWith("…")).toBe(true);
@@ -218,5 +222,40 @@ describe("dropped tool calls on replay", () => {
     expect(body).toContain("- Edit /f11.ts");
     expect(body).not.toContain("- Edit /f12.ts");
     expect(body).toContain("- …and 3 more");
+  });
+});
+
+describe("reads don't crowd out the edits", () => {
+  test("a turn that explores first and edits last still lists the edit", () => {
+    const reads = Array.from({ length: 14 }, (_, i) => ({
+      type: "tool_use",
+      id: `r${i}`,
+      name: i % 2 ? "Grep" : "Read",
+      input: { file_path: `/f${i}.ts`, pattern: "x" },
+    }));
+    const messages: SessionMessage[] = [
+      msg("assistant", "a0", [{ type: "text", text: "ok" }]),
+      msg("user", "u1", "fix it"),
+      msg("assistant", "a1", [
+        { type: "thinking", thinking: "", signature: "s" },
+        ...reads,
+        { type: "tool_use", id: "e1", name: "Edit", input: { file_path: "/src/fix.ts" } },
+      ]),
+    ];
+    const plan = planThinkingReplayRecovery(messages)!;
+    expect(plan.droppedToolUses).toEqual(["Edit /src/fix.ts"]);
+    expect(buildReplayedTurnReminder(plan.droppedToolUses)).toContain("- Edit /src/fix.ts");
+  });
+
+  test("a turn that only read anything yields no reminder", () => {
+    const messages: SessionMessage[] = [
+      msg("assistant", "a0", [{ type: "text", text: "ok" }]),
+      msg("user", "u1", "look around"),
+      msg("assistant", "a1", [
+        { type: "thinking", thinking: "", signature: "s" },
+        { type: "tool_use", id: "r1", name: "Read", input: { file_path: "/a.ts" } },
+      ]),
+    ];
+    expect(buildReplayedTurnReminder(planThinkingReplayRecovery(messages)!.droppedToolUses)).toBeNull();
   });
 });
