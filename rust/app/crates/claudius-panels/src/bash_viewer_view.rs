@@ -319,6 +319,9 @@ impl Render for BashViewerView {
         });
         Overlay::new(ID, FrameProps::with_width(WIDTH), c, on_close)
             .title(title)
+            // The title is an element (icon + command), so name the Dialog
+            // explicitly from the command text (U22h4).
+            .name(m.title.clone())
             .subtitle_element(subtitle)
             .track_focus(&self.focus)
             .child(note)

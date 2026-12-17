@@ -52,6 +52,7 @@ pub enum Call {
 pub enum Gate {
     List,
     Upsert,
+    Reconnect,
 }
 
 struct State {
@@ -387,14 +388,20 @@ impl McpData for FixtureMcpData {
     }
 
     fn reconnect(&self, name: &str, session: &str) -> BoxFuture<'static, bool> {
-        let ok = self.with(|s| {
-            s.calls.push(Call::Reconnect {
-                name: name.into(),
-                session: session.into(),
-            });
-            s.reconnect_ok
-        });
-        async move { ok }.boxed()
+        let gate = self.gate(Gate::Reconnect);
+        let me = self.clone();
+        let call = Call::Reconnect {
+            name: name.into(),
+            session: session.into(),
+        };
+        self.with(|s| s.calls.push(call));
+        async move {
+            if let Some(rx) = gate {
+                let _ = rx.await;
+            }
+            me.with(|s| s.reconnect_ok)
+        }
+        .boxed()
     }
 
     fn toggle(&self, name: &str, session: &str, enabled: bool) -> BoxFuture<'static, bool> {

@@ -34,6 +34,8 @@ serde_json.workspace = true
 
 [dev-dependencies]
 anyhow = "1"
+# The bash viewer's Dialog accessible name check (U22h4).
+claudius-a11y.workspace = true
 # The screenshot example's PNGs.
 image = { version = "0.25", default-features = false, features = ["png"] }
 # `TestAppContext` and `VisualTestContext` (as claudius-app's tests).

@@ -12,6 +12,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use claudius_a11y::{Role, probe};
 use claudius_client::state::ChatState;
 use claudius_client::types::{BackgroundBash, DisplayMessage};
 use claudius_gpui_theme::ThemeName;
@@ -469,4 +470,41 @@ fn an_unchanged_output_does_not_scroll() {
     settle(o.cx);
     let (y, _) = scroll(&mut o);
     assert_eq!(y, -(max - 30.));
+}
+
+// Overlay.tsx's frame over BashViewer.tsx:87-93 (U22h4): the title is an
+// element (Terminal icon + command), so the frame must name the Dialog
+// explicitly from the command text (truncated at 64 UTF-16 units with "…").
+#[test]
+fn the_frame_is_a_modal_dialog_named_by_the_command() {
+    probe::enable();
+    let mut cx1 = app();
+    let chat = chat();
+    let o = open(&mut cx1, &chat, shell(Some("bash_7")));
+    let frame =
+        o.cx.update(|window, _| probe::find(window, "bash-viewer"))
+            .expect("bash-viewer has a11y node");
+    assert_eq!(frame.role(), Some(Role::Dialog));
+    assert_eq!(frame.name(), Some("npm run dev -- --port 3000"));
+    assert!(frame.modal());
+
+    // A command longer than 64 UTF-16 units names the dialog with the same
+    // ellipsized title drawn in the header.
+    let mut cx2 = app();
+    let long_cmd = format!("echo {}", "a".repeat(80));
+    let expected = claudius_panels::bash_viewer::title(&long_cmd);
+    let mut long_shell = shell(Some("bash_8"));
+    long_shell.command = long_cmd;
+    let long_chat = FixtureStatus::new("s2");
+    long_chat.update(|s| {
+        s.background_bashes
+            .insert("toolu_b".into(), long_shell.clone());
+    });
+    let o = open(&mut cx2, &long_chat, long_shell);
+    let frame =
+        o.cx.update(|window, _| probe::find(window, "bash-viewer"))
+            .expect("bash-viewer has a11y node");
+    assert_eq!(frame.role(), Some(Role::Dialog));
+    assert_eq!(frame.name(), Some(expected.as_str()));
+    assert!(frame.modal());
 }

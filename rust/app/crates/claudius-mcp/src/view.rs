@@ -9,15 +9,15 @@
 //!   drops down in the window, with Chromium's keys on macOS (Enter on the
 //!   closed select submits the form);
 //! - `confirm()` is `claudius-dialog`'s dialog over the page (the
-//!   browser's keys: Escape cancels, Enter confirms, Tab cycles);
-//! - the "Reconnect all" icon doesn't spin while the retries run (the
-//!   button is disabled, as in the TS).
+//!   browser's keys: Escape cancels, Enter confirms, Tab cycles).
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
+use gpui_kit::AnimationExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::{
     IndentInline, Input, InputEvent, InputState, OutdentInline, Textarea, TextareaState,
@@ -580,6 +580,27 @@ fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
     }
 }
 
+/// [`icon`] turning as Tailwind's `animate-spin` (`spin 1s linear
+/// infinite`); GPUI stills it under reduced motion, as `globals.css` does.
+fn spinning_icon(name: &str, size: f32, color: Hsla, id: &'static str) -> AnyElement {
+    match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .with_animation(
+                id,
+                gpui_kit::Animation::new(Duration::from_secs(1)).repeat(),
+                |icon, delta| {
+                    icon.transform(gpui_kit::Transformation::rotate(gpui_kit::percentage(
+                        delta,
+                    )))
+                },
+            )
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    }
+}
+
 fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
 }
@@ -593,9 +614,9 @@ fn hit(id: impl Into<String>) -> Stateful<Div> {
         .debug_selector(move || sel.clone())
 }
 
-/// `uppercase`.
-fn upper(s: &str) -> SharedString {
-    s.to_uppercase().into()
+/// `uppercase tracking-wide` (every upper-cased badge and label on the page).
+fn upper(s: &str) -> Tracked {
+    tracked(s.to_uppercase(), TRACKING_WIDE)
 }
 
 /// A bordered button (`rounded-md border px-2 py-0.5`).
@@ -894,7 +915,15 @@ impl McpScreen {
                     chip_button("mcp-reconnect-all", c)
                         .when(busy, |d| d.opacity(0.4).cursor_default())
                         .tooltip(tooltip(reconnect_title.clone()))
-                        .child(icon("RefreshCw", 12., fg))
+                        .child(if busy {
+                            let id = "mcp-reconnect-all-spin";
+                            div()
+                                .debug_selector(move || id.into())
+                                .child(spinning_icon("RefreshCw", 12., fg, id))
+                                .into_any_element()
+                        } else {
+                            icon("RefreshCw", 12., fg)
+                        })
                         .child(reconnect_label.clone())
                         // page.tsx:137-153: named by its text, described by
                         // its `title`; `disabled` (no tab stop) while it runs.
@@ -1317,7 +1346,7 @@ impl McpScreen {
                             .text_color(h(c.accent))
                             .tooltip(tooltip(format!("Ships an MCP Apps UI resource: {uri}")))
                             .child(icon("LayoutPanelTop", 10., h(c.accent)))
-                            .child("UI"),
+                            .child(upper("UI")),
                     );
                 }
                 if let Some(desc) = t.description_text() {

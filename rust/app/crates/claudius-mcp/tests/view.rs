@@ -11,7 +11,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, letter_spacing, tracked_width};
+use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_mcp::McpData;
 use claudius_mcp::fixture::{Call, DEMO_CWD, DEMO_SESSION, FixtureMcpData, Gate};
 use claudius_mcp::form::Transport;
@@ -796,4 +797,80 @@ fn the_form_selects_take_the_browsers_keys() {
     assert_eq!(open(&mut ui), None);
     ui.click("mcp-add");
     assert!(!ui.drawn("mcp-form-transport-list"));
+}
+
+#[test]
+fn reconnect_all_spins_its_icon_while_in_flight() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    let mut ui = open(&mut app, data.clone());
+    assert!(ui.drawn("mcp-reconnect-all"));
+    assert!(!ui.drawn("mcp-reconnect-all-spin"));
+
+    data.hold(Gate::Reconnect);
+    ui.click("mcp-reconnect-all");
+    assert!(ui.page(|p| p.reconnecting_all));
+    assert!(ui.drawn("mcp-reconnect-all-spin"));
+
+    data.release(Gate::Reconnect);
+    ui.settle();
+    assert!(!ui.page(|p| p.reconnecting_all));
+    assert!(!ui.drawn("mcp-reconnect-all-spin"));
+}
+
+#[test]
+fn uppercase_badges_use_tracking_wide() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    ui.click("mcp-row-widgets");
+
+    let shaped_mono_10 = |ui: &mut Ui, text: &'static str| {
+        ui.cx.update(|window, _cx| {
+            let mut style = window.text_style();
+            style.font_family = fonts::MONO.into();
+            style.font_size = px(10.).into();
+            let run = style.to_run(text.len());
+            window
+                .text_system()
+                .shape_line(text.into(), px(10.), &[run], None)
+                .width
+        })
+    };
+
+    let spacing = letter_spacing(px(10.), TRACKING_WIDE);
+    let chrome = px(14.); // border_1 (2px) + px(6.) * 2 (12px)
+
+    let status_shaped = shaped_mono_10(&mut ui, "NEEDS-AUTH");
+    let status_width = ui
+        .cx
+        .debug_bounds("mcp-status-badge-linear")
+        .unwrap()
+        .size
+        .width;
+    let status_expected = tracked_width(status_shaped, "NEEDS-AUTH".len(), spacing).ceil() + chrome;
+    assert!(status_width > status_shaped.ceil() + chrome);
+    assert_eq!(status_width, status_expected);
+
+    let source_shaped = shaped_mono_10(&mut ui, "USER");
+    let source_width = ui
+        .cx
+        .debug_bounds("mcp-source-badge-github")
+        .unwrap()
+        .size
+        .width;
+    let source_expected = tracked_width(source_shaped, "USER".len(), spacing).ceil() + chrome;
+    assert!(source_width > source_shaped.ceil() + chrome);
+    assert_eq!(source_width, source_expected);
+
+    // Tool UI badge: LayoutPanelTop (10px) + gap (4px) + tracked("UI") + chrome (14px).
+    let ui_shaped = shaped_mono_10(&mut ui, "UI");
+    let ui_width = ui
+        .cx
+        .debug_bounds("mcp-tool-ui-badge-render_dashboard")
+        .unwrap()
+        .size
+        .width;
+    let ui_expected = tracked_width(ui_shaped, "UI".len(), spacing).ceil() + chrome + px(14.);
+    assert!(ui_width > ui_shaped.ceil() + chrome + px(14.));
+    assert_eq!(ui_width, ui_expected);
 }
