@@ -525,6 +525,15 @@ fn the_rails_name_their_controls() {
         control(&n, Role::Link, name);
         assert_eq!(n.keyboard_shortcut(), None);
     }
+    // Last, the version label: a button (WorkspaceSwitcher.tsx:618) named
+    // by its two lines, its `title` the description.
+    let version = claudius_app::VERSION_DISPLAY;
+    let n = node(cx, "claudius-version");
+    control(&n, Role::Button, &format!("claudius {version}"));
+    assert_eq!(
+        n.description(),
+        Some(format!("Claudius {version} · What's new").as_str())
+    );
     // The side nav's links: the tooltip's label, its chord apart.
     for (action, name, key) in [
         ("nav.chat", "Chat", "⌘⌥C"),
@@ -585,8 +594,9 @@ fn the_narrow_window_s_drawer_names_its_toggle_and_backdrop() {
     // drawer's DOM does: Shift-Tab from the hamburger (still focused)
     // reaches the drawer's last tile.
     assert_eq!(region(&shell, cx), "side-nav");
-    // Back through the drawer's rail: its 3 workspaces, "New workspace" and
-    // the 4 system tiles, then the backdrop, whose Enter closes it.
+    // Back through the drawer's rail: its 3 workspaces, "New workspace", the
+    // 4 system tiles and the version label, then the backdrop, whose Enter
+    // closes it.
     let mut rail = 0;
     for _ in 0..20 {
         keys(cx, "shift-tab");
@@ -595,7 +605,7 @@ fn the_narrow_window_s_drawer_names_its_toggle_and_backdrop() {
         }
         rail += 1;
     }
-    assert_eq!(rail, 8);
+    assert_eq!(rail, 9);
     assert_eq!(region(&shell, cx), "other");
     press(cx, "enter");
     assert!(!cx.read(|cx| shell.read(cx).drawer_open()));
@@ -715,8 +725,8 @@ fn tab_walks_rail_then_side_nav_then_tabs_then_page_then_composer() {
         })
     };
     let count = |r: &str| runs.iter().find(|(x, _)| *x == r).unwrap().1;
-    // 3 workspaces, "New workspace", 4 system tiles.
-    assert_eq!(count("workspace-rail"), 8);
+    // 3 workspaces, "New workspace", 4 system tiles, the version label.
+    assert_eq!(count("workspace-rail"), 9);
     assert_eq!(count("workspace-rail"), stops(cx, "workspace-rail"));
     assert_eq!(count("side-nav"), 14, "the built-in tiles");
     assert_eq!(count("side-nav"), stops(cx, "nav-rail"));
