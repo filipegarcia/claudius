@@ -128,7 +128,7 @@ describe("listWorkspaceSessionIds", () => {
 describe("relocateWorkspaceSessions", () => {
   test("moves transcripts, sidecars and assets, and stamps the new cwd", async () => {
     const result = await relocateWorkspaceSessions(oldRoot, newRoot);
-    expect(result).toEqual({ moved: 2, failed: [] });
+    expect(result).toEqual({ moved: 2, skipped: 0, failed: [] });
 
     const oldDir = projectDir(oldRoot);
     const newDir = projectDir(newRoot);

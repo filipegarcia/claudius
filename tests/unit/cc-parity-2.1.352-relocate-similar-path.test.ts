@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { encodeProjectDir } from "@/lib/server/auto-memory";
 import { closeAll, openDb } from "@/lib/server/db";
 import {
+  __setRelocatePlatformForTest,
   listWorkspaceSessionIds,
   relocateWorkspaceSessions,
 } from "@/lib/server/workspace-relocate";
@@ -116,9 +117,16 @@ beforeEach(async () => {
     "INSERT INTO loop_ticks(session_id, tool_use_id, prompt, fired_at, created_at) VALUES (?, 't', 'p', 1, 1)",
   ).run(THEIRS);
   db.prepare("INSERT INTO ui_state(key, value) VALUES ('open_tabs', ?)").run(JSON.stringify([THEIRS]));
+  // Workspace-wide state with no session/cwd owner.
+  db.prepare("INSERT INTO db_agents(name, definition_json, updated_at) VALUES ('reviewer', '{}', 1)").run();
+  db.prepare("INSERT INTO mcp_needs_auth_notified(server_name, notified_at) VALUES ('linear', 1)").run();
+  db.prepare(
+    "INSERT INTO notifications(id, session_id, kind, title, created_at) VALUES ('n-global', NULL, 'info', 'hi', 1)",
+  ).run();
 });
 
 afterEach(() => {
+  __setRelocatePlatformForTest(null);
   closeAll();
   if (prevConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
   else process.env.CLAUDE_CONFIG_DIR = prevConfigDir;
@@ -135,7 +143,7 @@ describe("CC 2.1.352 parity: relocating sessions skips a similar-path project", 
     const theirsBefore = await fs.readFile(join(projectDir(myApp), `${THEIRS}.jsonl`), "utf8");
 
     const result = await relocateWorkspaceSessions(myApp, newRoot);
-    expect(result).toEqual({ moved: 2, failed: [] });
+    expect(result).toEqual({ moved: 2, skipped: 1, failed: [] });
 
     const oldDir = projectDir(myApp);
     const newDir = projectDir(newRoot);
@@ -208,7 +216,17 @@ describe("CC 2.1.352 parity: relocating sessions skips a similar-path project", 
     ]);
     expect(dst.prepare("SELECT hash FROM assets").all()).toEqual([{ hash: "mine-hash" }]);
     expect(dst.prepare("SELECT COUNT(*) AS n FROM loop_ticks").get()).toEqual({ n: 0 });
-    expect(dst.prepare("SELECT value FROM ui_state WHERE key = 'open_tabs'").get()).toBeUndefined();
+    // Workspace-wide state is copied to the moved workspace and kept for the sibling.
+    for (const db of [src, dst]) {
+      expect(db.prepare("SELECT value FROM ui_state WHERE key = 'open_tabs'").get()).toEqual({
+        value: JSON.stringify([THEIRS]),
+      });
+      expect(db.prepare("SELECT name FROM db_agents").all()).toEqual([{ name: "reviewer" }]);
+      expect(db.prepare("SELECT server_name FROM mcp_needs_auth_notified").all()).toEqual([
+        { server_name: "linear" },
+      ]);
+      expect(db.prepare("SELECT id FROM notifications").all()).toEqual([{ id: "n-global" }]);
+    }
   });
 
   test("a sibling with only DB state (no transcripts) keeps it", async () => {
@@ -238,8 +256,114 @@ describe("CC 2.1.352 parity: relocating sessions skips a similar-path project", 
 
   test("relocating the sibling instead leaves my-app's sessions alone", async () => {
     const result = await relocateWorkspaceSessions(myUnderscoreApp, newRoot);
-    expect(result).toEqual({ moved: 1, failed: [] });
+    expect(result).toEqual({ moved: 1, skipped: 2, failed: [] });
     expect((await listWorkspaceSessionIds(myApp)).sort()).toEqual([MINE, ADOPTED, MINE_DB_ONLY].sort());
     expect((await listWorkspaceSessionIds(newRoot)).sort()).toEqual([THEIRS, THEIRS_DB_ONLY].sort());
+  });
+
+  test("a transcript that fails to move keeps its DB rows in the source", async () => {
+    // Force "already exists in the new folder" for MINE.
+    mkdirSync(projectDir(newRoot), { recursive: true });
+    await fs.writeFile(join(projectDir(newRoot), `${MINE}.jsonl`), transcript(MINE, newRoot, "clash"));
+
+    const result = await relocateWorkspaceSessions(myApp, newRoot);
+    expect(result.moved).toBe(1);
+    expect(result.skipped).toBe(1);
+    expect(result.failed.map((f) => f.sessionId)).toEqual([MINE]);
+    expect(result.dataError).toBeUndefined();
+    await fs.access(join(projectDir(myApp), `${MINE}.jsonl`));
+    closeAll();
+
+    const src = await openDb(myApp);
+    expect(src.prepare("SELECT id, cwd FROM sessions WHERE id = ?").get(MINE)).toEqual({ id: MINE, cwd: myApp });
+    expect(src.prepare("SELECT text FROM prompt_drafts WHERE session_id = ?").get(MINE)).toEqual({
+      text: "my draft",
+    });
+    expect(src.prepare("SELECT asset_hash FROM asset_uses WHERE session_id = ?").get(MINE)).toEqual({
+      asset_hash: "mine-hash",
+    });
+    const dst = await openDb(newRoot);
+    expect(dst.prepare("SELECT id FROM sessions WHERE id = ?").get(MINE)).toBeUndefined();
+    expect(dst.prepare("SELECT 1 FROM prompt_drafts WHERE session_id = ?").get(MINE)).toBeUndefined();
+    expect(dst.prepare("SELECT 1 FROM asset_uses WHERE session_id = ?").get(MINE)).toBeUndefined();
+    // The DB-only session still moves.
+    expect(dst.prepare("SELECT cwd FROM sessions WHERE id = ?").get(MINE_DB_ONLY)).toEqual({ cwd: newRoot });
+  });
+
+  test("large transcripts: cwd after a huge head line, stamp beyond the first 64KB", async () => {
+    const dir = projectDir(myApp);
+    const huge = JSON.stringify({ type: "file-history-snapshot", messageId: "big", blob: "x".repeat(200_000) });
+    // Sibling's cwd only appears after a 200KB line.
+    await fs.writeFile(join(dir, `${THEIRS}.jsonl`), huge + "\n" + transcript(THEIRS, myUnderscoreApp, "theirs"));
+    // Adopted: original cwd elsewhere, >64KB of history, then the stamp.
+    await fs.writeFile(
+      join(dir, `${ADOPTED}.jsonl`),
+      transcript(ADOPTED, "/somewhere/else", "adopted") +
+        huge +
+        "\n" +
+        JSON.stringify({ type: "relocated", sessionId: ADOPTED, relocatedCwd: myApp }) +
+        "\n",
+    );
+    const result = await relocateWorkspaceSessions(myApp, newRoot);
+    expect(result).toEqual({ moved: 2, skipped: 1, failed: [] });
+    await fs.access(join(dir, `${THEIRS}.jsonl`));
+    await fs.access(join(projectDir(newRoot), `${ADOPTED}.jsonl`));
+  });
+
+  test("a transcript with no recorded cwd falls back to its sessions.cwd row", async () => {
+    const dir = projectDir(myApp);
+    const bare = JSON.stringify({ type: "file-history-snapshot", messageId: "m0", snapshot: {} }) + "\n";
+    await fs.writeFile(join(dir, `${THEIRS}.jsonl`), bare);
+    await fs.writeFile(join(dir, `${MINE}.jsonl`), bare);
+
+    expect((await listWorkspaceSessionIds(myApp)).sort()).toEqual([MINE, ADOPTED, MINE_DB_ONLY].sort());
+    const result = await relocateWorkspaceSessions(myApp, newRoot);
+    expect(result).toEqual({ moved: 2, skipped: 1, failed: [] });
+    await fs.access(join(dir, `${THEIRS}.jsonl`));
+    await fs.access(join(projectDir(newRoot), `${MINE}.jsonl`));
+  });
+});
+
+/**
+ * Review fix — the workspace root is never canonicalized, so on a
+ * case-insensitive volume a root typed `/x/code/myapp` shares its project dir
+ * with transcripts recorded under `/x/Code/MyApp`. Those are the workspace's
+ * own sessions, not a similar-path sibling's.
+ */
+describe("CC 2.1.352 parity: a case-only path difference is the same project", () => {
+  const ID = "66666666-6666-4666-8666-666666666666";
+  let lower: string;
+  let upper: string;
+
+  beforeEach(async () => {
+    // Neither spelling exists on disk (the folder was moved away), so only
+    // the platform's case rule can decide.
+    lower = join(realpathSync(tmp.home), "gone", "code", "myapp");
+    upper = join(realpathSync(tmp.home), "gone", "Code", "MyApp");
+    const dir = projectDir(lower);
+    mkdirSync(dir, { recursive: true });
+    await fs.writeFile(join(dir, `${ID}.jsonl`), transcript(ID, upper, "case"));
+  });
+
+  test("macOS: the transcript is ours and moves", async () => {
+    __setRelocatePlatformForTest("darwin");
+    expect(await listWorkspaceSessionIds(lower)).toEqual([ID]);
+    const result = await relocateWorkspaceSessions(lower, newRoot);
+    expect(result).toEqual({ moved: 1, skipped: 0, failed: [] });
+    await fs.access(join(projectDir(newRoot), `${ID}.jsonl`));
+  });
+
+  test("Windows: the transcript is ours and moves", async () => {
+    __setRelocatePlatformForTest("win32");
+    const result = await relocateWorkspaceSessions(lower, newRoot);
+    expect(result).toEqual({ moved: 1, skipped: 0, failed: [] });
+  });
+
+  test("Linux (case-sensitive): a different-case path is a different project", async () => {
+    __setRelocatePlatformForTest("linux");
+    expect(await listWorkspaceSessionIds(lower)).toEqual([]);
+    const result = await relocateWorkspaceSessions(lower, newRoot);
+    expect(result).toEqual({ moved: 0, skipped: 1, failed: [] });
+    await fs.access(join(projectDir(lower), `${ID}.jsonl`));
   });
 });
