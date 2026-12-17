@@ -48,8 +48,8 @@ use claudius_transport::{CookieJar, Request, Transport as _};
 use claudius_ui_driver::{Drive as _, app};
 use claudius_workspaces_ui::{TransportWorkspacesData, WorkspacesData};
 use flow::{
-    LIMIT, api, bound_session, canned_page, clear_open_tabs, close, dev_broadcast, messages_saying,
-    now_ms, page, spec_backend, wait_for_bound_session,
+    LIMIT, api, bound_session, canned_page, clear_open_tabs, close, dev_broadcast, goto,
+    messages_saying, now_ms, page, spec_backend, wait_for_bound_session,
 };
 use futures::FutureExt as _;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -1236,13 +1236,6 @@ fn tile_title(cx: &mut VisualTestContext, id: &str) -> String {
 /// The page's route.
 fn route(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Route {
     cx.read(|cx| shell.read(cx).state().route().clone())
-}
-
-/// `page.goto(url)` on an open page: the URL goes through the redirect
-/// rules, as the front door's.
-fn goto(shell: &Entity<Shell>, cx: &mut VisualTestContext, url: &str) {
-    shell.update(cx, |s, cx| s.open_url(url, cx));
-    cx.settle();
 }
 
 // ---- workspace-shortcut-numbers -----------------------------------------------

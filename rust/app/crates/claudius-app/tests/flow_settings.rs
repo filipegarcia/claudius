@@ -5,8 +5,8 @@
 //! to the temp HOME's user `settings.json`, never the real one. Each test
 //! runs in a process of its own (`world_extra::own_process`), with the
 //! spec's steps and assertions in its order and its lines cited. The
-//! conventions are `flow_permissions.rs`'s (U21g), whose `/settings` helpers
-//! are copied here (that file is another task's at the moment).
+//! conventions are `flow_permissions.rs`'s (U21g); the shared `/settings`
+//! helpers live in `tests/support/flow.rs` (U21i3).
 //!
 //! Three tests are one spec each, named after it. The fourth,
 //! `settings_catalog_keys`, is table-driven: one case per settings-catalog
@@ -42,60 +42,23 @@ mod world;
 #[path = "support/world_extra.rs"]
 mod world_extra;
 
-use std::sync::Arc;
-
 use claudius_a11y::probe;
-use claudius_app::data::ShellData;
-use claudius_app::route::Route;
 use claudius_app::settings::SettingsScreen;
-use claudius_app::shell::Shell;
+use claudius_settings::Scope as SettingsScope;
 use claudius_settings::auto_compact::{self, Warning};
 use claudius_settings::catalog::{self, CatalogType, SDK_SETTINGS_CATALOG, SettingMeta};
-use claudius_settings::{Scope as SettingsScope, SettingsData, TransportSettingsData};
-use claudius_transport::{CookieJar, Request};
+use claudius_transport::Request;
 use claudius_ui_driver::{Drive as _, app};
-use flow::{LIMIT, VIEWPORT, close, page};
-use gpui::{
-    Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase,
-    VisualTestContext, point, px, size,
+use flow::{
+    LIMIT, api, click_at, close, save_settings, search_settings, settings_page, user_draft,
+    user_settings, user_settings_file,
 };
+use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 use world::World;
 use world_extra::{own_process, world_env};
 
-// ---- the engine and the settings page (flow_permissions.rs's) -----------------
-
-/// A request on the engine, as `page.request` sends it from workspace
-/// `ws`'s page.
-fn api(w: &World, ws: &str, req: Request) -> (u16, Value) {
-    let t = w.data.page(ws);
-    let res = w
-        .backend
-        .handle()
-        .block_on(async move { t.fetch(req).await })
-        .unwrap();
-    (
-        res.status,
-        serde_json::from_slice(&res.body).unwrap_or(Value::Null),
-    )
-}
-
-/// `readUserSettings(page)`: `GET /api/settings?scope=user`'s `settings`.
-fn user_settings(w: &World) -> Value {
-    let ws = w.workspaces[0].id.clone();
-    let (status, body) = api(w, &ws, Request::get("/api/settings?scope=user"));
-    assert_eq!(status, 200, "{body}");
-    body["settings"].clone()
-}
-
-/// The user settings file, as it is on disk (`{}` before the first save).
-fn user_settings_file() -> Value {
-    let path = claudius_core::settings::path_for(claudius_core::settings::Scope::User, "");
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).unwrap(),
-        Err(_) => json!({}),
-    }
-}
+// ---- settings-page helpers ----------------------------------------------------
 
 /// The specs' `clear…(page)` (their `beforeEach`): the user settings
 /// without `keys`, written with `PUT /api/settings/full`.
@@ -116,128 +79,19 @@ fn clear_keys(w: &World, keys: &[&str]) {
     }
 }
 
-/// Playwright scrolls an element into view before it acts on it: wheels the
-/// page until `selector`'s middle is inside the viewport; where the wheel
-/// doesn't move the page, the window grows to hold the element instead
-/// (flow_permissions.rs's, which may also shrink the window; this one
-/// never does).
-fn reveal(cx: &mut VisualTestContext, selector: &str) {
-    let height = |cx: &mut VisualTestContext| {
-        f32::from(cx.update(|window, _| window.viewport_size().height))
-    };
-    let mut last = f32::NAN;
-    for _ in 0..20 {
-        let y = f32::from(cx.bounds(selector).center().y);
-        let (lo, hi) = (90., height(cx) - 50.);
-        if y >= lo && y <= hi {
-            return;
-        }
-        if y == last {
-            // Never smaller: an element above the fold line stays put.
-            let tall = height(cx).max(y + 400.);
-            cx.simulate_resize(size(px(VIEWPORT.0), px(tall)));
-            cx.settle();
-            return;
-        }
-        last = y;
-        cx.simulate_event(ScrollEvent {
-            position: point(px(VIEWPORT.0 / 2.), px(VIEWPORT.1 / 2.)),
-            delta: ScrollDelta::Pixels(point(px(0.), px(VIEWPORT.1 / 2. - y))),
-            modifiers: Modifiers::default(),
-            touch_phase: TouchPhase::Moved,
-            source: ScrollSource::Pointer,
-        });
-        cx.settle();
-    }
-    panic!("{selector} never scrolled into view");
-}
-
-/// A click on `selector`, scrolled into view first.
-fn click_at(cx: &mut VisualTestContext, selector: &str) {
-    reveal(cx, selector);
-    cx.click(selector);
-}
-
-/// The text typed over the field drawn as `selector` (not applied yet).
-fn type_over(cx: &mut VisualTestContext, selector: &str, text: &str) {
-    click_at(cx, selector);
-    cx.press("cmd-a backspace");
-    if !text.is_empty() {
-        cx.simulate_input(text);
-    }
-    cx.settle();
-}
-
-/// `locator.fill(text)` on a settings text field: typed over, then Enter,
+/// `locator.fill(text)` on a settings text field: filled, then Enter,
 /// which is when the native field applies (see the module docs).
 fn fill_field(cx: &mut VisualTestContext, selector: &str, text: &str) {
-    type_over(cx, selector, text);
+    flow::fill_field(cx, selector, text);
     cx.press("enter");
-}
-
-/// `page.goto("/settings")`: a page over the store file `store` (the same
-/// name again is a reload) with the Settings page over the engine, as
-/// main.rs wires it.
-fn settings_page<'a>(
-    app: &'a mut TestAppContext,
-    w: &World,
-    store: &str,
-) -> (
-    Entity<Shell>,
-    &'a mut VisualTestContext,
-    Entity<SettingsScreen>,
-) {
-    let data: Arc<dyn ShellData> = w.data.clone();
-    let (shell, cx) = page(app, w, data, store);
-    let data: Arc<dyn SettingsData> = Arc::new(TransportSettingsData::new(
-        w.backend.transport(Arc::new(CookieJar::new())),
-        w.backend.handle(),
-    ));
-    let launch = w.root.path().display().to_string();
-    shell.update(cx, |s, cx| s.set_settings_data(data, launch, cx));
-    cx.wait_until_real("the workspace", LIMIT, |cx| {
-        cx.read(|cx| shell.read(cx).state().active_workspace().is_some())
-    });
-    shell.update(cx, |s, cx| s.navigate(Route::Settings, cx));
-    let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned().unwrap());
-    // The page's default scope is the user's file; it has read it.
-    cx.wait_until_real("the user settings", LIMIT, |cx| {
-        cx.read(|cx| {
-            let s = screen.read(cx);
-            s.active_scope() == SettingsScope::User && s.saved(SettingsScope::User).is_some()
-        })
-    });
-    (shell, cx, screen)
 }
 
 /// `getByLabel("Search settings").fill(text)`, then
 /// `expect(getByTestId("catalog-field-<key>")).toBeVisible()`.
 fn search_for(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext, text: &str, key: &str) {
-    click_at(cx, "settings-search");
-    cx.press("cmd-a backspace");
-    cx.simulate_input(text);
-    cx.settle();
-    assert_eq!(cx.read(|cx| screen.read(cx).query().to_owned()), text);
+    search_settings(screen, cx, text);
     let field = format!("catalog-field-{key}");
     cx.wait_until_real("the catalog field", LIMIT, |cx| cx.drawn(&field));
-}
-
-/// The user scope's draft on the Settings page (what its controls show):
-/// the edited copy, or the file as read.
-fn user_draft(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext) -> Value {
-    cx.read(|cx| {
-        let s = screen.read(cx);
-        s.draft(SettingsScope::User)
-            .or(s.saved(SettingsScope::User))
-            .cloned()
-            .unwrap_or(Value::Null)
-    })
-}
-
-/// `getByRole("button", {name: /^Save$/}).click()`, enabled first.
-fn save_settings(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext) {
-    assert!(cx.read(|cx| screen.read(cx).can_save()), "Save is enabled");
-    click_at(cx, "save-draft");
 }
 
 /// `expect.poll(() => readUserSettings(page)).toMatchObject({key: want})`
@@ -593,8 +447,8 @@ fn auto_compact_suffix_flow() {
     assert_eq!(user_draft(&screen, cx)["autoCompactWindow"], json!(200_000));
     assert!(cx.hidden("auto-compact-window-top-warning"));
     // :76-79: `300k` on the add row; the add button takes it.
-    type_over(cx, ACW_NEW_MODEL, ACW_MODEL);
-    type_over(cx, ACW_NEW_WINDOW, "300k");
+    flow::fill_field(cx, ACW_NEW_MODEL, ACW_MODEL);
+    flow::fill_field(cx, ACW_NEW_WINDOW, "300k");
     assert!(cx.hidden("auto-compact-window-new-warning"));
     click_at(cx, "auto-compact-window-add");
     assert_eq!(row_window(&screen, cx), json!(300_000));
@@ -643,7 +497,7 @@ fn auto_compact_suffix_flow() {
     // and Enter, then the `x`. The warning says the form holds 90, and
     // flags it as out of range.
     assert_eq!(row_window(&screen, cx), json!(300_000));
-    type_over(cx, ACW_ROW, "90");
+    flow::fill_field(cx, ACW_ROW, "90");
     cx.press("enter");
     assert_eq!(row_window(&screen, cx), json!(90));
     cx.simulate_input("x");
@@ -1125,11 +979,7 @@ fn search_switches(
     text: &str,
     rows: &[&str],
 ) {
-    click_at(cx, "settings-search");
-    cx.press("cmd-a backspace");
-    cx.simulate_input(text);
-    cx.settle();
-    assert_eq!(cx.read(|cx| screen.read(cx).query().to_owned()), text);
+    search_settings(screen, cx, text);
     for key in rows {
         let row = format!("flag-{key}");
         cx.wait_until_real("the switch row", LIMIT, |cx| cx.drawn(&row));

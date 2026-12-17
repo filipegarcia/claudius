@@ -29,7 +29,11 @@
 //!   window draws three times (the views that measure, then fit).
 //! - **Text**: [`Drive::type_in`] types a character at a time (a change per
 //!   character, as a person typing); [`Drive::fill`] is Playwright's
-//!   `locator.fill`, the whole value in one input event.
+//!   `locator.fill`, the whole value in one input event; [`Drive::drawn_text`]
+//!   / [`Drive::drawn_texts`] / [`Drive::contains_text`] read the visible
+//!   text painted inside an element (from `gpui-kit` text components and
+//!   [`kit::TestTextExt::test_text`], not from models); [`Drive::field_value`]
+//!   reads an observed text field's current value.
 //! - **Waits**: [`Drive::wait_until`] on the test clock, for views over
 //!   fixtures; [`Drive::wait_until_real`] on the wall clock, for the live
 //!   tests whose engine runs on its own threads.
@@ -42,6 +46,7 @@ mod field;
 pub mod kit;
 pub mod registry;
 pub mod select;
+mod text;
 
 use std::time::{Duration, Instant};
 
@@ -179,6 +184,26 @@ pub trait Drive {
     /// How many elements a selector names ([`Drive::members`]).
     fn count(&mut self, selector: &str) -> usize;
 
+    /// The visible text chunks painted inside `selector` in the last frame,
+    /// in paint order (from `gpui-kit` text components — `Label`, `TextView`,
+    /// `Kbd` — and elements opted in with [`kit::TestTextExt::test_text`]).
+    /// Excludes clipped/offscreen text and `<img alt>` alternative text.
+    /// Panics when `selector` isn't drawn or is ambiguous (as [`Drive::bounds`]).
+    fn drawn_texts(&mut self, selector: &str) -> Vec<String>;
+    /// The visible text painted inside `selector` in the last frame
+    /// ([`Drive::drawn_texts`] joined with `"\n"`). Panics when `selector`
+    /// isn't drawn or is ambiguous (as [`Drive::bounds`]).
+    fn drawn_text(&mut self, selector: &str) -> String;
+    /// Whether `selector`'s drawn text contains `needle`
+    /// (`self.drawn_text(selector).contains(needle)`). Panics when `selector`
+    /// isn't drawn or is ambiguous (as [`Drive::bounds`]).
+    fn contains_text(&mut self, selector: &str, needle: &str) -> bool;
+    /// The current value of the text field `selector` names (a gpui-kit
+    /// `Input`, `Textarea`, or `Editor` drawn in that element), or `None`
+    /// when the field exposes no value (a password). Panics when `selector`
+    /// isn't drawn, is ambiguous, or names zero or multiple text fields.
+    fn field_value(&mut self, selector: &str) -> Option<String>;
+
     /// A left click.
     fn click<'a>(&mut self, at: impl Into<Spot<'a>>);
     /// A right click (button down and up).
@@ -292,6 +317,7 @@ impl Drive for VisualTestContext {
         for _ in 0..3 {
             self.run_until_parked();
             self.update(|window, cx| {
+                text::begin_frame(window);
                 window.refresh();
                 window.draw(cx).clear(cx);
             });
@@ -343,6 +369,24 @@ impl Drive for VisualTestContext {
         self.members(selector).len()
     }
 
+    fn drawn_texts(&mut self, selector: &str) -> Vec<String> {
+        let within = self.bounds(selector);
+        text::texts_in(self, within)
+    }
+
+    fn drawn_text(&mut self, selector: &str) -> String {
+        self.drawn_texts(selector).join("\n")
+    }
+
+    fn contains_text(&mut self, selector: &str, needle: &str) -> bool {
+        self.drawn_text(selector).contains(needle)
+    }
+
+    fn field_value(&mut self, selector: &str) -> Option<String> {
+        let r = resolve(selector);
+        field_of(self, &r, "can't be read").value
+    }
+
     fn click<'a>(&mut self, at: impl Into<Spot<'a>>) {
         let p = spot(self, at.into());
         self.simulate_click(p, Modifiers::none());
@@ -390,9 +434,9 @@ impl Drive for VisualTestContext {
 
     fn fill(&mut self, selector: &str, text: &str) {
         let r = resolve(selector);
-        let field = field_of(self, &r);
+        let field = field_of(self, &r, "can't be filled");
         self.click(field.bounds.center());
-        let field = field_of(self, &r);
+        let field = field_of(self, &r, "can't be filled");
         assert!(
             field.focused,
             "{r} can't be filled: the click didn't focus the field \
@@ -431,7 +475,7 @@ impl Drive for VisualTestContext {
         let taken = self.update(|window, cx| window.dispatch_keystroke(insert, cx));
         assert!(taken, "{r} can't be filled: no input handler took the text");
         self.settle();
-        let after = field_of(self, &r).value;
+        let after = field_of(self, &r, "can't be filled").value;
         if let (Some(before), Some(after)) = (before, after) {
             assert!(
                 after != before || after == text,
@@ -517,7 +561,7 @@ impl Drive for VisualTestContext {
 
 /// The one text field `r` names: drawn in its element. Panics when the
 /// selector isn't drawn (as [`Drive::bounds`]), or names none or several.
-fn field_of(cx: &mut VisualTestContext, r: &Resolved) -> Field {
+fn field_of(cx: &mut VisualTestContext, r: &Resolved, why: &str) -> Field {
     let within = match find(cx, r) {
         Found::One(b) => b,
         Found::Many(hits) => ambiguous(r, &hits),
@@ -526,8 +570,8 @@ fn field_of(cx: &mut VisualTestContext, r: &Resolved) -> Field {
     let mut fields = fields_in(cx, within);
     match fields.len() {
         1 => fields.remove(0),
-        0 => panic!("{r} can't be filled: no text field is drawn in it"),
-        n => panic!("{r} can't be filled: {n} text fields are drawn in it. Name one"),
+        0 => panic!("{r} {why}: no text field is drawn in it"),
+        n => panic!("{r} {why}: {n} text fields are drawn in it. Name one"),
     }
 }
 

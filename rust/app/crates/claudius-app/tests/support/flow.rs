@@ -9,18 +9,20 @@ use std::time::Duration;
 
 use claudius_app::data::ShellData;
 use claudius_app::route::{Route, WorkspacePage};
+use claudius_app::settings::SettingsScreen;
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::store::LocalStore;
 use claudius_client::types::Role;
 use claudius_core::session_manager::session_manager;
 use claudius_gpui_theme::ThemeName;
-use claudius_transport::Request;
+use claudius_settings::{Scope as SettingsScope, SettingsData, TransportSettingsData};
+use claudius_transport::{CookieJar, Request};
 use claudius_ui_driver::Drive as _;
 use gpui::{
     Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase,
     VisualTestContext, point, px, size,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::canned::{CannedShellData, CannedTransport, Reply};
 use crate::world::World;
@@ -65,6 +67,13 @@ pub fn canned_page<'a>(
 pub fn close(cx: &mut VisualTestContext) {
     cx.update(|window, _| window.remove_window());
     cx.run_until_parked();
+}
+
+/// `page.goto(url)` on an open page: the URL goes through the redirect
+/// rules, as the front door's.
+pub fn goto(shell: &Entity<Shell>, cx: &mut VisualTestContext, url: &str) {
+    shell.update(cx, |s, cx| s.open_url(url, cx));
+    cx.settle();
 }
 
 /// A request on the engine, as `page.request` sends it from workspace `ws`'s
@@ -206,14 +215,9 @@ pub fn open_composer(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
     });
 }
 
-/// `locator.fill(text)`: focus the box, clear it, type.
+/// `locator.fill(text)` on the composer.
 pub fn fill(cx: &mut VisualTestContext, text: &str) {
-    cx.click("prompt-input");
-    cx.press("cmd-a backspace");
-    if !text.is_empty() {
-        cx.simulate_input(text);
-    }
-    cx.settle();
+    cx.fill("prompt-input", text);
 }
 
 /// `expect(composer).toHaveValue(..)`'s value.
@@ -321,4 +325,142 @@ pub fn wheel(cx: &mut VisualTestContext, dy: f32) {
         source: ScrollSource::Pointer,
     });
     cx.settle();
+}
+
+/// `readUserSettings(page)`: `GET /api/settings?scope=user`'s `settings`.
+pub fn user_settings(w: &World) -> Value {
+    let ws = w.workspaces[0].id.clone();
+    let (status, body) = api(w, &ws, Request::get("/api/settings?scope=user"));
+    assert_eq!(status, 200, "{body}");
+    body["settings"].clone()
+}
+
+/// The user settings file, as it is on disk (`{}` before the first save).
+pub fn user_settings_file() -> Value {
+    let path = claudius_core::settings::path_for(claudius_core::settings::Scope::User, "");
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text).unwrap(),
+        Err(_) => json!({}),
+    }
+}
+
+/// Playwright scrolls an element into view before it acts on it: wheels the
+/// page until `selector`'s middle is inside the shell's page scroller
+/// (`screen`). The window keeps the spec's size; a page the wheel doesn't
+/// move fails here (U21g2: the Settings page didn't scroll in the shell).
+pub fn reveal(cx: &mut VisualTestContext, selector: &str) {
+    let height = |cx: &mut VisualTestContext| {
+        f32::from(cx.update(|window, _| window.viewport_size().height))
+    };
+    assert_eq!(height(cx), VIEWPORT.1, "the window keeps the spec's size");
+    let mut last = f32::NAN;
+    for _ in 0..20 {
+        let y = f32::from(cx.bounds(selector).center().y);
+        let screen = cx.bounds("screen");
+        let (lo, hi) = (
+            f32::from(screen.top()) + 10.,
+            f32::from(screen.bottom()) - 50.,
+        );
+        if y >= lo && y <= hi {
+            return;
+        }
+        assert!(
+            y != last,
+            "a wheel over the page doesn't move {selector} (its middle stays at y = {y})"
+        );
+        last = y;
+        cx.simulate_event(ScrollEvent {
+            position: point(px(VIEWPORT.0 / 2.), px(VIEWPORT.1 / 2.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(VIEWPORT.1 / 2. - y))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        cx.settle();
+    }
+    panic!("{selector} never scrolled into view");
+}
+
+/// A click on `selector`, scrolled into view first.
+pub fn click_at(cx: &mut VisualTestContext, selector: &str) {
+    reveal(cx, selector);
+    cx.click(selector);
+}
+
+/// `locator.fill(text)` on the field drawn as `selector`, scrolled into view
+/// first.
+pub fn fill_field(cx: &mut VisualTestContext, selector: &str, text: &str) {
+    reveal(cx, selector);
+    cx.fill(selector, text);
+}
+
+/// `page.goto("/settings")` on an open page: wires the Settings page over
+/// the engine as `main.rs` does, navigates to it, and waits for the user
+/// settings to load.
+pub fn goto_settings(
+    shell: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    w: &World,
+) -> Entity<SettingsScreen> {
+    let data: Arc<dyn SettingsData> = Arc::new(TransportSettingsData::new(
+        w.backend.transport(Arc::new(CookieJar::new())),
+        w.backend.handle(),
+    ));
+    let launch = w.root.path().display().to_string();
+    shell.update(cx, |s, cx| s.set_settings_data(data, launch, cx));
+    cx.wait_until_real("the workspace", LIMIT, |cx| {
+        cx.read(|cx| shell.read(cx).state().active_workspace().is_some())
+    });
+    shell.update(cx, |s, cx| s.navigate(Route::Settings, cx));
+    let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned().unwrap());
+    // The page's default scope is the user's file; it has read it.
+    cx.wait_until_real("the user settings", LIMIT, |cx| {
+        cx.read(|cx| {
+            let s = screen.read(cx);
+            s.active_scope() == SettingsScope::User && s.saved(SettingsScope::User).is_some()
+        })
+    });
+    screen
+}
+
+/// `page.goto("/settings")`: a page over the store file `store` (the same
+/// name again is a reload) with the Settings page over the engine, as
+/// `main.rs` wires it.
+pub fn settings_page<'a>(
+    app: &'a mut TestAppContext,
+    w: &World,
+    store: &str,
+) -> (
+    Entity<Shell>,
+    &'a mut VisualTestContext,
+    Entity<SettingsScreen>,
+) {
+    let data: Arc<dyn ShellData> = w.data.clone();
+    let (shell, cx) = page(app, w, data, store);
+    let screen = goto_settings(&shell, cx, w);
+    (shell, cx, screen)
+}
+
+/// `getByLabel("Search settings").fill(text)`.
+pub fn search_settings(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext, text: &str) {
+    fill_field(cx, "settings-search", text);
+    assert_eq!(cx.read(|cx| screen.read(cx).query().to_owned()), text);
+}
+
+/// The user scope's draft on the Settings page (what its controls show):
+/// the edited copy, or the file as read.
+pub fn user_draft(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext) -> Value {
+    cx.read(|cx| {
+        let s = screen.read(cx);
+        s.draft(SettingsScope::User)
+            .or(s.saved(SettingsScope::User))
+            .cloned()
+            .unwrap_or(Value::Null)
+    })
+}
+
+/// `getByRole("button", {name: /^Save$/}).click()`, enabled first.
+pub fn save_settings(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext) {
+    assert!(cx.read(|cx| screen.read(cx).can_save()), "Save is enabled");
+    click_at(cx, "save-draft");
 }

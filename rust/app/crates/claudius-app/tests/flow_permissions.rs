@@ -38,7 +38,6 @@ use std::time::Duration;
 use canned::{CannedTransport, Reply, init_event, mock_chat_backend, user_text};
 use claudius_app::data::ShellData;
 use claudius_app::route::{Route, WorkspacePage};
-use claudius_app::settings::SettingsScreen;
 use claudius_app::shell::Shell;
 use claudius_permissions::page::{AutoMode, PermissionsPage};
 use claudius_permissions::types::{Flag, IaScope, RuleKind, Section, classify_all_shell};
@@ -46,14 +45,13 @@ use claudius_permissions::{PermissionsData, TransportPermissionsData};
 use claudius_prompts::ChatPrompts;
 use claudius_prompts::permission::{PermissionCard, PermissionForm};
 use claudius_prompts::view::{AskView, ElicitationView, PermissionView};
-use claudius_settings::{Scope as SettingsScope, SettingsData, TransportSettingsData};
-use claudius_transport::{CookieJar, Request, Transport as _};
+use claudius_transport::Transport as _;
 use claudius_ui_driver::{Drive as _, app};
-use flow::{LIMIT, VIEWPORT, canned_page, close, page, ready_session, side_routes};
-use gpui::{
-    ClipboardItem, Entity, Focusable as _, Modifiers, ScrollDelta, ScrollEvent, ScrollSource,
-    TestAppContext, TouchPhase, VisualTestContext, point, px,
+use flow::{
+    LIMIT, canned_page, click_at, close, fill_field, goto_settings, page, ready_session,
+    save_settings, search_settings, side_routes, user_draft, user_settings, user_settings_file,
 };
+use gpui::{ClipboardItem, Entity, Focusable as _, TestAppContext, VisualTestContext, px};
 use serde_json::{Value, json};
 use world::World;
 use world_extra::{own_process, world_env};
@@ -1302,90 +1300,7 @@ fn ask_paste_other_flow() {
     w.shutdown();
 }
 
-// ---- the engine, the settings page, the permissions page -------------------
-
-/// A request on the engine, as `page.request` sends it from workspace
-/// `ws`'s page.
-fn api(w: &World, ws: &str, req: Request) -> (u16, Value) {
-    let t = w.data.page(ws);
-    let res = w
-        .backend
-        .handle()
-        .block_on(async move { t.fetch(req).await })
-        .unwrap();
-    (
-        res.status,
-        serde_json::from_slice(&res.body).unwrap_or(Value::Null),
-    )
-}
-
-/// `readUserSettings(page)`: `GET /api/settings?scope=user`'s `settings`.
-fn user_settings(w: &World) -> Value {
-    let ws = w.workspaces[0].id.clone();
-    let (status, body) = api(w, &ws, Request::get("/api/settings?scope=user"));
-    assert_eq!(status, 200, "{body}");
-    body["settings"].clone()
-}
-
-/// The user settings file, as it is on disk (`{}` before the first save).
-fn user_settings_file() -> Value {
-    let path = claudius_core::settings::path_for(claudius_core::settings::Scope::User, "");
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).unwrap(),
-        Err(_) => json!({}),
-    }
-}
-
-/// Playwright scrolls an element into view before it acts on it: wheels the
-/// page until `selector`'s middle is inside the shell's page scroller
-/// (`screen`). The window keeps the spec's size; a page the wheel doesn't
-/// move fails here (U21g2: the Settings page didn't scroll in the shell).
-fn reveal(cx: &mut VisualTestContext, selector: &str) {
-    let height = |cx: &mut VisualTestContext| {
-        f32::from(cx.update(|window, _| window.viewport_size().height))
-    };
-    assert_eq!(height(cx), VIEWPORT.1, "the window keeps the spec's size");
-    let mut last = f32::NAN;
-    for _ in 0..20 {
-        let y = f32::from(cx.bounds(selector).center().y);
-        let screen = cx.bounds("screen");
-        let (lo, hi) = (
-            f32::from(screen.top()) + 10.,
-            f32::from(screen.bottom()) - 50.,
-        );
-        if y >= lo && y <= hi {
-            return;
-        }
-        assert!(
-            y != last,
-            "a wheel over the page doesn't move {selector} (its middle stays at y = {y})"
-        );
-        last = y;
-        cx.simulate_event(ScrollEvent {
-            position: point(px(VIEWPORT.0 / 2.), px(VIEWPORT.1 / 2.)),
-            delta: ScrollDelta::Pixels(point(px(0.), px(VIEWPORT.1 / 2. - y))),
-            modifiers: Modifiers::default(),
-            touch_phase: TouchPhase::Moved,
-            source: ScrollSource::Pointer,
-        });
-        cx.settle();
-    }
-    panic!("{selector} never scrolled into view");
-}
-
-/// A click on `selector`, scrolled into view first.
-fn click_at(cx: &mut VisualTestContext, selector: &str) {
-    reveal(cx, selector);
-    cx.click(selector);
-}
-
-/// `locator.fill(text)` on the field drawn as `selector`.
-fn fill_field(cx: &mut VisualTestContext, selector: &str, text: &str) {
-    click_at(cx, selector);
-    cx.press("cmd-a backspace");
-    cx.simulate_input(text);
-    cx.settle();
-}
+// ---- the permissions page --------------------------------------------------
 
 /// `trigger.click()` on the mode selector. At the spec's viewport the
 /// status row (880 px between the rails) is narrower than its items, and
@@ -1402,40 +1317,6 @@ fn click_mode_trigger(cx: &mut VisualTestContext) {
     cx.click(shown.center());
 }
 
-/// `page.goto("/settings")`: the Settings page over the engine, as main.rs
-/// wires it.
-fn goto_settings(
-    shell: &Entity<Shell>,
-    cx: &mut VisualTestContext,
-    w: &World,
-) -> Entity<SettingsScreen> {
-    let data: Arc<dyn SettingsData> = Arc::new(TransportSettingsData::new(
-        w.backend.transport(Arc::new(CookieJar::new())),
-        w.backend.handle(),
-    ));
-    let launch = w.root.path().display().to_string();
-    shell.update(cx, |s, cx| s.set_settings_data(data, launch, cx));
-    cx.wait_until_real("the workspace", LIMIT, |cx| {
-        cx.read(|cx| shell.read(cx).state().active_workspace().is_some())
-    });
-    shell.update(cx, |s, cx| s.navigate(Route::Settings, cx));
-    let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned().unwrap());
-    // The page's default scope is the user's file; it has read it.
-    cx.wait_until_real("the user settings", LIMIT, |cx| {
-        cx.read(|cx| {
-            let s = screen.read(cx);
-            s.active_scope() == SettingsScope::User && s.saved(SettingsScope::User).is_some()
-        })
-    });
-    screen
-}
-
-/// `getByLabel("Search settings").fill(text)`.
-fn search_settings(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext, text: &str) {
-    fill_field(cx, "settings-search", text);
-    assert_eq!(cx.read(|cx| screen.read(cx).query().to_owned()), text);
-}
-
 /// `field.locator("select").selectOption(..)` on a catalog row: the
 /// native select is a trigger (`catalog-<key>`) and its options
 /// (`catalog-<key>-<index>`, "Default" first).
@@ -1444,22 +1325,6 @@ fn select_catalog(cx: &mut VisualTestContext, key: &str, index: usize) {
     let option = format!("catalog-{key}-{index}");
     cx.wait_until_real("the select's options", LIMIT, |cx| cx.drawn(&option));
     cx.click(option.as_str());
-}
-
-/// `scope`'s draft on the Settings page: what the row's `<select>` shows.
-fn user_draft(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext) -> Value {
-    cx.read(|cx| {
-        let s = screen.read(cx);
-        s.draft(SettingsScope::User)
-            .or(s.saved(SettingsScope::User))
-            .cloned()
-            .unwrap_or(Value::Null)
-    })
-}
-
-/// `getByRole("button", {name: /^Save$/}).click()`.
-fn save_settings(cx: &mut VisualTestContext) {
-    click_at(cx, "save-draft");
 }
 
 /// `page.goto("/permissions")` with the page's requests on the canned page
@@ -1653,7 +1518,7 @@ fn disable_auto_mode_flow() {
     // `selectOption("disable")`: "Default", then the key's one option.
     select_catalog(cx, "disableAutoMode", 1);
     assert_eq!(user_draft(&screen, cx)["disableAutoMode"], json!("disable"));
-    save_settings(cx);
+    save_settings(&screen, cx);
     // :114-120: it round-trips through the API (and is in the file).
     cx.wait_until_real("the saved setting", LIMIT, |_| {
         user_settings(&w)["disableAutoMode"] == json!("disable")
@@ -2098,7 +1963,7 @@ fn auto_mode_settings_flow() {
     assert_eq!(draft["skipAutoPermissionPrompt"], json!(true));
     assert_eq!(draft["useAutoModeDuringPlan"], json!(false));
     // :137-143
-    save_settings(cx);
+    save_settings(&screen, cx);
     cx.wait_until_real("the saved settings", LIMIT, |_| {
         let s = user_settings(&w);
         (

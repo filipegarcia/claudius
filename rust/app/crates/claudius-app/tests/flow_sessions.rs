@@ -45,28 +45,13 @@ use claudius_app::tabs::{current_year, short_id};
 use claudius_gpui_theme::ThemeName;
 use claudius_transport::{CookieJar, Request, StreamResponse, Transport, TransportError};
 use claudius_ui_driver::{Drive as _, app};
-use flow::{LIMIT, VIEWPORT, close};
+use flow::{LIMIT, VIEWPORT, api, close, goto, now_ms, wait_for_bound_session};
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 use serde_json::{Value, json};
 use world::World;
 use world_extra::{own_process, world_env};
 
 // ---- what the specs share -----------------------------------------------------
-
-/// A request on the engine, as `page.request` sends it from workspace
-/// `ws`'s page.
-fn api(w: &World, ws: &str, req: Request) -> (u16, Value) {
-    let t = w.data.page(ws);
-    let res = w
-        .backend
-        .handle()
-        .block_on(async move { t.fetch(req).await })
-        .unwrap();
-    (
-        res.status,
-        serde_json::from_slice(&res.body).unwrap_or(Value::Null),
-    )
-}
 
 /// A canned page for a sessions spec: what no route takes goes to the
 /// engine (as to the dev server), on a jar of its own, as `main.rs` gives
@@ -100,13 +85,6 @@ fn sessions_page<'a>(
         cx.read(|cx| shell.read(cx).state().active_workspace().is_some())
     });
     (shell, cx)
-}
-
-/// `page.goto(url)` on an open page: the URL goes through the redirect
-/// rules, as the front door's.
-fn goto(shell: &Entity<Shell>, cx: &mut VisualTestContext, url: &str) {
-    shell.update(cx, |s, cx| s.open_url(url, cx));
-    cx.settle();
 }
 
 /// The Sessions page's list, while the page is drawn.
@@ -171,23 +149,11 @@ fn limit_of(url: &str) -> u32 {
     query_param(url, "limit").map_or(200, |l| l.parse().expect("a limit"))
 }
 
-/// `Date.now()`.
-fn now_ms() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as f64
-}
-
 /// `getByRole("textbox", {name: "Search sessions"}).fill(text)`: the search
-/// box, typed into. The page settles a query 300 ms after the last key
-/// (its own timer, which only fires when the test moves the window's
-/// clock).
+/// box, filled. The page settles a query 300 ms after the last key (its own
+/// timer, which only fires when the test moves the window's clock).
 fn fill_search(shell: &Entity<Shell>, cx: &mut VisualTestContext, text: &str) {
-    cx.click("sessions-search");
-    cx.press("cmd-a backspace");
-    cx.simulate_input(text);
-    cx.settle();
+    cx.fill("sessions-search", text);
     assert_eq!(
         listing(shell, cx).map(|l| l.filter().to_owned()).as_deref(),
         Some(text)
@@ -203,41 +169,6 @@ fn search_status(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<St
 }
 
 // ---- cc-parity-2.1.314-session-delete ----------------------------------------
-
-/// The session the page is bound to (`waitForBoundSession`, :35-40): the
-/// one the page's URL names (`?session=<id>`). A page that restored its tab
-/// (U23) rests on the session without a URL of its own: the strip's bound
-/// tab names it. (`flow_shell.rs`'s.)
-fn bound_session(shell: &Entity<Shell>, cx: &mut VisualTestContext, ws: &str) -> Option<String> {
-    cx.read(|cx| {
-        let s = shell.read(cx);
-        let in_url = match s.state().route() {
-            Route::Workspace {
-                page: WorkspacePage::Chat { session },
-                ..
-            } => session.clone(),
-            _ => None,
-        };
-        let resting = s.live_chat().and_then(|c| c.resting()).map(|r| r.session);
-        let bound = s.state().strip(ws)?.bound().map(str::to_owned)?;
-        (in_url.as_ref() == Some(&bound) || resting.as_ref() == Some(&bound)).then_some(bound)
-    })
-}
-
-fn wait_for_bound_session(shell: &Entity<Shell>, cx: &mut VisualTestContext, ws: &str) -> String {
-    let id = cx.wait_until_real("the bound session", LIMIT, |cx| {
-        bound_session(shell, cx, ws)
-    });
-    // :38: `^[0-9a-f-]{36}$`.
-    assert!(
-        id.len() == 36
-            && id
-                .bytes()
-                .all(|b| b == b'-' || b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-        "{id}"
-    );
-    id
-}
 
 /// `listedIds(page)` (:42-46): `GET /api/sessions/all?limit=200`.
 fn listed_ids(w: &World, ws: &str) -> Vec<String> {
@@ -260,7 +191,7 @@ fn named_session(
     title: &str,
 ) -> String {
     let ws = w.workspaces[0].id.clone();
-    let id = wait_for_bound_session(shell, cx, &ws);
+    let id = wait_for_bound_session(shell, cx, &ws, None);
     let body = json!({"sessionId": id, "title": title}).to_string();
     let (status, v) = api(w, &ws, Request::post("/api/sessions/rename").json(body));
     assert_eq!(status, 200, "{v}");
@@ -329,7 +260,7 @@ fn session_delete_flow() {
     // :103-106: it was the open (active) chat tab; the next chat boot
     // doesn't resume it, nor list it again.
     goto(&shell, cx, "/");
-    let next = wait_for_bound_session(&shell, cx, &ws);
+    let next = wait_for_bound_session(&shell, cx, &ws, None);
     assert_ne!(next, id);
     assert!(!listed_ids(&w, &ws).contains(&id));
     close(cx);
@@ -392,7 +323,7 @@ const QUERY: &str = "quokka";
 /// `recentSessions(cwd, count)` (:42-57): hex-only ids, so the (non-hex)
 /// query can't match them.
 fn recent_sessions(cwd: &str, count: usize) -> Vec<Value> {
-    let now = now_ms();
+    let now = now_ms() as f64;
     (0..count)
         .map(|i| {
             let n = i + 1;
@@ -414,7 +345,7 @@ fn recent_sessions(cwd: &str, count: usize) -> Vec<Value> {
 
 /// `olderMatch(cwd)` (:59-72).
 fn older_match(cwd: &str) -> Value {
-    let t = now_ms() - 90. * 86_400_000.;
+    let t = now_ms() as f64 - 90. * 86_400_000.;
     json!({
         "sessionId": OLD_ID,
         "summary": "Quokka migration notes",
@@ -624,7 +555,7 @@ const SESSION_C: &str = "aaaaaaaa-bbbb-cccc-dddd-00000000ac03";
 /// and one unpinned, each in the folder the page asked for (`?dir=`).
 fn stub_sessions(t: &CannedTransport, accounts_configured: u32) {
     t.route("**/api/sessions/all**", move |r| {
-        let now = now_ms();
+        let now = now_ms() as f64;
         let dir = query_param(&r.url, "dir").unwrap_or_else(|| "/tmp/acct-spec".into());
         Some(Reply::json(
             json!({
