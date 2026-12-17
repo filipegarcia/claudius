@@ -781,6 +781,38 @@ fn the_admin_panel_s_gated_buttons_follow_their_fields() {
     assert_eq!(ui.control("community-admin-word-add"), button("Add", None));
 }
 
+/// U22h1: neither of the panel's `<select>`s has a `<label>` (nor an
+/// `aria-label` or a `title`): "Post as admin"'s room (AdminPanel.tsx:
+/// 434-444, under an `<h3>`) and the ban's kind (:665-672). So no
+/// `Spec::label`: each ComboBox and its ListBox stay unnamed, as Chromium
+/// leaves them; the value is the selected option's text.
+#[test]
+fn the_admin_panel_s_selects_have_no_name() {
+    let app = &mut app();
+    let mut ui = panel(app);
+    for (id, value) in [
+        ("community-admin-room", "#general"),
+        ("community-admin-ban-kind", "nick"),
+    ] {
+        let t = ui.find(id);
+        assert_eq!(
+            (t.role(), t.name(), t.value(), t.expanded()),
+            (Some(Role::ComboBox), None, Some(value), Some(false)),
+            "{id}"
+        );
+        ui.click(id);
+        assert_eq!(ui.find(id).expanded(), Some(true), "{id}");
+        let list = ui.find(&format!("{id}-list"));
+        assert_eq!(
+            (list.role(), list.name()),
+            (Some(Role::ListBox), None),
+            "{id}"
+        );
+        ui.click(id);
+        assert_eq!(ui.find(id).expanded(), Some(false), "{id}");
+    }
+}
+
 #[test]
 fn the_purge_box_is_a_checkbox_with_its_state() {
     let app = &mut app();
@@ -1484,4 +1516,119 @@ fn the_message_box_has_the_focus_again_after_a_dm_thread() {
     ui.click("community-dm-back");
     assert_eq!(ui.peer(), None);
     assert!(composer_focused(&mut ui));
+}
+
+// ---- U22k5c: the nickname picker's field takes the focus when it opens --------
+
+/// The picker's field as drawn (named by its placeholder).
+fn nick_field(ui: &mut Ui) -> Option<String> {
+    ui.cx.update(|window, _| {
+        probe::field(window, "e.g. ada-lovelace").map(|f| f.value().unwrap_or_default().to_owned())
+    })
+}
+
+/// The picker's value, as the model holds it.
+fn nick_value(ui: &mut Ui) -> String {
+    ui.page(|p| p.chat.as_ref().expect("the chat").nick_modal.value.clone())
+}
+
+fn nick(ui: &mut Ui) -> Option<String> {
+    ui.page(|p| p.nick().map(str::to_owned))
+}
+
+/// NicknameModal.tsx:47: the field has `autoFocus`. The picker mounts with
+/// the chat while there is no nickname (CommunityChat.tsx:517-519): what is
+/// typed goes into its field, rewritten as it is typed (:49-55); Tab goes
+/// on to "Join" (the focus is taken once, on the mount), whose press
+/// submits the `<form>` (:23-31). The message box has the focus next
+/// (Composer.tsx:54-57, U22k5b).
+#[test]
+fn the_nickname_picker_s_field_has_the_focus_when_it_opens() {
+    let app = &mut app();
+    let mut ui = open(
+        app,
+        FixtureCommunityData::demo_at(NOW),
+        local(Some(Consent::Yes), None),
+    );
+    assert!(ui.drawn("community-nick-modal"));
+    assert!(ui.focused().is_some(), "the field has the focus");
+    assert!(!composer_focused(&mut ui), "the box waits for a nickname");
+    ui.cx.simulate_input("ada lovelace");
+    ui.settle();
+    assert_eq!(nick_value(&mut ui), "ada-lovelace");
+    assert_eq!(nick_field(&mut ui).as_deref(), Some("ada-lovelace"));
+    ui.keys("tab");
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(nick_value(&mut ui), "ada-lovelace", "Tab left the field");
+    ui.press("enter");
+    assert_eq!(nick(&mut ui).as_deref(), Some("ada-lovelace"), "Join");
+    assert!(!ui.drawn("community-nick-modal"));
+    assert!(composer_focused(&mut ui), "then the message box");
+}
+
+/// Opted in, with no chat server: "Community chat not configured"
+/// (CommunityChat.tsx:201-222) has no picker, so nothing takes the focus.
+#[test]
+fn no_picker_and_no_focus_when_not_configured() {
+    let app = &mut app();
+    let mut ui = open(
+        app,
+        FixtureCommunityData::empty(""),
+        local(Some(Consent::Yes), None),
+    );
+    assert!(ui.drawn("community-empty-state"));
+    assert!(!ui.drawn("community-nick-modal"));
+    assert_eq!(ui.focused(), None);
+}
+
+/// "change" (CommunityChat.tsx:364-371, `setNick("")`) mounts the picker
+/// again: a new `useState(initial)`, so the field is empty, and its
+/// `autoFocus` takes the focus from the message box.
+#[test]
+fn the_nickname_picker_opens_again_empty_and_focused() {
+    let app = &mut app();
+    let mut ui = open(
+        app,
+        FixtureCommunityData::demo_at(NOW),
+        local(Some(Consent::Yes), None),
+    );
+    ui.cx.simulate_input("ada");
+    ui.settle();
+    ui.keys("enter");
+    assert_eq!(nick(&mut ui).as_deref(), Some("ada"));
+    assert!(composer_focused(&mut ui));
+    ui.click("community-nick-change");
+    assert_eq!(nick(&mut ui), None);
+    assert!(ui.drawn("community-nick-modal"));
+    assert!(!composer_focused(&mut ui), "the field took the focus");
+    assert_eq!(nick_value(&mut ui), "");
+    assert_eq!(nick_field(&mut ui).as_deref(), Some(""), "mounted empty");
+    ui.cx.simulate_input("grace hopper");
+    ui.settle();
+    assert_eq!(nick_value(&mut ui), "grace-hopper");
+    assert_eq!(nick_field(&mut ui).as_deref(), Some("grace-hopper"));
+    ui.keys("enter");
+    assert_eq!(nick(&mut ui).as_deref(), Some("grace-hopper"));
+    assert!(composer_focused(&mut ui));
+}
+
+/// The picker leaves with the focus in its field, and the message box
+/// can't take it (no connection, so it is disabled): the focus goes with
+/// the field, as a browser drops a removed element's; nothing keeps it.
+#[test]
+fn the_focus_leaves_with_the_nickname_picker() {
+    let app = &mut app();
+    let data = FixtureCommunityData::demo_at(NOW);
+    data.set_offline(true);
+    let mut ui = open(app, data, local(Some(Consent::Yes), None));
+    assert!(ui.drawn("community-nick-modal"));
+    assert!(ui.focused().is_some(), "the field has the focus");
+    ui.cx.simulate_input("linus");
+    ui.settle();
+    ui.keys("enter");
+    assert_eq!(nick(&mut ui).as_deref(), Some("linus"));
+    assert!(!ui.drawn("community-nick-modal"));
+    assert!(!composer_focused(&mut ui), "disabled");
+    assert_eq!(ui.focused(), None, "the focus left with the field");
 }

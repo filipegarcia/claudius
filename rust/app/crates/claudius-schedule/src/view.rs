@@ -43,6 +43,7 @@ use claudius_a11y::{
 use claudius_core::cron;
 use claudius_core::schedule_form::SCHEDULE_EFFORT_LEVELS;
 use claudius_gpui_theme::motion::pulse;
+use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -55,9 +56,10 @@ use gpui_kit::component::input::{
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, Stateful,
-    StatefulInteractiveElement as _, Styled, Subscription, Task, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, ElementId, Entity, EventEmitter,
+    FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement as _, Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled,
+    Subscription, Task, Window, div, px,
 };
 
 use claudius_dialog::{Ids, PageDialog, Spec};
@@ -92,8 +94,15 @@ struct Inputs {
     prompt: Entity<TextareaState>,
     cwd: Entity<InputState>,
     model: Entity<InputState>,
+    /// The prompt box's `resize-y` height: a new form is a new
+    /// `<textarea>`, so it starts at [`PROMPT_AREA_PX`] again.
+    prompt_height: Heights,
     _subscriptions: Vec<Subscription>,
 }
+
+/// The prompt box until a drag of its corner (page.tsx's `<textarea
+/// rows={5}>`): five `text-xs` lines of 16 px, `py-1.5` and a 1 px border.
+pub const PROMPT_AREA_PX: f32 = 5. * 16. + 2. * 6. + 2.;
 
 struct Mounted {
     page: SchedulePage,
@@ -481,6 +490,28 @@ impl ScheduleScreen {
     }
 
     /// Whether the effort select's list is open.
+    /// The form's prompt box height: [`PROMPT_AREA_PX`] until a drag of
+    /// its corner (U14c4).
+    pub fn prompt_area_height(&self) -> f32 {
+        self.inputs.as_ref().map_or(PROMPT_AREA_PX, |i| {
+            i.prompt_height.height(0, PROMPT_AREA_PX)
+        })
+    }
+
+    /// The prompt box's laid-out line height (`text-xs`: 16 px); `None`
+    /// before the form's first frame.
+    pub fn prompt_line_height(&self, cx: &App) -> Option<f32> {
+        let i = self.inputs.as_ref()?;
+        i.prompt.read(cx).line_height().map(f32::from)
+    }
+
+    /// A press on the prompt box's resizer at `y`: a drag starts there.
+    fn press_prompt_resizer(&mut self, y: f32) {
+        if let Some(i) = self.inputs.as_mut() {
+            i.prompt_height.press(0, y, PROMPT_AREA_PX);
+        }
+    }
+
     pub fn effort_open(&self) -> bool {
         self.effort_open
     }
@@ -646,6 +677,7 @@ impl ScheduleScreen {
             prompt,
             cwd,
             model,
+            prompt_height: Heights::default(),
             _subscriptions: subscriptions,
         });
     }
@@ -934,7 +966,23 @@ impl Render for ScheduleScreen {
             .overflow_hidden()
             .bg(h(c.background))
             .text_color(h(c.foreground))
-            .font_family(fonts::SANS);
+            .font_family(fonts::SANS)
+            // The prompt box's `resize-y` drag, wherever the pointer goes.
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizeY>, _, cx| {
+                let y = f32::from(e.event.position.y);
+                if this
+                    .inputs
+                    .as_mut()
+                    .is_some_and(|i| i.prompt_height.drag(y))
+                {
+                    cx.notify();
+                }
+            }))
+            .capture_any_mouse_up(cx.listener(|this, _, _, _| {
+                if let Some(i) = this.inputs.as_mut() {
+                    i.prompt_height.release();
+                }
+            }));
         let Some(m) = &self.mounted else {
             return root;
         };
@@ -1319,7 +1367,10 @@ impl ScheduleScreen {
                     .mt(px(4.))
                     .text_size(px(10.))
                     .text_color(muted)
+                    // `line-clamp-2` (page.tsx's loop prompt): "…" ends
+                    // the second line when there is more.
                     .line_clamp(2)
+                    .text_ellipsis()
                     .child(l.first_line()),
             )
             .child(meta)
@@ -1978,12 +2029,26 @@ impl ScheduleScreen {
             .child(field(
                 "Prompt (or /slash command)",
                 scroll::field(
-                    tab_leaves(input_frame("prompt", h(c.border), c)).child(
-                        Textarea::new(&i.prompt)
-                            .aria_label("Prompt (or /slash command)")
-                            .text_size(px(12.))
-                            .font_family(fonts::MONO),
-                    ),
+                    // `resize-y` (page.tsx:492, U14c4): the browser's
+                    // corner drags the box's height.
+                    tab_leaves(input_frame("prompt", h(c.border), c))
+                        .relative()
+                        .h(px(self.prompt_area_height()))
+                        .child(
+                            Textarea::new(&i.prompt)
+                                .aria_label("Prompt (or /slash command)")
+                                .h_full()
+                                .text_size(px(12.))
+                                // `text-xs`: 16 px lines.
+                                .line_height(px(16.))
+                                .font_family(fonts::MONO),
+                        )
+                        .child(resize::resizer("schedule-form-prompt-resize").on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, e: &MouseDownEvent, _, _| {
+                                this.press_prompt_resizer(f32::from(e.position.y))
+                            }),
+                        )),
                 ),
                 c,
             ))

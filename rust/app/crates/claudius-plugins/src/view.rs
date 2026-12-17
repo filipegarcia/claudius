@@ -2068,7 +2068,10 @@ impl PluginsScreen {
                             .text_size(px(11.))
                             .line_height(px(18.))
                             .text_color(muted)
+                            // `line-clamp-2` (plugins/page.tsx:606): "…" ends
+                            // the second line when there is more.
                             .line_clamp(2)
+                            .text_ellipsis()
                             .child(desc),
                     )
                 },

@@ -14,6 +14,7 @@ use gpui_kit::{
 
 use super::{
     Colors, CommunityScreen, Control, Finish as _, h, hit, icon, message_body, older_label, tag,
+    tip,
 };
 use crate::dms::{Dm, NewDm};
 use crate::page::{Chat, CommunityPage};
@@ -39,6 +40,9 @@ impl CommunityScreen {
             .rounded(px(4.))
             .p(px(2.))
             .when(!on, |d| d.opacity(0.4))
+            // CommunityChat.tsx:266: `title="New direct message"` (it is only
+            // disabled under the nickname picker, which covers it).
+            .tooltip(tip("New direct message"))
             // CommunityChat.tsx:262-271: named by its `title`.
             .pressable(Role::Button, "New direct message", c.accent)
             .when(on, |d| {
@@ -200,6 +204,8 @@ impl CommunityScreen {
                             .cursor_pointer()
                             .hover(move |s| s.bg(panel_2))
                             .child(icon("ArrowLeft", 16., muted))
+                            // DMThread.tsx:85: `title="Back to channels"`.
+                            .tooltip(tip("Back to channels"))
                             // DMThread.tsx:82-90: named by its `title`.
                             .pressable(Role::Button, "Back to channels", c.accent)
                             .on_click(
@@ -583,6 +589,8 @@ impl CommunityScreen {
                             .cursor_pointer()
                             .hover(move |s| s.bg(panel_2))
                             .child(icon("X", 16., muted))
+                            // NewDMModal.tsx:78: `title="Close"`.
+                            .tooltip(tip("Close"))
                             // NewDMModal.tsx:74-81: named by its `title`.
                             .pressable(Role::Button, "Close", c.accent)
                             .on_click(cx.listener(|this, _, _, cx| {

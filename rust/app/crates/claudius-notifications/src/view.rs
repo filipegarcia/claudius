@@ -802,7 +802,10 @@ fn row(r: RowModel, last: bool, c: &Colors, cx: &mut Context<NotificationCenter>
     });
     let second = r.secondary.clone().map(|s| {
         text(div(), 10.)
+            // `line-clamp-2` (NotificationsDrawer.tsx): "…" ends the
+            // second line when there is more.
             .line_clamp(2)
+            .text_ellipsis()
             .text_color(h(c.muted))
             .child(s)
     });

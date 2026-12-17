@@ -889,7 +889,10 @@ impl SkillsScreen {
                         .text_size(px(10.))
                         .line_height(px(14.))
                         .text_color(muted)
+                        // `line-clamp-2` (skills/page.tsx:342): two lines,
+                        // the second ending in "…" when there is more.
                         .line_clamp(2)
+                        .text_ellipsis()
                         .child(desc),
                 )
             })

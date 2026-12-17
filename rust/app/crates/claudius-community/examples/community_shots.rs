@@ -6,7 +6,10 @@
 //! an empty room and the rooms error; and the direct messages (U16b): a
 //! thread with a draft, the list with an unread badge, an empty thread, a
 //! DM send error and the New DM modal with its error; the community
-//! notifications (U16c): the bell on, the rooms' and a DM row's badges.
+//! notifications (U16c): the bell on, the rooms' and a DM row's badges;
+//! the nickname picker as it opens, its field focused (U22k5c); and the
+//! `title` tooltips of "change", the shield, the DM "+", the New DM modal's
+//! X and the DM thread's back arrow, each open under the pointer (U16b1).
 //!
 //! `cargo run -p claudius-community --example community_shots -- <out-dir>
 //! [scene]` (from rust/app) writes `<theme>-community-<scene>.png` at 2x
@@ -26,6 +29,7 @@ fn main() {
 mod shots {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
+    use std::time::Duration;
 
     use chrono::FixedOffset;
     use claudius_community::CommunityData;
@@ -37,8 +41,8 @@ mod shots {
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext,
-        KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, Window, WindowBounds, WindowOptions,
-        px, size,
+        KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseMoveEvent, PlatformInput, Window,
+        WindowBounds, WindowOptions, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
     use serde_json::json;
@@ -271,7 +275,87 @@ mod shots {
                 local: opted_in,
                 steps: vec![],
             },
+            // U22k5c: the picker as it opens, its field focused (`autoFocus`).
+            Scene {
+                name: "nickname-open",
+                data: demo,
+                local: || Local {
+                    consent: Some(Consent::Yes),
+                    ..Local::default()
+                },
+                steps: vec![],
+            },
+            // U16b1: each `title` as a tooltip (see `TOOLTIPS`).
+            Scene {
+                name: "tooltip-change",
+                data: demo,
+                local: opted_in,
+                steps: vec![],
+            },
+            Scene {
+                name: "tooltip-admin",
+                data: admin,
+                local: opted_in,
+                steps: vec![],
+            },
+            Scene {
+                name: "tooltip-dm-new",
+                data: demo,
+                local: opted_in,
+                steps: vec![],
+            },
+            Scene {
+                name: "tooltip-new-dm-close",
+                data: demo,
+                local: opted_in,
+                steps: vec![page(|p| {
+                    p.open_new_dm();
+                    Vec::new()
+                })],
+            },
+            Scene {
+                name: "tooltip-dm-back",
+                data: demo,
+                local: || with_peer("grace"),
+                steps: vec![],
+            },
         ]
+    }
+
+    /// The tooltip scenes (U16b1): the control the pointer rests on.
+    const TOOLTIPS: [(&str, &str); 5] = [
+        ("tooltip-change", "community-nick-change"),
+        ("tooltip-admin", "community-admin-toggle"),
+        ("tooltip-dm-new", "community-dm-new"),
+        ("tooltip-new-dm-close", "community-new-dm-close"),
+        ("tooltip-dm-back", "community-dm-back"),
+    ];
+
+    /// Rests the pointer on the control with this id (found through
+    /// claudius-a11y's probe) past GPUI's tooltip delay (500 ms) and its
+    /// fade-in.
+    fn hover(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, id: &str) -> anyhow::Result<()> {
+        let at = cx
+            .update_window(handle, |_, window, _| {
+                claudius_a11y::probe::find(window, id).and_then(|s| s.bounds)
+            })?
+            .ok_or_else(|| anyhow::anyhow!("{id} wasn't drawn"))?
+            .center();
+        cx.update_window(handle, |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: at,
+                    pressed_button: None,
+                    modifiers: Modifiers::none(),
+                }),
+                cx,
+            );
+        })?;
+        draw(cx, handle)?;
+        cx.advance_clock(Duration::from_millis(600));
+        draw(cx, handle)?;
+        cx.advance_clock(Duration::from_millis(300));
+        draw(cx, handle)
     }
 
     /// The scene shot with the keyboard focus on a control (U22k).
@@ -383,6 +467,9 @@ mod shots {
                 press(&mut cx, handle, "tab")?;
             }
         }
+        if let Some((_, id)) = TOOLTIPS.iter().find(|(name, _)| *name == scene.name) {
+            hover(&mut cx, handle, id)?;
+        }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-community-{}.png", theme.id(), scene.name));
         image.save(&path)?;
@@ -395,6 +482,9 @@ mod shots {
             .map(PathBuf::from)
             .ok_or_else(|| anyhow::anyhow!("usage: community_shots <out-dir>"))?;
         std::fs::create_dir_all(&out)?;
+        // The tooltip scenes find their control through the probe; it draws
+        // nothing.
+        claudius_a11y::probe::enable();
         let only = std::env::args().nth(2);
         for theme in [ThemeName::Light, ThemeName::Dark] {
             for scene in scenes()

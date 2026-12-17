@@ -490,3 +490,68 @@ fn the_cache_is_written_and_unmount_closes() {
     assert_eq!(ui.data.open_streams(), ["general"]);
     assert!(ui.drawn("community-message-m1"));
 }
+
+// ---- U16b1: the `title` tooltips ----------------------------------------------------
+
+/// U16b1's five `title`s, as the TS spells them.
+const TITLES: [&str; 5] = [
+    "New direct message", // CommunityChat.tsx:266
+    "Back to channels",   // DMThread.tsx:85
+    "Close",              // NewDMModal.tsx:78
+    "Change nickname",    // CommunityChat.tsx:367
+    "Admin",              // CommunityChat.tsx:400
+];
+
+impl Ui {
+    /// Rests the pointer on `selector`'s center past GPUI's tooltip delay
+    /// (500 ms).
+    fn hover(&mut self, selector: &str) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx
+            .simulate_mouse_move(b.center(), None, Modifiers::default());
+        self.settle();
+        self.cx.executor().advance_clock(Duration::from_millis(600));
+        self.settle();
+    }
+
+    /// Which of [`TITLES`] are drawn as a tooltip now (the view's `tip`
+    /// tags each `tooltip: {text}`).
+    fn tooltips(&mut self) -> Vec<&'static str> {
+        TITLES
+            .into_iter()
+            .filter(|t| self.drawn(&format!("tooltip: {t}")))
+            .collect()
+    }
+}
+
+/// U16b1: the header's "change" and shield, the rail's "+", the New DM
+/// modal's X and the DM thread's back arrow each show their `title` as a
+/// tooltip on hover, with the TS's text, one at a time.
+#[test]
+fn the_titles_are_tooltips() {
+    let app = &mut app();
+    let data = FixtureCommunityData::demo_at(NOW);
+    data.set_admin(true);
+    let mut ui = open(app, data, opted_in(Some("linus")));
+    assert!(ui.tooltips().is_empty(), "no hover yet");
+    ui.hover("community-nick-change");
+    assert_eq!(ui.tooltips(), ["Change nickname"]);
+    ui.hover("community-admin-toggle");
+    assert_eq!(ui.tooltips(), ["Admin"]);
+    ui.hover("community-dm-new");
+    assert_eq!(ui.tooltips(), ["New direct message"]);
+    ui.click("community-dm-new");
+    assert!(ui.drawn("community-new-dm-modal"));
+    ui.hover("community-new-dm-close");
+    assert_eq!(ui.tooltips(), ["Close"]);
+    ui.click("community-new-dm-close");
+    assert!(!ui.drawn("community-new-dm-modal"));
+    ui.click("community-dm-conv-grace");
+    assert!(ui.drawn("community-dm-back"));
+    ui.hover("community-dm-back");
+    assert_eq!(ui.tooltips(), ["Back to channels"]);
+}

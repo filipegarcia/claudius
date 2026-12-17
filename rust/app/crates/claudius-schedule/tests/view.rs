@@ -924,3 +924,79 @@ fn a_saved_jobs_effort_stat_follows_the_select() {
         Some(None)
     );
 }
+
+// ---- resize-y (U14c4) ---------------------------------------------------------
+
+impl Ui {
+    fn height(&mut self, selector: &'static str) -> f32 {
+        let b = self
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        f32::from(b.size.height)
+    }
+
+    /// A left-button drag from the centre of `selector` by `dy`, in steps.
+    fn drag_by(&mut self, selector: &'static str, dy: f32) {
+        let from = self.cx.debug_bounds(selector).unwrap().center();
+        self.cx
+            .simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
+        for step in 1..=4 {
+            let at = from + gpui::point(px(0.), px(dy * step as f32 / 4.));
+            self.cx
+                .simulate_mouse_move(at, Some(gpui::MouseButton::Left), Modifiers::none());
+            self.settle();
+        }
+        let to = from + gpui::point(px(0.), px(dy));
+        self.cx
+            .simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::none());
+        self.settle();
+    }
+}
+
+#[test]
+fn the_prompt_box_s_corner_drags_its_height() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.click("schedule-new");
+    // page.tsx's `<textarea rows={5}>`, `text-xs` (16 px lines), `py-1.5`
+    // and a 1 px border: 94 px until a drag, its lines 16 px.
+    assert_eq!(ui.height("schedule-form-prompt"), 94.);
+    let screen = ui.screen.clone();
+    assert_eq!(
+        ui.cx.read(|cx| screen.read(cx).prompt_line_height(cx)),
+        Some(16.)
+    );
+    // The corner is the browser's 15 px resizer, in the box's bottom right
+    // (inside its 1 px border).
+    let area = ui.cx.debug_bounds("schedule-form-prompt").unwrap();
+    let corner = ui.cx.debug_bounds("schedule-form-prompt-resize").unwrap();
+    assert_eq!(f32::from(corner.size.height), 15.);
+    assert_eq!(f32::from(corner.size.width), 15.);
+    assert_eq!(
+        corner.bottom_right(),
+        area.bottom_right() - gpui::point(px(1.), px(1.))
+    );
+
+    ui.drag_by("schedule-form-prompt-resize", 40.);
+    assert_eq!(ui.height("schedule-form-prompt"), 134.);
+    // The next drag starts from the dragged height; the floor is 15 px.
+    ui.drag_by("schedule-form-prompt-resize", -500.);
+    assert_eq!(ui.height("schedule-form-prompt"), 15.);
+    ui.drag_by("schedule-form-prompt-resize", 20.);
+    assert_eq!(ui.height("schedule-form-prompt"), 35.);
+    // The drags typed nothing, so the form isn't dirty.
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().fields.prompt.clone()),
+        ""
+    );
+    assert!(!ui.page(|p| p.form.as_ref().unwrap().dirty()));
+
+    // A new form is a new `<textarea>`: back at 5 rows.
+    ui.click("schedule-form-cancel");
+    assert!(!ui.drawn("schedule-form"));
+    ui.click("schedule-new");
+    assert_eq!(ui.height("schedule-form-prompt"), 94.);
+    ui.drag_by("schedule-form-prompt-resize", 10.);
+    assert_eq!(ui.height("schedule-form-prompt"), 104.);
+}

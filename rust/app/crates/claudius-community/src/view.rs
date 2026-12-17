@@ -30,7 +30,9 @@
 //! - the hydrating spinner doesn't spin; hover-only controls (a message's
 //!   moderation buttons) show on the row's hover as `group-hover` does;
 //! - the DM thread's and the New DM modal's boxes are fixed at 1 and 3
-//!   rows (the modal's `resize-y` handle isn't drawn).
+//!   rows (the modal's `resize-y` handle isn't drawn);
+//! - a `title` is a GPUI tooltip (`tip`, and the bell's), shown after
+//!   GPUI's hover delay rather than the browser's.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -52,10 +54,10 @@ use gpui_kit::component::input::{
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
-    Hsla, InteractiveElement as _, InteractiveText, IntoElement, MouseButton, ParentElement as _,
-    Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled, StyledText,
-    Subscription, Task, TextRun, Window, div, font, px, relative,
+    AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter,
+    FontWeight, Hsla, InteractiveElement as _, InteractiveText, IntoElement, MouseButton,
+    ParentElement as _, Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled,
+    StyledText, Subscription, Task, TextRun, Window, div, font, px, relative,
 };
 
 mod admin;
@@ -117,6 +119,9 @@ struct Inputs {
     /// while it wasn't.
     composer_seen: Option<(Option<String>, bool)>,
     nick: Entity<InputState>,
+    /// Whether the nickname picker was drawn at the last sync: its field's
+    /// `autoFocus` (NicknameModal.tsx:47) runs when it mounts (U22k5c).
+    nick_shown: bool,
     /// The DM thread's box and its placeholder as last set.
     dm: Entity<TextareaState>,
     dm_placeholder: String,
@@ -743,6 +748,7 @@ impl CommunityScreen {
                 placeholder: "",
                 composer_seen: None,
                 nick,
+                nick_shown: false,
                 dm,
                 dm_placeholder: String::new(),
                 new_dm: None,
@@ -753,18 +759,23 @@ impl CommunityScreen {
         }
         // The composer follows the page: cleared after a send, its
         // placeholder and `disabled`.
-        let (value, placeholder, enabled, seen) = {
+        let (value, placeholder, enabled, seen, picker) = {
             let p = self.page().expect("mounted");
             let c = p.chat.as_ref().expect("chat");
+            // CommunityChat.tsx:201-224: the chat is drawn once opted in
+            // and configured.
+            let chat = p.consent() == Some(Consent::Yes) && c.configured;
             // CommunityChat.tsx:342, :468: the `<Composer>` is mounted in
             // the room's column, which a DM thread replaces.
-            let mounted =
-                p.consent() == Some(Consent::Yes) && c.configured && c.dms.thread.is_none();
+            let mounted = chat && c.dms.thread.is_none();
             (
                 c.composer.value.clone(),
                 p.composer_placeholder(),
                 p.can_type(),
                 mounted.then(|| (p.nick().map(str::to_owned), c.composer_disabled())),
+                // CommunityChat.tsx:517-519: the picker while there is no
+                // nickname, with the value it holds.
+                (chat && p.nick().is_none()).then(|| c.nick_modal.value.clone()),
             )
         };
         let Some(inputs) = self.inputs.as_mut() else {
@@ -781,6 +792,27 @@ impl CommunityScreen {
             }
             s.set_disabled(!enabled, cx);
         });
+        // NicknameModal.tsx:47 (U22k5c): the picker's field has `autoFocus`,
+        // so it takes the focus each time the picker mounts, before the
+        // composer's effect below (which waits for a nickname). A mount is
+        // a new `useState(initial)` (:20): the field shows the picker's
+        // value, which `set_nick("")` emptied, not what was typed into the
+        // last one. When the picker unmounts with the focus in its field,
+        // the focus goes with it, as the message box's does below.
+        if inputs.nick_shown != picker.is_some() {
+            inputs.nick_shown = picker.is_some();
+            if let Some(v) = picker {
+                inputs.nick.update(cx, |s, cx| {
+                    if s.value().as_ref() != v {
+                        s.set_value(v, window, cx);
+                    }
+                    s.focus(window, cx);
+                });
+            } else if gpui_kit::Focusable::focus_handle(inputs.nick.read(cx), cx).is_focused(window)
+            {
+                window.blur(cx);
+            }
+        }
         // Composer.tsx:54-57 (U22k5b): the message box takes the focus when
         // the composer mounts and whenever `nick` or `disabled` changes,
         // if there is a nick and it isn't disabled. A programmatic focus:
@@ -985,6 +1017,31 @@ impl Finish for Stateful<Div> {
 fn tag(d: Div, selector: impl Into<String>) -> Div {
     let s: String = selector.into();
     d.debug_selector(move || s.clone())
+}
+
+/// A `title` tooltip (U16b1): gpui-component's `Tooltip` with the text, as
+/// the bell's, in a view whose test selector is `tooltip: {text}` (as
+/// claudius-composer's `tip` and claudius-overlays' `style::tooltip`), so a
+/// view test can see which tooltip a hover opened. GPUI shows it after its
+/// own hover delay, and on a disabled control too, as Chromium shows a
+/// disabled `<button>`'s `title`.
+pub(super) fn tip(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |window, cx| {
+        let tip = Tooltip::new(text).build(window, cx);
+        cx.new(|_| Tip { text, tip }).into()
+    }
+}
+
+struct Tip {
+    text: &'static str,
+    tip: AnyView,
+}
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let sel = format!("tooltip: {}", self.text);
+        div().debug_selector(move || sel).child(self.tip.clone())
+    }
 }
 
 /// `text-xs font-medium uppercase tracking-wider text-muted`.
@@ -1480,6 +1537,8 @@ impl CommunityScreen {
                 .cursor_pointer()
                 .hover(move |s| s.bg(panel_2).text_color(fg).underline())
                 .child("change")
+                // CommunityChat.tsx:367: `title="Change nickname"`.
+                .tooltip(tip("Change nickname"))
                 // CommunityChat.tsx:364-371
                 .pressable(Role::Button, "change", c.accent)
                 .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.set_nick(""), cx)))
@@ -1499,6 +1558,8 @@ impl CommunityScreen {
                     16.,
                     if open { h(c.accent) } else { muted },
                 ))
+                // CommunityChat.tsx:400: `title="Admin"`.
+                .tooltip(tip("Admin"))
                 // CommunityChat.tsx:397-410 (no pressed / expanded state).
                 .pressable(Role::Button, "Admin", c.accent)
                 .on_click(cx.listener(|this, _, _, cx| {
