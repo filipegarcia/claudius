@@ -1,0 +1,234 @@
+{
+  "about": "Config for rust/scripts/third-party-notices.mjs targeting the native GPUI app (rust/app/Cargo.toml, package claudius-app, U20e). First-party claudius-* crates from the sibling rust/ workspace are listed here because rust/app is a separate Cargo workspace; third-party entries cover crates whose Cargo.toml declares MIT or Apache-2.0 but whose crates.io tarball omits a standalone licence text file (standard MIT and Apache-2.0 texts are already reproduced in THIRD-PARTY-NOTICES.txt).",
+  "allow": [
+    {
+      "crate": "accesskit",
+      "version": "0.24.1",
+      "reason": "MIT OR Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "accesskit_consumer",
+      "version": "0.38.0",
+      "reason": "MIT OR Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "accesskit_macos",
+      "version": "0.26.3",
+      "reason": "MIT OR Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "block2",
+      "version": "0.6.2",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "claudius-agent",
+      "version": "0.1.0",
+      "reason": "First-party Claudius crate from the sibling rust/ workspace (MIT)",
+      "text": "../LICENSE"
+    },
+    {
+      "crate": "claudius-client",
+      "version": "0.1.0",
+      "reason": "First-party Claudius crate from the sibling rust/ workspace (MIT)",
+      "text": "../LICENSE"
+    },
+    {
+      "crate": "claudius-core",
+      "version": "0.1.0",
+      "reason": "First-party Claudius crate from the sibling rust/ workspace (MIT)",
+      "text": "../LICENSE"
+    },
+    {
+      "crate": "claudius-server",
+      "version": "0.1.0",
+      "reason": "First-party Claudius crate from the sibling rust/ workspace (MIT)",
+      "text": "../LICENSE"
+    },
+    {
+      "crate": "claudius-theme",
+      "version": "0.1.0",
+      "reason": "First-party Claudius crate from the sibling rust/ workspace (MIT)",
+      "text": "../LICENSE"
+    },
+    {
+      "crate": "claudius-transport",
+      "version": "0.1.0",
+      "reason": "First-party Claudius crate from the sibling rust/ workspace (MIT)",
+      "text": "../LICENSE"
+    },
+    {
+      "crate": "gpui-kit",
+      "version": "0.10.0",
+      "reason": "Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard Apache-2.0 text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "gpui-kit-assets",
+      "version": "0.10.0",
+      "reason": "Apache-2.0 declared in Cargo.toml; crates.io tarball ships LICENSE-LUCIDE (reproduced) and omits root Apache-2.0 file (standard Apache-2.0 text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "lyon",
+      "version": "1.0.19",
+      "reason": "MIT OR Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "lyon_algorithms",
+      "version": "1.0.22",
+      "reason": "MIT OR Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "lyon_geom",
+      "version": "1.0.20",
+      "reason": "MIT OR Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "lyon_path",
+      "version": "1.0.19",
+      "reason": "MIT OR Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "lyon_tessellation",
+      "version": "1.0.23",
+      "reason": "MIT OR Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "mac",
+      "version": "0.1.1",
+      "reason": "MIT/Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "objc-sys",
+      "version": "0.3.5",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "objc2",
+      "version": "0.5.3",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "objc2",
+      "version": "0.6.5",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "objc2-app-kit",
+      "version": "0.2.2",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "objc2-encode",
+      "version": "4.1.0",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "objc2-foundation",
+      "version": "0.2.2",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "objc2-foundation",
+      "version": "0.3.2",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "pathfinder_geometry",
+      "version": "0.5.1",
+      "reason": "MIT/Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "pathfinder_simd",
+      "version": "0.5.6",
+      "reason": "MIT OR Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "profiling",
+      "version": "1.0.18",
+      "reason": "MIT OR Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "profiling-procmacros",
+      "version": "1.0.18",
+      "reason": "MIT OR Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "ratex-font",
+      "version": "0.1.16",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "ratex-font-loader",
+      "version": "0.1.16",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "ratex-katex-fonts",
+      "version": "0.1.16",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "ratex-lexer",
+      "version": "0.1.16",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "ratex-parser",
+      "version": "0.1.16",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "ratex-svg",
+      "version": "0.1.16",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "ratex-types",
+      "version": "0.1.16",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "ratex-unicode-font",
+      "version": "0.1.16",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "rust-i18n-macro",
+      "version": "4.2.4",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "rust-i18n-support",
+      "version": "4.2.4",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "seahash",
+      "version": "4.1.0",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "svg_fmt",
+      "version": "0.4.5",
+      "reason": "MIT/Apache-2.0 declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT/Apache-2.0 texts included in THIRD-PARTY-NOTICES.txt)"
+    },
+    {
+      "crate": "taffy",
+      "version": "0.15.1",
+      "reason": "MIT declared in Cargo.toml; crates.io tarball omits LICENSE file (standard MIT text included in THIRD-PARTY-NOTICES.txt)"
+    }
+  ],
+  "copy": [
+    {
+      "crate": "tikv-jemalloc-sys",
+      "file": "jemalloc/COPYING",
+      "as": "jemalloc-COPYING",
+      "about": "jemalloc's licence (BSD-2-Clause), from tikv-jemalloc-sys"
+    }
+  ],
+  "notes": {
+    "libsqlite3-sys": "Builds the bundled SQLite (sqlite3/, C), which is in the public domain, and links it statically. sqlcipher/ is not compiled (the bundled-sqlcipher feature is off); its LICENSE is reproduced below only because the crate ships it.",
+    "ring": "Builds its C and assembly (from BoringSSL and fiat-crypto) and links them statically; their licences are among this crate's texts.",
+    "tikv-jemalloc-sys": "Builds jemalloc (C, BSD-2-Clause: jemalloc/COPYING, also in jemalloc-COPYING) and links it statically as the binary's allocator."
+  }
+}

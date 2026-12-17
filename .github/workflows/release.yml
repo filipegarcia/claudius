@@ -43,6 +43,11 @@
 # before, and the input is refused on a tag ref, so a Rust build can't be
 # attached to a release before T02. Linux and Windows don't ship it yet.
 #
+# Native GPUI macOS app (U20e), OFF unless a manual dispatch sets
+# `build_native_app`: runs `macos-native-arm64`, `macos-native-x64`,
+# `macos-native-manifest-merge` (`latest-native-mac.yml`), and both native
+# smoke jobs. Refused on tag refs until U19a decides to publish it.
+#
 # "Latest": every attach step below passes `make_latest: "false"`; only the
 # final `release-latest` job marks the release latest, once every build and
 # both update manifests are attached. electron-updater resolves the release
@@ -74,6 +79,15 @@ on:
           ship it at Claudius.app/Contents/Resources/bin/claudius (N09). The
           app runs it only when opted in (CLAUDIUS_BACKEND=rust, N08). For
           branch dispatches only: refused on a tag ref until T02.
+        required: false
+        type: boolean
+        default: false
+      build_native_app:
+        description: >
+          Also build the native GPUI macOS app (Claudius Native.app, arm64 +
+          x64, U20e), its DMG/zip artifacts, merged latest-native-mac.yml
+          manifest, and native smoke checks. For branch dispatches only:
+          refused on a tag ref until U19a decides to publish.
         required: false
         type: boolean
         default: false
@@ -796,136 +810,17 @@ jobs:
           name: claudius-macos-x64
           path: dist-mac-x64
 
-      # Merge the two single-arch manifests into one multi-arch manifest.
-      # Output: ./latest-mac.yml ready to attach to the release. Inline
-      # because it's a 30-line YAML transform — a standalone script would
-      # need its own repo scaffolding for what's effectively a one-shot.
-      - name: Merge single-arch manifests
+      # Merge the two single-arch manifests into one multi-arch manifest and
+      # verify every entry's sha512+size against the actual shipped files on
+      # disk. Shared with `macos-native-manifest-merge` via
+      # `scripts/merge-mac-manifests.mjs` (parametrized by `--manifest`).
+      - name: Merge and verify latest-mac.yml
         run: |
-          node <<'EOF'
-            const fs = require("node:fs");
-            const yaml = require("yaml");
-
-            const ARM64 = "dist-mac-arm64/latest-mac.yml";
-            const X64 = "dist-mac-x64/latest-mac.yml";
-
-            const have = [
-              { arch: "arm64", file: ARM64 },
-              { arch: "x64", file: X64 },
-            ].filter((m) => {
-              const exists = fs.existsSync(m.file);
-              if (!exists) console.warn(`::warning::${m.file} missing — ${m.arch} arch will not appear in the merged manifest`);
-              return exists;
-            });
-
-            if (have.length === 0) {
-              console.error("::error::No latest-mac.yml found from either mac job — cannot ship an auto-update manifest");
-              process.exit(1);
-            }
-
-            const parsed = have.map((m) => ({ ...m, yml: yaml.parse(fs.readFileSync(m.file, "utf8")) }));
-
-            // Sanity: both manifests must agree on version. A mismatch would
-            // mean we're combining manifests from different builds (race
-            // condition we should never hit, but worth shouting about).
-            const versions = new Set(parsed.map((p) => p.yml.version));
-            if (versions.size > 1) {
-              console.error(`::error::Version mismatch across mac manifests: ${[...versions].join(", ")} — refusing to merge`);
-              process.exit(1);
-            }
-
-            // Concatenate files arrays, de-dup by url so a re-run doesn't
-            // double-list anything.
-            const seen = new Set();
-            const files = [];
-            for (const { yml } of parsed) {
-              for (const f of yml.files ?? []) {
-                if (seen.has(f.url)) continue;
-                seen.add(f.url);
-                files.push(f);
-              }
-            }
-
-            // Pick a primary (`path`/`sha512`) — electron-updater rarely uses
-            // it (the per-file array drives arch matching), but it's a
-            // required field. Prefer the arm64 zip when available since
-            // arm64 is the primary install base; fall back to whatever exists.
-            const primaryUrl = files.find((f) => f.url.endsWith("mac-arm64.zip"))?.url
-              ?? files.find((f) => f.url.endsWith("mac-x64.zip"))?.url
-              ?? files[0]?.url;
-            const primary = files.find((f) => f.url === primaryUrl);
-            if (!primary) {
-              console.error("::error::No primary zip entry found in merged manifest — electron-updater requires one");
-              process.exit(1);
-            }
-
-            // Prefer the arm64 yml as the base for top-level keys
-            // (releaseDate, version), fall back to whichever survived.
-            const base = parsed.find((p) => p.arch === "arm64")?.yml ?? parsed[0].yml;
-
-            const merged = {
-              version: base.version,
-              files,
-              path: primary.url,
-              sha512: primary.sha512,
-              releaseDate: base.releaseDate,
-            };
-
-            fs.writeFileSync("latest-mac.yml", yaml.stringify(merged));
-            console.log("Merged manifest:");
-            console.log(fs.readFileSync("latest-mac.yml", "utf8"));
-          EOF
-
-      # Verify the MERGED manifest's sha512+size for every entry matches the
-      # actual shipped file on disk. Mirrors linux-smoke's "Verify
-      # latest-linux.yml matches the shipped AppImage" check. Catches:
-      #   • a merge-job bug that ships a stale sha (e.g. js-yaml coercing
-      #     the field to a Buffer instead of a string),
-      #   • an artifact-upload mismatch (the file electron-updater sha'd
-      #     during the build isn't byte-identical to the file we ship),
-      #   • a copy/rename mistake in the workflow.
-      # An auto-updater that downloads then rejects the file as corrupt
-      # ("sha512 checksum mismatch") is exactly what users experienced
-      # during the v0.3.161.x DMG-fallback regression — this guards it.
-      - name: Verify merged latest-mac.yml matches shipped files
-        run: |
-          node <<'EOF'
-            const crypto = require("node:crypto");
-            const fs = require("node:fs");
-            const path = require("node:path");
-            const yaml = require("yaml");
-
-            const yml = yaml.parse(fs.readFileSync("latest-mac.yml", "utf8"));
-            // Files live under dist-mac-arm64/ or dist-mac-x64/ depending on
-            // arch — match by suffix so we don't have to thread arch through.
-            const dirs = ["dist-mac-arm64", "dist-mac-x64"];
-
-            let bad = 0;
-            for (const f of yml.files ?? []) {
-              const dir = dirs.find((d) => fs.existsSync(path.join(d, f.url)));
-              if (!dir) {
-                console.error(`::error::manifest references ${f.url} but no shipped file matches — checked: ${dirs.join(", ")}`);
-                bad++;
-                continue;
-              }
-              const buf = fs.readFileSync(path.join(dir, f.url));
-              const sha = crypto.createHash("sha512").update(buf).digest("base64");
-              if (sha !== f.sha512 || buf.length !== f.size) {
-                console.error(
-                  `::error::sha512/size mismatch for ${f.url}: ` +
-                    `manifest sha=${f.sha512.slice(0, 16)}… size=${f.size}, ` +
-                    `actual sha=${sha.slice(0, 16)}… size=${buf.length}`,
-                );
-                bad++;
-              } else {
-                console.log(`OK ${f.url} (${buf.length} bytes)`);
-              }
-            }
-            if (bad > 0) {
-              console.error(`::error::${bad} manifest entry/entries don't match the shipped files — auto-update would reject the download as corrupt`);
-              process.exit(1);
-            }
-          EOF
+          node scripts/merge-mac-manifests.mjs \
+            --manifest latest-mac.yml \
+            --arm64-dir dist-mac-arm64 \
+            --x64-dir dist-mac-x64 \
+            --out latest-mac.yml
 
       - name: Attach merged latest-mac.yml to GitHub Release
         uses: softprops/action-gh-release@v2
@@ -1275,6 +1170,573 @@ jobs:
             playwright-report/**
           if-no-files-found: ignore
           retention-days: 7
+
+  # ── Native GPUI macOS app (U20e): opt-in via `build_native_app` ──────────
+  # Builds `Claudius Native.app` (arm64 native + x64 cross-compiled) using
+  # `claudius-bundle` (U20b-d), stages the target-arch Claude Agent SDK CLI,
+  # generates third-party notices for `rust/app`, ad-hoc signs the bundle,
+  # archives the zip + single-arch `latest-native-mac.yml`, and packages a
+  # branded DMG via `scripts/make-dmg.mjs`. Refused on tag refs until U19a
+  # approves publishing.
+  macos-native-arm64:
+    name: macOS native (Apple Silicon arm64, GPUI)
+    if: inputs.build_native_app
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      # U20e guard (mirrors N09): until U19a decides to publish, a native
+      # dispatch must never run on a tag ref where attach steps would upload
+      # it to a GitHub Release.
+      - name: Refuse build_native_app on a tag ref (until U19a)
+        if: inputs.build_native_app && startsWith(github.ref, 'refs/tags/')
+        run: |
+          echo "::error::build_native_app is for branch dispatches until U19a decides to publish; $GITHUB_REF would attach the build to a release"
+          exit 1
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies (for SDK CLI version pin)
+        run: bun install --frozen-lockfile
+
+      - name: Stage @anthropic-ai/claude-agent-sdk-darwin-arm64
+        run: node scripts/electron-stage-claude-sdk.mjs --arch=arm64
+
+      - name: Determine release counter
+        id: rel
+        shell: bash
+        run: |
+          RELEASE="${{ inputs.release }}"
+          if [ -z "$RELEASE" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\.([0-9]+)$ ]]; then
+              RELEASE="${BASH_REMATCH[1]}"
+            fi
+          fi
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+          echo "Computed release counter: '${RELEASE:-<empty>}'"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo (rust/app)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/app -> target
+
+      - name: Build claudius-app and claudius-bundle (arm64)
+        working-directory: rust/app
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+          NEXT_PUBLIC_CLAUDIUS_RELEASE: ${{ steps.rel.outputs.release }}
+        run: |
+          cargo build --release --locked -p claudius-app
+          cargo build --release --locked -p claudius-bundle
+
+      - name: Generate third-party notices (rust/app, arm64)
+        env:
+          RUST_TARGET: aarch64-apple-darwin
+        run: |
+          set -euo pipefail
+          LIC_DIR="$RUNNER_TEMP/native-licenses"
+          rm -rf "$LIC_DIR"
+          node rust/scripts/third-party-notices.mjs \
+            --target "$RUST_TARGET" \
+            --manifest-path rust/app/Cargo.toml \
+            --package claudius-app \
+            --config scripts/third-party-notices-native.json \
+            --out-dir "$LIC_DIR"
+          ls -la "$LIC_DIR"
+
+      - name: Assemble, ad-hoc sign, and archive Claudius Native.app (arm64)
+        env:
+          TARGET_ARCH: arm64
+          RELEASE_COUNTER: ${{ steps.rel.outputs.release }}
+        run: |
+          set -euo pipefail
+          BUNDLE_TOOL="rust/app/target/release/claudius-bundle"
+          APP_BIN="rust/app/target/release/claudius-app"
+          CLAUDE_BIN="node_modules/@anthropic-ai/claude-agent-sdk-darwin-${TARGET_ARCH}/claude"
+          LIC_DIR="$RUNNER_TEMP/native-licenses"
+          STAGE_DIR="release-native/stage-${TARGET_ARCH}"
+          OUT_DIR="release-native"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR" "$OUT_DIR"
+
+          "$BUNDLE_TOOL" \
+            --app-bin "$APP_BIN" \
+            --claude-bin "$CLAUDE_BIN" \
+            --icon build/icons/icon.icns \
+            --license LICENSE \
+            --license "$LIC_DIR/THIRD-PARTY-NOTICES.txt" \
+            --license "$LIC_DIR/jemalloc-COPYING" \
+            --license "$LIC_DIR/rust-std-COPYRIGHT.html" \
+            --package-json package.json \
+            --release-counter "$RELEASE_COUNTER" \
+            --out-dir "$STAGE_DIR" \
+            --overwrite
+
+          "$BUNDLE_TOOL" sign "$STAGE_DIR/Claudius Native.app" \
+            --identity - \
+            --native-entitlements build/entitlements.native.plist \
+            --cli-entitlements build/entitlements.cli.plist \
+            --keep-claude-signature \
+            --verify
+
+          "$BUNDLE_TOOL" archive "$STAGE_DIR/Claudius Native.app" \
+            --out-dir "$OUT_DIR" \
+            --package-json package.json \
+            --arch "$TARGET_ARCH" \
+            --manifest "$OUT_DIR/latest-native-mac.yml" \
+            --overwrite
+
+          ls -la "$OUT_DIR"
+
+      - name: Install create-dmg (for branded DMG)
+        run: brew install create-dmg
+
+      - name: Package branded DMG (via create-dmg, native arm64)
+        env:
+          MAKE_DMG_TIMEOUT_MS: "300000"
+          MAKE_DMG_MAX_ATTEMPTS: "3"
+          TARGET_ARCH: arm64
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          node scripts/make-dmg.mjs \
+            --arch "$TARGET_ARCH" \
+            --app "release-native/stage-${TARGET_ARCH}/Claudius Native.app" \
+            --out "release-native/Claudius-Native-${VERSION}-mac-${TARGET_ARCH}.dmg" \
+            --volname "Claudius Native ${VERSION}"
+
+      - name: Upload native arm64 artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: claudius-macos-native-arm64
+          path: |
+            release-native/Claudius-Native-*.dmg
+            release-native/Claudius-Native-*.zip
+            release-native/latest-native-mac.yml
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Attach native arm64 artifacts to GitHub Release (tag pushes only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-native/Claudius-Native-*.dmg
+            release-native/Claudius-Native-*.zip
+          make_latest: "false"
+
+  macos-native-x64:
+    name: macOS native (Intel x64, cross-compiled GPUI)
+    if: inputs.build_native_app
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      # U20e guard (mirrors N09), as in macos-native-arm64.
+      - name: Refuse build_native_app on a tag ref (until U19a)
+        if: inputs.build_native_app && startsWith(github.ref, 'refs/tags/')
+        run: |
+          echo "::error::build_native_app is for branch dispatches until U19a decides to publish; $GITHUB_REF would attach the build to a release"
+          exit 1
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies (for SDK CLI version pin)
+        run: bun install --frozen-lockfile
+
+      - name: Stage @anthropic-ai/claude-agent-sdk-darwin-x64
+        run: node scripts/electron-stage-claude-sdk.mjs --arch=x64
+
+      - name: Determine release counter
+        id: rel
+        shell: bash
+        run: |
+          RELEASE="${{ inputs.release }}"
+          if [ -z "$RELEASE" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\.([0-9]+)$ ]]; then
+              RELEASE="${BASH_REMATCH[1]}"
+            fi
+          fi
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+          echo "Computed release counter: '${RELEASE:-<empty>}'"
+
+      - name: Install Rust (with x86_64-apple-darwin target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+
+      - name: Cache cargo (rust/app)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/app -> target
+
+      - name: Build claudius-app (x64) and claudius-bundle (host)
+        working-directory: rust/app
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+          NEXT_PUBLIC_CLAUDIUS_RELEASE: ${{ steps.rel.outputs.release }}
+        run: |
+          cargo build --release --locked -p claudius-app --target x86_64-apple-darwin
+          cargo build --release --locked -p claudius-bundle
+
+      - name: Generate third-party notices (rust/app, x64)
+        env:
+          RUST_TARGET: x86_64-apple-darwin
+        run: |
+          set -euo pipefail
+          LIC_DIR="$RUNNER_TEMP/native-licenses"
+          rm -rf "$LIC_DIR"
+          node rust/scripts/third-party-notices.mjs \
+            --target "$RUST_TARGET" \
+            --manifest-path rust/app/Cargo.toml \
+            --package claudius-app \
+            --config scripts/third-party-notices-native.json \
+            --out-dir "$LIC_DIR"
+          ls -la "$LIC_DIR"
+
+      - name: Assemble, ad-hoc sign, and archive Claudius Native.app (x64)
+        env:
+          TARGET_ARCH: x64
+          RELEASE_COUNTER: ${{ steps.rel.outputs.release }}
+        run: |
+          set -euo pipefail
+          BUNDLE_TOOL="rust/app/target/release/claudius-bundle"
+          APP_BIN="rust/app/target/x86_64-apple-darwin/release/claudius-app"
+          CLAUDE_BIN="node_modules/@anthropic-ai/claude-agent-sdk-darwin-${TARGET_ARCH}/claude"
+          LIC_DIR="$RUNNER_TEMP/native-licenses"
+          STAGE_DIR="release-native/stage-${TARGET_ARCH}"
+          OUT_DIR="release-native"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR" "$OUT_DIR"
+
+          "$BUNDLE_TOOL" \
+            --app-bin "$APP_BIN" \
+            --claude-bin "$CLAUDE_BIN" \
+            --icon build/icons/icon.icns \
+            --license LICENSE \
+            --license "$LIC_DIR/THIRD-PARTY-NOTICES.txt" \
+            --license "$LIC_DIR/jemalloc-COPYING" \
+            --license "$LIC_DIR/rust-std-COPYRIGHT.html" \
+            --package-json package.json \
+            --release-counter "$RELEASE_COUNTER" \
+            --out-dir "$STAGE_DIR" \
+            --overwrite
+
+          "$BUNDLE_TOOL" sign "$STAGE_DIR/Claudius Native.app" \
+            --identity - \
+            --native-entitlements build/entitlements.native.plist \
+            --cli-entitlements build/entitlements.cli.plist \
+            --keep-claude-signature \
+            --verify
+
+          "$BUNDLE_TOOL" archive "$STAGE_DIR/Claudius Native.app" \
+            --out-dir "$OUT_DIR" \
+            --package-json package.json \
+            --arch "$TARGET_ARCH" \
+            --manifest "$OUT_DIR/latest-native-mac.yml" \
+            --overwrite
+
+          ls -la "$OUT_DIR"
+
+      - name: Install create-dmg (for branded DMG)
+        run: brew install create-dmg
+
+      - name: Package branded DMG (via create-dmg, native x64)
+        env:
+          MAKE_DMG_TIMEOUT_MS: "300000"
+          MAKE_DMG_MAX_ATTEMPTS: "3"
+          TARGET_ARCH: x64
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          node scripts/make-dmg.mjs \
+            --arch "$TARGET_ARCH" \
+            --app "release-native/stage-${TARGET_ARCH}/Claudius Native.app" \
+            --out "release-native/Claudius-Native-${VERSION}-mac-${TARGET_ARCH}.dmg" \
+            --volname "Claudius Native ${VERSION}"
+
+      - name: Upload native x64 artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: claudius-macos-native-x64
+          path: |
+            release-native/Claudius-Native-*.dmg
+            release-native/Claudius-Native-*.zip
+            release-native/latest-native-mac.yml
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Attach native x64 artifacts to GitHub Release (tag pushes only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-native/Claudius-Native-*.dmg
+            release-native/Claudius-Native-*.zip
+          make_latest: "false"
+
+  # Combine the two single-arch `latest-native-mac.yml` manifests produced by
+  # `macos-native-arm64` and `macos-native-x64` using the same merge + verify
+  # script as `macos-manifest-merge`. Runs on branch dispatches (with
+  # `build_native_app`) so U20g can inspect the merged manifest artifact; only
+  # attaches to GitHub Release on tag refs (after U19a).
+  macos-native-manifest-merge:
+    name: macOS native manifest merge (latest-native-mac.yml)
+    needs: [macos-native-arm64, macos-native-x64]
+    if: ${{ always() && inputs.build_native_app && (needs.macos-native-arm64.result == 'success' || needs.macos-native-x64.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Install yaml parser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/yaml-dep" --no-audit --no-fund yaml@2.9.0
+          echo "NODE_PATH=$RUNNER_TEMP/yaml-dep/node_modules" >> "$GITHUB_ENV"
+
+      - name: Download native arm64 artifacts
+        id: dl-arm64
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: claudius-macos-native-arm64
+          path: dist-mac-native-arm64
+
+      - name: Download native x64 artifacts
+        id: dl-x64
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: claudius-macos-native-x64
+          path: dist-mac-native-x64
+
+      - name: Merge and verify latest-native-mac.yml
+        run: |
+          node scripts/merge-mac-manifests.mjs \
+            --manifest latest-native-mac.yml \
+            --arm64-dir dist-mac-native-arm64 \
+            --x64-dir dist-mac-native-x64 \
+            --out latest-native-mac.yml
+
+      - name: Upload merged latest-native-mac.yml artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: claudius-macos-native-manifest
+          path: latest-native-mac.yml
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Attach merged latest-native-mac.yml to GitHub Release (tag pushes only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: latest-native-mac.yml
+          make_latest: "false"
+
+  macos-native-arm64-smoke:
+    name: macOS native arm64 smoke
+    needs: macos-native-arm64
+    if: inputs.build_native_app
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Download native arm64 artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: claudius-macos-native-arm64
+          path: dist-mac-native-arm64
+
+      - name: Smoke-test Claudius Native.app (arm64)
+        env:
+          EXPECT_ARCH: arm64
+          EXPECT_TRIPLE: aarch64-apple-darwin
+        run: |
+          set -euo pipefail
+          ZIP="$(find dist-mac-native-arm64 -maxdepth 1 -name 'Claudius-Native-*-mac-arm64.zip' -print -quit)"
+          if [ -z "$ZIP" ]; then
+            echo "::error::no native arm64 .zip under dist-mac-native-arm64/"
+            exit 1
+          fi
+          OUT="$(mktemp -d)"
+          /usr/bin/ditto -x -k "$ZIP" "$OUT"
+          APP="$OUT/Claudius Native.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::Claudius Native.app not found inside $ZIP"
+            ls -la "$OUT"
+            exit 1
+          fi
+          /usr/bin/xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+
+          # Info.plist validation
+          plutil -lint "$APP/Contents/Info.plist"
+          BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")"
+          BUNDLE_EXE="$(plutil -extract CFBundleExecutable raw "$APP/Contents/Info.plist")"
+          MIN_OS="$(plutil -extract LSMinimumSystemVersion raw "$APP/Contents/Info.plist")"
+          if [ "$BUNDLE_ID" != "network.claudius.native" ] || [ "$BUNDLE_EXE" != "Claudius Native" ] || [ "$MIN_OS" != "12.0" ]; then
+            echo "::error::unexpected Info.plist values: id=$BUNDLE_ID exe=$BUNDLE_EXE min_os=$MIN_OS"
+            exit 1
+          fi
+
+          # Architecture checks on both app binary and bundled SDK CLI
+          APP_BIN="$APP/Contents/MacOS/Claudius Native"
+          CLI_BIN="$APP/Contents/Helpers/claude"
+          for BIN in "$APP_BIN" "$CLI_BIN"; do
+            if [ ! -f "$BIN" ] || [ ! -x "$BIN" ]; then
+              echo "::error::missing or non-executable binary: $BIN"
+              exit 1
+            fi
+            ARCHS="$(lipo -archs "$BIN")"
+            echo "$BIN: $ARCHS ($(stat -f %z "$BIN") bytes)"
+            if [ "$ARCHS" != "$EXPECT_ARCH" ]; then
+              echo "::error::$BIN is built for '$ARCHS', expected '$EXPECT_ARCH'"
+              exit 1
+            fi
+          done
+
+          # Third-party notices & licences
+          for LIC in LICENSE THIRD-PARTY-NOTICES.txt jemalloc-COPYING rust-std-COPYRIGHT.html; do
+            if [ ! -s "$APP/Contents/Resources/$LIC" ]; then
+              echo "::error::missing or empty licence file: Contents/Resources/$LIC"
+              exit 1
+            fi
+          done
+          if ! grep -qx "Target: $EXPECT_TRIPLE" "$APP/Contents/Resources/THIRD-PARTY-NOTICES.txt"; then
+            echo "::error::THIRD-PARTY-NOTICES.txt does not match target $EXPECT_TRIPLE"
+            exit 1
+          fi
+
+          # Code signature verification
+          codesign --display --verbose=2 "$APP" 2>&1
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          # Headless --version check (exits before GPUI starts)
+          VER_OUT="$("$APP_BIN" --version)"
+          echo "claudius-app --version: $VER_OUT"
+          if [ -z "$VER_OUT" ]; then
+            echo "::error::$APP_BIN --version produced empty output"
+            exit 1
+          fi
+
+  macos-native-x64-smoke:
+    name: macOS native x64 smoke (Rosetta)
+    needs: macos-native-x64
+    if: inputs.build_native_app
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Ensure Rosetta is installed
+        run: /usr/sbin/softwareupdate --install-rosetta --agree-to-license || true
+
+      - name: Download native x64 artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: claudius-macos-native-x64
+          path: dist-mac-native-x64
+
+      - name: Smoke-test Claudius Native.app (x64 under Rosetta)
+        env:
+          EXPECT_ARCH: x86_64
+          EXPECT_TRIPLE: x86_64-apple-darwin
+        run: |
+          set -euo pipefail
+          ZIP="$(find dist-mac-native-x64 -maxdepth 1 -name 'Claudius-Native-*-mac-x64.zip' -print -quit)"
+          if [ -z "$ZIP" ]; then
+            echo "::error::no native x64 .zip under dist-mac-native-x64/"
+            exit 1
+          fi
+          OUT="$(mktemp -d)"
+          /usr/bin/ditto -x -k "$ZIP" "$OUT"
+          APP="$OUT/Claudius Native.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::Claudius Native.app not found inside $ZIP"
+            ls -la "$OUT"
+            exit 1
+          fi
+          /usr/bin/xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+
+          # Info.plist validation
+          plutil -lint "$APP/Contents/Info.plist"
+          BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")"
+          BUNDLE_EXE="$(plutil -extract CFBundleExecutable raw "$APP/Contents/Info.plist")"
+          MIN_OS="$(plutil -extract LSMinimumSystemVersion raw "$APP/Contents/Info.plist")"
+          if [ "$BUNDLE_ID" != "network.claudius.native" ] || [ "$BUNDLE_EXE" != "Claudius Native" ] || [ "$MIN_OS" != "12.0" ]; then
+            echo "::error::unexpected Info.plist values: id=$BUNDLE_ID exe=$BUNDLE_EXE min_os=$MIN_OS"
+            exit 1
+          fi
+
+          # Architecture checks on both app binary and bundled SDK CLI
+          APP_BIN="$APP/Contents/MacOS/Claudius Native"
+          CLI_BIN="$APP/Contents/Helpers/claude"
+          for BIN in "$APP_BIN" "$CLI_BIN"; do
+            if [ ! -f "$BIN" ] || [ ! -x "$BIN" ]; then
+              echo "::error::missing or non-executable binary: $BIN"
+              exit 1
+            fi
+            ARCHS="$(lipo -archs "$BIN")"
+            echo "$BIN: $ARCHS ($(stat -f %z "$BIN") bytes)"
+            if [ "$ARCHS" != "$EXPECT_ARCH" ]; then
+              echo "::error::$BIN is built for '$ARCHS', expected '$EXPECT_ARCH'"
+              exit 1
+            fi
+          done
+
+          # Third-party notices & licences
+          for LIC in LICENSE THIRD-PARTY-NOTICES.txt jemalloc-COPYING rust-std-COPYRIGHT.html; do
+            if [ ! -s "$APP/Contents/Resources/$LIC" ]; then
+              echo "::error::missing or empty licence file: Contents/Resources/$LIC"
+              exit 1
+            fi
+          done
+          if ! grep -qx "Target: $EXPECT_TRIPLE" "$APP/Contents/Resources/THIRD-PARTY-NOTICES.txt"; then
+            echo "::error::THIRD-PARTY-NOTICES.txt does not match target $EXPECT_TRIPLE"
+            exit 1
+          fi
+
+          # Code signature verification
+          codesign --display --verbose=2 "$APP" 2>&1
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          # Headless --version check under Rosetta (exits before GPUI starts)
+          VER_OUT="$("$APP_BIN" --version)"
+          echo "claudius-app --version: $VER_OUT"
+          if [ -z "$VER_OUT" ]; then
+            echo "::error::$APP_BIN --version produced empty output"
+            exit 1
+          fi
 
   linux-x64:
     name: Linux (x64)
@@ -1637,6 +2099,13 @@ jobs:
   #
   # The smoke jobs don't gate (they're signals, see each). To make one block
   # the release, add it to `needs` here.
+  #
+  # Native GPUI app (U20e / U19a(4)): `macos-native-arm64`, `macos-native-x64`,
+  # and `macos-native-manifest-merge` (`latest-native-mac.yml`) are
+  # intentionally NOT in `needs` or the manifest loop below while the native
+  # app is a preview gated on `build_native_app`. Once U19a promotes the native
+  # app from preview to a required release artifact, add those jobs to `needs`
+  # and `latest-native-mac.yml` to the manifest check below.
   release-latest:
     name: Mark release latest (all update manifests attached)
     needs: [macos-arm64, macos-x64, macos-manifest-merge, linux-x64]
