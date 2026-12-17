@@ -1004,6 +1004,7 @@ fn center_card(id: &str, max_w: f32, c: &Colors) -> (Stateful<Div>, Div) {
         .size_full()
         .items_center()
         .justify_center()
+        .overflow_y_scroll()
         .p(px(32.));
     let card = div()
         .max_w(px(max_w))

@@ -8,8 +8,12 @@
 //! here" writes the active scope's `enabledPlugins` on disk, the broken
 //! file's 422 reaches the page and leaves the file alone, Reload asks the
 //! CLI again, and Install sends `/plugin install <ref>` into the session.
-//! An option edit (U13p1) writes the scope's `pluginConfigs` on disk, a
-//! clear prunes it, and the broken file's 422 reaches the caller.
+//! An option edit (U13p1, U13p1a): the fake CLI's `reload_plugins` lists
+//! an installed plugin whose `plugin.json` declares `userConfig`, so the
+//! page expands its row, draws the options form, edits options through the
+//! form (writing the scope's `pluginConfigs` on disk and reading them back),
+//! clears and prunes them, and surfaces the broken local file's 422 in the
+//! options panel.
 //! The Marketplaces section (U13p2): Add and Remove write the scope's
 //! `extraKnownMarketplaces` / `blockedMarketplaces` on disk, the route's
 //! refusals reach the form, and the broken file is left alone.
@@ -26,6 +30,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use claudius_a11y::{Role, Toggled, probe};
 use claudius_app::data::ShellData;
 use claudius_app::route::Route;
 use claudius_app::shell::{Appearance, Shell};
@@ -33,14 +38,14 @@ use claudius_app::store::LocalStore;
 use claudius_gpui_theme::ThemeName;
 use claudius_plugins::page::PluginsPage;
 use claudius_plugins::types::Scope;
-use claudius_plugins::view::Field;
+use claudius_plugins::view::{Field, option_selector};
 use claudius_plugins::{PluginsData, TransportPluginsData};
 use claudius_transport::CookieJar;
 use futures::executor::block_on;
 use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
-use world::{wait_for, world};
+use world::{wait_for, world_env};
 
 const LIMIT: Duration = Duration::from_secs(30);
 
@@ -99,7 +104,70 @@ fn write(path: &Path, text: &str) {
 
 #[test]
 fn the_plugins_page_runs_over_the_in_process_engine() {
-    let w = world(test_bins::fake_claude(), &["Plugins"]);
+    probe::enable();
+    // An installed plugin on disk with `userConfig` so the fake CLI's
+    // `reload_plugins` returns it and `/api/plugins` enriches it (U13p1a).
+    const OPTBOT: &str = "optbot@test-mkt";
+    let plugin_dir = tempfile::Builder::new()
+        .prefix("claudius-live-plugin-")
+        .tempdir()
+        .unwrap();
+    write(
+        &plugin_dir.path().join(".claude-plugin/plugin.json"),
+        &json!({
+            "name": "optbot",
+            "description": "Plugin with user options.",
+            "userConfig": {
+                "constructor": {
+                    "type": "boolean",
+                    "title": "constructor",
+                    "description": "Boolean option, defaults to true.",
+                    "default": true
+                },
+                "prototype": {
+                    "type": "string",
+                    "title": "prototype",
+                    "description": "String option, defaults to \"abc\".",
+                    "default": "abc"
+                },
+                "count": {
+                    "type": "number",
+                    "title": "Count",
+                    "default": 5
+                },
+                "mode": {
+                    "type": "enum",
+                    "title": "Mode",
+                    "default": "fast",
+                    "options": ["fast", "safe"]
+                }
+            }
+        })
+        .to_string(),
+    );
+    let script = json!({
+        "control": {
+            "reload_plugins": {
+                "commands": [{"name": "clear", "description": "Clear"}],
+                "agents": [],
+                "plugins": [{
+                    "name": "optbot",
+                    "source": OPTBOT,
+                    "version": "1.0.0",
+                    "path": plugin_dir.path().display().to_string(),
+                }],
+                "mcpServers": [],
+                "error_count": 0,
+            }
+        }
+    })
+    .to_string();
+    let w = world_env(
+        test_bins::fake_claude(),
+        &["Plugins"],
+        false,
+        &[("FAKE_CLAUDE_SCRIPT", &script)],
+    );
     let ws = w.workspaces[0].clone();
     let root = Path::new(&ws.root_path).to_path_buf();
     let home = w.root.path().join("home");
@@ -132,7 +200,7 @@ fn the_plugins_page_runs_over_the_in_process_engine() {
     let (shell, cx) = app.add_window_view(|window, cx| {
         Shell::with_store(data, Appearance::Fixed(ThemeName::Light), store, window, cx)
     });
-    cx.simulate_resize(size(px(1440.), px(2400.)));
+    cx.simulate_resize(size(px(1440.), px(3200.)));
     // As main.rs does: the live Plugins data over the engine's transport.
     let plugins = Arc::new(TransportPluginsData::new(
         w.backend.transport(Arc::new(CookieJar::new())),
@@ -195,7 +263,19 @@ fn the_plugins_page_runs_over_the_in_process_engine() {
     assert_eq!(Path::new(&paths[2].1), local_settings);
     assert!(paths[2].2.is_some(), "the local file doesn't load");
     let ids: Vec<String> = p.rows().iter().map(|r| r.id.clone()).collect();
-    assert_eq!(ids, ["linter@acme", "x@m"]);
+    assert_eq!(ids, ["linter@acme", OPTBOT, "x@m"]);
+    assert!(
+        cx.debug_bounds(sel(&format!("plugin-row-{OPTBOT}")))
+            .is_some()
+    );
+    assert!(
+        cx.debug_bounds(sel(&format!("plugin-version-{OPTBOT}")))
+            .is_some()
+    );
+    assert!(
+        cx.debug_bounds(sel(&format!("plugin-not-installed-{OPTBOT}")))
+            .is_none()
+    );
     let names: Vec<String> = p.available.iter().map(|a| a.install_ref()).collect();
     assert_eq!(names, ["fmt@acme", "linter@acme"]);
     assert!(
@@ -285,56 +365,212 @@ fn the_plugins_page_runs_over_the_in_process_engine() {
         other => panic!("{other:?}"),
     }
 
-    // ── an option edit (U13p1): the route writes the scope's
-    // `pluginConfigs`, keeps the rest of the file, prunes on a clear, and
-    // refuses the file that doesn't load. (The fake CLI lists no installed
-    // plugins, so the form itself is drawn over the fixture, in
-    // claudius-plugins' view tests.)
+    // ── the options form over the live session (U13p1, U13p1a): expand
+    // `optbot@test-mkt`, verify the form rendered from `plugin.json`, edit
+    // options through the form, verify persisted `pluginConfigs` and the
+    // re-read form, clear/prune them, and verify the broken local file's
+    // 422 reaches the options panel.
     use claudius_plugins::data::Reply;
     let cwd = ws.root_path.as_str();
-    let set = |scope, name: &str, value: Option<Value>| {
-        rt.block_on(plugins.set_option(scope, cwd, "optbot@test-mkt", name, value.as_ref()))
-    };
-    assert_eq!(
-        set(Scope::User, "constructor", Some(json!(false))),
-        Reply::Ok
+    let ctor = option_selector(OPTBOT, "constructor");
+    let proto = option_selector(OPTBOT, "prototype");
+    let count = option_selector(OPTBOT, "count");
+    let mode = option_selector(OPTBOT, "mode");
+    click(cx, "plugin-scope-tab-user");
+    cx.update(|window, _| window.activate_window());
+    settle(cx);
+    // Collapsed: no options form.
+    assert!(
+        cx.debug_bounds(sel(&format!("plugin-options-{OPTBOT}")))
+            .is_none()
     );
-    assert_eq!(set(Scope::User, "count", Some(json!(42))), Reply::Ok);
-    let user = read_json(&user_settings);
-    assert_eq!(
-        user["pluginConfigs"],
-        json!({"optbot@test-mkt": {"options": {"constructor": false, "count": 42}}})
+    click(cx, &format!("plugin-row-head-{OPTBOT}"));
+    for k in [
+        format!("plugin-options-{OPTBOT}"),
+        format!("plugin-options-scope-{OPTBOT}"),
+        ctor.clone(),
+        proto.clone(),
+        count.clone(),
+        mode.clone(),
+        format!("plugin-option-label-constructor-{OPTBOT}"),
+        format!("plugin-option-description-constructor-{OPTBOT}"),
+        format!("plugin-option-label-prototype-{OPTBOT}"),
+    ] {
+        assert!(cx.debug_bounds(sel(&k)).is_some(), "{k}");
+    }
+    assert!(
+        cx.debug_bounds(sel(&format!("plugin-option-error-{OPTBOT}")))
+            .is_none()
     );
-    assert_eq!(user["enabledPlugins"]["x@m"], json!(true), "the rest kept");
-    // The page reads it back with the list.
+    // Unset: the manifest defaults reach the rendered form.
+    let node = cx
+        .update(|window, _| probe::find(window, &ctor))
+        .expect("constructor checkbox node");
+    assert_eq!(node.role(), Some(Role::CheckBox));
+    assert_eq!(node.toggled(), Some(Toggled::True));
+    assert_eq!(
+        cx.read(|cx| screen.read(cx).option_text(OPTBOT, "prototype", cx))
+            .as_deref(),
+        Some("abc")
+    );
+    assert_eq!(
+        cx.read(|cx| screen.read(cx).option_text(OPTBOT, "count", cx))
+            .as_deref(),
+        Some("5")
+    );
+    assert_eq!(
+        cx.read(|cx| {
+            screen
+                .read(cx)
+                .option_select(OPTBOT, "mode")
+                .unwrap()
+                .spec()
+                .text()
+                .to_string()
+        }),
+        "fast"
+    );
+    let form = cx.read(|cx| {
+        screen
+            .read(cx)
+            .page()
+            .unwrap()
+            .options_form(OPTBOT)
+            .unwrap()
+    });
+    assert_eq!(form.scope_tag, "(user)");
+    assert_eq!(form.rows.len(), 4);
+    assert_eq!(
+        form.rows[0].description.as_deref(),
+        Some("Boolean option, defaults to true.")
+    );
+    assert_eq!(form.error, None);
+
+    // Toggle boolean option through the form: writes `pluginConfigs`, keeps
+    // the rest of the file, and updates the re-read form.
+    click(cx, &ctor);
+    wait_for("constructor=false in user settings", LIMIT, || {
+        (read_json(&user_settings)["pluginConfigs"]
+            == json!({OPTBOT: {"options": {"constructor": false}}}))
+        .then_some(())
+    });
+    assert_eq!(
+        read_json(&user_settings)["enabledPlugins"]["x@m"],
+        json!(true),
+        "the rest kept"
+    );
+    wait(
+        cx,
+        &shell,
+        "constructor unchecked after re-read",
+        |cx, _| {
+            let n = cx.update(|window, _| probe::find(window, &ctor))?;
+            (n.toggled() == Some(Toggled::False)).then_some(())
+        },
+    );
+
+    // Edit number option through the form (type + blur).
+    click(cx, &count);
+    cx.simulate_keystrokes("cmd-a backspace");
+    cx.simulate_input("42");
+    settle(cx);
+    click(cx, "plugins-installed-heading");
+    wait_for("count=42 in user settings", LIMIT, || {
+        (read_json(&user_settings)["pluginConfigs"]
+            == json!({OPTBOT: {"options": {"constructor": false, "count": 42}}}))
+        .then_some(())
+    });
     let listing = rt.block_on(plugins.list(cwd, None)).unwrap();
     assert_eq!(
-        claudius_plugins::options::read_plugin_options(
-            &listing.scopes[0].plugin_configs,
-            "optbot@test-mkt"
-        ),
+        claudius_plugins::options::read_plugin_options(&listing.scopes[0].plugin_configs, OPTBOT),
         json!({"constructor": false, "count": 42})
             .as_object()
             .cloned()
             .unwrap()
     );
-    // A clear (no `value`) drops the option, then the emptied containers.
-    assert_eq!(set(Scope::User, "constructor", None), Reply::Ok);
+    wait(cx, &shell, "count=42 read back in form", |cx, _| {
+        (cx.read(|cx| screen.read(cx).option_text(OPTBOT, "count", cx))
+            .as_deref()
+            == Some("42"))
+        .then_some(())
+    });
+
+    // Edit enum option through the form, then clear it back to default.
+    click(cx, &mode);
+    click(cx, &format!("{mode}-option-safe"));
+    wait_for("mode=safe in user settings", LIMIT, || {
+        (read_json(&user_settings)["pluginConfigs"][OPTBOT]["options"]["mode"] == json!("safe"))
+            .then_some(())
+    });
+    wait(cx, &shell, "mode=safe read back in select", |cx, _| {
+        let text = cx.read(|cx| {
+            screen
+                .read(cx)
+                .option_select(OPTBOT, "mode")
+                .map(|s| s.spec().text().to_string())
+        })?;
+        (text == "safe").then_some(())
+    });
+    click(cx, &mode);
+    click(cx, &format!("{mode}-option-"));
+    wait_for("mode cleared in user settings", LIMIT, || {
+        read_json(&user_settings)["pluginConfigs"][OPTBOT]["options"]
+            .get("mode")
+            .is_none()
+            .then_some(())
+    });
+    wait(cx, &shell, "mode back to default fast", |cx, _| {
+        let text = cx.read(|cx| {
+            screen
+                .read(cx)
+                .option_select(OPTBOT, "mode")
+                .map(|s| s.spec().text().to_string())
+        })?;
+        (text == "fast").then_some(())
+    });
+
+    // Clear `count` through the form (empty input + blur) and prune the
+    // last option (`constructor`) via the route: `pluginConfigs` leaves the
+    // file.
+    click(cx, &count);
+    cx.simulate_keystrokes("cmd-a backspace");
+    settle(cx);
+    click(cx, "plugins-installed-heading");
+    wait_for("count cleared in user settings", LIMIT, || {
+        (read_json(&user_settings)["pluginConfigs"]
+            == json!({OPTBOT: {"options": {"constructor": false}}}))
+        .then_some(())
+    });
     assert_eq!(
-        read_json(&user_settings)["pluginConfigs"],
-        json!({"optbot@test-mkt": {"options": {"count": 42}}})
+        rt.block_on(plugins.set_option(Scope::User, cwd, OPTBOT, "constructor", None)),
+        Reply::Ok
     );
-    assert_eq!(set(Scope::User, "count", None), Reply::Ok);
     assert!(read_json(&user_settings).get("pluginConfigs").is_none());
-    // The local file doesn't load: the 422 names it, and it is left alone.
-    match set(Scope::Local, "constructor", Some(json!(false))) {
-        Reply::Failed(e) => {
-            assert!(e.contains("settings.local.json"), "{e}");
-            assert!(e.ends_with("The file was not changed."), "{e}");
-        }
-        other => panic!("{other:?}"),
-    }
+
+    // The local file doesn't load: toggling an option in the form surfaces
+    // the 422 in the options panel and leaves the file alone.
+    click(cx, "plugin-scope-tab-local");
+    assert!(
+        cx.debug_bounds(sel(&format!("plugin-option-error-{OPTBOT}")))
+            .is_none()
+    );
+    click(cx, &ctor);
+    let e = wait(cx, &shell, "the 422 in the options panel", |_, p| {
+        p?.options_form(OPTBOT)?.error
+    });
+    assert!(e.contains("settings.local.json"), "{e}");
+    assert!(e.ends_with("The file was not changed."), "{e}");
+    assert!(
+        cx.debug_bounds(sel(&format!("plugin-option-error-{OPTBOT}")))
+            .is_some()
+    );
     assert_eq!(std::fs::read_to_string(&local_settings).unwrap(), "{");
+    // Collapse the row so the form closes cleanly before Marketplaces.
+    click(cx, &format!("plugin-row-head-{OPTBOT}"));
+    assert!(
+        cx.debug_bounds(sel(&format!("plugin-options-{OPTBOT}")))
+            .is_none()
+    );
 
     // ── the Marketplaces section (U13p2): the add form writes the user
     // scope's `extraKnownMarketplaces` on disk and keeps the rest
@@ -463,4 +699,5 @@ fn the_plugins_page_runs_over_the_in_process_engine() {
     assert!(e.ends_with("The file was not changed."), "{e}");
     assert_eq!(std::fs::read_to_string(&local_settings).unwrap(), "{");
     w.shutdown();
+    drop(plugin_dir);
 }

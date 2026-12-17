@@ -3269,6 +3269,8 @@ impl Render for GitScreen {
                             .flex_none()
                             .flex_col()
                             .w(px(PANEL_WIDTH))
+                            .h_full()
+                            .min_h_0()
                             .border_r_1()
                             .border_color(h(c.border))
                             .child(

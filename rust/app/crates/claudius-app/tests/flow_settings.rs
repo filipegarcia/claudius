@@ -1265,6 +1265,23 @@ fn unset_label(k: &Key) -> &'static str {
     }
 }
 
+/// Clears `k` on the open Settings page, saves, and verifies the key is gone
+/// from the API, the file on disk, and the page's reading of it.
+fn clear_row(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext, w: &World, k: &Key) {
+    find_row(screen, cx, k);
+    set_row(screen, cx, k, unset_label(k), None);
+    save_settings(screen, cx);
+    // The key is removed, not written empty (or as 0).
+    wait_saved(screen, cx, w, &[(k.key, None)]);
+    assert!(
+        user_settings_file()
+            .as_object()
+            .is_some_and(|o| !o.contains_key(k.key)),
+        "{}",
+        k.key
+    );
+}
+
 fn run_case(app: &mut TestAppContext, w: &World, n: usize, case: &Case) {
     let store = format!("store-{n}.json");
     let names: Vec<&str> = case.keys.iter().map(|k| k.key).collect();
@@ -1318,52 +1335,58 @@ fn run_case(app: &mut TestAppContext, w: &World, n: usize, case: &Case) {
         find_row(&screen, cx, k);
         row_shows(&screen, cx, k, k.set.0, Some(&k.set.1));
     }
-    close(cx);
 
     // The spec's second test (after its `beforeEach`), and its clearing.
-    if case.keys.iter().any(|k| k.again.is_some() || k.clears) {
-        if case.keys.iter().any(|k| k.again.is_some()) {
-            clear_keys(w, &names);
-        }
-        let (_shell, cx, screen) = settings_page(app, w, &format!("store-{n}b.json"));
+    // When there is no `again` step (no `beforeEach` reset needed), clear
+    // directly on the reloaded page instead of opening a third window on the
+    // same settings file.
+    let has_again = case.keys.iter().any(|k| k.again.is_some());
+    let has_clears = case.keys.iter().any(|k| k.clears);
+    if !has_again && has_clears {
         for k in &case.keys {
-            if let Some((label, value)) = &k.again {
-                find_row(&screen, cx, k);
-                set_row(&screen, cx, k, label, Some(value));
-                save_settings(&screen, cx);
-                wait_saved(&screen, cx, w, &[(k.key, Some(value.clone()))]);
-            }
             if k.clears {
-                find_row(&screen, cx, k);
-                set_row(&screen, cx, k, unset_label(k), None);
-                save_settings(&screen, cx);
-                // The key is removed, not written empty (or as 0).
-                wait_saved(&screen, cx, w, &[(k.key, None)]);
-                assert!(
-                    user_settings_file()
-                        .as_object()
-                        .is_some_and(|o| !o.contains_key(k.key)),
-                    "{}",
-                    k.key
-                );
+                clear_row(&screen, cx, w, k);
             }
         }
         close(cx);
+    } else {
+        close(cx);
+        if has_again {
+            clear_keys(w, &names);
+            let (_shell, cx, screen) = settings_page(app, w, &format!("store-{n}b.json"));
+            for k in &case.keys {
+                if let Some((label, value)) = &k.again {
+                    find_row(&screen, cx, k);
+                    set_row(&screen, cx, k, label, Some(value));
+                    save_settings(&screen, cx);
+                    wait_saved(&screen, cx, w, &[(k.key, Some(value.clone()))]);
+                }
+                if k.clears {
+                    clear_row(&screen, cx, w, k);
+                }
+            }
+            close(cx);
+        }
     }
     // The spec's `afterEach`.
     clear_keys(w, &names);
 }
 
+/// Number of parallel child processes used to shard `settings_catalog_keys`
+/// (U21i4): each shard gets its own process, temp HOME, engine and GPUI app.
+const CATALOG_SHARDS: usize = 7;
+
+/// Env var telling a `settings_catalog_keys` child process which shard to run.
+const CATALOG_SHARD_ENV: &str = "CLAUDIUS_SETTINGS_CATALOG_SHARD";
+
 #[test]
 fn settings_catalog_keys() {
-    own_process("settings_catalog_keys", settings_catalog_keys_flow);
-}
+    if let Ok(raw) = std::env::var(CATALOG_SHARD_ENV) {
+        let shard: usize = raw.parse().expect("valid shard index");
+        settings_catalog_keys_shard(shard);
+        return;
+    }
 
-fn settings_catalog_keys_flow() {
-    // `activateClaudiusWorkspace`: the world's workspace.
-    let w = world_env(test_bins::fake_claude(), &["Claudius"], false, &[]);
-    let mut app = app();
-    probe::enable();
     let cases = cases();
     // Thirteen specs, seventeen keys, each key once.
     assert_eq!(cases.len(), 13);
@@ -1375,8 +1398,58 @@ fn settings_catalog_keys_flow() {
     for (i, key) in keys.iter().enumerate() {
         assert!(!keys[..i].contains(key), "{key} twice");
     }
+
+    let exe = std::env::current_exe().unwrap();
+    let results: Vec<(usize, std::process::Output)> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..CATALOG_SHARDS)
+            .map(|shard| {
+                let exe = &exe;
+                s.spawn(move || {
+                    let out = std::process::Command::new(exe)
+                        .args([
+                            "--exact",
+                            "settings_catalog_keys",
+                            "--nocapture",
+                            "--test-threads=1",
+                        ])
+                        .env(CATALOG_SHARD_ENV, shard.to_string())
+                        .output()
+                        .unwrap();
+                    (shard, out)
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+
+    for (shard, out) in results {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success(),
+            "settings_catalog_keys shard {shard}/{CATALOG_SHARDS} failed:\n{stdout}\n{stderr}"
+        );
+        assert!(
+            stdout.contains("1 passed"),
+            "settings_catalog_keys shard {shard}/{CATALOG_SHARDS} didn't run:\n{stdout}\n{stderr}"
+        );
+    }
+}
+
+fn settings_catalog_keys_shard(shard: usize) {
+    // `activateClaudiusWorkspace`: the world's workspace.
+    let w = world_env(test_bins::fake_claude(), &["Claudius"], false, &[]);
+    let mut app = app();
+    probe::enable();
+    let cases = cases();
     for (n, case) in cases.iter().enumerate() {
-        eprintln!("settings_catalog_keys: {}", case.spec);
+        if n % CATALOG_SHARDS != shard {
+            continue;
+        }
+        eprintln!(
+            "settings_catalog_keys[{shard}/{CATALOG_SHARDS}]: {}",
+            case.spec
+        );
         run_case(&mut app, &w, n, case);
     }
     w.shutdown();

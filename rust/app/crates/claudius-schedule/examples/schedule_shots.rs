@@ -32,8 +32,9 @@ mod shots {
     use claudius_schedule::view::{Field, ScheduleScreen};
     use claudius_select::Answer;
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
-        WindowBounds, WindowOptions, point, px, size,
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext,
+        KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, Window, WindowBounds, WindowOptions,
+        point, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -216,6 +217,52 @@ mod shots {
         ]
     }
 
+    /// The keyboard-focus shot (U22i2): the name, the scene it is shot over,
+    /// and how many Tabs from the top of the page.
+    const FOCUS: [(&str, &str, usize); 1] = [
+        // The header's New job button: accent fill, so the ring is the
+        // foreground's.
+        ("focus-new-job", "jobs", 3),
+    ];
+
+    /// A key's press and release, as the keyboard sends them (so a focus it
+    /// moves is a keyboard focus, and draws its ring).
+    fn press(
+        cx: &mut HeadlessAppContext,
+        handle: AnyWindowHandle,
+        key: &'static str,
+    ) -> anyhow::Result<()> {
+        let keystroke = Keystroke::parse(key)?;
+        cx.update_window(handle, |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::KeyDown(KeyDownEvent {
+                    keystroke: keystroke.clone(),
+                    is_held: false,
+                    prefer_character_input: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+        })?;
+        draw(cx, handle)
+    }
+
+    /// The keyboard focus on the page's `tabs`-th tab stop (from 2: the
+    /// first comes from `focus_next`, since gpui-kit's Tab binding needs a
+    /// focused element, and the rest from the Tab key).
+    fn tab_to(
+        cx: &mut HeadlessAppContext,
+        handle: AnyWindowHandle,
+        tabs: usize,
+    ) -> anyhow::Result<()> {
+        cx.update_window(handle, |_, window, cx| window.focus_next(cx))?;
+        draw(cx, handle)?;
+        for _ in 1..tabs {
+            press(cx, handle, "tab")?;
+        }
+        Ok(())
+    }
+
     fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
         for _ in 0..4 {
             cx.run_until_parked();
@@ -228,7 +275,12 @@ mod shots {
         Ok(())
     }
 
-    fn shoot(theme: ThemeName, scene: &Scene, out: &Path) -> anyhow::Result<PathBuf> {
+    fn shoot(
+        theme: ThemeName,
+        scene: &Scene,
+        focus: Option<(&str, usize)>,
+        out: &Path,
+    ) -> anyhow::Result<PathBuf> {
         let mut cx = HeadlessAppContext::with_platform(
             Arc::new(AppleTextSystem::new()),
             Arc::new(IconAssets),
@@ -277,8 +329,12 @@ mod shots {
             fixture.push(msg);
             draw(&mut cx, handle)?;
         }
+        if let Some((_, tabs)) = focus {
+            tab_to(&mut cx, handle, tabs)?;
+        }
         let image = cx.capture_screenshot(handle)?;
-        let path = out.join(format!("{}-schedule-{}.png", theme.id(), scene.name));
+        let name = focus.map_or(scene.name, |(name, _)| name);
+        let path = out.join(format!("{}-schedule-{name}.png", theme.id()));
         image.save(&path)?;
         Ok(path)
     }
@@ -291,7 +347,15 @@ mod shots {
         std::fs::create_dir_all(&out)?;
         for theme in [ThemeName::Light, ThemeName::Dark] {
             for scene in scenes() {
-                let path = shoot(theme, &scene, &out)?;
+                let path = shoot(theme, &scene, None, &out)?;
+                println!("{}", path.display());
+            }
+            for (name, base, tabs) in FOCUS {
+                let scene = scenes()
+                    .into_iter()
+                    .find(|s| s.name == base)
+                    .expect("the focus shot's scene");
+                let path = shoot(theme, &scene, Some((name, tabs)), &out)?;
                 println!("{}", path.display());
             }
         }
