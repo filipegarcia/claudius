@@ -1,6 +1,7 @@
-import { promises as fs } from "node:fs";
+import { createReadStream, promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, sep } from "node:path";
+import { createInterface } from "node:readline";
 import { encodeProjectDir } from "./auto-memory";
 import { closeDb, openDb, type DB } from "./db";
 import { PathInjectionError } from "./safe-path";
@@ -35,6 +36,11 @@ import { isHistoryWorthyDbRow } from "@/lib/shared/session-history";
  * The DB is merged rather than renamed so moving into a folder that already
  * has Claudius history keeps both sides (rows already present in the
  * destination win on key conflicts).
+ *
+ * CC 2.1.352 parity — the encoding is lossy (`/x/my-app` and `/x/my_app`
+ * share one project dir), so a transcript in the dir isn't necessarily ours.
+ * Each one's recorded cwd is checked first; a similar-path sibling's
+ * transcripts, DB rows and assets are left where they are.
  */
 
 const SESSION_JSONL_RE =
@@ -74,6 +80,57 @@ async function pathExists(p: string): Promise<boolean> {
 }
 
 /**
+ * CC 2.1.352 parity — the root a transcript belongs to, as the SDK sees it:
+ * the last `{"type":"relocated"}` stamp's `relocatedCwd` wins, otherwise the
+ * first line that records a `cwd`. Null when nothing is recorded.
+ *
+ * Streams the file line by line (a huge pasted-image line ahead of the first
+ * `cwd` mustn't truncate the read) and only parses lines that can matter.
+ */
+async function recordedTranscriptCwd(file: string): Promise<string | null> {
+  const base = projectsBase();
+  if (!file.startsWith(base + sep)) throw new PathInjectionError("transcript escapes base");
+  let firstCwd: string | null = null;
+  let relocatedCwd: string | null = null;
+  const rl = createInterface({
+    input: createReadStream(file, { encoding: "utf8" }),
+    crlfDelay: Infinity,
+  });
+  try {
+    for await (const line of rl) {
+      const maybeStamp = line.includes('"relocated"');
+      if (!maybeStamp && (firstCwd !== null || !line.includes('"cwd"'))) continue;
+      let entry: unknown;
+      try {
+        entry = JSON.parse(line);
+      } catch {
+        continue; // torn / partial line
+      }
+      if (!entry || typeof entry !== "object") continue;
+      const e = entry as { type?: unknown; cwd?: unknown; relocatedCwd?: unknown };
+      if (e.type === "relocated" && typeof e.relocatedCwd === "string") {
+        relocatedCwd = e.relocatedCwd;
+      } else if (firstCwd === null && typeof e.cwd === "string") {
+        firstCwd = e.cwd;
+      }
+    }
+  } finally {
+    rl.close();
+  }
+  return relocatedCwd ?? firstCwd;
+}
+
+/**
+ * CC 2.1.352 parity — whether the transcript at `file` belongs to `root`
+ * rather than to another project whose path encodes to the same dir. One
+ * that records no cwd at all counts as ours (the pre-fix behaviour).
+ */
+async function transcriptBelongsTo(file: string, root: string): Promise<boolean> {
+  const cwd = await recordedTranscriptCwd(file);
+  return cwd === null || resolve(cwd) === resolve(root);
+}
+
+/**
  * Session ids recorded for `root`: every transcript on disk plus DB-only rows
  * (a session renamed before its first turn flushed has a DB row but no JSONL).
  *
@@ -99,7 +156,13 @@ export async function listWorkspaceSessionIds(
   }
   for (const name of names) {
     const m = SESSION_JSONL_RE.exec(name);
-    if (m) ids.add(m[1]);
+    if (!m) continue;
+    // CC 2.1.352 parity — skip a similar-path sibling's transcripts
+    // (`my_app` when counting `my-app`); unreadable ones count as ours.
+    const file = resolve(dir, name);
+    if (!file.startsWith(base + sep)) continue;
+    if (!(await transcriptBelongsTo(file, root).catch(() => true))) continue;
+    ids.add(m[1]);
   }
   if (names.includes(DB_FILE)) {
     const db = await openDb(root, "readonly").catch(() => null);
@@ -135,6 +198,17 @@ async function moveDirMerging(src: string, dst: string): Promise<void> {
   }
   await fs.cp(src, dst, { recursive: true, force: false, errorOnExist: false });
   await fs.rm(src, { recursive: true, force: true });
+}
+
+/**
+ * CC 2.1.352 parity — copy a directory into the destination, leaving the
+ * source intact. Used for the content-addressed `assets/` store when another
+ * project's transcripts share the source dir and may still reference it.
+ */
+async function copyDirMerging(src: string, dst: string): Promise<void> {
+  const base = projectsBase();
+  if (!dst.startsWith(base + sep)) throw new PathInjectionError("destination escapes base");
+  await fs.cp(src, dst, { recursive: true, force: false, errorOnExist: false });
 }
 
 /** Append the SDK's `relocated` stamp, making sure it starts on its own line. */
@@ -188,17 +262,67 @@ function rekeyCwdColumns(db: DB, fromRoot: string, toRoot: string): void {
 type ColumnInfo = { name: string; type: string; pk: number };
 
 /**
+ * CC 2.1.352 parity — whether the DB holds rows for a similar-path sibling
+ * root (one that encodes to the same project dir as `root` but isn't it).
+ * Catches siblings that only have DB state (a DB-only session, a commit
+ * draft) and no transcript on disk.
+ */
+function hasSimilarPathRows(db: DB, root: string): boolean {
+  const encoded = encodeProjectDir(root);
+  const tables = db
+    .prepare(
+      `SELECT name FROM sqlite_master
+        WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`,
+    )
+    .all() as { name: string }[];
+  for (const { name } of tables) {
+    const hasCwd = db
+      .prepare("SELECT 1 FROM pragma_table_info(?, 'main') WHERE name = 'cwd'")
+      .get(name);
+    if (!hasCwd) continue;
+    const rows = db
+      .prepare(`SELECT DISTINCT cwd FROM ${quoteIdent(name)} WHERE cwd IS NOT NULL AND cwd <> ?`)
+      .all(root) as { cwd: unknown }[];
+    for (const { cwd } of rows) {
+      if (typeof cwd !== "string") continue;
+      if (encodeProjectDir(cwd) === encoded && resolve(cwd) !== resolve(root)) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Copy every row of the old workspace DB into the new one, then delete the
  * old file. Both sides are migrated to the current schema first so their
  * column sets line up; the column intersection is still used so a DB written
  * by a newer build doesn't break the copy.
+ *
+ * CC 2.1.352 parity — when the source DB is shared with a similar-path
+ * sibling project (`my_app` next to `my-app`: `siblingTranscripts`, or rows
+ * recorded for such a root), only rows
+ * belonging to `fromRoot` are carried over (and removed from the source):
+ *   - tables with a `session_id` column → rows for our sessions (owned
+ *     transcripts plus DB-only `sessions` rows recorded for fromRoot)
+ *   - other tables with a `cwd` column (sessions, commit_drafts) → `cwd = fromRoot`
+ *   - `assets` → the hashes the copied `asset_uses` rows reference (copied,
+ *     not removed — the sibling may reference the same content)
+ *   - anything else (ui_state, db_agents, mcp_*) is shared state and stays
+ * and the source file is never unlinked.
  */
-async function mergeDb(fromRoot: string, toRoot: string, fromDbFile: string): Promise<void> {
+async function mergeDb(
+  fromRoot: string,
+  toRoot: string,
+  fromDbFile: string,
+  ownedTranscriptIds: string[],
+  siblingTranscripts: boolean,
+): Promise<void> {
   // Bring the source schema up to date, then release it — the cached
   // handles must not outlive the file we're about to delete.
   closeDb(fromRoot);
-  await openDb(fromRoot);
+  const srcDb = await openDb(fromRoot);
+  const shared = siblingTranscripts || hasSimilarPathRows(srcDb, fromRoot);
   closeDb(fromRoot);
+  const ownedIds = shared ? ownedTranscriptIds : null;
 
   const dst = await openDb(toRoot);
   dst.prepare("ATTACH DATABASE ? AS reloc_src").run(fromDbFile);
@@ -207,12 +331,29 @@ async function mergeDb(fromRoot: string, toRoot: string, fromDbFile: string): Pr
       // asset_uses → assets is a real FK; defer checks to COMMIT so table
       // order doesn't matter.
       dst.pragma("defer_foreign_keys = ON");
+      if (ownedIds) {
+        // Moved transcripts plus DB-only sessions recorded for fromRoot.
+        dst.exec("CREATE TEMP TABLE IF NOT EXISTS reloc_ids (id TEXT PRIMARY KEY)");
+        dst.exec("DELETE FROM temp.reloc_ids");
+        const insId = dst.prepare("INSERT OR IGNORE INTO temp.reloc_ids (id) VALUES (?)");
+        for (const id of ownedIds) insId.run(id);
+        const hasSessions = dst
+          .prepare("SELECT 1 FROM reloc_src.sqlite_master WHERE type = 'table' AND name = 'sessions'")
+          .get();
+        if (hasSessions) {
+          dst
+            .prepare("INSERT OR IGNORE INTO temp.reloc_ids (id) SELECT id FROM reloc_src.sessions WHERE cwd = ?")
+            .run(fromRoot);
+        }
+      }
       const tables = dst
         .prepare(
           `SELECT name FROM reloc_src.sqlite_master
             WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_meta'`,
         )
         .all() as { name: string }[];
+      const srcTableNames = new Set(tables.map((t) => t.name));
+      const sourceDeletes: { sql: string; params: string[] }[] = [];
       for (const { name } of tables) {
         const dstCols = dst
           .prepare("SELECT name, type, pk FROM pragma_table_info(?, 'main')")
@@ -236,14 +377,45 @@ async function mergeDb(fromRoot: string, toRoot: string, fromDbFile: string): Pr
         if (cols.length === 0) continue;
         const list = cols.join(", ");
         const t = quoteIdent(name);
-        dst.exec(`INSERT OR IGNORE INTO main.${t} (${list}) SELECT ${list} FROM reloc_src.${t}`);
+        if (!ownedIds) {
+          dst.exec(`INSERT OR IGNORE INTO main.${t} (${list}) SELECT ${list} FROM reloc_src.${t}`);
+          continue;
+        }
+        // CC 2.1.352 parity — row-level copy of fromRoot's rows only.
+        const conds: string[] = [];
+        const params: string[] = [];
+        if (srcCols.has("session_id")) conds.push("session_id IN (SELECT id FROM temp.reloc_ids)");
+        if (srcCols.has("cwd")) {
+          conds.push("cwd = ?");
+          params.push(fromRoot);
+        }
+        // Assets are content-addressed and may be shared with the sibling:
+        // copy the ones our sessions use, never remove them from the source.
+        let removeFromSource = conds.length > 0;
+        if (conds.length === 0 && name === "assets" && srcTableNames.has("asset_uses")) {
+          conds.push(
+            "hash IN (SELECT asset_hash FROM reloc_src.asset_uses WHERE session_id IN (SELECT id FROM temp.reloc_ids))",
+          );
+          removeFromSource = false;
+        }
+        if (conds.length === 0) continue; // shared state (ui_state, db_agents, mcp_*)
+        const where = conds.join(" OR ");
+        dst
+          .prepare(`INSERT OR IGNORE INTO main.${t} (${list}) SELECT ${list} FROM reloc_src.${t} WHERE ${where}`)
+          .run(...params);
+        if (removeFromSource) sourceDeletes.push({ sql: `DELETE FROM reloc_src.${t} WHERE ${where}`, params });
       }
+      // Only after every copy — the assets filter reads reloc_src.asset_uses.
+      for (const d of sourceDeletes) dst.prepare(d.sql).run(...d.params);
       rekeyCwdColumns(dst, fromRoot, toRoot);
     })();
   } finally {
+    if (ownedIds) dst.exec("DROP TABLE IF EXISTS temp.reloc_ids");
     dst.exec("DETACH DATABASE reloc_src");
   }
 
+  // CC 2.1.352 parity — a shared DB still holds the sibling's rows.
+  if (ownedIds) return;
   for (const suffix of ["", "-wal", "-shm"]) {
     await fs.unlink(fromDbFile + suffix).catch((err: unknown) => {
       if (!isNotFound(err)) throw err;
@@ -287,13 +459,25 @@ export async function relocateWorkspaceSessions(
   }
   if (!sameDir) await fs.mkdir(toDir, { recursive: true });
 
+  // CC 2.1.352 parity — transcripts of a similar-path sibling project that
+  // share this encoded dir (`my_app` when moving `my-app`) are left alone:
+  // not moved, not stamped, and they keep the shared DB/assets in place.
+  let foreignLeft = false;
+  const ownedIds: string[] = [];
+
   for (const name of names) {
     const m = SESSION_JSONL_RE.exec(name);
     if (!m) continue;
     const sessionId = m[1];
     const src = resolve(fromDir, name);
     const dst = resolve(toDir, name);
-    if (!dst.startsWith(base + sep)) continue;
+    if (!src.startsWith(base + sep) || !dst.startsWith(base + sep)) continue;
+    // Unreadable → treat as ours (the pre-fix behaviour).
+    if (!(await transcriptBelongsTo(src, fromRoot).catch(() => true))) {
+      foreignLeft = true;
+      continue;
+    }
+    ownedIds.push(sessionId);
     try {
       if (!sameDir) {
         if (await pathExists(dst)) {
@@ -314,7 +498,10 @@ export async function relocateWorkspaceSessions(
 
   if (!sameDir && names.includes("assets")) {
     try {
-      await moveDirMerging(resolve(fromDir, "assets"), resolve(toDir, "assets"));
+      // CC 2.1.352 parity — the sibling's sessions may reference the same
+      // content-addressed files; copy rather than move when they stay behind.
+      if (foreignLeft) await copyDirMerging(resolve(fromDir, "assets"), resolve(toDir, "assets"));
+      else await moveDirMerging(resolve(fromDir, "assets"), resolve(toDir, "assets"));
     } catch (err) {
       // Chat images referenced by moved sessions stay behind; the sessions
       // themselves are fine. Surface it alongside any DB error.
@@ -328,7 +515,9 @@ export async function relocateWorkspaceSessions(
         const db = await openDb(toRoot);
         db.transaction(() => rekeyCwdColumns(db, fromRoot, toRoot))();
       } else {
-        await mergeDb(fromRoot, toRoot, resolve(fromDir, DB_FILE));
+        // CC 2.1.352 parity — a DB shared with a sibling is copied row by
+        // row (only fromRoot's rows) and never unlinked.
+        await mergeDb(fromRoot, toRoot, resolve(fromDir, DB_FILE), ownedIds, foreignLeft);
       }
     } catch (err) {
       result.dataError = result.dataError
@@ -339,7 +528,8 @@ export async function relocateWorkspaceSessions(
 
   // Tidy up an emptied project dir. Anything left (auto-memory, failed
   // transcripts) keeps it alive — rmdir refuses non-empty dirs.
-  if (!sameDir) await fs.rmdir(fromDir).catch(() => {});
+  // CC 2.1.352 parity — and never when a sibling's transcripts remain.
+  if (!sameDir && !foreignLeft) await fs.rmdir(fromDir).catch(() => {});
 
   return result;
 }
