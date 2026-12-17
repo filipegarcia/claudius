@@ -8880,6 +8880,17 @@ export class Session {
    * every other drain behaves as before. Holds clear only on the next
    * successful turn (`drainQueueAfterSuccess`); Send now / send-all send a
    * held row regardless. A fresh enqueue leaves them in place.
+   *
+   * CC 2.1.352 parity — "Fixed cloud sessions starting a turn by themselves
+   * right after you press Stop because a notification was waiting; it is now
+   * read after your next turn". The prompt-resolve drains (permission,
+   * question, elicitation, plan) didn't pass `unlessHeld`, so answering or
+   * dismissing a prompt after Stop — e.g. Dismiss on the docked "auto mode
+   * blocked this" card — sent the message the user had stopped behind and
+   * started a turn nobody asked for. Every drain now honours the hold by
+   * default; `drainQueueAfterSuccess` releases the holds first, so the queue
+   * still drains after the next successful turn. Pass `unlessHeld: false`
+   * only for a drain that should send a held head.
    */
   private async flushQueueIfIdle(opts?: { unlessHeld?: boolean }): Promise<void> {
     if (this.done) return;
@@ -8903,7 +8914,7 @@ export class Session {
       // could have flipped us back to running between the guard above and
       // the popHead below.
       if (!this.isIdleForDispatch()) return;
-      const head = await popQueueHead(this.cwd, this.id, opts?.unlessHeld ? { unlessHeld: true } : undefined);
+      const head = await popQueueHead(this.cwd, this.id, opts?.unlessHeld === false ? undefined : { unlessHeld: true });
       if (!head) return;
       this.queueCache = this.queueCache.filter((r) => r.uuid !== head.uuid);
       this.broadcastQueue();
