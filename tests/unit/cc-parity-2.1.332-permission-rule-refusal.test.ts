@@ -28,7 +28,11 @@ describe("validatePermissionRule — refusals (one per engine error)", () => {
     ["Bash)", "ask", "Malformed Tool(content) rule"],
     ["()", "deny", "Empty parentheses with no tool name"],
     ["Bash()", "deny", "Empty parentheses"],
-    ["mcp__srv__tool(x)", "deny", "MCP rules do not support patterns in parentheses"],
+    // CC 2.1.352 — a deny/ask rule on one MCP tool's parameter now loads
+    // (see cc-parity-2.1.352-mcp-param-rules.test.ts); allow rules and
+    // server-level rules with parentheses are still skipped.
+    ["mcp__srv__tool(x)", "allow", "MCP rules do not support patterns in parentheses"],
+    ["mcp__srv(x)", "deny", "Parentheses in an MCP rule work only in deny and ask rules on one tool, as in mcp__server__tool(param:value)"],
     ["mcp__srv(x)", "allow", "MCP rules do not support patterns in parentheses"],
     ["rm -rf", "deny", "Tool names must start with uppercase"],
     ["bash", "ask", "Tool names must start with uppercase"],
