@@ -1670,3 +1670,128 @@ fn tab_laps_the_form_s_ring_both_ways_through_its_textareas() {
     });
     assert_eq!(texts, ["", "", "", ""]);
 }
+
+// ---- U22k2e: overlay-body fields follow Tab's focus -------------------------
+
+/// Tab, pressed and released, until what `at` finds has its end at
+/// `area`'s end: how many it took. Until then it stays below the area.
+fn tab_until_shown<V: 'static, E: Clone>(
+    ui: &mut Ui<V, E>,
+    area: Bounds<gpui::Pixels>,
+    at: impl Fn(&mut Ui<V, E>) -> Bounds<gpui::Pixels>,
+) -> usize {
+    let mut steps = 0;
+    loop {
+        let b = at(ui);
+        if b.bottom() == area.bottom() {
+            return steps;
+        }
+        assert!(
+            b.bottom() > area.bottom(),
+            "step {steps}: above the end? b={b:?} area={area:?}"
+        );
+        assert!(
+            steps < 120,
+            "never came into view: b={b:?} area={area:?} focused={:?}",
+            ui.focused_field()
+        );
+        ui.press("tab");
+        steps += 1;
+    }
+}
+
+/// The form's single-line `Input` ("Token budget (soft)", under Advanced)
+/// is below the overlay frame's fold in a short window: Tab scrolls its
+/// frame into `ws-form-body` and gives it the keyboard (U22k2e).
+#[test]
+fn tab_scrolls_the_form_s_single_line_field_into_the_overlay() {
+    let mut app = app();
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    ui.click("ws-form-advanced");
+    ui.cx.simulate_resize(size(px(1280.), px(260.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("ws-form-body").unwrap();
+    let frame =
+        |ui: &mut Ui<WorkspaceForm, FormEvent>| ui.cx.debug_bounds("ws-form-task-budget").unwrap();
+    assert!(frame(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, frame);
+    assert!(steps > 0);
+    ui.cx.simulate_input("7");
+    ui.settle();
+    assert_eq!(
+        ui.read(|f| f.model().field(Field::TaskBudget).to_owned()),
+        "7"
+    );
+}
+
+/// The form's icon-letter `Input` (drawn by `icon_picker`) scrolls into
+/// `ws-form-body` when Tab reaches it in a short window (U22k2e).
+#[test]
+fn tab_scrolls_the_form_s_letter_field_into_the_overlay() {
+    let mut app = app();
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    let root = ui.read(|f| f.focus_handle().clone());
+    ui.cx.update(|window, cx| window.focus(&root, cx));
+    ui.cx.simulate_resize(size(px(1280.), px(220.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("ws-form-body").unwrap();
+    let frame = |ui: &mut Ui<WorkspaceForm, FormEvent>| ui.cx.debug_bounds("icon-letter").unwrap();
+    assert!(frame(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, frame);
+    assert!(steps > 0);
+    ui.cx.simulate_input("Z");
+    ui.settle();
+    assert!(
+        ui.read(|f| f.model().icon.letter.contains('Z')),
+        "the letter field Tab focused"
+    );
+}
+
+/// The form's multi-line `Textarea` ("Additional directories", under
+/// Advanced) scrolls into `ws-form-body` when Tab reaches it (U22k2e).
+#[test]
+fn tab_scrolls_the_form_s_textarea_into_the_overlay() {
+    let mut app = app();
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    ui.click("ws-form-advanced");
+    ui.cx.simulate_resize(size(px(1280.), px(260.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("ws-form-body").unwrap();
+    let frame =
+        |ui: &mut Ui<WorkspaceForm, FormEvent>| ui.cx.debug_bounds("ws-form-addl-dirs").unwrap();
+    assert!(frame(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, frame);
+    assert!(steps > 0);
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(
+        ui.read(|f| f.model().field(Field::AddlDirs).to_owned()),
+        "x"
+    );
+}
+
+/// The directory picker's new-folder `Input` scrolls into `dir-picker-body`
+/// when Tab reaches it in a short window (U22k2e).
+#[test]
+fn tab_scrolls_the_picker_s_new_folder_field_into_the_overlay() {
+    let mut app = app();
+    let mut ui = picker(&mut app, FixtureWorkspacesData::demo(), Some(PROJECTS));
+    ui.click("directory-picker-new-folder");
+    // Move focus back to the frame so Tab walks down to the field.
+    let root = ui.read(|p| p.focus_handle().clone());
+    ui.cx.update(|window, cx| window.focus(&root, cx));
+    ui.cx.simulate_resize(size(px(1280.), px(140.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("dir-picker-body").unwrap();
+    let frame = |ui: &mut Ui<DirectoryPicker, PickerEvent>| {
+        ui.cx
+            .debug_bounds("directory-picker-new-folder-name")
+            .unwrap()
+    };
+    assert!(frame(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, frame);
+    assert!(steps > 0);
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(ui.read(|p| p.model().new_name.clone()), "x");
+}

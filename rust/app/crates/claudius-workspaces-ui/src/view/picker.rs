@@ -7,7 +7,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
@@ -209,7 +209,6 @@ impl Render for DirectoryPicker {
         let body = div()
             .flex()
             .flex_col()
-            .min_h_0()
             .child(self.toolbar(&c, cx))
             .child(self.listing(&c, window, cx))
             .child(self.footer(&c, cx));
@@ -424,17 +423,20 @@ impl DirectoryPicker {
             );
         }
         if m.creating {
+            // (Tab's focus scrolls the field's frame into view, U22k2e.)
             let input = self.name_input.as_ref().map(|(i, _)| {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .rounded(px(2.))
-                    .border_1()
-                    .border_color(h(c.border))
-                    .bg(h(c.panel))
-                    .font_family(fonts::MONO)
-                    .debug_selector(|| "directory-picker-new-folder-name".into())
-                    .child(Input::new(i).h(px(24.)).text_size(px(12.)))
+                scroll::field(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .rounded(px(2.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .bg(h(c.panel))
+                        .font_family(fonts::MONO)
+                        .debug_selector(|| "directory-picker-new-folder-name".into())
+                        .child(Input::new(i).h(px(24.)).text_size(px(12.))),
+                )
             });
             let disabled = m.create_disabled();
             list = list.child(

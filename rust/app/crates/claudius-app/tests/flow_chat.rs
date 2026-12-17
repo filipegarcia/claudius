@@ -34,47 +34,20 @@ use std::time::Duration;
 
 use canned::{CannedTransport, Reply};
 use claudius_app::data::ShellData;
-use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::Shell;
 use claudius_client::types::Role;
 use claudius_composer::model::Menu;
 use claudius_core::session_manager::session_manager;
-use claudius_transport::Request;
 use claudius_ui_driver::{Drive as _, app};
 use flow::{
-    LIMIT, box_text, canned_page, close, fill, message_role, messages_saying, open_composer, page,
-    ready_session, row_keys, scroll_metrics, side_routes, spec_backend, wheel,
+    LIMIT, bound_session, box_text, canned_page, clear_open_tabs, close, dev_broadcast, fill,
+    looks_like_a_uuid, message_role, messages_saying, now_ms, open_composer, page, ready_session,
+    row_keys, scroll_metrics, side_routes, spec_backend, wheel,
 };
 use gpui::{Entity, VisualTestContext};
 use serde_json::{Value, json};
 use world::World;
 use world_extra::{own_process, world_env};
-
-/// A request on the engine, as `page.request` sends it from workspace
-/// `ws`'s page.
-fn api(w: &World, ws: &str, req: Request) -> (u16, Value) {
-    let t = w.data.page(ws);
-    let res = w
-        .backend
-        .handle()
-        .block_on(async move { t.fetch(req).await })
-        .unwrap();
-    (
-        res.status,
-        serde_json::from_slice(&res.body).unwrap_or(Value::Null),
-    )
-}
-
-/// `request.put("/api/sessions/open-tabs", {tabs: [], activeId: null})`:
-/// the next page starts with no tab to restore.
-fn clear_open_tabs(w: &World, ws: &str) {
-    let (status, _) = api(
-        w,
-        ws,
-        Request::new("PUT", "/api/sessions/open-tabs").json(r#"{"tabs":[],"activeId":null}"#),
-    );
-    assert_eq!(status, 200);
-}
 
 // ---- turn-status ------------------------------------------------------------
 
@@ -213,17 +186,6 @@ fn turn_status_flow() {
 
 /// `NEAR_BOTTOM_PX` (chat-scroll-pin.spec.ts:33), MessageList.tsx's.
 const NEAR_BOTTOM_PX: f32 = 80.;
-
-/// `POST /api/sessions/<id>/dev-broadcast` with `{event}`: the route is
-/// `Session::broadcast` behind the dev gate (claudius-server
-/// `sessions.rs` `dev_broadcast`), and the in-process engine keeps the dev
-/// routes off, so the port calls the session's `broadcast` itself.
-fn dev_broadcast(session_id: &str, event: Value) {
-    let s = session_manager()
-        .get(session_id)
-        .unwrap_or_else(|| panic!("dev-broadcast should succeed for {session_id}"));
-    s.broadcast(event);
-}
 
 /// The event's `at`, when the spec passes one.
 fn stamped(mut event: Value, at: Option<u64>) -> Value {
@@ -696,34 +658,6 @@ fn sse_stream_recovery_flow() {
 
 // ---- session-resume ---------------------------------------------------------
 
-/// `waitForBoundSession` (session-resume.spec.ts:5-12): the session the
-/// page's URL names (`?session=<id>`), which the chat writes once it is
-/// bound. A page that restored its tab (U23) rests on the session without
-/// a URL of its own: the strip's bound tab names it.
-fn bound_session(shell: &Entity<Shell>, cx: &mut VisualTestContext, ws: &str) -> Option<String> {
-    cx.read(|cx| {
-        let s = shell.read(cx);
-        let in_url = match s.state().route() {
-            Route::Workspace {
-                page: WorkspacePage::Chat { session },
-                ..
-            } => session.clone(),
-            _ => None,
-        };
-        let resting = s.live_chat().and_then(|c| c.resting()).map(|r| r.session);
-        let bound = s.state().strip(ws)?.bound().map(str::to_owned)?;
-        (in_url.as_ref() == Some(&bound) || resting.as_ref() == Some(&bound)).then_some(bound)
-    })
-}
-
-/// `^[0-9a-f-]{36}$`.
-fn looks_like_a_uuid(id: &str) -> bool {
-    id.len() == 36
-        && id
-            .bytes()
-            .all(|b| b == b'-' || b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
 /// The sessions the engine holds, by id.
 fn engine_sessions() -> Vec<String> {
     let mut ids: Vec<String> = session_manager()
@@ -1100,14 +1034,6 @@ fn send_failed_restore_flow() {
 }
 
 // ---- the queue specs --------------------------------------------------------
-
-/// `Date.now()` as the specs' `NOW`.
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64
-}
 
 /// A `queue:updated` event with `rows` (`(uuid, text)`), as the specs
 /// write it.

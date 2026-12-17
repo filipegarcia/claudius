@@ -7,7 +7,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role};
+use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role, scroll};
 use claudius_gpui_theme::fonts;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -144,11 +144,14 @@ pub fn icon_section_with(
                         .a11y(),
                 );
             }
+            // (Tab's focus scrolls the letter field's frame into view, U22k2e.)
             let field = letter.map(|i| {
-                input_frame("icon-letter", c)
-                    .w(px(64.))
-                    .font_family(fonts::MONO)
-                    .child(Input::new(i).h(px(24.)).text_size(px(12.)))
+                scroll::field(
+                    input_frame("icon-letter", c)
+                        .w(px(64.))
+                        .font_family(fonts::MONO)
+                        .child(Input::new(i).h(px(24.)).text_size(px(12.))),
+                )
             });
             div()
                 .mt(px(8.))

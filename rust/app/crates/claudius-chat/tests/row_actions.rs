@@ -640,3 +640,107 @@ fn a_replaced_restore_drops_its_late_reply_and_a_prompt_that_left_takes_its_dial
     assert!(drawn(cx, "user-message-rewind"));
     assert!(!drawn(cx, "user-copy"));
 }
+
+/// How often the view asks to redraw while the clock runs `ms` in 10 ms
+/// steps (each step drawn, as a real frame loop would).
+fn redraws(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, ms: u64) -> usize {
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let c = count.clone();
+    let sub = cx.update(|_, cx| {
+        cx.observe(view, move |_, _| {
+            c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        })
+    });
+    for _ in 0..ms / 10 {
+        cx.executor().advance_clock(Duration::from_millis(10));
+        settle(cx);
+    }
+    drop(sub);
+    count.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[test]
+fn working_row_spinner_animates_and_respects_reduced_motion() {
+    let mut app = app();
+    let src = Arc::new(Source::default());
+    let (view, cx) = open(&mut app, &src, vec![]);
+    assert!(!drawn(cx, "working-row-spinner"));
+    assert_eq!(redraws(&view, cx, 100), 0);
+
+    // Pending while connected: Loader2 spins (`with_animation` 1s repeat).
+    src.set(|s| s.pending = true);
+    settle(cx);
+    assert!(drawn(cx, "working-row-spinner"));
+    assert!(redraws(&view, cx, 200) > 0, "working spinner animates");
+    cx.executor().advance_clock(Duration::from_millis(1_100));
+    settle(cx);
+    assert!(
+        redraws(&view, cx, 200) > 0,
+        "working spinner repeats past 1s"
+    );
+
+    // Disconnected swaps to the static WifiOff icon and stops spinning.
+    src.set(|s| s.stream_status = "reconnecting");
+    settle(cx);
+    assert!(drawn(cx, "working-row-disconnected"));
+    assert!(!drawn(cx, "working-row-spinner"));
+    assert!(redraws(&view, cx, 100) <= 1);
+    assert_eq!(redraws(&view, cx, 200), 0, "disconnected icon is static");
+
+    // Reconnected: spinner returns, and reduced motion stills it.
+    src.set(|s| s.stream_status = "connected");
+    settle(cx);
+    assert!(drawn(cx, "working-row-spinner"));
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    settle(cx);
+    assert!(drawn(cx, "working-row-spinner"));
+    assert!(redraws(&view, cx, 100) <= 1);
+    assert_eq!(redraws(&view, cx, 200), 0, "reduced motion stills spinner");
+
+    // Turn ends: spinner unmounts.
+    src.set(|s| s.pending = false);
+    settle(cx);
+    assert!(!drawn(cx, "working-row-spinner"));
+}
+
+#[test]
+fn restore_files_spinner_animates_while_loading_and_respects_reduced_motion() {
+    let mut app = app();
+    let src = Arc::new(Source::default());
+    let (view, cx) = open(&mut app, &src, vec![]);
+    view.update(cx, |v, cx| v.set_hovered("m:u1", true, cx));
+    settle(cx);
+    assert!(drawn(cx, "restore-files-button"));
+    assert!(!drawn(cx, "restore-files-spinner"));
+    assert_eq!(redraws(&view, cx, 100), 0);
+
+    // Loading: History swaps to spinning Loader2.
+    click(cx, "restore-files-button");
+    assert!(drawn(cx, "restore-files-spinner"));
+    assert!(redraws(&view, cx, 200) > 0, "restore spinner animates");
+    cx.executor().advance_clock(Duration::from_millis(1_100));
+    settle(cx);
+    assert!(
+        redraws(&view, cx, 200) > 0,
+        "restore spinner repeats past 1s"
+    );
+
+    // Reduced motion keeps the icon rendered but stills the animation.
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    settle(cx);
+    assert!(drawn(cx, "restore-files-spinner"));
+    assert!(redraws(&view, cx, 100) <= 1);
+    assert_eq!(redraws(&view, cx, 200), 0, "reduced motion stills spinner");
+
+    // Reply lands: back to static History, no redraws even with motion on.
+    cx.update(|_, cx| cx.set_reduce_motion(false));
+    src.reply(
+        200,
+        r#"{"result":{"canRewind":true,"filesChanged":["src/a.ts"]}}"#,
+    );
+    settle(cx);
+    assert!(drawn(cx, "restore-files-preview"));
+    assert!(!drawn(cx, "restore-files-spinner"));
+    assert!(redraws(&view, cx, 100) <= 1);
+    assert_eq!(redraws(&view, cx, 200), 0, "spinner stops after loading");
+}

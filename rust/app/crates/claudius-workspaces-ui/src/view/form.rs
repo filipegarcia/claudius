@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, scroll, tab_leaves};
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
@@ -602,27 +602,32 @@ impl WorkspaceForm {
     fn line(&self, field: Field, c: &Colors, mono: bool) -> AnyElement {
         let sel = format!("ws-form-{}", field_slug(field));
         let name = field_name(field);
+        // (Tab's focus scrolls a field's frame into view, U22k2e.)
         match self.inputs.get(&field) {
-            Some(Text::Line(i)) => input_frame(sel, c)
-                .when(mono, |d| d.font_family(fonts::MONO))
-                .child(
-                    Input::new(i)
-                        .h(px(28.))
-                        .text_size(px(12.))
-                        .when_some(name, |i, name| i.aria_label(name)),
-                )
-                .into_any_element(),
+            Some(Text::Line(i)) => scroll::field(
+                input_frame(sel, c)
+                    .when(mono, |d| d.font_family(fonts::MONO))
+                    .child(
+                        Input::new(i)
+                            .h(px(28.))
+                            .text_size(px(12.))
+                            .when_some(name, |i, name| i.aria_label(name)),
+                    ),
+            )
+            .into_any_element(),
             // Tab and Shift-Tab leave the field, as the `<textarea>`s
             // (WorkspaceForm.tsx:659, :724, :733, :742), and stay in the
             // dialog (U22i1).
-            Some(Text::Area(i)) => tab_leaves(input_frame(sel, c))
-                .when(mono, |d| d.font_family(fonts::MONO))
-                .child(
-                    Textarea::new(i)
-                        .text_size(px(12.))
-                        .when_some(name, |i, name| i.aria_label(name)),
-                )
-                .into_any_element(),
+            Some(Text::Area(i)) => scroll::field(
+                tab_leaves(input_frame(sel, c))
+                    .when(mono, |d| d.font_family(fonts::MONO))
+                    .child(
+                        Textarea::new(i)
+                            .text_size(px(12.))
+                            .when_some(name, |i, name| i.aria_label(name)),
+                    ),
+            )
+            .into_any_element(),
             None => div().into_any_element(),
         }
     }

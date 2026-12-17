@@ -8,10 +8,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_app::data::ShellData;
+use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::store::LocalStore;
 use claudius_client::types::Role;
+use claudius_core::session_manager::session_manager;
 use claudius_gpui_theme::ThemeName;
+use claudius_transport::Request;
 use claudius_ui_driver::Drive as _;
 use gpui::{
     Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase,
@@ -62,6 +65,99 @@ pub fn canned_page<'a>(
 pub fn close(cx: &mut VisualTestContext) {
     cx.update(|window, _| window.remove_window());
     cx.run_until_parked();
+}
+
+/// A request on the engine, as `page.request` sends it from workspace `ws`'s
+/// page.
+pub fn api(w: &World, ws: &str, req: Request) -> (u16, Value) {
+    let t = w.data.page(ws);
+    let res = w
+        .backend
+        .handle()
+        .block_on(async move { t.fetch(req).await })
+        .unwrap();
+    (
+        res.status,
+        serde_json::from_slice(&res.body).unwrap_or(Value::Null),
+    )
+}
+
+/// `request.put("/api/sessions/open-tabs", {tabs: [], activeId: null, pinned:
+/// []})`: the next page starts with no tab to restore.
+pub fn clear_open_tabs(w: &World, ws: &str) {
+    let (status, _) = api(
+        w,
+        ws,
+        Request::new("PUT", "/api/sessions/open-tabs")
+            .json(r#"{"tabs":[],"activeId":null,"pinned":[]}"#),
+    );
+    assert_eq!(status, 200);
+}
+
+/// The session the page is bound to (`waitForBoundSession`): the one the
+/// page's URL names (`?session=<id>`), which the chat writes once it is
+/// bound. A page that restored its tab (U23) rests on the session without a
+/// URL of its own: the strip's bound tab names it.
+pub fn bound_session(
+    shell: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    ws: &str,
+) -> Option<String> {
+    cx.read(|cx| {
+        let s = shell.read(cx);
+        let in_url = match s.state().route() {
+            Route::Workspace {
+                page: WorkspacePage::Chat { session },
+                ..
+            } => session.clone(),
+            _ => None,
+        };
+        let resting = s.live_chat().and_then(|c| c.resting()).map(|r| r.session);
+        let bound = s.state().strip(ws)?.bound().map(str::to_owned)?;
+        (in_url.as_ref() == Some(&bound) || resting.as_ref() == Some(&bound)).then_some(bound)
+    })
+}
+
+/// `^[0-9a-f-]{36}$`.
+pub fn looks_like_a_uuid(id: &str) -> bool {
+    id.len() == 36
+        && id
+            .bytes()
+            .all(|b| b == b'-' || b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// `waitForBoundSession(page, {not})`: the bound session, once it isn't
+/// `not`. `^[0-9a-f-]{36}$`, as the specs check.
+pub fn wait_for_bound_session(
+    shell: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    ws: &str,
+    not: Option<&str>,
+) -> String {
+    let id = cx.wait_until_real("the bound session", LIMIT, |cx| {
+        bound_session(shell, cx, ws).filter(|id| Some(id.as_str()) != not)
+    });
+    assert!(looks_like_a_uuid(&id), "{id}");
+    id
+}
+
+/// `POST /api/sessions/<id>/dev-broadcast` with `{event}`: the route is
+/// `Session::broadcast` behind the dev gate (claudius-server `sessions.rs`
+/// `dev_broadcast`), and the in-process engine keeps the dev routes off, so
+/// the port calls the session's `broadcast` itself.
+pub fn dev_broadcast(session_id: &str, event: Value) {
+    let s = session_manager()
+        .get(session_id)
+        .unwrap_or_else(|| panic!("dev-broadcast should succeed for {session_id}"));
+    s.broadcast(event);
+}
+
+/// `Date.now()`.
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
 }
 
 /// The chat specs' own `mockChatBackend(page, events)`: the session POST

@@ -564,6 +564,13 @@ impl SettingsScreen {
         }
     }
 
+    /// The Chat size sliders' states (`(column_rem, text_px)`), once drawn.
+    pub fn chat_sliders(&self) -> Option<(Entity<SliderState>, Entity<SliderState>)> {
+        self.chat_sliders
+            .as_ref()
+            .map(|s| (s.col.clone(), s.text.clone()))
+    }
+
     /// The stored rate-limit threshold (pushed on every shell sync).
     pub fn set_rate_limit_pct(&mut self, pct: u8, cx: &mut Context<Self>) {
         if self.rate_limit_pct != pct {

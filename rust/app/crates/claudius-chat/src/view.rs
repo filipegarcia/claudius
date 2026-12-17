@@ -58,12 +58,12 @@ use gpui_kit::component::text::{MarkdownExtensions, TextView, TextViewState, Tex
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor, Bounds, BoxShadow, Context, Div,
-    Entity, FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image, ImageFormat,
-    InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, MouseButton,
-    ObjectFit, ParentElement as _, Pixels, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task, Window,
-    div, img, list, point, px, relative,
+    Animation, AnimationExt as _, AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor,
+    Bounds, BoxShadow, Context, Div, ElementId, Entity, FocusHandle, FollowMode, FontWeight,
+    HighlightStyle, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, ListAlignment,
+    ListOffset, ListState, MouseButton, ObjectFit, ParentElement as _, Pixels, Render,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    Subscription, Task, Transformation, Window, div, img, list, percentage, point, px, relative,
 };
 
 use crate::cards::{Card, CardKind, FileLink};
@@ -136,6 +136,40 @@ fn tone(c: &Colors, t: Tone) -> Hsla {
 
 fn icon(name: &str, size: f32, color: Hsla) -> Option<Icon> {
     icons::icon(name).map(|i| Icon::new(i).size(px(size)).text_color(color))
+}
+
+/// [`icon`] turning as Tailwind's `animate-spin` (`spin 1s linear
+/// infinite`), in a box a test finds by `selector`; `id` keys the
+/// animation's clock. GPUI stills it under reduced motion, as
+/// `globals.css` does.
+fn spinning_icon(
+    name: &str,
+    size: f32,
+    color: Hsla,
+    id: impl Into<ElementId>,
+    selector: &'static str,
+) -> AnyElement {
+    let icon = match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .with_animation(
+                id,
+                Animation::new(Duration::from_secs(1))
+                    .repeat()
+                    .with_max_fps(claudius_gpui_theme::motion::PULSE_FPS),
+                |icon, delta| icon.transform(Transformation::rotate(percentage(delta))),
+            )
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    };
+    div()
+        .debug_selector(move || selector.into())
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icon)
+        .into_any_element()
 }
 
 fn text_px(d: Div, size: f32, line: f32) -> Div {

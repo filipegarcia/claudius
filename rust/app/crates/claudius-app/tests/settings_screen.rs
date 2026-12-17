@@ -12,11 +12,13 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use claudius_a11y::probe;
 use claudius_app::data::ShellData;
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::route::Route;
 use claudius_app::settings::SettingsScreen;
 use claudius_app::shell::{Appearance, Shell};
+use claudius_app::store::LocalStore;
 use claudius_chat::view::{PROMPT_LEADING, PROMPT_LEADING_2XL, REPLY_LEADING, REPLY_LEADING_2XL};
 use claudius_core::settings_patch::{SettingsPatch, apply_settings_patch};
 use claudius_gpui_theme::ThemeName;
@@ -51,12 +53,24 @@ fn app() -> TestAppContext {
 }
 
 fn open(app: &mut TestAppContext, data: Arc<dyn SettingsData>) -> Ui {
+    open_with_store(app, data, LocalStore::in_memory())
+}
+
+fn open_with_store(app: &mut TestAppContext, data: Arc<dyn SettingsData>, store: LocalStore) -> Ui {
     app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
     let shell_data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
     let (handle, shell) = app
         .update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                cx.new(|cx| Shell::new(shell_data, Appearance::Fixed(ThemeName::Dark), window, cx))
+                cx.new(|cx| {
+                    Shell::with_store(
+                        shell_data,
+                        Appearance::Fixed(ThemeName::Dark),
+                        store,
+                        window,
+                        cx,
+                    )
+                })
             })
         })
         .unwrap();
@@ -1117,6 +1131,68 @@ fn the_chat_size_preview_line_heights_grow_at_the_2xl_breakpoint() {
     assert_eq!(below.1.height, px(REPLY_LEADING));
     assert_eq!(at.1.height, px(REPLY_LEADING_2XL));
     assert_eq!(above, at, "every width from 1536 px");
+}
+
+/// U21c2h: the Settings page opens with the Chat size the shell read from
+/// `localStorage` (`Shell::stored_chat_size`): both sliders' states and their
+/// rendered labels reflect saved `claudius.chatColRem` and
+/// `claudius.chatTextPx` values independently, together, and after clamping.
+#[test]
+fn the_chat_size_sliders_open_with_the_saved_values() {
+    probe::enable();
+    for (saved, want_col, want_text, want_labels) in [
+        (&[][..], 60., 17., ["Column width 60rem", "Body text 17px"]),
+        (
+            &[("claudius.chatColRem", "44")][..],
+            44.,
+            17.,
+            ["Column width 44rem", "Body text 17px"],
+        ),
+        (
+            &[("claudius.chatTextPx", "22")][..],
+            60.,
+            22.,
+            ["Column width 60rem", "Body text 22px"],
+        ),
+        (
+            &[("claudius.chatColRem", "48"), ("claudius.chatTextPx", "20")][..],
+            48.,
+            20.,
+            ["Column width 48rem", "Body text 20px"],
+        ),
+        (
+            &[("claudius.chatColRem", "10"), ("claudius.chatTextPx", "90")][..],
+            36.,
+            48.,
+            ["Column width 36rem", "Body text 48px"],
+        ),
+    ] {
+        let mut app = app();
+        let mut store = LocalStore::in_memory();
+        for (k, v) in saved {
+            store.set(k, v);
+        }
+        let mut ui = open_with_store(&mut app, Arc::new(FixtureSettingsData::demo()), store);
+        ui.tall();
+        let (col, text) = ui
+            .read(SettingsScreen::chat_sliders)
+            .expect("the chat size sliders are drawn");
+        let (col_val, text_val) = ui
+            .cx
+            .read(|cx| (col.read(cx).value().start(), text.read(cx).value().start()));
+        assert_eq!(
+            (col_val, text_val),
+            (want_col, want_text),
+            "slider states for {saved:?}"
+        );
+        let labels: Vec<String> = ui.cx.update(|window, _| {
+            probe::sliders(window)
+                .iter()
+                .map(|s| s.name().unwrap_or_default().to_owned())
+                .collect()
+        });
+        assert_eq!(labels, want_labels, "slider labels for {saved:?}");
+    }
 }
 
 // ---- U29a: the header's Refresh, Raw JSON ⇄ Form and Save --------------------

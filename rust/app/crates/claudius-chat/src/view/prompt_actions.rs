@@ -22,12 +22,12 @@ use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_gpui_theme::fonts;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnchoredPositionMode, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, FontWeight,
-    InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString, Stateful,
+    AnchoredPositionMode, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId,
+    FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Task, Window, anchored, deferred, div, point, px,
 };
 
-use super::{Colors, RowAction, TranscriptView, a, h, icon, step, tip};
+use super::{Colors, RowAction, TranscriptView, a, h, icon, spinning_icon, step, tip};
 use crate::message_actions::{
     self as acts, COPIED_MS, PREVIEW_NOTE, RewindPhase, RewindResult, UNKNOWN_NOTE,
 };
@@ -88,6 +88,7 @@ fn footer_button(
     id: String,
     selector: &'static str,
     icon_name: &str,
+    spin_selector: Option<&'static str>,
     label: &'static str,
     title: &'static str,
     shown: bool,
@@ -101,6 +102,16 @@ fn footer_button(
         (false, false) => 0.0,
     };
     let ring = Ring::from(c.accent);
+    let lead = match spin_selector {
+        Some(spin_sel) => Some(spinning_icon(
+            icon_name,
+            12.,
+            h(c.muted),
+            ElementId::Name(SharedString::from(format!("{id}-spin"))),
+            spin_sel,
+        )),
+        None => icon(icon_name, 12., h(c.muted)).map(IntoElement::into_any_element),
+    };
     div()
         .id(SharedString::from(id))
         .debug_selector(move || {
@@ -127,7 +138,7 @@ fn footer_button(
             d.cursor_pointer().hover(|s| s.text_color(h(c.foreground)))
         })
         .tooltip(tip(title.into()))
-        .children(icon(icon_name, 12., h(c.muted)))
+        .children(lead)
         .child(label)
         .when_some(on, |d, on| d.on_click(on))
         .a11y_disabled(disabled)
@@ -327,6 +338,7 @@ impl TranscriptView {
                 format!("copy-{kind}-{}", u.uuid),
                 "user-copy",
                 if copied { "Check" } else { "Copy" },
+                None,
                 if copied { "Copied" } else { "Copy" },
                 "Copy message",
                 hovered,
@@ -352,6 +364,7 @@ impl TranscriptView {
                 format!("restore-{kind}-{}", u.uuid),
                 "restore-files-button",
                 if loading { "Loader2" } else { "History" },
+                loading.then_some("restore-files-spinner"),
                 "Restore files",
                 "Restore files to their state at this message",
                 hovered,
@@ -372,6 +385,7 @@ impl TranscriptView {
                 format!("fork-{kind}-{}", u.uuid),
                 "user-message-rewind",
                 "Undo2",
+                None,
                 if rewinding {
                     "Forking…"
                 } else {

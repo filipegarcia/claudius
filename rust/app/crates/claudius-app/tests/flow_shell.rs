@@ -47,7 +47,10 @@ use claudius_core::session_manager::session_manager;
 use claudius_transport::{CookieJar, Request, Transport as _};
 use claudius_ui_driver::{Drive as _, app};
 use claudius_workspaces_ui::{TransportWorkspacesData, WorkspacesData};
-use flow::{LIMIT, canned_page, close, messages_saying, page, spec_backend};
+use flow::{
+    LIMIT, api, bound_session, canned_page, clear_open_tabs, close, dev_broadcast, messages_saying,
+    now_ms, page, spec_backend, wait_for_bound_session,
+};
 use futures::FutureExt as _;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{Entity, VisualTestContext, px, size};
@@ -56,21 +59,6 @@ use world::World;
 use world_extra::{own_process, world_env};
 
 // ---- what the specs share -----------------------------------------------------
-
-/// A request on the engine, as `page.request` sends it from workspace
-/// `ws`'s page.
-fn api(w: &World, ws: &str, req: Request) -> (u16, Value) {
-    let t = w.data.page(ws);
-    let res = w
-        .backend
-        .handle()
-        .block_on(async move { t.fetch(req).await })
-        .unwrap();
-    (
-        res.status,
-        serde_json::from_slice(&res.body).unwrap_or(Value::Null),
-    )
-}
 
 /// A request on the engine through the front door's cookie jar, the one the
 /// shell's own workspace calls use (`page.request` shares the browser
@@ -89,63 +77,10 @@ fn front(w: &World, req: Request) -> (u16, Value) {
     )
 }
 
-/// `request.put("/api/sessions/open-tabs", {tabs: [], activeId: null, pinned:
-/// []})`: the next page starts with no tab to restore.
-fn clear_open_tabs(w: &World, ws: &str) {
-    let (status, _) = api(
-        w,
-        ws,
-        Request::new("PUT", "/api/sessions/open-tabs")
-            .json(r#"{"tabs":[],"activeId":null,"pinned":[]}"#),
-    );
-    assert_eq!(status, 200);
-}
-
 /// `page.setViewportSize({width, height})`.
 fn set_viewport(cx: &mut VisualTestContext, width: f32, height: f32) {
     cx.simulate_resize(size(px(width), px(height)));
     cx.settle();
-}
-
-/// The session the page is bound to (`waitForBoundSession`): the one the
-/// page's URL names (`?session=<id>`), which the chat writes once it is
-/// bound. A page that restored its tab (U23) rests on the session without a
-/// URL of its own: the strip's bound tab names it.
-fn bound_session(shell: &Entity<Shell>, cx: &mut VisualTestContext, ws: &str) -> Option<String> {
-    cx.read(|cx| {
-        let s = shell.read(cx);
-        let in_url = match s.state().route() {
-            Route::Workspace {
-                page: WorkspacePage::Chat { session },
-                ..
-            } => session.clone(),
-            _ => None,
-        };
-        let resting = s.live_chat().and_then(|c| c.resting()).map(|r| r.session);
-        let bound = s.state().strip(ws)?.bound().map(str::to_owned)?;
-        (in_url.as_ref() == Some(&bound) || resting.as_ref() == Some(&bound)).then_some(bound)
-    })
-}
-
-/// `waitForBoundSession(page, {not})`: the bound session, once it isn't
-/// `not`. `^[0-9a-f-]{36}$`, as the specs check.
-fn wait_for_bound_session(
-    shell: &Entity<Shell>,
-    cx: &mut VisualTestContext,
-    ws: &str,
-    not: Option<&str>,
-) -> String {
-    let id = cx.wait_until_real("the bound session", LIMIT, |cx| {
-        bound_session(shell, cx, ws).filter(|id| Some(id.as_str()) != not)
-    });
-    assert!(
-        id.len() == 36
-            && id
-                .bytes()
-                .all(|b| b == b'-' || b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-        "{id}"
-    );
-    id
 }
 
 /// `page.goto("/")` on the engine: a page over the store file `store` (the
@@ -266,21 +201,17 @@ fn rename_session(w: &World, ws: &str, session_id: &str, title: &str) {
 }
 
 /// `pushAssistantText` (:48-71): `POST /api/sessions/<id>/dev-broadcast`.
-/// The route is `Session::broadcast` behind the dev gate (claudius-server
-/// `sessions.rs` `dev_broadcast`), and the in-process engine keeps the dev
-/// routes off, so the port calls the session's `broadcast` itself (as
-/// `flow_chat.rs` does).
 fn push_assistant_text(session_id: &str, text: &str, uuid: &str) {
-    let s = session_manager()
-        .get(session_id)
-        .unwrap_or_else(|| panic!("dev-broadcast should succeed for {session_id}"));
-    s.broadcast(json!({"type": "sdk", "message": {
-        "type": "assistant", "uuid": uuid, "parent_tool_use_id": null,
-        "message": {
-            "model": "claude-sonnet-4-6",
-            "content": [{"type": "text", "text": text}],
-        },
-    }}));
+    dev_broadcast(
+        session_id,
+        json!({"type": "sdk", "message": {
+            "type": "assistant", "uuid": uuid, "parent_tool_use_id": null,
+            "message": {
+                "model": "claude-sonnet-4-6",
+                "content": [{"type": "text", "text": text}],
+            },
+        }}),
+    );
 }
 
 /// `forceReap` (:76-82): `POST /api/sessions/<id>/dev-reap`, which is the
@@ -715,6 +646,7 @@ fn session_tabs_overflow_flow() {
     // :78-81: the popover lists exactly the hidden ones.
     cx.click("session-tabs-overflow");
     assert!(cx.read(|cx| shell.read(cx).overflow_open()));
+    assert!(cx.drawn("tabs-overflow-menu"));
     let menu = node(cx, "tabs-overflow-menu").expect("session-tabs-overflow-menu");
     assert_eq!(
         menu.name(),
@@ -741,6 +673,7 @@ fn session_tabs_overflow_flow() {
     cx.click(&items[0]);
     // :91: the menu closes after the pick.
     assert!(!cx.read(|cx| shell.read(cx).overflow_open()));
+    assert!(!cx.drawn("tabs-overflow-menu"));
     assert!(node(cx, "tabs-overflow-menu").is_none());
     // :94-99: the picked tab is active and visible in the strip.
     wait_for_bound_session(&shell, cx, &ws, None);
@@ -1031,14 +964,6 @@ fn readable_page<'a>(
     shell.update(cx, |s, cx| s.open_deep_links(link, cx));
     cx.settle();
     (shell, cx)
-}
-
-/// `Date.now()`.
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64
 }
 
 #[test]

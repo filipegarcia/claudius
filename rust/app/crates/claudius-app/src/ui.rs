@@ -1605,6 +1605,7 @@ fn overflow_menu(
     deferred(
         div()
             .id("tabs-overflow-menu")
+            .debug_selector(|| "tabs-overflow-menu".into())
             .role(Role::Group)
             .aria_label(format!("Hidden tabs ({})", hidden.len()))
             .key_context(HIDDEN_TABS_CONTEXT)

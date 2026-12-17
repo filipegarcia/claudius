@@ -23,13 +23,14 @@ use claudius_client::state::ChatState;
 use claudius_gpui_theme::fonts;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Div, FontWeight, HighlightStyle, InteractiveElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Task, Window, div, px,
+    Context, Div, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText,
+    Task, Window, div, px,
 };
 use indexmap::IndexSet;
 use serde_json::Value;
 
-use super::{Colors, RowAction, TranscriptView, a, h, icon, step, text_px, tip};
+use super::{Colors, RowAction, TranscriptView, a, h, icon, spinning_icon, step, text_px, tip};
 use crate::rows::{Placeholder, Row};
 use crate::spinner::{self, Line, STATUS_LINK_TEXT, SpinnerTip, TIP_INTERVAL_MS};
 use crate::tips::{self, Tip, TipContext};
@@ -301,14 +302,22 @@ impl TranscriptView {
         disconnected: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let (name, ic, label) = if disconnected {
+        let (lead, label) = if disconnected {
             (
-                "WifiOff",
-                h(step("amber-300")),
+                icon("WifiOff", 14., h(step("amber-300"))).map(IntoElement::into_any_element),
                 "Disconnected — reconnecting…",
             )
         } else {
-            ("Loader2", h(c.accent), "Claude is working…")
+            (
+                Some(spinning_icon(
+                    "Loader2",
+                    14.,
+                    h(c.accent),
+                    "working-row-spinner",
+                    "working-row-spinner",
+                )),
+                "Claude is working…",
+            )
         };
         let head = div()
             .debug_selector(move || {
@@ -321,7 +330,7 @@ impl TranscriptView {
             .flex()
             .items_center()
             .gap(px(8.))
-            .children(icon(name, 14., ic))
+            .children(lead)
             .child(
                 div()
                     .font_weight(FontWeight::MEDIUM)
