@@ -5,6 +5,7 @@ import { Check, Wrench, Cpu, Zap, ExternalLink } from "lucide-react";
 import {
   CATEGORY_LABELS,
   descriptionWordPrefixScore,
+  foldSlashText,
   fuzzySlashMatchIndices,
   isConfidentSlashMatch,
   isMcpPromptHead,
@@ -42,8 +43,11 @@ const HANDLER_BADGE: Record<SlashSuggestion["handler"], { label: string; tone: s
   external: { label: "external", tone: "text-[var(--muted)] bg-[var(--panel-2)]", icon: ExternalLink },
 };
 
-function fuzzyScore(needle: string, hay: string): number {
+function fuzzyScore(needle: string, rawHay: string): number {
   if (!needle) return 0;
+  // CC 2.1.352 — fold the name like the filter (NFC + lowercase), so an
+  // NFD-stored or capitalised non-ASCII name still matches what's typed.
+  const hay = foldSlashText(rawHay);
   const i = hay.indexOf(needle);
   if (i === 0) return 100;
   if (i > 0) return 60 - i;
@@ -94,7 +98,11 @@ function toRuns(indices: number[]): Array<[number, number]> {
  * rendered string rather than relying on the browser to visually reunite
  * adjacent single-character elements.
  */
-function HighlightedCommandName({ name, filter }: { name: string; filter: string }) {
+function HighlightedCommandName({ name: rawName, filter }: { name: string; filter: string }) {
+  // CC 2.1.352 — the indices count code points of the NFC form (see
+  // `fuzzySlashMatchIndices`), so render that form: an NFD name would
+  // otherwise bold the wrong letters.
+  const name = rawName.normalize("NFC");
   const indices = useMemo(() => fuzzySlashMatchIndices(filter, name), [filter, name]);
   if (!indices || indices.length === 0) return <>{name}</>;
   const chars = Array.from(name);
@@ -127,7 +135,7 @@ export function SlashCommandPicker({
     () => mergeSuggestions(sdkSlashCommands, sdkSkills, sdkRichCommands),
     [sdkSlashCommands, sdkSkills, sdkRichCommands],
   );
-  const filter = value.startsWith("/") ? value.slice(1).trim().toLowerCase() : "";
+  const filter = value.startsWith("/") ? foldSlashText(value.slice(1).trim()) : "";
   const filtered = useMemo(() => {
     if (!filter) return all;
     const scored: Array<{ cmd: SlashSuggestion; score: number }> = [];
