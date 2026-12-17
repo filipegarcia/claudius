@@ -92,13 +92,13 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, AnyWindowHandle, App, AppContext as _, ClipboardEntry, ClipboardItem,
-    Context, DispatchPhase, Div, Entity, EntityInputHandler as _, ExternalPaths, FocusHandle,
-    Focusable as _, FontWeight, HighlightStyle, Hsla, Image, ImageFormat, InteractiveElement as _,
-    IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ObjectFit, ParentElement as _, PathPromptOptions, Pixels, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Subscription, Task,
-    Window, canvas, deferred, div, img, px,
+    AnchoredPositionMode, AnyElement, AnyView, AnyWindowHandle, App, AppContext as _,
+    ClipboardEntry, ClipboardItem, Context, DispatchPhase, Div, Entity, EntityInputHandler as _,
+    ExternalPaths, FocusHandle, Focusable as _, FontWeight, HighlightStyle, Hsla, Image,
+    ImageFormat, InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement as _, PathPromptOptions,
+    Pixels, Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    StyledText, Subscription, Task, Window, anchored, canvas, deferred, div, img, point, px,
 };
 use serde_json::json;
 
@@ -1719,6 +1719,12 @@ impl ComposerView {
         self.run(outs, window, cx);
     }
 
+    fn cancel_sudo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.model.sudo_cancel();
+        self.sudo.update(cx, |s, cx| s.set_value("", window, cx));
+        cx.notify();
+    }
+
     /// Applies the model's own text writes and the editor's props.
     fn sync_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rev = self.model.text_rev();
@@ -2265,127 +2271,162 @@ impl ComposerView {
             )
     }
 
-    fn sudo_modal(&self, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn sudo_modal(
+        &self,
+        c: &Colors,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let cmd = self.model.sudo_prompt()?.to_owned();
         let running = self.model.bash_running();
+        let vp = window.viewport_size();
+        let card = div()
+            .id("composer-sudo-card")
+            .debug_selector(|| "composer-sudo-card".into())
+            .w_full()
+            .max_w(px(448.))
+            .rounded(px(16.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .p(px(16.))
+            .shadow_xl()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            // Clicking outside the card cancels it (`e.target === e.currentTarget`,
+            // PromptInput.tsx:2517-2520).
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                this.cancel_sudo(window, cx);
+            }))
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Run with sudo"),
+            )
+            .child(
+                div()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(h(c.border))
+                    .bg(h(c.panel_2))
+                    .px(px(8.))
+                    .py(px(6.))
+                    .font_family(fonts::MONO)
+                    .text_size(px(12.))
+                    .text_color(h(c.foreground))
+                    .child(cmd),
+            )
+            // Named by its placeholder, as the TS's `<input>` is.
+            .child(
+                Input::new(&self.sudo)
+                    .aria_label(SUDO_FIELD_LABEL)
+                    .disabled(running),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .id("composer-sudo-cancel")
+                            .px(px(12.))
+                            .py(px(4.))
+                            .text_size(px(14.))
+                            .text_color(h(c.muted))
+                            .cursor_pointer()
+                            .child("Cancel")
+                            .pressable(Role::Button, "Cancel", c.accent)
+                            .keeps_focus()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.cancel_sudo(window, cx);
+                            }))
+                            .a11y(),
+                    )
+                    .child(
+                        div()
+                            .id("composer-sudo-run")
+                            .debug_selector(|| "composer-sudo-run".into())
+                            .px(px(12.))
+                            .py(px(4.))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(a(step("amber-500"), 40.))
+                            .bg(a(step("amber-500"), 15.))
+                            .text_size(px(14.))
+                            .text_color(h(step("amber-300")))
+                            .child(sudo_run_label(running))
+                            // `disabled={running}` with
+                            // `disabled:opacity-50` (:2569-2571): named,
+                            // no press, no Tab stop, so a second Enter
+                            // or click cannot send again (U22g4).
+                            .map(|d| {
+                                if running {
+                                    d.role(Role::Button)
+                                        .aria_label(sudo_run_label(running))
+                                        .opacity(0.5)
+                                } else {
+                                    d.cursor_pointer()
+                                        .pressable(Role::Button, sudo_run_label(running), c.accent)
+                                        .keeps_focus()
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            cx.stop_propagation();
+                                            this.submit_sudo(window, cx);
+                                        }))
+                                }
+                            })
+                            .a11y_disabled(running),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(h(c.muted))
+                    .child("The password is sent once over a local request and never persisted."),
+            );
         Some(
             // `role="dialog" aria-modal="true" aria-label="Enter sudo
-            // password"` (SudoPasswordModal, PromptInput.tsx:2511-2514).
-            div()
-                .id("composer-sudo-modal")
-                .role(Role::Dialog)
-                .aria_label(SUDO_LABEL)
-                .debug_selector(|| "composer-sudo-modal".into())
-                .mb(px(8.))
-                .w_full()
-                .rounded(px(16.))
-                .border_1()
-                .border_color(h(c.border))
-                .bg(h(c.panel))
-                .p(px(16.))
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Run with sudo"),
-                )
-                .child(
-                    div()
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(h(c.border))
-                        .bg(h(c.panel_2))
-                        .px(px(8.))
-                        .py(px(6.))
-                        .font_family(fonts::MONO)
-                        .text_size(px(12.))
-                        .text_color(h(c.foreground))
-                        .child(cmd),
-                )
-                // Named by its placeholder, as the TS's `<input>` is.
-                .child(
-                    Input::new(&self.sudo)
-                        .aria_label(SUDO_FIELD_LABEL)
-                        .disabled(running),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap(px(8.))
-                        .child(
-                            div()
-                                .id("composer-sudo-cancel")
-                                .px(px(12.))
-                                .py(px(4.))
-                                .text_size(px(14.))
-                                .text_color(h(c.muted))
-                                .cursor_pointer()
-                                .child("Cancel")
-                                .pressable(Role::Button, "Cancel", c.accent)
-                                .keeps_focus()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.model.sudo_cancel();
-                                    this.sudo.update(cx, |s, cx| s.set_value("", window, cx));
-                                    cx.notify();
-                                }))
-                                .a11y(),
-                        )
-                        .child(
-                            div()
-                                .id("composer-sudo-run")
-                                .debug_selector(|| "composer-sudo-run".into())
-                                .px(px(12.))
-                                .py(px(4.))
-                                .rounded(px(6.))
-                                .border_1()
-                                .border_color(a(step("amber-500"), 40.))
-                                .bg(a(step("amber-500"), 15.))
-                                .text_size(px(14.))
-                                .text_color(h(step("amber-300")))
-                                .child(sudo_run_label(running))
-                                // `disabled={running}` with
-                                // `disabled:opacity-50` (:2569-2571): named,
-                                // no press, no Tab stop, so a second Enter
-                                // or click cannot send again (U22g4).
-                                .map(|d| {
-                                    if running {
-                                        d.role(Role::Button)
-                                            .aria_label(sudo_run_label(running))
-                                            .opacity(0.5)
-                                    } else {
-                                        d.cursor_pointer()
-                                            .pressable(
-                                                Role::Button,
-                                                sudo_run_label(running),
-                                                c.accent,
-                                            )
-                                            .keeps_focus()
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.submit_sudo(window, cx);
-                                            }))
-                                    }
-                                })
-                                .a11y_disabled(running),
-                        ),
-                )
-                .child(
-                    div().text_size(px(11.)).text_color(h(c.muted)).child(
-                        "The password is sent once over a local request and never persisted.",
+            // password"` over a `fixed inset-0 bg-black/40` backdrop
+            // (SudoPasswordModal, PromptInput.tsx:2511-2520, U22g4a):
+            // clicking the backdrop or pressing Escape cancels; Tab and
+            // Shift-Tab stay inside it (gpui-base's focus trap: the field,
+            // Cancel, Run, U22g4).
+            deferred(
+                anchored()
+                    .position_mode(AnchoredPositionMode::Window)
+                    .position(point(px(0.), px(0.)))
+                    .child(
+                        div()
+                            .id("composer-sudo-modal")
+                            .role(Role::Dialog)
+                            .aria_label(SUDO_LABEL)
+                            .debug_selector(|| "composer-sudo-modal".into())
+                            .occlude()
+                            .w(vp.width)
+                            .h(vp.height)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(a(step("black"), 40.))
+                            .px(px(16.))
+                            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                                if ev.keystroke.key == "escape"
+                                    && !ev.keystroke.modifiers.modified()
+                                {
+                                    this.cancel_sudo(window, cx);
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .child(card)
+                            .focus_trap("composer-sudo-modal", &self.sudo_trap)
+                            .a11y_modal(true),
                     ),
-                )
-                // The TS dialog is a `fixed inset-0` layer over the page
-                // (:2516), so nothing under it can be reached; the native
-                // card is inline, and marked modal all the same. Tab and
-                // Shift-Tab stay inside it (gpui-base's focus trap, as
-                // claudius-overlays' modal frame): the field, Cancel, Run
-                // (U22g4).
-                .focus_trap("composer-sudo-modal", &self.sudo_trap)
-                .a11y_modal(true)
-                .into_any_element(),
+            )
+            .with_priority(2)
+            .into_any_element(),
         )
     }
 
@@ -3047,7 +3088,7 @@ impl Render for ComposerView {
                 .text_color(h(c.muted))
                 .child(t)
         });
-        let sudo = self.sudo_modal(&c, cx);
+        let sudo = self.sudo_modal(&c, window, cx);
         let menu = self.menu(&c, cx);
         if menu.is_none() {
             self.scrolled_to = None;

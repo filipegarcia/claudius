@@ -816,6 +816,55 @@ fn the_text_fields_are_named_by_their_labels() {
     assert_eq!(ui.count(SEARCH.0, SEARCH.1), 0);
 }
 
+/// page.tsx:579, :625, :647, :679, :700, :720, :734 (U22k4c): the seven
+/// labelled fields expose their TS placeholders alongside their accessible
+/// names.
+#[test]
+fn the_labelled_fields_expose_their_ts_placeholders() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    let drawn: Vec<(Role, String, Option<String>)> = ui.cx.update(|window, _| {
+        probe::fields(window)
+            .into_iter()
+            .map(|f| {
+                (
+                    f.role().expect("a field's role"),
+                    f.name().unwrap_or_default().to_owned(),
+                    f.placeholder().map(str::to_owned),
+                )
+            })
+            .collect()
+    });
+    for (name, placeholder) in [
+        ("Model", "(unset — uses CLI default)"),
+        ("Status line script", "/path/to/statusline.sh"),
+        ("Refresh interval (s)", "(event-driven only)"),
+        (
+            "autoMemoryDirectory",
+            "~/.claude/projects/<sanitized-cwd>/memory/",
+        ),
+        (
+            "claudeMdExcludes (comma-separated globs)",
+            "**/secrets/**, vendor/**",
+        ),
+        (
+            "sparsePaths (comma-separated dirs) Directories to include when creating worktrees, via git sparse-checkout (cone mode). Dramatically faster in large monorepos.",
+            "apps/web, packages/ui",
+        ),
+        (
+            "symlinkDirectories (comma-separated dirs) Directories symlinked from the main repository to each worktree to avoid disk bloat.",
+            "node_modules, .cache, .bin",
+        ),
+    ] {
+        let matches: Vec<_> = drawn
+            .iter()
+            .filter(|(r, n, _)| *r == LINE && n == name)
+            .collect();
+        assert_eq!(matches.len(), 1, "{name:?}");
+        assert_eq!(matches[0].2.as_deref(), Some(placeholder), "{name:?}");
+    }
+}
+
 /// ChatSizeSection.tsx:220-229: `aria-label={`${label} ${value}${unit}`}`
 /// on each range input, so the name follows the value.
 #[test]

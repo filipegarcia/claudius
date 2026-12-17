@@ -10,16 +10,19 @@
 //!    first non-blank characters are `//` (comments, docs) are skipped.
 //! 2. Every `.on_click(` is a click site.
 //! 3. Its element is the nearest element constructor before it in the file:
-//!    `div()`, `h_flex()`, `v_flex()`, or a gpui-base control's
-//!    `Name::new(` ([`CONTROLS`]).
-//! 4. The site is raw unless that constructor is a gpui-base control, or
-//!    `.pressable(` appears between the constructor and the `.on_click(`.
+//!    `div()`, `h_flex()`, `v_flex()`, a gpui-base control's `Name::new(`
+//!    ([`CONTROLS`]), or a helper `name(` allowlisted for that crate in
+//!    [`PRESSABLE_HELPERS`].
+//! 4. The site is raw unless that constructor is a gpui-base control or
+//!    allowlisted pressable helper, or `.pressable(` appears between the
+//!    constructor and the `.on_click(`.
 //!
 //! So `div().id(..).pressable(..).on_click(..)` counts 0 and
 //! `div().id(..).on_click(..)` counts 1. A helper that builds the pressable
-//! elsewhere (`chip(..).on_click(..)`) is matched against whatever
-//! constructor precedes the call: put `.pressable(` in the chain that adds
-//! the `.on_click(` and it is certain to count 0.
+//! elsewhere (`chip(..).on_click(..)`) is counted as raw unless `chip` is
+//! allowlisted for that crate in [`PRESSABLE_HELPERS`]; otherwise, put
+//! `.pressable(` in the chain that adds the `.on_click(` and it is certain to
+//! count 0.
 //!
 //! When a crate's count falls, lower its row (the failure of a later rise
 //! is only as strict as the table). A crate missing from the table has a
@@ -70,9 +73,25 @@ const CONTROLS: &[&str] = &[
     "Button", "Checkbox", "Link", "ListItem", "Radio", "Select", "Switch", "Tab", "Toggle",
 ];
 
-/// Element constructors, with their byte offset and whether they are a
-/// gpui-base control.
-fn constructors(text: &str) -> Vec<(usize, bool)> {
+/// Per-crate allowlist of helper functions that build a `.pressable(..)`
+/// internally and return it for the caller to chain `.on_click(` (U22c2).
+/// Each entry is `(crate_name, &[helper_name, ...])`, matched as `name(` at a
+/// word boundary (excluding `fn name(` definitions). Only add a helper after
+/// verifying that every returned element sets `.pressable(`; never allowlist a
+/// plain layout helper.
+const PRESSABLE_HELPERS: &[(&str, &[&str])] = &[];
+
+/// Look up the allowlisted pressable helper names for `krate`.
+fn helpers_for<'a>(allowlist: &'a [(&str, &'a [&'a str])], krate: &str) -> &'a [&'a str] {
+    allowlist
+        .iter()
+        .find_map(|&(name, helpers)| (name == krate).then_some(helpers))
+        .unwrap_or(&[])
+}
+
+/// Element constructors, with their byte offset and whether they are already
+/// accessible (a gpui-base control or an allowlisted pressable helper).
+fn constructors(text: &str, helpers: &[&str]) -> Vec<(usize, bool)> {
     let mut found = Vec::new();
     for plain in ["div()", "h_flex()", "v_flex()"] {
         for (at, _) in text.match_indices(plain) {
@@ -89,6 +108,17 @@ fn constructors(text: &str) -> Vec<(usize, bool)> {
             }
         }
     }
+    for helper in helpers {
+        if helper.is_empty() {
+            continue;
+        }
+        let needle = format!("{helper}(");
+        for (at, _) in text.match_indices(&needle) {
+            if word_start(text, at) && !is_fn_def(text, at) {
+                found.push((at, true));
+            }
+        }
+    }
     found.sort_unstable();
     found
 }
@@ -101,8 +131,21 @@ fn word_start(text: &str, at: usize) -> bool {
         .is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
 }
 
-/// The raw `.on_click(` sites in one file's source (see the module docs).
-fn raw_on_clicks(source: &str) -> usize {
+/// Whether `text[at..]` is immediately preceded by the `fn` keyword (a function
+/// definition like `fn chip(` rather than a call `chip(`).
+fn is_fn_def(text: &str, at: usize) -> bool {
+    let before = text[..at].trim_end();
+    before.strip_suffix("fn").is_some_and(|prefix| {
+        prefix
+            .chars()
+            .next_back()
+            .is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
+    })
+}
+
+/// The raw `.on_click(` sites in one file's source, crediting `helpers` as
+/// accessible constructors (see the module docs).
+fn raw_on_clicks_with_helpers(source: &str, helpers: &[&str]) -> usize {
     let text: String = source
         .lines()
         .map(|l| {
@@ -114,7 +157,7 @@ fn raw_on_clicks(source: &str) -> usize {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let ctors = constructors(&text);
+    let ctors = constructors(&text, helpers);
     text.match_indices(".on_click(")
         .filter(|(at, _)| match ctors.iter().rev().find(|(c, _)| c < at) {
             Some((_, true)) => false,
@@ -122,6 +165,18 @@ fn raw_on_clicks(source: &str) -> usize {
             None => true,
         })
         .count()
+}
+
+/// The raw `.on_click(` sites in one file's source with no crate-specific
+/// pressable helpers.
+fn raw_on_clicks(source: &str) -> usize {
+    raw_on_clicks_with_helpers(source, &[])
+}
+
+/// The raw `.on_click(` sites in one file's source for `krate`, using
+/// `allowlist` to resolve its pressable helpers.
+fn raw_on_clicks_in_crate(allowlist: &[(&str, &[&str])], krate: &str, source: &str) -> usize {
+    raw_on_clicks_with_helpers(source, helpers_for(allowlist, krate))
 }
 
 fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -149,11 +204,14 @@ fn counts() -> BTreeMap<String, usize> {
         }
         let mut files = Vec::new();
         rs_files(&src, &mut files);
+        let krate = e.file_name().to_string_lossy().into_owned();
         let n = files
             .iter()
-            .map(|f| raw_on_clicks(&fs::read_to_string(f).unwrap()))
+            .map(|f| {
+                raw_on_clicks_in_crate(PRESSABLE_HELPERS, &krate, &fs::read_to_string(f).unwrap())
+            })
             .sum();
-        counts.insert(e.file_name().to_string_lossy().into_owned(), n);
+        counts.insert(krate, n);
     }
     counts
 }
@@ -261,4 +319,63 @@ fn a_lookalike_of_a_control_is_not_one() {
     // `MyButton` isn't gpui-base's `Button`: no constructor, so it counts.
     assert_eq!(raw_on_clicks(r#"MyButton::new("x").on_click(f)"#), 1);
     assert_eq!(raw_on_clicks(r#"Button::new("x").on_click(f)"#), 0);
+}
+
+#[test]
+fn allowlisted_helper_is_credited_only_in_its_crate() {
+    let allowlist: &[(&str, &[&str])] = &[("claudius-chat", &["chip"])];
+    let src = r#"
+        chip(id).on_click(f)
+        self.chip(id).on_click(g)
+        ui::chip(id).on_click(h)
+    "#;
+    assert_eq!(raw_on_clicks_in_crate(allowlist, "claudius-chat", src), 0);
+    assert_eq!(raw_on_clicks_in_crate(allowlist, "claudius-app", src), 3);
+}
+
+#[test]
+fn allowlisted_helper_does_not_excuse_raw_div_or_lookalikes() {
+    let allowlist: &[(&str, &[&str])] = &[("claudius-chat", &["chip"])];
+    let mixed = r#"
+        div().id("raw").on_click(a)
+        chip("ok").on_click(b)
+        div().id("raw2").on_click(e)
+    "#;
+    assert_eq!(raw_on_clicks_in_crate(allowlist, "claudius-chat", mixed), 2);
+    assert_eq!(
+        raw_on_clicks_in_crate(allowlist, "claudius-chat", r#"my_chip("x").on_click(c)"#),
+        1
+    );
+    assert_eq!(
+        raw_on_clicks_in_crate(allowlist, "claudius-chat", r#"chip_btn("x").on_click(d)"#),
+        1
+    );
+}
+
+#[test]
+fn allowlisted_helper_fn_definition_does_not_mask_raw_click() {
+    let allowlist: &[(&str, &[&str])] = &[("claudius-chat", &["chip"])];
+    let src = r#"
+        fn chip(id: &str) -> impl IntoElement {
+            other(id).on_click(f)
+        }
+    "#;
+    assert_eq!(raw_on_clicks_in_crate(allowlist, "claudius-chat", src), 1);
+}
+
+#[test]
+fn pressable_helpers_table_has_no_duplicate_crates_or_empty_names() {
+    let mut seen = std::collections::BTreeSet::new();
+    for &(krate, helpers) in PRESSABLE_HELPERS {
+        assert!(
+            seen.insert(krate),
+            "duplicate crate in PRESSABLE_HELPERS: {krate}"
+        );
+        for &helper in helpers {
+            assert!(
+                !helper.is_empty(),
+                "empty helper name in PRESSABLE_HELPERS for {krate}"
+            );
+        }
+    }
 }

@@ -180,7 +180,7 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .child(body)
         .when(drawer, |d| d.child(workspace_drawer(this, &c, cx)))
         .when_some(this.tab_drag(), |d, drag| {
-            d.child(drag_clone(this, drag, &c))
+            d.child(drag_clone(this, drag, &c, cx))
         })
         .children(crate::close_all::element(this, cx))
         .children(crate::rail_links::element(this))
@@ -252,11 +252,20 @@ fn workspace_drawer(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEle
 /// The dragged tab's clone under the pointer (`session-tab-drag-clone`,
 /// `position: fixed`, `z-60`): `rounded-sm border bg-[var(--background)]
 /// px-2 text-[11px] shadow-xl`, the tab's own width and height.
-fn drag_clone(this: &Shell, drag: &crate::tab_drag::TabDrag, c: &Colors) -> AnyElement {
+fn drag_clone(
+    this: &Shell,
+    drag: &crate::tab_drag::TabDrag,
+    c: &Colors,
+    cx: &gpui_kit::App,
+) -> AnyElement {
     let views = this.tab_views();
     let Some(t) = views.get(drag.from) else {
         return div().into_any_element();
     };
+    let unread = crate::notifications::tab_unread(this, cx)
+        .get(&t.id)
+        .copied()
+        .unwrap_or(0);
     let shortcut = shortcut_for_tab_index(drag.from, views.len());
     let (x, y) = drag.clone_origin();
     deferred(
@@ -305,7 +314,9 @@ fn drag_clone(this: &Shell, drag: &crate::tab_drag::TabDrag, c: &Colors) -> AnyE
                                 t.label.clone()
                             }),
                     )
-            }),
+            })
+            // `t.unread > 0` (U15a3b, SessionTabs.tsx:1085-1094).
+            .children(crate::notifications::drag_clone_badge(unread, c)),
     )
     .with_priority(2)
     .into_any_element()

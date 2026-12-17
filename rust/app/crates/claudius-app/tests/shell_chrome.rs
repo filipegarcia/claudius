@@ -17,6 +17,8 @@ use claudius_app::nav::FocusLevel;
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::{Appearance, Shell};
 use claudius_gpui_theme::ThemeName;
+use claudius_notifications::NotificationsData;
+use claudius_notifications::fixture::{FixtureNotificationsData, row};
 use claudius_ui_driver::Drive as _;
 use gpui::{Bounds, Entity, Pixels, Point, TestAppContext, VisualTestContext, point, px, size};
 
@@ -555,4 +557,95 @@ fn below_lg_the_workspaces_are_a_drawer() {
     assert!(cx.drawn("workspace-rail"));
     assert!(!cx.drawn("workspace-drawer"));
     assert!(!cx.drawn("workspace-drawer-backdrop"));
+}
+
+/// U15a3b: the drag clone of a tab carries its unread badge when unread > 0
+/// (both normal and compact pinned tabs, SessionTabs.tsx:1085-1094) and
+/// omits it when unread == 0.
+#[test]
+fn a_drag_clone_carries_the_tabs_unread_badge() {
+    let mut app = app();
+    let (_data, shell, cx) = open(&mut app, 1440.);
+    let rows = vec![
+        row(
+            "n1",
+            W1,
+            Some(NEEDS),
+            "session_idle",
+            "Claude finished a turn",
+            None,
+            1.,
+        ),
+        row(
+            "n2",
+            W1,
+            Some(NEEDS),
+            "session_idle",
+            "Claude finished a turn",
+            None,
+            2.,
+        ),
+        row(
+            "n3",
+            W1,
+            Some(PINNED),
+            "session_idle",
+            "Claude finished a turn",
+            None,
+            3.,
+        ),
+    ];
+    let notif: Arc<dyn NotificationsData> = Arc::new(FixtureNotificationsData::new(rows));
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.set_notifications_data(notif, cx)));
+    cx.settle();
+
+    // Unpinned tab with 2 unread notifications: clone draws the unread badge
+    // inside its bounds.
+    let t2 = cx.bounds("tab-2");
+    let start = t2.center();
+    cx.pointer_down(start);
+    cx.pointer_move(start + point(px(10.), px(0.)));
+    assert!(cx.drawn("tab-drag-clone"));
+    assert!(
+        cx.drawn("tab-drag-clone-unread"),
+        "drag clone of a tab with unread > 0 draws its unread badge"
+    );
+    let clone = cx.bounds("tab-drag-clone");
+    let badge = cx.bounds("tab-drag-clone-unread");
+    assert!(
+        badge.origin.x >= clone.origin.x
+            && badge.origin.x + badge.size.width <= clone.origin.x + clone.size.width + px(1.),
+        "badge {badge:?} lies horizontally inside clone {clone:?}"
+    );
+    cx.pointer_up(start + point(px(10.), px(0.)));
+    assert!(!cx.drawn("tab-drag-clone"));
+    assert!(!cx.drawn("tab-drag-clone-unread"));
+
+    // Compact (pinned, inactive) tab with 1 unread notification: clone also
+    // draws the unread badge.
+    let t0 = cx.bounds("tab-0");
+    let start = t0.center();
+    cx.pointer_down(start);
+    cx.pointer_move(start + point(px(10.), px(0.)));
+    assert!(cx.drawn("tab-drag-clone"));
+    assert!(
+        cx.drawn("tab-drag-clone-unread"),
+        "compact pinned tab drag clone with unread > 0 draws its unread badge"
+    );
+    cx.pointer_up(start + point(px(10.), px(0.)));
+    assert!(!cx.drawn("tab-drag-clone"));
+    assert!(!cx.drawn("tab-drag-clone-unread"));
+
+    // Tab with 0 unread notifications: clone omits the unread badge.
+    let t3 = cx.bounds("tab-3");
+    let start = t3.center();
+    cx.pointer_down(start);
+    cx.pointer_move(start + point(px(10.), px(0.)));
+    assert!(cx.drawn("tab-drag-clone"));
+    assert!(
+        !cx.drawn("tab-drag-clone-unread"),
+        "drag clone of a tab with unread == 0 omits the unread badge"
+    );
+    cx.pointer_up(start + point(px(10.), px(0.)));
+    assert!(!cx.drawn("tab-drag-clone"));
 }

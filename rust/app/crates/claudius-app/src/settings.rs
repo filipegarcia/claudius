@@ -1399,18 +1399,48 @@ impl Render for SettingsScreen {
                     .update(cx, |s, cx| s.set_value(text, window, cx));
             }
         }
-        for (key, text) in [
-            ("rateLimitWarning.custom", self.rate_limit_pct.to_string()),
-            ("contextWarning.custom", self.context_pct.to_string()),
-            ("worktree.sparsePaths", sparse),
-            ("worktree.symlinkDirectories", symlinks),
-            ("model", model_text),
-            ("statusLine.command", command),
-            ("statusLine.refreshInterval", refresh),
-            ("autoMemoryDirectory", directory),
-            ("claudeMdExcludes", excludes),
+        // page.tsx:579, :625, :647, :679, :700, :720, :734: each labelled
+        // field keeps its TS placeholder alongside its `aria_label`.
+        for (key, text, placeholder) in [
+            (
+                "rateLimitWarning.custom",
+                self.rate_limit_pct.to_string(),
+                None,
+            ),
+            ("contextWarning.custom", self.context_pct.to_string(), None),
+            (
+                "worktree.sparsePaths",
+                sparse,
+                Some("apps/web, packages/ui"),
+            ),
+            (
+                "worktree.symlinkDirectories",
+                symlinks,
+                Some("node_modules, .cache, .bin"),
+            ),
+            ("model", model_text, Some("(unset — uses CLI default)")),
+            (
+                "statusLine.command",
+                command,
+                Some("/path/to/statusline.sh"),
+            ),
+            (
+                "statusLine.refreshInterval",
+                refresh,
+                Some("(event-driven only)"),
+            ),
+            (
+                "autoMemoryDirectory",
+                directory,
+                Some("~/.claude/projects/<sanitized-cwd>/memory/"),
+            ),
+            (
+                "claudeMdExcludes",
+                excludes,
+                Some("**/secrets/**, vendor/**"),
+            ),
         ] {
-            self.editor_for(scope, key, EditKind::Text, &text, window, cx);
+            self.editor_with(scope, key, EditKind::Text, &text, placeholder, window, cx);
         }
         let catalog_metas: Vec<&'static catalog::SettingMeta> = vis
             .catalog

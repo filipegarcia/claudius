@@ -16,7 +16,9 @@
 //!   first test (canned); the others run on the engine.
 //!
 //! A fourth test is no spec's: `mock_chat_backend` itself (the helper's
-//! port, which later flow ports call) under a shell.
+//! port, which later flow ports call) under a shell. A fifth (`U21d3`)
+//! exercises a multi-turn `script_from_events` script with `match`ed typed
+//! prompts through the real fake CLI and engine.
 //!
 //! What the native port reads from the model, where GPUI has no text query
 //! (the drawn element is checked by its selector): the help card's lines
@@ -816,5 +818,134 @@ fn mock_chat_backend_flow() {
     });
     let err = futures::executor::block_on(on_bare.create_session(&ws)).unwrap_err();
     assert_eq!(err.to_string(), "HTTP 500");
+    w.shutdown();
+}
+
+// ---- multi-turn script_from_events through the fake CLI (U21d3) -------------
+
+/// A multi-turn `script_from_events` script where each turn `match`es a typed
+/// prompt, played end-to-end through the real fake CLI, in-process engine,
+/// `Shell`, and composer.
+#[test]
+fn script_from_events_multi_turn_match() {
+    own_process(
+        "script_from_events_multi_turn_match",
+        script_from_events_multi_turn_match_flow,
+    );
+}
+
+fn script_from_events_multi_turn_match_flow() {
+    let events = vec![
+        json!({"type": "ready", "sessionId": "aaaaaaaa-bbbb-cccc-dddd-0000000u21d3"}),
+        init_event("sys-init-u21d3"),
+        json!({"type": "replay_done", "hasMoreAbove": false}),
+        user_text("u-u21d3-1", "First scripted prompt"),
+        assistant_text("a-u21d3-1", "First matched reply from script."),
+        json!({"type": "sdk", "message": {
+            "type": "result", "uuid": "r-u21d3-1", "subtype": "success",
+            "total_cost_usd": 0.01, "num_turns": 1, "duration_ms": 100, "duration_api_ms": 80,
+        }}),
+        user_text("u-u21d3-2", "Second scripted prompt"),
+        assistant_text("a-u21d3-2", "Second matched reply from script."),
+        json!({"type": "sdk", "message": {
+            "type": "result", "uuid": "r-u21d3-2", "subtype": "success",
+            "total_cost_usd": 0.02, "num_turns": 1, "duration_ms": 120, "duration_api_ms": 90,
+        }}),
+    ];
+    let scripted = script_from_events(&events);
+    assert_eq!(
+        scripted.prompts,
+        [
+            Some("First scripted prompt".to_owned()),
+            Some("Second scripted prompt".to_owned()),
+        ]
+    );
+    assert_eq!(
+        scripted.script["turns"][0]["match"],
+        "First scripted prompt"
+    );
+    assert_eq!(
+        scripted.script["turns"][1]["match"],
+        "Second scripted prompt"
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let script_path = dir.path().join("multi-turn-script.json");
+    scripted.write(&script_path);
+    let script_env = script_path.display().to_string();
+
+    let w = world_env(
+        test_bins::fake_claude(),
+        &["Claudius"],
+        false,
+        &[("FAKE_CLAUDE_SCRIPT", &script_env)],
+    );
+    let mut app = app();
+    let data: Arc<dyn ShellData> = w.data.clone();
+    let (shell, cx) = page(&mut app, &w, data, "store-u21d3.json");
+
+    cx.wait_until_real("the boot's session", LIMIT, |cx| ready_session(&shell, cx));
+    open_composer(&shell, cx);
+
+    // Turn 1: send the first typed prompt and wait for its matched reply + idle.
+    let first_prompt = scripted.prompts[0].as_deref().expect("first prompt");
+    fill(cx, first_prompt);
+    cx.click("prompt-send");
+    cx.wait_until_real("first matched reply", LIMIT, |cx| {
+        cx.drawn("transcript")
+            && messages_saying(&shell, cx, "First matched reply from script.") == 1
+            && cx.hidden("working-row-head")
+    });
+    assert_eq!(
+        messages_saying(&shell, cx, "Second matched reply from script."),
+        0
+    );
+
+    // Turn 2: send the second typed prompt and wait for its matched reply + idle.
+    open_composer(&shell, cx);
+    let second_prompt = scripted.prompts[1].as_deref().expect("second prompt");
+    fill(cx, second_prompt);
+    cx.click("prompt-send");
+    cx.wait_until_real("second matched reply", LIMIT, |cx| {
+        cx.drawn("transcript")
+            && messages_saying(&shell, cx, "Second matched reply from script.") == 1
+            && cx.hidden("working-row-head")
+    });
+
+    // Both turns' prompts and matched assistant replies rendered in order.
+    let observed: Vec<(Role, String)> = cx.read(|cx| {
+        shell
+            .read(cx)
+            .live_chat()
+            .expect("live chat")
+            .state()
+            .messages
+            .iter()
+            .map(|m| (m.role, format!("{:?}", m.blocks)))
+            .collect()
+    });
+    assert_eq!(observed.len(), 4, "expected 4 messages, got: {observed:?}");
+    assert_eq!(observed[0].0, Role::User);
+    assert!(
+        observed[0].1.contains("First scripted prompt"),
+        "{observed:?}"
+    );
+    assert_eq!(observed[1].0, Role::Assistant);
+    assert!(
+        observed[1].1.contains("First matched reply from script."),
+        "{observed:?}"
+    );
+    assert_eq!(observed[2].0, Role::User);
+    assert!(
+        observed[2].1.contains("Second scripted prompt"),
+        "{observed:?}"
+    );
+    assert_eq!(observed[3].0, Role::Assistant);
+    assert!(
+        observed[3].1.contains("Second matched reply from script."),
+        "{observed:?}"
+    );
+
+    close(cx);
     w.shutdown();
 }

@@ -1009,6 +1009,112 @@ fn cancel_on_the_sudo_card_is_pressed_from_the_keyboard() {
     assert!(fx.requests().iter().all(|(m, _, _)| m != "POST"));
 }
 
+#[test]
+fn escape_cancels_the_sudo_card_from_field_and_buttons() {
+    // PromptInput.tsx:2555-2557 (U22g4a): Escape in the sudo field or on a
+    // button inside the card cancels and clears the password without sending.
+    let mut app = app();
+    let fx = fixture();
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    let sudo = cx.update(|_, cx| view.read(cx).sudo_input().clone());
+    let reopen = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let f = view.read(cx).focus_handle(cx);
+            window.focus(&f, cx);
+        });
+        keys(cx, "enter");
+        assert!(!gone(cx, "composer-sudo-modal"));
+    };
+
+    // 1. Escape in the sudo password field.
+    send(cx, "!sudo whoami");
+    assert!(cx.update(|window, cx| sudo.read(cx).focus_handle(cx).is_focused(window)));
+    typed(cx, "secret");
+    keys(cx, "escape");
+    assert!(
+        gone(cx, "composer-sudo-modal"),
+        "Escape in field closes card"
+    );
+    assert_eq!(cx.update(|_, cx| sudo.read(cx).value().to_string()), "");
+    assert_eq!(
+        cx.update(|_, cx| view.read(cx).editor().read(cx).value().to_string()),
+        "!sudo whoami"
+    );
+    assert!(fx.requests().iter().all(|(m, _, _)| m != "POST"));
+
+    // 2. Escape when Cancel has focus.
+    reopen(cx);
+    typed(cx, "secret2");
+    keys(cx, "tab");
+    keys(cx, "escape");
+    assert!(
+        gone(cx, "composer-sudo-modal"),
+        "Escape on Cancel closes card"
+    );
+    assert_eq!(cx.update(|_, cx| sudo.read(cx).value().to_string()), "");
+    assert!(fx.requests().iter().all(|(m, _, _)| m != "POST"));
+
+    // 3. Escape when Run has focus.
+    reopen(cx);
+    keys(cx, "tab");
+    keys(cx, "tab");
+    keys(cx, "escape");
+    assert!(gone(cx, "composer-sudo-modal"), "Escape on Run closes card");
+    assert!(fx.requests().iter().all(|(m, _, _)| m != "POST"));
+}
+
+#[test]
+fn clicking_outside_the_sudo_card_cancels_it_and_inside_does_not() {
+    // PromptInput.tsx:2517-2520 (U22g4a): click-outside cancels, clicking
+    // inside the card does not.
+    let mut app = app();
+    let fx = fixture();
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    let sudo = cx.update(|_, cx| view.read(cx).sudo_input().clone());
+
+    send(cx, "!sudo whoami");
+    typed(cx, "secret");
+    let modal = cx
+        .debug_bounds("composer-sudo-modal")
+        .expect("sudo backdrop is drawn");
+    let card = cx
+        .debug_bounds("composer-sudo-card")
+        .expect("sudo card is drawn");
+
+    // Click inside the card's body/padding: must NOT cancel.
+    let inside = gpui::point(card.origin.x + px(8.), card.origin.y + px(8.));
+    assert!(card.contains(&inside));
+    cx.simulate_click(inside, Modifiers::default());
+    settle(cx);
+    assert!(
+        !gone(cx, "composer-sudo-modal"),
+        "clicking inside the card keeps it open"
+    );
+    assert_eq!(
+        cx.update(|_, cx| sudo.read(cx).value().to_string()),
+        "secret"
+    );
+    assert!(fx.requests().iter().all(|(m, _, _)| m != "POST"));
+
+    // Click outside the card on the backdrop: cancels and clears the password.
+    let outside = gpui::point(modal.origin.x + px(8.), modal.origin.y + px(8.));
+    assert!(!card.contains(&outside));
+    cx.simulate_click(outside, Modifiers::default());
+    settle(cx);
+    assert!(
+        gone(cx, "composer-sudo-modal"),
+        "clicking outside the card closes it"
+    );
+    assert_eq!(cx.update(|_, cx| sudo.read(cx).value().to_string()), "");
+    assert_eq!(
+        cx.update(|_, cx| view.read(cx).editor().read(cx).value().to_string()),
+        "!sudo whoami"
+    );
+    assert!(fx.requests().iter().all(|(m, _, _)| m != "POST"));
+}
+
 // -------------------------------------------------------- the live regions
 
 #[test]

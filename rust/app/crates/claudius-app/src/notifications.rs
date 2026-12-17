@@ -408,6 +408,17 @@ pub(crate) fn overflow_badge(n: u32, idx: usize, c: &crate::ui::Colors) -> Optio
     })
 }
 
+/// The dragged tab's clone's unread badge (U15a3b,
+/// SessionTabs.tsx:1085-1094): the tab badge's pill, `99+` past 99, with no
+/// tooltip (the clone is `aria-hidden` and `pointer-events: none`).
+pub(crate) fn drag_clone_badge(n: u32, c: &crate::ui::Colors) -> Option<AnyElement> {
+    (n > 0).then(|| {
+        unread_pill(n, c)
+            .debug_selector(|| "tab-drag-clone-unread".into())
+            .into_any_element()
+    })
+}
+
 /// What a hidden tab's row says after its name: the badge's `aria-label`
 /// (`${n} unread notification${n === 1 ? "" : "s"}`, SessionTabs.tsx:969),
 /// nothing while it has no badge.
@@ -417,7 +428,7 @@ pub fn overflow_row_description(unread: u32) -> Option<String> {
 
 /// `shrink-0 rounded-full bg-[var(--accent)]/85 px-1.5 py-px text-[9px]
 /// font-semibold leading-none text-[var(--background)]` around
-/// `n > 99 ? "99+" : n` (SessionTabs.tsx:837-842, :970-972).
+/// `n > 99 ? "99+" : n` (SessionTabs.tsx:837-842, :970-972, :1085-1094).
 fn unread_pill(n: u32, c: &crate::ui::Colors) -> gpui_kit::Div {
     div()
         .flex_none()

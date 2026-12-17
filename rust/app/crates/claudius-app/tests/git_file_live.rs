@@ -160,10 +160,26 @@ fn the_git_file_route_runs_over_the_in_process_engine() {
     let t0 = Instant::now();
     loop {
         settle(cx);
-        if cx.read(|cx| shell.read(cx).state().active_workspace().is_some()) {
+        // Wait for the live chat to bind its session (`?session=…`) before
+        // snapshotting `before`, so the initial history entry is already
+        // settled when we later navigate Back to it.
+        if cx.read(|cx| {
+            let state = shell.read(cx).state();
+            state.active_workspace().is_some()
+                && matches!(
+                    state.route(),
+                    Route::Workspace {
+                        page: WorkspacePage::Chat { session: Some(_) },
+                        ..
+                    }
+                )
+        }) {
             break;
         }
-        assert!(t0.elapsed() < LIMIT, "timed out waiting for the workspace");
+        assert!(
+            t0.elapsed() < LIMIT,
+            "timed out waiting for the workspace and bound chat route"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
     let before = cx.read(|cx| shell.read(cx).state().route().clone());
