@@ -1,5 +1,7 @@
-import { resolve } from "node:path";
+import { promises as fs, type Dirent } from "node:fs";
+import { basename, dirname, resolve, sep } from "node:path";
 import { getWorkspace, type Workspace } from "./workspaces-store";
+import { getRepoRoot } from "./git";
 import { customizationSrcDir, getCustomization } from "./customizations-store";
 import { readSettings } from "./settings";
 
@@ -136,4 +138,160 @@ export async function resolveWorkspaceRoot(
   const root = roots.find((r) => r.id === id);
   if (!root) return null;
   return { ws, root };
+}
+
+/**
+ * CC 2.1.352 parity — "Added tabs to /diff for your session's repositories,
+ * such as one added with /add-dir, and /diff support for sessions started in
+ * a folder that holds several repositories".
+ *
+ * One entry per distinct git work tree the session can see:
+ *
+ *   - `primary`   — the repo containing `ws.rootPath`, when it is inside one.
+ *   - `nested:<n>` — when the primary folder is NOT a repo, each immediate
+ *                    child directory holding a `.git` (dot-dirs skipped,
+ *                    capped at {@link MAX_NESTED_REPOS}). They take the
+ *                    primary's slot, so `repos[0]` is always the default.
+ *   - `root:<n>`  — the repo containing additional root `extra:<n>` (from
+ *                    `listWorkspaceRoots`), unless it's the same work tree as
+ *                    one already listed (e.g. an add-dir inside the primary
+ *                    repo).
+ *
+ * Dedup is by `git rev-parse --show-toplevel`, which returns the realpath, so
+ * two roots reaching the same repo through different spellings fold.
+ *
+ * `absPath` (the toplevel) is server-only — {@link toPublicRepo} strips it
+ * before anything reaches the client, and routes look a request's `?repo=`
+ * up in a freshly built list (see {@link resolveWorkspaceRepo}) rather than
+ * ever deriving a path from it.
+ */
+export type WorkspaceRepo = {
+  id: string;
+  /** Display label (toplevel basename, disambiguated on collision). */
+  label: string;
+  source: WorkspaceRoot["source"] | "nested";
+  /** Absolute git toplevel. Never sent to the client. */
+  absPath: string;
+};
+
+export type PublicWorkspaceRepo = Omit<WorkspaceRepo, "absPath">;
+
+/** Cap on nested repos surfaced for a multi-repo parent folder. */
+export const MAX_NESTED_REPOS = 20;
+/** Cap on child directories probed for a `.git` (bounds a huge parent dir). */
+const MAX_NESTED_PROBES = 500;
+
+export function toPublicRepo(r: WorkspaceRepo): PublicWorkspaceRepo {
+  return { id: r.id, label: r.label, source: r.source };
+}
+
+/**
+ * Immediate child directories of `parent` that hold a `.git` entry (dir for
+ * a normal clone, file for a worktree/submodule checkout). Sorted by name so
+ * `nested:<n>` is stable across calls.
+ */
+async function findNestedRepoDirs(parent: string): Promise<string[]> {
+  let entries: Dirent[];
+  try {
+    entries = await fs.readdir(parent, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const names = entries
+    .filter((e) => e.isDirectory() && !e.name.startsWith("."))
+    .map((e) => e.name)
+    .sort((a, b) => a.localeCompare(b))
+    .slice(0, MAX_NESTED_PROBES);
+  const out: string[] = [];
+  for (const name of names) {
+    if (out.length >= MAX_NESTED_REPOS) break;
+    const child = resolve(parent, name);
+    try {
+      await fs.stat(resolve(child, ".git"));
+      out.push(child);
+    } catch {
+      // not a repo — skip
+    }
+  }
+  return out;
+}
+
+export async function listWorkspaceRepos(ws: Workspace): Promise<WorkspaceRepo[]> {
+  const roots = await listWorkspaceRoots(ws);
+  const tops = await Promise.all(roots.map((r) => getRepoRoot(r.absPath)));
+  const out: WorkspaceRepo[] = [];
+  const seen = new Set<string>();
+  const add = (id: string, source: WorkspaceRepo["source"], top: string) => {
+    const abs = resolve(top);
+    if (seen.has(abs)) return;
+    seen.add(abs);
+    out.push({ id, label: basename(abs) || abs, source, absPath: abs });
+  };
+
+  const primaryTop = tops[0];
+  if (primaryTop) {
+    add("primary", "primary", primaryTop);
+  } else {
+    const dirs = await findNestedRepoDirs(roots[0].absPath);
+    const nestedTops = await Promise.all(dirs.map((d) => getRepoRoot(d)));
+    let n = 0;
+    for (const top of nestedTops) {
+      if (!top) continue;
+      add(`nested:${n++}`, "nested", top);
+    }
+  }
+
+  roots.forEach((root, i) => {
+    if (i === 0) return;
+    const top = tops[i];
+    if (!top) return;
+    // `extra:<n>` → `root:<n>`: same index, so the tab survives a sibling
+    // add-dir that isn't a repo coming or going earlier in the list.
+    add(root.id.replace(/^extra:/, "root:"), root.source, top);
+  });
+
+  // Two repos with the same folder name (e.g. `~/a/app` and `~/b/app`) would
+  // render identical tabs — prefix the parent folder for those.
+  const counts = new Map<string, number>();
+  for (const r of out) counts.set(r.label, (counts.get(r.label) ?? 0) + 1);
+  for (const r of out) {
+    if ((counts.get(r.label) ?? 0) > 1) {
+      r.label = `${basename(dirname(r.absPath))}${sep}${r.label}`;
+    }
+  }
+  return out;
+}
+
+/**
+ * Resolve a `?repo=` selector to its git toplevel. Missing/empty selects the
+ * default (`repos[0]`). Returns `{ ws, repo: null }` when the workspace has
+ * no repo at all and no selector was given (the caller keeps its
+ * "not a repository" behaviour); returns null for an unknown workspace or an
+ * unknown selector (→ 404).
+ *
+ * Customizations (`cust_<id>`) are single-root: only `primary` resolves, at
+ * the customization's mirror dir.
+ */
+export async function resolveWorkspaceRepo(
+  workspaceId: string,
+  selector: string | null | undefined,
+): Promise<{ ws: Workspace | null; repo: WorkspaceRepo | null } | null> {
+  const hasSelector = Boolean(selector && selector.length > 0);
+  if (workspaceId.startsWith("cust_")) {
+    const cust = await getCustomization(workspaceId).catch(() => null);
+    if (!cust) return null;
+    if (hasSelector && selector !== "primary") return null;
+    const top = await getRepoRoot(resolve(customizationSrcDir(workspaceId)));
+    return {
+      ws: null,
+      repo: top ? { id: "primary", label: basename(top), source: "primary", absPath: resolve(top) } : null,
+    };
+  }
+  const ws = await getWorkspace(workspaceId);
+  if (!ws) return null;
+  const repos = await listWorkspaceRepos(ws);
+  if (!hasSelector) return { ws, repo: repos[0] ?? null };
+  const repo = repos.find((r) => r.id === selector);
+  if (!repo) return null;
+  return { ws, repo };
 }
