@@ -8,6 +8,7 @@ import {
   withConfigDirNotice,
   resolveHierarchy,
   writeScope,
+  TILDE_READ_ONLY_REASON,
   type ClaudeMdScope,
 } from "@/lib/server/claudemd";
 import { resolveTrustedCwd } from "@/lib/server/trusted-cwd";
@@ -61,6 +62,11 @@ export async function PUT(req: Request) {
   }
   const cwd = await resolveTrustedCwd(body.cwd);
   if (!cwd) return NextResponse.json({ error: "unknown cwd" }, { status: 400 });
+  // CC 2.1.352 — under a `~` CLAUDE_CONFIG_DIR the user file resolves against
+  // the server's cwd; writing it would create a literal `~` folder there.
+  if (body.scope === "user" && configDirTilde() && !(await getActiveProfile().catch(() => null))) {
+    return NextResponse.json({ error: TILDE_READ_ONLY_REASON }, { status: 409 });
+  }
   try {
     const { path } = await writeScope(body.scope, cwd, body.content);
     return NextResponse.json({ ok: true, path });

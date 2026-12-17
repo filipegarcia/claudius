@@ -55,16 +55,18 @@ export const SHELL_START_RUNS = 3;
 const TOP_TIMEOUT_MS = 5_000;
 export const SHELL_RUN_TIMEOUT_MS = 2_000;
 
-// CC 2.1.352 parity — engine copy, verbatim.
+// CC 2.1.352 parity — the engine's copy, adapted to Claudius's doctor rows:
+// plain text (the detail renders as text, so no backticks), and "restart
+// Claudius" — its own file watching goes through fseventsd too.
 const FSEVENTSD_PREFIX = "Memory used by macOS's file-watching service (fseventsd): ";
 const FSEVENTSD_FIX =
-  "Restart this Mac. Or run `sudo killall fseventsd` to restart only that service, then restart your open " +
-  "Claude Code sessions so they still detect changes to your settings.";
+  "Restart this Mac, or run sudo killall fseventsd to restart only that service, then restart Claudius so it " +
+  "and its sessions pick up file changes again.";
 const SHELL_PREFIX = "Shell start, without startup files: ";
 const SHELL_FIX =
-  `That command normally takes under ${SHELL_START_WARN_MS} ms. Slow starts delay the commands and hooks that ` +
-  "Claude Code runs. Check again when this machine is idle. If the command is still slow, show this to your IT " +
-  "team. A common cause is security software that scans every new process.";
+  `That normally takes under ${SHELL_START_WARN_MS} ms; slow starts delay the commands and hooks Claude Code ` +
+  "runs. A common cause is security software that scans every new process — if it stays slow when the machine " +
+  "is idle, show this to your IT team.";
 
 const UNIT_BYTES: Record<string, number> = { B: 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3 };
 
@@ -116,8 +118,8 @@ export function classifyShellStart(
 ): MacosDoctorCheck {
   const slow = timedOut || fastestMs > SHELL_START_WARN_MS;
   const timing = timedOut
-    ? `over ${SHELL_RUN_TIMEOUT_MS} ms (\`${command}\` timed out)`
-    : `${Math.round(fastestMs)} ms (fastest of ${runs}, \`${command}\`)`;
+    ? `over ${SHELL_RUN_TIMEOUT_MS} ms (${command} timed out)`
+    : `${Math.round(fastestMs)} ms (fastest of ${runs}, ${command})`;
   return {
     id: "shell-start",
     label: "Shell start",
@@ -149,12 +151,11 @@ async function shellStartCheck(): Promise<MacosDoctorCheck | null> {
     try {
       await execFileP(file, args, { timeout: SHELL_RUN_TIMEOUT_MS });
     } catch (err) {
-      // Killed by our timeout → the shell is very slow: warn. Anything else
-      // (ENOENT, non-zero exit) is a probe failure → omit the row.
+      // Killed by our timeout → the shell is very slow, even if an earlier
+      // run was fast (an intermittent stall is the scanner symptom): warn.
+      // Anything else (ENOENT, non-zero exit) is a probe failure → omit.
       if ((err as { killed?: boolean }).killed) {
-        return Number.isFinite(fastest)
-          ? classifyShellStart(fastest, command, i)
-          : classifyShellStart(SHELL_RUN_TIMEOUT_MS, command, 0, true);
+        return classifyShellStart(SHELL_RUN_TIMEOUT_MS, command, i, true);
       }
       return null;
     }

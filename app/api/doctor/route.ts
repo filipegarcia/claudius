@@ -18,6 +18,8 @@ import {
 } from "@/lib/server/prompt-audit";
 import { configFileChecks, listConfigFileProblems, telemetryEnv } from "@/lib/server/config-file-problems";
 import { macosDoctorChecks } from "@/lib/server/doctor-macos";
+import { configDirTilde } from "@/lib/server/claude-config-dir";
+import { getActiveProfile } from "@/lib/server/accounts-store";
 
 const execFileP = promisify(execFile);
 
@@ -484,6 +486,22 @@ export async function GET() {
       label: "Prompt caching",
       status: "warn",
       detail: "DISABLE_PROMPT_CACHING is set — caching off increases token cost and latency",
+    });
+  }
+
+  // CC 2.1.352 parity — "Added a warning at startup when CLAUDE_CONFIG_DIR
+  // starts with ~: it isn't expanded, so each project gets its own config
+  // folder". Claudius passes the variable to the engine unchanged. Not while
+  // an account profile is active: its sessions get their own absolute dir.
+  const tilde = configDirTilde();
+  if (tilde && !(await getActiveProfile().catch(() => null))) {
+    checks.push({
+      id: "config-dir-tilde",
+      label: "CLAUDE_CONFIG_DIR",
+      status: "warn",
+      detail:
+        `${tilde.value} starts with ~, which isn't expanded, so each project gets its own config folder. ` +
+        `Set it to a full path${tilde.suggested ? ` (e.g. ${tilde.suggested})` : ""} and restart Claudius.`,
     });
   }
 

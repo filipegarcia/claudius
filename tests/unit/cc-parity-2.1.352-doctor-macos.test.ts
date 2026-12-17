@@ -65,7 +65,9 @@ describe("classifyFseventsd", () => {
     expect(c.status).toBe("warn");
     expect(c.label).toBe("macOS file watching (fseventsd)");
     expect(c.detail).toContain("3.0 GB");
-    expect(c.detail).toContain("Restart this Mac. Or run `sudo killall fseventsd`");
+    expect(c.detail).toContain("Restart this Mac, or run sudo killall fseventsd");
+    expect(c.detail).toContain("restart Claudius");
+    expect(c.detail).not.toContain("`");
   });
 });
 
@@ -89,22 +91,22 @@ describe("classifyShellStart", () => {
   test(`fastest run at or under ${SHELL_START_WARN_MS} ms is ok`, () => {
     const c = classifyShellStart(SHELL_START_WARN_MS, "zsh -f -c exit");
     expect(c).toMatchObject({ id: "shell-start", label: "Shell start", status: "ok" });
-    expect(c.detail).toBe("Shell start, without startup files: 150 ms (fastest of 3, `zsh -f -c exit`)");
+    expect(c.detail).toBe("Shell start, without startup files: 150 ms (fastest of 3, zsh -f -c exit)");
   });
 
   test("slower warns with the security-software copy", () => {
     const c = classifyShellStart(612.4, "zsh -f -c exit");
     expect(c.status).toBe("warn");
     expect(c.detail).toContain("612 ms (fastest of 3");
-    expect(c.detail).toContain("That command normally takes under 150 ms.");
+    expect(c.detail).toContain("That normally takes under 150 ms");
     expect(c.detail).toContain("security software that scans every new process");
   });
 
   test("a run killed by the timeout warns as 'over N ms' instead of being dropped", () => {
     const c = classifyShellStart(SHELL_RUN_TIMEOUT_MS, "zsh -f -c exit", 0, true);
     expect(c.status).toBe("warn");
-    expect(c.detail).toContain(`over ${SHELL_RUN_TIMEOUT_MS} ms (\`zsh -f -c exit\` timed out)`);
-    expect(c.detail).toContain("That command normally takes under 150 ms.");
+    expect(c.detail).toContain(`over ${SHELL_RUN_TIMEOUT_MS} ms (zsh -f -c exit timed out)`);
+    expect(c.detail).toContain("That normally takes under 150 ms");
   });
 });
 

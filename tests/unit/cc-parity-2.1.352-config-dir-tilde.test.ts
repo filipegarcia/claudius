@@ -54,6 +54,10 @@ describe("withConfigDirNotice — tilde", () => {
     const out = withConfigDirNotice(scopes, ["~/.claude/CLAUDE.md"], { value: "~/cc", suggested: "/h/cc" });
     expect(out[0].configDirTilde).toEqual({ value: "~/cc", suggested: "/h/cc" });
     expect(out[0].strandedDefaults).toBeUndefined();
+    // Read-only: saving would create a literal `~` folder in the server's cwd.
+    expect(out[0].editable).toBe(false);
+    expect(out[0].readOnlyReason).toContain("CLAUDE_CONFIG_DIR starts with ~");
+    expect(out[1].editable).toBeUndefined();
     expect(out[1].configDirTilde).toBeUndefined();
   });
 

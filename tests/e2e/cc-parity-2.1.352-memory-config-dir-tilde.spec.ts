@@ -68,6 +68,9 @@ async function mockClaudeMdBackend(page: Page): Promise<void> {
               path: USER_PATH,
               displayPath: USER_DISPLAY,
               configDirTilde: { value: "~/claude-work", suggested: `${homedir()}/claude-work` },
+              editable: false,
+              readOnlyReason:
+                "Read-only: CLAUDE_CONFIG_DIR starts with ~, so this isn't the file Claude Code loads. Set it to a full path and restart Claudius to edit it here.",
               exists: true,
               content: USER_CONTENT,
               writable: true,
@@ -130,6 +133,9 @@ test.describe("Memory warns when CLAUDE_CONFIG_DIR starts with ~ (CC 2.1.352)", 
     await expect(page.getByTestId("claudemd-config-dir-notice")).toHaveCount(0);
     // Not dismissible: it's a misconfiguration, warned about at every start upstream.
     await expect(notice.getByRole("button")).toHaveCount(0);
+    // The file opens read-only: saving would create a literal `~` folder.
+    await expect(page.getByTestId("claudemd-encoding-notice")).toContainText("CLAUDE_CONFIG_DIR starts with ~");
+    await expect(page.getByTestId("claudemd-save")).toBeDisabled();
 
     // Only on the User tab.
     await page.getByRole("radio", { name: "Workspace" }).click();

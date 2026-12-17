@@ -286,6 +286,10 @@ export async function writeScope(
  * an account profile is active, since a profile's config dir mirrors
  * `~/.claude` and the engine does load those files then.
  */
+/** CC 2.1.352 — why the user CLAUDE.md is read-only under a `~` CLAUDE_CONFIG_DIR. */
+export const TILDE_READ_ONLY_REASON =
+  "Read-only: CLAUDE_CONFIG_DIR starts with ~, so this isn't the file Claude Code loads. Set it to a full path and restart Claudius to edit it here.";
+
 export function withConfigDirNotice(
   scopes: ScopeFile[],
   stranded: string[],
@@ -293,7 +297,16 @@ export function withConfigDirNotice(
 ): ScopeFile[] {
   // CC 2.1.352 — a `~` CLAUDE_CONFIG_DIR gets its own warning instead: the
   // stranded-files notice would name a folder the engine doesn't read.
-  if (tilde) return scopes.map((f) => (f.scope === "user" ? { ...f, configDirTilde: tilde } : f));
+  // The user file then resolves against the server's cwd — not a file the
+  // engine loads — so it opens read-only: saving would create a literal `~`
+  // folder there.
+  if (tilde) {
+    return scopes.map((f) =>
+      f.scope === "user"
+        ? { ...f, configDirTilde: tilde, editable: false, readOnlyReason: TILDE_READ_ONLY_REASON }
+        : f,
+    );
+  }
   if (stranded.length === 0) return scopes;
   return scopes.map((f) =>
     f.scope === "user"

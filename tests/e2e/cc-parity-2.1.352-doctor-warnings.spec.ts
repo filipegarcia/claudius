@@ -17,19 +17,14 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { test, expect, type Route } from "../helpers/test";
 import { activateClaudiusWorkspace } from "./helpers/workspace";
+import { classifyFseventsd, classifyShellStart } from "@/lib/server/doctor-macos";
 
 const SHOTS_DIR = resolve(process.cwd(), "docs/cc-parity/2.1.352");
 mkdirSync(SHOTS_DIR, { recursive: true });
 
-const FSEVENTSD_DETAIL =
-  "Memory used by macOS's file-watching service (fseventsd): 3.2 GB. Restart this Mac. Or run " +
-  "`sudo killall fseventsd` to restart only that service, then restart your open Claude Code sessions so " +
-  "they still detect changes to your settings.";
-const SHELL_DETAIL =
-  "Shell start, without startup files: 612 ms (fastest of 3, `zsh -f -c exit`). That command normally takes " +
-  "under 150 ms. Slow starts delay the commands and hooks that Claude Code runs. Check again when this machine " +
-  "is idle. If the command is still slow, show this to your IT team. A common cause is security software that " +
-  "scans every new process.";
+// Built by the route's own helpers, so the fixture can't drift from them.
+const FSEVENTSD_DETAIL = classifyFseventsd(3.2 * 1024 ** 3).detail;
+const SHELL_DETAIL = classifyShellStart(612, "zsh -f -c exit").detail;
 
 // Same shape `app/api/doctor/route.ts` returns: { runtime, sdk, checks[] }.
 const REPORT = {
@@ -47,6 +42,14 @@ const REPORT = {
     { id: "claude-dir", label: "~/.claude", status: "ok", detail: "/Users/me/.claude", fixable: false },
     { id: "projects-dir", label: "~/.claude/projects", status: "ok", detail: "writable", fixable: false },
     { id: "git", label: "git", status: "ok", detail: "git version 2.47.1" },
+    {
+      id: "config-dir-tilde",
+      label: "CLAUDE_CONFIG_DIR",
+      status: "warn",
+      detail:
+        "~/claude-work starts with ~, which isn't expanded, so each project gets its own config folder. " +
+        "Set it to a full path (e.g. /Users/me/claude-work) and restart Claudius.",
+    },
     { id: "fseventsd-memory", label: "macOS file watching (fseventsd)", status: "warn", detail: FSEVENTSD_DETAIL },
     { id: "shell-start", label: "Shell start", status: "warn", detail: SHELL_DETAIL },
     {
@@ -84,6 +87,11 @@ test("/doctor warns on fseventsd memory and slow shell start", async ({ page }) 
   await expect(fsevents).toHaveAttribute("data-status", "warn");
   await expect(fsevents).toContainText("macOS file watching (fseventsd)");
   await expect(fsevents).toContainText("sudo killall fseventsd");
+
+  // CC 2.1.352 — a CLAUDE_CONFIG_DIR starting with ~ gets its own row too.
+  const tilde = page.getByTestId("doctor-check-config-dir-tilde");
+  await expect(tilde).toHaveAttribute("data-status", "warn");
+  await expect(tilde).toContainText("isn't expanded");
 
   const shell = page.getByTestId("doctor-check-shell-start");
   await expect(shell).toHaveAttribute("data-status", "warn");
