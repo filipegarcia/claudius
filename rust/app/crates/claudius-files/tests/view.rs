@@ -123,6 +123,13 @@ impl Screen<'_> {
         self.cx.debug_bounds(s).is_some()
     }
 
+    fn bounds(&mut self, selector: &str) -> gpui::Bounds<gpui::Pixels> {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} is drawn"))
+    }
+
     fn click_with(&mut self, selector: &str, button: MouseButton) {
         let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
         let b = self
@@ -759,4 +766,50 @@ fn escape_cancels_the_prompt_and_the_confirm() {
     s.click("files-delete");
     s.keys("enter");
     assert!(!s.data.exists("primary", "notes.txt"));
+}
+
+// U22k6a: Tailwind's `text-xs` is 12 px on a 16 px line (GPUI's default is
+// ~19.4 px).
+#[test]
+fn text_xs_places_use_a_16_px_line_height() {
+    let mut app = app();
+    let mut s = open(&mut app, demo());
+    // Header (`text-xs`) and tree rows (`py-0.5` around a 16 px line).
+    assert_eq!(s.bounds("files-back").size.height, px(16.));
+    assert_eq!(s.bounds("files-row-README.md").size.height, px(20.));
+
+    // File bar and find-in-file bar (`text-xs`).
+    s.open_file("README.md");
+    assert_eq!(s.bounds("files-open-path").size.height, px(16.));
+    s.click("files-find-button");
+    s.typed("hello");
+    s.wait();
+    assert_eq!(s.bounds("files-find-counter").size.height, px(16.));
+
+    // Tree search results (`py-0.5` around a 16 px line).
+    s.view.update_in(s.cx, |v, window, cx| {
+        v.type_search("README", window, cx);
+    });
+    s.wait();
+    assert_eq!(s.bounds("files-hit-README.md").size.height, px(20.));
+
+    // Find-in-folder results (`py-1` on file groups, `py-0.5` on hit rows).
+    s.click("files-find-folder");
+    s.typed("hello");
+    s.wait();
+    assert_eq!(
+        s.bounds("files-folder-file-src/main.rs").size.height,
+        px(24.)
+    );
+    assert_eq!(s.bounds("files-folder-hit-0").size.height, px(20.));
+
+    // Empty tree note (`py-3` around a 16 px line).
+    let mut empty = open(&mut app, FixtureFilesData::new(ROOT));
+    assert_eq!(empty.bounds("file-tree-empty").size.height, px(40.));
+
+    // Tree error box (1 px border + `py-2` around a 16 px line).
+    let failing = FixtureFilesData::new(ROOT);
+    failing.fail("list", "", "boom");
+    let mut err = open(&mut app, failing);
+    assert_eq!(err.bounds("file-tree-error").size.height, px(34.));
 }

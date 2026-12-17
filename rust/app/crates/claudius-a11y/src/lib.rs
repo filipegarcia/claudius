@@ -29,7 +29,8 @@
 //!   ([`probe::find`], for elements wrapped in [`A11yExtra`] or
 //!   [`probe::Probe`]). See [`probe`] for what it can't see.
 //!   With the crate's `test-support` feature it also reads the text fields
-//!   gpui-component draws ([`probe::fields`], U22h5).
+//!   and sliders gpui-component draws ([`probe::fields`], U22h5;
+//!   [`probe::sliders`], U22k4b).
 //! - [`scroll`]: a control Tab focuses is scrolled into view, inside a
 //!   scroll area marked with [`FocusScroll::scroll_focus_into_view`]
 //!   (U22k2).

@@ -753,16 +753,11 @@ impl Ui {
     }
 
     /// The sliders' accessible names, top to bottom then left to right.
-    /// The probe's `fields` keeps text editors only; a gpui-component
-    /// `Slider` is under gpui-base's test observation too, so gpui-kit's
-    /// own role query reads it.
     fn sliders(&mut self) -> Vec<String> {
-        use gpui_kit::test::TestQueryExt as _;
         self.cx.update(|window, _| {
-            window
-                .find_all_by_role(Role::Slider)
+            probe::sliders(window)
                 .iter()
-                .map(|s| s.label().unwrap_or_default().to_owned())
+                .map(|s| s.name().unwrap_or_default().to_owned())
                 .collect()
         })
     }

@@ -1227,3 +1227,46 @@ fn a_click_on_the_active_tab_marks_it_read() {
     assert_eq!(node(cx, &format!("tab-{LEAK}")).selected(), Some(true));
     assert_eq!(node(cx, &format!("tab-{RUNNING}")).selected(), Some(false));
 }
+
+#[test]
+fn overflow_number_hint_hides_when_select_by_number_is_unbound() {
+    let mut app = app();
+    let (shell, mut cx) = open(&mut app, 760., false);
+    let cx = &mut cx;
+    let hidden = cx.read(|cx| shell.read(cx).hidden_tabs().to_vec());
+    assert!(!hidden.is_empty(), "narrow window has hidden tabs");
+    let id = hidden[0].clone();
+    let i = index(&id);
+    let number = sel(format!("overflow-number-{i}"));
+
+    click(cx, "tabs-overflow");
+    assert!(cx.read(|cx| shell.read(cx).overflow_open()));
+    // Default binding: the row shows its number hint and announces the chord.
+    assert!(cx.debug_bounds(number).is_some());
+    assert!(
+        node(cx, &format!("overflow-{id}"))
+            .keyboard_shortcut()
+            .is_some()
+    );
+
+    // Unbinding `tab.selectByNumber` hides the row's number hint (SessionTabs.tsx:975).
+    let mut o = Overrides::default();
+    o.set("tab.selectByNumber", None);
+    cx.update(|_, cx| shortcuts::apply(o, cx));
+    settle(cx);
+    assert!(cx.debug_bounds(number).is_none());
+    assert_eq!(
+        node(cx, &format!("overflow-{id}")).keyboard_shortcut(),
+        None
+    );
+
+    // Restoring the binding shows the number hint again.
+    cx.update(|_, cx| shortcuts::apply(Overrides::default(), cx));
+    settle(cx);
+    assert!(cx.debug_bounds(number).is_some());
+    assert!(
+        node(cx, &format!("overflow-{id}"))
+            .keyboard_shortcut()
+            .is_some()
+    );
+}

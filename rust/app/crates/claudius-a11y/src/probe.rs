@@ -49,7 +49,10 @@
 //! only exists with its `test-support` feature. With this crate's
 //! `test-support` feature (which turns gpui-kit's on), [`fields`] and
 //! [`field`] read it: the role, name, placeholder and value of every text
-//! field drawn in the window's last frame.
+//! field drawn in the window's last frame. [`sliders`] and [`slider`] read
+//! elements with `Role::Slider` (such as gpui-component's `Slider`, which
+//! also registers with gpui-base's test observation) in the same way
+//! (U22k4b).
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -386,6 +389,70 @@ pub fn field(window: &Window, name: &str) -> Option<Field> {
         "{} drawn text fields are named {name:?}: {:?}",
         found.len(),
         found.iter().map(|f| f.path.join("/")).collect::<Vec<_>>()
+    );
+    found.pop()
+}
+
+/// A slider (a gpui-component `Slider`, or any observed element with
+/// `Role::Slider`) as it was drawn.
+#[cfg(feature = "test-support")]
+#[derive(Clone, Debug)]
+pub struct Slider {
+    /// The slider's id path (outermost first).
+    pub path: Vec<String>,
+    /// Where the slider was laid out.
+    pub bounds: Bounds<Pixels>,
+    name: Option<String>,
+    value: Option<String>,
+}
+
+#[cfg(feature = "test-support")]
+impl Slider {
+    /// The accessible name (`aria_label`).
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// The accessible text value (`aria_value`), if any.
+    pub fn value(&self) -> Option<&str> {
+        self.value.as_deref()
+    }
+}
+
+/// Every slider (`Role::Slider`) drawn in `window`'s last frame, top to
+/// bottom, then left to right.
+#[cfg(feature = "test-support")]
+pub fn sliders(window: &Window) -> Vec<Slider> {
+    use gpui_kit::test::TestQueryExt as _;
+
+    window
+        .find_all_by_role(Role::Slider)
+        .into_iter()
+        .map(|e| Slider {
+            path: e.path().iter().map(ToString::to_string).collect(),
+            bounds: e.bounds(),
+            name: e.label().map(str::to_owned),
+            value: e.value().map(str::to_owned),
+        })
+        .collect()
+}
+
+/// The drawn slider whose accessible name is `name`.
+///
+/// # Panics
+///
+/// If more than one drawn slider has that name: use [`sliders`].
+#[cfg(feature = "test-support")]
+pub fn slider(window: &Window, name: &str) -> Option<Slider> {
+    let mut found: Vec<Slider> = sliders(window)
+        .into_iter()
+        .filter(|s| s.name() == Some(name))
+        .collect();
+    assert!(
+        found.len() < 2,
+        "{} drawn sliders are named {name:?}: {:?}",
+        found.len(),
+        found.iter().map(|s| s.path.join("/")).collect::<Vec<_>>()
     );
     found.pop()
 }

@@ -317,10 +317,11 @@ pub mod samples {
     use super::FixturePrompts;
 
     /// The sample kinds [`seed`] knows.
-    pub const KINDS: [&str; 10] = [
+    pub const KINDS: [&str; 11] = [
         "permission",
         "permission-queue",
         "plan",
+        "plan-long",
         "plan-mode",
         "elicitation",
         "elicitation-url",
@@ -343,6 +344,7 @@ pub mod samples {
                     target.event(permission_bash("perm-3"));
                 }
                 "plan" => target.event(plan("plan-1")),
+                "plan-long" => target.event(plan_long("plan-2")),
                 "plan-mode" => target.update(|s| s.permission_mode = Some(json!("plan"))),
                 "elicitation" => target.event(elicitation_form("elicit-1")),
                 "elicitation-url" => target.event(elicitation_url("elicit-2", Some("el-2"))),
@@ -384,6 +386,58 @@ pub mod samples {
             "requestId": id,
             "toolUseId": format!("toolu_{id}"),
             "plan": "# Port the prompt cards\n\n1. Pure state first: the form rules, cited.\n2. A `PromptTarget` over the chat state.\n3. The GPUI cards, light and dark.\n\n- Goldens for the schema mapping and `formatAskAsPrompt`.\n- Headless tests for every decision."
+        })
+    }
+
+    /// A plan long enough to pass the overlay preview's `max-h-[70vh]` cap
+    /// (U21c2n), so `prompt_shots` and manual review show the cap and thin
+    /// scrollbar.
+    pub fn plan_long(id: &str) -> Value {
+        json!({
+            "type": "plan_approval_request",
+            "requestId": id,
+            "toolUseId": format!("toolu_{id}"),
+            "plan": concat!(
+                "# Migrate the session transcript pipeline\n\n",
+                "Move the transcript parser, tool-call matcher, and streaming patch reducer ",
+                "into dedicated modules so the chat surface no longer owns wire-format state.\n\n",
+                "## 1. Extract the wire-event decoder\n\n",
+                "- Split `src/transcript/events.rs` into frame decoding and state projection.\n",
+                "- Preserve unknown event variants as opaque records so newer server frames ",
+                "never break replay.\n",
+                "- Keep the existing `TranscriptEvent` serde tags unchanged for saved fixtures.\n\n",
+                "## 2. Normalize tool-use and tool-result pairing\n\n",
+                "1. Index pending `tool_use` blocks by `id` as they stream in.\n",
+                "2. Attach matching `tool_result` payloads in place, including subagent tool ",
+                "calls routed through `parent_tool_use_id`.\n",
+                "3. Mark interrupted tool calls cleanly when a turn aborts before completion.\n",
+                "4. Expose a read-only lookup for the inspector rail and permission cards.\n\n",
+                "## 3. Update the streaming patch reducer\n\n",
+                "```rust\n",
+                "pub fn apply_delta(turn: &mut Turn, delta: ContentDelta) -> PatchOutcome {\n",
+                "    match delta {\n",
+                "        ContentDelta::Text(chunk) => turn.append_text(&chunk),\n",
+                "        ContentDelta::Thinking(chunk) => turn.append_thinking(&chunk),\n",
+                "        ContentDelta::ToolInput { id, json } => turn.append_tool_input(&id, &json),\n",
+                "    }\n",
+                "}\n",
+                "```\n\n",
+                "## 4. Wire the plan overlay and chat surface\n\n",
+                "- Keep `PlanView` unkeyed while a plan is pending so edits survive a re-emit.\n",
+                "- Honor `--chat-text` and the `2xl` leading breakpoint inside the preview.\n",
+                "- Cap the preview container at `70vh` with the thin scrollbar so the header, ",
+                "violet mode banner, and action footer stay anchored inside the viewport.\n\n",
+                "## 5. Verification\n\n",
+                "- Run unit goldens for event decoding, tool pairing, and delta coalescing.\n",
+                "- Run headless GPUI layout tests across 1280x800, 1536x900, and 2000x1200 ",
+                "viewports to confirm wrapping, line height, and scroll bounds.\n",
+                "- Capture light and dark screenshots with `prompt_shots` and inspect the ",
+                "overlay cap, scrollbar thumb, and footer contrast.\n\n",
+                "## 6. Rollout & cleanup\n\n",
+                "- Land behind the existing fixture target first, then switch the live SSE ",
+                "consumer in a follow-up commit.\n",
+                "- Remove the legacy reducer shim once all transcript tests pass without it."
+            )
         })
     }
 

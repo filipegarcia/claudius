@@ -1879,3 +1879,53 @@ fn the_marketplaces_section_waits_for_the_active_scope() {
     assert!(ui.drawn("marketplace-add-button"));
     assert_eq!(ui.kind_select(), ("github".into(), false));
 }
+
+#[test]
+fn a_row_that_leaves_the_list_drops_its_open_state_and_surviving_rows_stay_open() {
+    let mut app = app();
+    let stay = "stay@test-mkt";
+    let data = optbot(all_kinds());
+    let mut stay_inst = installed("stay", "test-mkt");
+    stay_inst.description = Some("Stays installed.".into());
+    let mut both = vec![
+        InstalledPlugin {
+            user_config: all_kinds().as_array().cloned().unwrap(),
+            ..installed("optbot", "test-mkt")
+        },
+        stay_inst.clone(),
+    ];
+    data.set_installed(both.clone());
+    data.edit_scope(Scope::User, |s| {
+        s.enabled_plugins.insert(stay.into(), Value::Bool(true));
+    });
+
+    let mut ui = open(&mut app, data);
+    ui.click(&format!("plugin-row-head-{OPTBOT}"));
+    ui.click(&format!("plugin-row-head-{stay}"));
+    assert!(ui.drawn(&format!("plugin-details-{OPTBOT}")));
+    assert!(ui.drawn(&format!("plugin-details-{stay}")));
+    assert!(ui.drawn(&option_selector(OPTBOT, "label")));
+
+    // Remove OPTBOT from both installed and scopes, then reload.
+    ui.data.set_installed(vec![stay_inst]);
+    ui.data.edit_scope(Scope::User, |s| {
+        s.enabled_plugins.remove(OPTBOT);
+    });
+    ui.act(|p| p.refresh());
+    assert!(!ui.drawn(&format!("plugin-row-head-{OPTBOT}")));
+    assert!(!ui.drawn(&format!("plugin-details-{OPTBOT}")));
+    assert!(!ui.drawn(&option_selector(OPTBOT, "label")));
+    assert!(ui.drawn(&format!("plugin-details-{stay}")));
+
+    // When OPTBOT returns on a later reload, it starts closed while `stay`
+    // remains open.
+    ui.data.set_installed(std::mem::take(&mut both));
+    ui.data.edit_scope(Scope::User, |s| {
+        s.enabled_plugins.insert(OPTBOT.into(), Value::Bool(true));
+    });
+    ui.act(|p| p.refresh());
+    assert!(ui.drawn(&format!("plugin-row-head-{OPTBOT}")));
+    assert!(!ui.drawn(&format!("plugin-details-{OPTBOT}")));
+    assert!(!ui.drawn(&option_selector(OPTBOT, "label")));
+    assert!(ui.drawn(&format!("plugin-details-{stay}")));
+}

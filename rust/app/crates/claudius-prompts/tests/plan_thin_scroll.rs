@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use claudius_gpui_theme::ThemeName;
 use claudius_gpui_theme::thin_scroll::THIN_PX;
+use claudius_prompts::target::samples;
 use claudius_prompts::{ChatPrompts, FixturePrompts, PromptTarget};
 use gpui::{
     Bounds, Context, IntoElement, Modifiers, ParentElement as _, Pixels, Render, ScrollDelta,
@@ -123,4 +124,28 @@ fn a_plan_that_fits_shows_no_scrollbar() {
     let preview = bounds(cx, "plan-overlay-preview");
     assert!(preview.size.height < px(0.7 * 800.));
     assert!(cx.debug_bounds("plan-overlay-preview-scrollbar").is_none());
+}
+
+#[test]
+fn the_long_plan_sample_passes_70vh_and_shows_the_thin_scrollbar() {
+    let t = FixturePrompts::new("s1");
+    assert!(samples::seed(&t, "plan-mode,plan-long").is_empty());
+    let target: Arc<dyn PromptTarget> = t;
+    let mut app = app();
+    let (_, cx) = app.add_window_view(|_, cx| Host {
+        prompts: ChatPrompts::new(target, ThemeName::Dark, cx),
+    });
+    // `prompt_shots.rs` draws in a 1280 x 800 window.
+    cx.simulate_resize(size(px(1280.), px(800.)));
+    settle(cx);
+    let preview = bounds(cx, "plan-overlay-preview");
+    assert_eq!(preview.size.height, px(0.7 * 800.));
+    let bar = bounds(cx, "plan-overlay-preview-scrollbar");
+    assert_eq!(bar.size, size(px(THIN_PX), preview.size.height));
+    assert_eq!(bar.right(), preview.right());
+
+    // In a taller window the same sample exceeds 70vh of 800 px.
+    cx.simulate_resize(size(px(1280.), px(3000.)));
+    settle(cx);
+    assert!(bounds(cx, "plan-overlay-preview").size.height > px(0.7 * 800.));
 }

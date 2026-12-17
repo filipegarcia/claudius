@@ -352,11 +352,18 @@ impl PluginsPage {
                 self.installed = l.installed;
                 self.installed_error = l.installed_error;
                 self.plugin_errors = l.plugin_errors;
+                // A row that left the list unmounts (page.tsx:244-246),
+                // dropping its `open` state and its options form.
+                if !self.open.is_empty() {
+                    let present: BTreeSet<String> = self.rows().into_iter().map(|r| r.id).collect();
+                    self.open.retain(|id| present.contains(id));
+                    self.forms.retain(|id, _| self.open.contains(id));
+                }
             }
             Err(e) => self.error = Some(e),
         }
         self.loading = false;
-        // A form whose plugin lost its options (or left the list) unmounts.
+        // A form whose open row's plugin lost its options unmounts.
         let gone: Vec<String> = self
             .forms
             .keys()

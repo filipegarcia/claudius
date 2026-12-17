@@ -1513,15 +1513,8 @@ fn overflow_menu(
                 )
                 // `t.unread > 0` (:967): the badge, before the number.
                 .children(crate::notifications::overflow_badge(n, i, c))
-                .when_some(shortcut, |d, n| {
-                    let prefix = shortcuts::binding_of("tab.selectByNumber", shortcuts::active(cx))
-                        .map(|b| fmt(Binding { code: None, ..b }))
-                        .unwrap_or_default();
-                    let prefix = prefix
-                        .strip_suffix("1…9")
-                        .or_else(|| prefix.strip_suffix("1-9"))
-                        .unwrap_or(&prefix)
-                        .to_owned();
+                // `shortcut != null && bindingByNumber` (SessionTabs.tsx:975).
+                .when_some(key.clone(), |d, label| {
                     d.child(
                         div()
                             .debug_selector(move || format!("overflow-number-{i}"))
@@ -1529,7 +1522,7 @@ fn overflow_menu(
                             .font_family(fonts::MONO)
                             .map(text_px(9.))
                             .text_color(c.alpha(c.muted, 70.))
-                            .child(format!("{prefix}{n}")),
+                            .child(label),
                     )
                 })
                 .child(

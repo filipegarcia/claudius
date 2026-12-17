@@ -1890,6 +1890,61 @@ fn the_form_remounts_per_scope_and_with_its_row() {
 }
 
 #[test]
+fn open_rows_are_pruned_when_a_row_leaves_the_list() {
+    let stay = "stay@test-mkt";
+    let mut p = loaded(
+        Listing {
+            scopes: three(json!({ OPTBOT: true, stay: true }), json!({}), json!({})),
+            installed: vec![
+                InstalledPlugin {
+                    user_config: all_kinds().as_array().cloned().unwrap(),
+                    ..inst("optbot", Some(OPTBOT))
+                },
+                inst("stay", Some(stay)),
+            ],
+            ..Default::default()
+        },
+        Vec::new(),
+    );
+    p.toggle_open(OPTBOT);
+    p.toggle_open(stay);
+    let first = p.form(OPTBOT).unwrap().key;
+    p.option_settled(OPTBOT, first, Reply::Failed("refused".into()));
+    assert!(p.open.contains(OPTBOT));
+    assert!(p.open.contains(stay));
+
+    // A failed read keeps the last data, so open rows stay open.
+    p.list_settled(Err("HTTP 500".into()), After::Nothing);
+    assert!(p.open.contains(OPTBOT));
+    assert!(p.open.contains(stay));
+    assert_eq!(p.form(OPTBOT).unwrap().error.as_deref(), Some("refused"));
+
+    // OPTBOT leaves the list completely (uninstalled and disabled in all
+    // scopes); its `open` entry and options form are pruned, while `stay`
+    // remains open.
+    let full = p_listing(&p);
+    let mut without_optbot = full.clone();
+    without_optbot.installed.retain(|i| i.id() != OPTBOT);
+    without_optbot.scopes[0].enabled_plugins.remove(OPTBOT);
+    p.list_settled(Ok(without_optbot), After::Nothing);
+    assert!(!p.open.contains(OPTBOT));
+    assert_eq!(p.form(OPTBOT), None);
+    assert!(p.open.contains(stay));
+
+    // When OPTBOT comes back into the list, it starts closed (matching a
+    // fresh `PluginRow` mount in React), and opening it mounts a fresh form.
+    p.list_settled(Ok(full), After::Nothing);
+    assert!(!p.open.contains(OPTBOT));
+    assert_eq!(p.form(OPTBOT), None);
+    assert!(p.open.contains(stay));
+
+    p.toggle_open(OPTBOT);
+    let reopened = p.form(OPTBOT).unwrap();
+    assert_ne!(reopened.key, first);
+    assert_eq!(reopened.error, None);
+}
+
+#[test]
 fn a_select_pick_sends_the_choice_and_default_clears_it() {
     let mut p = with_options(
         all_kinds(),

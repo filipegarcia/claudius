@@ -1947,6 +1947,24 @@ pub fn focus_label(level: FocusLevel) -> &'static str {
     }
 }
 
+/// Window options for the main window, matching `electron/main.ts`'s
+/// `minWidth: 800, minHeight: 600` and macOS titlebar chrome.
+pub(crate) fn main_window_options(
+    window_bounds: Option<gpui_kit::WindowBounds>,
+) -> gpui_kit::WindowOptions {
+    use gpui_kit::{TitlebarOptions, WindowOptions, point, px, size};
+    WindowOptions {
+        window_bounds,
+        window_min_size: Some(size(px(800.), px(600.))),
+        titlebar: Some(TitlebarOptions {
+            title: Some("Claudius".into()),
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(12.), px(10.))),
+        }),
+        ..Default::default()
+    }
+}
+
 /// Opens the main window over a data source, the transcripts' source,
 /// the sessions browser's and the store.
 pub fn open_main_window(
@@ -1957,20 +1975,12 @@ pub fn open_main_window(
     store: LocalStore,
     cx: &mut App,
 ) -> anyhow::Result<gpui_kit::Entity<Shell>> {
-    use gpui_kit::{Bounds, TitlebarOptions, WindowBounds, WindowOptions, point, px, size};
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(1280.), px(820.)),
-            cx,
-        ))),
-        titlebar: Some(TitlebarOptions {
-            title: Some("Claudius".into()),
-            appears_transparent: true,
-            traffic_light_position: Some(point(px(12.), px(10.))),
-        }),
-        ..Default::default()
-    };
+    use gpui_kit::{Bounds, WindowBounds, px, size};
+    let options = main_window_options(Some(WindowBounds::Windowed(Bounds::centered(
+        None,
+        size(px(1280.), px(820.)),
+        cx,
+    ))));
     let (_, shell) = gpui_kit::open_window(options, cx, move |window, cx| {
         cx.new(|cx| {
             Shell::with_parts(data, transcripts, appearance, store, window, cx)
@@ -1978,4 +1988,24 @@ pub fn open_main_window(
         })
     })?;
     Ok(shell)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn main_window_options_sets_minimum_size() {
+        use gpui_kit::{point, px, size};
+
+        let options = main_window_options(None);
+        assert_eq!(options.window_min_size, Some(size(px(800.), px(600.))));
+        let titlebar = options.titlebar.expect("main window has titlebar options");
+        assert_eq!(titlebar.title.as_deref(), Some("Claudius"));
+        assert!(titlebar.appears_transparent);
+        assert_eq!(
+            titlebar.traffic_light_position,
+            Some(point(px(12.), px(10.)))
+        );
+    }
 }

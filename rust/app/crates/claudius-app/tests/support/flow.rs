@@ -2,9 +2,6 @@
 //! window, the spec helpers every chat spec repeats (`mockChatBackend`'s
 //! five routes, `fill`, the bound session), and the transcript's scroll
 //! geometry. `#[path]`-included after `canned` and `world`.
-//!
-//! `flow_chat_smoke.rs` (U21d) still carries its own copies of the first
-//! few.
 #![allow(dead_code)] // each includer uses a different part
 
 use std::sync::Arc;

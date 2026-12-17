@@ -84,6 +84,13 @@ mod shots {
                 chat_text: Some("20"),
                 setup: |_, _, _| {},
             },
+            // U21c2n: a plan taller than the preview's 70vh cap (shows the cap and scrollbar).
+            Scene {
+                name: "plan-long",
+                seed: "plan-mode,plan-long",
+                chat_text: None,
+                setup: |_, _, _| {},
+            },
             Scene {
                 name: "elicitation",
                 seed: "elicitation",

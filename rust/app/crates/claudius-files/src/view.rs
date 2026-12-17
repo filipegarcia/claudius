@@ -755,6 +755,7 @@ impl FilesScreen {
             .border_color(c.border)
             .bg(c.panel)
             .text_size(px(12.))
+            .line_height(px(16.))
             .child(
                 div()
                     .id("files-back")
@@ -826,7 +827,8 @@ impl FilesScreen {
                                 .cleanable(true)
                                 .disabled(ws.is_none())
                                 .h(px(26.))
-                                .text_size(px(12.)),
+                                .text_size(px(12.))
+                                .line_height(px(16.)),
                         ),
                 ),
             )
@@ -994,6 +996,7 @@ impl FilesScreen {
                 .px(px(12.))
                 .py(px(12.))
                 .text_size(px(12.))
+                .line_height(px(16.))
                 .text_color(c.muted)
                 .child(s)
         };
@@ -1015,6 +1018,7 @@ impl FilesScreen {
                 .px(px(12.))
                 .py(px(8.))
                 .text_size(px(12.))
+                .line_height(px(16.))
                 .text_color(red)
                 .child(e.to_owned())
                 .into_any_element(),
@@ -1031,6 +1035,7 @@ impl FilesScreen {
                 let n = entries.len();
                 div()
                     .text_size(px(12.))
+                    .line_height(px(16.))
                     .children(entries.iter().map(|e| {
                         let rel = e.rel_path.clone();
                         let rel2 = rel.clone();
@@ -1108,6 +1113,7 @@ impl FilesScreen {
                     .id(ElementId::Name(format!("files-tree-{tree_id}").into()))
                     .role(Role::Tree)
                     .text_size(px(12.))
+                    .line_height(px(16.))
                     .children(rows.into_iter().map(|row| match row {
                         TreeRow::Entry { depth, entry } => self.row(
                             tree_id,
@@ -1352,6 +1358,7 @@ impl FilesScreen {
             .bg(alpha(c.panel_2_raw, 40.))
             .px(px(12.))
             .text_size(px(12.))
+            .line_height(px(16.))
             .when(open.root != "primary", |d| {
                 d.child(
                     div()
@@ -1567,6 +1574,7 @@ impl FilesScreen {
             .bg(alpha(c.panel_2_raw, 60.))
             .px(px(12.))
             .text_size(px(12.))
+            .line_height(px(16.))
             .child(
                 div()
                     .debug_selector(sel("files-find-input"))
@@ -1581,7 +1589,8 @@ impl FilesScreen {
                             .aria_label("Find in file")
                             .h(px(22.))
                             .font_family(fonts::MONO)
-                            .text_size(px(12.)),
+                            .text_size(px(12.))
+                            .line_height(px(16.)),
                     ),
             )
             .child(
@@ -1668,6 +1677,7 @@ impl FilesScreen {
             .bg(alpha(c.panel_2_raw, 40.))
             .px(px(12.))
             .text_size(px(12.))
+            .line_height(px(16.))
             .child(icon("FolderSearch", 14., muted))
             .child(
                 div()
@@ -1706,6 +1716,7 @@ impl FilesScreen {
             .border_color(c.border)
             .px(px(12.))
             .text_size(px(12.))
+            .line_height(px(16.))
             .child(
                 div()
                     .flex_1()
@@ -1721,7 +1732,8 @@ impl FilesScreen {
                             .cleanable(true)
                             .h(px(26.))
                             .font_family(fonts::MONO)
-                            .text_size(px(12.)),
+                            .text_size(px(12.))
+                            .line_height(px(16.)),
                     ),
             )
             .child(
@@ -1783,6 +1795,7 @@ impl FilesScreen {
                 .px(px(16.))
                 .py(px(40.))
                 .text_size(px(12.))
+                .line_height(px(16.))
                 .text_color(c.muted)
                 .child(s)
         };
@@ -1799,6 +1812,7 @@ impl FilesScreen {
             div()
                 .py(px(4.))
                 .text_size(px(12.))
+                .line_height(px(16.))
                 .children(grouped.into_iter().enumerate().map(|(gi, (rel, hits))| {
                     let open = !f.collapsed.contains(&rel);
                     let rel_toggle = rel.clone();

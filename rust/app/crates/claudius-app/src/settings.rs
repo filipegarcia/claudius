@@ -16,7 +16,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
-use claudius_gpui_theme::ThemeName;
+use claudius_chat::view::{PROMPT_LEADING, PROMPT_LEADING_2XL, REPLY_LEADING, REPLY_LEADING_2XL};
+use claudius_gpui_theme::{ThemeName, density};
 use claudius_settings::catalog;
 use claudius_settings::other::NewKeyType;
 use claudius_settings::save::{Baselines, SavePlan};
@@ -2347,7 +2348,8 @@ impl SettingsScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        self.viewport_px = f32::from(window.viewport_size().width);
+        let width = window.viewport_size().width;
+        self.viewport_px = f32::from(width);
         if self.chat_sliders.is_none() {
             let col_max = (self.viewport_px / 16.0)
                 .floor()
@@ -2471,7 +2473,21 @@ impl SettingsScreen {
                 });
             }))
             .a11y_disabled(both_auto);
+        // ChatSizeSection.tsx:257,272,290: `leading-6 2xl:leading-7` on the
+        // sample prompt and `leading-7 2xl:leading-8` on the sample reply.
+        let is_2xl = density::is_2xl(width);
+        let prompt_leading = if is_2xl {
+            PROMPT_LEADING_2XL
+        } else {
+            PROMPT_LEADING
+        };
+        let reply_leading = if is_2xl {
+            REPLY_LEADING_2XL
+        } else {
+            REPLY_LEADING
+        };
         let preview = div()
+            .debug_selector(|| "settings-chat-size-preview".into())
             .w(px(col_shown * 16.0))
             .max_w_full()
             .p(px(12.))
@@ -2483,9 +2499,17 @@ impl SettingsScreen {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child("How does it keep up with streaming?")
             .child(
-                "The transcript is a virtualized list over the chat state, with long rows folded.",
+                div()
+                    .debug_selector(|| "settings-chat-size-preview-prompt".into())
+                    .line_height(px(prompt_leading))
+                    .child("How does it keep up with streaming?"),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "settings-chat-size-preview-reply".into())
+                    .line_height(px(reply_leading))
+                    .child("The transcript is a virtualized list over the chat state, with long rows folded."),
             );
 
         // The title gives way and wraps; the buttons keep their width

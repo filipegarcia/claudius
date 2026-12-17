@@ -29,6 +29,8 @@
 
 #[path = "support/canned.rs"]
 mod canned;
+#[path = "support/flow.rs"]
+mod flow;
 #[path = "support/streams.rs"]
 mod streams;
 #[path = "../../../../crates/claudius-agent/tests/support/test_bins.rs"]
@@ -47,80 +49,26 @@ use canned::{
 };
 use claudius_app::data::{OpenTabs, OpenTabsPut, ShellData};
 use claudius_app::route::Route;
-use claudius_app::shell::{Appearance, Shell};
-use claudius_app::store::LocalStore;
+use claudius_app::shell::Shell;
 use claudius_chat::spinner::{Line, STATUS_LINK_TEXT};
 use claudius_client::types::Role;
-use claudius_gpui_theme::ThemeName;
 use claudius_overlays::help::TopicCard;
 use claudius_overlays::view::help::HelpContent;
 use claudius_settings::{SettingsData, TransportSettingsData};
 use claudius_transport::{CookieJar, Request, Transport};
 use claudius_ui_driver::{Drive as _, app};
 use claudius_workspaces_ui::{TransportWorkspacesData, WorkspacesData};
-use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
+use flow::{
+    LIMIT, VIEWPORT, box_text, canned_page, close, fill, messages_saying, open_composer, page,
+    ready_session, spec_backend,
+};
+use gpui::{Entity, VisualTestContext, px, size};
 use serde_json::{Value, json};
 use streams::script_from_events;
 use world::World;
 use world_extra::{own_process, world_env};
 
-/// A wait's limit: the spec's own timeouts are 5 to 30 s.
-const LIMIT: Duration = Duration::from_secs(30);
-
-/// Playwright's viewport (playwright.config.ts): 1280 × 800.
-const VIEWPORT: (f32, f32) = (1280., 800.);
-
 // ---- the page ---------------------------------------------------------------
-
-/// A page: the shell in a test window of the viewport's size over `data`,
-/// with a store of its own (a fresh browser context's `localStorage`).
-fn page<'a>(
-    app: &'a mut TestAppContext,
-    w: &World,
-    data: Arc<dyn ShellData>,
-    store: &str,
-) -> (Entity<Shell>, &'a mut VisualTestContext) {
-    app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
-    let store = LocalStore::open(w.root.path().join(store));
-    let (shell, cx) =
-        claudius_ui_driver::window(app, size(px(VIEWPORT.0), px(VIEWPORT.1)), |window, cx| {
-            Shell::with_store(data, Appearance::Fixed(ThemeName::Dark), store, window, cx)
-        });
-    cx.settle();
-    (shell, cx)
-}
-
-/// Closes the page's window (its chat unmounts, its stream closes).
-fn close(cx: &mut VisualTestContext) {
-    cx.update(|window, _| window.remove_window());
-    cx.run_until_parked();
-}
-
-/// `openComposer`: `prompt-input` visible and enabled (the chat is ready
-/// and the box bound to its session).
-fn open_composer(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
-    cx.wait_until_real("the composer, enabled", LIMIT, |cx| {
-        cx.drawn("prompt-input")
-            && cx.read(|cx| {
-                shell.read(cx).composer().is_some_and(|c| {
-                    let v = c.read(cx);
-                    v.model().session_id().is_some() && !v.model().input_disabled(v.session())
-                })
-            })
-    });
-}
-
-/// `locator.fill(text)` on the composer: its whole value in one input event.
-fn fill(cx: &mut VisualTestContext, text: &str) {
-    cx.fill("prompt-input", text);
-}
-
-fn box_text(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> String {
-    cx.read(|cx| {
-        let c = shell.read(cx).composer().expect("the composer");
-        c.read(cx).model().value().to_owned()
-    })
-}
 
 /// ChatSurface's toast (`chat-toast`), which the native composer draws as
 /// `composer-toast`: its text while drawn.
@@ -196,16 +144,6 @@ fn spinner_tip(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<Stri
     })
 }
 
-/// The live chat's bound session, once it is ready.
-fn ready_session(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
-    cx.read(|cx| {
-        let st = shell.read(cx).live_chat()?.state();
-        st.session_id
-            .clone()
-            .filter(|id| st.ready && !id.is_empty())
-    })
-}
-
 // ---- cc-parity-2.1.326-slash-help ------------------------------------------
 
 const SLASH_SID: &str = "aaaaaaaa-bbbb-cccc-dddd-000002326a01";
@@ -246,24 +184,7 @@ fn tool_only_turn() -> Vec<Value> {
 /// with no trailing `ready`, plus `/goal` and `/input`, which it counts.
 fn slash_backend(w: &World, ws: &str, events: Vec<Value>) -> CannedTransport {
     let t = CannedTransport::new(Some(w.data.page(ws)));
-    t.route("**/api/sessions", |r| {
-        (r.method == "POST").then(|| Reply::json(json!({ "id": SLASH_SID }).to_string()))
-    });
-    t.route(&format!("**/api/sessions/{SLASH_SID}/stream*"), move |_| {
-        Some(Reply::sse(&events))
-    });
-    t.route("**/api/sessions/open-tabs", |_| {
-        Some(Reply::json(r#"{"activeId":null,"tabs":[]}"#))
-    });
-    t.route(
-        &format!("**/api/sessions/{SLASH_SID}/pending-prompts"),
-        |_| Some(Reply::json(r#"{"asks":[],"permissions":[]}"#)),
-    );
-    t.route("**/api/limits*", |_| {
-        Some(Reply::json(
-            r#"{"limits":{"sessionUsd":0,"projectDailyUsd":0}}"#,
-        ))
-    });
+    spec_backend(&t, SLASH_SID, events);
     t.route(&format!("**/api/sessions/{SLASH_SID}/goal"), |_| {
         Some(Reply::json(r#"{"ok":true}"#))
     });
@@ -297,8 +218,7 @@ fn slash_help() {
 
     // ── "/clear --help shows usage instead of clearing the session" (:124-144)
     let t = slash_backend(&w, &ws, slash_prelude());
-    let data: Arc<dyn ShellData> = Arc::new(CannedShellData::new(w.data.clone(), t.clone()));
-    let (shell, cx) = page(&mut app, &w, data, "store-1.json");
+    let (shell, cx) = canned_page(&mut app, &w, &t, "store-1.json");
     open_composer(&shell, cx);
     let posts_before = session_posts(&t);
     fill(cx, "/clear --help");
@@ -321,8 +241,7 @@ fn slash_help() {
 
     // ── "/help <command> opens on that command's usage" (:146-159)
     let t = slash_backend(&w, &ws, slash_prelude());
-    let data: Arc<dyn ShellData> = Arc::new(CannedShellData::new(w.data.clone(), t.clone()));
-    let (shell, cx) = page(&mut app, &w, data, "store-2.json");
+    let (shell, cx) = canned_page(&mut app, &w, &t, "store-2.json");
     open_composer(&shell, cx);
     fill(cx, "/help /goal");
     cx.click("prompt-send");
@@ -352,8 +271,7 @@ fn slash_help() {
 
     // ── "/goal clear with no goal says so and sends nothing to Claude" (:161-171)
     let t = slash_backend(&w, &ws, slash_prelude());
-    let data: Arc<dyn ShellData> = Arc::new(CannedShellData::new(w.data.clone(), t.clone()));
-    let (shell, cx) = page(&mut app, &w, data, "store-3.json");
+    let (shell, cx) = canned_page(&mut app, &w, &t, "store-3.json");
     open_composer(&shell, cx);
     fill(cx, "/goal clear");
     cx.click("prompt-send");
@@ -371,8 +289,7 @@ fn slash_help() {
     let mut events = slash_prelude();
     events.extend(tool_only_turn());
     let t = slash_backend(&w, &ws, events);
-    let data: Arc<dyn ShellData> = Arc::new(CannedShellData::new(w.data.clone(), t.clone()));
-    let (shell, cx) = page(&mut app, &w, data, "store-4.json");
+    let (shell, cx) = canned_page(&mut app, &w, &t, "store-4.json");
     open_composer(&shell, cx);
     // :176
     cx.wait_until_real("the turn's prompt", LIMIT, |cx| {
@@ -588,8 +505,7 @@ fn app_functionality_flow() {
     t.route("**/api/sessions/*/stream*", |_| {
         Some(Reply::sse(&[json!({"type": "ready"})]))
     });
-    let data: Arc<dyn ShellData> = Arc::new(CannedShellData::new(w.data.clone(), t.clone()));
-    let (shell, cx) = page(&mut app, &w, data, "store-1.json");
+    let (shell, cx) = canned_page(&mut app, &w, &t, "store-1.json");
     // :116-117
     cx.wait_until_real("prompt-input", LIMIT, |cx| cx.drawn("prompt-input"));
     open_composer(&shell, cx);
@@ -780,19 +696,6 @@ fn app_functionality_flow() {
 // ---- mock-chat.ts under a shell (no spec's) --------------------------------
 
 const MOCK_SID: &str = "aaaaaaaa-bbbb-cccc-dddd-00000000d21d";
-
-/// How many of the chat's messages have `text` in a block.
-fn messages_saying(shell: &Entity<Shell>, cx: &mut VisualTestContext, text: &str) -> usize {
-    cx.read(|cx| {
-        shell.read(cx).live_chat().map_or(0, |c| {
-            c.state()
-                .messages
-                .iter()
-                .filter(|m| format!("{:?}", m.blocks).contains(text))
-                .count()
-        })
-    })
-}
 
 /// `mock_chat_backend` (the port of `tests/e2e/helpers/mock-chat.ts`) as a
 /// shell's page: the chat binds the mocked session, draws the canned stream

@@ -768,8 +768,8 @@ fn a_mouse_press_on_a_control_leaves_the_focus_on_the_screen() {
 fn tab_scrolls_the_focused_row_into_the_tree() {
     let mut app = app();
     let mut ui = open(&mut app, demo());
-    // A short window: the tree's four rows (94 px) have 64 px.
-    ui.cx.simulate_resize(size(px(1280.), px(100.)));
+    // A short window: the tree's four rows (80 px) have 52 px.
+    ui.cx.simulate_resize(size(px(1280.), px(88.)));
     ui.settle();
     let area = ui.find("files-aside").bounds.unwrap();
     let row = |ui: &mut Ui, name: &str| ui.find(&format!("files-row-1-{name}")).bounds.unwrap();

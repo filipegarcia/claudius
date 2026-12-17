@@ -17,6 +17,7 @@ use claudius_app::fixture::FixtureShellData;
 use claudius_app::route::Route;
 use claudius_app::settings::SettingsScreen;
 use claudius_app::shell::{Appearance, Shell};
+use claudius_chat::view::{PROMPT_LEADING, PROMPT_LEADING_2XL, REPLY_LEADING, REPLY_LEADING_2XL};
 use claudius_core::settings_patch::{SettingsPatch, apply_settings_patch};
 use claudius_gpui_theme::ThemeName;
 use claudius_settings::fixture::FixtureSettingsData;
@@ -1085,6 +1086,37 @@ fn the_chat_size_buttons_stay_in_their_card() {
         assert!(buttons.size.width > px(0.));
         assert!(card.right() <= px(w));
     }
+}
+
+/// U21c2g: `ChatSizeSection.tsx:257,272,290` uses `leading-6 2xl:leading-7`
+/// on the sample prompt and `leading-7 2xl:leading-8` on the sample reply.
+/// From a 1536 px window (`density::is_2xl`) both step up to match the chat.
+#[test]
+fn the_chat_size_preview_line_heights_grow_at_the_2xl_breakpoint() {
+    let mut app = app();
+    let mut ui = open(&mut app, Arc::new(FixtureSettingsData::demo()));
+    let mut seen = Vec::new();
+    for w in [1535., 1536., 2000.] {
+        ui.cx.simulate_resize(size(px(w), px(3000.)));
+        ui.settle();
+        let prompt = ui
+            .cx
+            .debug_bounds("settings-chat-size-preview-prompt")
+            .expect("chat-size preview prompt");
+        let reply = ui
+            .cx
+            .debug_bounds("settings-chat-size-preview-reply")
+            .expect("chat-size preview reply");
+        seen.push((prompt.size, reply.size));
+    }
+    let [below, at, above] = [seen[0], seen[1], seen[2]];
+    assert_eq!(at.0.width, below.0.width);
+    assert_eq!(at.1.width, below.1.width);
+    assert_eq!(below.0.height, px(PROMPT_LEADING));
+    assert_eq!(at.0.height, px(PROMPT_LEADING_2XL));
+    assert_eq!(below.1.height, px(REPLY_LEADING));
+    assert_eq!(at.1.height, px(REPLY_LEADING_2XL));
+    assert_eq!(above, at, "every width from 1536 px");
 }
 
 // ---- U29a: the header's Refresh, Raw JSON ⇄ Form and Save --------------------
