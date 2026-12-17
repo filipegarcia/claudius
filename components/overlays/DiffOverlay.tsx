@@ -34,12 +34,18 @@ type DiffPayload = { diff: string; binary: boolean; error?: string };
 /** Mirrors `PublicWorkspaceRepo` from `lib/server/workspace-roots` (server-only module). */
 type RepoTab = { id: string; label: string; source: string };
 
+/**
+ * Tooltip source wording — the same words the Files page uses for its root
+ * groups (`app/[workspaceId]/files/page.tsx`: "Workspace root" and the
+ * settings.json / settings.local.json / defaults badges). `nested` has no
+ * Files-page twin: it's a repo directly inside the workspace root.
+ */
 const REPO_SOURCE_LABEL: Record<string, string> = {
-  primary: "workspace folder",
-  nested: "inside the workspace folder",
-  workspace: "additional directory",
-  settings: "added with /add-dir",
-  "local-settings": "additional directory (settings.local.json)",
+  primary: "Workspace root",
+  nested: "inside the workspace root",
+  workspace: "defaults",
+  settings: "settings.json",
+  "local-settings": "settings.local.json",
 };
 
 /**
@@ -67,12 +73,19 @@ const REPO_SOURCE_LABEL: Record<string, string> = {
  * one added with /add-dir, and /diff support for sessions started in a
  * folder that holds several repositories". The overlay lists the session's
  * repos via `git/repos` and, when there's more than one, renders a tab strip
- * above the file list. The picked tab's opaque id rides along as `?repo=` on
- * both fetches. With no pick the primary repo is used (no `?repo=`, so the
- * requests are unchanged); when the workspace folder isn't a repo itself,
- * the overlay sends the first repo's id. Either way that is the first tab.
- * The routes never fall back on their own, so the full Git page — whose
- * actions all run in the primary root — is unchanged.
+ * above the file list (a lone repo that isn't the workspace folder gets the
+ * same strip with its one tab, so it's clear which repo is shown). The picked
+ * tab's opaque id rides along as `?repo=` on both fetches. With no pick the
+ * primary repo is used (no `?repo=`, so the requests are unchanged); when
+ * the workspace folder isn't a repo itself, the overlay sends the first
+ * repo's id. Either way that is the first tab. The routes never fall back on
+ * their own, so the full Git page — whose actions all run in the primary
+ * root — is unchanged.
+ *
+ * Repo ids are positional (see `WorkspaceRepo` in
+ * `lib/server/workspace-roots.ts`), so an `/add-dir` change can retire a
+ * picked tab: a 404 on a `?repo=` fetch re-lists the repos and drops a pick
+ * that's no longer listed.
  */
 export function DiffOverlay({ workspaceId, onClose, refreshToken }: Props) {
   const [status, setStatus] = useState<StatusPayload | null>(null);
@@ -85,6 +98,12 @@ export function DiffOverlay({ workspaceId, onClose, refreshToken }: Props) {
   // `null` = not loaded yet, or the repos call failed (fall back to the
   // status payload's `isRepo` for the not-a-repo message).
   const [repos, setRepos] = useState<RepoTab[] | null>(null);
+  // Whether the repos call has landed (either way). Until it has, a
+  // no-`?repo=` status saying "not a repo" may just mean "the repos are
+  // inside this folder" — show loading rather than flash the message.
+  const [reposSettled, setReposSettled] = useState(false);
+  // Bumped by a `?repo=` 404 to re-list the repos (a stale positional id).
+  const [reposNonce, setReposNonce] = useState(0);
   // `null` = the server default (the primary root). Only a user pick — or a
   // workspace folder that isn't a repo itself, where the first repo inside
   // it is shown — puts a `?repo=` on the URLs, so a single-repo workspace
@@ -107,14 +126,18 @@ export function DiffOverlay({ workspaceId, onClose, refreshToken }: Props) {
     setStatusError(null);
     setLoadingStatus(Boolean(workspaceId));
     setRepos(null);
+    setReposSettled(false);
     setPickedRepo(null);
     setSelected(null);
   }
-  // Switching repo tabs: the old file list / selection belong to another work
-  // tree, so drop them and let the status fetch auto-select afresh.
-  const [lastPickedRepo, setLastPickedRepo] = useState(pickedRepo);
-  if (lastPickedRepo !== pickedRepo) {
-    setLastPickedRepo(pickedRepo);
+  // Switching repos — a tab pick, or the repos list landing and moving a
+  // non-repo workspace folder onto its first repo: the old file list /
+  // selection belong to another work tree, so drop them and let the status
+  // fetch auto-select afresh. Keyed on the repo actually queried, not just
+  // the pick, so the list landing doesn't flash the old payload.
+  const [lastQueryRepo, setLastQueryRepo] = useState(queryRepo);
+  if (lastQueryRepo !== queryRepo) {
+    setLastQueryRepo(queryRepo);
     setStatus(null);
     setStatusError(null);
     setLoadingStatus(Boolean(workspaceId));
@@ -130,14 +153,21 @@ export function DiffOverlay({ workspaceId, onClose, refreshToken }: Props) {
         return (await res.json()) as { repos?: RepoTab[] };
       })
       .then((j) => {
-        if (!ac.signal.aborted) setRepos(Array.isArray(j.repos) ? j.repos : null);
+        if (ac.signal.aborted) return;
+        const list = Array.isArray(j.repos) ? j.repos : null;
+        setRepos(list);
+        setReposSettled(true);
+        // A re-list after a 404: forget a pick that's no longer offered.
+        setPickedRepo((cur) => (cur && !list?.some((r) => r.id === cur) ? null : cur));
       })
       .catch(() => {
-        // Leave `repos` null: no tabs, and the status payload decides the
-        // not-a-repo message as before.
+        if (ac.signal.aborted) return;
+        // Keep whatever `repos` we had (null on first load: no tabs, and the
+        // status payload decides the not-a-repo message as before).
+        setReposSettled(true);
       });
     return () => ac.abort();
-  }, [workspaceId]);
+  }, [workspaceId, reposNonce]);
   // CC 2.1.316 parity — "Improved /diff on large repositories: each refresh
   // usually runs one fewer full-repository git command, and refreshes are
   // spaced out when git is slow". Every `refreshToken` bump used to abort the
@@ -166,6 +196,9 @@ export function DiffOverlay({ workspaceId, onClose, refreshToken }: Props) {
       fetch(`/api/workspaces/${workspaceId}/git/status${repoQuery ? `?${repoQuery}` : ""}`, { signal })
         .then(async (res) => {
           if (!res.ok) {
+            // The repo id went stale (an /add-dir change renumbered or
+            // removed it) — re-list so the tabs, and the pick, catch up.
+            if (res.status === 404 && repoQuery && !signal.aborted) setReposNonce((n) => n + 1);
             const j = (await res.json().catch(() => ({}))) as { error?: string };
             throw new Error(j.error ?? `HTTP ${res.status}`);
           }
@@ -200,7 +233,7 @@ export function DiffOverlay({ workspaceId, onClose, refreshToken }: Props) {
   }, [workspaceId, repoQuery]);
 
   const diffKey =
-    workspaceId && selected ? `${workspaceId}|${pickedRepo ?? ""}|${selected.path}|${selected.mode}` : "";
+    workspaceId && selected ? `${workspaceId}|${queryRepo ?? ""}|${selected.path}|${selected.mode}` : "";
   const [lastDiffKey, setLastDiffKey] = useState(diffKey);
   if (lastDiffKey !== diffKey) {
     setLastDiffKey(diffKey);
@@ -222,6 +255,7 @@ export function DiffOverlay({ workspaceId, onClose, refreshToken }: Props) {
       )
         .then(async (res) => {
           if (!res.ok) {
+            if (res.status === 404 && repoQuery && !signal.aborted) setReposNonce((n) => n + 1);
             const j = (await res.json().catch(() => ({}))) as { error?: string };
             throw new Error(j.error ?? `HTTP ${res.status}`);
           }
@@ -266,48 +300,60 @@ export function DiffOverlay({ workspaceId, onClose, refreshToken }: Props) {
   // Only the repo list can say "no repository anywhere"; when it's unknown
   // (still loading / failed) the status payload decides, as before.
   const noRepos = repos ? repos.length === 0 : true;
+  // More than one repo → tabs. A single repo that isn't the workspace folder
+  // (a folder holding exactly one repo) still gets the strip, so the user can
+  // see which repo the diff is from.
+  const showRepoStrip = Boolean(
+    workspaceId && repos && repos.length > 0 && (repos.length > 1 || activeRepoId !== "primary"),
+  );
 
   return (
     <Overlay title="Uncommitted changes" subtitle="/diff" onClose={onClose} width={880} maxHeightVh={82}>
       <div className="flex min-h-0 flex-col">
-        {workspaceId && repos && repos.length > 1 ? (
-          <div
-            role="tablist"
-            aria-label="Repositories"
-            data-testid="diff-repo-tabs"
-            className="sticky top-0 z-10 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--border)] bg-[var(--panel)] px-3 py-1.5"
-          >
-            {repos.map((r) => {
-              const active = r.id === activeRepoId;
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  data-testid={`diff-repo-tab-${r.id}`}
-                  title={`${r.label} — ${REPO_SOURCE_LABEL[r.source] ?? r.source}`}
-                  onClick={() => {
-                    if (!active) setPickedRepo(r.id);
-                  }}
-                  className={cn(
-                    "shrink-0 rounded border px-2 py-0.5 text-[11px] transition",
-                    active
-                      ? "border-[var(--accent)]/40 bg-[var(--accent)]/20 text-[var(--foreground)]"
-                      : "border-[var(--border)] text-[var(--muted)] hover:bg-[var(--panel-2)]",
-                  )}
-                >
-                  {r.label}
-                </button>
-              );
-            })}
+        {showRepoStrip && repos ? (
+          // Segmented control styled like the full Git page's tablists
+          // (`app/[workspaceId]/git/page.tsx`); the outer bar scrolls so a
+          // folder with many repos doesn't clip.
+          <div className="sticky top-0 z-10 flex shrink-0 items-center overflow-x-auto border-b border-[var(--border)] bg-[var(--panel)] px-3 py-1.5">
+            <div
+              role="tablist"
+              aria-label="Repositories"
+              data-testid="diff-repo-tabs"
+              className="flex shrink-0 overflow-hidden rounded border border-[var(--border)] bg-[var(--panel)] text-[10px]"
+            >
+              {repos.map((r, i) => {
+                const active = r.id === activeRepoId;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-testid={`diff-repo-tab-${r.id}`}
+                    title={`${r.label} — ${REPO_SOURCE_LABEL[r.source] ?? r.source}`}
+                    onClick={() => {
+                      if (!active) setPickedRepo(r.id);
+                    }}
+                    className={cn(
+                      "shrink-0 whitespace-nowrap px-2 py-0.5",
+                      i > 0 && "border-l border-[var(--border)]",
+                      active
+                        ? "bg-[var(--accent)]/20 text-[var(--foreground)]"
+                        : "text-[var(--muted)] hover:bg-[var(--panel-2)]",
+                    )}
+                  >
+                    {r.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         ) : null}
         {!workspaceId ? (
           <div className="p-6 text-sm text-[var(--muted)]">
             Diff isn&apos;t available in this context.
           </div>
-        ) : loadingStatus ? (
+        ) : loadingStatus || (status && !status.isRepo && !reposSettled) ? (
           <div className="p-6 text-sm text-[var(--muted)]">Loading changes…</div>
         ) : statusError ? (
           <div className="p-6 text-sm text-red-400">{statusError}</div>

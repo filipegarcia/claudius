@@ -160,10 +160,15 @@ export async function resolveWorkspaceRoot(
  * Dedup is by `git rev-parse --show-toplevel`, which returns the realpath, so
  * two roots reaching the same repo through different spellings fold.
  *
+ * Ids are positional, not durable: `root:<n>` shifts when an earlier root
+ * is added or removed (the `extra:<n>` index counts every unique root, repo
+ * or not), and `nested:<n>` shifts when a child repo comes or goes. The
+ * `/diff` overlay re-lists on a 404 and drops a pick that's no longer there.
+ *
  * `absPath` (the toplevel) is server-only — {@link toPublicRepo} strips it
- * before anything reaches the client, and routes look a request's `?repo=`
- * up in a freshly built list (see {@link resolveWorkspaceRepo}) rather than
- * ever deriving a path from it.
+ * before anything reaches the client, and routes match a request's `?repo=`
+ * against server-built candidates (see {@link resolveWorkspaceRepo}) rather
+ * than ever deriving a path from it.
  */
 export type WorkspaceRepo = {
   id: string;
@@ -187,33 +192,44 @@ export function toPublicRepo(r: WorkspaceRepo): PublicWorkspaceRepo {
 
 /**
  * Immediate child directories of `parent` that hold a `.git` entry (dir for
- * a normal clone, file for a worktree/submodule checkout). Sorted by name so
- * `nested:<n>` is stable across calls.
+ * a normal clone, file for a worktree/submodule checkout), in name order so
+ * `nested:<n>` is stable across calls. Lazy, so a per-id lookup stops probing
+ * once it has found the repo it wants; yields at most {@link MAX_NESTED_REPOS}.
  */
-async function findNestedRepoDirs(parent: string): Promise<string[]> {
+async function* nestedRepoDirs(parent: string): AsyncGenerator<string> {
   let entries: Dirent[];
   try {
     entries = await fs.readdir(parent, { withFileTypes: true });
   } catch {
-    return [];
+    return;
   }
   const names = entries
     .filter((e) => e.isDirectory() && !e.name.startsWith("."))
     .map((e) => e.name)
     .sort((a, b) => a.localeCompare(b))
     .slice(0, MAX_NESTED_PROBES);
-  const out: string[] = [];
+  let found = 0;
   for (const name of names) {
-    if (out.length >= MAX_NESTED_REPOS) break;
+    if (found >= MAX_NESTED_REPOS) return;
     const child = resolve(parent, name);
     try {
       await fs.stat(resolve(child, ".git"));
-      out.push(child);
     } catch {
-      // not a repo — skip
+      continue; // not a repo — skip
     }
+    found++;
+    yield child;
   }
-  return out;
+}
+
+/** `extra:<n>` → `root:<n>`: an additional root's repo keeps the root's index. */
+function repoIdForRoot(root: WorkspaceRoot): string {
+  return root.id.replace(/^extra:/, "root:");
+}
+
+function makeRepo(id: string, source: WorkspaceRepo["source"], top: string): WorkspaceRepo {
+  const abs = resolve(top);
+  return { id, label: basename(abs) || abs, source, absPath: abs };
 }
 
 export async function listWorkspaceRepos(ws: Workspace): Promise<WorkspaceRepo[]> {
@@ -222,21 +238,24 @@ export async function listWorkspaceRepos(ws: Workspace): Promise<WorkspaceRepo[]
   const out: WorkspaceRepo[] = [];
   const seen = new Set<string>();
   const add = (id: string, source: WorkspaceRepo["source"], top: string) => {
-    const abs = resolve(top);
-    if (seen.has(abs)) return;
-    seen.add(abs);
-    out.push({ id, label: basename(abs) || abs, source, absPath: abs });
+    const repo = makeRepo(id, source, top);
+    if (seen.has(repo.absPath)) return;
+    seen.add(repo.absPath);
+    out.push(repo);
   };
 
   const primaryTop = tops[0];
   if (primaryTop) {
     add("primary", "primary", primaryTop);
   } else {
-    const dirs = await findNestedRepoDirs(roots[0].absPath);
+    const dirs: string[] = [];
+    for await (const d of nestedRepoDirs(roots[0].absPath)) dirs.push(d);
     const nestedTops = await Promise.all(dirs.map((d) => getRepoRoot(d)));
+    // A `.git` that rev-parse rejects (or a repeat toplevel) takes no index —
+    // `resolveWorkspaceRepo` counts the same way.
     let n = 0;
     for (const top of nestedTops) {
-      if (!top) continue;
+      if (!top || seen.has(resolve(top))) continue;
       add(`nested:${n++}`, "nested", top);
     }
   }
@@ -245,9 +264,10 @@ export async function listWorkspaceRepos(ws: Workspace): Promise<WorkspaceRepo[]
     if (i === 0) return;
     const top = tops[i];
     if (!top) return;
-    // `extra:<n>` → `root:<n>`: same index, so the tab survives a sibling
-    // add-dir that isn't a repo coming or going earlier in the list.
-    add(root.id.replace(/^extra:/, "root:"), root.source, top);
+    // Same index as the root, so an earlier root that isn't a repo (or stops
+    // being one) doesn't renumber this tab. Adding/removing an earlier root
+    // still does — see the id note on `WorkspaceRepo`.
+    add(repoIdForRoot(root), root.source, top);
   });
 
   // Two repos with the same folder name (e.g. `~/a/app` and `~/b/app`) would
@@ -262,12 +282,68 @@ export async function listWorkspaceRepos(ws: Workspace): Promise<WorkspaceRepo[]
   return out;
 }
 
+const NESTED_ID = /^nested:(0|[1-9]\d*)$/;
+
+/**
+ * Resolve one repo id without building the whole list — each `git/status` /
+ * `git/diff` call with `?repo=` lands here, twice per `/diff` refresh, so it
+ * runs only the git calls the requested id needs:
+ *
+ *   - `primary`    → one `rev-parse` of the workspace folder.
+ *   - `root:<n>`   → the root list (settings reads, no git), then one
+ *                    `rev-parse` of the matching root.
+ *   - `nested:<n>` → one `rev-parse` of the workspace folder (nested ids only
+ *                    exist when it isn't a repo), then the child scan,
+ *                    rev-parsing children in order until the n-th repo.
+ *
+ * Any id {@link listWorkspaceRepos} returns resolves to the same toplevel.
+ * A `root:<n>` the list folded into an earlier tab (same work tree) still
+ * resolves — to that same toplevel, which is a trusted root either way.
+ * The returned `label` is the bare basename (routes only use `absPath`).
+ */
+async function resolveRepoById(ws: Workspace, id: string): Promise<WorkspaceRepo | null> {
+  const primary = resolve(ws.rootPath);
+  if (id === "primary") {
+    const top = await getRepoRoot(primary);
+    return top ? makeRepo("primary", "primary", top) : null;
+  }
+  if (id.startsWith("root:")) {
+    // Match against ids built from the server's own root list — the request
+    // value is only ever compared, never parsed into a path or index.
+    const roots = await listWorkspaceRoots(ws);
+    const root = roots.find((r) => r.id !== "primary" && repoIdForRoot(r) === id);
+    if (!root) return null;
+    const top = await getRepoRoot(root.absPath);
+    return top ? makeRepo(id, root.source, top) : null;
+  }
+  const m = NESTED_ID.exec(id);
+  if (!m) return null;
+  const want = Number(m[1]);
+  if (want >= MAX_NESTED_REPOS) return null;
+  if (await getRepoRoot(primary)) return null;
+  const seen = new Set<string>();
+  let n = 0;
+  for await (const dir of nestedRepoDirs(primary)) {
+    const top = await getRepoRoot(dir);
+    if (!top) continue;
+    const abs = resolve(top);
+    if (seen.has(abs)) continue;
+    seen.add(abs);
+    if (n === want) return makeRepo(id, "nested", abs);
+    n++;
+  }
+  return null;
+}
+
 /**
  * Resolve a `?repo=` selector to its git toplevel. Missing/empty selects the
  * default (`repos[0]`). Returns `{ ws, repo: null }` when the workspace has
  * no repo at all and no selector was given (the caller keeps its
  * "not a repository" behaviour); returns null for an unknown workspace or an
  * unknown selector (→ 404).
+ *
+ * A selector is resolved on its own ({@link resolveRepoById}); only the
+ * no-selector default builds the full list.
  *
  * Customizations (`cust_<id>`) are single-root: only `primary` resolves, at
  * the customization's mirror dir.
@@ -289,9 +365,11 @@ export async function resolveWorkspaceRepo(
   }
   const ws = await getWorkspace(workspaceId);
   if (!ws) return null;
-  const repos = await listWorkspaceRepos(ws);
-  if (!hasSelector) return { ws, repo: repos[0] ?? null };
-  const repo = repos.find((r) => r.id === selector);
+  if (!hasSelector) {
+    const repos = await listWorkspaceRepos(ws);
+    return { ws, repo: repos[0] ?? null };
+  }
+  const repo = await resolveRepoById(ws, selector as string);
   if (!repo) return null;
   return { ws, repo };
 }

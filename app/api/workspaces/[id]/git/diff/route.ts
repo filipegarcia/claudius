@@ -10,8 +10,8 @@ const MODES: DiffMode[] = ["worktree", "staged", "untracked"];
 
 /**
  * GET — unified diff for one file. Optional `?repo=<id>` (CC 2.1.352) picks
- * the repo the same way `git/status` does: an opaque id re-resolved against
- * `listWorkspaceRepos` (unknown → 404); missing → the primary root, as
+ * the repo the same way `git/status` does: an opaque id resolved server-side
+ * by `resolveWorkspaceRepo` (unknown → 404); missing → the primary root, as
  * before.
  */
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {

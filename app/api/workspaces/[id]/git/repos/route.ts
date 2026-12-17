@@ -12,8 +12,9 @@ export const dynamic = "force-dynamic";
  * repo directly inside it. See `listWorkspaceRepos`.
  *
  * Only `{ id, label, source }` leaves the server. The client passes `id` back
- * as `?repo=` on `git/status` / `git/diff`, which re-list and look it up, so
- * no request value ever becomes a git cwd.
+ * as `?repo=` on `git/status` / `git/diff`, which resolve that one id against
+ * server-built candidates (`resolveWorkspaceRepo`), so no request value ever
+ * becomes a git cwd.
  */
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;

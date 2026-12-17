@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { createWorkspace } from "@/lib/server/workspaces-store";
+import * as git from "@/lib/server/git";
+import { createWorkspace, type Workspace } from "@/lib/server/workspaces-store";
 import {
   listWorkspaceRepos,
   resolveWorkspaceRepo,
@@ -21,6 +22,22 @@ import { makeTempHome, type TmpHome } from "./helpers/tmp-home";
  * `realpathSync` because git reports the realpath of its toplevel (on macOS
  * the tmpdir `/var/…` is really `/private/var/…`).
  */
+
+// Wrap the real `getRepoRoot` in a spy so the per-id tests can count how
+// many `git rev-parse` calls a `?repo=` lookup costs.
+vi.mock("@/lib/server/git", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/server/git")>();
+  return { ...actual, getRepoRoot: vi.fn(actual.getRepoRoot) };
+});
+const getRepoRootSpy = vi.mocked(git.getRepoRoot);
+
+/** Every listed id must resolve, on its own, to the same toplevel. */
+async function expectListAndPerIdAgree(ws: Workspace): Promise<void> {
+  const repos = await listWorkspaceRepos(ws);
+  for (const r of repos) {
+    expect((await resolveWorkspaceRepo(ws.id, r.id))?.repo?.absPath, r.id).toBe(r.absPath);
+  }
+}
 
 function gitInit(dir: string): void {
   mkdirSync(dir, { recursive: true });
@@ -110,5 +127,95 @@ describe("listWorkspaceRepos", () => {
     expect(await listWorkspaceRepos(ws)).toEqual([]);
     expect((await resolveWorkspaceRepo(ws.id, null))?.repo).toBeNull();
     expect(await resolveWorkspaceRepo(ws.id, "primary")).toBeNull();
+  });
+});
+
+/**
+ * Review fix: `git/status` / `git/diff` with `?repo=` used to rebuild the
+ * whole list (a rev-parse per root, the child scan, a rev-parse per nested
+ * repo) on every call — twice per `/diff` refresh. A selector now resolves on
+ * its own, running only the git calls that id needs, and must agree with the
+ * list for every id the list hands out.
+ */
+describe("resolveWorkspaceRepo — per-id resolution", () => {
+  let home: TmpHome;
+
+  beforeEach(() => {
+    home = makeTempHome();
+    getRepoRootSpy.mockClear();
+  });
+  afterEach(() => {
+    home.restore();
+  });
+
+  test("`primary` and `root:<n>` cost one rev-parse each, and match the list", async () => {
+    const proj = join(home.home, "proj");
+    gitInit(proj);
+    const plain = join(home.home, "plain");
+    mkdirSync(plain, { recursive: true });
+    const a = join(home.home, "lib-a");
+    gitInit(a);
+    const b = join(home.home, "lib-b");
+    gitInit(b);
+
+    const ws = await createWorkspace({
+      name: "Proj",
+      rootPath: proj,
+      // A non-repo root between repo roots keeps its index slot.
+      defaults: { additionalDirectories: [a, plain, b] },
+    });
+    const repos = await listWorkspaceRepos(ws);
+    expect(repos.map((r) => r.id)).toEqual(["primary", "root:0", "root:2"]);
+    await expectListAndPerIdAgree(ws);
+
+    getRepoRootSpy.mockClear();
+    expect((await resolveWorkspaceRepo(ws.id, "primary"))?.repo?.absPath).toBe(realpathSync(proj));
+    expect(getRepoRootSpy).toHaveBeenCalledTimes(1);
+
+    getRepoRootSpy.mockClear();
+    const r2 = await resolveWorkspaceRepo(ws.id, "root:2");
+    expect(r2?.repo).toMatchObject({ id: "root:2", source: "workspace", absPath: realpathSync(b) });
+    expect(getRepoRootSpy).toHaveBeenCalledTimes(1);
+    expect(getRepoRootSpy).toHaveBeenCalledWith(b);
+
+    // The non-repo root, a missing index, and nested ids (the primary IS a
+    // repo, so the list never hands those out) are all unknown.
+    expect(await resolveWorkspaceRepo(ws.id, "root:1")).toBeNull();
+    expect(await resolveWorkspaceRepo(ws.id, "root:9")).toBeNull();
+    expect(await resolveWorkspaceRepo(ws.id, "nested:0")).toBeNull();
+  });
+
+  test("`nested:<n>` rev-parses only up to the n-th repo, skipping a broken .git", async () => {
+    const parent = join(home.home, "projects");
+    gitInit(join(parent, "a-api"));
+    // A `.git` file that points nowhere: probed, but rev-parse rejects it, so
+    // it must not take an index in either the list or the per-id lookup.
+    mkdirSync(join(parent, "b-broken"), { recursive: true });
+    writeFileSync(join(parent, "b-broken", ".git"), "gitdir: /nonexistent\n");
+    gitInit(join(parent, "c-web"));
+    gitInit(join(parent, "d-docs"));
+
+    const ws = await createWorkspace({ name: "Multi", rootPath: parent });
+    const repos = await listWorkspaceRepos(ws);
+    expect(repos.map((r) => [r.id, r.label])).toEqual([
+      ["nested:0", "a-api"],
+      ["nested:1", "c-web"],
+      ["nested:2", "d-docs"],
+    ]);
+    await expectListAndPerIdAgree(ws);
+
+    getRepoRootSpy.mockClear();
+    expect((await resolveWorkspaceRepo(ws.id, "nested:1"))?.repo?.absPath).toBe(
+      realpathSync(join(parent, "c-web")),
+    );
+    // The workspace folder, a-api, b-broken, c-web — d-docs is never touched.
+    expect(getRepoRootSpy).toHaveBeenCalledTimes(4);
+
+    // `primary` isn't a repo here; out-of-range and non-canonical ids miss.
+    expect(await resolveWorkspaceRepo(ws.id, "primary")).toBeNull();
+    expect(await resolveWorkspaceRepo(ws.id, "nested:3")).toBeNull();
+    for (const bad of ["nested:01", "nested:1e0", "nested:-1", "nested:", "root:", "extra:0", "../a-api"]) {
+      expect(await resolveWorkspaceRepo(ws.id, bad), bad).toBeNull();
+    }
   });
 });

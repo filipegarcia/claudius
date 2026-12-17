@@ -11,7 +11,8 @@
  *
  * The git routes are mocked here so the content is deterministic: the first
  * (default, no `?repo=`) request returns the primary repo's files, the
- * `?repo=root:0` request returns the add-dir repo's files.
+ * `?repo=root:0` request returns the add-dir repo's files. Unknown ids 404,
+ * like the real routes do for a stale positional id.
  *
  * Screenshot target: docs/cc-parity/2.1.352/diff-repo-tabs.png
  */
@@ -83,6 +84,15 @@ const REPO_FILES: Record<string, { path: string; line: string }[]> = {
   "nested:0": [{ path: "api/server.ts", line: "// api repo change" }],
   "nested:1": [{ path: "web/index.ts", line: "// web repo change" }],
 };
+
+async function openDiff(page: Page): Promise<void> {
+  await mockChatBackend(page);
+  await page.goto("/");
+  const composer = page.getByTestId("prompt-input");
+  await expect(composer).toBeVisible({ timeout: 15_000 });
+  await composer.fill("/diff");
+  await page.getByTestId("prompt-send").click();
+}
 
 test.beforeEach(async ({ page }) => {
   await activateClaudiusWorkspace(page);
@@ -217,5 +227,58 @@ test.describe("CC 2.1.352 — /diff tabs for the session's repositories", () => 
 
     await expect(page.getByTestId("diff-overlay-file-list")).toContainText("app/page.tsx", { timeout: 5_000 });
     await expect(page.getByTestId("diff-repo-tabs")).toHaveCount(0);
+  });
+
+  test("a folder holding exactly one repository still shows which repo it is", async ({ page }) => {
+    // Workspace folder isn't a repo; the one repo inside it is shown. Without
+    // the strip there'd be no hint the diff is from `api/`, not the folder.
+    await page.route("**/api/workspaces/*/git/repos", async (route: Route) => {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ repos: [{ id: "nested:0", label: "api", source: "nested" }] }),
+      });
+    });
+    const statusReq = page.waitForRequest((r) => r.url().includes("/git/status?repo=nested%3A0"));
+    await openDiff(page);
+
+    await statusReq;
+    await expect(page.getByTestId("diff-repo-tabs")).toBeVisible({ timeout: 5_000 });
+    const tab = page.getByTestId("diff-repo-tab-nested:0");
+    await expect(tab).toHaveText("api");
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await expect(tab).toHaveAttribute("title", "api — inside the workspace root");
+    await expect(page.getByTestId("diff-overlay-file-list")).toContainText("api/server.ts");
+    await expect(page.getByText("This workspace isn't a git repository.")).toHaveCount(0);
+  });
+
+  test("a tab whose repo went away (404) re-lists the repos and falls back to the first", async ({ page }) => {
+    // The list still offers `root:1` (another repo added with /add-dir), but
+    // by the time it's picked the dir was removed: its status 404s. The
+    // overlay re-lists, the tab is gone, and the primary repo is shown again.
+    let removed = false;
+    let reposCalls = 0;
+    await page.route("**/api/workspaces/*/git/repos", async (route: Route) => {
+      reposCalls++;
+      const repos = [{ id: "primary", label: "claudius", source: "primary" }];
+      if (!removed) repos.push({ id: "root:1", label: "old-lib", source: "settings" });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repos }) });
+    });
+    page.on("request", (r) => {
+      if (r.url().includes("/git/status?repo=root%3A1")) removed = true;
+    });
+    await openDiff(page);
+
+    const staleTab = page.getByTestId("diff-repo-tab-root:1");
+    await expect(staleTab).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByTestId("diff-overlay-file-list")).toContainText("app/page.tsx");
+    const callsBefore = reposCalls;
+
+    await staleTab.click();
+    await expect(staleTab).toHaveCount(0, { timeout: 5_000 });
+    expect(reposCalls).toBeGreaterThan(callsBefore);
+    await expect(page.getByTestId("diff-repo-tabs")).toHaveCount(0);
+    await expect(page.getByTestId("diff-overlay-file-list")).toContainText("app/page.tsx", { timeout: 5_000 });
+    await expect(page.getByText("primary repo change")).toBeVisible({ timeout: 5_000 });
   });
 });
