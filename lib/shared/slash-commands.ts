@@ -281,11 +281,11 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // the multi-agent cloud review. Old copy ("Review a pull request") was stale.
   // CC 2.1.352 — `--stack` reviews a branch and the branches it is stacked on
   // in one run (findings grouped by branch; with `--comment` each finding
-  // goes to its own branch's PR), and `--include-nits` /
-  // `--include-pre-existing` show what Opus 5.5 / Fable now hide below max
-  // effort. This row claims the `code-review` alias, so the engine's own
-  // argument hint never reaches the picker — list the flags here.
-  { id: "review", name: "review", aliases: ["code-review"], description: "Review the current branch, a branch stack (--stack) or a PR for bugs and CLAUDE.md violations (alias of /code-review).", category: "skill", handler: "sdk", argsHint: "[level] [PR | --stack] [--comment | --fix] [--include-nits] [--include-pre-existing] | ultra" },
+  // goes to its own branch's PR). This row claims the `code-review` alias, so
+  // the engine's own argument hint never reaches the picker: keep the hint a
+  // short placeholder like the other rows, and name the new flags in the
+  // description.
+  { id: "review", name: "review", aliases: ["code-review"], description: "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).", category: "skill", handler: "sdk", argsHint: "[level] [target | --stack] [flags] | ultra" },
   { id: "security-review", name: "security-review", description: "Security review of pending changes.", category: "skill", handler: "sdk" },
   // `ultraplan` was removed upstream in Claude Code 2.1.222 — the bundled SDK
   // no longer registers the skill, so surfacing `/ultraplan` here would forward
@@ -383,6 +383,17 @@ const SLASH_COMMAND_HEAD = /^[\p{L}\p{N}][\p{L}\p{N}\p{M}:_-]*$/u;
  */
 export function foldSlashText(s: string): string {
   return s.normalize("NFC").toLowerCase();
+}
+
+/**
+ * CC 2.1.352 — the SDK-listed command name a typed head refers to when the
+ * two differ only in Unicode composition (an NFD-stored `café` typed as NFC).
+ * Case-sensitive, like the exact membership check dispatch tries first.
+ * Returns the listed spelling, or undefined.
+ */
+export function findListedSlashCommand(listed: readonly string[], head: string): string | undefined {
+  const want = head.normalize("NFC");
+  return listed.find((n) => n.normalize("NFC") === want);
 }
 
 export function isSlashCommandHead(head: string): boolean {
@@ -652,8 +663,9 @@ export function mergeSuggestions(
  */
 export function fuzzySlashMatchIndices(filter: string, name: string): number[] | null {
   if (!filter) return null;
-  // CC 2.1.352 — fold both sides (NFC + lowercase). Callers rendering the
-  // indices must split `name.normalize("NFC")`, the string they index.
+  // CC 2.1.352 — fold both sides (NFC + lowercase). The indices count code
+  // points of the folded name; callers render `name.normalize("NFC")`, which
+  // lines up except where lowercasing changes the code-point count (`İ`).
   const hay = Array.from(foldSlashText(name));
   const needle = Array.from(foldSlashText(filter));
   // Contiguous substring match — code-point-wise, so a run only counts if

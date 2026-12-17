@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   descriptionWordPrefixScore,
+  findListedSlashCommand,
   findSlashCommand,
   foldSlashText,
   fuzzySlashMatchIndices,
@@ -65,5 +66,24 @@ describe("picker matching folds NFC + case", () => {
     expect(isConfidentSlashMatch({ name: "review", aliases: ["code-review"] }, "code")).toBe(true);
     expect(descriptionWordPrefixScore("bra", "Review the current branch")).toBe(10);
     expect(descriptionWordPrefixScore("ran", "Review the current branch")).toBe(0);
+  });
+});
+
+describe("findListedSlashCommand — dispatch of an NFC-typed head", () => {
+  test("returns the SDK's NFD spelling for an NFC head", () => {
+    expect(findListedSlashCommand(["compact", "cafe\u0301-notes"], "caf\u00e9-notes")).toBe("cafe\u0301-notes");
+  });
+  test("stays case-sensitive and misses unknown names", () => {
+    expect(findListedSlashCommand(["Обзор"], "обзор")).toBeUndefined();
+    expect(findListedSlashCommand(["compact"], "nope")).toBeUndefined();
+  });
+});
+
+describe("/code-review catalog row (CC 2.1.352)", () => {
+  test("a short hint plus --stack / --comment in the description", () => {
+    const row = findSlashCommand("code-review");
+    expect(row?.argsHint).toBe("[level] [target | --stack] [flags] | ultra");
+    expect(row?.description).toContain("--stack");
+    expect(row?.description).toContain("--comment");
   });
 });

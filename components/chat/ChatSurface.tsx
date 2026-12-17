@@ -145,7 +145,7 @@ import { ResumeFromSummaryPanel } from "@/components/chat/ResumeFromSummaryPanel
 import { useResumeFromSummaryEnabled } from "@/lib/client/useResumeFromSummary";
 import { lastActivityAt, staleResumeOffer } from "@/lib/shared/resume-from-summary";
 import { useNotificationsContext } from "@/components/notifications/NotificationsProvider";
-import { findSlashCommand, isMcpPromptHead, isSlashCommandHead, resolveFastCommandArgs, userCommandOwnsAlias, userCommandShadowsBuiltin } from "@/lib/shared/slash-commands";
+import { findListedSlashCommand, findSlashCommand, isMcpPromptHead, isSlashCommandHead, resolveFastCommandArgs, userCommandOwnsAlias, userCommandShadowsBuiltin } from "@/lib/shared/slash-commands";
 import { renameToastText } from "@/lib/shared/rename-warning";
 import { messageSubagentDraft } from "@/lib/client/open-task";
 
@@ -2602,6 +2602,14 @@ export default function ChatSurface({
         //     engine waits for the server, or reports an unknown prompt inline.
         if (session.slashCommands.includes(head) || isMcpPromptHead(head)) {
           return delivered(session.send(text, undefined, { asSlashCommand: true, reportsFailureInline: true }));
+        }
+        // CC 2.1.352 — a name the SDK lists in another Unicode form (NFD
+        // `café` read off APFS, typed as NFC). Send the SDK's own spelling,
+        // keeping the arguments; still case-sensitive, like the check above.
+        const listed = findListedSlashCommand(session.slashCommands, head);
+        if (listed) {
+          const respelled = `/${listed}${trimmed.slice(1 + head.length)}`;
+          return delivered(session.send(respelled, undefined, { asSlashCommand: true, reportsFailureInline: true }));
         }
         showToast(`Unknown command: /${head} — type / to see what's available`);
         return;
