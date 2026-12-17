@@ -69,6 +69,11 @@ export type ConfiguredServer = {
    * `disabledMcpjsonServers` in any settings file. The engine never starts
    * it, so it's missing from the live status on purpose. */
   rejected?: true;
+  /** CC 2.1.352 — a project (`.mcp.json`) server that no settings file
+   * approves (not in `enabledMcpjsonServers`, no `enableAllProjectMcpServers`)
+   * and that isn't rejected. The engine may hold it back until it's approved,
+   * so the /mcp page says how to approve it when a session didn't load it. */
+  pendingApproval?: true;
   /** `"claude-json"`: the server comes from `~/.claude.json`, where the
    * `claude` CLI keeps `claude mcp add` servers (user scope at the top
    * level, local scope under `projects[cwd]`). Claudius shows these but
@@ -338,9 +343,19 @@ export async function listConfiguredWithErrors(
   // (the /mcp list shouldn't fail over it).
   const projectSettings = await readSettings("project", cwd).catch(() => ({}) as Record<string, unknown>);
   const rejected = new Set<string>();
+  // CC 2.1.352 — "Improved /mcp to list a project's .mcp.json servers that
+  // are pending approval or were rejected, with what to do about each".
+  // Approval is read from every scope (a project-scope approval may not count
+  // upstream, but over-reporting "pending" would be the worse mistake).
+  const approved = new Set<string>();
+  let approveAll = false;
   for (const s of [userSettings, projectSettings, localSettings]) {
-    const list = (s as Record<string, unknown>).disabledMcpjsonServers;
+    const rec = s as Record<string, unknown>;
+    const list = rec.disabledMcpjsonServers;
     if (Array.isArray(list)) for (const n of list) if (typeof n === "string") rejected.add(n);
+    const enabled = rec.enabledMcpjsonServers;
+    if (Array.isArray(enabled)) for (const n of enabled) if (typeof n === "string") approved.add(n);
+    if (rec.enableAllProjectMcpServers === true) approveAll = true;
   }
 
   for (const server of out) {
@@ -351,6 +366,7 @@ export async function listConfiguredWithErrors(
       server.config && typeof server.config === "object" ? findConfigWhitespaceWarnings(server.config) : [];
     if (warnings.length > 0) server.warnings = warnings;
     if (server.scope === "project" && rejected.has(server.name)) server.rejected = true;
+    else if (server.scope === "project" && !approveAll && !approved.has(server.name)) server.pendingApproval = true;
   }
 
   return { servers: out, fileErrors };

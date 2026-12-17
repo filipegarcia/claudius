@@ -146,7 +146,8 @@ describe("listConfigured with ~/.claude.json", () => {
       }),
     );
     await expect(listConfigured(cwd)).resolves.toEqual([
-      { scope: "project", name: "shared", config: { type: "http", url: "https://p/mcp" } },
+      // CC 2.1.352 — unapproved project server.
+      { scope: "project", name: "shared", config: { type: "http", url: "https://p/mcp" }, pendingApproval: true },
       { scope: "user", name: "cliUser", config: { type: "http", url: "https://u/mcp" }, source: "claude-json" },
       { scope: "local", name: "cliLocal", config: { command: "npx", args: ["x"] }, source: "claude-json" },
     ]);
