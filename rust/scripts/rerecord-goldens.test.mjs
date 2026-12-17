@@ -120,6 +120,11 @@ const MAP_FILES = {
   "app/api/git/commit/route.ts": "export const POST = 1;\n",
   "components/x/Widget.tsx": 'import { beta } from "../../lib/shared/beta";\nexport const W = beta;\n',
   "components/y/Other.tsx": "export const O = 1;\n",
+  // The main process's TS (U19b1): electron/ is a source dir too.
+  "electron/menu.ts": 'import { keys } from "./keys";\nexport const menu = keys;\n',
+  "electron/keys.ts": "export const keys = 1;\n",
+  "electron/ipc/updater.ts": "export const up = 1;\n",
+  "rust/scripts/menu-golden.mjs": 'const menu = await import(join(repo, "electron/menu.ts"));\n',
   "rust/scripts/helper.mjs": "export const h = 1;\n",
   "rust/crates/demo/tests/fixtures/widget_golden.json": "{}\n",
   "rust/scripts/alpha-golden.mjs": `import "./helper.mjs";\n${recorder("alpha_golden.json", 'const doc = { value: read("lib/shared/alpha.ts") };')}`,
@@ -146,6 +151,7 @@ const MAP_FILES = {
     'const a = "rust/app/crates/x";',
     'const b = "/Users/demo/claudius/components/y/Other.tsx";',
     'const c = join(repo, "lib/shared/BETA.ts");',
+    'const d = "SimpleURLLoaderWrapper.<anonymous> (node:electron/js2c/browser_init:2:81181)";',
     "",
   ].join("\n"),
 };
@@ -185,6 +191,12 @@ describe("--changed-since", () => {
     }
   });
 
+  test("electron/ is a source dir: its files and their imports reach the recorders that read them", () => {
+    assert.deepEqual(addedFor(root, edit("electron/menu.ts")), ["menu-golden.mjs"]);
+    assert.deepEqual(addedFor(root, edit("electron/keys.ts")), ["menu-golden.mjs"]);
+    assert.deepEqual(addedFor(root, edit("electron/ipc/updater.ts")), []);
+  });
+
   test("ignores type-only imports, which never run", () => {
     assert.deepEqual(addedFor(root, edit("lib/shared/types.ts")), []);
     assert.deepEqual(addedFor(root, edit("lib/shared/types-too.ts")), []);
@@ -216,7 +228,7 @@ describe("--changed-since", () => {
   test("prose, other trees' paths and a wrongly cased name map nothing", () => {
     assert.deepEqual(addedFor(root, edit("components/y/Other.tsx")), []);
     const r = run(root, ["--deps", "--all"]);
-    assert.ok(!/^prose-golden\.mjs (lib|app|components)\//m.test(r.out), r.out);
+    assert.ok(!/^prose-golden\.mjs (lib|app|components|electron)\//m.test(r.out), r.out);
   });
 
   test("keeps every SDK-stamped recorder, and adds the rest only when reached", () => {
@@ -280,6 +292,8 @@ describe("--deps", () => {
     "lib/shared/x.ts": "export const x = 1;\n",
     "lib/server/db.ts": "export const openDb = 1;\n",
     "rust/scripts/x-golden.mjs": 'await import(join(repo, "lib/shared/x.ts"));\n',
+    "electron/ipc/updater.ts": "export const up = 1;\n",
+    "rust/scripts/self-update-golden.mjs": 'const up = await import(join(repo, "electron/ipc/updater.ts"));\n',
     "rust/scripts/sdk-golden.mjs": "const doc = { sdkVersion: '1.0.0' };\n",
     // The script's own tables name these.
     "rust/scripts/theme-golden.mjs": "// Tailwind\n",
@@ -292,10 +306,13 @@ describe("--deps", () => {
     const r = run(root, ["--deps", "--all"]);
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /^x-golden\.mjs lib\/shared\/x\.ts$/m);
+    // An electron/ read maps the recorder: no NO_TS_READS entry (U19b1).
+    assert.match(r.out, /^self-update-golden\.mjs electron\/ipc\/updater\.ts$/m);
+    assert.doesNotMatch(r.out, /^self-update-golden\.mjs \(no /m);
     // EXTRA_READS: theme reads every source file.
     assert.match(r.out, /^theme-golden\.mjs lib\/server\/db\.ts$/m);
-    assert.match(r.out, /^sdk-golden\.mjs \(no lib\/app\/components file; SDK-stamped/m);
-    assert.match(r.out, /^date-parse-golden\.mjs \(no lib\/app\/components file: /m);
+    assert.match(r.out, /^sdk-golden\.mjs \(no lib\/app\/components\/electron file; SDK-stamped/m);
+    assert.match(r.out, /^date-parse-golden\.mjs \(no lib\/app\/components\/electron file: /m);
   });
 
   test("fails on a recorder that reads nothing it can see, and on a stale table entry", () => {
@@ -306,7 +323,7 @@ describe("--deps", () => {
     });
     const r = run(root, ["--deps", "--all"]);
     assert.equal(r.code, 1, r.out);
-    assert.match(r.out, /^UNMAPPED: lonely-golden\.mjs reads no lib\/, app\/ or components\/ file/m);
+    assert.match(r.out, /^UNMAPPED: lonely-golden\.mjs reads no lib\/, app\/, components\/ or electron\/ file/m);
     assert.match(r.out, /^UNMAPPED: NO_TS_READS names json-parse-golden\.mjs, which reads lib\/shared\/x\.ts$/m);
     assert.match(r.out, /FAILED$/m);
   });

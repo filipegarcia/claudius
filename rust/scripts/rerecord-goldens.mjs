@@ -25,8 +25,8 @@
 // `models-golden.mjs`) pick recorders by name instead. `--list` prints the
 // selection and exits; `--deps` prints the files each selected recorder
 // reads, one `recorder file` pair a line, and fails when a recorder that
-// isn't SDK-stamped reads no lib/, app/ or components/ file and isn't
-// listed in NO_TS_READS.
+// isn't SDK-stamped reads no lib/, app/, components/ or electron/ file and
+// isn't listed in NO_TS_READS.
 //
 // Each recorder runs twice, one at a time, from the repo root, under the
 // runtime its header names (`//   bun rust/scripts/...`, or a bun shebang:
@@ -159,14 +159,14 @@ function recorders() {
 // `--changed-since` and `--deps` map a recorder to the repo files it reads,
 // statically, so the gate re-records exactly the recorders a branch's TS
 // change can reach (T05c):
-// 1. the paths its source spells out: a `lib/...`, `app/...` or
-//    `components/...` file, with or without its extension (`join(repo,
-//    "lib/server/db.ts")`, `"/lib/server/session.ts"`, a comment naming
-//    one). A directory it names counts through the sub-paths its other
+// 1. the paths its source spells out: a `lib/...`, `app/...`,
+//    `components/...` or `electron/...` file, with or without its
+//    extension (`join(repo, "lib/server/db.ts")`,
+//    `"/lib/server/session.ts"`, a comment naming one). A directory it names counts through the sub-paths its other
 //    string literals name under it (`const api = join(repo, "app/api/x")`
 //    with `join(api, "[id]/route.ts")`; `` `.../git/${r}/route.ts` `` with
-//    `["stage", ...]`), or whole when none does. A bare `lib/`, `app/` or
-//    `components/` (resolve hooks, prose) counts for nothing;
+//    `["stage", ...]`), or whole when none does. A bare `lib/`, `app/`,
+//    `components/` or `electron/` (resolve hooks, prose) counts for nothing;
 // 2. EXTRA_READS, for the reads that leaves out;
 // 3. everything those files import, transitively: `from "x"`, `import "x"`,
 //    `import("x")` and `require("x")` with a literal relative or `@/`
@@ -177,7 +177,9 @@ function recorders() {
 // The recorder's own source and the helpers it imports count too, and a
 // changed fixture maps to the recorders whose source names it.
 
-const SOURCE_DIRS = ["lib", "app", "components"];
+// electron/ holds the main process's TS (menu-golden reads electron/menu.ts,
+// self-update-golden electron/ipc/*): a change there must reach them (U19b1).
+const SOURCE_DIRS = ["lib", "app", "components", "electron"];
 const MODULE_EXTS = [".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".cjs", ".json"];
 
 /** Reads a recorder makes that its source doesn't spell out, by recorder. */
@@ -193,11 +195,10 @@ const RUNTIME_READS = new Map([
   ["lib/server/db.ts", ["lib/server/db-migrations"]],
 ]);
 
-/** Recorders that read no lib/, app/ or components/ file, and why. */
+/** Recorders that read no lib/, app/, components/ or electron/ file, and why. */
 const NO_TS_READS = new Map([
   ["date-parse-golden.mjs", "node 22's own Date.parse"],
   ["json-parse-golden.mjs", "V8's own JSON.parse errors"],
-  ["self-update-golden.mjs", "electron/ipc's release-counter.ts, self-replace-mac.ts and updater.ts only"],
 ]);
 
 const entries = new Map();
@@ -289,7 +290,7 @@ function directDeps(rel) {
 
 // A repo path in a recorder's source, not the tail of a longer one
 // (`rust/app/crates`, `node_modules/typescript/lib/...`).
-const SEED_RE = /(?<![\w.$-]|[\w.$-]\/)((?:lib|app|components)\/[\w.@()[\]/-]*)/g;
+const SEED_RE = /(?<![\w.$-]|[\w.$-]\/)((?:lib|app|components|electron)\/[\w.@()[\]/-]*)/g;
 // A string literal that could be a sub-path: `"[id]/route.ts"`, `"stage"`.
 const SUBPATH_RE = /^[\w.@()[\]-]+(?:\/[\w.@()[\]-]+)*$/;
 
@@ -440,11 +441,11 @@ if (opts.deps) {
     const deps = [...recorderDeps(r)].filter((f) => f !== `${scriptsRel}/${r.file}`).sort();
     for (const f of deps) console.log(`${r.file} ${f}`);
     if (readsSource(r)) continue;
-    if (NO_TS_READS.has(r.file)) console.log(`${r.file} (no lib/app/components file: ${NO_TS_READS.get(r.file)})`);
-    else if (r.sdk) console.log(`${r.file} (no lib/app/components file; SDK-stamped, so always in the gate's set)`);
+    if (NO_TS_READS.has(r.file)) console.log(`${r.file} (no lib/app/components/electron file: ${NO_TS_READS.get(r.file)})`);
+    else if (r.sdk) console.log(`${r.file} (no lib/app/components/electron file; SDK-stamped, so always in the gate's set)`);
     else unmapped.push(r.file);
   }
-  const bad = [...unmapped.map((f) => `${f} reads no lib/, app/ or components/ file that the scan can see`)];
+  const bad = [...unmapped.map((f) => `${f} reads no lib/, app/, components/ or electron/ file that the scan can see`)];
   // A NO_TS_READS entry that names no recorder, or one the scan maps, is stale.
   for (const [f, why] of NO_TS_READS) {
     const rec = every.find((r) => r.file === f);
@@ -456,7 +457,7 @@ if (opts.deps) {
   for (const b of bad) console.log(`UNMAPPED: ${b}`);
   if (unmapped.length) {
     console.log(
-      "  A recorder must name what it reads: a lib/, app/ or components/ path in its source (a comment will do), " +
+      "  A recorder must name what it reads: a lib/, app/, components/ or electron/ path in its source (a comment will do), " +
         "or an EXTRA_READS / NO_TS_READS entry in rust/scripts/rerecord-goldens.mjs.",
     );
   }
