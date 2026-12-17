@@ -18,11 +18,11 @@
 //! - A text field applies on Enter natively (catalog_view.rs's module
 //!   docs); the React field applies on every change. `fill` is the text
 //!   typed and Enter pressed.
-//! - GPUI has no text query. A `<select>`'s value and options are read from
-//!   the select's AccessKit nodes (`claudius_a11y::probe`: the trigger's
-//!   value, each option's name). A text field's value is read from the
-//!   page's draft; copy is compared on the function or table the view draws
-//!   it from, with the element checked as drawn by its selector. A
+//! - A `<select>`'s value and options are read from the select's AccessKit
+//!   nodes (`claudius_a11y::probe`: the trigger's value, each option's
+//!   name). A text field's value is read directly from the drawn input via
+//!   `Drive::field_value`; drawn badges, copy, and warnings are read via
+//!   `Drive::drawn_text` / `Drive::contains_text` (U21d2 / U21i2). A
 //!   switch's state is its AccessKit node's (the row `flag-<key>`, a
 //!   Switch), checked against the drawn `flag-<key>-on` / `-off` (U21k1).
 //! - A reload is the window closed and a new one on the same store.
@@ -45,8 +45,7 @@ mod world_extra;
 use claudius_a11y::probe;
 use claudius_app::settings::SettingsScreen;
 use claudius_settings::Scope as SettingsScope;
-use claudius_settings::auto_compact::{self, Warning};
-use claudius_settings::catalog::{self, CatalogType, SDK_SETTINGS_CATALOG, SettingMeta};
+use claudius_settings::catalog::{CatalogType, SDK_SETTINGS_CATALOG, SettingMeta};
 use claudius_transport::Request;
 use claudius_ui_driver::{Drive as _, app};
 use flow::{
@@ -208,6 +207,7 @@ fn model_picker_setting_flow() {
     let (_shell, cx, screen) = settings_page(&mut app, &w, "store-1.json");
     search_for(&screen, cx, "modelPicker", "modelPicker");
     // :60-63: starts unset, "default" (no curation applied).
+    assert_eq!(cx.drawn_text("catalog-badge-modelPicker"), "DEFAULT");
     assert_eq!(user_draft(&screen, cx).get("modelPicker"), None);
     assert_eq!(picker_entries(cx), 0);
     // :65-67
@@ -222,6 +222,23 @@ fn model_picker_setting_flow() {
     click_at(cx, "model-picker-add-entry");
     fill_field(cx, "catalog-input-mp:id:1", "vertex:claude-haiku-4-5");
     fill_field(cx, "catalog-input-mp:label:1", "House Haiku (Vertex)");
+    assert_eq!(cx.drawn_text("catalog-badge-modelPicker"), "OVERRIDDEN");
+    assert_eq!(
+        cx.field_value("catalog-input-mp:id:0").as_deref(),
+        Some("bedrock:anthropic.claude-opus-4-8")
+    );
+    assert_eq!(
+        cx.field_value("catalog-input-mp:label:0").as_deref(),
+        Some("Org Opus (Bedrock)")
+    );
+    assert_eq!(
+        cx.field_value("catalog-input-mp:id:1").as_deref(),
+        Some("vertex:claude-haiku-4-5")
+    );
+    assert_eq!(
+        cx.field_value("catalog-input-mp:label:1").as_deref(),
+        Some("House Haiku (Vertex)")
+    );
     // :75
     save_settings(&screen, cx);
     // :77-89: `mode` was never touched, so it stays absent.
@@ -250,8 +267,25 @@ fn model_picker_setting_flow() {
     // A reload: the new page reads the same two entries from the file.
     let (_shell, cx, screen) = settings_page(&mut app, &w, "store-1.json");
     search_for(&screen, cx, "modelPicker", "modelPicker");
-    assert_eq!(user_draft(&screen, cx)["modelPicker"], entries);
+    assert_eq!(cx.drawn_text("catalog-badge-modelPicker"), "OVERRIDDEN");
     assert_eq!(picker_entries(cx), 2);
+    assert_eq!(
+        cx.field_value("catalog-input-mp:id:0").as_deref(),
+        Some("bedrock:anthropic.claude-opus-4-8")
+    );
+    assert_eq!(
+        cx.field_value("catalog-input-mp:label:0").as_deref(),
+        Some("Org Opus (Bedrock)")
+    );
+    assert_eq!(
+        cx.field_value("catalog-input-mp:id:1").as_deref(),
+        Some("vertex:claude-haiku-4-5")
+    );
+    assert_eq!(
+        cx.field_value("catalog-input-mp:label:1").as_deref(),
+        Some("House Haiku (Vertex)")
+    );
+    assert_eq!(user_draft(&screen, cx)["modelPicker"], entries);
     close(cx);
 
     // ── "replace mode is persisted distinctly from append" (:117-131)
@@ -300,25 +334,6 @@ fn cc_parity_2_1_271_model_pricing_multiplier() {
 /// `model-pricing-discount`, the multiplier's input, natively.
 const MULTIPLIER: &str = "catalog-input-pr:discount";
 
-/// The multiplier in the page's draft (`expect(multiplier).toHaveValue(..)`:
-/// the input's text is not readable, the draft it writes is).
-fn multiplier(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext) -> Value {
-    user_draft(screen, cx)["modelPricing"]["discountMultiplier"].clone()
-}
-
-/// `model-pricing-discount-warning`'s text, while it is drawn: what the
-/// view draws for the draft's multiplier.
-fn multiplier_warning(
-    screen: &Entity<SettingsScreen>,
-    cx: &mut VisualTestContext,
-) -> Option<String> {
-    if !cx.drawn("model-pricing-discount-warning") {
-        return None;
-    }
-    let m = multiplier(screen, cx);
-    Some(catalog::pricing_multiplier_warning(Some(&m)).expect("a warning for the draft's value"))
-}
-
 fn model_pricing_multiplier_flow() {
     // `activateClaudiusWorkspace` (:56): the world's workspace.
     let w = world_env(test_bins::fake_claude(), &["Claudius"], false, &[]);
@@ -328,18 +343,30 @@ fn model_pricing_multiplier_flow() {
     // 'Effective' warning" (:65-105)
     // `clearModelPricing` (:57).
     clear_keys(&w, &["modelPricing"]);
-    // :68-72. :73-74, the field's "Pricing multiplier" and "marked-up
-    // internal chargeback rate" copy, are literals of the view
-    // (catalog_view.rs `model_pricing_field`) no test can read: not
-    // asserted (see the report).
+    // :68-74: search for modelPricing and assert the drawn pricing copy.
     let (_shell, cx, screen) = settings_page(&mut app, &w, "store-1.json");
     search_for(&screen, cx, "modelPricing", "modelPricing");
+    assert!(
+        cx.contains_text("catalog-field-modelPricing", "Pricing multiplier"),
+        "drawn: {:?}",
+        cx.drawn_text("catalog-field-modelPricing")
+    );
+    assert!(
+        cx.contains_text(
+            "catalog-field-modelPricing",
+            "marked-up internal chargeback rate"
+        ),
+        "drawn: {:?}",
+        cx.drawn_text("catalog-field-modelPricing")
+    );
+    assert_eq!(cx.drawn_text("catalog-badge-modelPricing"), "DEFAULT");
     assert!(cx.drawn(MULTIPLIER));
     // :76-80: committed raw, not silently rewritten.
     fill_field(cx, MULTIPLIER, "25");
-    assert_eq!(multiplier(&screen, cx), json!(25));
+    assert_eq!(cx.field_value(MULTIPLIER).as_deref(), Some("25"));
+    assert_eq!(cx.drawn_text("catalog-badge-modelPricing"), "OVERRIDDEN");
     // :82-84
-    let warning = multiplier_warning(&screen, cx).expect("the warning");
+    let warning = cx.drawn_text("model-pricing-discount-warning");
     assert!(warning.contains("Effective: 10x"), "{warning}");
     // :86
     save_settings(&screen, cx);
@@ -352,13 +379,14 @@ fn model_pricing_multiplier_flow() {
     );
     // :98-100: the filter again; the field and its warning show.
     search_for(&screen, cx, "modelPricing", "modelPricing");
-    assert!(multiplier_warning(&screen, cx).is_some());
+    assert!(cx.contains_text("model-pricing-discount-warning", "Effective: 10x"));
     close(cx);
     // A reload: the new page shows the saved multiplier and its warning.
     let (_shell, cx, screen) = settings_page(&mut app, &w, "store-1.json");
     search_for(&screen, cx, "modelPricing", "modelPricing");
-    assert_eq!(multiplier(&screen, cx), json!(25));
-    let warning = multiplier_warning(&screen, cx).expect("the warning");
+    assert_eq!(cx.field_value(MULTIPLIER).as_deref(), Some("25"));
+    assert_eq!(cx.drawn_text("catalog-badge-modelPricing"), "OVERRIDDEN");
+    let warning = cx.drawn_text("model-pricing-discount-warning");
     assert!(warning.contains("Effective: 10x"), "{warning}");
     close(cx);
 
@@ -370,7 +398,7 @@ fn model_pricing_multiplier_flow() {
     search_for(&screen, cx, "modelPricing", "modelPricing");
     // :114-117
     fill_field(cx, MULTIPLIER, "0.85");
-    assert_eq!(multiplier(&screen, cx), json!(0.85));
+    assert_eq!(cx.field_value(MULTIPLIER).as_deref(), Some("0.85"));
     assert!(cx.hidden("model-pricing-discount-warning"));
     // :119-123
     save_settings(&screen, cx);
@@ -389,9 +417,9 @@ fn model_pricing_multiplier_flow() {
     search_for(&screen, cx, "modelPricing", "modelPricing");
     // :133-134
     fill_field(cx, MULTIPLIER, "-2");
-    assert_eq!(multiplier(&screen, cx), json!(-2));
+    assert_eq!(cx.field_value(MULTIPLIER).as_deref(), Some("-2"));
     // :136-138
-    let warning = multiplier_warning(&screen, cx).expect("the warning");
+    let warning = cx.drawn_text("model-pricing-discount-warning");
     assert!(warning.contains("ignored"), "{warning}");
     close(cx);
     // `afterEach` (:60-62).
@@ -438,12 +466,13 @@ fn auto_compact_suffix_flow() {
     let (_shell, cx, screen) = settings_page(&mut app, &w, "store-1.json");
     search_for(&screen, cx, "autoCompactWindow", "autoCompactWindow");
     assert!(
-        auto_compact::description().contains("k and M suffixes work"),
+        cx.contains_text("catalog-field-autoCompactWindow", "k and M suffixes work"),
         "{}",
-        auto_compact::description()
+        cx.drawn_text("catalog-field-autoCompactWindow")
     );
     // :72-73: `200k` is accepted.
     fill_field(cx, ACW_TOP, "200k");
+    assert_eq!(cx.field_value(ACW_TOP).as_deref(), Some("200k"));
     assert_eq!(user_draft(&screen, cx)["autoCompactWindow"], json!(200_000));
     assert!(cx.hidden("auto-compact-window-top-warning"));
     // :76-79: `300k` on the add row; the add button takes it.
@@ -452,7 +481,7 @@ fn auto_compact_suffix_flow() {
     assert!(cx.hidden("auto-compact-window-new-warning"));
     click_at(cx, "auto-compact-window-add");
     assert_eq!(row_window(&screen, cx), json!(300_000));
-    assert!(cx.drawn(ACW_ROW));
+    assert_eq!(cx.field_value(ACW_ROW).as_deref(), Some("300000"));
     // :81-87
     save_settings(&screen, cx);
     wait_saved(
@@ -467,10 +496,12 @@ fn auto_compact_suffix_flow() {
             ),
         ],
     );
-    // :90-92: the filter again; the top input holds 200000.
+    // :90-92: the filter again; the native editor keeps `"200k"` until reload
+    // (where the fresh page seeds `"200000"` from disk), while the draft holds
+    // 200_000.
     search_for(&screen, cx, "autoCompactWindow", "autoCompactWindow");
-    let top = user_draft(&screen, cx)["autoCompactWindow"].clone();
-    assert_eq!(catalog::number_text(Some(&top)), "200000");
+    assert_eq!(cx.field_value(ACW_TOP).as_deref(), Some("200k"));
+    assert_eq!(user_draft(&screen, cx)["autoCompactWindow"], json!(200_000));
     // :96-98: a value that doesn't parse never reaches the draft, so the
     // form isn't dirty and Save stays disabled.
     fill_field(cx, ACW_TOP, "200g");
@@ -479,15 +510,11 @@ fn auto_compact_suffix_flow() {
     assert_eq!(user_settings(&w)["autoCompactWindow"], json!(200_000));
     // :100-101
     search_for(&screen, cx, "autoCompactWindow", "autoCompactWindow");
-    // :104-109: the "ignored" warning names the value the form still holds.
+    // :104-109: the "ignored" warning names the value the form still holds,
+    // and the typed text stays put in the input.
     fill_field(cx, ACW_TOP, "200g");
-    assert!(cx.drawn("auto-compact-window-top-warning"));
-    assert_eq!(
-        auto_compact::input_warning("200g", false, false),
-        Some(Warning::Ignored)
-    );
-    let top = user_draft(&screen, cx)["autoCompactWindow"].clone();
-    let text = auto_compact::warning_text(Warning::Ignored, Some(&top), false);
+    assert_eq!(cx.field_value(ACW_TOP).as_deref(), Some("200g"));
+    let text = cx.drawn_text("auto-compact-window-top-warning");
     assert!(
         text.contains("ignored — the window stays 200,000"),
         "{text}"
@@ -496,30 +523,21 @@ fn auto_compact_suffix_flow() {
     // then 90) before the bad `x`. Natively a row applies on Enter: `90`
     // and Enter, then the `x`. The warning says the form holds 90, and
     // flags it as out of range.
-    assert_eq!(row_window(&screen, cx), json!(300_000));
+    assert_eq!(cx.field_value(ACW_ROW).as_deref(), Some("300000"));
     flow::fill_field(cx, ACW_ROW, "90");
     cx.press("enter");
     assert_eq!(row_window(&screen, cx), json!(90));
     cx.simulate_input("x");
     cx.settle();
-    assert!(cx.drawn("auto-compact-window-model-warning"));
+    assert_eq!(cx.field_value(ACW_ROW).as_deref(), Some("90x"));
     assert_eq!(row_window(&screen, cx), json!(90));
-    assert_eq!(
-        auto_compact::input_warning("90x", true, true),
-        Some(Warning::Ignored)
-    );
-    let text = auto_compact::warning_text(Warning::Ignored, Some(&json!(90)), true);
+    let text = cx.drawn_text("auto-compact-window-model-warning");
     assert!(text.contains("the window stays 90."), "{text}");
     assert!(text.contains("below 100,000"), "{text}");
     // :125-128: a suffixed value below 100k on the row: "out of range".
     fill_field(cx, ACW_ROW, "50k");
     assert_eq!(row_window(&screen, cx), json!(50_000));
-    assert!(cx.drawn("auto-compact-window-model-warning"));
-    assert_eq!(
-        auto_compact::input_warning("50k", true, true),
-        Some(Warning::OutOfRange)
-    );
-    let text = auto_compact::warning_text(Warning::OutOfRange, None, true);
+    let text = cx.drawn_text("auto-compact-window-model-warning");
     assert!(text.contains("Below 100,000"), "{text}");
     // :131-134: above 1M is fine on a per-model row: no warning.
     fill_field(cx, ACW_ROW, "2M");
@@ -532,9 +550,8 @@ fn auto_compact_suffix_flow() {
     // unsaved row edits are gone).
     let (_shell, cx, screen) = settings_page(&mut app, &w, "store-1.json");
     search_for(&screen, cx, "autoCompactWindow", "autoCompactWindow");
-    assert_eq!(user_draft(&screen, cx)["autoCompactWindow"], json!(200_000));
-    assert_eq!(row_window(&screen, cx), json!(300_000));
-    assert!(cx.drawn(ACW_ROW));
+    assert_eq!(cx.field_value(ACW_TOP).as_deref(), Some("200000"));
+    assert_eq!(cx.field_value(ACW_ROW).as_deref(), Some("300000"));
     assert!(cx.hidden("auto-compact-window-model-warning"));
     close(cx);
     // `afterEach` (:57-59): `restore`.
@@ -1052,12 +1069,19 @@ fn find_row(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext, k: &Key
     assert_eq!(select, matches!(k.control, Control::Select(_)), "{}", k.key);
     assert!(cx.drawn(&control_id(k)), "{}", control_id(k));
     if let Some(phrase) = k.says {
-        assert!(m.desc.contains(phrase), "{}: {}", k.key, m.desc);
+        let field = format!("catalog-field-{}", k.key);
+        assert!(
+            cx.contains_text(&field, phrase),
+            "{}: drawn {:?}",
+            k.key,
+            cx.drawn_text(&field)
+        );
     }
 }
 
 /// What the row shows for `value` (`None`: the key is absent): a select's
-/// option, the badge ("default" / "overridden") and the draft.
+/// option or text input's value, the drawn badge ("DEFAULT" / "OVERRIDDEN"),
+/// and the draft.
 fn row_shows(
     screen: &Entity<SettingsScreen>,
     cx: &mut VisualTestContext,
@@ -1073,14 +1097,35 @@ fn row_shows(
         assert_eq!(switch_state(cx, k.key), Some(value.is_none()), "{}", k.key);
         return;
     }
-    assert_eq!(catalog::is_set(draft.get(k.key)), value.is_some());
-    if let Control::Select(_) = k.control {
-        assert_eq!(
-            select_shows(cx, &control_id(k)).as_deref(),
-            Some(label),
-            "{}",
-            k.key
-        );
+    let expected_badge = if value.is_some() {
+        "OVERRIDDEN"
+    } else {
+        "DEFAULT"
+    };
+    assert_eq!(
+        cx.drawn_text(&format!("catalog-badge-{}", k.key)),
+        expected_badge,
+        "{}",
+        k.key
+    );
+    match k.control {
+        Control::Select(_) => {
+            assert_eq!(
+                select_shows(cx, &control_id(k)).as_deref(),
+                Some(label),
+                "{}",
+                k.key
+            );
+        }
+        Control::Text => {
+            assert_eq!(
+                cx.field_value(&control_id(k)).as_deref(),
+                Some(label),
+                "{}",
+                k.key
+            );
+        }
+        Control::Switch => unreachable!(),
     }
 }
 

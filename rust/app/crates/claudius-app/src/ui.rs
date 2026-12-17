@@ -185,6 +185,7 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .children(crate::close_all::element(this, cx))
         .children(crate::rail_links::element(this))
         .children(crate::overlays::element(this, cx))
+        .children(crate::release_notes::whats_new_element(this, cx))
         .children(crate::workspaces::overlays(this))
         .on_mouse_move(cx.listener(|this, e: &gpui_kit::MouseMoveEvent, _, cx| {
             if e.pressed_button == Some(MouseButton::Left) {
@@ -712,16 +713,31 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                 .child(
                     div()
                         .id("claudius-version")
+                        .debug_selector(|| "claudius-version".into())
+                        .pressable(
+                            Role::Button,
+                            format!("claudius {VERSION_DISPLAY}"),
+                            c.accent,
+                        )
+                        .aria_description(format!("Claudius {VERSION_DISPLAY} · What's new"))
+                        .when(drawer, |d| d.tab_index(-1))
                         .flex()
                         .flex_col()
                         .items_center()
                         .px(px(4.))
                         .rounded(px(4.))
+                        .cursor_pointer()
                         .hover(|d| d.text_color(c.foreground))
                         .whitespace_nowrap()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.close_drawer(cx);
+                            this.open_whats_new(window, cx);
+                        }))
+                        .map(|d| press_keeps_focus(d, cx))
                         .child("claudius")
                         .child(div().font_family(fonts::MONO).child(VERSION_DISPLAY))
-                        .tooltip(tooltip(format!("Claudius {VERSION_DISPLAY} · What's new"))),
+                        .tooltip(tooltip(format!("Claudius {VERSION_DISPLAY} · What's new")))
+                        .a11y(),
                 ),
         )
         .a11y()

@@ -70,8 +70,9 @@ use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, FocusHandle, Global, Hsla, InteractiveElement as _,
-    IntoElement, KeyBinding, KeyDownEvent, MouseButton, ParentElement as _, ScrollHandle,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled, Window, deferred, div, px,
+    IntoElement, KeyBinding, KeyDownEvent, MouseButton, ParentElement as _, Pixels, ScrollHandle,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled, Window, canvas, deferred, div,
+    px,
 };
 
 pub use keys::{Answer, Core, Key, Outcome};
@@ -298,6 +299,9 @@ struct State {
     pressed_out: bool,
     /// The option the list last scrolled to.
     scrolled_to: Option<usize>,
+    /// Where the trigger was last painted (`top`, `bottom`, viewport height),
+    /// so the popup flips above the trigger when it wouldn't fit below.
+    trigger_y: Option<(Pixels, Pixels, Pixels)>,
 }
 
 impl State {
@@ -512,9 +516,20 @@ impl PageSelect {
         trigger = action!(trigger, Space, Key::Space);
         trigger = action!(trigger, Escape, Key::Escape);
         trigger = action!(trigger, Tab, Key::Tab);
+        let pos = self.state.clone();
+        let probe = canvas(
+            move |bounds, window, _| {
+                pos.borrow_mut().trigger_y =
+                    Some((bounds.top(), bounds.bottom(), window.viewport_size().height));
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0();
         let mut root = div()
             .relative()
             .when(!look.fit, |d| d.w_full())
+            .child(probe)
             .child(trigger.a11y());
         if open {
             root = root.child(self.list(ids, options, selected, look, &c, &on_answer, cx));
@@ -543,6 +558,19 @@ impl PageSelect {
             }
             active
         };
+        // Flip above the trigger when the list would overflow the viewport's
+        // bottom and there is more room above than below.
+        let est_h = ((options.len() as f32) * (look.text_size * 1.4 + 8.) + 14.)
+            .min(look.list_max_height + 14.);
+        let open_up = self
+            .state
+            .borrow()
+            .trigger_y
+            .is_some_and(|(top, bottom, vh)| {
+                let space_below = f32::from(vh - bottom);
+                let space_above = f32::from(top);
+                space_below < est_h && space_above > space_below
+            });
         let panel_2 = h(c.panel_2);
         let sel = ids.list.to_string();
         let mut list = div()
@@ -554,8 +582,8 @@ impl PageSelect {
             .occlude()
             .absolute()
             .left_0()
-            .top_full()
-            .mt(px(4.))
+            .when(!open_up, |d| d.top_full().mt(px(4.)))
+            .when(open_up, |d| d.bottom_full().mb(px(4.)))
             .w_full()
             .min_w(px(look.list_min_width))
             .max_h(px(look.list_max_height))

@@ -13,6 +13,7 @@ use claudius_settings::auto_compact::{self, Parsed};
 use claudius_settings::catalog::{
     self, AttributionState, BoolChoice, CatalogType, NumberEdit, SettingMeta,
 };
+use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
@@ -121,22 +122,28 @@ fn field_head(key: &str, tag: Option<&'static str>, set: bool, c: &Colors) -> Di
                 .child(tag),
         );
     }
+    let badge = if set { "OVERRIDDEN" } else { "DEFAULT" };
+    let badge_selector = format!("catalog-badge-{key}");
     head.child(
         div()
+            .debug_selector(move || badge_selector.clone())
             .ml_auto()
             .text_size(px(9.))
             .text_color(if set { c.accent } else { c.muted })
-            .child(if set { "OVERRIDDEN" } else { "DEFAULT" }),
+            .test_text(badge)
+            .child(badge),
     )
 }
 
 /// The muted description under a field's header.
-fn desc(text: impl Into<SharedString>, c: &Colors) -> Div {
+fn desc(text: impl Into<SharedString>, c: &Colors) -> impl IntoElement {
+    let text = text.into();
     div()
         .text_size(px(11.))
         .line_height(px(16.))
         .text_color(c.muted)
-        .child(text.into())
+        .test_text(text.clone())
+        .child(text)
 }
 
 /// The bordered box around one field (`rounded-md border … p-2`).
@@ -173,7 +180,8 @@ fn select_spec(
 }
 
 /// An amber note (`rounded-md border-amber-500/30 bg-amber-500/10 …`).
-pub(super) fn amber_note(id: &'static str, text: String) -> Div {
+pub(super) fn amber_note(id: &'static str, text: String) -> impl IntoElement {
+    let text = SharedString::from(text);
     div()
         .debug_selector(move || id.into())
         .rounded(px(6.))
@@ -184,7 +192,8 @@ pub(super) fn amber_note(id: &'static str, text: String) -> Div {
         .py(px(4.))
         .text_size(px(10.))
         .text_color(Colors::step("amber-300"))
-        .child(SharedString::from(text))
+        .test_text(text.clone())
+        .child(text)
 }
 
 /// An editor, or nothing before it exists.
@@ -580,7 +589,9 @@ impl SettingsScreen {
                     format!("{} →", advisor::ADVISOR_LEARN_MORE_LABEL),
                     c.accent,
                 )
-                .on_click(|_, _, cx| cx.open_url(advisor::ADVISOR_LEARN_MORE_URL))
+                .on_click(|_, _, cx| {
+                    crate::link_target::open(advisor::ADVISOR_LEARN_MORE_URL, cx);
+                })
                 .a11y(),
         )
     }
@@ -873,7 +884,12 @@ impl SettingsScreen {
                     .items_center()
                     .gap(px(8.))
                     .text_size(px(11.))
-                    .child(div().text_color(c.muted).child("Pricing multiplier:"))
+                    .child(
+                        div()
+                            .text_color(c.muted)
+                            .test_text("Pricing multiplier:")
+                            .child("Pricing multiplier:"),
+                    )
                     .child(div().w(px(80.)).child(input_of(self, scope, "pr:discount"))),
             );
         if let Some(w) = catalog::pricing_multiplier_warning(discount) {

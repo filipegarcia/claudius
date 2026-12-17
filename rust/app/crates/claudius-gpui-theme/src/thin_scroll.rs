@@ -32,8 +32,8 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, DefiniteLength, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, RenderOnce, ScrollHandle, SharedString,
+    App, DefiniteLength, Div, ElementId, Hsla, InteractiveElement as _, IntoElement, IsZero as _,
+    ParentElement as _, Pixels, Point, RenderOnce, ScrollEvent, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled, Window, canvas, div, px,
 };
 
@@ -95,6 +95,13 @@ impl ThinScroll {
     }
 
     /// The width of the box's border, which the scrollbar stays inside.
+    ///
+    /// Note (gpui-pre 0.3.12): GPUI's `div` scroll layout computes
+    /// `scroll_max` from `content_size + padding - bounds.size` without
+    /// adding border widths, so a scrolling `body` with its own border stops
+    /// two border widths short of its end. Putting the border, radius and
+    /// background on [`ThinScroll::frame`] (with `overflow_hidden()` and
+    /// `body`'s `max_h` reduced by `2 * border`) avoids that shortfall.
     pub fn border(mut self, width: f32) -> Self {
         self.border = width;
         self
@@ -113,6 +120,48 @@ impl ThinScroll {
 fn overflows(handle: &ScrollHandle, sideways: bool) -> (bool, bool) {
     let max = handle.max_offset();
     (max.y > px(0.), sideways && max.x > px(0.))
+}
+
+/// Whether a wheel turn of `delta` moved (or had room to move) a scroll box
+/// whose offset *after* GPUI's built-in scroll listener ran is `after` and
+/// whose maximum scroll offset is `max`.
+///
+/// GPUI's `div` scroll listener (`gpui/src/elements/div.rs`) updates
+/// `scroll_offset` without calling `cx.stop_propagation()`, so a wheel turn
+/// over a nested scroll box otherwise scrolls both the box and any enclosing
+/// scroll container (such as the transcript `List`). Calling
+/// `cx.stop_propagation()` when this returns `true` keeps the wheel inside
+/// the box while it has room to move, and lets it chain to the parent once
+/// the box is already at its end (matching CSS `overscroll-behavior: auto`).
+fn consumed_scroll(
+    after: Point<Pixels>,
+    max: Point<Pixels>,
+    delta: Point<Pixels>,
+    sideways: bool,
+) -> bool {
+    let mut dx = if sideways { delta.x } else { px(0.) };
+    let mut dy = if !delta.y.is_zero() {
+        delta.y
+    } else if !sideways {
+        delta.x
+    } else {
+        px(0.)
+    };
+    if !dx.is_zero() && !dy.is_zero() {
+        if dx.abs() > dy.abs() {
+            dy = px(0.);
+        } else {
+            dx = px(0.);
+        }
+    }
+    let can_move = |after_axis: Pixels, max_axis: Pixels, d: Pixels| -> bool {
+        if max_axis <= px(0.) || d.is_zero() {
+            return false;
+        }
+        let before = after_axis - d;
+        (d < px(0.) && before > -max_axis) || (d > px(0.) && before < px(0.))
+    };
+    can_move(after.y, max.y, dy) || (sideways && can_move(after.x, max.x, dx))
 }
 
 /// `pad`, a padding of the box, in pixels (`0` when it has none).
@@ -233,7 +282,15 @@ impl RenderOnce for ThinScroll {
         )
         .absolute()
         .size_0();
-        let body = body.id(self.id);
+        let body = body.id(self.id).on_scroll({
+            let handle = handle.clone();
+            move |event: &ScrollEvent, window, cx| {
+                let delta = event.delta.pixel_delta(window.line_height());
+                if consumed_scroll(handle.offset(), handle.max_offset(), delta, sideways) {
+                    cx.stop_propagation();
+                }
+            }
+        });
         let body = match sideways {
             true => body.overflow_scroll(),
             false => body.overflow_y_scroll(),
@@ -245,5 +302,62 @@ impl RenderOnce for ThinScroll {
             .children(bar_x)
             .children(corner)
             .child(check)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::point;
+
+    #[test]
+    fn consumed_scroll_stops_while_moving_and_chains_at_ends() {
+        let max = point(px(100.), px(200.));
+        // At top (0): wheel down moves the box, wheel up is at the end.
+        assert!(consumed_scroll(
+            point(px(0.), px(-40.)),
+            max,
+            point(px(0.), px(-40.)),
+            false
+        ));
+        assert!(!consumed_scroll(
+            point(px(0.), px(40.)),
+            max,
+            point(px(0.), px(40.)),
+            false
+        ));
+        // At bottom (-200): wheel down is at the end, wheel up moves the box.
+        assert!(!consumed_scroll(
+            point(px(0.), px(-240.)),
+            max,
+            point(px(0.), px(-40.)),
+            false
+        ));
+        assert!(consumed_scroll(
+            point(px(0.), px(-160.)),
+            max,
+            point(px(0.), px(40.)),
+            false
+        ));
+        // Sideways box: horizontal wheel moves while not at end, chains at end.
+        assert!(consumed_scroll(
+            point(px(-30.), px(0.)),
+            max,
+            point(px(-30.), px(0.)),
+            true
+        ));
+        assert!(!consumed_scroll(
+            point(px(-130.), px(0.)),
+            max,
+            point(px(-30.), px(0.)),
+            true
+        ));
+        // Non-overflowing box never consumes scroll.
+        assert!(!consumed_scroll(
+            point(px(0.), px(-40.)),
+            point(px(0.), px(0.)),
+            point(px(0.), px(-40.)),
+            true
+        ));
     }
 }

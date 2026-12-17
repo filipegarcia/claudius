@@ -770,8 +770,12 @@ pub fn bind(cx: &mut App) {
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
     cx.on_action(|_: &BringAllToFront, cx| cx.activate(true));
-    cx.on_action(|_: &OpenGitHub, cx| cx.open_url(GITHUB_URL));
-    cx.on_action(|_: &ReportIssue, cx| cx.open_url(ISSUES_URL));
+    cx.on_action(|_: &OpenGitHub, cx| {
+        crate::link_target::open(GITHUB_URL, cx);
+    });
+    cx.on_action(|_: &ReportIssue, cx| {
+        crate::link_target::open(ISSUES_URL, cx);
+    });
 }
 
 /// The shell's handlers for the items that act on it or on its window.
@@ -785,7 +789,7 @@ pub(crate) fn on_actions(el: Div, cx: &mut Context<Shell>) -> Div {
     // nothing listens): the item and its chord do nothing, as there.
     .on_action(cx.listener(|_: &mut Shell, _: &shortcuts::ToggleSidebar, _, _| {}))
     .on_action(
-        cx.listener(|this: &mut Shell, _: &WhatsNew, _, cx| this.open_url(WHATS_NEW_URL, cx)),
+        cx.listener(|this: &mut Shell, _: &WhatsNew, window, cx| this.open_whats_new(window, cx)),
     )
     .on_action(cx.listener(|_: &mut Shell, _: &AboutApp, window, cx| about(window, cx)))
     .on_action(cx.listener(|_: &mut Shell, _: &AboutClaudius, window, cx| about(window, cx)))

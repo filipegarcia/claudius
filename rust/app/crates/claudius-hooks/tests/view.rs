@@ -84,6 +84,7 @@ impl Ui {
         for _ in 0..3 {
             self.cx.run_until_parked();
             self.cx.update(|window, cx| {
+                gpui_kit::base::test_support::begin_frame(window);
                 window.refresh();
                 window.draw(cx).clear(cx);
             });
@@ -107,6 +108,26 @@ impl Ui {
     fn drawn(&mut self, selector: &str) -> bool {
         let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
         self.cx.debug_bounds(s).is_some()
+    }
+
+    fn drawn_texts(&mut self, selector: &str) -> Vec<String> {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let within = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx.update(|window, _| {
+            gpui_kit::base::test_support::texts(window)
+                .into_iter()
+                .filter(|t| t.visible() && !t.is_alternative())
+                .filter(|t| within.contains(&t.bounds().center()))
+                .map(|t| t.text().to_owned())
+                .collect()
+        })
+    }
+
+    fn drawn_text(&mut self, selector: &str) -> String {
+        self.drawn_texts(selector).join("\n")
     }
 
     fn click(&mut self, selector: &str) {
@@ -673,20 +694,28 @@ fn a_model_switch_search_shows_the_model_switching_section() {
     }
     assert!(!ui.drawn("hook-row-PreCompact"));
     assert!(!ui.drawn("hook-row-PreToolUse"));
-    // What the section and its rows say is the model's text.
-    let shown = ui.page(|p| {
-        p.categories()
-            .into_iter()
-            .map(|c| {
-                (
-                    c.category.label(),
-                    c.visible.iter().map(|s| s.name).collect::<Vec<_>>(),
-                )
-            })
-            .collect::<Vec<_>>()
-    });
+    // The "Model switching" section header and both hook rows' descriptions
+    // as drawn (U21k3).
     assert_eq!(
-        shown,
-        [("Model switching", vec!["PreModelSwitch", "PostModelSwitch"])]
+        ui.drawn_texts("hooks-category-model")
+            .first()
+            .map(String::as_str),
+        Some("MODEL SWITCHING")
     );
+    assert_eq!(
+        ui.drawn_texts("hook-row-PreModelSwitch"),
+        [
+            "PreModelSwitch",
+            "\u{2014} Before the model changes mid-session (command, picker, or sdk). Can allow, deny, or ask for confirmation \u{2014} a headless session refuses when asked.",
+            "can block",
+        ]
+    );
+    assert_eq!(
+        ui.drawn_texts("hook-row-PostModelSwitch"),
+        [
+            "PostModelSwitch",
+            "\u{2014} After the model changes mid-session (command, picker, sdk, automatic fallback, or resume). Can inject additionalContext for the new model's next request.",
+        ]
+    );
+    assert_eq!(ui.drawn_text("hook-can-block-PreModelSwitch"), "can block");
 }

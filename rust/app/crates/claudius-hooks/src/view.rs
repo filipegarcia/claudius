@@ -30,6 +30,7 @@ use std::sync::Arc;
 
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
+use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -794,6 +795,7 @@ impl Render for HooksScreen {
             for s in &cat.visible {
                 list = list.child(self.event_row(p, s, &c, cx));
             }
+            let heading = upper(cat.category.label());
             inner = inner.child(
                 tag(div(), format!("hooks-category-{}", cat.category.id()))
                     .mb(px(20.))
@@ -803,7 +805,8 @@ impl Render for HooksScreen {
                             .text_size(px(11.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(h(c.muted))
-                            .child(upper(cat.category.label())),
+                            .test_text(heading.clone())
+                            .child(heading),
                     )
                     .child(list),
             );
@@ -1189,14 +1192,22 @@ impl HooksScreen {
                 14.,
                 h(c.foreground),
             ))
-            .child(div().flex_none().font_family(fonts::MONO).child(name))
             .child(
+                div()
+                    .flex_none()
+                    .font_family(fonts::MONO)
+                    .test_text(name)
+                    .child(name),
+            )
+            .child({
+                let desc = format!("\u{2014} {}", s.description);
                 div()
                     .min_w_0()
                     .truncate()
                     .text_color(muted)
-                    .child(format!("\u{2014} {}", s.description)),
-            )
+                    .test_text(desc.clone())
+                    .child(desc)
+            })
             .when(s.can_block, |d| {
                 d.child(
                     tag(div(), format!("hook-can-block-{name}"))
@@ -1210,6 +1221,7 @@ impl HooksScreen {
                         .py(px(2.))
                         .text_size(px(10.))
                         .text_color(h(step("amber-200")))
+                        .test_text("can block")
                         .child("can block"),
                 )
             })

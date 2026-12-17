@@ -40,6 +40,7 @@ pub use card_view::{
 pub use lightbox::label as lightbox_label;
 pub use math_view::MathImages;
 pub use pill_view::PillAction;
+use pre_wrap::PreWrapText;
 pub use prompt_actions::Rewind;
 
 use std::collections::VecDeque;
@@ -48,7 +49,7 @@ use std::time::{Duration, Instant};
 
 use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role as AxRole};
 use claudius_client::{DisplayBlock, Role};
-use claudius_gpui_theme::thin_scroll::thin_scroll_y;
+use claudius_gpui_theme::thin_scroll::{thin_scroll, thin_scroll_y};
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons};
 use claudius_theme::chat::ChatSize;
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -2336,34 +2337,45 @@ impl TranscriptView {
                         )
                     })
                     .when(open, |d| {
-                        // `max-h-80 overflow-auto scroll-thin`
-                        // (SystemPill.tsx:431); the text wraps, so it
-                        // scrolls up and down only.
+                        // `max-h-80 overflow-auto whitespace-pre-wrap scroll-thin`
+                        // (SystemPill.tsx:431). `PreWrapText` keeps an
+                        // unbreakable run whole so the box scrolls sideways;
+                        // the 1 px border sits on the outer `frame` so GPUI's
+                        // `scroll_max` (which omits border widths) doesn't
+                        // stop 2 px short of the end.
                         let body = text_px(div(), 11., 20.)
-                            .debug_selector(|| "compact-summary-body".into())
-                            .max_h(px(COMPACT_BODY_MAX_H))
+                            .max_h(px(COMPACT_BODY_MAX_H - 2.))
                             .p(px(12.))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(h(c.border))
-                            .bg(a(c.panel, 40.))
                             .text_color(a(c.foreground, 80.))
-                            .whitespace_normal()
+                            .flex()
+                            .flex_col()
+                            .items_start()
                             .when(!tools.is_empty(), |d| {
                                 d.child(Self::compact_tools(tools, c))
                             })
                             .child(
                                 div()
                                     .debug_selector(|| "compact-summary-text".into())
-                                    .child(summary.as_deref().unwrap_or_default().to_owned()),
+                                    .flex_none()
+                                    .min_w_full()
+                                    .child(PreWrapText::new(
+                                        summary.as_deref().unwrap_or_default().to_owned(),
+                                    )),
                             );
                         d.child(
-                            thin_scroll_y(
+                            thin_scroll(
                                 SharedString::from(format!("compact-body-{}", s.uuid)),
                                 body,
                             )
-                            .border(1.)
-                            .frame(|f| f.mt(px(8.)))
+                            .frame(|f| {
+                                f.debug_selector(|| "compact-summary-body".into())
+                                    .mt(px(8.))
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(h(c.border))
+                                    .bg(a(c.panel, 40.))
+                                    .overflow_hidden()
+                            })
                             .bar_selector("compact-summary-scrollbar"),
                         )
                     })
@@ -2435,31 +2447,41 @@ impl TranscriptView {
                         .a11y(),
                 )
                 .when(*expanded, |d| {
-                    // `max-h-60 overflow-auto scroll-thin`
-                    // (SystemPill.tsx:290); the text wraps, so it scrolls
-                    // up and down only.
+                    // `max-h-60 overflow-auto whitespace-pre-wrap scroll-thin`
+                    // (SystemPill.tsx:290). `PreWrapText` keeps an
+                    // unbreakable run whole so the box scrolls sideways;
+                    // the 1 px border sits on the outer `frame` so GPUI's
+                    // `scroll_max` (which omits border widths) doesn't
+                    // stop 2 px short of the end.
                     let text = text_px(div(), 10.5, 20.)
-                        .debug_selector(|| "reminder-body".into())
-                        .max_h(px(REMINDER_BODY_MAX_H))
+                        .max_h(px(REMINDER_BODY_MAX_H - 2.))
                         .p(px(8.))
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(h(c.border))
-                        .bg(a(c.panel, 40.))
                         .text_color(a(c.foreground, 75.))
-                        .whitespace_normal()
+                        .flex()
+                        .flex_col()
+                        .items_start()
                         .child(
                             div()
                                 .debug_selector(|| "reminder-body-text".into())
-                                .child(body.to_string()),
+                                .flex_none()
+                                .min_w_full()
+                                .child(PreWrapText::new(body.to_string())),
                         );
                     d.child(
-                        thin_scroll_y(
+                        thin_scroll(
                             SharedString::from(format!("reminder-body-{}", s.uuid)),
                             text,
                         )
-                        .border(1.)
-                        .frame(|f| f.ml(px(20.)).mt(px(4.)))
+                        .frame(|f| {
+                            f.debug_selector(|| "reminder-body".into())
+                                .ml(px(20.))
+                                .mt(px(4.))
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(h(c.border))
+                                .bg(a(c.panel, 40.))
+                                .overflow_hidden()
+                        })
                         .bar_selector("reminder-body-scrollbar"),
                     )
                 }),
@@ -2535,24 +2557,20 @@ impl TranscriptView {
                         // is `max-h-60 overflow-auto`.
                         let open = *expanded;
                         let id = SharedString::from(format!("{reason_id}-reason"));
-                        let place = |d: Div| d.ml(px(20.)).mt(px(4.));
+                        let frame_style = |d: Div| {
+                            d.ml(px(20.))
+                                .mt(px(4.))
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(a(step("red-500"), 30.))
+                                .bg(a(step("red-500"), 10.))
+                        };
                         let reason = text_px(div(), 10.5, HOOK_REASON_LEADING)
-                            .debug_selector(move || {
-                                if open {
-                                    "hook-failure-reason-expanded".into()
-                                } else {
-                                    "hook-failure-reason".into()
-                                }
-                            })
                             .p(px(8.))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(a(step("red-500"), 30.))
-                            .bg(a(step("red-500"), 10.))
                             .text_color(h(step("red-200")))
                             .font_family(fonts::MONO)
                             .whitespace_normal()
-                            .when(open, |d| d.max_h(px(HOOK_REASON_MAX_H)))
+                            .when(open, |d| d.max_h(px(HOOK_REASON_MAX_H - 2.)))
                             .child(
                                 // The clamp is a text style: the inner box is
                                 // as tall as the text gpui laid out, so a
@@ -2572,12 +2590,18 @@ impl TranscriptView {
                         // Opened it is `max-h-60 overflow-auto scroll-thin`.
                         d.child(if open {
                             thin_scroll_y(id, reason)
-                                .border(1.)
-                                .frame(place)
+                                .frame(|f| {
+                                    frame_style(f)
+                                        .debug_selector(|| "hook-failure-reason-expanded".into())
+                                        .overflow_hidden()
+                                })
                                 .bar_selector("hook-failure-reason-scrollbar")
                                 .into_any_element()
                         } else {
-                            place(reason).id(id).into_any_element()
+                            frame_style(reason)
+                                .debug_selector(|| "hook-failure-reason".into())
+                                .id(id)
+                                .into_any_element()
                         })
                     })
             }

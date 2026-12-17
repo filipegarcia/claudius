@@ -656,7 +656,7 @@ paragraph \"bare text\"
 /// The plan's nodes with fake ids (node `i` is id `100 + i`), by id.
 fn realized(plan: &Plan) -> Vec<(NodeId, gpui_kit::accesskit::Node)> {
     let ids: Vec<NodeId> = (0..plan.len()).map(|i| NodeId(100 + i as u64)).collect();
-    plan.realize(&ids, None)
+    plan.realize(&ids, &[], None)
 }
 
 fn find(plan: &Plan, role: Role) -> Vec<&gpui_kit::accesskit::Node> {
@@ -874,7 +874,7 @@ fn the_pushed_nodes_are_one_tree_under_the_block() {
         .map(|c| pushed[(c.0 - 100) as usize].1.role())
         .collect();
     assert_eq!(roles, [Role::Label, Role::Link, Role::Label]);
-    assert_eq!(plan.children(plan.top()[0]), &[] as &[usize]);
+    assert_eq!(plan.children(plan.top()[0]), Vec::<usize>::new());
 
     // The links' ids are their nodes'.
     let clicks = plan.clicks(&ids);
@@ -893,7 +893,7 @@ fn the_pushed_nodes_are_one_tree_under_the_block() {
         y1: 4.,
     };
     assert!(
-        plan.realize(&ids, Some(b))
+        plan.realize(&ids, &[], Some(b))
             .iter()
             .all(|(_, n)| n.bounds() == Some(b))
     );
@@ -902,4 +902,144 @@ fn the_pushed_nodes_are_one_tree_under_the_block() {
     let empty = encode(&[]);
     assert!(empty.is_empty() && empty.top().is_empty());
     assert_eq!(empty.block_children(&drawn, &[]), drawn);
+}
+
+#[test]
+fn formulas_are_spliced_into_reading_order_when_drawn_count_matches() {
+    // Inline math inside a paragraph, display math between blocks, and
+    // nested formulas (heading, blockquote).
+    let md = "# Title $$a$$\n\nBefore $$b$$ after.\n\n$$\nc\n$$\n\n> Quote\n>\n> ```math\n> d\n> ```\n\nTail.";
+    let plan = encode(&blocks(md, true));
+    assert_eq!(plan.formulas(), 4);
+
+    let ids: Vec<NodeId> = (0..plan.len()).map(|i| NodeId(100 + i as u64)).collect();
+    let drawn = [NodeId(10), NodeId(11), NodeId(12), NodeId(13)];
+    let pushed = plan.realize(&ids, &drawn, None);
+    let top = plan.block_children(&drawn, &ids);
+
+    // Top-level reading order: Heading, Paragraph, display math `c`, Quote, Paragraph("Tail.").
+    assert_eq!(top.len(), 5);
+    let node_by_id = |id: NodeId| {
+        pushed
+            .iter()
+            .find(|(nid, _)| *nid == id)
+            .map(|(_, n)| n)
+            .expect("synthetic node")
+    };
+    assert_eq!(node_by_id(top[0]).role(), Role::Heading);
+    assert_eq!(node_by_id(top[1]).role(), Role::Paragraph);
+    assert_eq!(
+        top[2],
+        NodeId(12),
+        "display math `c` between paragraph and quote"
+    );
+    assert_eq!(node_by_id(top[3]).role(), Role::Blockquote);
+    assert_eq!(node_by_id(top[4]).value(), Some("Tail."));
+
+    // Heading: [Label("Title "), drawn[0]].
+    let heading_children = node_by_id(top[0]).children();
+    assert_eq!(heading_children.len(), 2);
+    assert_eq!(node_by_id(heading_children[0]).value(), Some("Title "));
+    assert_eq!(heading_children[1], NodeId(10));
+
+    // Paragraph: [Label("Before "), drawn[1], Label(" after.")].
+    let para_children = node_by_id(top[1]).children();
+    assert_eq!(para_children.len(), 3);
+    assert_eq!(node_by_id(para_children[0]).value(), Some("Before "));
+    assert_eq!(para_children[1], NodeId(11));
+    assert_eq!(node_by_id(para_children[2]).value(), Some(" after."));
+
+    // Quote: [Paragraph("Quote"), drawn[3]].
+    let quote_children = node_by_id(top[3]).children();
+    assert_eq!(quote_children.len(), 2);
+    assert_eq!(node_by_id(quote_children[0]).value(), Some("Quote"));
+    assert_eq!(quote_children[1], NodeId(13));
+
+    // Every synthetic node AND every drawn formula has exactly one parent.
+    let mut synth_parents = vec![0usize; plan.len()];
+    let mut drawn_parents = vec![0usize; drawn.len()];
+    let mut count_parent = |id: NodeId| {
+        if let Some(d) = drawn.iter().position(|&x| x == id) {
+            drawn_parents[d] += 1;
+        } else {
+            synth_parents[(id.0 - 100) as usize] += 1;
+        }
+    };
+    for &id in &top {
+        count_parent(id);
+    }
+    for (_, node) in &pushed {
+        for &child in node.children() {
+            count_parent(child);
+        }
+    }
+    assert!(synth_parents.iter().all(|&n| n == 1), "{synth_parents:?}");
+    assert!(drawn_parents.iter().all(|&n| n == 1), "{drawn_parents:?}");
+
+    // Mismatched drawn count (e.g. a formula errored in RaTeX): safe fallback
+    // keeps all drawn nodes ahead of top-level synthetic nodes without losing
+    // or duplicating any id.
+    let partial = [NodeId(10), NodeId(11)];
+    let fallback_pushed = plan.realize(&ids, &partial, None);
+    let fallback_top = plan.block_children(&partial, &ids);
+    assert_eq!(&fallback_top[..2], &partial);
+    for (_, node) in &fallback_pushed {
+        assert!(node.children().iter().all(|c| !partial.contains(c)));
+    }
+}
+
+#[test]
+fn every_kind_splices_all_three_formulas_with_unique_parents() {
+    let plan = encode(&blocks(EVERY_KIND, true));
+    assert_eq!(plan.formulas(), 3);
+    let ids: Vec<NodeId> = (0..plan.len()).map(|i| NodeId(100 + i as u64)).collect();
+    let drawn = [NodeId(7), NodeId(8), NodeId(9)];
+    let pushed = plan.realize(&ids, &drawn, None);
+    let top = plan.block_children(&drawn, &ids);
+
+    // Inline math `x^2` is inside its paragraph between its two text runs.
+    let (_, math_para) = pushed
+        .iter()
+        .find(|(_, n)| {
+            n.role() == Role::Paragraph
+                && n.value()
+                    .is_some_and(|v| v.starts_with("Inline math x^2 and"))
+        })
+        .expect("inline math paragraph");
+    assert_eq!(math_para.children().len(), 3);
+    assert_eq!(math_para.children()[1], NodeId(7));
+
+    // The two display formulas follow that paragraph in top-level reading order.
+    let para_pos = top
+        .iter()
+        .position(|&id| {
+            pushed
+                .iter()
+                .find(|(nid, _)| *nid == id)
+                .is_some_and(|(_, n)| n == math_para)
+        })
+        .expect("paragraph in top");
+    assert_eq!(&top[para_pos + 1..para_pos + 3], &[NodeId(8), NodeId(9)]);
+
+    // Every synthetic node and every drawn formula has exactly one parent.
+    let mut synth_parents = vec![0usize; plan.len()];
+    let mut drawn_parents = vec![0usize; drawn.len()];
+    for &id in &top {
+        if let Some(d) = drawn.iter().position(|&x| x == id) {
+            drawn_parents[d] += 1;
+        } else {
+            synth_parents[(id.0 - 100) as usize] += 1;
+        }
+    }
+    for (_, node) in &pushed {
+        for &child in node.children() {
+            if let Some(d) = drawn.iter().position(|&x| x == child) {
+                drawn_parents[d] += 1;
+            } else {
+                synth_parents[(child.0 - 100) as usize] += 1;
+            }
+        }
+    }
+    assert!(synth_parents.iter().all(|&n| n == 1), "{synth_parents:?}");
+    assert!(drawn_parents.iter().all(|&n| n == 1), "{drawn_parents:?}");
 }

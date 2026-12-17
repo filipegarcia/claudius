@@ -129,6 +129,16 @@ use claudius_workspaces_ui::{TransportWorkspacesData, WorkspacesData};
 use gpui_kit::AppContext as _;
 
 fn main() -> anyhow::Result<()> {
+    if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V")) {
+        println!(
+            "{}",
+            claudius_app::engine::version_line(
+                claudius_core::community::package_version(),
+                option_env!("NEXT_PUBLIC_CLAUDIUS_RELEASE"),
+            )
+        );
+        return Ok(());
+    }
     let mut backend: Option<Arc<Backend>> = None;
     // The Files page's data: the fixture's demo tree, or the engine's
     // routes through each workspace's page transport.
@@ -236,6 +246,11 @@ fn main() -> anyhow::Result<()> {
         .with_assets(IconAssets)
         .run(move |cx| {
             claudius_app::init(ThemeName::DEFAULT, cx);
+            if let Ok(origin) = std::env::var("CLAUDIUS_APP_REMOTE")
+                && !origin.is_empty()
+            {
+                claudius_app::link_target::set_app_origin(origin, cx);
+            }
             if let Some(b) = backend.clone() {
                 // SIGINT / SIGTERM quit as Cmd-Q does (U04g), as the
                 // server's `main` shuts down on them.

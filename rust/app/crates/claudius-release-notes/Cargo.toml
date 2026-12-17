@@ -10,6 +10,8 @@ publish = false
 [dependencies]
 # Accessibility (U22i): `pressable` controls, roles and names, the probe.
 claudius-a11y.workspace = true
+# The shared Overlay frame for the floating "What's new" window (U14e1).
+claudius-overlays.workspace = true
 # `parseInt`, `JSON.parse` and its messages, as the page's JS reads them.
 claudius-agent.workspace = true
 # `buildReleaseChangelog` / `RELEASE_TAG_RE` (the updater's port) and

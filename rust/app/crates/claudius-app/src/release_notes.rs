@@ -1,31 +1,49 @@
-//! The Release notes route (U14e): claudius-release-notes'
-//! [`ReleaseNotesScreen`] as the content area on `/release-notes`, once
-//! [`Shell::set_release_notes_data`] gave it data (the route draws its
-//! placeholder without). The screen is made on the first frame, for this
-//! build's version (the rail's, [`crate::ui::VERSION_DISPLAY`]), and told
-//! each frame whether the route shows it (leaving the route unmounts the
-//! page); its links run here: app routes through the shell's history,
-//! GitHub and the Claude Code changelog in the browser. "Open What's new"
-//! has no window to open yet (U14e1).
+//! The Release notes route (U14e) and the post-update "What's new" window
+//! (U14e1):
+//!
+//! - [`ReleaseNotesScreen`] on `/release-notes`, once
+//!   [`Shell::set_release_notes_data`] gave it data (the route draws its
+//!   placeholder without).
+//! - [`WhatsNewView`], the floating non-modal window sharing the same
+//!   [`ReleaseNotesData`] instance: auto-opens once after an upgrade (per
+//!   `decide_whats_new` over `LocalStore`'s `claudius.whatsNew.lastSeen`),
+//!   and opens manually from the rail's version label, Help → What's New
+//!   (`app.whatsNew`), or the Release notes page's "Open What's new" button.
 
 use std::sync::Arc;
 
-use claudius_release_notes::{ReleaseNotesData, ReleaseNotesEvent, ReleaseNotesScreen};
-use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement, Subscription};
+use claudius_release_notes::notes::{WhatsNewDecision, decide_whats_new};
+use claudius_release_notes::{
+    ReleaseNotesData, ReleaseNotesEvent, ReleaseNotesScreen, WhatsNewEvent, WhatsNewState,
+    WhatsNewView,
+};
+use gpui_kit::{
+    AnyElement, AppContext as _, Context, Entity, FocusHandle, IntoElement, Subscription, Window,
+};
 
 use crate::route::Route;
 use crate::shell::Shell;
 
-/// The shell's Release notes page: its data, then its screen.
+/// Current bare version (`CLAUDIUS_VERSION`, e.g. `"0.3.327.0"`).
+fn current_version() -> &'static str {
+    crate::ui::VERSION_DISPLAY.trim_start_matches('v')
+}
+
+/// The shell's Release notes page and floating "What's new" window, sharing one
+/// [`ReleaseNotesData`] source.
 #[derive(Default)]
 pub(crate) struct ReleaseNotesSlot {
     data: Option<Arc<dyn ReleaseNotesData>>,
     screen: Option<(Entity<ReleaseNotesScreen>, Subscription)>,
+    whats_new: Option<(Entity<WhatsNewView>, Subscription)>,
+    whats_new_restore: Option<FocusHandle>,
+    auto_checked: bool,
 }
 
 impl Shell {
     /// Puts the Release notes page on `/release-notes`, over `data` (the
-    /// screen is made on the next render).
+    /// screen is made on the next render, and the post-update What's new check
+    /// runs once).
     pub fn set_release_notes_data(
         &mut self,
         data: Arc<dyn ReleaseNotesData>,
@@ -34,6 +52,9 @@ impl Shell {
         self.release_notes = ReleaseNotesSlot {
             data: Some(data),
             screen: None,
+            whats_new: None,
+            whats_new_restore: None,
+            auto_checked: false,
         };
         cx.notify();
     }
@@ -42,24 +63,147 @@ impl Shell {
     pub fn release_notes_screen(&self) -> Option<Entity<ReleaseNotesScreen>> {
         self.release_notes.screen.as_ref().map(|(s, _)| s.clone())
     }
+
+    /// The floating "What's new" window, while open.
+    pub fn whats_new(&self) -> Option<Entity<WhatsNewView>> {
+        self.release_notes
+            .whats_new
+            .as_ref()
+            .map(|(v, _)| v.clone())
+    }
+
+    /// Opens the "What's new" window manually (rail version label, Help →
+    /// What's New, or "Open What's new" on `/release-notes`). If already open,
+    /// focuses it without resetting its state.
+    pub fn open_whats_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((view, _)) = &self.release_notes.whats_new {
+            let focus = view.read(cx).focus();
+            window.focus(&focus, cx);
+            return;
+        }
+        let theme = self.theme;
+        let view = match self.release_notes.data.clone() {
+            Some(data) => {
+                cx.new(|cx| WhatsNewView::open_recent(data, crate::ui::VERSION_DISPLAY, theme, cx))
+            }
+            None => cx.new(|cx| {
+                WhatsNewView::with_state(
+                    WhatsNewState::unavailable(),
+                    crate::ui::VERSION_DISPLAY,
+                    theme,
+                    cx,
+                )
+            }),
+        };
+        self.show_whats_new(view, window, cx);
+    }
+
+    /// Dismisses the "What's new" window, recording the current version as
+    /// last-seen and restoring focus.
+    pub fn close_whats_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.release_notes.whats_new.take().is_none() {
+            return;
+        }
+        self.store.remember_whats_new_seen(current_version());
+        let restore = self
+            .release_notes
+            .whats_new_restore
+            .take()
+            .unwrap_or_else(|| self.focus.clone());
+        window.focus(&restore, cx);
+        cx.notify();
+    }
+
+    fn show_whats_new(
+        &mut self,
+        view: Entity<WhatsNewView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.release_notes.whats_new.is_none() {
+            self.release_notes.whats_new_restore = window.focused(cx);
+        }
+        let sub = cx.subscribe_in(
+            &view,
+            window,
+            |this: &mut Shell, _, ev: &WhatsNewEvent, window, cx| match ev {
+                WhatsNewEvent::Close => this.close_whats_new(window, cx),
+                WhatsNewEvent::Navigate(url) => {
+                    let url = url.clone();
+                    this.close_whats_new(window, cx);
+                    this.open_url(&url, cx);
+                }
+                WhatsNewEvent::External(url) => {
+                    crate::link_target::open(url, cx);
+                }
+            },
+        );
+        let focus = view.read(cx).focus();
+        self.release_notes.whats_new = Some((view, sub));
+        window.focus(&focus, cx);
+        cx.notify();
+    }
 }
 
-/// Makes the screen if it's due and tells it the route (each frame).
-pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
+/// Makes the screen if it's due, tells it the route (each frame), and runs the
+/// one-shot post-update "What's new" check once release notes data is wired.
+pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(data) = shell.release_notes.data.clone() else {
         return;
     };
+    if !shell.release_notes.auto_checked {
+        shell.release_notes.auto_checked = true;
+        let current = current_version();
+        let last_seen = shell.store.whats_new_last_seen();
+        match decide_whats_new(last_seen.as_deref(), current) {
+            WhatsNewDecision::FirstRun => {
+                shell.store.remember_whats_new_seen(current);
+            }
+            WhatsNewDecision::Nothing => {}
+            WhatsNewDecision::Show { since } => {
+                let fut = data.release_notes();
+                cx.spawn_in(window, async move |this, cx| {
+                    let Ok(notes) = fut.await else {
+                        // Notes missing / unreadable: leave last-seen alone
+                        // and retry next launch.
+                        return;
+                    };
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.store.remember_whats_new_seen(current);
+                        if this.release_notes.whats_new.is_some() {
+                            return;
+                        }
+                        if let Some(state) = WhatsNewState::for_update(&notes, &since, current) {
+                            let theme = this.theme;
+                            let view = cx.new(|cx| {
+                                WhatsNewView::with_state(
+                                    state,
+                                    crate::ui::VERSION_DISPLAY,
+                                    theme,
+                                    cx,
+                                )
+                            });
+                            this.show_whats_new(view, window, cx);
+                        }
+                    });
+                })
+                .detach();
+            }
+        }
+    }
     let screen = match &shell.release_notes.screen {
         Some((s, _)) => s.clone(),
         None => {
             let screen = cx.new(|cx| ReleaseNotesScreen::new(data, crate::ui::VERSION_DISPLAY, cx));
-            let sub = cx.subscribe(
+            let sub = cx.subscribe_in(
                 &screen,
-                |this: &mut Shell, _, ev: &ReleaseNotesEvent, cx| match ev {
+                window,
+                |this: &mut Shell, _, ev: &ReleaseNotesEvent, window, cx| match ev {
                     ReleaseNotesEvent::Navigate(url) => this.open_url(url, cx),
-                    ReleaseNotesEvent::External(url) => cx.open_url(url),
-                    // The post-update "What's new" window isn't native yet.
-                    ReleaseNotesEvent::OpenWhatsNew => {}
+                    ReleaseNotesEvent::External(url) => {
+                        crate::link_target::open(url, cx);
+                    }
+                    ReleaseNotesEvent::OpenWhatsNew => this.open_whats_new(window, cx),
                 },
             );
             shell.release_notes.screen = Some((screen.clone(), sub));
@@ -79,4 +223,13 @@ pub(crate) fn element(shell: &Shell) -> Option<AnyElement> {
         .screen
         .as_ref()
         .map(|(s, _)| s.clone().into_any_element())
+}
+
+/// The floating "What's new" window over the shell, when open (its theme
+/// follows the shell's).
+pub(crate) fn whats_new_element(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let theme = shell.theme;
+    let (view, _) = shell.release_notes.whats_new.as_ref()?;
+    view.update(cx, |v, cx| v.set_theme(theme, cx));
+    Some(view.clone().into_any_element())
 }

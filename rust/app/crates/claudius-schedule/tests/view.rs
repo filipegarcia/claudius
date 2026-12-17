@@ -83,6 +83,7 @@ impl Ui {
         for _ in 0..3 {
             self.cx.run_until_parked();
             self.cx.update(|window, cx| {
+                gpui_kit::base::test_support::begin_frame(window);
                 window.refresh();
                 window.draw(cx).clear(cx);
             });
@@ -93,6 +94,39 @@ impl Ui {
     fn drawn(&mut self, selector: &str) -> bool {
         let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
         self.cx.debug_bounds(s).is_some()
+    }
+
+    fn drawn_texts(&mut self, selector: &str) -> Vec<String> {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let within = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx.update(|window, _| {
+            gpui_kit::base::test_support::texts(window)
+                .into_iter()
+                .filter(|t| t.visible() && !t.is_alternative())
+                .filter(|t| within.contains(&t.bounds().center()))
+                .map(|t| t.text().to_owned())
+                .collect()
+        })
+    }
+
+    fn drawn_text(&mut self, selector: &str) -> String {
+        self.drawn_texts(selector).join("\n")
+    }
+
+    fn hover(&mut self, selector: &str) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx
+            .simulate_mouse_move(b.center(), None, Modifiers::none());
+        self.settle();
+        self.cx.executor().advance_clock(Duration::from_millis(600));
+        self.settle();
     }
 
     fn click(&mut self, selector: &str) {
@@ -719,24 +753,27 @@ fn live_runs_show_their_kind_chip_and_the_pane_does_not_repeat_it() {
     ]);
     let mut ui = open(&mut app, data);
     assert!(ui.drawn("schedule-detail-name"));
-    // The chips, and what each reads.
+    // The chips, and what each draws (text + hover tooltip).
     assert!(ui.drawn("run-live-kind-e2e-run-attached"));
     assert!(ui.drawn("run-live-kind-e2e-run-unattended"));
     assert!(!ui.drawn("run-live-kind-e2e-run-done"));
-    let kinds = ui.page(|p| {
-        p.runs
-            .iter()
-            .map(|r| (r.id.clone(), r.live_kind().map(|k| k.label)))
-            .collect::<Vec<_>>()
-    });
+    assert_eq!(ui.drawn_text("run-live-kind-e2e-run-attached"), "ATTACHED");
     assert_eq!(
-        kinds,
-        [
-            ("e2e-run-attached".to_owned(), Some("attached")),
-            ("e2e-run-unattended".to_owned(), Some("unattended")),
-            ("e2e-run-done".to_owned(), None),
-        ]
+        ui.drawn_text("run-live-kind-e2e-run-unattended"),
+        "UNATTENDED"
     );
+    let attached_tip = "Attached \u{2014} a tab has this run's live stream open";
+    let attached_tip_sel = format!("tooltip: {attached_tip}");
+    assert!(!ui.drawn(&attached_tip_sel));
+    ui.hover("run-live-kind-e2e-run-attached");
+    assert!(ui.drawn(&attached_tip_sel));
+    assert_eq!(ui.drawn_text(&attached_tip_sel), attached_tip);
+
+    let unattended_tip = "Unattended \u{2014} running with no live viewer";
+    let unattended_tip_sel = format!("tooltip: {unattended_tip}");
+    ui.hover("run-live-kind-e2e-run-unattended");
+    assert!(ui.drawn(&unattended_tip_sel));
+    assert_eq!(ui.drawn_text(&unattended_tip_sel), unattended_tip);
     // Each chip sits in its own run's row, after the status chip.
     for id in ["e2e-run-attached", "e2e-run-unattended"] {
         let row = ui
@@ -773,31 +810,39 @@ fn live_runs_show_their_kind_chip_and_the_pane_does_not_repeat_it() {
     assert!(ui.drawn("schedule-stat-started"));
     assert!(ui.drawn("schedule-stat-status"));
     assert_eq!(
-        ui.page(|p| p.active_run().map(|r| r.status.as_str())),
-        Some("running")
+        ui.drawn_texts("schedule-stat-started"),
+        [
+            "STARTED".to_owned(),
+            claudius_schedule::types::locale_string(&chrono::Local, DEMO_NOW - 20_000.0),
+        ]
     );
-    // The pane draws the model's stats and no other: no kind, and none of
+    assert_eq!(
+        ui.drawn_texts("schedule-stat-status"),
+        ["STATUS", "running"]
+    );
+    assert_eq!(ui.drawn_text("schedule-stat-status-value"), "running");
+    // The pane draws Started and Status and no other: no kind, and none of
     // a finished run's.
-    let keys = ui.page(|p| {
-        p.active_run()
-            .unwrap()
-            .stats(&chrono::Local)
-            .into_iter()
-            .map(|s| s.key)
-            .collect::<Vec<_>>()
-    });
-    assert_eq!(keys, ["started", "status"]);
     for sel in ["kind", "attached", "ended", "cost", "in", "out"] {
         assert!(!ui.drawn(&format!("schedule-stat-{sel}")), "{sel}");
     }
     // The chips stay in the list while the pane is open.
     assert!(ui.drawn("run-live-kind-e2e-run-attached"));
     assert!(ui.drawn("run-live-kind-e2e-run-unattended"));
-    // The finished run's pane has all six stats.
+    // The finished run's pane has all six stats, checked as drawn.
     ui.click("schedule-run-e2e-run-done");
-    for sel in ["started", "ended", "status", "cost", "in", "out"] {
-        assert!(ui.drawn(&format!("schedule-stat-{sel}")), "{sel}");
-    }
+    assert_eq!(
+        ui.drawn_text("schedule-stat-started-value"),
+        claudius_schedule::types::locale_string(&chrono::Local, DEMO_NOW - 3_600_000.0)
+    );
+    assert_eq!(
+        ui.drawn_text("schedule-stat-ended-value"),
+        claudius_schedule::types::locale_string(&chrono::Local, DEMO_NOW - 3_590_000.0)
+    );
+    assert_eq!(ui.drawn_text("schedule-stat-status-value"), "success");
+    assert_eq!(ui.drawn_text("schedule-stat-cost-value"), "$0.012");
+    assert_eq!(ui.drawn_text("schedule-stat-in-value"), "4,200");
+    assert_eq!(ui.drawn_text("schedule-stat-out-value"), "900");
     assert!(!ui.drawn("schedule-stat-kind"));
 }
 
@@ -843,16 +888,17 @@ fn a_saved_jobs_effort_stat_follows_the_select() {
     assert_eq!(posted.len(), 1);
     assert_eq!(posted[0].model.as_deref(), Some("claude-opus-5-5"));
     assert_eq!(posted[0].effort.as_deref(), Some("high"));
-    // The job page lists the effort next to the model.
+    // The job page lists the effort next to the model, checked as drawn.
     assert!(ui.drawn("schedule-detail"));
     assert!(ui.drawn("schedule-stat-model"));
     assert!(ui.drawn("schedule-stat-effort"));
     assert!(ui.drawn("schedule-stat-effort-value"));
     assert_eq!(
-        ui.page(|p| p.active().and_then(|j| j.effort_stat().map(str::to_owned)))
-            .as_deref(),
-        Some("high")
+        ui.drawn_text("schedule-stat-model-value"),
+        "claude-opus-5-5"
     );
+    assert_eq!(ui.drawn_texts("schedule-stat-effort"), ["EFFORT", "high"]);
+    assert_eq!(ui.drawn_text("schedule-stat-effort-value"), "high");
     let model = ui.cx.debug_bounds("schedule-stat-model").unwrap();
     let effort = ui.cx.debug_bounds("schedule-stat-effort").unwrap();
     assert!(effort.left() >= model.right() || effort.top() >= model.bottom());

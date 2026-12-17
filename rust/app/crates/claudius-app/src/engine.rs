@@ -28,7 +28,8 @@
 //! executor-agnostic).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -51,16 +52,49 @@ pub struct EngineOptions {
 }
 
 impl EngineOptions {
-    /// From the environment: `CLAUDIUS_CLAUDE_BIN` and
-    /// `CLAUDIUS_APP_SCHEDULER` (see the module docs).
+    /// From the environment: `CLAUDIUS_CLAUDE_BIN` (falling back to
+    /// `<bundle>.app/Contents/Helpers/claude` when running from a macOS `.app`
+    /// bundle) and `CLAUDIUS_APP_SCHEDULER` (see the module docs).
     pub fn from_env() -> Self {
+        let env_bin = std::env::var_os(claudius_agent::binary::ENV_OVERRIDE);
+        let exe = std::env::current_exe().ok();
         EngineOptions {
-            claude_bin: std::env::var_os(claudius_agent::binary::ENV_OVERRIDE)
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from),
+            claude_bin: resolve_claude_bin(env_bin.as_deref(), exe.as_deref()),
             env_override: None,
             scheduler: scheduler_opt_in(std::env::var("CLAUDIUS_APP_SCHEDULER").ok().as_deref()),
         }
+    }
+}
+
+/// If `exec_path` lives inside a macOS `.app` bundle (e.g.
+/// `<root>.app/Contents/MacOS/<name>`), returns
+/// `<root>.app/Contents/Helpers/claude` when that file exists.
+pub fn bundled_claude_bin(exec_path: &Path) -> Option<PathBuf> {
+    let bundle_root = exec_path
+        .ancestors()
+        .find(|p| p.extension() == Some(OsStr::new("app")))?;
+    let helper = bundle_root.join("Contents/Helpers/claude");
+    helper.is_file().then_some(helper)
+}
+
+/// Resolves the `claude` binary path for `EngineOptions::from_env`: explicit
+/// `CLAUDIUS_CLAUDE_BIN` wins; otherwise a bundled `Contents/Helpers/claude`
+/// next to the running `.app` executable is used.
+pub fn resolve_claude_bin(
+    env_override: Option<&OsStr>,
+    exec_path: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(v) = env_override.filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(v));
+    }
+    exec_path.and_then(bundled_claude_bin)
+}
+
+/// Formats the `--version` output line printed before GPUI starts (U20b).
+pub fn version_line(package_version: &str, baked_release: Option<&str>) -> String {
+    match baked_release.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(release) => format!("claudius-app {package_version}.{release}"),
+        None => format!("claudius-app {package_version}"),
     }
 }
 
@@ -272,7 +306,13 @@ fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
 
 #[cfg(test)]
 mod tests {
-    use super::scheduler_opt_in;
+    use std::ffi::OsStr;
+    use std::fs;
+    use std::path::PathBuf;
+
+    use tempfile::TempDir;
+
+    use super::{bundled_claude_bin, resolve_claude_bin, scheduler_opt_in, version_line};
 
     #[test]
     fn the_scheduler_is_opt_in() {
@@ -289,5 +329,47 @@ mod tests {
         ] {
             assert!(!scheduler_opt_in(off), "{off:?}");
         }
+    }
+
+    #[test]
+    fn bundled_claude_bin_finds_helper_inside_app_bundle() {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("Claudius Native.app");
+        let exe = app.join("Contents/MacOS/Claudius Native");
+        let helper = app.join("Contents/Helpers/claude");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, b"app").unwrap();
+
+        // No helper yet -> None
+        assert_eq!(bundled_claude_bin(&exe), None);
+
+        // With helper -> Some(helper)
+        fs::create_dir_all(helper.parent().unwrap()).unwrap();
+        fs::write(&helper, b"claude").unwrap();
+        assert_eq!(bundled_claude_bin(&exe), Some(helper.clone()));
+
+        // Outside a .app bundle -> None
+        let plain = tmp.path().join("target/debug/claudius-app");
+        fs::create_dir_all(plain.parent().unwrap()).unwrap();
+        fs::write(&plain, b"app").unwrap();
+        assert_eq!(bundled_claude_bin(&plain), None);
+
+        // Env override takes precedence over bundled helper
+        assert_eq!(
+            resolve_claude_bin(Some(OsStr::new("/custom/claude")), Some(&exe)),
+            Some(PathBuf::from("/custom/claude"))
+        );
+        // Empty env override falls back to bundled helper
+        assert_eq!(
+            resolve_claude_bin(Some(OsStr::new("")), Some(&exe)),
+            Some(helper)
+        );
+    }
+
+    #[test]
+    fn version_line_formats_with_optional_release_counter() {
+        assert_eq!(version_line("0.3.327", None), "claudius-app 0.3.327");
+        assert_eq!(version_line("0.3.327", Some("")), "claudius-app 0.3.327");
+        assert_eq!(version_line("0.3.327", Some("4")), "claudius-app 0.3.327.4");
     }
 }

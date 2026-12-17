@@ -260,6 +260,122 @@ pub fn stripe_tooltip(removed: &[String]) -> Option<String> {
     })
 }
 
+/// The gutter's row text (FileEditor.tsx:1020): `N↤` when the line has a
+/// "Was here before" tooltip, otherwise `N`.
+pub fn gutter_label(line: usize, has_tooltip: bool) -> String {
+    if has_tooltip {
+        format!("{line}↤")
+    } else {
+        line.to_string()
+    }
+}
+
+/// A minimap marker's tooltip (FileEditor.tsx:1102).
+pub fn minimap_marker_title(line: usize) -> String {
+    format!("Line {line} — click to jump")
+}
+
+/// Fractional vertical placement (0.0..=1.0) of one marker on the minimap
+/// track (FileEditor.tsx:1091-1092).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MinimapMarker {
+    pub line: usize,
+    pub top_frac: f32,
+    pub height_frac: f32,
+}
+
+/// Fractional placement of a 1-based `line` inside a `line_count`-line file.
+pub fn minimap_marker(line: usize, line_count: usize) -> MinimapMarker {
+    let denom = line_count.max(1) as f32;
+    let top_frac = (line.saturating_sub(1) as f32 / denom).clamp(0., 1.);
+    let height_frac = (1. / denom).clamp(0., 1.);
+    MinimapMarker {
+        line,
+        top_frac,
+        height_frac,
+    }
+}
+
+/// Fractional vertical placement (0.0..=1.0) of the minimap's viewport box
+/// (FileEditor.tsx:1106-1120).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MinimapViewport {
+    pub top_frac: f32,
+    pub height_frac: f32,
+}
+
+/// Returns the viewport box when the document overflows its viewport, or
+/// `None` when the whole file fits (FileEditor.tsx:1106-1118).
+pub fn minimap_viewport(
+    scroll_top: f32,
+    scroll_height: f32,
+    client_height: f32,
+) -> Option<MinimapViewport> {
+    if scroll_height <= 0. || scroll_height <= client_height {
+        return None;
+    }
+    let top_frac = (scroll_top / scroll_height).clamp(0., 1.);
+    let height_frac = (client_height / scroll_height).clamp(0.04, 1.);
+    Some(MinimapViewport {
+        top_frac,
+        height_frac,
+    })
+}
+
+/// Scroll top when clicking the minimap at window coordinate `click_y`
+/// (FileEditor.tsx:1072-1080).
+pub fn minimap_jump_scroll_top(
+    click_y: f32,
+    track_top: f32,
+    track_height: f32,
+    scroll_height: f32,
+    client_height: f32,
+) -> f32 {
+    if track_height <= 0. || scroll_height <= 0. {
+        return 0.;
+    }
+    let ratio = ((click_y - track_top) / track_height).clamp(0., 1.);
+    let max_scroll = (scroll_height - client_height).max(0.);
+    (ratio * scroll_height - client_height / 2.).clamp(0., max_scroll)
+}
+
+/// Scroll top when jumping directly to a 1-based `line` (keyboard activation
+/// of a minimap marker), centering that line in the viewport.
+pub fn minimap_jump_to_line(
+    line: usize,
+    line_count: usize,
+    scroll_height: f32,
+    client_height: f32,
+) -> f32 {
+    if scroll_height <= 0. {
+        return 0.;
+    }
+    let denom = line_count.max(1) as f32;
+    let ratio = ((line.saturating_sub(1) as f32 + 0.5) / denom).clamp(0., 1.);
+    let max_scroll = (scroll_height - client_height).max(0.);
+    (ratio * scroll_height - client_height / 2.).clamp(0., max_scroll)
+}
+
+/// 1-based half-open line range visible in the gutter for the current scroll
+/// position, with 2 rows of overscan.
+pub fn visible_gutter_lines(
+    line_count: usize,
+    scroll_top: f32,
+    line_height: f32,
+    viewport_height: f32,
+) -> std::ops::Range<usize> {
+    if line_count == 0 {
+        return 0..0;
+    }
+    if line_height <= 0. || viewport_height <= 0. {
+        return 1..line_count.min(60) + 1;
+    }
+    let first = ((scroll_top / line_height).floor() as isize).max(0) as usize + 1;
+    let visible = (viewport_height / line_height).ceil().max(1.) as usize + 2;
+    let last = first.saturating_add(visible).min(line_count);
+    first.min(line_count)..last + 1
+}
+
 /// The "+N" badge's title (FileEditor.tsx:717).
 pub const ADDED_TITLE: &str =
     "Lines added since the diff base (HEAD or index, depending on the mode tab)";

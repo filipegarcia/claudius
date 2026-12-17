@@ -1082,7 +1082,7 @@ fn panel_el(
                             StyledText::new(w.text).with_highlights([(link.clone(), underline)]),
                         )
                         .on_click(vec![link], |_, _, cx| {
-                            cx.open_url(UNKNOWN_MODEL_WINDOW_DOCS_URL)
+                            crate::link_target::open(UNKNOWN_MODEL_WINDOW_DOCS_URL, cx);
                         }),
                     ),
             )

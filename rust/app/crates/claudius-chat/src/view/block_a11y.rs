@@ -138,7 +138,7 @@ impl Element for BlockA11y {
             .collect();
         let block = builder.parent_node();
         let (bounds, drawn) = (block.bounds(), block.children().to_vec());
-        for (id, node) in plan.realize(&ids, bounds) {
+        for (id, node) in plan.realize(&ids, &drawn, bounds) {
             builder.push_child(id, node);
         }
         builder

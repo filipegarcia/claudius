@@ -28,8 +28,8 @@ use claudius_settings::other::NewKeyType;
 use claudius_settings::{Scope, SettingsData, SettingsFuture};
 use futures::FutureExt as _;
 use gpui::{
-    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
-    WindowOptions, px, size,
+    AppContext as _, Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
+    TestDispatcher, TouchPhase, VisualTestContext, WindowOptions, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -110,7 +110,50 @@ impl Ui {
         self.cx.debug_bounds(selector).is_some()
     }
 
+    /// Wheels the shell's `#screen` scroller until `selector`'s middle is
+    /// inside its viewport, so clicks land on controls below the fold without
+    /// growing the window.
+    fn reveal(&mut self, selector: &str) {
+        let name: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let mut last = f32::NAN;
+        for _ in 0..20 {
+            let b = self
+                .cx
+                .debug_bounds(name)
+                .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+            let y = f32::from(b.center().y);
+            let screen = self
+                .cx
+                .debug_bounds("screen")
+                .expect("the shell's #screen container");
+            let top = f32::from(screen.top());
+            let bottom = f32::from(screen.bottom());
+            if y >= top + 10. && y <= bottom - 50. {
+                return;
+            }
+            if y == last {
+                assert!(
+                    y >= top && y <= bottom,
+                    "a wheel over #screen doesn't move {selector} into view (y = {y}, screen = {top}..{bottom})"
+                );
+                return;
+            }
+            last = y;
+            let mid_y = f32::from(screen.center().y);
+            self.cx.simulate_event(ScrollEvent {
+                position: screen.center(),
+                delta: ScrollDelta::Pixels(point(px(0.), px(mid_y - y))),
+                modifiers: Modifiers::default(),
+                touch_phase: TouchPhase::Moved,
+                source: ScrollSource::Pointer,
+            });
+            self.settle();
+        }
+        panic!("{selector} never scrolled into view");
+    }
+
     fn click(&mut self, selector: &str) {
+        self.reveal(selector);
         let name: &'static str = Box::leak(selector.to_owned().into_boxed_str());
         let b = self
             .cx
@@ -1173,7 +1216,7 @@ fn the_chat_size_sliders_open_with_the_saved_values() {
             store.set(k, v);
         }
         let mut ui = open_with_store(&mut app, Arc::new(FixtureSettingsData::demo()), store);
-        ui.tall();
+        ui.reveal("settings-chat-size");
         let (col, text) = ui
             .read(SettingsScreen::chat_sliders)
             .expect("the chat size sliders are drawn");
@@ -1198,13 +1241,6 @@ fn the_chat_size_sliders_open_with_the_saved_values() {
 // ---- U29a: the header's Refresh, Raw JSON ⇄ Form and Save --------------------
 
 impl Ui {
-    /// A window tall enough for the whole page (the shell scrolls it, and
-    /// a click lands only on what's in view).
-    fn tall(&mut self) {
-        self.cx.simulate_resize(size(px(1440.), px(9000.)));
-        self.settle();
-    }
-
     fn raw_text(&mut self, scope: Scope) -> String {
         let raw = self.read(|s| s.raw_editor(scope)).expect("the raw box");
         self.cx.update(|_, cx| raw.read(cx).value().to_string())
@@ -1224,7 +1260,6 @@ fn refresh_rereads_and_drops_an_edit_only_when_the_file_changed() {
     let mut app = app();
     let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     assert!(ui.drawn("settings-refresh"));
     assert!(!ui.drawn("settings-loading"));
     ui.query("effortlevel");
@@ -1258,7 +1293,6 @@ fn an_edit_made_while_a_refresh_reads_survives_it() {
     let mut app = app();
     let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     ui.query("effortlevel");
     // The file changed on disk; the Refresh's reads bring it.
     let hand = json!({ "model": "haiku", "effortLevel": "low", "theme": "dark" });
@@ -1292,7 +1326,6 @@ fn a_failed_read_shows_in_the_header_and_keeps_the_page() {
     let mut app = app();
     let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     assert!(!ui.drawn("settings-read-error"));
     *data.read_fail.lock().unwrap() = Some("HTTP 500".to_owned());
     ui.click("settings-refresh");
@@ -1315,7 +1348,6 @@ fn raw_json_replaces_the_form_and_ignores_the_query() {
     let mut app = app();
     let data = fixture(user_file());
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     ui.query("backup");
     assert!(ui.drawn("settings-filter-banner"));
     assert!(!ui.drawn("settings-chat-size"));
@@ -1349,7 +1381,6 @@ fn save_in_raw_json_mode_writes_the_text_as_a_patch() {
     let mut app = app();
     let data = fixture(user_file());
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     ui.click("settings-mode-toggle");
     assert!(!ui.read(|s| s.can_save()), "nothing typed yet");
 
@@ -1393,7 +1424,6 @@ fn typed_raw_json_leaves_the_form_draft_and_a_form_save_drops_it() {
     let mut app = app();
     let data = fixture(user_file());
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     ui.click("settings-mode-toggle");
     ui.retype("settings-raw-textarea", r#"{ "model": "haiku" }"#);
     assert!(ui.read(|s| s.is_dirty(Scope::User)));
@@ -1419,7 +1449,6 @@ fn refresh_reseeds_typed_raw_json_when_the_file_changed() {
     let mut app = app();
     let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     ui.click("settings-mode-toggle");
     ui.retype("settings-raw-textarea", "{");
     ui.click("save-draft");
@@ -1451,7 +1480,6 @@ fn other_lists_each_kind_with_its_control_and_removes() {
     let mut app = app();
     let data = fixture(other_file());
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     ui.query("other");
     for sel in [
         "other-toggle-customFlag",
@@ -1487,7 +1515,6 @@ fn the_add_row_checks_the_name_and_adds_by_type() {
     let mut app = app();
     let data = fixture(other_file());
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     ui.query("other");
 
     // A taken name (an own key, or Object.prototype's) can't be added.
@@ -1541,7 +1568,6 @@ fn other_rows_parse_what_is_typed() {
     let mut app = app();
     let data = fixture(other_file());
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     ui.query("other");
 
     // Numbers: junk is ignored, a number applies on Enter.
@@ -1585,7 +1611,6 @@ fn a_raw_save_remakes_the_forms_fields() {
     let mut app = app();
     let data = fixture(other_file());
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     ui.click("settings-mode-toggle");
     ui.retype("settings-raw-textarea", r#"{ "customStr": "bye" }"#);
     ui.click("save-draft");
@@ -1602,7 +1627,6 @@ fn a_raw_save_remakes_the_forms_fields() {
 fn other_says_so_without_keys() {
     let mut app = app();
     let mut ui = open(&mut app, fixture(json!({ "model": "opus" })));
-    ui.tall();
     ui.query("other");
     assert!(ui.drawn("settings-other-empty"));
     assert!(ui.drawn("other-add-row"));
@@ -1615,7 +1639,6 @@ fn the_advisor_probe_runs_each_time_the_field_shows() {
     let mut app = app();
     let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     let probes = |d: &PerCwd| d.probes.load(Ordering::SeqCst);
     assert_eq!(probes(&data), 1, "the first showing");
     ui.settle();
@@ -1650,7 +1673,6 @@ fn only_the_newest_probe_counts() {
     let mut app = app();
     let data = PerCwd::with(&[(Scope::User, W1_ROOT, user_file())]);
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     ui.query("advisor");
     assert!(!ui.drawn("advisor-setting-option-4"), "no Fable row");
     // Two showings; the older probe says Fable, the newer doesn't.
@@ -1682,7 +1704,6 @@ fn the_selects_take_the_browsers_keys() {
     let mut app = app();
     let data = fixture(user_file());
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     let open = |ui: &mut Ui| ui.read(|s| s.select_open());
     let effort = |ui: &mut Ui| {
         ui.read(|s| {
@@ -1773,7 +1794,6 @@ fn the_small_selects_fit_their_options() {
     let mut app = app();
     let data = fixture(other_file());
     let mut ui = open(&mut app, data.clone());
-    ui.tall();
     ui.query("other");
     // The add row's type is as wide as "boolean", whichever is picked.
     let width = |ui: &mut Ui| ui.cx.debug_bounds("other-new-type").unwrap().size.width;

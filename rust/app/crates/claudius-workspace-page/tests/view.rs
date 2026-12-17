@@ -78,6 +78,7 @@ impl Ui {
         for _ in 0..3 {
             self.cx.run_until_parked();
             self.cx.update(|window, cx| {
+                gpui_kit::base::test_support::begin_frame(window);
                 window.refresh();
                 window.draw(cx).clear(cx);
             });
@@ -105,6 +106,22 @@ impl Ui {
     fn drawn(&mut self, selector: &str) -> bool {
         let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
         self.cx.debug_bounds(s).is_some()
+    }
+
+    fn drawn_texts(&mut self, selector: &str) -> Vec<String> {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let within = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        self.cx.update(|window, _| {
+            gpui_kit::base::test_support::texts(window)
+                .into_iter()
+                .filter(|t| t.visible() && !t.is_alternative())
+                .filter(|t| within.contains(&t.bounds().center()))
+                .map(|t| t.text().to_owned())
+                .collect()
+        })
     }
 
     fn click(&mut self, selector: &str) {
@@ -649,6 +666,15 @@ fn an_auto_workspace_checks_auto_and_not_the_unset_radio() {
     assert_eq!(ui.read(|v| v.page().mode.clone()), "auto");
     assert!(ui.drawn("ws-page-mode-unset"));
     assert!(ui.drawn("ws-page-mode-auto"));
+    // "Not set" and its description as drawn (U21k3).
+    assert_eq!(
+        ui.drawn_texts("ws-page-mode-unset"),
+        [
+            "Not set",
+            "New chats start in Default; settings.json defaultMode isn't used",
+        ]
+    );
+    assert_eq!(ui.drawn_texts("ws-page-mode-auto")[0], "Auto");
     // :57 `{ name: /^Not set/ }`, :64 `{ name: /^Auto/ }`: the label comes
     // first, then a space and the description.
     let unset = mode_radio(&mut ui, "unset");

@@ -425,6 +425,10 @@ impl Shell {
             });
         let theme = appearance.theme(window.appearance());
         claudius_gpui_theme::apply(theme, cx);
+        crate::link_target::set(
+            crate::link_target::LinkTarget::from_stored(store.get(crate::link_target::STORAGE_KEY)),
+            cx,
+        );
         let mut state = ShellState::new();
         state.set_live_chat(data.has_live_chat());
         // Over a live chat, the transcripts are the mounted chat's (U04h).
@@ -1285,7 +1289,8 @@ impl Shell {
                     cx.notify();
                 }
                 crate::settings::SettingsEvent::LinkTarget(target) => {
-                    this.store.set("claudius.linkTarget", target);
+                    this.store.set(crate::link_target::STORAGE_KEY, target);
+                    crate::link_target::set_from_raw(target, cx);
                     this.sync_settings(cx);
                     cx.notify();
                 }
@@ -1371,10 +1376,11 @@ impl Shell {
             .map_or(90, crate::settings::clamp_context_pct);
         let resume_summary_shown =
             self.store.get("claudius.resumeFromSummaryEnabled") != Some("false");
-        let link_target = match self.store.get("claudius.linkTarget") {
-            Some("in-app") => "in-app".to_owned(),
-            _ => "external".to_owned(),
-        };
+        let link_target = crate::link_target::LinkTarget::from_stored(
+            self.store.get(crate::link_target::STORAGE_KEY),
+        )
+        .as_str()
+        .to_owned();
         let editor = self
             .store
             .get("claudius.editor")
@@ -1909,7 +1915,7 @@ impl Render for Shell {
         crate::notifications::sync(self, window, cx);
         crate::os_notifications::sync(self, window, cx);
         crate::assets::sync(self, cx);
-        crate::release_notes::sync(self, cx);
+        crate::release_notes::sync(self, window, cx);
         crate::workspace_page::sync(self, cx);
         crate::doctor::sync(self, cx);
         crate::schedule::sync(self, cx);

@@ -38,7 +38,6 @@ use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use gpui_kit::component::Icon;
 use gpui_kit::component::input::{
     Editor, EditorState, GutterDecoration, GutterDecorationCollection, IndentInline, Input,
     InputEvent, InputState, OutdentInline, OverviewRulerDecoration,
@@ -46,14 +45,15 @@ use gpui_kit::component::input::{
     RangeDecorationCollection, RangeDecorationStyle, TabSize, Textarea, TextareaState,
 };
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, Context, Div,
-    ElementId, Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClickEvent, ClipboardItem, Context,
+    Div, ElementId, Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla,
     InteractiveElement, IntoElement, KeyBinding, MouseButton, ParentElement as _, Pixels, Point,
     Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
     Subscription, Task, Window, WindowBounds, WindowOptions, WindowVisibility, anchored, canvas,
-    deferred, div, point, px, size,
+    deferred, div, point, px, relative, size,
 };
 
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
@@ -436,11 +436,18 @@ struct CodeView {
     gutter: GutterDecorationCollection,
     /// The diff (and dirtiness) the decorations were computed for.
     marks_for: Option<(String, bool)>,
+    /// 1-based line numbers shown on the minimap (added on the editable side,
+    /// removed on the old side).
+    markers: Vec<usize>,
+    /// 1-based line number -> "Was here before:\n..." tooltip (editable side
+    /// only, cleared while dirty).
+    gutter_tooltips: HashMap<usize, String>,
     /// Split's scroll sync: the scroll top last seen, and the passes left
     /// to absorb the echo of a scroll we set (the TS's `ignoreNextEvents`).
     seen_top: f32,
     echo: u8,
     _sub: Option<Subscription>,
+    _obs: Subscription,
 }
 
 /// The change rows as the last frame painted them: each one's top and
@@ -3671,14 +3678,22 @@ impl GitScreen {
                 );
                 // The "was here before" lines (only while the draft is the
                 // file: the TS drops the tooltips once it's dirty).
-                let tips: Vec<f64> = if dirty {
-                    Vec::new()
-                } else {
-                    file_editor::removed_by_new_line(&diff)
-                        .into_iter()
-                        .map(|(n, _)| n)
-                        .collect()
-                };
+                v.markers = added
+                    .iter()
+                    .filter_map(|&n| (n >= 1.).then_some(n as usize))
+                    .collect();
+                v.gutter_tooltips.clear();
+                let mut tips: Vec<f64> = Vec::new();
+                if !dirty {
+                    for (n, removed) in file_editor::removed_by_new_line(&diff) {
+                        if n >= 1.
+                            && let Some(tip) = file_editor::stripe_tooltip(&removed)
+                        {
+                            tips.push(n);
+                            v.gutter_tooltips.insert(n as usize, tip);
+                        }
+                    }
+                }
                 let amber = a(step("amber-400"), 80.);
                 v.gutter.set(
                     ranges_of(&text, &tips)
@@ -3731,6 +3746,11 @@ impl GitScreen {
                             .collect(),
                         cx,
                     );
+                    v.markers = removed
+                        .iter()
+                        .filter_map(|&n| (n >= 1.).then_some(n as usize))
+                        .collect();
+                    v.gutter_tooltips.clear();
                     v.marks_for = Some(key);
                 }
             }
@@ -3752,6 +3772,9 @@ impl GitScreen {
                 // `wrap="off"` (FileEditor.tsx:1041): a line is one row,
                 // so Split's sides scroll line for line.
                 .soft_wrap(false)
+                // U12h: `code_panel` renders our own line-number gutter with
+                // the `↤` mark and "Was here before" hover tooltips.
+                .line_number(false)
                 .searchable(false)
                 .tab_size(TabSize {
                     tab_size: 2,
@@ -3777,6 +3800,7 @@ impl GitScreen {
                 }
             })
         });
+        let obs = cx.observe(&state, |_, _, cx| cx.notify());
         CodeView {
             path: path.into(),
             shown,
@@ -3786,9 +3810,12 @@ impl GitScreen {
             ruler,
             gutter,
             marks_for: None,
+            markers: Vec::new(),
+            gutter_tooltips: HashMap::new(),
             seen_top: 0.,
             echo: 0,
             _sub: sub,
+            _obs: obs,
         }
     }
 
@@ -3835,6 +3862,72 @@ impl GitScreen {
         self.old_view
             .as_ref()
             .map(|v| [v.stripes.get_ranges(cx), v.ruler.get_ranges(cx)])
+    }
+
+    /// The editable side's "Was here before" gutter tooltips, keyed by 1-based
+    /// line number (tests).
+    pub fn editor_gutter_tooltips(&self) -> Option<&HashMap<usize, String>> {
+        self.editor_view.as_ref().map(|v| &v.gutter_tooltips)
+    }
+
+    /// The editable side's 1-based minimap marker lines (tests).
+    pub fn editor_minimap_markers(&self) -> Option<&[usize]> {
+        self.editor_view.as_ref().map(|v| v.markers.as_slice())
+    }
+
+    /// The old side's 1-based minimap marker lines (tests).
+    pub fn old_minimap_markers(&self) -> Option<&[usize]> {
+        self.old_view.as_ref().map(|v| v.markers.as_slice())
+    }
+
+    /// The editable side's vertical scroll top in pixels (tests).
+    pub fn editor_scroll_top(&self, cx: &App) -> Option<f32> {
+        self.editor_view
+            .as_ref()
+            .map(|v| -f32::from(v.state.read(cx).scroll_offset().y))
+    }
+
+    /// Scroll the editable or old editor in response to clicking its minimap
+    /// track or one of its markers (FileEditor.tsx:1068-1086).
+    fn jump_editor_minimap(
+        &mut self,
+        editable: bool,
+        line: Option<usize>,
+        ev: &ClickEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(v) = (if editable {
+            self.editor_view.as_ref()
+        } else {
+            self.old_view.as_ref()
+        }) else {
+            return;
+        };
+        let state = v.state.read(cx);
+        let line_count = file_editor::count_lines(&state.value()) as usize;
+        let line_h = state.line_height().map(f32::from).unwrap_or(18.);
+        let bounds = state.input_bounds();
+        let input_py = f32::from(Size::Medium.input_py());
+        let track_top = f32::from(bounds.top()) - input_py;
+        let track_height = f32::from(bounds.size.height) + input_py * 2.;
+        let client_h = f32::from(bounds.size.height);
+        let scroll_h = (line_count as f32) * line_h;
+        let x = state.scroll_offset().x;
+        let next = match (ev, line) {
+            (ClickEvent::Keyboard(_), Some(line)) => {
+                file_editor::minimap_jump_to_line(line, line_count, scroll_h, client_h)
+            }
+            _ => file_editor::minimap_jump_scroll_top(
+                f32::from(ev.position().y),
+                track_top,
+                track_height,
+                scroll_h,
+                client_h,
+            ),
+        };
+        v.state
+            .update(cx, |s, cx| s.set_scroll_offset(point(x, px(-next)), cx));
+        cx.notify();
     }
 
     /// Whether F4 and the rollback chord apply (page.tsx:858-864): the
@@ -4166,7 +4259,7 @@ impl GitScreen {
                             format!("{} · read-only", file_editor::old_label(mode)),
                             e.old_loading,
                         ))
-                        .child(self.code_panel("git-file-editor-readonly", false, true, c)),
+                        .child(self.code_panel("git-file-editor-readonly", false, true, c, cx)),
                 )
                 .child(div().w(px(1.)).flex_none().bg(h(c.border)))
                 .child(
@@ -4184,11 +4277,11 @@ impl GitScreen {
                             ),
                             false,
                         ))
-                        .child(self.code_panel("git-file-editor-textarea", true, read_only, c)),
+                        .child(self.code_panel("git-file-editor-textarea", true, read_only, c, cx)),
                 )
                 .into_any_element()
         } else {
-            self.code_panel("git-file-editor-textarea", true, read_only, c)
+            self.code_panel("git-file-editor-textarea", true, read_only, c, cx)
         };
         div()
             .debug_selector(|| "git-file-editor".into())
@@ -4207,36 +4300,199 @@ impl GitScreen {
             .into_any_element()
     }
 
-    /// One side's code editor (`CodePanel`).
+    /// One side's code editor (`CodePanel`): line-number gutter with `↤`
+    /// "Was here before" tooltips + editor + click-to-jump minimap with
+    /// viewport box (FileEditor.tsx:909-1125).
     fn code_panel(
         &self,
         id: &'static str,
         editable: bool,
         read_only: bool,
         c: &Colors,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let view = if editable {
             self.editor_view.as_ref()
         } else {
             self.old_view.as_ref()
         };
-        let body = match view {
-            Some(v) => Editor::new(&v.state)
+        let Some(v) = view else {
+            return div()
+                .debug_selector(move || id.into())
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .bg(h(c.background))
+                .into_any_element();
+        };
+
+        let state = v.state.read(cx);
+        let line_count = file_editor::count_lines(&state.value()) as usize;
+        let scroll_top = (-f32::from(state.scroll_offset().y)).max(0.);
+        let line_h = state.line_height().map(f32::from).unwrap_or(18.);
+        let client_h = f32::from(state.input_bounds().size.height);
+        let top_inset = f32::from(Size::Medium.input_py());
+        let scroll_h = (line_count as f32) * line_h;
+
+        // ── Line-number gutter (FileEditor.tsx:982-1025)
+        let gutter_debug = if editable {
+            "git-file-editor-gutter"
+        } else {
+            "git-file-editor-old-gutter"
+        };
+        let gutter_row_id = if editable {
+            "git-editor-gutter-tip"
+        } else {
+            "git-editor-old-gutter-tip"
+        };
+        let amber = a(step("amber-400"), 80.);
+        let muted = h(c.muted);
+        let gutter_rows = file_editor::visible_gutter_lines(
+            line_count, scroll_top, line_h, client_h,
+        )
+        .map(|line| {
+            let y = top_inset + ((line - 1) as f32) * line_h - scroll_top;
+            if let Some(tip) = v.gutter_tooltips.get(&line) {
+                div()
+                    .id((gutter_row_id, line))
+                    .debug_selector(move || format!("{gutter_debug}-tip-{line}"))
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px(y))
+                    .h(px(line_h))
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .pr(px(8.))
+                    .text_size(px(11.))
+                    .text_color(amber)
+                    .tooltip(tooltip(tip.clone()))
+                    .child(file_editor::gutter_label(line, true))
+                    .into_any_element()
+            } else {
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px(y))
+                    .h(px(line_h))
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .pr(px(8.))
+                    .text_size(px(11.))
+                    .text_color(muted)
+                    .child(file_editor::gutter_label(line, false))
+                    .into_any_element()
+            }
+        });
+        let gutter = div()
+            .debug_selector(move || gutter_debug.into())
+            .w(px(56.))
+            .flex_none()
+            .h_full()
+            .relative()
+            .overflow_hidden()
+            .border_r_1()
+            .border_color(a(c.border, 60.))
+            .bg(a(c.panel, 40.))
+            .children(gutter_rows);
+
+        // ── Editor body
+        let editor = div().flex_1().min_w_0().h_full().child(
+            Editor::new(&v.state)
                 .readonly(read_only)
                 .bordered(false)
-                .h_full()
-                .into_any_element(),
-            None => div().into_any_element(),
+                .h_full(),
+        );
+
+        // ── Minimap (FileEditor.tsx:1063-1122)
+        let minimap_debug = if editable {
+            "git-file-editor-minimap"
+        } else {
+            "git-file-editor-old-minimap"
         };
+        let minimap_id = if editable {
+            "git-editor-minimap"
+        } else {
+            "git-editor-old-minimap"
+        };
+        let marker_id = if editable {
+            "git-editor-minimap-marker"
+        } else {
+            "git-editor-old-minimap-marker"
+        };
+        let marker_color = if editable {
+            a(step("emerald-500"), 70.)
+        } else {
+            a(step("red-500"), 70.)
+        };
+        let viewport = file_editor::minimap_viewport(scroll_top, scroll_h, client_h).map(|vp| {
+            div()
+                .debug_selector(move || format!("{minimap_debug}-viewport"))
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(relative(vp.top_frac))
+                .h(relative(vp.height_frac))
+                .bg(a(c.foreground, 15.))
+        });
+        // Cap rendered marker nodes on huge untracked files so frame time
+        // stays bounded while normal diffs render every marker 1:1.
+        let step_by = (v.markers.len() / 1000).max(1);
+        let markers = v.markers.iter().step_by(step_by).map(|&line| {
+            let m = file_editor::minimap_marker(line, line_count);
+            let title = file_editor::minimap_marker_title(line);
+            div()
+                .id((marker_id, line))
+                .debug_selector(move || format!("{minimap_debug}-line-{line}"))
+                .absolute()
+                .left(px(2.))
+                .right(px(2.))
+                .top(relative(m.top_frac))
+                .h(relative(m.height_frac))
+                .min_h(px(2.))
+                .rounded(px(1.))
+                .bg(marker_color)
+                .pressable(Role::Button, title.clone(), c.accent)
+                .tooltip(tooltip(title))
+                .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.jump_editor_minimap(editable, Some(line), ev, cx);
+                }))
+        });
+        let minimap = div()
+            .id(minimap_id)
+            .debug_selector(move || minimap_debug.into())
+            .w(px(14.))
+            .flex_none()
+            .h_full()
+            .relative()
+            .overflow_hidden()
+            .border_l_1()
+            .border_color(a(c.border, 40.))
+            .bg(a(c.panel, 40.))
+            .cursor_pointer()
+            .pressable(Role::Button, "Diff marker minimap", c.accent)
+            .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                this.jump_editor_minimap(editable, None, ev, cx);
+            }))
+            .children(viewport)
+            .children(markers);
+
         div()
             .debug_selector(move || id.into())
+            .flex()
             .flex_1()
             .min_h_0()
             .overflow_hidden()
             .bg(h(c.background))
             .font_family(fonts::MONO)
             .text_size(px(12.))
-            .child(body)
+            .child(gutter)
+            .child(editor)
+            .child(minimap)
             .into_any_element()
     }
 

@@ -1,0 +1,21 @@
+[package]
+name = "claudius-bundle"
+description = "macOS .app bundle assembler for the native Claudius app (U20b): builds <Name>.app from claudius-app, the SDK claude binary, icon, licenses, Info.plist and PkgInfo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "claudius-bundle"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+serde_json.workspace = true
+
+[dev-dependencies]
+# Drift test parses electron-builder.yml with claudius_core::yaml.
+claudius-core.workspace = true
+tempfile = "3"

@@ -9,6 +9,7 @@ members = [
     "crates/claudius-agents-page",
     "crates/claudius-app",
     "crates/claudius-assets",
+    "crates/claudius-bundle",
     "crates/claudius-chat",
     "crates/claudius-community",
     "crates/claudius-composer",

@@ -98,6 +98,8 @@ indexmap = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 tokio.workspace = true
+# WHATWG URL parsing for `link_target::is_internal_app_url` (U18d).
+url = "2"
 # `newTabId()`'s random bytes.
 uuid = { version = "1", features = ["v4"] }
 

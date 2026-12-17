@@ -28,7 +28,9 @@ impl Shell {
             &screen,
             |this: &mut Shell, _, ev: &PluginsEvent, cx| match ev {
                 PluginsEvent::Navigate(url) => this.open_url(url, cx),
-                PluginsEvent::External(url) => cx.open_url(url),
+                PluginsEvent::External(url) => {
+                    crate::link_target::open(url, cx);
+                }
             },
         );
         self.plugins = PluginsSlot {

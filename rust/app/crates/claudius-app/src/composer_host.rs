@@ -477,7 +477,9 @@ impl Shell {
                 }
                 self.open_url(&url, cx)
             }
-            Host::External(url) => cx.open_url(&url),
+            Host::External(url) => {
+                crate::link_target::open(&url, cx);
+            }
             // `requestOpenModelPicker()`: opens the model picker, or keeps
             // it open.
             Host::ModelPicker { .. } => {

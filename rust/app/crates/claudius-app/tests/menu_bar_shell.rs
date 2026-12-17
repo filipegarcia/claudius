@@ -358,10 +358,10 @@ fn help_opens_the_links_the_release_notes_and_about() {
     click(cx, &ReportIssue);
     assert_eq!(cx.opened_url().as_deref(), Some(ISSUES_URL));
     click(cx, &WhatsNew);
-    assert_eq!(
-        cx.read(|cx| shell.read(cx).state().route().clone()),
-        Route::ReleaseNotes
-    );
+    assert!(cx.read(|cx| shell.read(cx).whats_new().is_some()));
+    cx.update(|window, cx| shell.update(cx, |s, cx| s.close_whats_new(window, cx)));
+    settle(cx);
+    assert!(cx.read(|cx| shell.read(cx).whats_new().is_none()));
     for about in [&AboutClaudius as &dyn Action, &AboutApp] {
         assert!(!cx.has_pending_prompt());
         click(cx, about);

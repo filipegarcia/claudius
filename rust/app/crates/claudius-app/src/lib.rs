@@ -29,6 +29,7 @@ mod git_file;
 mod hooks;
 mod keybindings;
 pub mod limits;
+pub mod link_target;
 pub mod live;
 mod mcp;
 mod memory;
@@ -88,4 +89,6 @@ pub fn init(theme: ThemeName, cx: &mut App) {
     menu_bar::install(cx);
     // What the right-click menu's items do (U18c).
     claudius_context_menu::init(cx);
+    // Outbound link-target routing preference & U18e seam (U18d).
+    link_target::init(cx);
 }

@@ -51,7 +51,9 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
                 &screen,
                 |this: &mut Shell, _, ev: &UsageEvent, cx| match ev {
                     UsageEvent::Navigate(url) => this.open_url(url, cx),
-                    UsageEvent::External(url) => cx.open_url(url),
+                    UsageEvent::External(url) => {
+                        crate::link_target::open(url, cx);
+                    }
                 },
             );
             shell.usage.screen = Some((screen.clone(), sub));

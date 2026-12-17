@@ -58,7 +58,9 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
                         Some(v) => this.store.set(key, v),
                         None => this.store.remove(key),
                     },
-                    CommunityEvent::External(url) => cx.open_url(url),
+                    CommunityEvent::External(url) => {
+                        crate::link_target::open(url, cx);
+                    }
                     // The bell (U16c): the app-wide notifier flips it.
                     CommunityEvent::ToggleNotifications => {
                         crate::community_notifications::toggle(this, cx)

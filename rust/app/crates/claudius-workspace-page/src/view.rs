@@ -48,6 +48,7 @@ use claudius_workspaces_ui::view::icon_picker::{IconAction, icon_section_with};
 use claudius_workspaces_ui::view::move_sessions::{MoveAnswer, move_sessions_prompt};
 use claudius_workspaces_ui::view::{Colors, h, image_of, layer};
 use claudius_workspaces_ui::{DirectoryPicker, PickerEvent, WorkspacesData};
+use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -656,6 +657,7 @@ fn radio(
                 .text_size(px(10.))
                 .line_height(px(14.))
                 .text_color(h(c.muted))
+                .test_text(description.to_owned())
                 .child(description.to_owned()),
         )
         .pressable(Role::RadioButton, name, c.accent)
@@ -971,7 +973,10 @@ impl WorkspaceScreen {
         .mt(px(4.));
         let mut modes = div().grid().grid_cols(2).gap(px(6.)).child(radio(
             "ws-page-mode-unset".into(),
-            div().child(MODE_UNSET_LABEL).into_any_element(),
+            div()
+                .test_text(MODE_UNSET_LABEL)
+                .child(MODE_UNSET_LABEL)
+                .into_any_element(),
             MODE_UNSET_DESCRIPTION,
             format!("{MODE_UNSET_LABEL} {MODE_UNSET_DESCRIPTION}"),
             self.page.mode.is_empty(),
@@ -990,6 +995,7 @@ impl WorkspaceScreen {
                 .flex()
                 .items_center()
                 .gap(px(6.))
+                .test_text(m.label)
                 .child(icon(m.icon, 14., tone))
                 .child(m.label)
                 .into_any_element();

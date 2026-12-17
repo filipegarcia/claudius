@@ -390,6 +390,7 @@ impl TranscriptView {
     pub(super) fn compact_tools(tools: &[String], c: &Colors) -> Div {
         div()
             .debug_selector(|| "compact-summary-tools".into())
+            .w_full()
             .mb(px(8.))
             .pb(px(8.))
             .border_b_1()

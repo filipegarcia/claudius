@@ -596,16 +596,27 @@ pub fn dump(nodes: &[A11yNode]) -> String {
     out
 }
 
+/// One child slot in a [`Plan`]: either a pushed synthetic node, or a formula
+/// drawn by the view's math plugin (`drawn[slot]` in document order).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Child {
+    Node(usize),
+    Formula(usize),
+}
+
 /// A block's AccessKit nodes, ready to push: in document order (a parent
 /// before its children), without ids, bounds or child lists, which
 /// [`Plan::realize`] adds once GPUI has given the ids.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
     nodes: Vec<accesskit::Node>,
-    /// Each node's children, as indices into `nodes`.
-    children: Vec<Vec<usize>>,
-    /// The block's own children.
-    top: Vec<usize>,
+    /// Each node's children, in reading order (synthetic nodes and formula
+    /// slots).
+    children: Vec<Vec<Child>>,
+    /// The block's own children, in reading order.
+    top: Vec<Child>,
+    /// How many formulas (`Kind::Math`) the tree has, in document order.
+    formulas: usize,
     /// The link nodes and where a click on each goes.
     links: Vec<(usize, SharedString)>,
 }
@@ -629,18 +640,20 @@ pub fn code_name(lang: Option<&str>) -> String {
 ///   not; a list and its items have the set's size and each item's place
 ///   in it; a table has its row and column counts, a row and a cell their
 ///   indices.
-/// - A formula has no node here: the view's math plugin draws each one as
-///   a `Role::Math` element named by its TeX (U05l), under the same
-///   parent. Its TeX stays in its paragraph's value.
+/// - A formula has no synthetic node here: the view's math plugin draws each
+///   one as a `Role::Math` element named by its TeX (U05l). Its slot is
+///   recorded in document order so [`Plan::realize`] and
+///   [`Plan::block_children`] splice the drawn formula nodes into reading
+///   order; its TeX also stays in its paragraph's value.
 pub fn encode(nodes: &[A11yNode]) -> Plan {
     let mut plan = Plan::default();
     plan.top = encode_into(nodes, None, &mut plan);
     plan
 }
 
-/// `nodes` (siblings) and their subtrees appended to `plan`; their indices.
+/// `nodes` (siblings) and their subtrees appended to `plan`; their child slots.
 /// `in_row`: the table row their parent is, or is in (its cells read it).
-fn encode_into(nodes: &[A11yNode], in_row: Option<usize>, plan: &mut Plan) -> Vec<usize> {
+fn encode_into(nodes: &[A11yNode], in_row: Option<usize>, plan: &mut Plan) -> Vec<Child> {
     let items = nodes.iter().filter(|n| n.kind == Kind::ListItem).count();
     let (mut item, mut row, mut column) = (0, 0, 0);
     let mut ids = Vec::new();
@@ -678,8 +691,13 @@ fn encode_into(nodes: &[A11yNode], in_row: Option<usize>, plan: &mut Plan) -> Ve
                     Role::Cell
                 }
             }
-            // Drawn by the math plugin as its own node.
-            Kind::Math { .. } => continue,
+            // Drawn by the math plugin as its own node; record its reading-order slot.
+            Kind::Math { .. } => {
+                let slot = plan.formulas;
+                plan.formulas += 1;
+                ids.push(Child::Formula(slot));
+                continue;
+            }
             Kind::Image => Role::Image,
             Kind::Rule => Role::Splitter,
         };
@@ -730,7 +748,7 @@ fn encode_into(nodes: &[A11yNode], in_row: Option<usize>, plan: &mut Plan) -> Ve
         let index = plan.nodes.len();
         plan.nodes.push(node);
         plan.children.push(Vec::new());
-        ids.push(index);
+        ids.push(Child::Node(index));
         let below = encode_into(&n.children, at_row, plan);
         plan.children[index] = below;
     }
@@ -747,19 +765,37 @@ impl Plan {
         self.nodes.is_empty()
     }
 
+    /// How many formulas (`Kind::Math`) the block's tree contains, in document
+    /// order.
+    pub fn formulas(&self) -> usize {
+        self.formulas
+    }
+
     /// The nodes in push order, without ids or child lists (the tests).
     pub fn nodes(&self) -> &[accesskit::Node] {
         &self.nodes
     }
 
-    /// Node `i`'s children, as indices into [`Self::nodes`].
-    pub fn children(&self, i: usize) -> &[usize] {
-        &self.children[i]
+    /// Node `i`'s synthetic children, as indices into [`Self::nodes`].
+    pub fn children(&self, i: usize) -> Vec<usize> {
+        self.children[i]
+            .iter()
+            .filter_map(|&c| match c {
+                Child::Node(idx) => Some(idx),
+                Child::Formula(_) => None,
+            })
+            .collect()
     }
 
-    /// The block's own children, as indices into [`Self::nodes`].
-    pub fn top(&self) -> &[usize] {
-        &self.top
+    /// The block's own synthetic children, as indices into [`Self::nodes`].
+    pub fn top(&self) -> Vec<usize> {
+        self.top
+            .iter()
+            .filter_map(|&c| match c {
+                Child::Node(idx) => Some(idx),
+                Child::Formula(_) => None,
+            })
+            .collect()
     }
 
     /// The link nodes (indices into [`Self::nodes`]) and their URLs.
@@ -767,10 +803,33 @@ impl Plan {
         &self.links
     }
 
+    /// Whether `drawn` matches the plan's formula slots 1-to-1 and can be
+    /// spliced into reading order.
+    fn splices_formulas(&self, drawn: &[NodeId]) -> bool {
+        !drawn.is_empty() && drawn.len() == self.formulas
+    }
+
+    fn resolve(&self, children: &[Child], ids: &[NodeId], drawn: &[NodeId]) -> Vec<NodeId> {
+        let splice = self.splices_formulas(drawn);
+        children
+            .iter()
+            .filter_map(|&c| match c {
+                Child::Node(idx) => Some(ids[idx]),
+                Child::Formula(slot) => splice.then(|| drawn[slot]),
+            })
+            .collect()
+    }
+
     /// The nodes to push, node `i` under `ids[i]`: each with its children's
-    /// ids and `bounds` (the block's: GPUI lays the text out inside
-    /// gpui-kit, which doesn't say where each block of it is).
-    pub fn realize(&self, ids: &[NodeId], bounds: Option<Rect>) -> Vec<(NodeId, accesskit::Node)> {
+    /// ids (splicing `drawn` formulas into reading order when their count
+    /// matches [`Self::formulas`]) and `bounds` (the block's: GPUI lays the
+    /// text out inside gpui-kit, which doesn't say where each block of it is).
+    pub fn realize(
+        &self,
+        ids: &[NodeId],
+        drawn: &[NodeId],
+        bounds: Option<Rect>,
+    ) -> Vec<(NodeId, accesskit::Node)> {
         self.nodes
             .iter()
             .enumerate()
@@ -779,25 +838,32 @@ impl Plan {
                 if let Some(b) = bounds {
                     n.set_bounds(b);
                 }
-                if !self.children[i].is_empty() {
-                    n.set_children(self.children[i].iter().map(|&c| ids[c]).collect::<Vec<_>>());
+                let child_ids = self.resolve(&self.children[i], ids, drawn);
+                if !child_ids.is_empty() {
+                    n.set_children(child_ids);
                 }
                 (ids[i], n)
             })
             .collect()
     }
 
-    /// The block node's children once the nodes are pushed: the `drawn`
-    /// ones it had (its elements with a node of their own: the formulas),
-    /// then the block's top-level nodes. GPUI's `push_child` appends every
+    /// The block node's children once the nodes are pushed: when `drawn`
+    /// matches [`Self::formulas`], top-level formulas are spliced in reading
+    /// order and inline/nested formulas live under their parent nodes;
+    /// otherwise `drawn` stays ahead of the block's top-level nodes so no
+    /// drawn node is lost or duplicated. GPUI's `push_child` appends every
     /// pushed node to the block, nested ones too, so the view writes this
     /// list back.
     pub fn block_children(&self, drawn: &[NodeId], ids: &[NodeId]) -> Vec<NodeId> {
-        drawn
-            .iter()
-            .copied()
-            .chain(self.top.iter().map(|&i| ids[i]))
-            .collect()
+        if self.splices_formulas(drawn) {
+            self.resolve(&self.top, ids, drawn)
+        } else {
+            drawn
+                .iter()
+                .copied()
+                .chain(self.resolve(&self.top, ids, &[]))
+                .collect()
+        }
     }
 
     /// Each link's node id and URL.

@@ -174,18 +174,18 @@ impl ReleaseNotesScreen {
 
 /// The page's palette colors.
 #[derive(Clone, Copy)]
-struct Colors {
-    background: Rgba,
-    foreground: Rgba,
-    panel: Rgba,
-    panel_2: Rgba,
-    border: Rgba,
-    muted: Rgba,
-    accent: Rgba,
+pub(crate) struct Colors {
+    pub(crate) background: Rgba,
+    pub(crate) foreground: Rgba,
+    pub(crate) panel: Rgba,
+    pub(crate) panel_2: Rgba,
+    pub(crate) border: Rgba,
+    pub(crate) muted: Rgba,
+    pub(crate) accent: Rgba,
 }
 
 impl Colors {
-    fn of(theme: ThemeName) -> Colors {
+    pub(crate) fn of(theme: ThemeName) -> Colors {
         let p = Tokens::of(theme).palette;
         Colors {
             background: p.background,
@@ -199,16 +199,16 @@ impl Colors {
     }
 }
 
-fn h(c: Rgba) -> Hsla {
+pub(crate) fn h(c: Rgba) -> Hsla {
     hsla(c)
 }
 
 /// Tailwind's `/N`.
-fn a(c: Rgba, pct: f64) -> Hsla {
+pub(crate) fn a(c: Rgba, pct: f64) -> Hsla {
     hsla(color::with_opacity(c, pct))
 }
 
-fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
+pub(crate) fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
     match icons::icon(name) {
         Some(i) => Icon::new(i)
             .size(px(size))
@@ -220,7 +220,7 @@ fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
 
 /// [`icon`] turning as Tailwind's `animate-spin` (`spin 1s linear
 /// infinite`); GPUI stills it under reduced motion, as `globals.css` does.
-fn spinning_icon(name: &str, size: f32, color: Hsla, id: &'static str) -> AnyElement {
+pub(crate) fn spinning_icon(name: &str, size: f32, color: Hsla, id: &'static str) -> AnyElement {
     match icons::icon(name) {
         Some(i) => Icon::new(i)
             .size(px(size))
@@ -239,16 +239,16 @@ fn spinning_icon(name: &str, size: f32, color: Hsla, id: &'static str) -> AnyEle
     }
 }
 
-fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
+pub(crate) fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
 }
 
-fn text_px<E: Styled>(size: f32, line: f32) -> impl Fn(E) -> E {
+pub(crate) fn text_px<E: Styled>(size: f32, line: f32) -> impl Fn(E) -> E {
     move |d: E| d.text_size(px(size)).line_height(px(line))
 }
 
 /// A clickable element with a test selector.
-fn hit(id: impl Into<String>) -> Stateful<Div> {
+pub(crate) fn hit(id: impl Into<String>) -> Stateful<Div> {
     let id: String = id.into();
     let sel = id.clone();
     div()
@@ -257,7 +257,7 @@ fn hit(id: impl Into<String>) -> Stateful<Div> {
 }
 
 /// An element with a test selector.
-fn tagged(id: impl Into<String>) -> Div {
+pub(crate) fn tagged(id: impl Into<String>) -> Div {
     let id: String = id.into();
     div().debug_selector(move || id.clone())
 }
@@ -367,6 +367,94 @@ fn changelog_groups(groups: &[ChangelogGroup], c: &Colors) -> Div {
     out
 }
 
+/// `ReleaseNoteSection`: one release (tag, "this version" pill, date, Diff
+/// link, `ChangelogGroups`, and `+N internal changes`), shared by
+/// [`ReleaseNotesScreen`] and [`crate::whats_new_view::WhatsNewView`].
+pub(crate) fn release_note_section(
+    note: &ReleaseNote,
+    current: bool,
+    date: fn(&str) -> String,
+    id_prefix: &str,
+    c: &Colors,
+    on_diff: impl Fn(String, &mut Window, &mut App) + 'static,
+) -> Div {
+    let muted = h(c.muted);
+    let accent = h(c.accent);
+    let url = note.compare_url.clone();
+    let head = div()
+        .flex()
+        .items_baseline()
+        .gap(px(8.))
+        .child(
+            div()
+                .font_family(fonts::MONO)
+                .map(text_px(12., 16.))
+                .font_weight(FontWeight::MEDIUM)
+                .child(note.tag.clone()),
+        )
+        .when(current, |d| {
+            d.child(
+                tagged(format!("{id_prefix}release-note-current-{}", note.tag))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(a(c.accent, 40.))
+                    .bg(a(c.accent, 10.))
+                    .px(px(6.))
+                    .map(text_px(10., 16.))
+                    .text_color(accent)
+                    .child("this version"),
+            )
+        })
+        .child(
+            div()
+                .map(text_px(11., 16.))
+                .text_color(muted)
+                .child(date(&note.date)),
+        )
+        .child(
+            hit(format!("{id_prefix}release-note-diff-{}", note.tag))
+                // ReleaseNoteSection.tsx:30-38: an `<a>` named by its
+                // text, described by its `title`.
+                .pressable(Role::Link, "Diff", c.accent)
+                .aria_description(page::diff_title(note))
+                .ml_auto()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .map(text_px(11., 16.))
+                .text_color(muted)
+                .cursor_pointer()
+                .hover(move |s| s.text_color(accent))
+                .tooltip(tooltip(page::diff_title(note)))
+                .child("Diff")
+                .child(icon("ExternalLink", 12., muted))
+                .on_click(move |_, window, cx| on_diff(url.clone(), window, cx))
+                .a11y(),
+        );
+    let body = if note.shown == 0 {
+        tagged(format!("{id_prefix}release-note-maintenance-{}", note.tag))
+            .map(text_px(12., 16.))
+            .text_color(muted)
+            .child("Maintenance release \u{2014} internal changes only.")
+    } else {
+        changelog_groups(&note.groups, c)
+    };
+    tagged(format!("{id_prefix}release-note-{}", note.tag))
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .child(head)
+        .child(body)
+        .when_some(page::hidden_label(note), |d, label| {
+            d.child(
+                tagged(format!("{id_prefix}release-note-hidden-{}", note.tag))
+                    .map(text_px(11., 16.))
+                    .text_color(muted)
+                    .child(label),
+            )
+        })
+}
+
 impl ReleaseNotesScreen {
     fn header(&self, c: &Colors, cx: &mut Context<Self>) -> Div {
         let muted = h(c.muted);
@@ -406,84 +494,13 @@ impl ReleaseNotesScreen {
 
     /// `ReleaseNoteSection`: one release in its card.
     fn release(&self, note: &ReleaseNote, c: &Colors, cx: &mut Context<Self>) -> Div {
-        let muted = h(c.muted);
-        let accent = h(c.accent);
         let current = page::is_current(note, &self.current);
-        let url = note.compare_url.clone();
-        let head = div()
-            .flex()
-            .items_baseline()
-            .gap(px(8.))
-            .child(
-                div()
-                    .font_family(fonts::MONO)
-                    .map(text_px(12., 16.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(note.tag.clone()),
-            )
-            .when(current, |d| {
-                d.child(
-                    tagged(format!("release-note-current-{}", note.tag))
-                        .rounded_full()
-                        .border_1()
-                        .border_color(a(c.accent, 40.))
-                        .bg(a(c.accent, 10.))
-                        .px(px(6.))
-                        .map(text_px(10., 16.))
-                        .text_color(accent)
-                        .child("this version"),
-                )
-            })
-            .child(
-                div()
-                    .map(text_px(11., 16.))
-                    .text_color(muted)
-                    .child((self.date)(&note.date)),
-            )
-            .child(
-                hit(format!("release-note-diff-{}", note.tag))
-                    // ReleaseNoteSection.tsx:30-38: an `<a>` named by its
-                    // text, described by its `title`.
-                    .pressable(Role::Link, "Diff", c.accent)
-                    .aria_description(page::diff_title(note))
-                    .ml_auto()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .map(text_px(11., 16.))
-                    .text_color(muted)
-                    .cursor_pointer()
-                    .hover(move |s| s.text_color(accent))
-                    .tooltip(tooltip(page::diff_title(note)))
-                    .child("Diff")
-                    .child(icon("ExternalLink", 12., muted))
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(ReleaseNotesEvent::External(url.clone()));
-                    }))
-                    .a11y(),
-            );
-        let body = if note.shown == 0 {
-            tagged(format!("release-note-maintenance-{}", note.tag))
-                .map(text_px(12., 16.))
-                .text_color(muted)
-                .child("Maintenance release \u{2014} internal changes only.")
-        } else {
-            changelog_groups(&note.groups, c)
-        };
-        let section = tagged(format!("release-note-{}", note.tag))
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(head)
-            .child(body)
-            .when_some(page::hidden_label(note), |d, label| {
-                d.child(
-                    tagged(format!("release-note-hidden-{}", note.tag))
-                        .map(text_px(11., 16.))
-                        .text_color(muted)
-                        .child(label),
-                )
+        let entity = cx.entity().downgrade();
+        let section = release_note_section(note, current, self.date, "", c, move |url, _, cx| {
+            let _ = entity.update(cx, |_, cx| {
+                cx.emit(ReleaseNotesEvent::External(url));
             });
+        });
         div()
             .rounded(px(8.))
             .border_1()

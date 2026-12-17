@@ -24,6 +24,7 @@ use crate::route::{Route, WorkspacePage};
 
 pub const FOCUS_KEY: &str = "claudius.focusMode";
 pub const LAST_PATH_KEY: &str = "claudius.workspace.lastPath";
+pub const WHATS_NEW_LAST_SEEN_KEY: &str = claudius_release_notes::LAST_SEEN_KEY;
 
 /// Where the app keeps its store: under Claudius's own state root.
 pub fn default_path() -> PathBuf {
@@ -127,6 +128,24 @@ impl LocalStore {
     /// `write(level)`.
     pub fn set_focus(&mut self, level: FocusLevel) {
         self.set(FOCUS_KEY, level.as_str());
+    }
+
+    // ---- what's new last-seen version -------------------------------------
+
+    /// `readLastSeenVersion()` (`lib/client/whats-new.ts`): the stored version
+    /// when it matches `isVersion`, else `None`.
+    pub fn whats_new_last_seen(&self) -> Option<String> {
+        claudius_release_notes::whats_new::read_last_seen_version(self.get(WHATS_NEW_LAST_SEEN_KEY))
+    }
+
+    /// `rememberSeenVersion(version)` (`lib/client/whats-new.ts`): records
+    /// `version` as seen, never moving backwards (`laterVersion`).
+    pub fn remember_whats_new_seen(&mut self, version: &str) {
+        let next = claudius_release_notes::whats_new::next_last_seen_version(
+            self.get(WHATS_NEW_LAST_SEEN_KEY),
+            version,
+        );
+        self.set(WHATS_NEW_LAST_SEEN_KEY, &next);
     }
 
     // ---- route memory -----------------------------------------------------
@@ -337,5 +356,21 @@ mod tests {
         std::fs::write(&path, r#"{"a":"1","b":2}"#).unwrap();
         let s = LocalStore::open(&path);
         assert_eq!((s.get("a"), s.get("b")), (Some("1"), None));
+    }
+
+    #[test]
+    fn whats_new_last_seen_validates_and_never_moves_backwards() {
+        let mut s = LocalStore::in_memory();
+        assert_eq!(s.whats_new_last_seen(), None);
+        s.set(WHATS_NEW_LAST_SEEN_KEY, "not-a-version");
+        assert_eq!(s.whats_new_last_seen(), None);
+        s.remember_whats_new_seen("0.3.325.0");
+        assert_eq!(s.whats_new_last_seen().as_deref(), Some("0.3.325.0"));
+        // Older version does not overwrite newer.
+        s.remember_whats_new_seen("0.3.320.0");
+        assert_eq!(s.whats_new_last_seen().as_deref(), Some("0.3.325.0"));
+        // Newer version advances.
+        s.remember_whats_new_seen("0.3.327.0");
+        assert_eq!(s.whats_new_last_seen().as_deref(), Some("0.3.327.0"));
     }
 }

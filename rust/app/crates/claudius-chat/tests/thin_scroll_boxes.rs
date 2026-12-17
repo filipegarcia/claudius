@@ -26,7 +26,8 @@ use claudius_chat::view::{COMPACT_BODY_MAX_H, REMINDER_BODY_MAX_H};
 use claudius_gpui_theme::ThemeName;
 use claudius_gpui_theme::thin_scroll::THIN_PX;
 use gpui::{
-    Bounds, Entity, Modifiers, Pixels, TestAppContext, TestDispatcher, VisualTestContext, px, size,
+    Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
+    TestDispatcher, TouchPhase, VisualTestContext, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -270,6 +271,72 @@ fn reminder(body: &str) -> Vec<EventLine> {
     s.lines()
 }
 
+fn wheel(cx: &mut VisualTestContext, selector: &'static str, dx: f32, dy: f32) {
+    let at = bounds(cx, selector).center();
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(dx), px(dy))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    settle(cx);
+}
+
+fn check_sideways(
+    cx: &mut VisualTestContext,
+    (body, text, bar_y, bar_x): (&'static str, &'static str, &'static str, &'static str),
+    max_h: f32,
+    pad: f32,
+    tall: bool,
+) {
+    let b = bounds(cx, body);
+    let t = bounds(cx, text);
+    // The unbreakable run stays wider than the box, and the box does not
+    // widen past the transcript column.
+    assert!(t.size.width > b.size.width, "{text} wider than {body}");
+    assert!(b.size.width <= px(1000.), "{body} stays in the window");
+
+    let strip_x = bounds(cx, bar_x);
+    assert_eq!(strip_x.bottom(), b.bottom() - px(1.));
+    assert_eq!(strip_x.left(), b.left() + px(1.));
+    if tall {
+        assert_eq!(b.size.height, px(max_h), "{body}");
+        let strip_y = bounds(cx, bar_y);
+        assert_eq!(strip_y.right(), b.right() - px(1.));
+        assert_eq!(strip_y.top(), b.top() + px(1.));
+        assert_eq!(
+            strip_y.size,
+            size(px(THIN_PX), px(max_h - 2. - THIN_PX)),
+            "{bar_y}"
+        );
+        assert_eq!(
+            strip_x.size,
+            size(b.size.width - px(2. + THIN_PX), px(THIN_PX)),
+            "{bar_x}"
+        );
+    } else {
+        assert!(!drawn(cx, bar_y), "{bar_y}");
+        assert_eq!(
+            strip_x.size,
+            size(b.size.width - px(2.), px(THIN_PX)),
+            "{bar_x}"
+        );
+    }
+
+    // Sideways wheel scrolls all the way to the box's right padding inside
+    // its 1 px border (no 2 px border shortfall) and back.
+    wheel(cx, body, -100_000., 0.);
+    let right_edge = if tall {
+        bounds(cx, bar_y).left() - px(pad)
+    } else {
+        b.right() - px(1. + pad)
+    };
+    assert_eq!(bounds(cx, text).right(), right_edge, "{text} reaches end");
+    wheel(cx, body, 100_000., 0.);
+    assert_eq!(bounds(cx, text).origin.x, t.origin.x, "{text} back");
+}
+
 #[test]
 fn the_reminder_body_stops_at_max_h_60_and_scrolls_thin() {
     assert_eq!(REMINDER_BODY_MAX_H, 240.);
@@ -286,4 +353,109 @@ fn the_reminder_body_stops_at_max_h_60_and_scrolls_thin() {
         toggle(&view, cx, &uuid);
         check_box(cx, sel, REMINDER_BODY_MAX_H, 8., scrolls);
     }
+}
+
+#[test]
+fn an_unbreakable_run_in_compaction_summary_scrolls_sideways() {
+    let token = "x".repeat(400);
+    let sel = (
+        "compact-summary-body",
+        "compact-summary-text",
+        "compact-summary-scrollbar",
+        "compact-summary-scrollbar-x",
+    );
+    for (summary, tall) in [
+        (token.clone(), false),
+        (format!("{token}\n{}", sentence(60)), true),
+    ] {
+        let mut app = app();
+        let (view, cx) = open(&mut app, &compaction(&summary));
+        let uuid = pill(&view, cx, |p| matches!(p, Pill::Compaction { .. }));
+        toggle(&view, cx, &uuid);
+        check_sideways(cx, sel, COMPACT_BODY_MAX_H, 12., tall);
+    }
+}
+
+#[test]
+fn an_unbreakable_run_in_reminder_body_scrolls_sideways() {
+    let token = "x".repeat(400);
+    let sel = (
+        "reminder-body",
+        "reminder-body-text",
+        "reminder-body-scrollbar",
+        "reminder-body-scrollbar-x",
+    );
+    for (body, tall) in [
+        (token.clone(), false),
+        (format!("{token}\n{}", sentence(60)), true),
+    ] {
+        let mut app = app();
+        let (view, cx) = open(&mut app, &reminder(&body));
+        let uuid = pill(&view, cx, |p| matches!(p, Pill::Reminder { .. }));
+        toggle(&view, cx, &uuid);
+        check_sideways(cx, sel, REMINDER_BODY_MAX_H, 8., tall);
+    }
+}
+
+#[test]
+fn nested_scroll_box_reaches_its_end_and_only_chains_after_the_end() {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    // Enough turns before the reminder so the transcript itself overflows
+    // the 1600 px window and can scroll.
+    for i in 1..=35 {
+        s.user(&format!("Turn {i}."));
+        s.text(&format!("msg_{i}"), &format!("Reply {i}."));
+        s.result();
+    }
+    s.user(&format!(
+        "<system-reminder>\n{}\n</system-reminder>\nFinal turn.",
+        sentence(60)
+    ));
+    s.text("msg_last", "Final reply.");
+    s.result();
+    let mut app = app();
+    let (view, cx) = open(&mut app, &s.lines());
+
+    let uuid = pill(&view, cx, |p| matches!(p, Pill::Reminder { .. }));
+    toggle(&view, cx, &uuid);
+
+    // At the bottom of the transcript, the reminder starts at its top end:
+    // an upward wheel turn over it chains to the enclosing transcript.
+    let y0 = bounds(cx, "reminder-body").origin.y;
+    wheel(cx, "reminder-body", 0., 120.);
+    let box_before = bounds(cx, "reminder-body");
+    assert!(
+        box_before.origin.y > y0,
+        "transcript scrolls up when the nested box is already at its top"
+    );
+    let text_before = bounds(cx, "reminder-body-text");
+
+    // While the nested box has room to scroll down, it consumes the wheel
+    // and the enclosing transcript stays still.
+    wheel(cx, "reminder-body", 0., -80.);
+    assert_eq!(bounds(cx, "reminder-body").origin.y, box_before.origin.y);
+    assert_eq!(
+        bounds(cx, "reminder-body-text").origin.y,
+        text_before.origin.y - px(80.)
+    );
+
+    // A big wheel turn scrolls the nested box all the way to its exact end
+    // (8 px padding inside the 1 px border — no 2 px border shortfall)
+    // without moving the transcript.
+    wheel(cx, "reminder-body", 0., -100_000.);
+    assert_eq!(bounds(cx, "reminder-body").origin.y, box_before.origin.y);
+    assert_eq!(
+        bounds(cx, "reminder-body-text").bottom(),
+        box_before.bottom() - px(1. + 8.)
+    );
+
+    // Once the nested box is already at its bottom end, another downward
+    // wheel turn chains to the enclosing transcript (matching browser
+    // `overscroll-behavior: auto`).
+    wheel(cx, "reminder-body", 0., -120.);
+    assert!(
+        bounds(cx, "reminder-body").origin.y < box_before.origin.y,
+        "transcript scrolls down once the nested box is already at its end"
+    );
 }

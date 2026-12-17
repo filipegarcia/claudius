@@ -47,6 +47,7 @@ use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
+use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::{
     IndentInline, Input, InputEvent, InputState, OutdentInline, Textarea, TextareaState,
@@ -717,7 +718,26 @@ fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
 }
 
 fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+    move |window, cx| {
+        let tip = Tooltip::new(text.clone()).build(window, cx);
+        let text = text.clone();
+        cx.new(|_| Tip { text, tip }).into()
+    }
+}
+
+struct Tip {
+    text: String,
+    tip: gpui_kit::AnyView,
+}
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let sel = format!("tooltip: {}", self.text);
+        div()
+            .debug_selector(move || sel)
+            .test_text(self.text.clone())
+            .child(self.tip.clone())
+    }
 }
 
 /// A clickable element with a test selector.
@@ -829,7 +849,8 @@ fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
 }
 
 /// `Stat`: an uppercase label and its value (page.tsx:843).
-fn stat(sel: &str, label: &str, value: impl IntoElement, c: &Colors) -> Div {
+fn stat(sel: &str, label: &str, value: impl Into<String>, c: &Colors) -> Div {
+    let value = value.into();
     // The TS runs label and value inline in a block: once the value wraps
     // to its own line it sits right under the label, at the cell's top
     // (`content_start`; flex lines would share the row's extra height).
@@ -844,6 +865,7 @@ fn stat(sel: &str, label: &str, value: impl IntoElement, c: &Colors) -> Div {
             div()
                 .text_size(px(10.))
                 .text_color(h(c.muted))
+                .test_text(label.to_uppercase())
                 .child(upper(label)),
         )
         .child(
@@ -851,6 +873,7 @@ fn stat(sel: &str, label: &str, value: impl IntoElement, c: &Colors) -> Div {
                 .min_w_0()
                 .font_family(fonts::MONO)
                 .text_color(h(c.foreground))
+                .test_text(value.clone())
                 .child(value),
         )
 }
@@ -1806,6 +1829,7 @@ impl ScheduleScreen {
                         .text_size(px(10.))
                         .text_color(muted)
                         .tooltip(tooltip(tip.into()))
+                        .test_text(label.to_uppercase())
                         .child(icon(eye, 12., muted))
                         .child(upper(label)),
                 );

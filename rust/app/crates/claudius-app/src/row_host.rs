@@ -131,7 +131,9 @@ pub(crate) fn on_row_action(shell: WeakEntity<Shell>) -> RowActionHandler {
                     }
                 });
             }),
-            RowAction::OpenUrl(url) => cx.open_url(&url),
+            RowAction::OpenUrl(url) => {
+                crate::link_target::open(&url, cx);
+            }
             RowAction::Navigate(href) => cx.defer(move |cx| {
                 let _ = shell.update(cx, |s, cx| {
                     // `router.push("/?session=<id>")` leaves the chat page
