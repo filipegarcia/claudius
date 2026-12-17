@@ -63,6 +63,13 @@ describe("rename-warning helpers", () => {
     expect(isMissingTranscriptError(undefined)).toBe(false);
   });
 
+  test("SDK 0.3.352 code SESSION_NOT_FOUND counts regardless of message", () => {
+    const coded = Object.assign(new Error("something else entirely"), { code: "SESSION_NOT_FOUND" });
+    expect(isMissingTranscriptError(coded)).toBe(true);
+    const other = Object.assign(new Error("EACCES"), { code: "EACCES" });
+    expect(isMissingTranscriptError(other)).toBe(false);
+  });
+
   test("toast text", () => {
     expect(renameToastText()).toBe("Renamed");
     expect(renameToastText(RENAME_MAY_NOT_LAST_WARNING)).toBe(
