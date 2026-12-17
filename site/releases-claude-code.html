@@ -219,6 +219,35 @@
   }
   .hm-legend span { width: 20px; height: 15px; border-radius: 3px; display: inline-block; }
 
+  /* ── Claude model launch lanes (tooltip + table view) ── */
+  .model-tip {
+    position: absolute; display: none; pointer-events: none; z-index: 5;
+    transform: translateY(-100%);
+    background: rgba(11,11,12,0.96); border: 1px solid var(--border); border-radius: 6px;
+    padding: 7px 10px; font-size: 0.76rem; color: var(--text); white-space: nowrap;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+  }
+  .model-tip .mt-row { display: flex; align-items: center; gap: 6px; }
+  .model-tip .mt-when { color: var(--muted); margin-top: 2px; }
+  .model-tip .mt-hint { color: #6b6b75; font-size: 0.7rem; margin-top: 2px; }
+  .mt-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+  .model-table { margin-top: 12px; font-size: 0.78rem; color: var(--muted); }
+  .model-table summary { cursor: pointer; user-select: none; }
+  .model-table summary:hover { color: var(--text); }
+  .mt-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 6px 18px; margin-top: 12px;
+  }
+  .mt-col h4 {
+    display: flex; align-items: center; gap: 6px; font-size: 0.72rem; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.06em; color: var(--text); margin-bottom: 4px;
+  }
+  .mt-col ul { list-style: none; }
+  .mt-col li { display: flex; justify-content: space-between; gap: 10px; padding: 1px 0; }
+  .mt-col a { color: #c0c0c8; text-decoration: none; }
+  .mt-col a:hover { color: var(--text); text-decoration: underline; }
+  .mt-date { color: #6b6b75; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
   /* ── Footer ── */
   footer {
     text-align: center; padding: 32px 24px 0;
@@ -253,7 +282,7 @@
     </nav>
     <h1>Claude Code Release Analytics <span class="badge">Snapshot</span></h1>
     <p>Release cadence, changelog depth, velocity trends &amp; version breakdown for Claude Code</p>
-    <p class="stale-note">⚠ These are stale numbers — this page is a snapshot that only refreshes when Claudius redeploys, not in real time. Last regenerated 2026-12-17 09:37 UTC.</p>
+    <p class="stale-note">⚠ These are stale numbers — this page is a snapshot that only refreshes when Claudius redeploys, not in real time. Last regenerated 2026-12-17 12:33 UTC.</p>
     <div class="repo-links">
       <a class="repo-link repo-link--github" href="https://github.com/anthropics/claude-code" target="_blank" rel="noopener">Claude Code</a>
     </div>
@@ -358,6 +387,7 @@
     <div class="chart-card">
       <h3>Cumulative releases — Claude Code (per day)</h3>
       <canvas id="timeline" height="100"></canvas>
+      
     </div>
   </div>
 
@@ -464,7 +494,9 @@ const streaks    = [14];
 const SPLINE_DATES  = ["2025-06-20", "2025-06-21", "2025-06-22", "2025-06-23", "2025-06-24", "2025-06-25", "2025-06-26", "2025-06-27", "2025-06-28", "2025-06-29", "2025-06-30", "2025-07-01", "2025-07-02", "2025-07-03", "2025-07-04", "2025-07-05", "2025-07-06", "2025-07-07", "2025-07-08", "2025-07-09", "2025-07-10", "2025-07-11", "2025-07-12", "2025-07-13", "2025-07-14", "2025-07-15", "2025-07-16", "2025-07-17", "2025-07-18", "2025-07-19", "2025-07-20", "2025-07-21", "2025-07-22", "2025-07-23", "2025-07-24", "2025-07-25", "2025-07-26", "2025-07-27", "2025-07-28", "2025-07-29", "2025-07-30", "2025-07-31", "2025-08-01", "2025-08-02", "2025-08-03", "2025-08-04", "2025-08-05", "2025-08-06", "2025-08-07", "2025-08-08", "2025-08-09", "2025-08-10", "2025-08-11", "2025-08-12", "2025-08-13", "2025-08-14", "2025-08-15", "2025-08-16", "2025-08-17", "2025-08-18", "2025-08-19", "2025-08-20", "2025-08-21", "2025-08-22", "2025-08-23", "2025-08-24", "2025-08-25", "2025-08-26", "2025-08-27", "2025-08-28", "2025-08-29", "2025-08-30", "2025-08-31", "2025-09-01", "2025-09-02", "2025-09-03", "2025-09-04", "2025-09-05", "2025-09-06", "2025-09-07", "2025-09-08", "2025-09-09", "2025-09-10", "2025-09-11", "2025-09-12", "2025-09-13", "2025-09-14", "2025-09-15", "2025-09-16", "2025-09-17", "2025-09-18", "2025-09-19", "2025-09-20", "2025-09-21", "2025-09-22", "2025-09-23", "2025-09-24", "2025-09-25", "2025-09-26", "2025-09-27", "2025-09-28", "2025-09-29", "2025-09-30", "2025-10-01", "2025-10-02", "2025-10-03", "2025-10-04", "2025-10-05", "2025-10-06", "2025-10-07", "2025-10-08", "2025-10-09", "2025-10-10", "2025-10-11", "2025-10-12", "2025-10-13", "2025-10-14", "2025-10-15", "2025-10-16", "2025-10-17", "2025-10-18", "2025-10-19", "2025-10-20", "2025-10-21", "2025-10-22", "2025-10-23", "2025-10-24", "2025-10-25", "2025-10-26", "2025-10-27", "2025-10-28", "2025-10-29", "2025-10-30", "2025-10-31", "2025-11-01", "2025-11-02", "2025-11-03", "2025-11-04", "2025-11-05", "2025-11-06", "2025-11-07", "2025-11-08", "2025-11-09", "2025-11-10", "2025-11-11", "2025-11-12", "2025-11-13", "2025-11-14", "2025-11-15", "2025-11-16", "2025-11-17", "2025-11-18", "2025-11-19", "2025-11-20", "2025-11-21", "2025-11-22", "2025-11-23", "2025-11-24", "2025-11-25", "2025-11-26", "2025-11-27", "2025-11-28", "2025-11-29", "2025-11-30", "2025-12-01", "2025-12-02", "2025-12-03", "2025-12-04", "2025-12-05", "2025-12-06", "2025-12-07", "2025-12-08", "2025-12-09", "2025-12-10", "2025-12-11", "2025-12-12", "2025-12-13", "2025-12-14", "2025-12-15", "2025-12-16", "2025-12-17", "2025-12-18", "2025-12-19", "2025-12-20", "2025-12-21", "2025-12-22", "2025-12-23", "2025-12-24", "2025-12-25", "2025-12-26", "2025-12-27", "2025-12-28", "2025-12-29", "2025-12-30", "2025-12-31", "2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-10", "2026-01-11", "2026-01-12", "2026-01-13", "2026-01-14", "2026-01-15", "2026-01-16", "2026-01-17", "2026-01-18", "2026-01-19", "2026-01-20", "2026-01-21", "2026-01-22", "2026-01-23", "2026-01-24", "2026-01-25", "2026-01-26", "2026-01-27", "2026-01-28", "2026-01-29", "2026-01-30", "2026-01-31", "2026-02-01", "2026-02-02", "2026-02-03", "2026-02-04", "2026-02-05", "2026-02-06", "2026-02-07", "2026-02-08", "2026-02-09", "2026-02-10", "2026-02-11", "2026-02-12", "2026-02-13", "2026-02-14", "2026-02-15", "2026-02-16", "2026-02-17", "2026-02-18", "2026-02-19", "2026-02-20", "2026-02-21", "2026-02-22", "2026-02-23", "2026-02-24", "2026-02-25", "2026-02-26", "2026-02-27", "2026-02-28", "2026-03-01", "2026-03-02", "2026-03-03", "2026-03-04", "2026-03-05", "2026-03-06", "2026-03-07", "2026-03-08", "2026-03-09", "2026-03-10", "2026-03-11", "2026-03-12", "2026-03-13", "2026-03-14", "2026-03-15", "2026-03-16", "2026-03-17", "2026-03-18", "2026-03-19", "2026-03-20", "2026-03-21", "2026-03-22", "2026-03-23", "2026-03-24", "2026-03-25", "2026-03-26", "2026-03-27", "2026-03-28", "2026-03-29", "2026-03-30", "2026-03-31", "2026-04-01", "2026-04-02", "2026-04-03", "2026-04-04", "2026-04-05", "2026-04-06", "2026-04-07", "2026-04-08", "2026-04-09", "2026-04-10", "2026-04-11", "2026-04-12", "2026-04-13", "2026-04-14", "2026-04-15", "2026-04-16", "2026-04-17", "2026-04-18", "2026-04-19", "2026-04-20", "2026-04-21", "2026-04-22", "2026-04-23", "2026-04-24", "2026-04-25", "2026-04-26", "2026-04-27", "2026-04-28", "2026-04-29", "2026-04-30", "2026-05-01", "2026-05-02", "2026-05-03", "2026-05-04", "2026-05-05", "2026-05-06", "2026-05-07", "2026-05-08", "2026-05-09", "2026-05-10", "2026-05-11", "2026-05-12", "2026-05-13", "2026-05-14", "2026-05-15", "2026-05-16", "2026-05-17", "2026-05-18", "2026-05-19", "2026-05-20", "2026-05-21", "2026-05-22", "2026-05-23", "2026-05-24", "2026-05-25", "2026-05-26", "2026-05-27", "2026-05-28", "2026-05-29", "2026-05-30", "2026-05-31", "2026-06-01", "2026-06-02", "2026-06-03", "2026-06-04", "2026-06-05", "2026-06-06", "2026-06-07", "2026-06-08", "2026-06-09", "2026-06-10", "2026-06-11", "2026-06-12", "2026-06-13", "2026-06-14", "2026-06-15", "2026-06-16", "2026-06-17", "2026-06-18", "2026-06-19", "2026-06-20", "2026-06-21", "2026-06-22", "2026-06-23", "2026-06-24", "2026-06-25", "2026-06-26", "2026-06-27", "2026-06-28", "2026-06-29", "2026-06-30", "2026-07-01", "2026-07-02", "2026-07-03", "2026-07-04", "2026-07-05", "2026-07-06", "2026-07-07", "2026-07-08", "2026-07-09", "2026-07-10", "2026-07-11", "2026-07-12", "2026-07-13", "2026-07-14", "2026-07-15", "2026-07-16", "2026-07-17", "2026-07-18", "2026-07-19", "2026-07-20", "2026-07-21", "2026-07-22", "2026-07-23", "2026-07-24", "2026-07-25", "2026-07-26", "2026-07-27", "2026-07-28", "2026-07-29", "2026-07-30", "2026-07-31", "2026-08-01", "2026-08-02", "2026-08-03", "2026-08-04", "2026-08-05", "2026-08-06", "2026-08-07", "2026-08-08", "2026-08-09", "2026-08-10", "2026-08-11", "2026-08-12", "2026-08-13", "2026-08-14", "2026-08-15", "2026-08-16", "2026-08-17", "2026-08-18", "2026-08-19", "2026-08-20", "2026-08-21", "2026-08-22", "2026-08-23", "2026-08-24", "2026-08-25", "2026-08-26", "2026-08-27", "2026-08-28", "2026-08-29", "2026-08-30", "2026-08-31", "2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-05", "2026-09-06", "2026-09-07", "2026-09-08", "2026-09-09", "2026-09-10", "2026-09-11", "2026-09-12", "2026-09-13", "2026-09-14", "2026-09-15", "2026-09-16", "2026-09-17", "2026-09-18", "2026-09-19", "2026-09-20", "2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24", "2026-09-25", "2026-09-26", "2026-09-27", "2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-10", "2026-10-11", "2026-10-12", "2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16", "2026-10-17", "2026-10-18", "2026-10-19", "2026-10-20", "2026-10-21", "2026-10-22", "2026-10-23", "2026-10-24", "2026-10-25", "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31", "2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-07", "2026-11-08", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-14", "2026-11-15", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20", "2026-11-21", "2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"];
 const SPLINE_COUNTS = [1, 1, 1, 2, 3, 4, 4, 4, 4, 4, 4, 4, 4, 5, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 5, 5, 5, 5, 5, 6, 6, 5, 5, 4, 4, 3, 3, 3, 4, 4, 5, 5, 5, 5, 4, 4, 4, 4, 4, 5, 5, 6, 5, 5, 4, 4, 4, 4, 4, 4, 4, 5, 5, 4, 4, 4, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 4, 3, 2, 2, 2, 2, 2, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 2, 2, 3, 4, 4, 5, 4, 5, 5, 5, 5, 6, 5, 6, 6, 6, 5, 5, 5, 5, 4, 3, 2, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 3, 3, 4, 5, 5, 5, 6, 6, 7, 6, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 3, 3, 4, 4, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 3, 3, 3, 3, 3, 4, 5, 5, 5, 5, 4, 5, 4, 3, 4, 4, 4, 5, 4, 4, 5, 5, 5, 5, 5, 6, 6, 6, 5, 5, 5, 5, 4, 4, 3, 4, 4, 4, 4, 4, 4, 5, 4, 4, 4, 4, 5, 5, 5, 6, 6, 6, 6, 5, 5, 4, 4, 3, 3, 3, 4, 4, 4, 3, 4, 4, 4, 4, 5, 5, 6, 6, 6, 6, 6, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 5, 5, 4, 4, 4, 4, 4, 4, 5, 6, 6, 6, 6, 6, 6, 5, 4, 3, 2, 2, 1, 0, 0, 0, 1, 1, 2, 3, 4, 4, 5, 5, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 6, 7, 7, 7, 7, 7, 7, 6, 5, 5, 5, 5, 5, 5, 5, 6, 5, 5, 5, 5, 5, 6, 5, 6, 6, 5, 5, 5, 5, 5, 4, 4, 5, 5, 5, 4, 4, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 5, 5, 4, 3, 3, 3, 3, 3, 4, 5, 6, 6, 6, 6, 6, 5, 5, 5, 4, 3, 3, 4, 4, 3, 3, 4, 4, 4, 3, 3, 4, 4, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 4, 3, 2, 2, 2, 2, 3, 2, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 4];
 const PRED_DATA     = [{"label": "Claude Code", "color": "#d97757", "latest_date": "2026-12-16", "days_since": 1, "avg_gap_days": 1.4, "recent_30": 21, "pressure": 0.7, "predicted_next": "2026-12-17", "days_until_next": 0, "total": 589, "spark": [1, 0, 0, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0]}];
-const GENERATED_AT_MS = 1797500276440;
+const GENERATED_AT_MS = 1797510788891;
+const MODEL_FAMILIES = [{"key": "fable", "label": "Fable", "color": "#d28e05"}, {"key": "mythos", "label": "Mythos", "color": "#9887ef"}, {"key": "opus", "label": "Opus", "color": "#e76624"}, {"key": "sonnet", "label": "Sonnet", "color": "#338ced"}, {"key": "haiku", "label": "Haiku", "color": "#0aac23"}, {"key": "legacy", "label": "Claude 1–2", "color": "#9a9aa3"}];
+const MODEL_RELEASES = [];
 
 // ── Chart defaults ─────────────────────────────────────────────────────────
 Chart.defaults.color          = '#9a9aa3';
@@ -475,6 +507,172 @@ Chart.defaults.plugins.legend.labels.boxWidth = 12;
 Chart.defaults.plugins.legend.labels.padding  = 16;
 const GRID  = { color: 'rgba(255,255,255,0.04)' };
 const TICKS = { color: '#6b6b75' };
+
+
+// One lane per model family above the plot area. Each launch is a dot plus its
+// version label in its family's lane, with a faint dashed guide line down
+// through the data. Hover a dot for the full name + date; click opens its page.
+// `dates` is the chart's x labels (one ISO day per point); launches outside
+// that window are skipped, and only families with a launch in it get a lane.
+const MODEL_LANE_H = 14, MODEL_LANE_GAP = 12, MODEL_GUTTER = 84;
+const MODEL_FONT = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif";
+
+function hexA(hex, a) {
+  const h = hex.replace('#', '');
+  return `rgba(${parseInt(h.slice(0, 2), 16)},${parseInt(h.slice(2, 4), 16)},${parseInt(h.slice(4, 6), 16)},${a})`;
+}
+
+function modelLanes(dates, surface) {
+  if (!MODEL_RELEASES.length || !dates.length) return null;
+  const dayIdx = new Map(dates.map((d, i) => [d, i]));
+  const famOf  = new Map(MODEL_FAMILIES.map(f => [f.key, f]));
+
+  // Same-day launches in one family (Claude 1 + Instant 1) share one marker.
+  const groups = new Map();
+  MODEL_RELEASES.forEach(m => {
+    if (!dayIdx.has(m.date)) return;
+    const k = m.family + '|' + m.date;
+    if (!groups.has(k)) groups.set(k, { family: m.family, date: m.date, i: dayIdx.get(m.date), models: [] });
+    groups.get(k).models.push(m);
+  });
+  const fams = MODEL_FAMILIES.filter(f => [...groups.values()].some(g => g.family === f.key));
+  if (!fams.length) return null;
+  const laneOf  = new Map(fams.map((f, i) => [f.key, i]));
+  const markers = [...groups.values()].sort((a, b) => a.i - b.i).map(g => ({
+    ...g,
+    lane:  laneOf.get(g.family),
+    color: famOf.get(g.family).color,
+    label: g.models.map(m => m.version).join(' · '),
+    url:   (g.models.find(m => m.url) || {}).url || '',
+  }));
+  const padTop = fams.length * MODEL_LANE_H + MODEL_LANE_GAP;
+  const laneY  = (area, l) => area.top - MODEL_LANE_GAP - (fams.length - l - 0.5) * MODEL_LANE_H;
+
+  let tip = null;
+  function showTip(chart, m) {
+    const host = chart.canvas.parentNode;
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.className = 'model-tip';
+      host.appendChild(tip);
+    }
+    if (!m) { tip.style.display = 'none'; return; }
+    const when = new Date(m.date + 'T00:00:00');
+    const ago  = Math.floor((Date.now() - when.getTime()) / 86400000);
+    tip.innerHTML = m.models.map(x =>
+      `<div class="mt-row"><span class="mt-dot" style="background:${m.color}"></span><strong>${x.name}</strong></div>`
+    ).join('') +
+      `<div class="mt-when">${when.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` +
+      ` · ${ago === 0 ? 'today' : ago === 1 ? '1 day ago' : ago + ' days ago'}</div>` +
+      (m.url ? '<div class="mt-hint">Click for details ↗</div>' : '');
+    tip.style.display = 'block';
+    const x = chart.scales.x.getPixelForValue(m.i);
+    const w = tip.offsetWidth;
+    const left = Math.min(Math.max(chart.canvas.offsetLeft + x - w / 2, 4), host.clientWidth - w - 4);
+    tip.style.left = left + 'px';
+    // Above the dot when it fits; below it for the top lanes, where "above"
+    // would leave the card (the pulse card clips overflow).
+    const dotY = chart.canvas.offsetTop + laneY(chart.chartArea, m.lane);
+    const above = dotY - 10 - tip.offsetHeight >= 4;
+    tip.style.top       = (above ? dotY - 10 : dotY + 10) + 'px';
+    tip.style.transform = above ? 'translateY(-100%)' : 'none';
+  }
+
+  const plugin = {
+    id: 'modelLanes',
+    // Guide lines go under the data so the repo curves stay on top.
+    beforeDatasetsDraw(chart) {
+      const { ctx, chartArea: area, scales } = chart;
+      ctx.save();
+      markers.forEach(m => {
+        const x   = Math.round(scales.x.getPixelForValue(m.i)) + 0.5;
+        const hot = chart.$modelHover === m;
+        ctx.strokeStyle = hexA(m.color, hot ? 0.9 : 0.3);
+        ctx.lineWidth   = hot ? 1.5 : 1;
+        ctx.setLineDash(hot ? [] : [2, 3]);
+        ctx.beginPath(); ctx.moveTo(x, laneY(area, m.lane) + 4); ctx.lineTo(x, area.bottom); ctx.stroke();
+      });
+      ctx.restore();
+    },
+    afterDatasetsDraw(chart) {
+      const { ctx, chartArea: area, scales } = chart;
+      const hits = [];
+      ctx.save();
+      ctx.textBaseline = 'middle';
+      fams.forEach((f, l) => {
+        const y = Math.round(laneY(area, l)) + 0.5;
+        ctx.strokeStyle = 'rgba(255,255,255,0.05)'; ctx.lineWidth = 1; ctx.setLineDash([]);
+        ctx.beginPath(); ctx.moveTo(area.left, y); ctx.lineTo(area.right, y); ctx.stroke();
+        // Family name in the y-axis gutter, its colour carried by the dot.
+        ctx.fillStyle = f.color;
+        ctx.beginPath(); ctx.arc(area.left - 9, y, 3.5, 0, 2 * Math.PI); ctx.fill();
+        ctx.fillStyle = '#9a9aa3';
+        ctx.font = `600 10px ${MODEL_FONT}`;
+        ctx.textAlign = 'right';
+        ctx.fillText(f.label, area.left - 17, y);
+      });
+      ctx.font = `600 9.5px ${MODEL_FONT}`;
+      fams.forEach((f, l) => {
+        const y = laneY(area, l);
+        const row = markers.filter(m => m.lane === l);
+        let lastEnd = -Infinity;
+        row.forEach((m, k) => {
+          const x     = scales.x.getPixelForValue(m.i);
+          const nextX = k + 1 < row.length ? scales.x.getPixelForValue(row[k + 1].i) : Infinity;
+          const w     = ctx.measureText(m.label).width;
+          // Version label to the right of the dot; flip left near a neighbour or
+          // the edge; drop it (dot + hover remain) when neither side has room.
+          let lx = null, align = 'left';
+          if (x + 6 + w <= Math.min(nextX - 6, area.right)) { lx = x + 6; }
+          else if (x - 6 - w >= Math.max(lastEnd + 4, area.left)) { lx = x - 6; align = 'right'; }
+          const hot = chart.$modelHover === m;
+          ctx.fillStyle = m.color; ctx.strokeStyle = surface; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(x, y, hot ? 5 : 3.5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+          let x0 = x - 7, x1 = x + 7;
+          if (lx !== null) {
+            ctx.textAlign = align;
+            ctx.strokeStyle = surface; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+            ctx.strokeText(m.label, lx, y);
+            ctx.fillStyle = hot ? '#e7e7ea' : '#b4b4bc';
+            ctx.fillText(m.label, lx, y);
+            if (align === 'left') { x1 = lx + w; lastEnd = lx + w; }
+            else { x0 = lx - w; lastEnd = x + 4; }
+          } else {
+            lastEnd = x + 4;
+          }
+          hits.push({ x0, x1, y0: y - MODEL_LANE_H / 2, y1: y + MODEL_LANE_H / 2, m });
+        });
+      });
+      ctx.restore();
+      chart.$modelHits = hits;
+    },
+    // Runs after options.onHover, so the cursor set here wins.
+    afterEvent(chart, args) {
+      const e = args.event;
+      if (e.type === 'mouseout') {
+        if (chart.$modelHover) { chart.$modelHover = null; showTip(chart, null); args.changed = true; }
+        return;
+      }
+      const hit = (chart.$modelHits || []).find(h => e.x >= h.x0 && e.x <= h.x1 && e.y >= h.y0 && e.y <= h.y1);
+      if (e.type === 'click') {
+        if (hit && hit.m.url) window.open(hit.m.url, '_blank', 'noopener');
+        return;
+      }
+      const m = hit ? hit.m : null;
+      if (m) chart.canvas.style.cursor = m.url ? 'pointer' : 'default';
+      if (m !== (chart.$modelHover || null)) {
+        if (!m) chart.canvas.style.cursor = 'default';
+        chart.$modelHover = m;
+        showTip(chart, m);
+        args.changed = true;
+      }
+    },
+  };
+  // Widen the y-axis gutter so the lane names fit beside the plot.
+  const fitGutter = axis => { axis.width = Math.max(axis.width, MODEL_GUTTER); };
+  return { plugin, padTop, fitGutter };
+}
+
 
 // ── 0. Activity Pulse spline (terracotta) ──────────────────────────────────
 (function() {
@@ -502,8 +700,10 @@ const TICKS = { color: '#6b6b75' };
   document.getElementById('pulse-peak-label').textContent =
     'Peak: ' + peak + ' releases · week of ' + SPLINE_DATES[peakIdx];
 
+  const lanes = modelLanes(SPLINE_DATES, '#0e0e10');
   const chart = new Chart(ctx, {
     type: 'line',
+    plugins: lanes ? [lanes.plugin] : [],
     data: {
       labels: SPLINE_DATES,
       datasets: [{
@@ -521,6 +721,7 @@ const TICKS = { color: '#6b6b75' };
     options: {
       responsive: true,
       maintainAspectRatio: true,
+      layout: { padding: { top: lanes ? lanes.padTop : 0 } },
       interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: { display: false },
@@ -547,6 +748,7 @@ const TICKS = { color: '#6b6b75' };
           ticks: { color: '#4a4a54', maxTicksLimit: 4 },
           border: { color: 'transparent' },
           min: 0,
+          afterFit: lanes ? lanes.fitGutter : undefined,
         },
       }
     }
@@ -816,6 +1018,9 @@ const pauseOverlay = {
 
 const tlPlugins = [timelineLabels];
 if (PROJ) tlPlugins.push(pauseOverlay);
+// Claude model launch lanes (multi-repo dashboard only; null on focus pages).
+const tlLanes = modelLanes(dayDates, '#131316');
+if (tlLanes) tlPlugins.push(tlLanes.plugin);
 
 const tlDatasets = LABELS.map((lbl, i) => ({
   label: lbl, data: cumDataDaily[i], borderColor: COLORS[i],
@@ -833,7 +1038,8 @@ const tlScales = {
         " '" + String(dt.getFullYear()).slice(2);
     },
   } },
-  y: { grid: GRID, ticks: TICKS, title: { display: true, text: 'Cumulative releases', color: '#6b6b75' } },
+  y: { grid: GRID, ticks: TICKS, title: { display: true, text: 'Cumulative releases', color: '#6b6b75' },
+       afterFit: tlLanes ? tlLanes.fitGutter : undefined },
 };
 
 // Pace-vs-average line: rolling slope minus the average, green above / red below
@@ -858,7 +1064,7 @@ new Chart(document.getElementById('timeline'), {
   data: { labels: dayDates, datasets: tlDatasets },
   options: {
     responsive: true,
-    layout: { padding: { top: 16 } },
+    layout: { padding: { top: tlLanes ? tlLanes.padTop + 4 : 16 } },
     interaction: { mode: 'index', intersect: false },
     // Click a pause band to open the release that ended it; pointer cursor on hover.
     onClick: (e, els, chart) => {
