@@ -17,6 +17,7 @@ import {
   type PromptAuditContradiction,
 } from "@/lib/server/prompt-audit";
 import { configFileChecks, listConfigFileProblems, telemetryEnv } from "@/lib/server/config-file-problems";
+import { macosDoctorChecks } from "@/lib/server/doctor-macos";
 
 const execFileP = promisify(execFile);
 
@@ -377,6 +378,11 @@ async function gitVersion(): Promise<string | null> {
 export async function GET() {
   const checks: Check[] = [];
 
+  // CC 2.1.352 parity — fseventsd memory + shell start time (darwin only;
+  // [] elsewhere). Started first so `top -l 1` (~1 s) and the shell timings
+  // overlap the checks below instead of adding to them. Never breaks /doctor.
+  const macosP = macosDoctorChecks().catch(() => []);
+
   // Node version
   const node = process.versions.node;
   const major = Number(node.split(".")[0] ?? "0");
@@ -480,6 +486,9 @@ export async function GET() {
       detail: "DISABLE_PROMPT_CACHING is set — caching off increases token cost and latency",
     });
   }
+
+  // CC 2.1.352 parity — see `lib/server/doctor-macos.ts`.
+  checks.push(...(await macosP));
 
   // Checked-in CLAUDE.md files that have grown large enough to be worth
   // trimming (CC 2.1.206 parity — see `claudeMdSizeChecks` above).
