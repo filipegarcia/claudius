@@ -2091,6 +2091,7 @@ impl ComposerView {
         let amber = step("amber-500");
         let sdk_row = (sdk > 0.0).then(|| {
             div()
+                .id("sdk-queued-turns")
                 .debug_selector(|| "sdk-queued-turns".into())
                 .flex()
                 .items_center()
@@ -2106,6 +2107,8 @@ impl ComposerView {
                 .text_color(h(step("amber-200")))
                 .children(icon("CornerDownRight", 12., h(step("amber-200"))))
                 .child(rules::sdk_queued_turns_label(sdk).to_uppercase())
+                // QueueIndicator.tsx:158.
+                .tooltip(tip(rules::SDK_QUEUED_TURNS_TITLE.into()))
         });
         Some(
             div()
@@ -2487,7 +2490,9 @@ impl ComposerView {
                 .text_color(h(c.accent))
                 .children(icon("Hourglass", 14., h(c.accent)))
                 .child("Queue")
-                // PromptInput.tsx:2284-2298 (`disabled`: no tab stop).
+                // PromptInput.tsx:2284-2298 (`disabled`: no tab stop; a
+                // disabled button still shows its `title`).
+                .tooltip(tip(QUEUE_TITLE.into()))
                 .aria_description(QUEUE_TITLE)
                 .map(|d| {
                     if send_disabled {
@@ -2518,6 +2523,7 @@ impl ComposerView {
                 .children(icon("Square", 14., gpui_kit::white()))
                 // PromptInput.tsx:2300-2311. The ring is the foreground's:
                 // the accent's would not show on a filled button.
+                .tooltip(tip(INTERRUPT_TITLE.into()))
                 .pressable(Role::Button, INTERRUPT_TITLE, c.foreground)
                 .keeps_focus()
                 .on_click(cx.listener(|this, _, window, cx| this.interrupt(window, cx)))
@@ -2534,7 +2540,9 @@ impl ComposerView {
                 .rounded_full()
                 .bg(h(c.accent))
                 .children(icon("ArrowUp", 16., gpui_kit::white()))
-                // PromptInput.tsx:2312-2325 (`disabled`: no tab stop).
+                // PromptInput.tsx:2312-2325 (`disabled`: no tab stop; a
+                // disabled button still shows its `title`).
+                .tooltip(tip(SEND_TITLE.into()))
                 .map(|d| {
                     if send_disabled {
                         d.role(Role::Button).aria_label(SEND_TITLE).opacity(0.4)

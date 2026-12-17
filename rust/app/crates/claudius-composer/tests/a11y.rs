@@ -848,6 +848,81 @@ fn the_queue_strip_s_buttons_and_the_keyword_hints_show_their_titles_on_hover() 
     assert!(!tooltip_shown(cx, rules::HINT_DISMISS_TITLE));
 }
 
+/// U21fx1a: Queue (PromptInput.tsx:2294), Stop (:2308), Send (:2322), and the
+/// SDK-queued row (QueueIndicator.tsx:158) show their TS `title`s on hover,
+/// including when Send or Queue is disabled.
+#[test]
+fn queue_stop_send_and_sdk_queued_row_show_their_titles_on_hover() {
+    let mut app = app();
+    let fx = fixture();
+    let (_view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+
+    assert_eq!(SEND_TITLE, "Send");
+    assert_eq!(INTERRUPT_TITLE, "Interrupt");
+    assert_eq!(QUEUE_TITLE, "Queue \u{2014} sends after current response");
+    assert_eq!(
+        rules::SDK_QUEUED_TURNS_TITLE,
+        "Already handed to the agent \u{2014} these run without further input and can't be edited or withdrawn from here."
+    );
+
+    // Idle with empty box: Send is disabled and still shows its tooltip.
+    assert!(node(cx, "composer-send").disabled());
+    assert!(!tooltip_shown(cx, SEND_TITLE));
+    hover(cx, "composer-send");
+    assert!(tooltip_shown(cx, SEND_TITLE));
+    hover_nothing(cx);
+    assert!(!tooltip_shown(cx, SEND_TITLE));
+
+    // Idle with text: enabled Send shows its tooltip.
+    typed(cx, "hello");
+    assert!(!node(cx, "composer-send").disabled());
+    hover(cx, "composer-send");
+    assert!(tooltip_shown(cx, SEND_TITLE));
+    hover_nothing(cx);
+    assert!(!tooltip_shown(cx, SEND_TITLE));
+
+    // Pending with empty box: Stop (Interrupt) and disabled Queue both show
+    // their tooltips.
+    keys(cx, "enter");
+    assert!(pending(&fx));
+    assert!(node(cx, "composer-queue").disabled());
+    hover(cx, "composer-queue");
+    assert!(tooltip_shown(cx, QUEUE_TITLE));
+    assert!(!tooltip_shown(cx, INTERRUPT_TITLE));
+    hover(cx, "composer-interrupt");
+    assert!(tooltip_shown(cx, INTERRUPT_TITLE));
+    assert!(!tooltip_shown(cx, QUEUE_TITLE));
+    hover_nothing(cx);
+    assert!(!tooltip_shown(cx, INTERRUPT_TITLE));
+
+    // Pending with text: enabled Queue shows its tooltip.
+    typed(cx, "follow up");
+    assert!(!node(cx, "composer-queue").disabled());
+    hover(cx, "composer-queue");
+    assert!(tooltip_shown(cx, QUEUE_TITLE));
+    hover_nothing(cx);
+    assert!(!tooltip_shown(cx, QUEUE_TITLE));
+    // Hovering did not interrupt or submit.
+    assert!(pending(&fx));
+    assert!(queued(&fx).is_empty());
+
+    // SDK-queued row (QueueIndicator.tsx:158): shows its tooltip on hover.
+    let mut s = claudius_chat::script::Script::new(S1, 2_000.0);
+    s.user("running").running(true).event(json!({
+        "type": "queue:updated",
+        "queue": [],
+        "sdkQueuedTurns": 2
+    }));
+    fx.transcripts().insert(S1, &s.lines());
+    settle(cx);
+    assert!(!tooltip_shown(cx, rules::SDK_QUEUED_TURNS_TITLE));
+    hover(cx, "sdk-queued-turns");
+    assert!(tooltip_shown(cx, rules::SDK_QUEUED_TURNS_TITLE));
+    hover_nothing(cx);
+    assert!(!tooltip_shown(cx, rules::SDK_QUEUED_TURNS_TITLE));
+}
+
 /// The box and the sudo field are named by their placeholders, as the
 /// TS's label-less `<textarea>` and `<input>` are (PromptInput.tsx:2551):
 /// read from the editors gpui-component draws (U22h5's probe; U22g could

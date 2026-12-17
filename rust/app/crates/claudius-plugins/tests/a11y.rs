@@ -16,8 +16,9 @@ use claudius_gpui_theme::ThemeName;
 use claudius_plugins::PluginsData;
 use claudius_plugins::data::Reply;
 use claudius_plugins::fixture::{
-    Call, DEMO_CWD, DEMO_HOME, DEMO_SESSION, FixturePluginsData, extra_view, installed,
+    Call, DEMO_CWD, DEMO_HOME, DEMO_SESSION, FixturePluginsData, extra_view, installed, source_view,
 };
+use claudius_plugins::marketplaces::{Op, Policy};
 use claudius_plugins::page::PluginsPage;
 use claudius_plugins::types::{InstalledPlugin, Scope, SessionRow};
 use claudius_plugins::view::{Field, PluginsEvent, PluginsScreen, option_selector};
@@ -565,6 +566,122 @@ fn add_leaves_the_tab_order_while_disabled_and_the_keyboard_adds() {
         .filter(|c| matches!(c, Call::Marketplace { .. }))
         .count();
     assert_eq!(adds, 1, "Enter on Add sends the add");
+}
+
+// U13p2b: Tab walks the Marketplaces section in DOM order inside a real
+// gpui-kit `Root` window: extra rows' Remove buttons, the add form (name,
+// kind select, source, and Add only while enabled), then Allowed and Blocked
+// policy rows' Remove buttons. Enter and Space activate Remove and Add.
+#[test]
+fn tab_walks_the_marketplaces_section_in_dom_order_and_presses_remove_and_add() {
+    let mut app = app();
+    let data = FixturePluginsData::empty();
+    data.edit_scope(Scope::User, |s| {
+        s.extra_known_marketplaces = vec![
+            extra_view("acme-tools", "github", "acme/claude-plugins"),
+            extra_view(
+                "corp-internal",
+                "url",
+                "https://corp.example/marketplace.json",
+            ),
+        ];
+        s.strict_known_marketplaces =
+            vec![source_view("github", "anthropics/claude-plugins-official")];
+        s.blocked_marketplaces = vec![source_view("url", "https://evil.example/m.json")];
+    });
+    let mut ui = open(&mut app, data);
+    ui.control("marketplace-remove-0", Role::Button, "Remove");
+    ui.control("marketplace-remove-1", Role::Button, "Remove");
+    ui.disabled("marketplace-add-button", "Add");
+    ui.control("marketplace-policy-remove-strict-0", Role::Button, "Remove");
+    ui.control(
+        "marketplace-policy-remove-blocked-0",
+        Role::Button,
+        "Remove",
+    );
+
+    // Walk from the top of the empty page (no session, no catalog entries):
+    // 1 Chat, 2 Refresh, 3-5 scope tabs, 6-7 install fields, 8 install Refresh,
+    // 9 What can I install?, 10 catalog Refresh, 11 catalog search, 12 "all"
+    // chip -> 13 marketplace-remove-0, 14 marketplace-remove-1, 15 name input.
+    ui.tab(15);
+    ui.cx.simulate_input("tools");
+    ui.settle();
+    assert_eq!(ui.page(|p| p.markets().unwrap().name.clone()), "tools");
+
+    // 14 kind select, 15 source input (left empty so Add stays disabled),
+    // 16 skips disabled Add and lands on Allowed's Remove.
+    ui.tab(3);
+    ui.data.clear_calls();
+    ui.press("space");
+    assert_eq!(
+        ui.data.calls().first(),
+        Some(&Call::Marketplace {
+            scope: Scope::User,
+            cwd: DEMO_CWD.into(),
+            op: Op::RemovePolicy {
+                list: Policy::Strict,
+                index: 0,
+            },
+        })
+    );
+    assert!(ui.drawn("marketplace-policy-strict-none"));
+
+    // Fill the source so Add enters the Tab order right after the source input.
+    ui.click("marketplace-source-input");
+    ui.cx.simulate_input("someone/repo");
+    ui.settle();
+    ui.control("marketplace-add-button", Role::Button, "Add");
+    ui.tab(1);
+    ui.data.clear_calls();
+    ui.press("enter");
+    assert_eq!(
+        ui.data.calls().first(),
+        Some(&Call::Marketplace {
+            scope: Scope::User,
+            cwd: DEMO_CWD.into(),
+            op: Op::AddExtra {
+                name: "tools".into(),
+                source: json!({"source": "github", "repo": "someone/repo"}),
+            },
+        })
+    );
+
+    // From the catalog's "all" chip (the last stop before Marketplaces), one
+    // Tab reaches extra row 0's Remove.
+    ui.click("plugin-category-all");
+    ui.tab(1);
+    ui.data.clear_calls();
+    ui.press("space");
+    assert_eq!(
+        ui.data.calls().first(),
+        Some(&Call::Marketplace {
+            scope: Scope::User,
+            cwd: DEMO_CWD.into(),
+            op: Op::RemoveExtra {
+                name: "acme-tools".into(),
+            },
+        })
+    );
+
+    // With Add disabled again and Allowed empty, one Tab from the source input
+    // reaches Blocked's Remove.
+    ui.click("marketplace-source-input");
+    ui.tab(1);
+    ui.data.clear_calls();
+    ui.press("enter");
+    assert_eq!(
+        ui.data.calls().first(),
+        Some(&Call::Marketplace {
+            scope: Scope::User,
+            cwd: DEMO_CWD.into(),
+            op: Op::RemovePolicy {
+                list: Policy::Blocked,
+                index: 0,
+            },
+        })
+    );
+    assert!(ui.drawn("marketplace-policy-blocked-none"));
 }
 
 fn optbot(user_config: Value) -> FixturePluginsData {

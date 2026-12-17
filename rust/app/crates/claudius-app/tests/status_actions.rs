@@ -38,7 +38,7 @@ fn app() -> TestAppContext {
 fn open(app: &mut TestAppContext) -> (Entity<Shell>, Arc<FixtureComposer>, &mut VisualTestContext) {
     app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
     let fixture = FixtureShellData::builtin();
-    let status = FixtureShellStatus::new(fixture.snapshot());
+    let status = FixtureShellStatus::new(fixture.clone());
     let chat = status.chat().clone();
     let data: Arc<dyn ShellData> = Arc::new(fixture);
     let src = FixtureTranscripts::builtin();

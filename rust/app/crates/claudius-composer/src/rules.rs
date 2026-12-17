@@ -858,6 +858,9 @@ pub const QUEUE_SEND_NOW_TITLE: &str =
 pub const QUEUE_EDIT_TITLE: &str = "Edit \u{2014} pull the text back into the composer";
 /// QueueIndicator.tsx:147.
 pub const QUEUE_REMOVE_TITLE: &str = "Remove from the queue";
+/// `sdkQueuedTurns`' row `title` (QueueIndicator.tsx:158).
+pub const SDK_QUEUED_TURNS_TITLE: &str = "Already handed to the agent \u{2014} these run without \
+                                          further input and can't be edited or withdrawn from here.";
 /// The active keyword hint's button (PromptInput.tsx:2418).
 pub const HINT_DISMISS_TITLE: &str = "Dismiss this hint";
 /// The ignored keyword hint's button (PromptInput.tsx:2436).

@@ -144,7 +144,7 @@ fn main() -> anyhow::Result<()> {
         } else {
             FixtureShellData::from_path(path.as_ref())?
         };
-        status = Some(FixtureShellStatus::new(fixture.snapshot()));
+        status = Some(FixtureShellStatus::new(fixture.clone()));
         workspaces_fixture = Some(fixture.workspaces_data());
         Arc::new(fixture)
     } else {

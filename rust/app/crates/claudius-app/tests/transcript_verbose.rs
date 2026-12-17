@@ -57,7 +57,7 @@ fn open(
 ) -> (Entity<Shell>, &mut VisualTestContext) {
     app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
     let fixture = FixtureShellData::builtin();
-    let target = FixtureShellStatus::new(fixture.snapshot());
+    let target = FixtureShellStatus::new(fixture.clone());
     let data: Arc<dyn ShellData> = Arc::new(fixture);
     let transcripts: Arc<dyn TranscriptSource> = FixtureTranscripts::builtin();
     let (shell, cx) = app.add_window_view(|window, cx| {

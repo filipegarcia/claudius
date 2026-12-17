@@ -232,7 +232,7 @@ struct Open<'a> {
 fn open<'a>(app: &'a mut TestAppContext, threshold: Option<&str>, pct: f64) -> Open<'a> {
     app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
     let fixture = FixtureShellData::builtin();
-    let status = FixtureShellStatus::new(fixture.snapshot());
+    let status = FixtureShellStatus::new(fixture.clone());
     let chat = status.chat().clone();
     let data: Arc<dyn ShellData> = Arc::new(fixture);
     let src = FixtureTranscripts::builtin();

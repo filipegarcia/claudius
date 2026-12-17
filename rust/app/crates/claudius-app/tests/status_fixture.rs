@@ -39,7 +39,7 @@ fn open(
 ) {
     app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
     let fixture = FixtureShellData::builtin();
-    let status = FixtureShellStatus::new(fixture.snapshot());
+    let status = FixtureShellStatus::new(fixture.clone());
     let data: Arc<dyn ShellData> = Arc::new(fixture);
     let transcripts: Arc<dyn TranscriptSource> = FixtureTranscripts::builtin();
     let target = status.clone();

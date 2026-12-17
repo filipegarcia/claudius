@@ -36,7 +36,7 @@ use serde_json::{Value, json};
 
 use crate::chat::LiveChat;
 use crate::data::{Workspace, WorkspaceIcon};
-use crate::fixture::Fixture;
+use crate::fixture::FixtureShellData;
 use crate::nav::FocusLevel;
 use crate::shell::Shell;
 
@@ -331,22 +331,14 @@ impl Shell {
 /// the workspaces). Actions change the shown state and are recorded.
 pub struct FixtureShellStatus {
     chat: Arc<FixtureStatus>,
-    fixture: Fixture,
+    fixture: FixtureShellData,
     shown: Mutex<Option<String>>,
 }
 
 impl FixtureShellStatus {
-    pub fn new(fixture: Fixture) -> Arc<Self> {
-        let chat = FixtureStatus::with_state(None);
-        for w in &fixture.workspaces.workspaces {
-            chat.reply(
-                &format!("/api/workspaces/{}", w.id),
-                200,
-                serde_json::to_value(w).unwrap_or(Value::Null),
-            );
-        }
+    pub fn new(fixture: FixtureShellData) -> Arc<Self> {
         Arc::new(FixtureShellStatus {
-            chat,
+            chat: FixtureStatus::with_state(None),
             fixture,
             shown: Mutex::new(None),
         })
@@ -359,7 +351,8 @@ impl FixtureShellStatus {
 
     /// The session the fixture shows, as the chat would hold it.
     fn state_for(&self, id: &str) -> ChatState {
-        let row = self.fixture.sessions.iter().find(|s| s.id == id);
+        let fixture = self.fixture.snapshot();
+        let row = fixture.sessions.iter().find(|s| s.id == id);
         let mut s = ChatState::new(format!("tab-{id}"));
         s.session_id = Some(id.to_owned());
         s.ready = true;
@@ -369,8 +362,7 @@ impl FixtureShellStatus {
                 .unwrap_or_else(|| "claude-opus-4-5".into())
         );
         s.cwd = row.map_or(Value::Null, |r| json!(r.cwd));
-        s.sessions = self
-            .fixture
+        s.sessions = fixture
             .sessions
             .iter()
             .filter_map(|r| serde_json::to_value(r).ok())
@@ -379,6 +371,12 @@ impl FixtureShellStatus {
         s.last_turn_completed_at = row.map(|r| r.created_at + 540_000.0);
         s
     }
+}
+
+/// The `<id>` of `/api/workspaces/<id>` (not a sub-route like `/icon`).
+fn workspace_id_of(url: &str) -> Option<&str> {
+    url.strip_prefix("/api/workspaces/")
+        .filter(|id| !id.is_empty() && !id.contains('/') && !id.contains('?'))
 }
 
 impl StatusTarget for FixtureShellStatus {
@@ -395,6 +393,20 @@ impl StatusTarget for FixtureShellStatus {
     }
 
     fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
+        if let Some(id) = workspace_id_of(&req.url)
+            && matches!(req.method, "GET" | "PATCH")
+        {
+            match self.fixture.workspace(id) {
+                Some(w) => self.chat.reply(
+                    &req.url,
+                    200,
+                    serde_json::to_value(w).unwrap_or(Value::Null),
+                ),
+                None => self
+                    .chat
+                    .reply(&req.url, 404, json!({ "error": "Workspace not found" })),
+            }
+        }
         self.chat.fetch(req)
     }
 
@@ -435,5 +447,124 @@ impl StatusTarget for FixtureShellStatus {
             self.chat.reply(&url, 200, body);
         }
         self.chat.set_state(Some(self.state_for(id)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use claudius_client::effect::{FetchId, FetchOutcome, FetchRequest};
+    use claudius_status::notify::workspace_enabled;
+    use claudius_workspaces_ui::fixture::WorkspaceStore as _;
+
+    use super::*;
+
+    fn fetch(status: &FixtureShellStatus, method: &'static str, url: &str) -> FetchOutcome {
+        status
+            .fetch(FetchRequest {
+                id: FetchId(1),
+                method,
+                url: url.to_owned(),
+                headers: Vec::new(),
+                body: None,
+            })
+            .try_recv()
+            .expect("fixture fetch resolves synchronously")
+            .expect("fixture fetch sends an outcome")
+    }
+
+    #[test]
+    fn fixture_status_reads_workspace_updates_live() {
+        let fixture = FixtureShellData::builtin();
+        let status = FixtureShellStatus::new(fixture.clone());
+        let id = fixture.snapshot().workspaces.workspaces[0].id.clone();
+        let url = format!("/api/workspaces/{id}");
+
+        let before = fetch(&status, "GET", &url);
+        let FetchOutcome::Response {
+            status: code,
+            ref body,
+        } = before
+        else {
+            panic!("expected 200 response, got {before:?}");
+        };
+        assert_eq!(code, 200);
+        let before_json: Value = serde_json::from_str(body).unwrap();
+        assert!(workspace_enabled(&before_json["defaults"]));
+
+        // Save through WorkspaceStore::edit, as the Workspace page does.
+        fixture.edit(&mut |list| {
+            let ws = list
+                .iter_mut()
+                .find(|w| w.get("id").and_then(Value::as_str) == Some(id.as_str()))
+                .expect("workspace in fixture");
+            let defaults = ws
+                .as_object_mut()
+                .unwrap()
+                .entry("defaults")
+                .or_insert_with(|| json!({}));
+            defaults["verbose"] = json!("compact");
+            defaults["notifications"] = json!({ "enabled": false });
+        });
+
+        let after = fetch(&status, "GET", &url);
+        assert_eq!(verbose::server_level(&after), Some(Verbose::Compact));
+        let FetchOutcome::Response { status: code, body } = after else {
+            panic!("expected 200 response");
+        };
+        assert_eq!(code, 200);
+        let after_json: Value = serde_json::from_str(&body).unwrap();
+        assert!(!workspace_enabled(&after_json["defaults"]));
+    }
+
+    #[test]
+    fn fixture_status_reflects_created_and_deleted_workspaces() {
+        let fixture = FixtureShellData::builtin();
+        let status = FixtureShellStatus::new(fixture.clone());
+        let existing = fixture.snapshot().workspaces.workspaces[0].id.clone();
+
+        // Deleting a workspace turns subsequent GETs into 404.
+        fixture.edit(&mut |list| {
+            list.retain(|w| w.get("id").and_then(Value::as_str) != Some(existing.as_str()));
+        });
+        let deleted = fetch(&status, "GET", &format!("/api/workspaces/{existing}"));
+        assert!(matches!(
+            deleted,
+            FetchOutcome::Response { status: 404, .. }
+        ));
+
+        // Creating a workspace after startup makes it immediately readable.
+        let new_id = "wks_created_after_start";
+        fixture.edit(&mut |list| {
+            list.push(json!({
+                "id": new_id,
+                "name": "Fresh",
+                "rootPath": "/tmp/fresh",
+                "icon": { "kind": "letter", "value": "F" },
+                "defaults": { "verbose": "verbose", "notifications": { "enabled": false } }
+            }));
+        });
+        let created = fetch(&status, "GET", &format!("/api/workspaces/{new_id}"));
+        assert_eq!(verbose::server_level(&created), Some(Verbose::Verbose));
+    }
+
+    #[test]
+    fn fixture_status_handles_workspace_patch_without_prior_get() {
+        let fixture = FixtureShellData::builtin();
+        let status = FixtureShellStatus::new(fixture.clone());
+        let id = fixture.snapshot().workspaces.workspaces[0].id.clone();
+        let url = format!("/api/workspaces/{id}");
+
+        let outcome = fetch(&status, "PATCH", &url);
+        assert!(matches!(
+            outcome,
+            FetchOutcome::Response { status: 200, .. }
+        ));
+        assert!(
+            status
+                .chat()
+                .requests()
+                .iter()
+                .any(|(m, u, _)| m == "PATCH" && u == &url)
+        );
     }
 }

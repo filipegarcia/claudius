@@ -110,6 +110,19 @@ impl FixtureShellData {
         self.state.lock().expect("fixture lock").fixture.clone()
     }
 
+    /// One workspace by id (what `GET /api/workspaces/<id>` reads).
+    pub fn workspace(&self, id: &str) -> Option<Workspace> {
+        self.state
+            .lock()
+            .expect("fixture lock")
+            .fixture
+            .workspaces
+            .workspaces
+            .iter()
+            .find(|w| w.id == id)
+            .cloned()
+    }
+
     /// Changes the data and notifies, as a server-side change would (a
     /// session finishing its turn, a rename in another window).
     pub fn change(&self, change: ShellChange, f: impl FnOnce(&mut Fixture)) {

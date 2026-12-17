@@ -79,7 +79,7 @@ fn open(app: &mut TestAppContext) -> Ui {
     )
     .unwrap();
     let fixture = FixtureShellData::builtin();
-    let status = FixtureShellStatus::new(fixture.snapshot());
+    let status = FixtureShellStatus::new(fixture.clone());
     let data: Arc<dyn ShellData> = Arc::new(fixture);
     let src = FixtureTranscripts::builtin();
     let fx = FixtureComposer::builtin(src.clone(), None);
