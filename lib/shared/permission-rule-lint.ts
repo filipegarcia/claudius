@@ -369,19 +369,14 @@ export function validatePermissionRule(rule: string, kind: PermissionRuleKind): 
       // named tool (no `*` in the tool name, not a server-level rule). The
       // content isn't checked here: the engine's own shape check for it
       // isn't visible, and refusing a rule it loads is the worse mistake.
+      // Every other parenthesised MCP rule (allow rules included) gets the
+      // engine's one refusal; the 0.3.352 engine no longer has the old
+      // "MCP rules do not support patterns in parentheses" text.
       if (kind !== "allow" && mcp.toolName && !mcp.toolName.includes("*")) return { valid: true };
-      if (kind !== "allow") {
-        return {
-          valid: false,
-          error: "Parentheses in an MCP rule work only in deny and ask rules on one tool, as in mcp__server__tool(param:value)",
-          suggestion: `Name one tool of the server, as in "mcp__${mcp.serverName}__<tool>(param:value)", or use "mcp__${mcp.serverName}" without parentheses`,
-          examples: [`mcp__${mcp.serverName}__create_pull_request(repo:acme*)`, `mcp__${mcp.serverName}`],
-        };
-      }
       const forNestedServer = mcp.toolName && !mcp.toolName.includes("*") ? `${value.toolName}__*` : undefined;
       return {
         valid: false,
-        error: "MCP rules do not support patterns in parentheses",
+        error: "Parentheses in an MCP rule work only in deny and ask rules on one tool, as in mcp__server__tool(param:value)",
         suggestion:
           forNestedServer === undefined
             ? `Use "${value.toolName}" without parentheses, or use "mcp__${mcp.serverName}__*" for all tools`

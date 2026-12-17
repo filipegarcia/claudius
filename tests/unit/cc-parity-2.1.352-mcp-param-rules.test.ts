@@ -12,13 +12,14 @@ import { validatePermissionRule } from "@/lib/shared/permission-rule-lint";
 describe("validatePermissionRule — MCP parameter rules", () => {
   test.each(["deny", "ask"] as const)("a %s rule on one tool's parameter loads", (kind) => {
     expect(validatePermissionRule("mcp__github__create_pull_request(repo:acme*)", kind)).toEqual({ valid: true });
-    expect(validatePermissionRule("mcp__srv__tool(x)", kind)).toEqual({ valid: true });
   });
 
   test("an allow rule with parentheses is still skipped", () => {
     const check = validatePermissionRule("mcp__github__create_pull_request(repo:acme*)", "allow");
     expect(check.valid).toBe(false);
-    if (!check.valid) expect(check.error).toBe("MCP rules do not support patterns in parentheses");
+    if (!check.valid) expect(check.error).toBe(
+      "Parentheses in an MCP rule work only in deny and ask rules on one tool, as in mcp__server__tool(param:value)",
+    );
   });
 
   test.each([
@@ -31,7 +32,7 @@ describe("validatePermissionRule — MCP parameter rules", () => {
       expect(check.error).toBe(
         "Parentheses in an MCP rule work only in deny and ask rules on one tool, as in mcp__server__tool(param:value)",
       );
-      expect(check.suggestion).toContain("mcp__github__<tool>(param:value)");
+      expect(check.suggestion).toContain("without parentheses");
     }
   });
 

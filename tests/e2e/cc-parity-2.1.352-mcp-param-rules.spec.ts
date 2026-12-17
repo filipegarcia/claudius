@@ -63,7 +63,9 @@ test("/permissions adds a deny rule on one MCP tool's parameter", async ({ page 
   const allow = page.getByPlaceholder("add rule").nth(0);
   await allow.fill(RULE);
   await allow.press("Enter");
-  await expect(page.getByTestId("permission-rule-refused")).toContainText("MCP rules do not support patterns in parentheses");
+  await expect(page.getByTestId("permission-rule-refused")).toContainText(
+    "Parentheses in an MCP rule work only in deny and ask rules on one tool",
+  );
   expect(posts).toHaveLength(0);
   await allow.fill("");
 
