@@ -169,7 +169,8 @@ export async function POST(req: Request) {
   // CC 2.1.292 — a resume keeps plan mode (live, or recorded in the
   // transcript) unless the request names a mode itself. Without this the
   // workspace default — or "default" — replaced it on every resume,
-  // including a tab switch's wake POST on a live session.
+  // including a tab switch's wake POST on a live session. CC 2.1.352 — and
+  // a Manual mode the user picked (see `resumePermissionMode`).
   const effectivePermissionMode =
     typeof body.resume === "string" && body.permissionMode === undefined && cwd
       ? await resumePermissionMode(body.resume, cwd, permissionMode)

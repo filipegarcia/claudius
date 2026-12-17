@@ -5701,7 +5701,7 @@ export class Session {
    */
   setPermissionMode(
     mode: PermissionMode,
-    opts: { skipAutoExitReminder?: boolean } = {},
+    opts: { skipAutoExitReminder?: boolean; userPicked?: boolean } = {},
   ): Promise<SetPermissionModeResult> {
     // CC 2.1.314: run switches one at a time, so each one's rollback target
     // (`prev`) is a mode the engine already answered for. Two quick refused
@@ -5713,7 +5713,7 @@ export class Session {
 
   private async applyPermissionMode(
     mode: PermissionMode,
-    opts: { skipAutoExitReminder?: boolean },
+    opts: { skipAutoExitReminder?: boolean; userPicked?: boolean },
   ): Promise<SetPermissionModeResult> {
     // Restricted mode refuses bypassPermissions — coerce before anything else
     // so the lockdown holds regardless of what the client requested.
@@ -5830,7 +5830,11 @@ export class Session {
     // plan acceptance wrote the mode during the await — `resolvePlan`
     // recorded its own `acceptEdits`, which is the mode in use.
     if (seq === this.permissionModeSeq) {
-      void mergeSessionState(this.cwd, this.id, permissionModeRecord(mode)).catch(() => {});
+      // CC 2.1.352 — note whether the user picked it (`resumePermissionMode`
+      // carries a user-picked Manual over a resume).
+      void mergeSessionState(this.cwd, this.id, permissionModeRecord(mode, Date.now(), !!opts.userPicked)).catch(
+        () => {},
+      );
     }
     // A `setModel` that landed during the awaits above ran its auto check
     // while the mode wasn't `auto` yet, so nothing re-checked the new model

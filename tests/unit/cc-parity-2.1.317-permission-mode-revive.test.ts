@@ -6,6 +6,7 @@ import type { PermissionMode, PermissionResult } from "@anthropic-ai/claude-agen
 import { encodeProjectDir } from "@/lib/server/auto-memory";
 import { openDb } from "@/lib/server/db";
 import { Session } from "@/lib/server/session";
+import { sessionManager } from "@/lib/server/session-manager";
 import {
   lastRecordedPermissionModeAt,
   persistedPermissionMode,
@@ -174,6 +175,40 @@ describe("resumePermissionMode — a reaped or restarted session", () => {
     expect(await persistedPermissionMode("s-nofile", CWD)).toEqual({ mode: "plan", at: T0 });
     expect(await resumePermissionMode("s-nofile", CWD, "default")).toBe("plan");
   });
+
+  // CC 2.1.352 — "[VSCode] Fixed a session leaving Manual mode when reloaded
+  // or reopened". A Manual (`default`) the user picked is carried over like
+  // plan — never over a narrower workspace default, never a host-forced one.
+  test("a user-picked Manual after the last prompt revives in Manual over an auto default", async () => {
+    writeTranscript("s-manual", [prompt("auto", T0)]);
+    await mergeSessionState(CWD, "s-manual", permissionModeRecord("default", T0 + 60_000, true));
+    expect(await persistedPermissionMode("s-manual", CWD)).toEqual({ mode: "default", at: T0 + 60_000, userPicked: true });
+    expect(await resumePermissionMode("s-manual", CWD, "auto")).toBe("default");
+  });
+
+  test("a host-forced drop to default (not picked) still yields to the default", async () => {
+    writeTranscript("s-forced", [prompt("auto", T0)]);
+    await mergeSessionState(CWD, "s-forced", permissionModeRecord("default", T0 + 60_000, false));
+    expect(await resumePermissionMode("s-forced", CWD, "auto")).toBe("auto");
+  });
+
+  test("a narrower workspace default (plan, dontAsk) wins over a picked Manual", async () => {
+    writeTranscript("s-narrow", [prompt("auto", T0)]);
+    await mergeSessionState(CWD, "s-narrow", permissionModeRecord("default", T0 + 60_000, true));
+    expect(await resumePermissionMode("s-narrow", CWD, "plan")).toBe("plan");
+    expect(await resumePermissionMode("s-narrow", CWD, "dontAsk")).toBe("dontAsk");
+  });
+
+  test("a live session the user put in Manual keeps it (tab-switch wake POST)", async () => {
+    const internals = sessionManager as unknown as { sessions: Map<string, Session> };
+    await mergeSessionState(CWD, "s-live-manual", permissionModeRecord("default", T0, true));
+    internals.sessions.set("s-live-manual", { getPermissionMode: () => "default" } as unknown as Session);
+    try {
+      expect(await resumePermissionMode("s-live-manual", CWD, "auto")).toBe("default");
+    } finally {
+      internals.sessions.delete("s-live-manual");
+    }
+  });
 });
 
 type SessionInternals = Pick<Session, "id" | "setPermissionMode" | "getPermissionMode" | "resolvePlan"> & {
@@ -198,6 +233,17 @@ async function settledState(id: string, key: string): Promise<Record<string, unk
 }
 
 describe("Session records committed mode switches", () => {
+  test("CC 2.1.352 — only a switch from the mode selector is recorded as user-picked", async () => {
+    const session = makeSession("s-picked", "auto");
+    await session.setPermissionMode("default", { userPicked: true });
+    expect(readPermissionModeRecord(await settledState("s-picked", "permissionMode"))?.userPicked).toBe(true);
+    const host = makeSession("s-host", "auto");
+    await host.setPermissionMode("default", { skipAutoExitReminder: true });
+    const rec = readPermissionModeRecord(await settledState("s-host", "permissionMode"));
+    expect(rec?.mode).toBe("default");
+    expect(rec?.userPicked).toBeUndefined();
+  });
+
   test("an accepted switch is persisted with a timestamp", async () => {
     const session = makeSession("s-switch", "default");
     const before = Date.now();
