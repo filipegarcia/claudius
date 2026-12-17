@@ -542,6 +542,8 @@ export type QueuedMessage = {
    * endpoint on demand.
    */
   hasImages?: boolean;
+  /** CC 2.1.352 — held by a Stop: sends after the user's next turn, not now. */
+  heldByStop?: boolean;
   /**
    * When true, this queued entry is an SDK-handled slash command (e.g.
    * `/compact`). The server's drain forwards it with `slash: true` so the

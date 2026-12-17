@@ -5654,6 +5654,8 @@ export class Session {
       try {
         await holdAllQueued(this.cwd, this.id);
         this.queueCache = this.queueCache.map((r) => ({ ...r, heldByStop: true }));
+        // CC 2.1.352 — let the queue strip say the rows are held.
+        if (this.queueCache.length > 0) this.broadcastQueue();
       } catch {
         // best-effort — worst case is the pre-2.1.316 behaviour
       }
@@ -8693,6 +8695,7 @@ export class Session {
       ...(row.fromSuggestion ? { fromSuggestion: true } : {}),
       ...(row.fromGoal ? { fromGoal: true } : {}),
       ...(row.images && row.images.length > 0 ? { hasImages: true } : {}),
+      ...(row.heldByStop ? { heldByStop: true as const } : {}),
       createdAtMs: row.createdAtMs,
     };
   }
@@ -8851,6 +8854,18 @@ export class Session {
     return this.queueCache.length;
   }
 
+  /**
+   * CC 2.1.352 parity — queued rows a drain may send (not held by a Stop).
+   * The input route's send-vs-queue decision uses this: a message typed
+   * after Stop must start the user's next turn rather than wait behind the
+   * held rows, which no drain sends until a turn succeeds — otherwise, in
+   * "wait" dispatch mode, nothing would ever start that turn.
+   */
+  async unheldQueueLength(): Promise<number> {
+    await this.loadQueueIfNeeded();
+    return this.queueCache.filter((r) => !r.heldByStop).length;
+  }
+
   /** Public read for the SSE attach echo (and any future debug surface). */
   async getQueueSnapshot(): Promise<QueuedMessageMeta[]> {
     await this.loadQueueIfNeeded();
@@ -8880,10 +8895,10 @@ export class Session {
    * CC 2.1.316 parity — "Self-hosted runner: Fixed a message sent while
    * Claude was working being answered after a Stop, once the session's
    * process had been replaced". `opts.unlessHeld` (the `start()` call only)
-   * leaves the queue intact when its head is held by a Stop (`interrupt`);
-   * every other drain behaves as before. Holds clear only on the next
-   * successful turn (`drainQueueAfterSuccess`); Send now / send-all send a
-   * held row regardless. A fresh enqueue leaves them in place.
+   * leaves the queue intact when its head is held by a Stop (`interrupt`).
+   * Holds clear only on the next successful turn (`drainQueueAfterSuccess`);
+   * Send now / send-all send a held row regardless. A fresh enqueue leaves
+   * them in place. (Since CC 2.1.352 every drain honours the hold — below.)
    *
    * CC 2.1.352 parity — "Fixed cloud sessions starting a turn by themselves
    * right after you press Stop because a notification was waiting; it is now

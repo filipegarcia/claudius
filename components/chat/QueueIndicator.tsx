@@ -69,7 +69,13 @@ export function QueueIndicator({
       {queue.length > 0 && (
         <div className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-[var(--muted)]">
           <Hourglass className="h-3 w-3" />
-          Queued · sends after current response
+          {/* CC 2.1.352 — after Stop the queue is held, not waiting on a
+              response: it sends after the user's next message. */}
+          {queue.some((q) => q.heldByStop) ? (
+            <span data-testid="queue-held">Held after Stop · sends after your next message</span>
+          ) : (
+            "Queued · sends after current response"
+          )}
           {onSendAllNow && queue.length > 1 && (
             <button
               onClick={() => onSendAllNow()}

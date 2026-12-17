@@ -28,6 +28,9 @@ type Internals = {
   interrupt: () => Promise<unknown>;
   enqueueMessage: (input: { text: string; uuid?: string }) => Promise<string>;
   flushQueueIfIdle: (opts?: { unlessHeld?: boolean }) => Promise<void>;
+  unheldQueueLength: () => Promise<number>;
+  queueLength: () => Promise<number>;
+  getQueueSnapshot: () => Promise<Array<{ uuid: string; heldByStop?: true }>>;
   drainQueueAfterSuccess: () => Promise<void>;
   resolvePermission: (requestId: string, decision: { kind: "deny"; message?: string }) => boolean;
   sendInput: (text: string, images?: unknown, opts?: { uuid?: string }) => void;
@@ -83,6 +86,13 @@ describe("no self-started turn after Stop (CC 2.1.352)", () => {
     const { s, sent } = await stoppedSessionWithQueued("still held");
     await s.flushQueueIfIdle();
     expect(sent).not.toHaveBeenCalled();
+  });
+
+  test("held rows don't count toward the input route's send-vs-queue decision, and are marked held", async () => {
+    const { s } = await stoppedSessionWithQueued("held one");
+    expect(await s.queueLength()).toBe(1);
+    expect(await s.unheldQueueLength()).toBe(0);
+    expect((await s.getQueueSnapshot()).map((q) => q.heldByStop)).toEqual([true]);
   });
 
   test("the next successful turn still drains it", async () => {
