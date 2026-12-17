@@ -69,6 +69,19 @@ test("/logout toasts the CLI sign-out and points at Accounts for a Claudius prof
     if (route.request().method() === "PUT") return route.fulfill({ json: { ok: true } });
     return route.fulfill({ json: { activeId: null, tabs: [] } });
   });
+  // The toast lives in the chat surface, so it unmounts once router.push
+  // ("/usage") commits. On a loaded machine that can land between the toast's
+  // visibility check and its text checks. Hold the /usage navigation request
+  // until the toast has been read, then let it through.
+  let releaseUsage!: () => void;
+  const usageHeld = new Promise<void>((r) => (releaseUsage = r));
+  await page.route(
+    (url) => url.pathname === "/usage",
+    async (route) => {
+      await usageHeld;
+      await route.fallback();
+    },
+  );
   await page.goto("/");
   const composer = page.getByTestId("prompt-input");
   await expect(composer).toBeVisible({ timeout: 15_000 });
@@ -79,5 +92,6 @@ test("/logout toasts the CLI sign-out and points at Accounts for a Claudius prof
   await expect(toast).toBeVisible({ timeout: 5_000 });
   await expect(toast).toContainText("claude auth logout");
   await expect(toast).toContainText("Claudius account profile in Usage → Accounts");
-  await expect(page).toHaveURL(/\/usage$/, { timeout: 5_000 });
+  releaseUsage();
+  await expect(page).toHaveURL(/\/usage$/, { timeout: 15_000 });
 });

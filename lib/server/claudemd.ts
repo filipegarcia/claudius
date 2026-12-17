@@ -46,6 +46,16 @@ export type ScopeFile = {
    */
   displayPath?: string;
   /**
+   * CC 2.1.349 parity, "user" scope only — instruction files left in
+   * `~/.claude` that the engine no longer loads because `CLAUDE_CONFIG_DIR`
+   * points elsewhere (`~/.claude/CLAUDE.md`, `~/.claude/rules/`). Omitted when
+   * there are none.
+   */
+  strandedDefaults?: string[];
+  /** With `strandedDefaults`: the `~`-relative config folder the engine reads
+   * instead (the notice's copy and its per-folder dismissal key). */
+  configDirDisplay?: string;
+  /**
    * CC 2.1.335 parity — "Fixed `/import` destroying an existing `CLAUDE.md`
    * that isn't saved as UTF-8". The file's sniffed encoding (`utf-8` for a
    * file that doesn't exist yet). UTF-8, UTF-8 with BOM and UTF-16LE are
@@ -260,6 +270,22 @@ export async function writeScope(
   await fs.mkdir(dirname(path), { recursive: true });
   await fs.writeFile(path, encodeText(content, encoding));
   return { path };
+}
+
+/**
+ * CC 2.1.349 parity — attach the Memory page's `CLAUDE_CONFIG_DIR` notice
+ * data to the user scope. Pure; the GET route computes `stranded` (only for
+ * the page's scope list, not every `readScope` caller) and passes `[]` when
+ * an account profile is active, since a profile's config dir mirrors
+ * `~/.claude` and the engine does load those files then.
+ */
+export function withConfigDirNotice(scopes: ScopeFile[], stranded: string[]): ScopeFile[] {
+  if (stranded.length === 0) return scopes;
+  return scopes.map((f) =>
+    f.scope === "user"
+      ? { ...f, strandedDefaults: stranded, configDirDisplay: relativeFromHome(userClaudeDir()) }
+      : f,
+  );
 }
 
 export async function readAllScopes(projectCwd: string): Promise<ScopeFile[]> {

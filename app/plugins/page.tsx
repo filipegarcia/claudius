@@ -24,6 +24,7 @@ import { SideNav } from "@/components/nav/SideNav";
 import { useActiveCwd } from "@/lib/client/useActiveCwd";
 import { enabledPluginState, VERSION_LIST_NOT_ENABLED_MESSAGE, versionListNote } from "@/lib/shared/enabled-plugin-value";
 import { pluginRowState } from "@/lib/shared/managed-plugins";
+import { installedPluginRefs } from "@/lib/shared/plugin-install-state";
 import { usePlugins, type InstalledPlugin } from "@/lib/client/usePlugins";
 import type { AvailablePlugin } from "@/lib/server/plugins";
 import type { SettingsScope } from "@/lib/server/settings";
@@ -128,6 +129,20 @@ export default function PluginsPage() {
     return [...map.values()].sort((a, b) => a.id.localeCompare(b.id));
   }, [plugins.installed, plugins.scopes, plugins.managedPlugins]);
 
+  // CC 2.1.349 — only what the live session loaded (or has present but off)
+  // counts as installed, so an enabled-but-uninstalled plugin offers Install.
+  const installedRefs = useMemo(
+    () =>
+      installedPluginRefs({
+        live: plugins.installedLive,
+        loaded: plugins.installed,
+        scopes: plugins.scopes,
+        managedPlugins: plugins.managedPlugins,
+        pluginErrors: plugins.pluginErrors,
+      }),
+    [plugins.installedLive, plugins.installed, plugins.scopes, plugins.managedPlugins, plugins.pluginErrors],
+  );
+
   const active = plugins.scopes.find((s) => s.scope === scope);
   // A refused toggle belongs to this workspace's settings file: drop it when
   // the workspace changes or once that file loads again.
@@ -227,9 +242,7 @@ export default function PluginsPage() {
               plugins={plugins.available}
               loading={plugins.availableLoading}
               error={plugins.availableError}
-              installedRefs={
-                new Set(merged.map((r) => r.id).filter((id) => id.includes("@")))
-              }
+              installedRefs={installedRefs}
               sessionId={sessionId}
               onInstall={(ref) => plugins.install(ref)}
               onRefresh={() => plugins.refreshAvailable()}
@@ -914,7 +927,7 @@ function PluginRow({
           {/* Only for a plugin turned on but not loaded. A version-list entry
               (CC 2.1.323) is off, which its own note below explains. */}
           {!installed && rowState.effectiveOn && (
-            <span className="ml-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
+            <span data-testid="plugin-not-installed" className="ml-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
               configured but not installed
             </span>
           )}

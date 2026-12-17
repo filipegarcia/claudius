@@ -8021,6 +8021,7 @@ export class Session {
       const res = await sessionManager.recoverInPlace(this.id, {
         resumeAt: plan.resumeAt,
         replayPrompt: plan.replayPrompt,
+        droppedToolUses: plan.droppedToolUses,
       });
       if (!res.ok) {
         this.broadcast({

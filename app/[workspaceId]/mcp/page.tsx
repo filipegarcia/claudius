@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   ArrowLeft,
   ChevronDown,
   ChevronRight,
@@ -229,6 +230,24 @@ export default function McpPage() {
               />
             )}
 
+            {mcp.configFileErrors.length > 0 && (
+              <div
+                data-testid="mcp-config-file-error"
+                role="alert"
+                className="mb-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+              >
+                {mcp.configFileErrors.map((e) => (
+                  <div key={e.displayPath} className="flex items-start gap-1.5 [overflow-wrap:anywhere]">
+                    <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-red-400" />
+                    <span>
+                      <span className="font-mono">{e.displayPath}</span> couldn&apos;t be read ({e.reason}). The servers
+                      in this file aren&apos;t loaded until it&apos;s fixed.
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {!sessionId && (
               <div className="mb-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
                 Start a chat session to see live connection status, reconnect, and toggle servers.
@@ -313,14 +332,27 @@ function ServerRow({
   // view when the call failed or the server still fails / needs sign-in.
   const { stillFailing, showCause } = reconnectOutcome(reconnect, status);
   const isOpen = open || showCause;
-  const cfg = server.config as McpServerConfig & { url?: string; command?: string; args?: string[] };
+  // CC 2.1.349 — a malformed entry (a string, null, an array) is listed with
+  // its `configErrors` now, so read fields off a normalized object, never the
+  // raw value (`"url" in "npx foo"` throws).
+  const rawCfg: unknown = server.config;
+  const cfg = (rawCfg && typeof rawCfg === "object" && !Array.isArray(rawCfg) ? rawCfg : {}) as {
+    type?: unknown;
+    url?: unknown;
+    command?: unknown;
+    args?: unknown;
+  };
   const transport =
-    cfg.type === "http" || cfg.type === "sse"
+    cfg.type === "http" || cfg.type === "sse" || cfg.type === "ws"
       ? cfg.type
-      : cfg.command || (server.config as McpServerConfig & { command?: string }).command
+      : typeof cfg.command === "string" && cfg.command
       ? "stdio"
       : "?";
-  const target = "url" in cfg && cfg.url ? cfg.url : `${cfg.command ?? ""} ${(cfg.args ?? []).join(" ")}`.trim();
+  const args = Array.isArray(cfg.args) ? cfg.args.filter((a): a is string => typeof a === "string") : [];
+  const target =
+    typeof cfg.url === "string" && cfg.url
+      ? cfg.url
+      : `${typeof cfg.command === "string" ? cfg.command : ""} ${args.join(" ")}`.trim();
 
   return (
     <li className="rounded-lg border border-[var(--border)] bg-[var(--panel)]/40">
@@ -340,6 +372,15 @@ function ServerRow({
           <Plug className="h-3.5 w-3.5 text-[var(--accent)]" />
           <span className="font-medium">{server.name}</span>
           <span className="font-mono text-[10px] text-[var(--muted)]">[{transport}]</span>
+          {server.configErrors && server.configErrors.length > 0 && (
+            <span
+              data-testid={`mcp-config-error-badge-${server.name}`}
+              title={server.configErrors.join("; ")}
+              className="rounded-md border border-red-500/30 bg-red-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-red-300"
+            >
+              config error
+            </span>
+          )}
           {status && (
             <span
               data-testid={`mcp-status-badge-${server.name}`}
@@ -457,6 +498,15 @@ function ServerRow({
             Settings
           </Link>{" "}
           (<code className="font-mono">disabledMcpjsonServers</code>).
+        </div>
+      ) : server.configErrors?.length && !status ? (
+        // CC 2.1.349 — the engine skips a malformed entry, so "start a new chat
+        // to connect it" would be wrong advice; say why on the collapsed row.
+        <div
+          data-testid={`mcp-config-error-hint-${server.name}`}
+          className="-mt-1 pr-3 pb-2 pl-14 text-[11px] text-red-300"
+        >
+          Not loaded — {server.configErrors.join("; ")}.
         </div>
       ) : sessionId && statusLoaded && !status && (
         // CC 2.1.327 — a configured server the live session doesn't know

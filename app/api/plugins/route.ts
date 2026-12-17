@@ -31,6 +31,10 @@ export async function GET(req: Request) {
   // Active plugin info comes from the live SDK session if one was passed.
   let installed: unknown[] = [];
   let installedError: string | null = null;
+  // CC 2.1.349 — true only when `installed` is the live session's actual
+  // loaded list. An empty list from "no session" / "session gone" says
+  // nothing about what's installed, so the page mustn't read it as "none".
+  let installedLive = false;
   // SDK 0.3.283 — plugins that failed to load this session. The detailed
   // array (plugin / type / message / path) rides the `system:init` message
   // only; the `reload_plugins` response carries just an `error_count`. So we
@@ -45,6 +49,7 @@ export async function GET(req: Request) {
         const d = r.data as { plugins?: unknown[]; error_count?: number };
         // G2 — enrich with description/displayName from each plugin's plugin.json.
         installed = await enrichInstalled(Array.isArray(d.plugins) ? d.plugins : []);
+        installedLive = true;
         // The detailed `plugin_errors` array is captured once at init; a live
         // `reload_plugins` only reports a coarse `error_count`. If that count
         // is now zero, the user has fixed whatever failed (edited config, then
@@ -60,7 +65,7 @@ export async function GET(req: Request) {
 
   // CC 2.1.335 — `managedPlugins`: plugin id → true (required by the org) /
   // false (disabled by the org), from managed settings' `enabledPlugins`.
-  return NextResponse.json({ cwd, scopes, managedPlugins, installed, installedError, pluginErrors });
+  return NextResponse.json({ cwd, scopes, managedPlugins, installed, installedLive, installedError, pluginErrors });
 }
 
 type PostBody =

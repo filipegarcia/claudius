@@ -90,13 +90,20 @@ async function mockChatBackend(
     (url) => url.pathname === "/api/settings",
     async (route: Route) => {
       if (route.request().method() !== "GET") return route.fallback();
-      const res = await route.fetch();
-      const json = (await res.json().catch(() => null)) as { settings?: Record<string, unknown> } | null;
-      if (json?.settings) {
-        if (promptCacheTtlSetting) json.settings.promptCacheTtl = promptCacheTtlSetting;
-        else delete json.settings.promptCacheTtl;
+      // The page can finish (and the context close) while this passthrough is
+      // still in flight — a late settings refetch at teardown. That's harmless;
+      // don't let the rejected fetch/fulfill surface as a test failure.
+      try {
+        const res = await route.fetch();
+        const json = (await res.json().catch(() => null)) as { settings?: Record<string, unknown> } | null;
+        if (json?.settings) {
+          if (promptCacheTtlSetting) json.settings.promptCacheTtl = promptCacheTtlSetting;
+          else delete json.settings.promptCacheTtl;
+        }
+        await route.fulfill({ response: res, json });
+      } catch {
+        /* page/context closed mid-flight */
       }
-      return route.fulfill({ response: res, json });
     },
   );
 }
@@ -156,6 +163,12 @@ function assistantEvent(
 }
 
 test.describe("Prompt-cache minutes-left chip (CC 2.1.347)", () => {
+  // Drain in-flight route callbacks before the context closes so a late
+  // `/api/settings` passthrough can't fail teardown.
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });
+
   // The chip collapses below the @3xl/statusline breakpoint like `done`;
   // a wide viewport keeps it on screen.
   test.use({ viewport: { width: 1600, height: 900 } });

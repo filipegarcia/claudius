@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
+import { getActiveProfile } from "@/lib/server/accounts-store";
+import { strandedDefaultInstructions } from "@/lib/server/claude-config-dir";
 import {
   ClaudeMdEncodingError,
   readScope,
   readAllScopes,
+  withConfigDirNotice,
   resolveHierarchy,
   writeScope,
   type ClaudeMdScope,
@@ -30,8 +33,13 @@ export async function GET(req: Request) {
     const file = await readScope(scope, cwd);
     return NextResponse.json(file);
   }
-  const all = await readAllScopes(cwd);
-  return NextResponse.json({ cwd, scopes: all });
+  // CC 2.1.349 — `~/.claude` instructions CLAUDE_CONFIG_DIR strands, for the
+  // Memory page's one-time notice. Not while an account profile is active:
+  // its per-profile config dir symlinks every `~/.claude` entry, so the
+  // engine loads them.
+  const [all, profile] = await Promise.all([readAllScopes(cwd), getActiveProfile().catch(() => null)]);
+  const stranded = profile ? [] : await strandedDefaultInstructions();
+  return NextResponse.json({ cwd, scopes: withConfigDirNotice(all, stranded) });
 }
 
 type PutBody = {

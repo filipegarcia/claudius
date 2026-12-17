@@ -48,7 +48,7 @@ type FileContent = {
 type WorkspaceRoot = {
   id: string;
   absPath: string;
-  source: "primary" | "workspace" | "settings";
+  source: "primary" | "workspace" | "settings" | "local-settings";
 };
 
 /**
@@ -78,8 +78,8 @@ export default function FilesPage() {
   // findable without first having to expand its group.
   const [query, setQuery] = useState("");
   // Multi-root state: the deduped union of workspace.defaults.additionalDirectories
-  // and project-scope `settings.permissions.additionalDirectories` (what `/add-dir`
-  // writes), sourced server-side from /api/workspaces/:id/roots so the indices
+  // and `settings.permissions.additionalDirectories` from project-scope settings.json
+  // (what `/add-dir` writes) and settings.local.json, sourced server-side from /api/workspaces/:id/roots so the indices
   // map to the same absolute paths the files API will resolve later. `null`
   // while loading; an empty extras list (just primary) is just the array of one.
   const [roots, setRoots] = useState<WorkspaceRoot[] | null>(null);
@@ -455,7 +455,13 @@ export default function FilesPage() {
                       ? "Workspace root"
                       : r.absPath.split("/").filter(Boolean).pop() ?? r.absPath;
                   const sourceBadge =
-                    r.source === "settings" ? "settings.json" : r.source === "workspace" ? "defaults" : null;
+                    r.source === "settings"
+                      ? "settings.json"
+                      : r.source === "local-settings"
+                        ? "settings.local.json"
+                        : r.source === "workspace"
+                          ? "defaults"
+                          : null;
                   // Mirror which root the open file lives in so the FileTree
                   // for *that* group highlights it; the others get `null`
                   // (no selection bleed across roots).
@@ -480,7 +486,9 @@ export default function FilesPage() {
                         )}
                         <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
                         {sourceBadge && (
-                          <span className="shrink-0 rounded bg-[var(--panel-2)] px-1 py-px text-[9px] uppercase tracking-wide text-[var(--muted)]">
+                          <span
+                            data-testid={`files-root-source-${r.id}`}
+                            className="shrink-0 rounded bg-[var(--panel-2)] px-1 py-px text-[9px] uppercase tracking-wide text-[var(--muted)]">
                             {sourceBadge}
                           </span>
                         )}

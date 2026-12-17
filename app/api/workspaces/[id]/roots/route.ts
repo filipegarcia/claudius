@@ -8,7 +8,8 @@ export const dynamic = "force-dynamic";
 /**
  * GET — list every root directory the Files browser should show for this
  * workspace: the workspace cwd plus each `additionalDirectories` entry
- * (workspace defaults + project-scope `settings.json`, deduped).
+ * (workspace defaults + project-scope `settings.json` + local-scope
+ * `settings.local.json`, deduped).
  *
  * The client uses the returned ids verbatim as the `?root=` selector on the
  * files / reveal endpoints — the server is the source of truth for which

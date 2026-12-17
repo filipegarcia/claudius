@@ -37,6 +37,9 @@ export type ReminderKind =
   | "midturn-inject"
   | "linter-modified-file"
   | "mcp-delta"
+  // CC 2.1.349 parity — thinking-replay auto-recovery re-sends a prompt whose
+  // dropped turn already ran tools; tell Claude they may have taken effect.
+  | "replayed-turn"
   // Mid-turn kinds — fire via the PreToolUse hook's `additionalContext`
   // return before the agent's next tool call within the same turn.
   | "truncated-read"
