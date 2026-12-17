@@ -68,9 +68,11 @@ const REPO_SOURCE_LABEL: Record<string, string> = {
  * folder that holds several repositories". The overlay lists the session's
  * repos via `git/repos` and, when there's more than one, renders a tab strip
  * above the file list. The picked tab's opaque id rides along as `?repo=` on
- * both fetches; with no pick the server default (the primary repo, or the
- * first repo inside a multi-repo parent folder) is used, which is also the
- * first tab.
+ * both fetches. With no pick the primary repo is used (no `?repo=`, so the
+ * requests are unchanged); when the workspace folder isn't a repo itself,
+ * the overlay sends the first repo's id. Either way that is the first tab.
+ * The routes never fall back on their own, so the full Git page — whose
+ * actions all run in the primary root — is unchanged.
  */
 export function DiffOverlay({ workspaceId, onClose, refreshToken }: Props) {
   const [status, setStatus] = useState<StatusPayload | null>(null);
@@ -83,11 +85,16 @@ export function DiffOverlay({ workspaceId, onClose, refreshToken }: Props) {
   // `null` = not loaded yet, or the repos call failed (fall back to the
   // status payload's `isRepo` for the not-a-repo message).
   const [repos, setRepos] = useState<RepoTab[] | null>(null);
-  // `null` = the server default (`repos[0]`). Only a user pick puts a
-  // `?repo=` on the URLs, so a single-repo workspace keeps the old requests.
+  // `null` = the server default (the primary root). Only a user pick — or a
+  // workspace folder that isn't a repo itself, where the first repo inside
+  // it is shown — puts a `?repo=` on the URLs, so a single-repo workspace
+  // keeps the old requests.
   const [pickedRepo, setPickedRepo] = useState<string | null>(null);
-  const activeRepoId = pickedRepo ?? repos?.[0]?.id ?? null;
-  const repoQuery = pickedRepo ? `repo=${encodeURIComponent(pickedRepo)}` : "";
+  const firstRepoWhenPrimaryIsNot =
+    repos && repos.length > 0 && !repos.some((r) => r.id === "primary") ? repos[0].id : null;
+  const queryRepo = pickedRepo ?? firstRepoWhenPrimaryIsNot;
+  const activeRepoId = queryRepo ?? repos?.[0]?.id ?? null;
+  const repoQuery = queryRepo ? `repo=${encodeURIComponent(queryRepo)}` : "";
 
   // Render-phase reset on workspaceId change (not inside the effect below) —
   // same "store previous props" pattern the full Git page uses for its diff

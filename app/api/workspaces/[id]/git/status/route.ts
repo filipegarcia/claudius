@@ -12,9 +12,10 @@ export const dynamic = "force-dynamic";
  *
  * CC 2.1.352 parity: optional `?repo=<id>` picks one of the repos from
  * `GET git/repos` (an opaque id looked up server-side; unknown → 404). With
- * no `repo`, the primary root is used as before — and when that isn't a git
- * repository, the workspace's first repo (e.g. the first repo inside a
- * multi-repo parent folder) so `/diff` works there with no selector.
+ * no `repo`, the primary root is used exactly as before — so the full Git
+ * page, whose actions all run in the primary root, still reports a
+ * multi-repo parent folder as not a repository. The `/diff` overlay passes
+ * the first repo's id itself when the primary isn't one.
  */
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -41,12 +42,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       rootPath = ws.rootPath;
     }
     result = await getStatus(rootPath);
-    // Not a repo itself — fall back to the workspace's first repo (only listed
-    // on this path, so the common single-repo poll costs no extra git calls).
-    if (isGitError(result) && result.code === "not-a-repo" && !id.startsWith("cust_")) {
-      const resolved = await resolveWorkspaceRepo(id, null);
-      if (resolved?.repo) result = await getStatus(resolved.repo.absPath);
-    }
   }
   if (isGitError(result)) {
     if (result.code === "not-a-repo") {

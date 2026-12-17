@@ -11,8 +11,8 @@ const MODES: DiffMode[] = ["worktree", "staged", "untracked"];
 /**
  * GET — unified diff for one file. Optional `?repo=<id>` (CC 2.1.352) picks
  * the repo the same way `git/status` does: an opaque id re-resolved against
- * `listWorkspaceRepos` (unknown → 404); missing → the primary root, or the
- * workspace's first repo when the primary isn't a repository.
+ * `listWorkspaceRepos` (unknown → 404); missing → the primary root, as
+ * before.
  */
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -39,10 +39,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const ws = await getWorkspace(id);
     if (!ws) return NextResponse.json({ error: "workspace not found" }, { status: 404 });
     result = await getDiff(ws.rootPath, path, mode);
-    if (isGitError(result) && result.code === "not-a-repo") {
-      const resolved = await resolveWorkspaceRepo(id, null);
-      if (resolved?.repo) result = await getDiff(resolved.repo.absPath, path, mode);
-    }
   }
   if (isGitError(result)) {
     return NextResponse.json({ error: result.message, code: result.code }, { status: 500 });

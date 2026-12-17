@@ -80,6 +80,8 @@ const REPO_FILES: Record<string, { path: string; line: string }[]> = {
     { path: "src/client.ts", line: "// change in the /add-dir repo" },
     { path: "src/retry.ts", line: "// retry tweak" },
   ],
+  "nested:0": [{ path: "api/server.ts", line: "// api repo change" }],
+  "nested:1": [{ path: "web/index.ts", line: "// web repo change" }],
 };
 
 test.beforeEach(async ({ page }) => {
@@ -162,6 +164,39 @@ test.describe("CC 2.1.352 — /diff tabs for the session's repositories", () => 
 
     await page.waitForTimeout(300);
     await page.screenshot({ path: resolve(SHOTS_DIR, "diff-repo-tabs.png"), fullPage: false });
+  });
+
+  test("a folder holding several repositories opens on the first one", async ({ page }) => {
+    // The workspace folder isn't a repo: no `primary` in the list. The overlay
+    // asks for the first repo by id (the routes never fall back on their own,
+    // so the full Git page still says the folder isn't a repository).
+    await page.route("**/api/workspaces/*/git/repos", async (route: Route) => {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          repos: [
+            { id: "nested:0", label: "api", source: "nested" },
+            { id: "nested:1", label: "web", source: "nested" },
+          ],
+        }),
+      });
+    });
+    const statusReq = page.waitForRequest((r) => r.url().includes("/git/status?repo=nested%3A0"));
+    await mockChatBackend(page);
+    await page.goto("/");
+
+    const composer = page.getByTestId("prompt-input");
+    await expect(composer).toBeVisible({ timeout: 15_000 });
+    await composer.fill("/diff");
+    await page.getByTestId("prompt-send").click();
+
+    await statusReq;
+    await expect(page.getByTestId("diff-repo-tab-nested:0")).toHaveAttribute("aria-selected", "true", { timeout: 5_000 });
+    await expect(page.getByTestId("diff-overlay-file-list")).toContainText("api/server.ts");
+    await page.getByTestId("diff-repo-tab-nested:1").click();
+    await expect(page.getByTestId("diff-overlay-file-list")).toContainText("web/index.ts");
+    await expect(page.getByText("This workspace isn't a git repository.")).toHaveCount(0);
   });
 
   test("a single repository shows no tab strip", async ({ page }) => {
