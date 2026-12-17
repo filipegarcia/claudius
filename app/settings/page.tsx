@@ -795,9 +795,10 @@ export default function SettingsPage() {
                 <Section title="Chat">
                   <ToggleRow
                     label="promptSuggestionEnabled"
+                    testId="settings-prompt-suggestion-enabled"
                     checked={draft.promptSuggestionEnabled !== false}
                     onChange={(b) => update({ promptSuggestionEnabled: b ? undefined : false })}
-                    description="Show AI-predicted follow-up prompts as clickable chips under the composer after each turn. On by default."
+                    description="Show AI-predicted follow-up prompts as clickable chips under the composer after each turn. On by default. After 8 turns in a row with no action by you (such as turns for finished background tasks), suggestions thin out; set CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true to get one after every turn."
                   />
                   <ToggleRow
                     label="emojiCompletionEnabled"
