@@ -170,6 +170,14 @@ impl ShellState {
         self.data.get(workspace).is_some_and(|d| d.loaded)
     }
 
+    /// Whether the server currently holds `id` live in `workspace` (a row
+    /// with a live `status`; a disk-only row has `status: None`).
+    pub fn is_session_held(&self, workspace: &str, id: &str) -> bool {
+        self.data
+            .get(workspace)
+            .is_some_and(|d| d.sessions.iter().any(|s| s.id == id && s.status.is_some()))
+    }
+
     /// The restored tab a live chat mounting on `workspace` should rest on
     /// rather than resume (U23): the session its boot would resume from the
     /// strip (its bound tab, else the saved `activeId`: the boot's
@@ -190,8 +198,7 @@ impl ShellState {
         // Neither is ever empty: `workspace_loaded` drops an empty saved id,
         // and the chat never binds one.
         let id = d.strip.bound().or(d.saved_active.as_deref())?;
-        let held = d.sessions.iter().any(|s| s.id == id && s.status.is_some());
-        (!held).then(|| id.to_owned())
+        (!self.is_session_held(workspace, id)).then(|| id.to_owned())
     }
 
     /// The active workspace's tabs, in strip order, labelled from the

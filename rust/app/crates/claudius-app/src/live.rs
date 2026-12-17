@@ -378,9 +378,12 @@ impl TransportShellData {
         self.backend.handle().spawn(async move {
             let mut seen = changes.borrow().state.sessions.clone();
             while changes.changed().await.is_ok() {
-                let now = changes.borrow().state.sessions.clone();
-                if now != seen {
-                    seen = now;
+                let snap = changes.borrow().clone();
+                if snap.resting.is_some() {
+                    continue;
+                }
+                if snap.state.sessions != seen {
+                    seen = snap.state.sessions.clone();
                     Self::notify(
                         &subscribers,
                         ShellChange::Sessions {

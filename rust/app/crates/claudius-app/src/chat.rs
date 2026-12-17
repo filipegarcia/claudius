@@ -130,8 +130,13 @@ enum Call {
     Act(ActFn),
     /// The page's own: run now, or right after a resting chat's mount.
     Observe(ActFn),
-    /// The strip moved while the chat rests.
+    /// The strip moved to a tab the server doesn't hold (U23, U23c): rest on
+    /// it, unmounting the machine first if awake.
     RestOn(String),
+    /// The strip moved to a tab the server holds (U23c): attach directly,
+    /// waking at `?session=<id>` if resting or calling `switch_session` if
+    /// awake.
+    SwitchTo(String),
     /// "+": a fresh session (a resting chat boots one instead of resuming).
     Fresh,
 }
@@ -445,10 +450,18 @@ impl LiveChat {
         self.call(Call::Observe(Box::new(f)))
     }
 
-    /// The strip bound `session` while the chat rests: rest on it (its
-    /// transcript is read). A no-op once the chat is awake.
+    /// The strip bound `session`, which the server doesn't hold (U23, U23c):
+    /// rest on it and read its transcript off disk. If the chat is awake, it
+    /// unmounts cleanly first.
     pub fn rest_on(&self, session: &str) -> u64 {
         self.call(Call::RestOn(session.to_owned()))
+    }
+
+    /// The strip bound `session`, which the server holds live (U23c): attach
+    /// immediately — waking directly onto `session` if resting, or running
+    /// `switch_session` if awake.
+    pub fn switch_to(&self, session: &str) -> u64 {
+        self.call(Call::SwitchTo(session.to_owned()))
     }
 
     /// "+": `createNewSession()`; a resting chat boots a fresh session
@@ -584,13 +597,24 @@ async fn host(
     snap_tx: watch::Sender<ChatSnapshot>,
     ui_tx: UnboundedSender<Effect>,
 ) {
-    let env = AppEnv {
-        storage: page.storage,
-    };
     let tab_id = state.my_tab_id.clone();
-    let mut driver = Driver::new(state, env, transport.clone(), move |e| {
-        let _ = ui_tx.unbounded_send(e);
-    });
+    let pathname = state.pathname.clone();
+    let storage = page.storage;
+    let make_driver = |state: ChatState| {
+        let env = AppEnv {
+            storage: storage.clone(),
+        };
+        let ui_tx = ui_tx.clone();
+        Driver::new(state, env, transport.clone(), move |e| {
+            let _ = ui_tx.unbounded_send(e);
+        })
+    };
+    let fresh_state = || {
+        let mut s = ChatState::new(tab_id.clone());
+        s.pathname = pathname.clone();
+        s
+    };
+    let mut driver = make_driver(state);
     let page_load = page.load;
     let mount = move |driver: &mut Driver<AppEnv>, href: &str| {
         driver.act(|s, env| s.mount(Mount { href, page_load }, env));
@@ -635,9 +659,46 @@ async fn host(
                         applied = seq;
                     }
                     Call::RestOn(session) => {
-                        if let Some(r) = resting.as_mut().filter(|r| r.session != session) {
+                        if let Some(r) = resting.as_mut() {
+                            if r.session != session {
+                                load_picture(&transport, session.clone(), tab_id.clone(), &pic_tx);
+                                *r = Resting {
+                                    session,
+                                    transcript: None,
+                                };
+                            }
+                        } else {
+                            // Cutting from awake to resting (U23c): unmount and
+                            // drop the running driver (streams, timers, in-flight
+                            // fetches), then rest on the cold tab's disk picture.
+                            driver.act(|s, _| s.unmount());
+                            driver = make_driver(fresh_state());
+                            held.clear();
+                            observed.clear();
                             load_picture(&transport, session.clone(), tab_id.clone(), &pic_tx);
-                            *r = Resting { session, transcript: None };
+                            resting = Some(Resting {
+                                session,
+                                transcript: None,
+                            });
+                        }
+                        applied = seq;
+                    }
+                    Call::SwitchTo(session) => {
+                        if resting.take().is_some() {
+                            let query = format!("session={}", encode_component(&session));
+                            mount(&mut driver, &wake_href(&href, &query));
+                            for f in observed.drain(..) {
+                                driver.act(f);
+                            }
+                            applied = seq;
+                        } else if !held.is_empty() {
+                            held.push_back((
+                                seq,
+                                Box::new(move |s, env| s.switch_session(&session, env)),
+                            ));
+                        } else {
+                            driver.act(move |s, env| s.switch_session(&session, env));
+                            applied = seq;
                         }
                     }
                     Call::Fresh => {

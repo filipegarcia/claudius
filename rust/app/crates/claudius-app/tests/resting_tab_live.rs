@@ -40,6 +40,7 @@ use world_extra::world_env;
 const LIMIT: Duration = Duration::from_secs(30);
 const A: &str = "a23a0000-0000-4000-8000-00000000000a";
 const B: &str = "b23b0000-0000-4000-8000-00000000000b";
+const C: &str = "c23c0000-0000-4000-8000-00000000000c";
 
 /// Runs the GPUI tasks and draws.
 fn settle(cx: &mut VisualTestContext) {
@@ -230,10 +231,11 @@ fn a_restored_tab_starts_no_cli_until_the_user_acts_in_it() {
     let ws = w.workspaces[0].clone();
     let last_argv = || std::fs::read_to_string(&argv).unwrap_or_default();
 
-    // ── the desktop app's strip: two sessions only on disk, A active
+    // ── the desktop app's strip: three sessions only on disk, A active
     seed_on_disk(&ws, 0, A, "what does the parser do", "It reads the tokens.");
     seed_on_disk(&ws, 1, B, "and the printer", "It writes them back.");
-    put_tabs(w.data.as_ref(), &ws.id, &[A, B], A);
+    seed_on_disk(&ws, 2, C, "and the checker", "It validates the tree.");
+    put_tabs(w.data.as_ref(), &ws.id, &[A, B, C], A);
 
     let mut app = TestAppContext::build_with_text_system(
         TestDispatcher::new(0),
@@ -345,15 +347,107 @@ fn a_restored_tab_starts_no_cli_until_the_user_acts_in_it() {
     assert_eq!(live, [B.to_owned()], "only B resumed");
     cx.read(|cx| assert_eq!(bound(shell.read(cx), &ws.id).as_deref(), Some(B)));
 
+    // ── U23c: clicking a cold tab (C) from an already-awake chat (B)
+    // cuts cleanly to a resting state (no POST /api/sessions {resume}),
+    // showing C's transcript from disk
+    shell.update(cx, |s, cx| {
+        s.update_state(cx, |st| st.select_tab_by_number(3))
+    });
+    let rest_c = wait(cx, &shell, "the chat resting on C after awake B", |s| {
+        resting_on(s, &ws.id, C)
+    });
+    assert!(rest_c.ptr_eq(&awake), "cut to rest in place");
+    let shown = format!(
+        "{:?}",
+        rest_c.resting().unwrap().transcript.unwrap().messages
+    );
+    assert!(shown.contains("It validates the tree."), "{shown}");
+    wait_drawn(cx, &shell, C, "It validates the tree.");
+    let st = rest_c.state();
+    assert_eq!(st.session_id, None);
+    assert_eq!(st.event_source, None);
+    cx.read(|cx| {
+        let s = shell.read(cx);
+        let url = s.state().route().path();
+        assert!(!url.contains(B), "B must not bleed into URL: {url}");
+        let views = s.state().tab_views(s.bound_state(&ws.id), 2026);
+        let c_tab = views.iter().find(|t| t.id == C).expect("C's tab");
+        assert!(c_tab.active);
+        assert_eq!(c_tab.status, TabStatus::Background);
+    });
+    idle_for(cx, Duration::from_millis(500));
+    assert_eq!(spawns(&w.control_log()), 1, "{}", w.control_log());
+    let live: Vec<String> = block_on(w.data.sessions(&ws.id))
+        .unwrap()
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(live, [B.to_owned()], "C did not resume");
+
+    // ── U23c: clicking a live tab (B) while resting on C attaches
+    // directly without resting or spawning another CLI
+    shell.update(cx, |s, cx| {
+        s.update_state(cx, |st| st.select_tab_by_number(2))
+    });
+    wait(cx, &shell, "re-attached to live B", |s| {
+        let c = s.live_chat()?;
+        let st = c.state();
+        (!c.is_resting() && st.session_id.as_deref() == Some(B) && st.ready && !st.replaying)
+            .then_some(())
+    });
+    assert_eq!(spawns(&w.control_log()), 1, "{}", w.control_log());
+
+    // ── U23c: cut to rest on C again, then send a message to wake C
+    // cleanly with --resume=C
+    shell.update(cx, |s, cx| {
+        s.update_state(cx, |st| st.select_tab_by_number(3))
+    });
+    wait(cx, &shell, "resting on C before waking", |s| {
+        resting_on(s, &ws.id, C)
+    });
+    assert_eq!(spawns(&w.control_log()), 1, "{}", w.control_log());
+    send(&shell, cx, "wake C from rest");
+    wait(cx, &shell, "the chat awake on C", |s| {
+        let c = s.live_chat()?;
+        let st = c.state();
+        (!c.is_resting() && st.session_id.as_deref() == Some(C) && st.ready && !st.replaying)
+            .then_some(())
+    });
+    world::wait_for("C's message at the CLI", LIMIT, || {
+        w.stdin_log().contains("wake C from rest").then_some(())
+    });
+    assert_eq!(spawns(&w.control_log()), 2, "{}", w.control_log());
+    let args = last_argv();
+    assert!(args.contains(&format!("--resume={C}")), "{args}");
+
+    // ── U23c: clicking live tab B from already-awake C attaches directly
+    // without resting
+    shell.update(cx, |s, cx| {
+        s.update_state(cx, |st| st.select_tab_by_number(2))
+    });
+    wait(
+        cx,
+        &shell,
+        "attached directly to live B from awake C",
+        |s| {
+            let c = s.live_chat()?;
+            let st = c.state();
+            (!c.is_resting() && st.session_id.as_deref() == Some(B) && st.ready && !st.replaying)
+                .then_some(())
+        },
+    );
+    assert_eq!(spawns(&w.control_log()), 2, "{}", w.control_log());
+
     // ── "+" on the awake chat: a new session, as before (no resume)
     click(cx, "tabs-new");
     let fresh = wait(cx, &shell, "a new session bound", |s| {
         let c = s.live_chat()?;
         let id = c.state().session_id.clone()?;
-        (id != A && id != B && bound(s, &ws.id).as_deref() == Some(id.as_str())).then_some(id)
+        (id != A && id != B && id != C && bound(s, &ws.id).as_deref() == Some(id.as_str()))
+            .then_some(id)
     });
     world::wait_for("the new session's CLI", LIMIT, || {
-        (spawns(&w.control_log()) == 2).then_some(())
+        (spawns(&w.control_log()) == 3).then_some(())
     });
     let args = last_argv();
     assert!(!args.contains("--resume"), "{args}");
@@ -368,13 +462,13 @@ fn a_restored_tab_starts_no_cli_until_the_user_acts_in_it() {
         resting_on(s, &ws.id, A)
     });
     idle_for(cx2, Duration::from_millis(500));
-    assert_eq!(spawns(&w.control_log()), 2, "{}", w.control_log());
+    assert_eq!(spawns(&w.control_log()), 3, "{}", w.control_log());
     click(cx2, "tabs-new");
     let fresh2 = wait(cx2, &shell2, "the second window's new session", |s| {
         let c = s.live_chat()?;
         let id = c.state().session_id.clone()?;
         (!c.is_resting()
-            && ![A, B, fresh.as_str()].contains(&id.as_str())
+            && ![A, B, C, fresh.as_str()].contains(&id.as_str())
             && bound(s, &ws.id).as_deref() == Some(id.as_str()))
         .then_some(id)
     });
@@ -383,7 +477,7 @@ fn a_restored_tab_starts_no_cli_until_the_user_acts_in_it() {
         "the resting mount booted it"
     );
     world::wait_for("the second new session's CLI", LIMIT, || {
-        (spawns(&w.control_log()) == 3).then_some(())
+        (spawns(&w.control_log()) == 4).then_some(())
     });
     let args = last_argv();
     assert!(!args.contains("--resume"), "{args}");
@@ -405,7 +499,7 @@ fn a_restored_tab_starts_no_cli_until_the_user_acts_in_it() {
         let st = c.state();
         (!c.is_resting() && st.session_id.as_deref() == Some(B) && st.ready).then_some(())
     });
-    assert_eq!(spawns(&w.control_log()), 3, "{}", w.control_log());
+    assert_eq!(spawns(&w.control_log()), 4, "{}", w.control_log());
 
     // ── a `!` command in a resting tab needs the session: it wakes the
     // chat, which resumes A (one CLI), then runs
@@ -415,7 +509,7 @@ fn a_restored_tab_starts_no_cli_until_the_user_acts_in_it() {
     wait(cx4, &shell4, "the fourth window resting on A", |s| {
         resting_on(s, &ws.id, A)
     });
-    assert_eq!(spawns(&w.control_log()), 3, "{}", w.control_log());
+    assert_eq!(spawns(&w.control_log()), 4, "{}", w.control_log());
     send(&shell4, cx4, "!echo woke");
     wait(cx4, &shell4, "the fourth window awake on A", |s| {
         let c = s.live_chat()?;
@@ -423,7 +517,7 @@ fn a_restored_tab_starts_no_cli_until_the_user_acts_in_it() {
         (!c.is_resting() && st.session_id.as_deref() == Some(A) && st.ready).then_some(())
     });
     world::wait_for("A's CLI", LIMIT, || {
-        (spawns(&w.control_log()) == 4).then_some(())
+        (spawns(&w.control_log()) == 5).then_some(())
     });
     let args = last_argv();
     assert!(args.contains(&format!("--resume={A}")), "{args}");

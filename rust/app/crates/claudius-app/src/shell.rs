@@ -1129,8 +1129,12 @@ impl Shell {
     fn load_sessions(&mut self, workspace: String, cx: &mut Context<Self>) {
         // The mounted chat's workspace reads the chat's merged list, as
         // `ChatSurface` reads `session.sessions` (U04e); the others ask the
-        // data source.
-        if let Some(slot) = self.chat.as_ref().filter(|c| c.workspace == workspace) {
+        // data source. A resting chat is unmounted and has no list of its own.
+        if let Some(slot) = self
+            .chat
+            .as_ref()
+            .filter(|c| c.workspace == workspace && !c.chat.is_resting())
+        {
             let rows = crate::chat::session_rows(&slot.chat.state().sessions);
             self.state.sessions_loaded(&workspace, rows);
             cx.notify();
@@ -1527,19 +1531,72 @@ impl Shell {
         if let Some(l) = &self.live_status {
             l.set_chat(self.chat.as_ref().map(|c| c.chat.clone()));
         }
+        let Some(ws) = self.chat.as_ref().map(|c| c.workspace.clone()) else {
+            return;
+        };
+        let bound = self
+            .state
+            .strip(&ws)
+            .and_then(|s| s.bound())
+            .map(str::to_owned);
+        let switched = self
+            .chat
+            .as_mut()
+            .and_then(|slot| slot.sync.on_strip(bound.as_deref()));
+        let Some(id) = switched else {
+            return;
+        };
+        let held = self.is_session_held(&ws, &id);
         let Some(slot) = self.chat.as_mut() else {
             return;
         };
-        let bound = self.state.strip(&slot.workspace).and_then(|s| s.bound());
-        if let Some(id) = slot.sync.on_strip(bound) {
-            // A resting chat rests on the tab instead (U23).
-            if slot.chat.is_resting() {
-                slot.chat.rest_on(&id);
-                return;
+        if !held {
+            // A tab the server doesn't hold rests — whether the chat was
+            // already resting (U23) or awake on another tab (U23c).
+            if !slot.chat.is_resting() {
+                let sessions = slot.chat.state().sessions.clone();
+                if !sessions.is_empty() {
+                    let rows = crate::chat::session_rows(&sessions);
+                    self.state.sessions_loaded(&ws, rows);
+                }
             }
-            let seq = slot.chat.act(move |s, env| s.switch_session(&id, env));
+            let seq = slot.chat.rest_on(&id);
             slot.sync.switching(seq);
+            if matches!(
+                self.state.route(),
+                Route::Workspace {
+                    id: route_ws,
+                    page: WorkspacePage::Chat { session: Some(_) },
+                } if route_ws == &ws
+            ) {
+                let _ = self.state.replace_location(&format!("/{ws}"));
+            }
+            return;
         }
+        let seq = slot.chat.switch_to(&id);
+        slot.sync.switching(seq);
+    }
+
+    /// Whether the server currently holds `id` live in `workspace`: prefers
+    /// the awake chat's merged list when populated (fresher than the async
+    /// `ShellChange::Sessions` copy), falling back to [`ShellState`].
+    fn is_session_held(&self, workspace: &str, id: &str) -> bool {
+        if let Some(slot) = self
+            .chat
+            .as_ref()
+            .filter(|c| c.workspace == workspace && !c.chat.is_resting())
+        {
+            let st = slot.chat.state();
+            if st.session_id.as_deref() == Some(id) {
+                return true;
+            }
+            if !st.sessions.is_empty() {
+                return crate::chat::session_rows(&st.sessions)
+                    .iter()
+                    .any(|s| s.id == id && s.status.is_some());
+            }
+        }
+        self.state.is_session_held(workspace, id)
     }
 
     fn mount_chat(&mut self, ws: &str, cx: &mut Context<Self>) {
@@ -1622,10 +1679,11 @@ impl Shell {
                 cx.notify();
             }
             Some(ChatEffect::ReplaceUrl { url }) => {
-                let on_chat = matches!(
-                    self.state.route(),
-                    Route::Workspace { id, page: WorkspacePage::Chat { .. } } if id == ws
-                );
+                let on_chat = !slot.chat.is_resting()
+                    && matches!(
+                        self.state.route(),
+                        Route::Workspace { id, page: WorkspacePage::Chat { .. } } if id == ws
+                    );
                 if on_chat && let Some(path) = url.strip_prefix(PAGE_ORIGIN) {
                     let effects = self.state.replace_location(path);
                     self.run(effects, cx);

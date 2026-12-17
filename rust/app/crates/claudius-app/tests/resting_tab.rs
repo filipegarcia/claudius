@@ -170,3 +170,15 @@ fn the_picture_is_the_replay_of_the_transcript() {
     assert!(empty.ready && !empty.replaying);
     assert_eq!(empty.session_id.as_deref(), Some(B));
 }
+
+#[test]
+fn is_session_held_distinguishes_live_rows_from_cold_ones() {
+    let s = live(
+        tabs(&[A, B], Some(A)),
+        vec![row(A, None), row(B, Some(LiveStatus::Idle))],
+    );
+    assert!(!s.is_session_held(W1, A), "disk-only row is not held");
+    assert!(s.is_session_held(W1, B), "live row is held");
+    assert!(!s.is_session_held(W1, "missing"), "unknown id is not held");
+    assert!(!s.is_session_held(W2, B), "other workspace is not loaded");
+}
