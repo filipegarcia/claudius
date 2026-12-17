@@ -13,9 +13,13 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+base64 = "0.22"
 serde_json.workspace = true
+sha2 = "0.11"
 
 [dev-dependencies]
 # Drift test parses electron-builder.yml with claudius_core::yaml.
 claudius-core.workspace = true
+# Manifest round-trip test verifies claudius-self-update's parser accepts our YAML.
+claudius-self-update.workspace = true
 tempfile = "3"

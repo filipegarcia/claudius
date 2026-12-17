@@ -6,7 +6,9 @@ use std::path::PathBuf;
 
 use anyhow::{Context, bail};
 
+use crate::archive::{ArchiveConfig, DEFAULT_ARCHIVE_PREFIX, MacArch, build_ditto_command};
 use crate::bundle::{BundleConfig, assemble};
+use crate::manifest::UpdateManifest;
 use crate::plist::{
     DEFAULT_APP_NAME, DEFAULT_BUNDLE_ID, DEFAULT_CATEGORY, DEFAULT_COPYRIGHT,
     DEFAULT_MIN_SYSTEM_VERSION, read_package_metadata,
@@ -20,6 +22,8 @@ pub const USAGE: &str = "\
 Usage: claudius-bundle --app-bin <PATH> --out-dir <DIR> (--version <VER> | --package-json <PATH>) [OPTIONS]
        claudius-bundle sign <BUNDLE.app> [SIGN OPTIONS]
        claudius-bundle entitlements (native | cli) [--out <PATH>]
+       claudius-bundle archive <BUNDLE.app> --out-dir <DIR> (--version <VER> | --package-json <PATH>) [ARCHIVE OPTIONS]
+       claudius-bundle manifest <ARCHIVE.zip> (--version <VER> | --package-json <PATH>) [--out <PATH>] [MANIFEST OPTIONS]
 
 Assemble required:
   --app-bin <PATH>             Built claudius-app executable
@@ -54,6 +58,24 @@ Sign options (subcommand `sign <BUNDLE.app>`):
   --verify                     Run `codesign --verify --deep --strict --verbose=2` after signing
   --dry-run                    Print planned codesign commands without executing them
 
+Archive options (subcommand `archive <BUNDLE.app>`):
+  --out-dir <DIR>              Directory where Claudius-Native-<ver>-mac-<arch>.zip is written
+  --version <VER>              Release version (or use --package-json)
+  --package-json <PATH>        Read version from package.json
+  --arch <ARCH>                Target arch: arm64 or x64 (default: host arch)
+  --prefix <NAME>              Archive filename prefix (default: \"Claudius-Native\")
+  --manifest <PATH>            Also write single-arch YAML manifest to <PATH>
+  --release-date <ISO8601>     Manifest releaseDate (default: current UTC time)
+  --overwrite, -f              Replace an existing zip archive
+  --dry-run                    Print planned ditto command without executing it
+
+Manifest options (subcommand `manifest <ARCHIVE.zip>`):
+  --version <VER>              Release version (or use --package-json)
+  --package-json <PATH>        Read version from package.json
+  --out <PATH>                 Write YAML manifest to <PATH> (default: stdout)
+  --url <FILENAME>             Override asset url/path field (default: basename of archive)
+  --release-date <ISO8601>     Manifest releaseDate (default: current UTC time)
+
 General:
   --help, -h                   Print this help message
 ";
@@ -73,6 +95,25 @@ pub struct SignCliConfig {
     pub dry_run: bool,
 }
 
+/// Parsed configuration for `claudius-bundle archive`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArchiveCliConfig {
+    pub archive: ArchiveConfig,
+    pub manifest_out: Option<PathBuf>,
+    pub release_date: Option<String>,
+    pub dry_run: bool,
+}
+
+/// Parsed configuration for `claudius-bundle manifest`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManifestCliConfig {
+    pub archive_path: PathBuf,
+    pub version: String,
+    pub url: Option<String>,
+    pub release_date: Option<String>,
+    pub out: Option<PathBuf>,
+}
+
 /// Parsed CLI command.
 #[derive(Clone, Debug)]
 pub enum CliAction {
@@ -83,6 +124,8 @@ pub enum CliAction {
         kind: EntitlementsKind,
         out: Option<PathBuf>,
     },
+    Archive(Box<ArchiveCliConfig>),
+    Manifest(Box<ManifestCliConfig>),
 }
 
 fn next_value(args: &mut impl Iterator<Item = OsString>, flag: &str) -> anyhow::Result<OsString> {
@@ -125,6 +168,14 @@ where
             "entitlements" => {
                 iter.next();
                 return parse_entitlements_args(&mut iter);
+            }
+            "archive" => {
+                iter.next();
+                return parse_archive_args(&mut iter);
+            }
+            "manifest" => {
+                iter.next();
+                return parse_manifest_args(&mut iter);
             }
             _ => {}
         }
@@ -309,6 +360,131 @@ fn parse_entitlements_args(iter: &mut impl Iterator<Item = OsString>) -> anyhow:
     Ok(CliAction::Entitlements { kind, out })
 }
 
+fn parse_archive_args(iter: &mut impl Iterator<Item = OsString>) -> anyhow::Result<CliAction> {
+    let mut bundle_dir: Option<PathBuf> = None;
+    let mut out_dir: Option<PathBuf> = None;
+    let mut version: Option<String> = None;
+    let mut package_json: Option<PathBuf> = None;
+    let mut arch: Option<MacArch> = None;
+    let mut prefix = DEFAULT_ARCHIVE_PREFIX.to_owned();
+    let mut manifest_out: Option<PathBuf> = None;
+    let mut release_date: Option<String> = None;
+    let mut overwrite = false;
+    let mut dry_run = false;
+
+    while let Some(arg) = iter.next() {
+        let Some(flag) = arg.to_str() else {
+            if bundle_dir.is_none() {
+                bundle_dir = Some(PathBuf::from(arg));
+                continue;
+            }
+            bail!("non-UTF-8 argument: {arg:?}");
+        };
+        match flag {
+            "-h" | "--help" => return Ok(CliAction::Help),
+            "-f" | "--overwrite" => overwrite = true,
+            "--dry-run" => dry_run = true,
+            "--out-dir" => out_dir = Some(PathBuf::from(next_value(iter, flag)?)),
+            "--version" => version = Some(next_string(iter, flag)?),
+            "--package-json" => package_json = Some(PathBuf::from(next_value(iter, flag)?)),
+            "--arch" => arch = Some(MacArch::parse(&next_string(iter, flag)?)?),
+            "--prefix" => prefix = next_string(iter, flag)?,
+            "--manifest" => manifest_out = Some(PathBuf::from(next_value(iter, flag)?)),
+            "--release-date" => release_date = Some(next_string(iter, flag)?),
+            other if other.starts_with('-') => {
+                bail!("unknown archive argument: {other}\n\n{USAGE}")
+            }
+            _ => {
+                if bundle_dir.is_some() {
+                    bail!("unexpected extra positional argument for archive: {flag}\n\n{USAGE}");
+                }
+                bundle_dir = Some(PathBuf::from(arg));
+            }
+        }
+    }
+
+    let bundle_dir = bundle_dir
+        .ok_or_else(|| anyhow::anyhow!("archive requires a <BUNDLE.app> path\n\n{USAGE}"))?;
+    let out_dir = out_dir.context("archive requires --out-dir <DIR>")?;
+    let version = resolve_version(version, package_json.as_deref())?;
+    let arch = match arch {
+        Some(a) => a,
+        None => MacArch::host()?,
+    };
+
+    let mut archive = ArchiveConfig::new(bundle_dir, out_dir, version, arch);
+    archive.prefix = prefix;
+    archive.overwrite = overwrite;
+
+    Ok(CliAction::Archive(Box::new(ArchiveCliConfig {
+        archive,
+        manifest_out,
+        release_date,
+        dry_run,
+    })))
+}
+
+fn parse_manifest_args(iter: &mut impl Iterator<Item = OsString>) -> anyhow::Result<CliAction> {
+    let mut archive_path: Option<PathBuf> = None;
+    let mut version: Option<String> = None;
+    let mut package_json: Option<PathBuf> = None;
+    let mut url: Option<String> = None;
+    let mut release_date: Option<String> = None;
+    let mut out: Option<PathBuf> = None;
+
+    while let Some(arg) = iter.next() {
+        let Some(flag) = arg.to_str() else {
+            if archive_path.is_none() {
+                archive_path = Some(PathBuf::from(arg));
+                continue;
+            }
+            bail!("non-UTF-8 argument: {arg:?}");
+        };
+        match flag {
+            "-h" | "--help" => return Ok(CliAction::Help),
+            "--version" => version = Some(next_string(iter, flag)?),
+            "--package-json" => package_json = Some(PathBuf::from(next_value(iter, flag)?)),
+            "--url" => url = Some(next_string(iter, flag)?),
+            "--release-date" => release_date = Some(next_string(iter, flag)?),
+            "--out" => out = Some(PathBuf::from(next_value(iter, flag)?)),
+            other if other.starts_with('-') => {
+                bail!("unknown manifest argument: {other}\n\n{USAGE}")
+            }
+            _ => {
+                if archive_path.is_some() {
+                    bail!("unexpected extra positional argument for manifest: {flag}\n\n{USAGE}");
+                }
+                archive_path = Some(PathBuf::from(arg));
+            }
+        }
+    }
+
+    let archive_path = archive_path
+        .ok_or_else(|| anyhow::anyhow!("manifest requires an <ARCHIVE.zip> path\n\n{USAGE}"))?;
+    let version = resolve_version(version, package_json.as_deref())?;
+
+    Ok(CliAction::Manifest(Box::new(ManifestCliConfig {
+        archive_path,
+        version,
+        url,
+        release_date,
+        out,
+    })))
+}
+
+fn resolve_version(
+    version: Option<String>,
+    package_json: Option<&std::path::Path>,
+) -> anyhow::Result<String> {
+    if let Some(v) = version {
+        return Ok(v);
+    }
+    if let Some(path) = package_json {
+        return Ok(read_package_metadata(path)?.version);
+    }
+    bail!("--version or --package-json is required\n\n{USAGE}")
+}
+
 /// Executes the CLI with the given argv.
 pub fn run<I, S>(args: I) -> anyhow::Result<()>
 where
@@ -340,7 +516,45 @@ where
             }
             Ok(())
         }
+        CliAction::Archive(cli_cfg) => run_archive(&cli_cfg),
+        CliAction::Manifest(cli_cfg) => run_manifest(&cli_cfg),
     }
+}
+
+fn run_archive(cli_cfg: &ArchiveCliConfig) -> anyhow::Result<()> {
+    let cmd = build_ditto_command(&cli_cfg.archive)?;
+    if cli_cfg.dry_run {
+        println!("{}", cmd.shell_display());
+        return Ok(());
+    }
+    let archive_path = cmd.execute(cli_cfg.archive.overwrite)?;
+    println!("{}", archive_path.display());
+
+    if let Some(manifest_path) = &cli_cfg.manifest_out {
+        let manifest = UpdateManifest::from_archive_file(
+            &cli_cfg.archive.version,
+            &archive_path,
+            None,
+            cli_cfg.release_date.clone(),
+        )?;
+        manifest.write_to(manifest_path)?;
+    }
+    Ok(())
+}
+
+fn run_manifest(cli_cfg: &ManifestCliConfig) -> anyhow::Result<()> {
+    let manifest = UpdateManifest::from_archive_file(
+        &cli_cfg.version,
+        &cli_cfg.archive_path,
+        cli_cfg.url.clone(),
+        cli_cfg.release_date.clone(),
+    )?;
+    if let Some(path) = &cli_cfg.out {
+        manifest.write_to(path)?;
+    } else {
+        print!("{}", manifest.render_yaml()?);
+    }
+    Ok(())
 }
 
 fn run_sign(cli_cfg: &SignCliConfig) -> anyhow::Result<()> {
@@ -583,5 +797,83 @@ mod tests {
                 out: Some(_)
             }
         ));
+    }
+
+    #[test]
+    fn parses_archive_subcommand() {
+        let action = parse_args([
+            "claudius-bundle",
+            "archive",
+            "/tmp/Claudius Native.app",
+            "--out-dir",
+            "/tmp/release",
+            "--version",
+            "0.3.330",
+            "--arch",
+            "arm64",
+            "--manifest",
+            "/tmp/release/latest-native-mac.yml",
+            "--release-date",
+            "2026-12-07T04:00:00.000Z",
+            "--overwrite",
+            "--dry-run",
+        ])
+        .unwrap();
+
+        let CliAction::Archive(cfg) = action else {
+            panic!("expected Archive");
+        };
+        assert_eq!(
+            cfg.archive.bundle_dir,
+            PathBuf::from("/tmp/Claudius Native.app")
+        );
+        assert_eq!(cfg.archive.out_dir, PathBuf::from("/tmp/release"));
+        assert_eq!(cfg.archive.version, "0.3.330");
+        assert_eq!(cfg.archive.arch, MacArch::Arm64);
+        assert_eq!(cfg.archive.prefix, DEFAULT_ARCHIVE_PREFIX);
+        assert!(cfg.archive.overwrite);
+        assert!(cfg.dry_run);
+        assert_eq!(
+            cfg.manifest_out,
+            Some(PathBuf::from("/tmp/release/latest-native-mac.yml"))
+        );
+        assert_eq!(
+            cfg.release_date.as_deref(),
+            Some("2026-12-07T04:00:00.000Z")
+        );
+    }
+
+    #[test]
+    fn parses_manifest_subcommand() {
+        let action = parse_args([
+            "claudius-bundle",
+            "manifest",
+            "/tmp/release/Claudius-Native-0.3.330-mac-x64.zip",
+            "--version",
+            "0.3.330",
+            "--out",
+            "/tmp/release/latest-native-mac.yml",
+            "--release-date",
+            "2026-12-07T04:00:00.000Z",
+        ])
+        .unwrap();
+
+        let CliAction::Manifest(cfg) = action else {
+            panic!("expected Manifest");
+        };
+        assert_eq!(
+            cfg.archive_path,
+            PathBuf::from("/tmp/release/Claudius-Native-0.3.330-mac-x64.zip")
+        );
+        assert_eq!(cfg.version, "0.3.330");
+        assert_eq!(cfg.url, None);
+        assert_eq!(
+            cfg.release_date.as_deref(),
+            Some("2026-12-07T04:00:00.000Z")
+        );
+        assert_eq!(
+            cfg.out,
+            Some(PathBuf::from("/tmp/release/latest-native-mac.yml"))
+        );
     }
 }
