@@ -20,6 +20,9 @@ export type ScopeFile = {
   strandedDefaults?: string[];
   /** With `strandedDefaults`: the `~`-relative config folder in use. */
   configDirDisplay?: string;
+  /** Mirrors `lib/server/claudemd.ts` (CC 2.1.352) — `CLAUDE_CONFIG_DIR`
+   * starts with `~`, which isn't expanded. */
+  configDirTilde?: { value: string; suggested?: string };
   /**
    * Mirrors `lib/server/claudemd.ts` (CC 2.1.335) — the file's encoding.
    * UTF-8 / UTF-8+BOM / UTF-16LE round-trip; "unsupported" can't be saved.

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getActiveProfile } from "@/lib/server/accounts-store";
-import { strandedDefaultInstructions } from "@/lib/server/claude-config-dir";
+import { configDirTilde, strandedDefaultInstructions } from "@/lib/server/claude-config-dir";
 import {
   ClaudeMdEncodingError,
   readScope,
@@ -39,7 +39,10 @@ export async function GET(req: Request) {
   // engine loads them.
   const [all, profile] = await Promise.all([readAllScopes(cwd), getActiveProfile().catch(() => null)]);
   const stranded = profile ? [] : await strandedDefaultInstructions();
-  return NextResponse.json({ cwd, scopes: withConfigDirNotice(all, stranded) });
+  // CC 2.1.352 — warn when CLAUDE_CONFIG_DIR starts with `~` (not expanded).
+  // Same profile gate: a profile session gets its own absolute config dir.
+  const tilde = profile ? null : configDirTilde();
+  return NextResponse.json({ cwd, scopes: withConfigDirNotice(all, stranded, tilde) });
 }
 
 type PutBody = {
