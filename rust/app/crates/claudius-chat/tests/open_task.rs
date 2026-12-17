@@ -1,21 +1,24 @@
-//! U28a in a headless GPUI window (`TestAppContext`, CoreText): the rail's
-//! "Earlier in this session" → Open (`openTaskInTranscript`,
-//! TaskBlock.tsx:88-97) opens the Task card of that Agent call and brings
-//! its row into view; an open card stays open; an id with no Task card on
-//! the list does nothing. macOS (the CoreText text system).
+//! U28a / U28a1 in a headless GPUI window (`TestAppContext`, CoreText): the
+//! rail's "Earlier in this session" → Open (`openTaskInTranscript`,
+//! TaskBlock.tsx:88-97) opens the Task card of that Agent call and centers
+//! the card in the viewport (`scrollIntoView({ block: "center" })`), clamped
+//! within the list's scroll bounds; an open card stays open; an id with no
+//! Task card on the list does nothing. macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
 use std::sync::Arc;
 
 use claudius_chat::cards::Card;
-use claudius_chat::fixture::{DEMO_START_MS, FixtureTranscripts, ids};
+use claudius_chat::fixture::{DEMO_START_MS, EventLine, FixtureTranscripts, ids};
 use claudius_chat::rows::{AssistantBlock, Row};
+use claudius_chat::script::Script;
 use claudius_chat::verbose::Verbose;
 use claudius_chat::{TranscriptSource, TranscriptView};
 use claudius_gpui_theme::ThemeName;
 use gpui::{Entity, ListOffset, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use gpui_apple::AppleTextSystem;
+use serde_json::json;
 
 fn app() -> TestAppContext {
     let cx = TestAppContext::build_with_text_system(
@@ -47,6 +50,24 @@ fn open(app: &mut TestAppContext) -> (Entity<TranscriptView>, &mut VisualTestCon
     let source: Arc<dyn TranscriptSource> = FixtureTranscripts::builtin();
     let (view, cx) = app.add_window_view(|_, cx| {
         let mut v = TranscriptView::new(source, ids::CARDS, ThemeName::Dark, cx);
+        v.set_now(DEMO_START_MS + 3_600_000.0, cx);
+        v
+    });
+    cx.simulate_resize(size(px(900.), px(500.)));
+    settle(cx);
+    (view, cx)
+}
+
+/// Opens a custom scripted transcript in a short window.
+fn open_lines<'a>(
+    app: &'a mut TestAppContext,
+    lines: &[EventLine],
+) -> (Entity<TranscriptView>, &'a mut VisualTestContext) {
+    let src = FixtureTranscripts::new();
+    src.insert("s", lines);
+    let source: Arc<dyn TranscriptSource> = Arc::new(src);
+    let (view, cx) = app.add_window_view(|_, cx| {
+        let mut v = TranscriptView::new(source, "s", ThemeName::Dark, cx);
         v.set_now(DEMO_START_MS + 3_600_000.0, cx);
         v
     });
@@ -100,7 +121,7 @@ fn open_task(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, id: &str
 }
 
 #[test]
-fn open_opens_the_task_card_and_scrolls_its_row_to_the_top() {
+fn open_opens_the_task_card_and_centers_it() {
     let mut app = app();
     let (view, cx) = open(&mut app);
     // At the bottom, the cards closed (TaskBlock is collapsed by default).
@@ -117,15 +138,13 @@ fn open_opens_the_task_card_and_scrolls_its_row_to_the_top() {
     assert!(open_task(&view, cx, "toolu_C19"));
     let (ix, now_open) = card(&view, cx, "toolu_C19");
     assert!(now_open, "Open expands the card (setOpen(true))");
-    // Its row at the top, as far as the list scrolls: the last rows are
-    // shorter than the window, so the list stops at its end.
     let at = top(&view, cx);
     assert!(at.item_ix <= ix, "{at:?}");
     let row = cx.update(|_, cx| view.read(cx).list_state().bounds_for_item(ix));
     let list = cx.update(|_, cx| view.read(cx).list_state().viewport_bounds());
     let row = row.expect("the row is laid out");
     assert!(
-        row.top() >= list.top() && row.top() < list.bottom(),
+        row.bottom() > list.top() && row.top() < list.bottom(),
         "{row:?} in {list:?}"
     );
     assert!(
@@ -155,18 +174,165 @@ fn open_keeps_an_ultra_verbose_card_open() {
         !cx.update(|_, cx| view.read(cx).options().toggled.contains(&key)),
         "no toggle recorded against the level's default"
     );
-    assert_eq!(
-        top(&view, cx),
+    // Centered rather than pinned to the row's top at the list's top.
+    let at = top(&view, cx);
+    assert_ne!(
+        at,
         ListOffset {
             item_ix: ix,
-            offset_in_item: px(0.)
+            offset_in_item: px(0.),
         },
-        "its row at the top of the list"
+        "card should be centered, not pinned at its row's top: {at:?}"
     );
     assert!(
         cx.update(|_, cx| !view.read(cx).list_state().is_following_tail()),
         "the list stopped following the tail"
     );
+}
+
+#[test]
+fn open_centers_a_task_card_partway_down_a_tall_row() {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    for i in 0..4 {
+        s.user(&format!("Earlier prompt {i}"))
+            .text(&format!("m_pre_{i}"), &format!("Earlier reply {i}."));
+    }
+    // One tall assistant row with many tool cards before and after the Task
+    // card, so the Task card sits partway down a row much taller than the
+    // 500 px viewport.
+    s.user("Run the big batch");
+    for i in 0..12 {
+        let id = format!("toolu_pre_{i}");
+        s.tool(
+            "m_tall",
+            &id,
+            "Read",
+            json!({"file_path": format!("/src/pre_{i}.rs")}),
+        )
+        .tool_result(&id, "contents", false);
+    }
+    s.tool(
+        "m_tall",
+        "toolu_mid",
+        "Task",
+        json!({
+            "description": "Inspect middle section",
+            "prompt": "Check the middle files",
+            "subagent_type": "Explore"
+        }),
+    )
+    .sub_text("toolu_mid", "sm_mid", "Checked the middle files.")
+    .tool_result("toolu_mid", "Middle files look good.", false);
+    for i in 0..12 {
+        let id = format!("toolu_post_{i}");
+        s.tool(
+            "m_tall",
+            &id,
+            "Read",
+            json!({"file_path": format!("/src/post_{i}.rs")}),
+        )
+        .tool_result(&id, "contents", false);
+    }
+    for i in 0..4 {
+        s.user(&format!("Later prompt {i}"))
+            .text(&format!("m_post_{i}"), &format!("Later reply {i}."));
+    }
+    let lines = s.lines();
+
+    let mut app = app();
+    let (view, cx) = open_lines(&mut app, &lines);
+    let (ix, was_open) = card(&view, cx, "toolu_mid");
+    assert!(!was_open);
+
+    assert!(open_task(&view, cx, "toolu_mid"));
+    assert!(card(&view, cx, "toolu_mid").1, "Task card opened");
+
+    let at = top(&view, cx);
+    assert_eq!(at.item_ix, ix, "scrolled inside the tall row: {at:?}");
+    assert!(
+        at.offset_in_item > px(100.),
+        "scrolled partway down the tall row rather than stopping at its top: {at:?}"
+    );
+    let card_bounds = cx
+        .debug_bounds("task-block")
+        .expect("opened Task card is drawn");
+    let list_bounds = cx.update(|_, cx| view.read(cx).list_state().viewport_bounds());
+    let card_center = f32::from(card_bounds.top() + card_bounds.size.height * 0.5);
+    let view_center = f32::from(list_bounds.top() + list_bounds.size.height * 0.5);
+    assert!(
+        (card_center - view_center).abs() <= 2.0,
+        "Task card center ({card_center}) should align with viewport center ({view_center}); card={card_bounds:?}, list={list_bounds:?}"
+    );
+}
+
+#[test]
+fn open_clamps_near_top_and_bottom_of_list() {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    // Top Task card in the very first turn.
+    s.user("First turn")
+        .tool(
+            "m_top",
+            "toolu_top",
+            "Task",
+            json!({
+                "description": "Top task",
+                "prompt": "Run at top",
+                "subagent_type": "Explore"
+            }),
+        )
+        .sub_text("toolu_top", "sm_top", "Top result.")
+        .tool_result("toolu_top", "Top done.", false);
+    // Middle filler so the list is much taller than the 500 px viewport.
+    for i in 0..10 {
+        s.user(&format!("Middle prompt {i}")).text(
+            &format!("m_mid_{i}"),
+            &format!("Middle reply {i}.\n\nLine 2.\n\nLine 3."),
+        );
+    }
+    // Bottom Task card in the very last turn.
+    s.user("Last turn")
+        .tool(
+            "m_bot",
+            "toolu_bot",
+            "Task",
+            json!({
+                "description": "Bottom task",
+                "prompt": "Run at bottom",
+                "subagent_type": "Explore"
+            }),
+        )
+        .sub_text("toolu_bot", "sm_bot", "Bottom result.")
+        .tool_result("toolu_bot", "Bottom done.", false);
+    let lines = s.lines();
+
+    let mut app = app();
+    let (view, cx) = open_lines(&mut app, &lines);
+
+    // Near the top: centering wants to scroll above 0 and must clamp to 0.
+    assert!(open_task(&view, cx, "toolu_top"));
+    assert!(card(&view, cx, "toolu_top").1);
+    assert_eq!(
+        top(&view, cx),
+        ListOffset {
+            item_ix: 0,
+            offset_in_item: px(0.),
+        },
+        "clamped cleanly to the top of the list"
+    );
+    assert!(cx.debug_bounds("task-block").is_some());
+
+    // Near the bottom: centering wants to scroll past the end and must clamp
+    // to the end of the list.
+    assert!(open_task(&view, cx, "toolu_bot"));
+    assert!(card(&view, cx, "toolu_bot").1);
+    assert_eq!(
+        cx.update(|_, cx| view.read(cx).list_state().is_scrolled_to_end()),
+        Some(true),
+        "clamped cleanly to the bottom of the list"
+    );
+    assert!(cx.debug_bounds("task-block").is_some());
 }
 
 #[test]

@@ -58,11 +58,12 @@ use gpui_kit::component::text::{MarkdownExtensions, TextView, TextViewState, Tex
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor, BoxShadow, Context, Div, Entity,
-    FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image, ImageFormat,
+    AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor, Bounds, BoxShadow, Context, Div,
+    Entity, FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image, ImageFormat,
     InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, MouseButton,
-    ObjectFit, ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Subscription, Task, Window, div, img, list, point, px, relative,
+    ObjectFit, ParentElement as _, Pixels, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task, Window,
+    div, img, list, point, px, relative,
 };
 
 use crate::cards::{Card, CardKind, FileLink};
@@ -348,6 +349,25 @@ pub enum RowAction {
 /// one (`None` for what a reply or a frame does).
 pub type RowActionHandler = Box<dyn Fn(&RowAction, Option<&mut Window>, &mut App)>;
 
+/// Pending Task card to center in the list viewport after its row lays out
+/// (U28a1, `scrollIntoView({ block: "center" })`).
+struct PendingCenter {
+    token: u64,
+    tool_use_id: String,
+    passes_left: u8,
+    last_top: Option<ListOffset>,
+}
+
+/// Signed vertical scroll delta (in px) to align a card's vertical center
+/// with the viewport's vertical center (`scrollIntoView({ block: "center" })`).
+/// Positive scrolls down (moves the card up); negative scrolls up (moves the
+/// card down).
+fn center_scroll_delta(card_top: f32, card_height: f32, view_top: f32, view_height: f32) -> f32 {
+    let card_center = card_top + card_height * 0.5;
+    let view_center = view_top + view_height * 0.5;
+    card_center - view_center
+}
+
 /// The transcript of one session.
 pub struct TranscriptView {
     source: Arc<dyn TranscriptSource>,
@@ -427,6 +447,10 @@ pub struct TranscriptView {
     on_row_action: Option<RowActionHandler>,
     /// Every row action so far (the tests read them).
     row_actions: Vec<RowAction>,
+    /// Monotonic token for [`Self::pending_center`].
+    center_gen: u64,
+    /// Task card awaiting prepaint bounds so it can be centered (U28a1).
+    pending_center: Option<PendingCenter>,
     _listen: Task<()>,
     _escape: Subscription,
 }
@@ -522,6 +546,8 @@ impl TranscriptView {
             dialog_focus: cx.focus_handle(),
             on_row_action: None,
             row_actions: Vec::new(),
+            center_gen: 0,
+            pending_center: None,
             _listen: listen,
             _escape: escape,
         };
@@ -956,6 +982,7 @@ impl TranscriptView {
 
     /// Scrolls to the bottom and follows the tail again.
     pub fn jump_to_latest(&mut self, cx: &mut Context<Self>) {
+        self.pending_center = None;
         self.list.set_follow_mode(FollowMode::Tail);
         cx.notify();
     }
@@ -975,6 +1002,7 @@ impl TranscriptView {
         else {
             return;
         };
+        self.pending_center = None;
         self.list.scroll_to(ListOffset {
             item_ix: ix,
             offset_in_item: px(0.),
@@ -983,17 +1011,19 @@ impl TranscriptView {
     }
 
     /// The rail's "Earlier in this session" → Open (`openTaskInTranscript`,
-    /// U28a): the Task card of that Agent tool-use id opens
+    /// U28a / U28a1): the Task card of that Agent tool-use id opens
     /// (TaskBlock.tsx:88-97, `setOpen(true)`: an open card stays open) and
-    /// its row comes into view, at the top of the list (the TS centers the
-    /// card itself, `scrollIntoView({ block: "center" })`). Stops following
-    /// the tail as [`Self::jump_to_message`] does. A card not on the list
-    /// (an older page, a level that hides it) does nothing, as no mounted
-    /// `TaskBlock` hears the event; whether one was found.
+    /// centers in the viewport (`scrollIntoView({ block: "center" })`),
+    /// clamped within the list's scroll bounds. Stops following the tail as
+    /// [`Self::jump_to_message`] does. A card not on the list (an older
+    /// page, a level that hides it) does nothing, as no mounted `TaskBlock`
+    /// hears the event; whether one was found.
     pub fn open_task(&mut self, tool_use_id: &str, cx: &mut Context<Self>) -> bool {
-        let Some((_, key, open)) = self.task_card(tool_use_id) else {
+        let Some((old_ix, key, open)) = self.task_card(tool_use_id) else {
             return false;
         };
+        let was_visible = self.row_visible(old_ix);
+        self.list.pause_following_tail();
         if !open {
             self.toggle(key, cx);
         }
@@ -1001,12 +1031,91 @@ impl TranscriptView {
         let Some((ix, _, _)) = self.task_card(tool_use_id) else {
             return false;
         };
-        self.list.scroll_to(ListOffset {
-            item_ix: ix,
-            offset_in_item: px(0.),
+        if !was_visible || ix != old_ix {
+            self.list.scroll_to(ListOffset {
+                item_ix: ix,
+                offset_in_item: px(0.),
+            });
+        }
+        self.center_gen = self.center_gen.wrapping_add(1);
+        self.pending_center = Some(PendingCenter {
+            token: self.center_gen,
+            tool_use_id: tool_use_id.to_owned(),
+            passes_left: 2,
+            last_top: None,
         });
         cx.notify();
         true
+    }
+
+    /// Whether row `ix` currently intersects the list's viewport.
+    fn row_visible(&self, ix: usize) -> bool {
+        let vp = self.list.viewport_bounds();
+        if vp.size.height <= px(0.) {
+            return false;
+        }
+        self.list
+            .bounds_for_item(ix)
+            .is_some_and(|b| b.bottom() > vp.top() && b.top() < vp.bottom())
+    }
+
+    /// The generation token if `tool_use_id` is currently waiting to be
+    /// centered after its Task card's prepaint (U28a1).
+    pub(super) fn centering_task_token(&self, tool_use_id: &str) -> Option<u64> {
+        self.pending_center
+            .as_ref()
+            .filter(|p| p.tool_use_id == tool_use_id)
+            .map(|p| p.token)
+    }
+
+    /// Applies the vertical scroll adjustment needed to center the probed
+    /// Task card in the list viewport, clamping cleanly at the list's ends
+    /// (U28a1).
+    pub(super) fn center_task_bounds(
+        &mut self,
+        token: u64,
+        card_bounds: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pending) = self.pending_center.as_mut() else {
+            return;
+        };
+        if pending.token != token {
+            return;
+        }
+        let viewport = self.list.viewport_bounds();
+        if viewport.size.height <= px(0.) {
+            self.pending_center = None;
+            return;
+        }
+        let delta = center_scroll_delta(
+            f32::from(card_bounds.top()),
+            f32::from(card_bounds.size.height),
+            f32::from(viewport.top()),
+            f32::from(viewport.size.height),
+        );
+        let current_top = self.list.logical_scroll_top();
+        let at_top = current_top
+            == ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.),
+            };
+        let at_bottom = self.list.is_scrolled_to_end() == Some(true);
+        if delta.abs() <= 0.5
+            || (delta < 0. && at_top)
+            || (delta > 0. && at_bottom)
+            || pending.last_top == Some(current_top)
+            || pending.passes_left == 0
+        {
+            self.pending_center = None;
+            return;
+        }
+        pending.last_top = Some(current_top);
+        pending.passes_left -= 1;
+        // Keep tail-following paused even when scrolling downward.
+        self.list.pause_following_tail();
+        self.list.scroll_by(px(delta));
+        cx.notify();
     }
 
     /// The row, toggle key and open state of the Task card for
@@ -1161,6 +1270,7 @@ impl TranscriptView {
         let t = &self.transcript;
         if !t.replaying && Some(&t.last_user_uuid) != self.anchored_user.as_ref() {
             if self.anchored_user.is_some() {
+                self.pending_center = None;
                 self.list.set_follow_mode(FollowMode::Tail);
             }
             self.anchored_user = Some(t.last_user_uuid.clone());
@@ -2868,5 +2978,18 @@ mod tests {
         assert!(g.stuck(top(6, 99.)));
         assert!(!g.stuck(top(7, 0.)));
         assert!(!g.stuck(top(8, 0.)));
+    }
+
+    #[test]
+    fn center_scroll_delta_aligns_card_center_with_viewport_center() {
+        // Card above center: scroll up (negative delta) to move card down.
+        assert_eq!(center_scroll_delta(20., 100., 0., 500.), -180.);
+        // Card below center (e.g. partway down a tall row): scroll down
+        // (positive delta) to move card up.
+        assert_eq!(center_scroll_delta(800., 100., 0., 500.), 600.);
+        // Already centered in a viewport offset from window top.
+        assert_eq!(center_scroll_delta(250., 100., 50., 500.), 0.);
+        // Card taller than the viewport still aligns centers.
+        assert_eq!(center_scroll_delta(100., 700., 0., 500.), 200.);
     }
 }
