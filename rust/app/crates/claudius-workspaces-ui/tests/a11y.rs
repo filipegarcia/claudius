@@ -429,19 +429,29 @@ fn the_model_list_is_a_listbox_of_options_that_say_which_is_selected() {
     let mut app = app();
     let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
     ui.click("ws-form-model");
+    // ModelPicker.tsx:366-367: floating dialog panel.
+    assert_eq!(
+        ui.named("model-picker-panel"),
+        (
+            Some(Role::Dialog),
+            Some("Model and effort picker".to_owned())
+        )
+    );
     // ModelPicker.tsx:397.
     assert_eq!(
         ui.named("ws-form-model-list"),
         (Some(Role::ListBox), Some("Available models".to_owned()))
     );
-    // :400-406: "Inherit machine default" is the selected one while no
-    // model is set.
+    // :400-430: "Inherit machine default" (with its subtitle) is the
+    // selected option while no model is set.
     let inherit = ui.find("ws-form-model-inherit");
     assert_eq!(
         (inherit.role(), inherit.name(), inherit.selected()),
         (
             Some(Role::ListBoxOption),
-            Some("Inherit machine default"),
+            Some(
+                "Inherit machine default Use whatever the host CLI picks. New sessions can still override."
+            ),
             Some(true)
         )
     );
@@ -1174,13 +1184,15 @@ fn the_open_model_list_and_the_advanced_boxes_are_in_the_tab_order() {
         ui.take_events();
         ui
     };
-    // ModelPicker.tsx:400-445: the list follows the Model button.
+    // WorkspaceForm.tsx:804-820 / ModelPicker.tsx:400-445: the ModelPicker
+    // overlay is a deferred dialog after the form's controls (stops 32..=35
+    // with Advanced open and Sandbox off; stop 16 is the Model trigger).
     for (n, key, model, open) in [
         (16, "space", "", false),
-        (17, "enter", "", false),
-        (18, "space", "default", false),
-        (19, "enter", "opus", false),
-        (20, "space", "haiku", false),
+        (32, "enter", "", false),
+        (33, "space", "default", false),
+        (34, "enter", "opus", false),
+        (35, "space", "haiku", false),
     ] {
         let mut app = app();
         let mut ui = ready(&mut app, true, false);
@@ -1794,4 +1806,50 @@ fn tab_scrolls_the_picker_s_new_folder_field_into_the_overlay() {
     ui.cx.simulate_input("x");
     ui.settle();
     assert_eq!(ui.read(|p| p.model().new_name.clone()), "x");
+}
+
+#[test]
+fn model_picker_overlay_keyboard_navigation_and_escape() {
+    let mut app = app();
+    let mut ui = form(&mut app, FixtureWorkspacesData::demo(), None);
+    // Tab to the Model button (stop 16) and open with Space.
+    ui.tab(16);
+    ui.press("space");
+    assert_eq!(ui.find("ws-form-model").expanded(), Some(true));
+    assert_eq!(
+        ui.named("model-picker-panel"),
+        (
+            Some(Role::Dialog),
+            Some("Model and effort picker".to_owned())
+        )
+    );
+    // Escape closes the ModelPicker overlay and returns focus to the Model button,
+    // without closing the WorkspaceForm.
+    ui.press("escape");
+    assert_eq!(ui.find("ws-form-model").expanded(), Some(false));
+    assert!(!ui.found("model-picker-panel"));
+    assert!(ui.take_events().is_empty());
+    // Space on the focused Model button re-opens the overlay.
+    ui.press("space");
+    assert_eq!(ui.find("ws-form-model").expanded(), Some(true));
+    // Tab from Model button (16) -> Permission mode (17), Agent (18), Advanced (19),
+    // Cancel (20), Inherit (21), Default (22), Opus (23) -> Enter picks Opus.
+    ui.tab(7);
+    ui.press("enter");
+    assert!(!ui.found("model-picker-panel"));
+    assert_eq!(ui.read(|f| f.model().default_model.clone()), "opus");
+
+    // A `[1m]`-tagged model still highlights its matching option via `find_model_entry`.
+    ui.with(|f, _, cx| {
+        f.act(
+            |m| {
+                m.default_model = "opus[1m]".into();
+                Vec::new()
+            },
+            cx,
+        )
+    });
+    ui.click("ws-form-model");
+    assert_eq!(ui.find("ws-form-model-1").selected(), Some(true));
+    assert_eq!(ui.find("ws-form-model-inherit").selected(), Some(false));
 }

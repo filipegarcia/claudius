@@ -37,6 +37,7 @@ use claudius_chat::fixture::FixtureTranscripts;
 use claudius_chat::{TranscriptSource, TranscriptView};
 use claudius_client::effect::Effect as ChatEffect;
 use claudius_composer::{ComposerTarget, ComposerView};
+use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::ThemeName;
 use claudius_prompts::{ChatPrompts, PromptSource};
 use futures::StreamExt as _;
@@ -1996,6 +1997,9 @@ impl Render for Shell {
             .on_key_down(cx.listener(crate::chrome::on_key));
         let root = crate::menu_bar::on_actions(root, cx);
         on_actions(root, cx)
+            .on_show_menu(|at, window, cx| {
+                claudius_context_menu::show_input_menu(at, window, cx);
+            })
             .child(crate::ui::shell(self, window, cx))
             .children(crate::file_permissions::element(self))
             .children(crate::menu_bar::quit_hud(self.theme, cx))

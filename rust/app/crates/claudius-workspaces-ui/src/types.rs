@@ -305,15 +305,28 @@ pub fn split_crumbs(path: &str) -> Vec<Crumb> {
     out
 }
 
-/// A model the form's picker lists (`/api/models`' `ModelInfo`).
+/// A model the form's picker lists (`/api/models`' `ModelInfo`,
+/// ModelPicker.tsx:39).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelOption {
     pub value: String,
+    pub resolved_model: Option<String>,
     pub display_name: String,
     pub description: String,
+    pub supports_effort: bool,
+    pub supports_fast_mode: bool,
 }
 
 impl ModelOption {
+    /// `m.displayName || m.value` (ModelPicker.tsx:466).
+    pub fn label(&self) -> &str {
+        if self.display_name.is_empty() {
+            &self.value
+        } else {
+            &self.display_name
+        }
+    }
+
     /// `models[]` of `GET /api/models`: the rows with a string `value`.
     pub fn list_from_json(v: &Value) -> Vec<ModelOption> {
         let s = |v: &Value, k: &str| {
@@ -331,11 +344,117 @@ impl ModelOption {
                 .filter(|m| m.get("value").is_some_and(Value::is_string))
                 .map(|m| ModelOption {
                     value: s(m, "value"),
+                    resolved_model: m
+                        .get("resolvedModel")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
                     display_name: s(m, "displayName"),
                     description: s(m, "description"),
+                    supports_effort: m
+                        .get("supportsEffort")
+                        .is_some_and(claudius_agent::js::truthy),
+                    supports_fast_mode: m
+                        .get("supportsFastMode")
+                        .is_some_and(claudius_agent::js::truthy),
                 })
                 .collect()
         })
         .unwrap_or_default()
+    }
+}
+
+/// `stripOneMTag` (lib/shared/model-id.ts:63): a trailing `[1m]`, any case.
+fn strip_one_m_tag(model: &str) -> Option<&str> {
+    let t = claudius_agent::js::trim(model);
+    let n = t.len();
+    if n >= 4 && t.is_char_boundary(n - 4) && t[n - 4..].eq_ignore_ascii_case("[1m]") {
+        Some(&t[..n - 4])
+    } else {
+        None
+    }
+}
+
+fn bare_model_id(model: &str) -> String {
+    let t = claudius_agent::js::trim(model);
+    strip_one_m_tag(t).unwrap_or(t).to_lowercase()
+}
+
+/// `findModelEntry(models, current)` (lib/shared/model-id.ts:70): the index of
+/// the row matching `current` (exact `value`, else for a `[1m]`-tagged id a
+/// tag-insensitive `value` match, then `resolvedModel` preferring a
+/// non-`"default"` row).
+pub fn find_model_entry(models: &[ModelOption], current: &str) -> Option<usize> {
+    if current.is_empty() {
+        return None;
+    }
+    if let Some(i) = models.iter().position(|m| m.value == current) {
+        return Some(i);
+    }
+    strip_one_m_tag(current)?;
+    let want = bare_model_id(current);
+    if let Some(i) = models.iter().position(|m| bare_model_id(&m.value) == want) {
+        return Some(i);
+    }
+    let by_resolved: Vec<usize> = models
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| {
+            m.resolved_model
+                .as_deref()
+                .is_some_and(|r| !r.is_empty() && bare_model_id(r) == want)
+        })
+        .map(|(i, _)| i)
+        .collect();
+    by_resolved
+        .iter()
+        .copied()
+        .find(|&i| models[i].value != "default")
+        .or_else(|| by_resolved.first().copied())
+}
+
+/// A live-probed model entry (`GET /api/models/probe`'s `ProbeResult`,
+/// ModelPicker.tsx:59).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProbeOption {
+    pub value: String,
+    pub display_name: String,
+    pub description: String,
+    pub ok: bool,
+    pub error: Option<String>,
+}
+
+impl ProbeOption {
+    /// `r.displayName || r.value`.
+    pub fn label(&self) -> &str {
+        if self.display_name.is_empty() {
+            &self.value
+        } else {
+            &self.display_name
+        }
+    }
+
+    /// `results[]` of `GET /api/models/probe`: rows with a string `value`.
+    pub fn list_from_json(v: &Value) -> Vec<ProbeOption> {
+        let s = |v: &Value, k: &str| {
+            v.get(k)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        v.get("results")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter(|r| r.get("value").is_some_and(Value::is_string))
+                    .map(|r| ProbeOption {
+                        value: s(r, "value"),
+                        display_name: s(r, "displayName"),
+                        description: s(r, "description"),
+                        ok: r.get("ok").is_some_and(claudius_agent::js::truthy),
+                        error: r.get("error").and_then(Value::as_str).map(str::to_owned),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 }

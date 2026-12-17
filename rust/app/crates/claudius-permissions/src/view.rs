@@ -44,7 +44,7 @@ use gpui_kit::{
     Subscription, TextRun, Window, div, font, px,
 };
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role, tab_leaves};
+use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role, tab_leaves};
 use claudius_dialog::{Ids, PageDialog, Spec};
 
 use crate::data::PermissionsData;
@@ -628,6 +628,7 @@ fn save_banner(e: String) -> impl IntoElement {
         .id("permissions-save-error")
         // page.tsx:133-135: `role="alert"`.
         .role(Role::Alert)
+        .aria_value(e.clone())
         .flex()
         .flex_none()
         .items_start()
@@ -647,7 +648,7 @@ fn save_banner(e: String) -> impl IntoElement {
                 .child(icon("AlertTriangle", 14., red)),
         )
         .child(div().min_w_0().flex_1().child(e))
-        .a11y()
+        .a11y_live(Live::Assertive)
 }
 
 /// The rule syntax card (page.tsx:287-300).

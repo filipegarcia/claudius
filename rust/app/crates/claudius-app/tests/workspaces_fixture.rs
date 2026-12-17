@@ -606,4 +606,38 @@ mod shell {
         assert_eq!(shell_names(&fixture), ["Website", "claudius", "Rust"]);
         assert!(cx.read(|cx| shell.read(cx).workspace_menu()).is_none());
     }
+
+    #[test]
+    fn shift_f10_and_show_context_menu_open_workspace_tile_menu() {
+        claudius_a11y::probe::enable();
+        let mut app = app();
+        let (_fixture, shell, cx) = open(&mut app);
+
+        let tile_id = format!("ws-tile-{W2}");
+        let node = cx
+            .update(|window, _| claudius_a11y::probe::find(window, &tile_id))
+            .expect("workspace tile node");
+        assert!(
+            node.node()
+                .supports_action(gpui::accesskit::Action::ShowContextMenu),
+            "workspace tile offers VoiceOver's ShowContextMenu action"
+        );
+
+        // Step focus to a workspace tile and press Shift-F10 to open its menu.
+        let mut opened = false;
+        for _ in 0..10 {
+            cx.update(|window, cx| window.focus_next(cx));
+            settle(cx);
+            cx.simulate_keystrokes("shift-f10");
+            settle(cx);
+            if cx.read(|cx| shell.read(cx).workspace_menu()).is_some() {
+                opened = true;
+                break;
+            }
+        }
+        assert!(
+            opened,
+            "Tab to workspace tile + Shift-F10 opens the workspace context menu"
+        );
+    }
 }

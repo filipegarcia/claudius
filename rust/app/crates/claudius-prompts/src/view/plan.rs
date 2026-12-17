@@ -1,14 +1,16 @@
 //! The plan approval on screen: `PlanOverlay.tsx` (the review panel and
 //! its minimized pill) and `PlanModeBanner.tsx`.
 
+use claudius_context_menu::MenuKeys as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, FontWeight, HighlightStyle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Window, div, px,
+    AppContext as _, Context, Entity, EventEmitter, FocusHandle, FontWeight, HighlightStyle,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Window,
+    div, px,
 };
 
 use super::style::{Colors, Look, a, caps, clickable, h, icon, icon_button, panel, step, tint};
@@ -37,6 +39,8 @@ pub struct PlanView {
     /// Settings → Chat size: the preview's text is `--chat-text`.
     chat_size: ChatSize,
     editor: Option<Entity<TextareaState>>,
+    /// Focus stop for the markdown preview region (Shift-F10 / VO-Shift-M, U22h2).
+    preview_focus: Option<FocusHandle>,
     _subs: Vec<Subscription>,
 }
 
@@ -58,6 +62,7 @@ impl PlanView {
             colors,
             chat_size: ChatSize::default(),
             editor: None,
+            preview_focus: None,
             _subs: Vec::new(),
         }
     }
@@ -73,6 +78,11 @@ impl PlanView {
     /// The editor (made on the first "Edit").
     pub fn editor(&self) -> Option<Entity<TextareaState>> {
         self.editor.clone()
+    }
+
+    /// The markdown preview's focus handle (created on first render).
+    pub fn preview_focus_handle(&self) -> Option<FocusHandle> {
+        self.preview_focus.clone()
     }
 
     pub fn set_colors(&mut self, colors: Colors) {
@@ -312,31 +322,54 @@ impl Render for PlanView {
                 .child(Textarea::new(editor).h(px(440.)))
                 .into_any_element(),
             // `max-h-[70vh] overflow-y-auto scroll-thin` (PlanOverlay.tsx:98).
-            _ => thin_scroll_y(
-                "plan-overlay-preview",
-                div()
-                    .debug_selector(|| "plan-overlay-preview".into())
-                    .max_h(window.viewport_size().height * Self::PREVIEW_MAX_VH)
-                    .px(px(16.))
-                    .py(px(16.))
-                    .text_size(chat_text)
-                    .line_height(px(leading))
-                    .child(
-                        TextView::markdown(
-                            "plan-overlay-markdown",
-                            SharedString::from(self.form.draft.clone()),
-                        )
-                        .style(TextViewStyle {
-                            is_dark: c.dark,
-                            ..Default::default()
-                        })
-                        // A right click on a link opens its menu (U18c).
-                        .on_link_click(claudius_context_menu::on_link_click)
-                        .w_full(),
-                    ),
-            )
-            .bar_selector("plan-overlay-preview-scrollbar")
-            .into_any_element(),
+            _ => {
+                let preview_focus = self
+                    .preview_focus
+                    .get_or_insert_with(|| cx.focus_handle())
+                    .clone();
+                thin_scroll_y(
+                    "plan-overlay-preview",
+                    div()
+                        .debug_selector(|| "plan-overlay-preview".into())
+                        .max_h(window.viewport_size().height * Self::PREVIEW_MAX_VH)
+                        .px(px(16.))
+                        .py(px(16.))
+                        .text_size(chat_text)
+                        .line_height(px(leading))
+                        .child(
+                            div()
+                                .id("plan-overlay-preview-body")
+                                .track_focus(&preview_focus)
+                                .role(Role::Region)
+                                .aria_label("Plan preview")
+                                .on_mouse_down(MouseButton::Right, |e, window, cx| {
+                                    claudius_context_menu::show_selection_menu(
+                                        e.position, window, cx,
+                                    );
+                                })
+                                .on_show_menu(|at, window, cx| {
+                                    claudius_context_menu::show_selection_menu(at, window, cx);
+                                })
+                                .w_full()
+                                .child(
+                                    TextView::markdown(
+                                        "plan-overlay-markdown",
+                                        SharedString::from(self.form.draft.clone()),
+                                    )
+                                    .selectable(true)
+                                    .style(TextViewStyle {
+                                        is_dark: c.dark,
+                                        ..Default::default()
+                                    })
+                                    // A right click on a link opens its menu (U18c).
+                                    .on_link_click(claudius_context_menu::on_link_click)
+                                    .w_full(),
+                                ),
+                        ),
+                )
+                .bar_selector("plan-overlay-preview-scrollbar")
+                .into_any_element()
+            }
         };
 
         let accept_label = self.form.accept_label(&plan);

@@ -9,7 +9,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use claudius_a11y::{Role, Toggled, probe};
+use claudius_a11y::{Live, Role, Toggled, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_permissions::PermissionsData;
 use claudius_permissions::data::{Save, SaveReply};
@@ -381,6 +381,11 @@ fn a_failed_save_s_banner_is_an_alert() {
     // page.tsx:133-135 (`role="alert"`).
     let banner = ui.find("permissions-save-error");
     assert_eq!(banner.role(), Some(Role::Alert));
+    assert_eq!(banner.live(), Some(Live::Assertive));
+    assert_eq!(
+        banner.value(),
+        Some("Couldn't save .claude/settings.json: permission denied (EACCES)")
+    );
     assert!(!banner.focusable() && !banner.clickable());
 }
 

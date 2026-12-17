@@ -6,9 +6,10 @@
 //! Where GPUI draws differently from the browser:
 //! - the form's Permission mode and Agent `<select>`s are
 //!   `claudius-select`'s (U37a): the list drops down in the window, with
-//!   Chromium's keys on macOS; the Model field's `ModelPicker` is a plain
-//!   list of `/api/models` (with "Inherit machine default"), not the
-//!   session picker's effort / fast-mode rows;
+//!   Chromium's keys on macOS; the Model field's `ModelPicker` is the
+//!   floating `ModelPicker` overlay (`source="global"`, `showInherit`,
+//!   "More models"), without the session-only effort / fast-mode / advisor
+//!   rows;
 //! - `prompt()` and `confirm()` are dialogs over the menu, as the Git and
 //!   Skills pages';
 //! - the file input is the platform's open dialog;

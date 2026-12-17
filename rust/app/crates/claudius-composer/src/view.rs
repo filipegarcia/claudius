@@ -3081,12 +3081,16 @@ impl Render for ComposerView {
         let queue = self.queue_strip(&c, cx);
         let toast = self.toast.clone().map(|t| {
             div()
+                .id("composer-toast")
+                .role(Role::Status)
+                .aria_value(t.clone())
                 .debug_selector(|| "composer-toast".into())
                 .mb(px(6.))
                 .px(px(4.))
                 .text_size(px(12.))
                 .text_color(h(c.muted))
                 .child(t)
+                .a11y_live(Live::Polite)
         });
         let sudo = self.sudo_modal(&c, window, cx);
         let menu = self.menu(&c, cx);

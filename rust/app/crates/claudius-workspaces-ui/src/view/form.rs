@@ -1,9 +1,9 @@
 //! [`WorkspaceForm`]: `WorkspaceForm.tsx` on screen over a
-//! [`WorkspacesData`], with its [`DirectoryPicker`] (Browse…) and the model
-//! list (the Model field). The host draws it over the window and handles
-//! its [`FormEvent`]s. The Permission mode and Agent `<select>`s are
-//! `claudius-select`'s (U37a); the TS form is no `<form>`, so Enter on a
-//! closed one does nothing.
+//! [`WorkspacesData`], with its [`DirectoryPicker`] (Browse…) and the
+//! `ModelPicker` overlay (`WorkspaceForm.tsx:804-820`, `ModelPicker.tsx`).
+//! The host draws it over the window and handles its [`FormEvent`]s. The
+//! Permission mode and Agent `<select>`s are `claudius-select`'s (U37a);
+//! the TS form is no `<form>`, so Enter on a closed one does nothing.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -11,28 +11,30 @@ use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role, scroll, tab_leaves};
 use claudius_gpui_theme::{ThemeName, fonts};
-use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
+use claudius_overlays::{Dismiss, Overlay};
 use claudius_select::{self as select, Answer, PageSelect};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle, Image,
-    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle,
+    FontWeight, Hsla, Image, InteractiveElement as _, IntoElement, KeyDownEvent, MouseDownEvent,
+    ParentElement as _, PathPromptOptions, Pixels, Point, Render, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, deferred, div, px,
 };
 use serde_json::Value;
 
 use super::icon_picker::{IconAction, icon_section};
 use super::picker::{DirectoryPicker, PickerEvent};
 use super::{
-    Colors, a, button, checkbox, error_box, h, hit, icon, image_of, input_frame, label, tag,
+    Colors, a, button, checkbox, error_box, h, hit, icon, image_of, input_frame, label, spinner,
+    step, tag, tooltip,
 };
 use crate::data::WorkspacesData;
 use crate::form::{
     Field, FormModel, MODE_UNSET_LABEL, Out, PERMISSION_MODES, PendingImage, Reply, Toggle,
 };
-use crate::types::{ModelOption, WorkspaceInfo};
+use crate::types::{ModelOption, ProbeOption, WorkspaceInfo, find_model_entry};
 
 /// What the form asks its host for.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,7 +73,7 @@ impl FormSelect {
     }
 }
 
-/// The model list's state (the Model field's dropdown).
+/// The model list's state (`GET /api/models`, ModelPicker.tsx `source="global"`).
 #[derive(Default)]
 struct Models {
     loading: bool,
@@ -80,17 +82,31 @@ struct Models {
     loaded: bool,
 }
 
+/// The "More models" probe state (`GET /api/models/probe`, ModelPicker.tsx:332-358).
+#[derive(Default)]
+struct ProbeState {
+    expanded: bool,
+    loading: bool,
+    results: Option<Vec<ProbeOption>>,
+    error: Option<String>,
+}
+
 /// See the module docs.
 pub struct WorkspaceForm {
     data: Arc<dyn WorkspacesData>,
     model: FormModel,
     theme: ThemeName,
     focus: FocusHandle,
+    body_focus: FocusHandle,
     acked: Vec<String>,
     inputs: HashMap<Field, Text>,
     _subscriptions: Vec<Subscription>,
     picker: Option<(Entity<DirectoryPicker>, Subscription)>,
     models: Models,
+    probe: ProbeState,
+    /// Position of the mouse-down outside that just closed the model picker:
+    /// if the trigger's click finishes at the same point, don't re-open it.
+    model_picker_closed_at: Option<Point<Pixels>>,
     pending_image: Option<Arc<Image>>,
     current_image: Option<Arc<Image>>,
     /// The name changed: the letter field shows the re-derived letter on
@@ -122,11 +138,14 @@ impl WorkspaceForm {
             model,
             theme,
             focus: cx.focus_handle(),
+            body_focus: cx.focus_handle(),
             acked,
             inputs: HashMap::new(),
             _subscriptions: Vec::new(),
             picker: None,
             models: Models::default(),
+            probe: ProbeState::default(),
+            model_picker_closed_at: None,
             pending_image: None,
             current_image: None,
             letter_stale: false,
@@ -423,10 +442,10 @@ impl WorkspaceForm {
         cx.notify();
     }
 
-    /// The Model button: opens (reading `/api/models` once) or closes the list.
-    pub fn toggle_model_picker(&mut self, cx: &mut Context<Self>) {
-        self.model.show_model_picker = !self.model.show_model_picker;
-        if self.model.show_model_picker && !self.models.loaded && !self.models.loading {
+    /// Opens the ModelPicker overlay (reading `/api/models` once).
+    pub fn open_model_picker(&mut self, cx: &mut Context<Self>) {
+        self.model.show_model_picker = true;
+        if !self.models.loaded && !self.models.loading {
             self.models.loading = true;
             let fut = self.data.models();
             cx.spawn(async move |this, cx| {
@@ -435,10 +454,99 @@ impl WorkspaceForm {
                     this.models.loading = false;
                     this.models.loaded = true;
                     match r {
-                        Ok(list) => this.models.list = list,
+                        Ok(list) => {
+                            this.models.error = None;
+                            this.models.list = list;
+                        }
                         Err(e) => {
                             this.models.error = Some(e);
                             this.models.list.clear();
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    /// Closes the ModelPicker overlay (resetting transient probe state as
+    /// `ModelPicker` unmounts).
+    pub fn close_model_picker(&mut self, cx: &mut Context<Self>) {
+        if self.model.show_model_picker {
+            self.model.show_model_picker = false;
+            self.probe = ProbeState::default();
+            cx.notify();
+        }
+    }
+
+    /// The Model button: opens (reading `/api/models` once) or closes the
+    /// ModelPicker overlay.
+    pub fn toggle_model_picker(&mut self, cx: &mut Context<Self>) {
+        self.model_picker_closed_at = None;
+        if self.model.show_model_picker {
+            self.close_model_picker(cx);
+        } else {
+            self.open_model_picker(cx);
+        }
+    }
+
+    fn on_model_trigger_click(
+        &mut self,
+        ev: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(pos) = self.model_picker_closed_at.take() {
+            let d = pos - ev.position();
+            if d.x.abs() < px(10.) && d.y.abs() < px(10.) {
+                return;
+            }
+        }
+        self.toggle_model_picker(cx);
+        if self.model.show_model_picker && !self.body_focus.contains_focused(window, cx) {
+            window.focus(&self.body_focus, cx);
+        }
+    }
+
+    fn pick_model(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.probe = ProbeState::default();
+        self.act(
+            |m| {
+                m.pick_model(value);
+                Vec::new()
+            },
+            cx,
+        );
+    }
+
+    /// "More models" toggle (`ModelPicker.tsx:528-540`): lazily probes
+    /// `/api/models/probe` the first time the section expands while open.
+    fn toggle_more_models(&mut self, cx: &mut Context<Self>) {
+        self.probe.expanded = !self.probe.expanded;
+        if self.probe.expanded
+            && self.probe.results.is_none()
+            && self.probe.error.is_none()
+            && !self.probe.loading
+        {
+            self.probe.loading = true;
+            let fut = self.data.probe_models();
+            cx.spawn(async move |this, cx| {
+                let r = fut.await;
+                this.update(cx, |this, cx| {
+                    this.probe.loading = false;
+                    if !this.model.show_model_picker {
+                        return;
+                    }
+                    match r {
+                        Ok(results) => {
+                            this.probe.error = None;
+                            this.probe.results = Some(results);
+                        }
+                        Err(e) => {
+                            this.probe.error = Some(e);
                         }
                     }
                     cx.notify();
@@ -693,6 +801,27 @@ impl Render for WorkspaceForm {
         let body = div()
             .flex()
             .flex_col()
+            .track_focus(&self.body_focus)
+            // ModelPicker.tsx:233-235: Escape closes only the ModelPicker
+            // overlay while it is open (never the WorkspaceForm underneath).
+            // Intercept `overlay::Dismiss` (bound to Escape in `ClaudiusOverlay`)
+            // as well as raw Escape keydown.
+            .on_action(cx.listener(|this, _: &Dismiss, _, cx| {
+                if this.model.show_model_picker {
+                    this.close_model_picker(cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _window, cx| {
+                if this.model.show_model_picker
+                    && ev.keystroke.key == "escape"
+                    && !ev.keystroke.modifiers.modified()
+                {
+                    this.close_model_picker(cx);
+                    cx.stop_propagation();
+                }
+            }))
             .child(self.fields(&c, window, cx))
             .child(self.footer(&c, cx));
         let frame = Overlay::new("ws-form", FrameProps::with_width(520.), c.frame(), on_close)
@@ -765,7 +894,8 @@ impl WorkspaceForm {
             c,
             on_icon,
         );
-        // The Model field: a button, the list under it while open.
+        // The Model field: trigger button + anchored ModelPicker overlay
+        // (WorkspaceForm.tsx:483-512, :804-820; ModelPicker.tsx).
         let model_button = hit("ws-form-model")
             .flex()
             .w_full()
@@ -804,9 +934,11 @@ impl WorkspaceForm {
             // it wraps, before the button's own text).
             .pressable(Role::Button, "Model", c.accent)
             .disclosure(m.show_model_picker)
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_model_picker(cx)))
+            .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| {
+                this.on_model_trigger_click(ev, window, cx);
+            }))
             .a11y();
-        let model_list = m.show_model_picker.then(|| self.model_list(c, cx));
+        let model_picker = m.show_model_picker.then(|| self.model_picker(c, cx));
         let mode_row = self.form_select(FormSelect::Mode, cx);
         let agent_row = self.form_select(FormSelect::Agent, cx);
         let advanced_toggle = hit("ws-form-advanced")
@@ -845,7 +977,7 @@ impl WorkspaceForm {
                     .gap(px(8.))
                     .child(field(
                         "Model",
-                        div().flex().flex_col().child(model_button).children(model_list),
+                        div().relative().child(model_button).children(model_picker),
                         c,
                     ))
                     .child(field("Permission mode", mode_row, c)),
@@ -876,97 +1008,440 @@ impl WorkspaceForm {
             .into_any_element()
     }
 
-    fn model_list(&self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
-        let (muted, panel_2) = (h(c.muted), h(c.panel_2));
-        // ModelPicker.tsx:397: `role="listbox" aria-label="Available
-        // models"`; its rows are `role="option"` buttons with
-        // `aria-selected` (:400-406, :439-445), named by their text.
-        let current = self.model.default_model.clone();
-        let mut list = tag(div(), "ws-form-model-list")
-            .id("ws-form-model-list")
-            .role(Role::ListBox)
-            .aria_label("Available models")
+    /// The floating `ModelPicker` overlay (`WorkspaceForm.tsx:804-820`,
+    /// `ModelPicker.tsx`: `source="global"`, `showInherit`).
+    fn model_picker(&self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+        let (muted, fg, panel_2, accent) = (h(c.muted), h(c.foreground), h(c.panel_2), h(c.accent));
+        let mut panel = tag(div(), "model-picker-panel")
+            .id("model-picker-panel")
+            .role(Role::Dialog)
+            .aria_label("Model and effort picker")
+            .occlude()
+            .absolute()
+            .left_0()
+            .top_full()
             .mt(px(4.))
-            .flex()
-            .flex_col()
+            .w_full()
+            .min_w(px(280.))
+            .max_h(px(560.))
+            .overflow_y_scroll()
             .rounded(px(6.))
             .border_1()
             .border_color(h(c.border))
             .bg(h(c.panel))
             .py(px(4.))
             .text_size(px(12.))
-            .shadow_lg();
-        let row =
-            |id: String, title: String, sub: String, value: String, cx: &mut Context<Self>| {
-                let name = if sub.is_empty() {
-                    title.clone()
-                } else {
-                    format!("{title} {sub}")
-                };
-                let selected = value == current;
-                hit(id)
-                    .flex()
-                    .flex_col()
-                    .px(px(8.))
-                    .py(px(4.))
-                    .cursor_pointer()
-                    .hover(move |d| d.bg(panel_2))
-                    .child(title)
-                    .when(!sub.is_empty(), |d| {
-                        d.child(div().text_size(px(10.)).text_color(muted).child(sub))
-                    })
-                    .pressable(Role::ListBoxOption, name, c.accent)
-                    .aria_selected(selected)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let v = value.clone();
-                        this.act(
-                            |m| {
-                                m.pick_model(&v);
-                                Vec::new()
-                            },
-                            cx,
-                        )
-                    }))
-                    .a11y()
-            };
-        list = list.child(row(
-            "ws-form-model-inherit".into(),
-            "Inherit machine default".into(),
-            String::new(),
-            String::new(),
-            cx,
-        ));
-        if self.models.loading {
-            list = list.child(
+            .line_height(px(16.))
+            .shadow_lg()
+            // ModelPicker.tsx:371-376: header ("Model" with Cpu icon).
+            .child(
                 div()
-                    .px(px(8.))
-                    .py(px(4.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .border_b_1()
+                    .border_color(a(c.border, 60.))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .child(icon("Cpu", 12., accent))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(muted)
+                            .child("MODEL"),
+                    ),
+            );
+
+        if self.models.loading {
+            // ModelPicker.tsx:378-383.
+            panel = panel.child(
+                tag(div(), "model-picker-loading")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(12.))
+                    .py(px(16.))
                     .text_color(muted)
+                    .child(spinner(12., muted, "ws-form-model-spin"))
                     .child("Loading models\u{2026}"),
             );
-        }
-        if let Some(e) = &self.models.error {
-            list = list.child(
-                div()
-                    .px(px(8.))
-                    .child(error_box("ws-form-model-error", e, 11.)),
+        } else if let Some(err) = &self.models.error {
+            // ModelPicker.tsx:385-390.
+            panel = panel.child(
+                tag(div(), "ws-form-model-error")
+                    .px(px(12.))
+                    .py(px(12.))
+                    .text_color(muted)
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(fg)
+                            .child("Couldn't load models"),
+                    )
+                    .child(div().mt(px(4.)).text_size(px(10.)).child(err.clone())),
             );
+        } else if self.models.list.is_empty() {
+            // ModelPicker.tsx:392-394.
+            panel = panel.child(
+                tag(div(), "model-picker-empty")
+                    .px(px(12.))
+                    .py(px(12.))
+                    .text_color(muted)
+                    .child("No models available."),
+            );
+        } else {
+            // ModelPicker.tsx:396-513: `role="listbox" aria-label="Available models"`.
+            let current = &self.model.default_model;
+            let active_idx = find_model_entry(&self.models.list, current);
+            let inherit_selected = current.is_empty();
+            let inherit_sub = "Use whatever the host CLI picks. New sessions can still override.";
+            let mut list = tag(div(), "ws-form-model-list")
+                .id("ws-form-model-list")
+                .role(Role::ListBox)
+                .aria_label("Available models")
+                .flex()
+                .flex_col()
+                .py(px(4.));
+
+            // ModelPicker.tsx:398-432: `showInherit` entry.
+            list = list.child(
+                hit("ws-form-model-inherit")
+                    .flex()
+                    .w_full()
+                    .items_start()
+                    .gap(px(8.))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .cursor_pointer()
+                    .when(inherit_selected, |d| {
+                        d.bg(a(c.panel_2, 40.)).hover(move |d| d.bg(panel_2))
+                    })
+                    .when(!inherit_selected, |d| d.hover(|d| d.bg(a(c.panel_2, 60.))))
+                    .child(div().mt(px(2.)).flex_none().child(icon(
+                        "Check",
+                        12.,
+                        if inherit_selected {
+                            accent
+                        } else {
+                            Hsla::transparent_black()
+                        },
+                    )))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(fg)
+                                    .child("Inherit machine default"),
+                            )
+                            .child(
+                                div()
+                                    .mt(px(2.))
+                                    .truncate()
+                                    .text_size(px(10.))
+                                    .text_color(muted)
+                                    .child(inherit_sub),
+                            ),
+                    )
+                    .pressable(
+                        Role::ListBoxOption,
+                        format!("Inherit machine default {inherit_sub}"),
+                        c.accent,
+                    )
+                    .aria_selected(inherit_selected)
+                    .on_click(cx.listener(|this, _, _, cx| this.pick_model("", cx)))
+                    .a11y(),
+            );
+
+            // ModelPicker.tsx:433-511: model rows.
+            for (i, mo) in self.models.list.iter().enumerate() {
+                let is_current = active_idx == Some(i);
+                let title = mo.label().to_owned();
+                let name = if mo.description.is_empty() {
+                    title.clone()
+                } else {
+                    format!("{title} {}", mo.description)
+                };
+                let value = mo.value.clone();
+                list = list.child(
+                    hit(format!("ws-form-model-{i}"))
+                        .flex()
+                        .w_full()
+                        .items_start()
+                        .gap(px(8.))
+                        .px(px(12.))
+                        .py(px(8.))
+                        .cursor_pointer()
+                        .when(is_current, |d| {
+                            d.bg(a(c.panel_2, 40.)).hover(move |d| d.bg(panel_2))
+                        })
+                        .when(!is_current, |d| d.hover(|d| d.bg(a(c.panel_2, 60.))))
+                        .child(div().mt(px(2.)).flex_none().child(icon(
+                            "Check",
+                            12.,
+                            if is_current {
+                                accent
+                            } else {
+                                Hsla::transparent_black()
+                            },
+                        )))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(fg)
+                                                .child(title),
+                                        )
+                                        .when(mo.supports_effort, |d| {
+                                            d.child(
+                                                div()
+                                                    .rounded(px(4.))
+                                                    .border_1()
+                                                    .border_color(h(c.border))
+                                                    .bg(panel_2)
+                                                    .px(px(4.))
+                                                    .py(px(1.))
+                                                    .text_size(px(9.))
+                                                    .text_color(muted)
+                                                    .child("effort"),
+                                            )
+                                        })
+                                        .when(mo.supports_fast_mode, |d| {
+                                            d.child(
+                                                div()
+                                                    .rounded(px(4.))
+                                                    .border_1()
+                                                    .border_color(a(step("amber-500"), 30.))
+                                                    .bg(a(step("amber-500"), 10.))
+                                                    .px(px(4.))
+                                                    .py(px(1.))
+                                                    .text_size(px(9.))
+                                                    .text_color(h(step("amber-200")))
+                                                    .child("fast"),
+                                            )
+                                        }),
+                                )
+                                .when(!mo.description.is_empty(), |d| {
+                                    d.child(
+                                        div()
+                                            .mt(px(2.))
+                                            .truncate()
+                                            .text_size(px(10.))
+                                            .text_color(muted)
+                                            .child(mo.description.clone()),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .mt(px(2.))
+                                        .truncate()
+                                        .font_family(fonts::MONO)
+                                        .text_size(px(9.))
+                                        .text_color(a(c.muted, 80.))
+                                        .child(mo.value.clone()),
+                                ),
+                        )
+                        .pressable(Role::ListBoxOption, name, c.accent)
+                        .aria_selected(is_current)
+                        .on_click(cx.listener(move |this, _, _, cx| this.pick_model(&value, cx)))
+                        .a11y(),
+                );
+            }
+            panel = panel.child(list.a11y());
         }
-        for (i, mo) in self.models.list.iter().enumerate() {
-            let title = if mo.display_name.is_empty() {
-                mo.value.clone()
-            } else {
-                mo.display_name.clone()
-            };
-            list = list.child(row(
-                format!("ws-form-model-{i}"),
-                title,
-                mo.description.clone(),
-                mo.value.clone(),
-                cx,
-            ));
+
+        // ModelPicker.tsx:518-608: "More models" collapsible probe section.
+        if let Some(more) = self.more_models_section(c, cx) {
+            panel = panel.child(more);
         }
-        list.a11y().into_any_element()
+
+        deferred(
+            panel
+                .on_mouse_down_out(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                    if this.model.show_model_picker {
+                        this.model_picker_closed_at = Some(ev.position);
+                        this.close_model_picker(cx);
+                    }
+                }))
+                .a11y(),
+        )
+        .with_priority(1)
+        .into_any_element()
+    }
+
+    fn more_models_section(&self, c: &Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let extra: Vec<&ProbeOption> = self
+            .probe
+            .results
+            .iter()
+            .flatten()
+            .filter(|r| !self.models.list.iter().any(|m| m.value == r.value))
+            .collect();
+        // ModelPicker.tsx:524: hide once the probe returned nothing extra and no error.
+        if self.probe.results.is_some() && extra.is_empty() && self.probe.error.is_none() {
+            return None;
+        }
+        let (muted, fg, accent) = (h(c.muted), h(c.foreground), h(c.accent));
+        let probing =
+            self.probe.expanded && self.probe.results.is_none() && self.probe.error.is_none();
+        let mut section = div().border_t_1().border_color(a(c.border, 60.)).child(
+            hit("ws-form-model-more")
+                .flex()
+                .w_full()
+                .items_center()
+                .gap(px(6.))
+                .px(px(12.))
+                .py(px(8.))
+                .cursor_pointer()
+                .hover(|d| d.bg(a(c.panel_2, 40.)))
+                .child(icon(
+                    if self.probe.expanded {
+                        "ChevronDown"
+                    } else {
+                        "ChevronRight"
+                    },
+                    12.,
+                    muted,
+                ))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(fg)
+                        .child("More models"),
+                )
+                .when(probing, |d| {
+                    d.child(
+                        div()
+                            .ml_auto()
+                            .child(spinner(12., muted, "ws-form-probe-spin")),
+                    )
+                })
+                .pressable(Role::Button, "More models", c.accent)
+                .disclosure(self.probe.expanded)
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_more_models(cx)))
+                .a11y(),
+        );
+        if self.probe.expanded {
+            let mut body = div().px(px(12.)).pb(px(12.));
+            if probing {
+                body = body.child(
+                    div()
+                        .text_size(px(10.))
+                        .text_color(muted)
+                        .child("Testing availability\u{2026} this takes a few seconds."),
+                );
+            }
+            if let Some(err) = &self.probe.error {
+                body = body.child(
+                    tag(div(), "ws-form-model-probe-error")
+                        .text_size(px(10.))
+                        .text_color(h(step("amber-300")))
+                        .child(err.clone()),
+                );
+            }
+            if self.probe.results.is_some() {
+                let mut rows = div().mt(px(4.)).flex().flex_col().gap(px(2.));
+                for (i, r) in extra.iter().enumerate() {
+                    let is_current = r.value == self.model.default_model;
+                    let status_icon = if is_current {
+                        icon("Check", 12., accent)
+                    } else if r.ok {
+                        icon("Check", 12., h(step("emerald-400")))
+                    } else {
+                        icon("X", 12., h(step("red-400")))
+                    };
+                    let label = r.label().to_owned();
+                    let value = r.value.clone();
+                    let row = hit(format!("ws-form-model-probe-{i}"))
+                        .flex()
+                        .w_full()
+                        .items_start()
+                        .gap(px(8.))
+                        .rounded(px(4.))
+                        .px(px(8.))
+                        .py(px(6.))
+                        .when(r.ok && !is_current, |d| {
+                            d.cursor_pointer().hover(|d| d.bg(a(c.panel_2, 60.)))
+                        })
+                        .when(is_current, |d| d.cursor_pointer().bg(a(c.panel_2, 40.)))
+                        .when(!r.ok, |d| d.opacity(0.5))
+                        .child(div().mt(px(2.)).flex_none().child(status_icon))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(11.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(fg)
+                                        .child(label.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .font_family(fonts::MONO)
+                                        .text_size(px(9.))
+                                        .text_color(a(c.muted, 80.))
+                                        .child(r.value.clone()),
+                                )
+                                .when(!r.ok, |d| {
+                                    d.when_some(r.error.as_ref(), |d, e| {
+                                        d.child(
+                                            div()
+                                                .truncate()
+                                                .text_size(px(9.))
+                                                .text_color(a(step("red-300"), 80.))
+                                                .child(e.clone()),
+                                        )
+                                    })
+                                }),
+                        );
+                    let row = if r.ok {
+                        row.pressable(Role::Button, label, c.accent)
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.pick_model(&value, cx)),
+                            )
+                            .a11y()
+                    } else {
+                        let tip = r
+                            .error
+                            .clone()
+                            .unwrap_or_else(|| "Not available".to_owned());
+                        row.tooltip(tooltip(tip))
+                            .role(Role::Button)
+                            .aria_label(label)
+                            .a11y_disabled(true)
+                    };
+                    rows = rows.child(row);
+                }
+                body = body.child(rows);
+            }
+            body = body.child(
+                div()
+                    .mt(px(8.))
+                    .text_size(px(9.))
+                    .text_color(a(c.muted, 70.))
+                    .child("Pinned versions bypass alias resolution. Availability depends on your plan."),
+            );
+            section = section.child(body);
+        }
+        Some(section.into_any_element())
     }
 
     fn advanced(&self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {

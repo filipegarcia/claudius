@@ -11,7 +11,7 @@
 use std::sync::{Arc, Mutex};
 
 use claudius_a11y::probe::{self, Snapshot};
-use claudius_a11y::{Invalid, Role, Toggled};
+use claudius_a11y::{Invalid, Live, Role, Toggled};
 use claudius_gpui_theme::ThemeName;
 use claudius_plugins::PluginsData;
 use claudius_plugins::data::Reply;
@@ -463,6 +463,7 @@ fn the_three_error_boxes_are_alerts_named_by_their_text() {
     ui.click(&format!("plugin-toggle-{FRONTEND}"));
     let alert = ui.node("plugin-toggle-error");
     assert_eq!(alert.role(), Some(Role::Alert));
+    assert_eq!(alert.live(), Some(Live::Assertive));
     assert_eq!(alert.name(), Some(BLOCKED));
     assert!(!alert.focusable(), "an alert is no tab stop");
 
@@ -471,6 +472,7 @@ fn the_three_error_boxes_are_alerts_named_by_their_text() {
     ui.click(&option_selector(LINTER, "fix"));
     let alert = ui.node(&format!("plugin-option-error-{LINTER}"));
     assert_eq!(alert.role(), Some(Role::Alert));
+    assert_eq!(alert.live(), Some(Live::Assertive));
     assert_eq!(alert.name(), Some(BLOCKED));
 
     // The banner of a settings file that doesn't load.
@@ -483,6 +485,7 @@ fn the_three_error_boxes_are_alerts_named_by_their_text() {
     let mut ui = open(&mut app, data);
     let alert = ui.node("plugin-settings-invalid");
     assert_eq!(alert.role(), Some(Role::Alert));
+    assert_eq!(alert.live(), Some(Live::Assertive));
     let name = alert.name().expect("a name");
     assert!(
         name.starts_with(&format!(

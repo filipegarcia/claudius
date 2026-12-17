@@ -25,5 +25,5 @@ pub mod native;
 pub mod rules;
 
 pub use keys::{MenuKeys, SHOW_MENU_KEY, ShowMenu};
-pub use native::{init, on_link_click, show, show_selection_menu};
+pub use native::{init, on_link_click, show, show_input_menu, show_selection_menu};
 pub use rules::{Command, EditFlags, Entry, Host, Target, build};

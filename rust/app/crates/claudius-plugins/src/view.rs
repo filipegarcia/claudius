@@ -43,7 +43,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, A11yExtra, Invalid, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, A11yExtra, Invalid, Live, Pressable as _, Role};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_select::{self as select, Answer, Ids, Look, PageSelect, Spec};
@@ -904,7 +904,7 @@ impl PluginsScreen {
                             h(step("amber-400")),
                         )))
                         .child(div().min_w_0().flex_1().child(e))
-                        .a11y(),
+                        .a11y_live(Live::Assertive),
                 )
             })
             .child(list)
@@ -1310,7 +1310,7 @@ fn settings_invalid(scope: Scope, path: &str, reason: &str) -> A11yExtra<Statefu
                 .text_color(a(step("amber-100"), 90.))
                 .child(types::settings_invalid_body(reason)),
         )
-        .a11y()
+        .a11y_live(Live::Assertive)
 }
 
 /// `PluginErrorsSection` (page.tsx:735): nothing for a clean load.
@@ -2183,7 +2183,7 @@ impl PluginsScreen {
                             .child(icon("AlertTriangle", 14., amber4)),
                     )
                     .child(div().min_w_0().flex_1().child(e.clone()))
-                    .a11y(),
+                    .a11y_live(Live::Assertive),
             );
         }
         if rows.is_empty() {

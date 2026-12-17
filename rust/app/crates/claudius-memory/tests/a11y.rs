@@ -9,7 +9,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use claudius_a11y::{Role, Toggled, probe};
+use claudius_a11y::{Live, Role, Toggled, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_memory::MemoryData;
 use claudius_memory::data::Reply;
@@ -325,6 +325,11 @@ fn a_refused_claude_md_save_s_error_is_an_alert() {
     // page.tsx:193-201.
     let e = ui.find("claudemd-save-error");
     assert_eq!(e.role(), Some(Role::Alert));
+    assert_eq!(e.live(), Some(Live::Assertive));
+    assert_eq!(
+        e.value(),
+        Some("Couldn't save /x: EACCES (permission denied)")
+    );
     assert!(!e.focusable() && !e.clickable());
 }
 

@@ -5,6 +5,7 @@
 //! classes' (`h-9`, `w-14`, `text-[11px]`, `bg-[var(--panel)]`, …).
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role};
+use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::{Icon, tooltip::Tooltip};
@@ -551,6 +552,14 @@ fn workspace_rail(this: &Shell, c: &Colors, drawer: bool, cx: &mut Context<Shell
                     }
                 }),
             )
+            .on_show_menu({
+                let view = cx.entity();
+                let id = id.clone();
+                move |at, _, cx| {
+                    let pos = (f32::from(at.x), f32::from(at.y));
+                    view.update(cx, |this, cx| this.open_workspace_menu(&id, pos, cx));
+                }
+            })
             // Drag a tile onto another to reorder (U24).
             .on_drag(
                 crate::workspaces::DraggedWorkspace::new(w, this.icon_image(&w.id)),

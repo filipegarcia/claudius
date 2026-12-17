@@ -15,6 +15,7 @@ claudius-agent.workspace = true
 claudius-core.workspace = true
 # The controls' roles, names, Tab stops and focus ring (U22k).
 claudius-a11y.workspace = true
+claudius-context-menu.workspace = true
 claudius-dialog.workspace = true
 claudius-gpui-theme.workspace = true
 # The palette tokens and the Tailwind steps the page's classes name.

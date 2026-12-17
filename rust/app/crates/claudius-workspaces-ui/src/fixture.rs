@@ -24,7 +24,9 @@ use serde_json::{Map, Value, json};
 use crate::data::WorkspacesData;
 use crate::form::{Reply, SubmitInput};
 use crate::move_sessions::PreviewCounts;
-use crate::types::{DirEntry, DirListing, DirsReply, ModelOption, NeedsAck, categorize_from_home};
+use crate::types::{
+    DirEntry, DirListing, DirsReply, ModelOption, NeedsAck, ProbeOption, categorize_from_home,
+};
 use crate::welcome::OAuthFlow;
 
 /// The fixture's sign-in flow id.
@@ -53,6 +55,9 @@ struct State {
     next_id: u32,
     agents: Vec<String>,
     models: Vec<ModelOption>,
+    fail_models: Option<String>,
+    probe_models: Vec<ProbeOption>,
+    fail_probe_models: Option<String>,
     accounts: bool,
     log: Vec<Logged>,
     fail_create: Option<String>,
@@ -244,18 +249,27 @@ impl FixtureWorkspacesData {
             s.models = vec![
                 ModelOption {
                     value: "default".into(),
+                    resolved_model: Some("claude-sonnet-4-6".into()),
                     display_name: "Default (recommended)".into(),
                     description: "Whichever model the SDK currently advertises as default.".into(),
+                    supports_effort: true,
+                    supports_fast_mode: false,
                 },
                 ModelOption {
                     value: "opus".into(),
+                    resolved_model: Some("claude-opus-4-6".into()),
                     display_name: "Opus".into(),
                     description: "Most capable for complex work".into(),
+                    supports_effort: true,
+                    supports_fast_mode: true,
                 },
                 ModelOption {
                     value: "haiku".into(),
+                    resolved_model: Some("claude-haiku-4-5".into()),
                     display_name: "Haiku".into(),
                     description: "Fastest for quick answers".into(),
+                    supports_effort: false,
+                    supports_fast_mode: false,
                 },
             ];
             s.accounts = true;
@@ -286,6 +300,26 @@ impl FixtureWorkspacesData {
     /// The next create fails with this error.
     pub fn fail_create(&self, error: Option<&str>) {
         self.state.lock().unwrap().fail_create = error.map(str::to_owned);
+    }
+
+    pub fn set_models(&self, models: Vec<ModelOption>) {
+        let mut s = self.state.lock().unwrap();
+        s.models = models;
+        s.fail_models = None;
+    }
+
+    pub fn fail_models(&self, error: Option<&str>) {
+        self.state.lock().unwrap().fail_models = error.map(str::to_owned);
+    }
+
+    pub fn set_probe_models(&self, results: Vec<ProbeOption>) {
+        let mut s = self.state.lock().unwrap();
+        s.probe_models = results;
+        s.fail_probe_models = None;
+    }
+
+    pub fn fail_probe_models(&self, error: Option<&str>) {
+        self.state.lock().unwrap().fail_probe_models = error.map(str::to_owned);
     }
 
     pub fn fail_upload(&self, on: bool) {
@@ -551,7 +585,22 @@ impl WorkspacesData for FixtureWorkspacesData {
 
     fn models(&self) -> BoxFuture<'static, Result<Vec<ModelOption>, String>> {
         self.record("GET /api/models".into(), Value::Null);
-        ready(Ok(self.state.lock().unwrap().models.clone())).boxed()
+        let s = self.state.lock().unwrap();
+        let out = match &s.fail_models {
+            Some(e) => Err(e.clone()),
+            None => Ok(s.models.clone()),
+        };
+        ready(out).boxed()
+    }
+
+    fn probe_models(&self) -> BoxFuture<'static, Result<Vec<ProbeOption>, String>> {
+        self.record("GET /api/models/probe".into(), Value::Null);
+        let s = self.state.lock().unwrap();
+        let out = match &s.fail_probe_models {
+            Some(e) => Err(e.clone()),
+            None => Ok(s.probe_models.clone()),
+        };
+        ready(out).boxed()
     }
 
     fn has_accounts(&self) -> BoxFuture<'static, bool> {

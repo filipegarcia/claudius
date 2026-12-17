@@ -10,7 +10,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use claudius_a11y::{Role, probe};
+use claudius_a11y::{Live, Role, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_self_update::{RELEASES_URL, UpdaterStatus};
 use claudius_updater::card::{self, CHECK};
@@ -264,10 +264,15 @@ fn each_status_draws_its_icon_text_and_buttons() {
             "{kind}: the {} icon",
             model.icon.name
         );
-        // The text as drawn is read as one label: the TSX's spans joined.
+        // The text as drawn is read as one label: the TSX's spans joined,
+        // and announces status transitions politely (U22m).
         let (role, name, _, _) = ui.node("updater-status-text").expect("the text");
         assert_eq!(role, Some(Role::Label), "{kind}");
         assert_eq!(name.as_deref(), Some(model.text.plain().as_str()), "{kind}");
+        let live = ui
+            .cx
+            .update(|w, _| probe::find(w, "updater-status-text").and_then(|n| n.live()));
+        assert_eq!(live, Some(Live::Polite), "{kind}");
         // Exactly the status's buttons, in the TSX's order, each a
         // pressable named as its label.
         let ids: Vec<&str> = model.buttons.iter().map(|b| b.id).collect();

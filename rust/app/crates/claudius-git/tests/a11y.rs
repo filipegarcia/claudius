@@ -12,7 +12,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use claudius_a11y::{Role, Toggled, probe};
+use claudius_a11y::{Live, Role, Toggled, probe};
 use claudius_git::changes::{DiffMode, DiffSelection, nav_order, reveal_offset};
 use claudius_git::data::GitData;
 use claudius_git::fixture::{Call, FixtureGitData};
@@ -49,6 +49,7 @@ fn app() -> TestAppContext {
         gpui_kit::init(cx);
         claudius_gpui_theme::init(ThemeName::Dark, cx);
         claudius_git::view::bind(cx);
+        claudius_context_menu::init(cx);
     });
     cx
 }
@@ -1569,4 +1570,77 @@ fn tab_scrolls_the_focused_branch_into_the_branch_list() {
     // (one row further down: the branch checked out left "Current")
     assert_eq!(row(&mut ui, 0).top(), first.top() + first.size.height);
     assert!(inside(row(&mut ui, 0), area));
+}
+
+// ---- U22m: live regions --------------------------------------------------------
+
+#[test]
+fn file_editor_live_regions_carry_role_live_and_value() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+
+    // 1. Written flash (`FileEditor.tsx:708`, aria-live="polite").
+    ui.click(&format!("change-row-worktree-{LIST}"));
+    ui.click("git-file-editor-textarea");
+    ui.cx.simulate_input("x");
+    ui.settle();
+    ui.click("git-file-editor-save");
+    let written = ui.find("git-file-editor-written");
+    assert_eq!(written.role(), Some(Role::Status));
+    assert_eq!(written.live(), Some(Live::Polite));
+    assert_eq!(written.value(), Some("✓ written"));
+
+    // 2. Encoding read-only banner (`FileEditor.tsx:772`, role="status").
+    let mut latin = claudius_git::fixture::file_payload(VIEWER, "caf\u{e9}\n");
+    latin.encoding = Some("latin1".into());
+    latin.editable = Some(false);
+    latin.read_only_reason = Some("Saving isn't supported for Latin-1 files.".into());
+    ui.data.put_file_payload(latin);
+    ui.click(&format!("change-row-worktree-{VIEWER}"));
+    let ro = ui.find("git-file-editor-encoding-readonly");
+    assert_eq!(ro.role(), Some(Role::Status));
+    assert_eq!(ro.live(), Some(Live::Polite));
+    assert_eq!(
+        ro.value(),
+        Some("Saving isn't supported for Latin-1 files.")
+    );
+
+    // 3. Binary file placeholder (`BinaryFilePlaceholder.tsx:48`, role="status").
+    let mut bin = claudius_git::fixture::file_payload(LIST, "");
+    bin.binary = Some(true);
+    bin.size_bytes = 4096.0;
+    bin.editable = Some(false);
+    ui.data.put_file_payload(bin);
+    ui.click(&format!("change-row-worktree-{LIST}"));
+    let placeholder = ui.find("git-file-editor-binary-placeholder");
+    assert_eq!(placeholder.role(), Some(Role::Status));
+    assert_eq!(placeholder.live(), Some(Live::Polite));
+    assert!(
+        placeholder
+            .value()
+            .unwrap_or_default()
+            .contains("Binary file — not shown as text"),
+        "{:?}",
+        placeholder.value()
+    );
+}
+
+#[test]
+fn shift_f10_and_show_context_menu_open_a_change_row_s_menu() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let sel = row("worktree", LIST);
+    let node = ui.find(&sel);
+    assert!(
+        node.node()
+            .supports_action(gpui::accesskit::Action::ShowContextMenu),
+        "change row offers VoiceOver's ShowContextMenu action"
+    );
+    ui.click(&sel);
+    assert!(ui.page(|p| p.menu.is_none()));
+    ui.keys("shift-f10");
+    assert!(
+        ui.page(|p| p.menu.as_ref().is_some_and(|m| m.file.path == LIST)),
+        "Shift-F10 opens the selected change's context menu"
+    );
 }

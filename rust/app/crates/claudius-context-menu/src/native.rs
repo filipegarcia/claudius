@@ -213,3 +213,22 @@ pub fn show_selection_menu(position: Point<Pixels>, window: &mut Window, cx: &mu
     let text = TextSelection::selected_text(window, cx);
     show(&Target::selection(text), position, window, cx)
 }
+
+/// Shift-F10 / VO-Shift-M inside a text field: when the focused element is
+/// a gpui-kit `Input` (`"Input"` on the key-context stack), opens the
+/// editable Cut / Copy / Paste / Select All menu; otherwise does nothing.
+/// Returns whether a menu was shown.
+pub fn show_input_menu(position: Point<Pixels>, window: &mut Window, cx: &mut App) -> bool {
+    if !window.context_stack().iter().any(|c| c.contains("Input")) {
+        return false;
+    }
+    show(
+        &Target {
+            is_editable: true,
+            ..Target::default()
+        },
+        position,
+        window,
+        cx,
+    )
+}

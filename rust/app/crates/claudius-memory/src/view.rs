@@ -41,7 +41,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px, relative,
 };
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
+use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role, tab_leaves};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_select::{self as select, Answer, PageSelect};
 
@@ -1286,10 +1286,11 @@ impl MemoryScreen {
             .when_some(cm.save_error.clone(), |d, e| {
                 // page.tsx:193-201: `role="alert"`.
                 d.child(
-                    error_bar("claudemd-save-error", e)
+                    error_bar("claudemd-save-error", e.clone())
                         .id("claudemd-save-error")
                         .role(Role::Alert)
-                        .a11y(),
+                        .aria_value(e)
+                        .a11y_live(Live::Assertive),
                 )
             })
             .child(content)

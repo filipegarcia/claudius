@@ -1519,3 +1519,62 @@ fn the_unset_mode_label_is_auto_claudius_default() {
         ["default", "acceptEdits", "plan", "bypassPermissions"]
     );
 }
+
+#[test]
+fn probe_models_reader_and_request() {
+    assert_eq!(data::request::probe_models().url, "/api/models/probe");
+    let probed = data::read_probe_models(&res(
+        200,
+        r#"{"results":[{"value":"claude-opus-4-6","displayName":"Opus 4.6","description":"d","ok":true},{"value":"claude-old","displayName":"Old","ok":false,"error":"Not available"},{"value":1}]}"#,
+    ))
+    .unwrap();
+    assert_eq!(probed.len(), 2);
+    assert!(probed[0].ok);
+    assert!(!probed[1].ok);
+    assert_eq!(probed[1].error.as_deref(), Some("Not available"));
+    assert_eq!(
+        data::read_probe_models(&res(503, r#"{"error":"probe unavailable"}"#)),
+        Err("probe unavailable".into())
+    );
+}
+
+#[test]
+fn find_model_entry_matches_exact_and_1m_tagged_models() {
+    use claudius_workspaces_ui::types::{ModelOption, find_model_entry};
+
+    let models = vec![
+        ModelOption {
+            value: "default".into(),
+            resolved_model: Some("claude-sonnet-4-6".into()),
+            display_name: "Default".into(),
+            description: String::new(),
+            supports_effort: true,
+            supports_fast_mode: false,
+        },
+        ModelOption {
+            value: "opus".into(),
+            resolved_model: Some("claude-opus-4-6".into()),
+            display_name: "Opus".into(),
+            description: String::new(),
+            supports_effort: true,
+            supports_fast_mode: true,
+        },
+        ModelOption {
+            value: "sonnet".into(),
+            resolved_model: Some("claude-sonnet-4-6".into()),
+            display_name: "Sonnet".into(),
+            description: String::new(),
+            supports_effort: true,
+            supports_fast_mode: false,
+        },
+    ];
+    assert_eq!(find_model_entry(&models, ""), None);
+    assert_eq!(find_model_entry(&models, "opus"), Some(1));
+    assert_eq!(find_model_entry(&models, "opus[1m]"), Some(1));
+    assert_eq!(find_model_entry(&models, "OPUS[1M]"), Some(1));
+    // Resolved match prefers non-"default" row (sonnet over default).
+    assert_eq!(find_model_entry(&models, "claude-sonnet-4-6[1m]"), Some(2));
+    assert_eq!(find_model_entry(&models, "claude-opus-4-6[1m]"), Some(1));
+    // Non-[1m] unknown id does not loosely match.
+    assert_eq!(find_model_entry(&models, "claude-opus-4-6"), None);
+}

@@ -33,7 +33,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Ring, Role, Toggled, scroll};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role, Toggled, scroll,
+};
+use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
@@ -2231,7 +2234,12 @@ impl GitScreen {
         let check_path = f.path.clone();
         let is_checked = p.checked.contains(&f.path);
         let selection = DiffSelection::new(&f.path, mode);
-        let (s1, s2, s3) = (selection.clone(), selection.clone(), selection.clone());
+        let (s1, s2, s3, s4) = (
+            selection.clone(),
+            selection.clone(),
+            selection.clone(),
+            selection.clone(),
+        );
         let shown_path = changes::display_path(f, mode, grouped);
         let mut label = div()
             .flex()
@@ -2427,35 +2435,51 @@ impl GitScreen {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, ev: &gpui_kit::MouseDownEvent, window, cx| {
-                    let s = s3.clone();
-                    let position = ev.position;
-                    let vp = window.viewport_size();
-                    let (x, y) = (
-                        f64::from(f32::from(position.x)),
-                        f64::from(f32::from(position.y)),
-                    );
-                    let (vw, vh) = (
-                        f64::from(f32::from(vp.width)),
-                        f64::from(f32::from(vp.height)),
-                    );
-                    this.act(
-                        |p| {
-                            let out = p.select_change(Some(s.clone()));
-                            p.open_menu(&s.path, s.mode, x, y, vw, vh);
-                            out
-                        },
-                        cx,
-                    );
-                    this.menu_focused = false;
-                    cx.emit(GitEvent::ContextMenu {
-                        path: s.path,
-                        mode: s.mode,
-                        position,
-                    });
+                    this.open_row_menu(s3.clone(), ev.position, window, cx);
                 }),
             )
+            .on_show_menu({
+                let view = cx.entity();
+                move |at, window, cx| {
+                    view.update(cx, |this, cx| {
+                        this.open_row_menu(s4.clone(), at, window, cx);
+                    });
+                }
+            })
             .a11y();
         row.into_any_element()
+    }
+
+    fn open_row_menu(
+        &mut self,
+        s: DiffSelection,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let vp = window.viewport_size();
+        let (x, y) = (
+            f64::from(f32::from(position.x)),
+            f64::from(f32::from(position.y)),
+        );
+        let (vw, vh) = (
+            f64::from(f32::from(vp.width)),
+            f64::from(f32::from(vp.height)),
+        );
+        self.act(
+            |p| {
+                let out = p.select_change(Some(s.clone()));
+                p.open_menu(&s.path, s.mode, x, y, vw, vh);
+                out
+            },
+            cx,
+        );
+        self.menu_focused = false;
+        cx.emit(GitEvent::ContextMenu {
+            path: s.path,
+            mode: s.mode,
+            position,
+        });
     }
 
     fn commit_box(&self, p: &GitPage, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
@@ -3222,6 +3246,21 @@ impl Render for GitScreen {
                     this.act(GitPage::rollback_key, cx);
                 }
             }))
+            .on_show_menu({
+                let view = cx.entity();
+                move |at, window, cx| {
+                    if claudius_context_menu::show_input_menu(at, window, cx) {
+                        return;
+                    }
+                    view.update(cx, |this, cx| {
+                        if this.keys_free(window, cx)
+                            && let Some(s) = this.page().and_then(|p| p.selected.clone())
+                        {
+                            this.open_row_menu(s, at, window, cx);
+                        }
+                    });
+                }
+            })
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
                 if let Some(m) = this.mounted.as_mut()
                     && m.page.menu.is_some()
@@ -4037,12 +4076,18 @@ impl GitScreen {
                 pill("git-file-editor-state", panel_2, muted, "saved".into())
             })
             .when(e.saved_flash, |d| {
-                d.child(pill(
-                    "git-file-editor-written",
-                    a(step("emerald-500"), 20.),
-                    h(step("emerald-200")),
-                    "✓ written".into(),
-                ))
+                d.child(
+                    pill(
+                        "git-file-editor-written",
+                        a(step("emerald-500"), 20.),
+                        h(step("emerald-200")),
+                        "✓ written".into(),
+                    )
+                    .id("git-file-editor-written")
+                    .role(Role::Status)
+                    .aria_value("✓ written")
+                    .a11y_live(Live::Polite),
+                )
             })
             .when(added > 0, |d| {
                 d.child(
@@ -4177,6 +4222,9 @@ impl GitScreen {
             .filter(|_| e.binary_size.is_none())
             .map(|r| {
                 div()
+                    .id("git-file-editor-encoding-readonly")
+                    .role(Role::Status)
+                    .aria_value(r.clone())
                     .debug_selector(|| "git-file-editor-encoding-readonly".into())
                     .flex()
                     .flex_none()
@@ -4191,11 +4239,19 @@ impl GitScreen {
                     .text_color(amber)
                     .child(icon("AlertTriangle", 12., amber))
                     .child(r)
+                    .a11y_live(Live::Polite)
             });
         let body = if e.loading {
             centered("git-file-editor-loading", "Loading file…", c)
         } else if let Some(size) = e.binary_size {
+            let caption = file_editor::binary_caption(&e.path, Some(size));
+            let summary = format!(
+                "Binary file — not shown as text — {caption}. This file isn't text (a spreadsheet, archive, database, media file or similar), so it can't be opened in the editor."
+            );
             div()
+                .id("git-file-editor-binary-placeholder")
+                .role(Role::Status)
+                .aria_value(summary)
                 .debug_selector(|| "git-file-editor-binary-placeholder".into())
                 .flex()
                 .flex_1()
@@ -4216,11 +4272,12 @@ impl GitScreen {
                     div()
                         .font_family(fonts::MONO)
                         .map(text_px(11., 14.))
-                        .child(file_editor::binary_caption(&e.path, Some(size))),
+                        .child(caption),
                 )
                 .child(div().max_w(px(384.)).map(text_px(11., 14.)).child(
                     "This file isn't text (a spreadsheet, archive, database, media file or similar), so it can't be opened in the editor.",
                 ))
+                .a11y_live(Live::Polite)
                 .into_any_element()
         } else if split {
             let pane_head = |id: &'static str, text: String, spinning: bool| {

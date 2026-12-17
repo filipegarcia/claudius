@@ -17,7 +17,7 @@
 
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, hsla, icons};
 use claudius_self_update::UpdaterStatus;
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -336,7 +336,7 @@ impl Render for UpdaterCard {
             .when_some(model.text.title.clone(), |d, title| {
                 d.tooltip(tooltip(title))
             })
-            .a11y();
+            .a11y_live(Live::Polite);
         let mut row = div()
             .id("updater-status")
             .debug_selector(|| "updater-status".into())

@@ -12,6 +12,7 @@ publish = false
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # The controls' roles, names, Tab stops and focus ring (U22k).
 claudius-a11y.workspace = true
+claudius-context-menu.workspace = true
 claudius-dialog.workspace = true
 claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true

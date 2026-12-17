@@ -1312,3 +1312,162 @@ fn the_unset_mode_option_says_auto_claudius_default() {
         .and_then(|n| n.value().map(str::to_owned));
     assert_eq!(shown.as_deref(), Some("(auto \u{2014} Claudius default)"));
 }
+
+#[test]
+fn model_picker_overlay_selects_clears_and_saves() {
+    let mut app = app();
+    let app = &mut app;
+    let data = FixtureWorkspacesData::demo();
+    let mut ui = form(app, data.clone(), None);
+    ui.with(|f, w, cx| f.type_into(Field::Name, "Atlas", w, cx));
+    ui.with(|f, w, cx| f.type_into(Field::RootPath, "/Users/demo/projects/claudius", w, cx));
+
+    // Open the floating ModelPicker overlay from the Model button.
+    assert!(!ui.drawn("model-picker-panel"));
+    ui.click("ws-form-model");
+    assert!(ui.drawn("model-picker-panel"));
+    assert!(ui.drawn("ws-form-model-list"));
+    assert!(ui.read(|f| f.model().show_model_picker));
+
+    // Selecting a model updates the trigger label, closes the overlay, and saves in defaults.model.
+    ui.click("ws-form-model-1");
+    assert!(!ui.drawn("model-picker-panel"));
+    assert_eq!(ui.read(|f| f.model().default_model.clone()), "opus");
+    assert_eq!(ui.read(|f| f.model().model_label().to_owned()), "opus");
+    ui.click("ws-form-save");
+    assert_eq!(
+        ui.body_of("POST /api/workspaces")["defaults"]["model"],
+        json!("opus")
+    );
+
+    // Editing a workspace with a saved model and clearing via "Inherit machine default" omits defaults.model.
+    let mut w = sample_workspace(
+        "wks_000000000002",
+        "Atlas",
+        "/Users/demo/projects/claudius",
+        "#5588dd",
+    );
+    w["defaults"] = json!({"model": "opus"});
+    data.add_workspace(w.clone());
+    let mut edit_ui = form(app, data.clone(), Some(w));
+    assert_eq!(edit_ui.read(|f| f.model().default_model.clone()), "opus");
+    edit_ui.click("ws-form-model");
+    assert!(edit_ui.drawn("model-picker-panel"));
+    edit_ui.click("ws-form-model-inherit");
+    assert!(!edit_ui.drawn("model-picker-panel"));
+    assert_eq!(edit_ui.read(|f| f.model().default_model.clone()), "");
+    assert_eq!(
+        edit_ui.read(|f| f.model().model_label().to_owned()),
+        "(inherit machine default)"
+    );
+    edit_ui.click("ws-form-save");
+    assert!(
+        edit_ui.body_of("PATCH /api/workspaces/wks_000000000002")["defaults"]
+            .get("model")
+            .is_none()
+    );
+}
+
+#[test]
+fn model_picker_overlay_escape_and_click_outside() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = form(app, FixtureWorkspacesData::demo(), None);
+
+    // Open overlay and press Escape: closes ONLY the ModelPicker overlay, not the form.
+    ui.click("ws-form-model");
+    assert!(ui.drawn("model-picker-panel"));
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert!(!ui.drawn("model-picker-panel"));
+    assert!(ui.drawn("ws-form"));
+    assert!(ui.take_events().is_empty());
+
+    // A second Escape now closes the WorkspaceForm itself.
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    assert_eq!(ui.take_events(), [FormEvent::Cancel]);
+
+    // Clicking outside the overlay closes it without closing the form, and the trigger re-opens it.
+    let mut ui = form(app, FixtureWorkspacesData::demo(), None);
+    ui.click("ws-form-model");
+    assert!(ui.drawn("model-picker-panel"));
+    ui.click("ws-form-name");
+    assert!(!ui.drawn("model-picker-panel"));
+    assert!(ui.drawn("ws-form"));
+    assert!(ui.take_events().is_empty());
+    ui.click("ws-form-model");
+    assert!(ui.drawn("model-picker-panel"));
+}
+
+#[test]
+fn model_picker_overlay_error_empty_and_more_models() {
+    use claudius_workspaces_ui::types::ProbeOption;
+
+    let mut app = app();
+    let app = &mut app;
+
+    // Error state from GET /api/models.
+    let err_data = FixtureWorkspacesData::demo();
+    err_data.fail_models(Some("API offline"));
+    let mut ui = form(app, err_data, None);
+    ui.click("ws-form-model");
+    assert!(ui.drawn("model-picker-panel"));
+    assert!(ui.drawn("ws-form-model-error"));
+    assert!(!ui.drawn("ws-form-model-list"));
+
+    // Empty state from GET /api/models.
+    let empty_data = FixtureWorkspacesData::demo();
+    empty_data.set_models(Vec::new());
+    let mut ui = form(app, empty_data, None);
+    ui.click("ws-form-model");
+    assert!(ui.drawn("model-picker-panel"));
+    assert!(ui.drawn("model-picker-empty"));
+    assert!(!ui.drawn("ws-form-model-list"));
+
+    // "More models" probe: deduplicates main models, disables unavailable ones, picks available ones.
+    let data = FixtureWorkspacesData::demo();
+    data.set_probe_models(vec![
+        ProbeOption {
+            value: "opus".into(),
+            display_name: "Opus".into(),
+            description: String::new(),
+            ok: true,
+            error: None,
+        },
+        ProbeOption {
+            value: "claude-opus-4-5-20251101".into(),
+            display_name: "Opus 4.5 (pinned)".into(),
+            description: String::new(),
+            ok: true,
+            error: None,
+        },
+        ProbeOption {
+            value: "claude-unavailable".into(),
+            display_name: "Unavailable".into(),
+            description: String::new(),
+            ok: false,
+            error: Some("Not on your plan".into()),
+        },
+    ]);
+    let mut ui = form(app, data, None);
+    ui.click("ws-form-model");
+    assert!(ui.drawn("ws-form-model-more"));
+    ui.click("ws-form-model-more");
+    assert!(ui.requests().contains(&"GET /api/models/probe".to_owned()));
+    // "opus" was deduped; index 0 is the pinned available model, index 1 is unavailable.
+    assert!(ui.drawn("ws-form-model-probe-0"));
+    assert!(ui.drawn("ws-form-model-probe-1"));
+    assert!(!ui.drawn("ws-form-model-probe-2"));
+    // Clicking the unavailable row does nothing.
+    ui.click("ws-form-model-probe-1");
+    assert!(ui.drawn("model-picker-panel"));
+    assert_eq!(ui.read(|f| f.model().default_model.clone()), "");
+    // Clicking the available pinned row picks it and closes the overlay.
+    ui.click("ws-form-model-probe-0");
+    assert!(!ui.drawn("model-picker-panel"));
+    assert_eq!(
+        ui.read(|f| f.model().default_model.clone()),
+        "claude-opus-4-5-20251101"
+    );
+}

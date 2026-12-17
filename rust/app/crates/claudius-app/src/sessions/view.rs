@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_a11y::{A11yExt as _, Live, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_theme::{color, tailwind};
 use futures::StreamExt as _;
@@ -1033,12 +1034,15 @@ impl SessionsScreen {
                 d.child(
                     div()
                         .id("sessions-action-error")
+                        .role(Role::Alert)
+                        .aria_value(e.to_owned())
                         .debug_selector(|| "sessions-action-error".into())
                         .min_w_0()
                         .truncate()
                         .text_color(red)
                         .child(e.to_owned())
-                        .tooltip(tooltip(e.to_owned())),
+                        .tooltip(tooltip(e.to_owned()))
+                        .a11y_live(Live::Assertive),
                 )
             })
             .when_some(l.notice(), |d, n| {
@@ -1675,11 +1679,15 @@ impl SessionsScreen {
             .when_some(d.error(), |h, e| {
                 h.child(
                     div()
+                        .id("session-detail-error")
+                        .role(Role::Alert)
+                        .aria_value(e.to_owned())
                         .debug_selector(|| "session-detail-error".into())
                         .min_w_0()
                         .truncate()
                         .text_color(red)
-                        .child(e.to_owned()),
+                        .child(e.to_owned())
+                        .a11y_live(Live::Assertive),
                 )
             })
             .when_some(d.notice(), |h, n| {
@@ -1724,8 +1732,11 @@ impl SessionsScreen {
                 }))
         });
         let partial = d.history_error().map(|e| {
+            const MSG: &str = "Showing only the messages since the last compaction. The earlier ones couldn't be read.";
             div()
                 .id("session-history-partial")
+                .role(Role::Status)
+                .aria_value(MSG)
                 .debug_selector(|| "session-history-partial".into())
                 .flex_none()
                 .px(px(16.))
@@ -1735,8 +1746,9 @@ impl SessionsScreen {
                 .bg(tw("amber-500", 10.))
                 .map(text_px(11., 16.))
                 .text_color(tw("amber-300", 100.))
-                .child("Showing only the messages since the last compaction. The earlier ones couldn't be read.")
+                .child(MSG)
                 .tooltip(tooltip(e.to_owned()))
+                .a11y_live(Live::Polite)
         });
         let body = if d.show_raw() {
             div()

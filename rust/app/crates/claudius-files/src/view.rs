@@ -23,7 +23,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Role, scroll};
+use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -1004,8 +1005,12 @@ impl FilesScreen {
         match t.body(&self.page.query) {
             TreeBody::Searching => note("Searching\u{2026}".into()).into_any_element(),
             TreeBody::SearchError(e) => note(e.to_owned())
+                .id("file-search-error")
+                .role(Role::Alert)
+                .aria_value(e.to_owned())
                 .debug_selector(sel("file-search-error"))
                 .text_color(red)
+                .a11y_live(Live::Assertive)
                 .into_any_element(),
             TreeBody::NoMatch => note("No files match.".into()).into_any_element(),
             TreeBody::Loading => note("Loading\u{2026}".into()).into_any_element(),
@@ -1039,6 +1044,7 @@ impl FilesScreen {
                     .children(entries.iter().map(|e| {
                         let rel = e.rel_path.clone();
                         let rel2 = rel.clone();
+                        let rel3 = rel.clone();
                         let is_sel = selected.as_deref() == Some(rel.as_str());
                         let hover = c.panel_2;
                         div()
@@ -1089,6 +1095,21 @@ impl FilesScreen {
                                     cx.notify();
                                 }),
                             )
+                            .on_show_menu({
+                                let view = cx.entity();
+                                move |at, _, cx| {
+                                    view.update(cx, |this, cx| {
+                                        this.page.open_menu(
+                                            tree_id,
+                                            &rel3,
+                                            false,
+                                            f64::from(f32::from(at.x)),
+                                            f64::from(f32::from(at.y)),
+                                        );
+                                        cx.notify();
+                                    });
+                                }
+                            })
                             .a11y()
                     }))
                     .when(truncated, |d| {
@@ -1165,6 +1186,7 @@ impl FilesScreen {
     ) -> AnyElement {
         let rel = entry.rel_path.clone();
         let rel_menu = rel.clone();
+        let rel_keys = rel.clone();
         let is_dir = entry.is_dir;
         let is_sel = selected.as_deref() == Some(rel.as_str());
         let hover = c.panel_2;
@@ -1246,6 +1268,21 @@ impl FilesScreen {
                     cx.notify();
                 }),
             )
+            .on_show_menu({
+                let view = cx.entity();
+                move |at, _, cx| {
+                    view.update(cx, |this, cx| {
+                        this.page.open_menu(
+                            tree_id,
+                            &rel_keys,
+                            is_dir,
+                            f64::from(f32::from(at.x)),
+                            f64::from(f32::from(at.y)),
+                        );
+                        cx.notify();
+                    });
+                }
+            })
             .a11y()
             .into_any_element()
     }
@@ -1288,8 +1325,15 @@ impl FilesScreen {
                         section
                             .when(p.find.is_some(), |d| d.child(self.find_bar(c, cx)))
                             .when(read_only, |d| {
+                                let reason = open
+                                    .read_only_reason
+                                    .clone()
+                                    .unwrap_or_else(|| rules::READ_ONLY_DEFAULT.into());
                                 d.child(
                                     div()
+                                        .id("files-encoding-readonly")
+                                        .role(Role::Status)
+                                        .aria_value(reason.clone())
                                         .debug_selector(sel("files-encoding-readonly"))
                                         .flex()
                                         .flex_none()
@@ -1303,11 +1347,8 @@ impl FilesScreen {
                                         .text_size(px(11.))
                                         .text_color(tw("amber-200", 100.))
                                         .child(icon("AlertTriangle", 12., tw("amber-200", 100.)))
-                                        .child(
-                                            open.read_only_reason
-                                                .clone()
-                                                .unwrap_or_else(|| rules::READ_ONLY_DEFAULT.into()),
-                                        ),
+                                        .child(reason)
+                                        .a11y_live(Live::Polite),
                                 )
                             })
                             .child(self.editor_area(read_only, c, cx))
@@ -1763,6 +1804,9 @@ impl FilesScreen {
             )
             .child(
                 div()
+                    .id("files-folder-status")
+                    .role(Role::Status)
+                    .aria_value(status.clone())
                     .debug_selector(sel("files-folder-status"))
                     .min_w(px(110.))
                     .flex()
@@ -1772,10 +1816,14 @@ impl FilesScreen {
                     .text_size(px(10.))
                     .text_color(c.muted)
                     .when(f.loading, |d| d.child(icon("Loader2", 12., muted)))
-                    .child(status),
+                    .child(status)
+                    .a11y_live(Live::Polite),
             );
         let error = f.error.clone().map(|e| {
             div()
+                .id("find-in-folder-error")
+                .role(Role::Alert)
+                .aria_value(e.clone())
                 .debug_selector(sel("find-in-folder-error"))
                 .border_b_1()
                 .border_color(tw("red-500", 30.))
@@ -1785,6 +1833,7 @@ impl FilesScreen {
                 .text_size(px(11.))
                 .text_color(tw("red-300", 100.))
                 .child(e)
+                .a11y_live(Live::Assertive)
         });
         let center = |s: String| {
             div()
@@ -2081,7 +2130,16 @@ impl FilesScreen {
 
 /// BinaryFilePlaceholder.tsx:35.
 fn binary_placeholder(open: &crate::data::FileContent, c: &Colors) -> AnyElement {
+    let caption = rules::binary_caption(&open.rel_path, open.size_bytes);
+    let summary = format!(
+        "{} — {caption}. {}",
+        rules::BINARY_HEADLINE,
+        rules::BINARY_BODY
+    );
     div()
+        .id("files-binary-placeholder")
+        .role(Role::Status)
+        .aria_value(summary)
         .debug_selector(sel("files-binary-placeholder"))
         .flex()
         .flex_col()
@@ -2103,7 +2161,7 @@ fn binary_placeholder(open: &crate::data::FileContent, c: &Colors) -> AnyElement
             div()
                 .font_family(fonts::MONO)
                 .text_size(px(11.))
-                .child(rules::binary_caption(&open.rel_path, open.size_bytes)),
+                .child(caption),
         )
         .child(
             div()
@@ -2111,6 +2169,7 @@ fn binary_placeholder(open: &crate::data::FileContent, c: &Colors) -> AnyElement
                 .text_size(px(11.))
                 .child(rules::BINARY_BODY),
         )
+        .a11y_live(Live::Polite)
         .into_any_element()
 }
 

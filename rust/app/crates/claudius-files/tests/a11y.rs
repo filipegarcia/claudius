@@ -14,7 +14,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use claudius_a11y::{Role, Toggled, probe};
+use claudius_a11y::{Live, Role, Toggled, probe};
 use claudius_files::data::{
     ContentSearch, FileContent, FilesFuture, Listing, NewKind, SearchResult, WorkspaceRoot,
 };
@@ -44,6 +44,7 @@ fn app() -> TestAppContext {
         gpui_kit::init(cx);
         claudius_gpui_theme::init(ThemeName::Dark, cx);
         claudius_files::view::bind(cx);
+        claudius_context_menu::init(cx);
     });
     cx
 }
@@ -1178,4 +1179,91 @@ fn a_mouse_press_on_an_item_leaves_the_focus_where_it_was() {
     assert!(ui.page(|p| p.menu.is_none()));
     assert!(!ui.screen_focused());
     assert_eq!(ui.cx.update(|window, cx| window.focused(cx)), before);
+}
+
+// ---- U22m: live regions --------------------------------------------------------
+
+#[test]
+fn files_live_regions_carry_role_live_and_value() {
+    let mut app = app();
+    let data = demo().with_encoded("primary", "sjis.txt", "?", "unsupported", "Shift_JIS");
+    data.fail("search", "boom", "Search failed (HTTP 500)");
+    data.fail("content_search", "bad", "Content search failed (HTTP 400)");
+    let mut ui = open(&mut app, data);
+
+    // 1. Read-only encoding banner (`files/page.tsx:550`, role="status").
+    ui.click("files-row-sjis.txt");
+    let ro = ui.find("files-encoding-readonly");
+    assert_eq!(ro.role(), Some(Role::Status));
+    assert_eq!(ro.live(), Some(Live::Polite));
+    assert!(
+        ro.value().unwrap_or_default().contains("UTF-8"),
+        "{:?}",
+        ro.value()
+    );
+
+    // 2. Binary placeholder (`BinaryFilePlaceholder.tsx:48`, role="status").
+    ui.click("files-row-data/");
+    ui.click("files-row-data/metrics.parquet");
+    let bin = ui.find("files-binary-placeholder");
+    assert_eq!(bin.role(), Some(Role::Status));
+    assert_eq!(bin.live(), Some(Live::Polite));
+    assert!(
+        bin.value().unwrap_or_default().contains("metrics.parquet"),
+        "{:?}",
+        bin.value()
+    );
+
+    // 3. FileTree search error (`FileTree.tsx:243`, role="alert").
+    ui.click("files-search");
+    ui.typed("boom");
+    ui.wait();
+    let err = ui.find("file-search-error");
+    assert_eq!(err.role(), Some(Role::Alert));
+    assert_eq!(err.live(), Some(Live::Assertive));
+    assert_eq!(err.value(), Some("Search failed (HTTP 500)"));
+
+    // 4. FindInFolder counts (`FindInFolder.tsx:200`, role="status") and
+    //    error (`FindInFolder.tsx:221`, role="alert").
+    ui.click("files-find-folder");
+    ui.typed("hello");
+    ui.wait();
+    let status = ui.find("files-folder-status");
+    assert_eq!(status.role(), Some(Role::Status));
+    assert_eq!(status.live(), Some(Live::Polite));
+    assert!(
+        status.value().unwrap_or_default().contains("match"),
+        "{:?}",
+        status.value()
+    );
+
+    ui.cx.update(|window, cx| {
+        ui.view
+            .update(cx, |s, cx| s.type_find_in_folder("bad", window, cx))
+    });
+    ui.wait();
+    let ferr = ui.find("find-in-folder-error");
+    assert_eq!(ferr.role(), Some(Role::Alert));
+    assert_eq!(ferr.live(), Some(Live::Assertive));
+    assert_eq!(ferr.value(), Some("Content search failed (HTTP 400)"));
+}
+
+#[test]
+fn shift_f10_and_show_context_menu_open_a_tree_row_s_menu() {
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    let row = ui.find("files-row-1-src/");
+    assert!(
+        row.node()
+            .supports_action(gpui::accesskit::Action::ShowContextMenu),
+        "tree row offers VoiceOver's ShowContextMenu action"
+    );
+    // Tab to src/ (data/ is 6, src/ is 7), then press Shift-F10.
+    ui.tabs(7);
+    assert!(ui.page(|p| p.menu.is_none()));
+    ui.keys("shift-f10");
+    assert!(
+        ui.page(|p| p.menu.as_ref().is_some_and(|m| m.rel_path == "src/")),
+        "Shift-F10 opens the focused tree row's context menu"
+    );
 }

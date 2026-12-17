@@ -39,11 +39,13 @@
 
 use std::time::{Duration, Instant};
 
+use claudius_a11y::{A11yExt as _, Live, Role};
 use gpui_kit::component::input;
 use gpui_kit::{
     Action, AnyElement, App, Context, Div, FontWeight, Global, InteractiveElement as _,
     IntoElement as _, KeyBinding, KeyBindingContextPredicate, Menu as GpuiMenu, MenuItem, OsAction,
-    ParentElement as _, PromptLevel, Styled as _, SystemMenuType, div, px,
+    ParentElement as _, PromptLevel, StatefulInteractiveElement as _, Styled as _, SystemMenuType,
+    div, px,
 };
 
 use crate::shell::Shell;
@@ -938,6 +940,8 @@ pub(crate) fn quit_hud(theme: claudius_gpui_theme::ThemeName, cx: &App) -> Optio
             .child(
                 div()
                     .id("quit-warning-toast")
+                    .role(Role::Status)
+                    .aria_value("\u{2318}Q Press again to quit Claudius")
                     .debug_selector(|| "quit-warning-toast".into())
                     .flex()
                     .items_center()
@@ -965,7 +969,8 @@ pub(crate) fn quit_hud(theme: claudius_gpui_theme::ThemeName, cx: &App) -> Optio
                         div()
                             .font_weight(FontWeight::MEDIUM)
                             .child("Press again to quit Claudius"),
-                    ),
+                    )
+                    .a11y_live(Live::Polite),
             )
             .into_any_element(),
     )

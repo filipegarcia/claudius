@@ -32,7 +32,7 @@ pub mod pre_wrap;
 mod prompt_actions;
 mod working_view;
 
-pub use block_a11y::link_click;
+pub use block_a11y::{link_click, link_menu};
 pub use card_view::{
     CardAction, FEEDBACK_LEADING, FEEDBACK_TEXT, PLAN_LEADING, PLAN_LEADING_2XL, PREVIEW_MAX_H,
     content_name,
@@ -49,6 +49,7 @@ use std::time::{Duration, Instant};
 
 use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role as AxRole};
 use claudius_client::{DisplayBlock, Role};
+use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::thin_scroll::{thin_scroll, thin_scroll_y};
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons};
 use claudius_theme::chat::ChatSize;
@@ -466,6 +467,9 @@ pub struct TranscriptView {
     ticks: usize,
     /// The thumbnail open in the lightbox (U05h).
     lightbox: Option<lightbox::Zoom>,
+    /// The transcript's own focus stop (not in Tab order; receives
+    /// Shift-F10 / VO-Shift-M for the selection menu, U22h2).
+    focus: FocusHandle,
     /// The lightbox's focus: a thumbnail's click moves it there, as the
     /// clicked `<button>` takes it in the TS (so a focused composer doesn't
     /// see the Escape that closes it).
@@ -574,6 +578,7 @@ impl TranscriptView {
             ticker: None,
             ticks: 0,
             lightbox: None,
+            focus: cx.focus_handle(),
             lightbox_focus: cx.focus_handle(),
             window: None,
             spin: Default::default(),
@@ -626,6 +631,11 @@ impl TranscriptView {
             }),
             _ => None,
         })
+    }
+
+    /// The transcript's focus handle (for Shift-F10 / selection menu, U22h2).
+    pub fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
     }
 
     /// What the accessibility cache did (the tests and the bench).
@@ -2848,11 +2858,18 @@ impl Render for TranscriptView {
         self.flush_tip_records(window, cx);
         let c = Colors::of(self.theme);
         let root = div()
+            .id("transcript")
             .debug_selector(|| "transcript".into())
+            .track_focus(&self.focus)
+            .role(AxRole::Region)
+            .aria_label("Transcript")
             // A right press over selected text: Copy, Select All and the
             // selection's moves (U18c, `context-menu.ts`).
             .on_mouse_down(MouseButton::Right, |e, window, cx| {
                 claudius_context_menu::show_selection_menu(e.position, window, cx);
+            })
+            .on_show_menu(|at, window, cx| {
+                claudius_context_menu::show_selection_menu(at, window, cx);
             })
             .relative()
             .flex()
@@ -2864,7 +2881,7 @@ impl Render for TranscriptView {
             .text_color(h(c.foreground));
         if self.transcript.placeholder != Placeholder::List {
             self.md.evict();
-            return root.child(self.placeholder(&c, cx));
+            return root.child(self.placeholder(&c, cx)).a11y();
         }
         let show_jump =
             !self.list.is_following_tail() && self.list.is_scrolled_to_end() != Some(true);
@@ -2932,6 +2949,7 @@ impl Render for TranscriptView {
                         ),
                 )
             })
+            .a11y()
     }
 }
 

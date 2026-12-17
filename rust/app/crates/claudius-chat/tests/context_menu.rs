@@ -33,21 +33,29 @@ fn reply() -> Vec<EventLine> {
     s.lines()
 }
 
-fn open(app: &mut TestAppContext) -> &mut VisualTestContext {
+fn open_with_view(
+    app: &mut TestAppContext,
+) -> (gpui::Entity<TranscriptView>, &mut VisualTestContext) {
     let src = FixtureTranscripts::new();
     src.insert("s", &reply());
     let source: Arc<dyn claudius_chat::TranscriptSource> = Arc::new(src);
+    let mut view = None;
     let (_, cx) = app.add_window_view(|window, cx| {
         let v = cx.new(|cx| {
             let mut v = TranscriptView::new(source, "s", ThemeName::Dark, cx);
             v.set_now(DEMO_START_MS + 3_600_000.0, cx);
             v
         });
+        view = Some(v.clone());
         gpui_kit::base::Root::new(v, window, cx)
     });
     cx.simulate_resize(size(px(900.), px(600.)));
     settle(cx);
-    cx
+    (view.expect("the view"), cx)
+}
+
+fn open(app: &mut TestAppContext) -> &mut VisualTestContext {
+    open_with_view(app).1
 }
 
 fn app() -> TestAppContext {
@@ -198,4 +206,64 @@ fn a_right_press_over_selected_reply_text_opens_the_selection_menu() {
     );
     pick(cx, "Copy");
     assert_eq!(clipboard(cx), Some(sel));
+}
+
+#[test]
+fn shift_f10_over_selected_reply_text_opens_the_selection_menu() {
+    claudius_a11y::probe::enable();
+    let mut app = app();
+    let (view, cx) = open_with_view(&mut app);
+
+    // The transcript node offers VoiceOver's ShowContextMenu action.
+    let node = cx
+        .update(|window, _| claudius_a11y::probe::find(window, "transcript"))
+        .expect("the transcript node");
+    assert_eq!(node.role(), Some(claudius_a11y::Role::Region));
+    assert!(
+        node.node()
+            .supports_action(gpui::accesskit::Action::ShowContextMenu)
+    );
+
+    // Drag across the reply's first line to create a selection.
+    let from = on_line(cx, 1.);
+    let tail = on_line(cx, 160.);
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    for k in 1..=4 {
+        let at = from + (tail - from) * (k as f32 / 4.);
+        cx.simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+    }
+    cx.simulate_mouse_up(tail, MouseButton::Left, Modifiers::none());
+    settle(cx);
+
+    // Focus the transcript and press Shift-F10.
+    let focus = view.read_with(cx, |v, _| v.focus_handle());
+    cx.update(|window, cx| window.focus(&focus, cx));
+    settle(cx);
+    cx.simulate_keystrokes("shift-f10");
+    settle(cx);
+    let labels: Vec<String> = entries(cx).iter().map(|e| e.label().to_owned()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Copy",
+            "Select All",
+            "",
+            "Copy as Quoted Markdown",
+            "Search Web For Selection"
+        ]
+    );
+}
+
+#[test]
+fn voiceover_link_menu_opens_the_link_context_menu() {
+    let mut app = app();
+    let cx = open(&mut app);
+    cx.update(|window, cx| {
+        claudius_chat::view::link_menu(&gpui::SharedString::from(HREF), window, cx);
+    });
+    let labels: Vec<String> = entries(cx).iter().map(|e| e.label().to_owned()).collect();
+    assert_eq!(labels, ["Open Link in Browser", "Copy Link Address"]);
 }

@@ -37,7 +37,7 @@ use serde_json::{Value, json};
 
 use crate::form::{Reply, SubmitInput, agent_names_from_json};
 use crate::move_sessions::PreviewCounts;
-use crate::types::{DirsReply, ModelOption};
+use crate::types::{DirsReply, ModelOption, ProbeOption};
 use crate::welcome::{OAuthFlow, SIGN_IN_FAILED};
 
 /// The dialogs' requests (see the module docs).
@@ -63,6 +63,8 @@ pub trait WorkspacesData: Send + Sync + 'static {
     fn agent_names(&self, cwd: &str) -> BoxFuture<'static, Option<Vec<String>>>;
     /// The sessionless model list (`Err`: the picker's error line).
     fn models(&self) -> BoxFuture<'static, Result<Vec<ModelOption>, String>>;
+    /// Live-probed versioned model IDs for "More models" (`GET /api/models/probe`).
+    fn probe_models(&self) -> BoxFuture<'static, Result<Vec<ProbeOption>, String>>;
     /// Whether any account is configured.
     fn has_accounts(&self) -> BoxFuture<'static, bool>;
     /// The move-sessions preview (`None`: not ok, or failed).
@@ -181,6 +183,10 @@ pub mod request {
         Request::get("/api/models")
     }
 
+    pub fn probe_models() -> Request {
+        Request::get("/api/models/probe")
+    }
+
     pub fn accounts() -> Request {
         Request::get("/api/accounts")
     }
@@ -244,6 +250,15 @@ pub fn read_models(res: &Response) -> Result<Vec<ModelOption>, String> {
         Some(Value::Array(_)) => Ok(ModelOption::list_from_json(&v)),
         _ => Ok(Vec::new()),
     }
+}
+
+/// The "More models" probe read (ModelPicker.tsx:343-351).
+pub fn read_probe_models(res: &Response) -> Result<Vec<ProbeOption>, String> {
+    if !res.ok() {
+        return Err(error_or(res, format!("HTTP {}", res.status)));
+    }
+    let v = res_json(res)?;
+    Ok(ProbeOption::list_from_json(&v))
 }
 
 /// `startLogin`'s read (WelcomeSplash.tsx:60-64): `await res.json()` with
@@ -385,6 +400,11 @@ impl WorkspacesData for TransportWorkspacesData {
     fn models(&self) -> BoxFuture<'static, Result<Vec<ModelOption>, String>> {
         let res = self.send(request::models());
         async move { read_models(&res.await?) }.boxed()
+    }
+
+    fn probe_models(&self) -> BoxFuture<'static, Result<Vec<ProbeOption>, String>> {
+        let res = self.send(request::probe_models());
+        async move { read_probe_models(&res.await?) }.boxed()
     }
 
     fn has_accounts(&self) -> BoxFuture<'static, bool> {

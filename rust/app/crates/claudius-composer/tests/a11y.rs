@@ -1331,3 +1331,18 @@ fn the_mode_region_goes_with_the_selector_and_a_new_mount_starts_silent() {
         Some("Permission mode: auto")
     );
 }
+
+#[test]
+fn the_composer_toast_is_a_polite_status_live_region() {
+    let mut app = app();
+    let (view, mut cx) = open(&mut app, fixture());
+    let cx = &mut cx;
+    assert!(gone(cx, "composer-toast"));
+    view.update(cx, |v, cx| v.show_toast("Copied to clipboard.", cx));
+    settle(cx);
+    let toast = node(cx, "composer-toast");
+    assert_eq!(toast.role(), Some(Role::Status));
+    assert_eq!(toast.live(), Some(Live::Polite));
+    assert_eq!(toast.value(), Some("Copied to clipboard."));
+    assert!(!toast.focusable());
+}

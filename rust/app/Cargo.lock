@@ -1447,6 +1447,7 @@ version = "0.1.0"
 dependencies = [
  "claudius-a11y",
  "claudius-agent",
+ "claudius-context-menu",
  "claudius-core",
  "claudius-dialog",
  "claudius-gpui-theme",
@@ -1468,6 +1469,7 @@ dependencies = [
  "bytes",
  "chrono",
  "claudius-a11y",
+ "claudius-context-menu",
  "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-theme",
