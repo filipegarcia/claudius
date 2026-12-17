@@ -5605,13 +5605,13 @@
   },
   {
     "label": "\u2615 Java SDK",
-    "total": 140,
-    "stable_count": 129,
+    "total": 141,
+    "stable_count": 130,
     "pre_count": 11,
     "first_date": "2024-12-09T19:45:55+00:00",
-    "latest_date": "2026-12-16T16:50:07+00:00",
-    "span_days": 736,
-    "per_week": 1.3315217391304348,
+    "latest_date": "2026-12-16T21:34:39+00:00",
+    "span_days": 737,
+    "per_week": 1.33921302578019,
     "gaps": [
       {
         "hours": 21.24416666666667,
@@ -6585,6 +6585,13 @@
         "to_tag": "v3.23.0",
         "from_date": "2026-12-14T20:13:42+00:00",
         "to_date": "2026-12-16T16:50:07+00:00"
+      },
+      {
+        "hours": 4.742222222222222,
+        "from_tag": "v3.23.0",
+        "to_tag": "v3.24.0",
+        "from_date": "2026-12-16T16:50:07+00:00",
+        "to_date": "2026-12-16T21:34:39+00:00"
       }
     ],
     "fastest_gap": {
@@ -6601,13 +6608,13 @@
       "from_date": "2025-11-19T23:24:26+00:00",
       "to_date": "2026-01-29T18:32:31+00:00"
     },
-    "avg_gap_h": 127.23071942446043,
-    "median_gap_h": 71.40444444444445,
-    "stdev_gap_h": 189.49579244483255,
+    "avg_gap_h": 126.35580158730158,
+    "median_gap_h": 69.46708333333333,
+    "stdev_gap_h": 189.09650201765547,
     "cl_present": true,
     "cl_max": 7045,
     "cl_min": 131,
-    "cl_avg": 1533.442857142857,
+    "cl_avg": 1540.3829787234042,
     "cl_max_rel": {
       "tag": "v2.12.0",
       "name": "v2.12.0",
@@ -6633,7 +6640,7 @@
     "dow": {
       "Monday": 18,
       "Tuesday": 30,
-      "Wednesday": 39,
+      "Wednesday": 40,
       "Saturday": 3,
       "Friday": 19,
       "Thursday": 31
@@ -6662,16 +6669,16 @@
       "2026-09": 9,
       "2026-10": 11,
       "2026-11": 12,
-      "2026-12": 8
+      "2026-12": 9
     },
     "years": {
       "2024": 6,
       "2025": 39,
-      "2026": 95
+      "2026": 96
     },
     "fav_dow": [
       "Wednesday",
-      39
+      40
     ],
     "busiest_month": [
       "2026-06",
@@ -6681,13 +6688,13 @@
     "streak_start": "2026-06-05T16:02:40+00:00",
     "vtypes": {
       "pre": 11,
-      "minor": 111,
+      "minor": 112,
       "patch": 15,
       "major": 3
     },
     "vel_trend": "accelerating",
     "vel_first": 0.9176029962546816,
-    "vel_second": 2.4257425742574257
+    "vel_second": 2.4603960396039604
   },
   {
     "label": "\ud83d\udc39 Go SDK",
@@ -11130,13 +11137,13 @@
   },
   {
     "label": "\u26a1 Claude Code",
-    "total": 587,
-    "stable_count": 587,
+    "total": 589,
+    "stable_count": 589,
     "pre_count": 0,
     "first_date": "2025-02-24T18:03:41.458000+00:00",
-    "latest_date": "2026-12-16T15:17:50.010000+00:00",
-    "span_days": 659,
-    "per_week": 6.235204855842185,
+    "latest_date": "2026-12-16T23:15:14+00:00",
+    "span_days": 660,
+    "per_week": 6.246969696969696,
     "gaps": [
       {
         "hours": 0.4709886111111111,
@@ -15234,11 +15241,25 @@
         "to_date": "2026-12-15T20:07:02+00:00"
       },
       {
-        "hours": 19.180002777777776,
+        "hours": 22.134722222222223,
         "from_tag": "v2.1.348",
-        "to_tag": "2.1.349",
+        "to_tag": "v2.1.349",
         "from_date": "2026-12-15T20:07:02+00:00",
-        "to_date": "2026-12-16T15:17:50.010000+00:00"
+        "to_date": "2026-12-16T18:15:07+00:00"
+      },
+      {
+        "hours": 1.5005555555555556,
+        "from_tag": "v2.1.349",
+        "to_tag": "v2.1.350",
+        "from_date": "2026-12-16T18:15:07+00:00",
+        "to_date": "2026-12-16T19:45:09+00:00"
+      },
+      {
+        "hours": 3.501388888888889,
+        "from_tag": "v2.1.350",
+        "to_tag": "v2.1.351",
+        "from_date": "2026-12-16T19:45:09+00:00",
+        "to_date": "2026-12-16T23:15:14+00:00"
       }
     ],
     "fastest_gap": {
@@ -15255,13 +15276,13 @@
       "from_date": "2025-12-20T17:19:09.800000+00:00",
       "to_date": "2026-01-06T00:26:25.533000+00:00"
     },
-    "avg_gap_h": 27.02599950322336,
-    "median_gap_h": 22.38986111111111,
-    "stdev_gap_h": 28.85558386291492,
+    "avg_gap_h": 26.947606076152685,
+    "median_gap_h": 22.353055555555557,
+    "stdev_gap_h": 28.840773835320334,
     "cl_present": true,
     "cl_max": 48084,
     "cl_min": 1,
-    "cl_avg": 5586.515901060071,
+    "cl_avg": 5574.534965034965,
     "cl_max_rel": {
       "tag": "v2.1.326",
       "name": "v2.1.326",
@@ -15287,7 +15308,7 @@
     "dow": {
       "Monday": 75,
       "Tuesday": 114,
-      "Wednesday": 111,
+      "Wednesday": 113,
       "Thursday": 113,
       "Friday": 120,
       "Saturday": 44,
@@ -15316,11 +15337,11 @@
       "2026-09": 27,
       "2026-10": 27,
       "2026-11": 16,
-      "2026-12": 12
+      "2026-12": 14
     },
     "years": {
       "2025": 284,
-      "2026": 303
+      "2026": 305
     },
     "fav_dow": [
       "Friday",
@@ -15333,23 +15354,23 @@
     "streak": 14,
     "streak_start": "2025-04-25T17:15:09.772000+00:00",
     "vtypes": {
-      "patch": 584,
+      "patch": 586,
       "major": 2,
       "minor": 1
     },
     "vel_trend": "steady",
-    "vel_first": 6.369565217391305,
-    "vel_second": 6.125
+    "vel_first": 6.371517027863777,
+    "vel_second": 6.164179104477612
   },
   {
     "label": "\ud83e\udd16 Agent SDK",
-    "total": 282,
-    "stable_count": 282,
+    "total": 285,
+    "stable_count": 285,
     "pre_count": 0,
     "first_date": "2025-12-17T21:55:57+00:00",
-    "latest_date": "2026-12-15T20:05:15+00:00",
-    "span_days": 362,
-    "per_week": 5.453038674033149,
+    "latest_date": "2026-12-16T23:14:59+00:00",
+    "span_days": 364,
+    "per_week": 5.480769230769231,
     "gaps": [
       {
         "hours": 27.060277777777777,
@@ -17317,6 +17338,27 @@
         "to_tag": "v0.3.348",
         "from_date": "2026-12-14T19:55:14+00:00",
         "to_date": "2026-12-15T20:05:15+00:00"
+      },
+      {
+        "hours": 22.155277777777776,
+        "from_tag": "v0.3.348",
+        "to_tag": "v0.3.349",
+        "from_date": "2026-12-15T20:05:15+00:00",
+        "to_date": "2026-12-16T18:14:34+00:00"
+      },
+      {
+        "hours": 1.5013888888888889,
+        "from_tag": "v0.3.349",
+        "to_tag": "v0.3.350",
+        "from_date": "2026-12-16T18:14:34+00:00",
+        "to_date": "2026-12-16T19:44:39+00:00"
+      },
+      {
+        "hours": 3.5055555555555555,
+        "from_tag": "v0.3.350",
+        "to_tag": "v0.3.351",
+        "from_date": "2026-12-16T19:44:39+00:00",
+        "to_date": "2026-12-16T23:14:59+00:00"
       }
     ],
     "fastest_gap": {
@@ -17333,22 +17375,22 @@
       "from_date": "2025-12-19T22:13:22+00:00",
       "to_date": "2026-01-07T20:37:12+00:00"
     },
-    "avg_gap_h": 30.996992882562278,
-    "median_gap_h": 23.35527777777778,
-    "stdev_gap_h": 36.3003123463487,
+    "avg_gap_h": 30.765201486697965,
+    "median_gap_h": 23.341388888888886,
+    "stdev_gap_h": 36.18993068924826,
     "cl_present": true,
-    "cl_max": 2840,
+    "cl_max": 2877,
     "cl_min": 1,
-    "cl_avg": 643.8900709219859,
+    "cl_avg": 649.2842105263157,
     "cl_max_rel": {
-      "tag": "v0.3.323",
-      "name": "v0.3.323",
-      "date": "2026-11-12T22:11:39+00:00",
-      "cl_chars": 2840,
+      "tag": "v0.3.349",
+      "name": "v0.3.349",
+      "date": "2026-12-16T18:14:34+00:00",
+      "cl_chars": 2877,
       "cl_lines": 32,
-      "cl_body": "## What's changed\n\n- Added `machinePolicy.didNotLoad` (alpha) to `resolveSettings()`'s result, which tells a host when a machine policy source may be there and did not load\n- Added `matchDeniedModels()` (alpha), which tells a host which models a `deniedModels` list blocks, by Claude Code's own entry rules\n- Added the periodic `tool_progress` heartbeat while a turn waits on long-running hooks; `tool_name` is the hook event, `tool_use_id` begins `hook-`, `parent_tool_use_id` may name no tool call\n- Added `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES`: set to `1` to turn off subagent progress summaries even when `agentProgressSummaries` is `true` (available since 0.3.318)\n- Added `tool_use_result` to a subagent's WebSearch result message when the search did not run or found nothing\n- Fixed pr",
+      "cl_body": "## What's changed\n\n- Fixed `setMcpServers()` ending the session or reporting an internal error for a server with an invalid `command`, `args` or remote `url`; that server now gets a clear entry in `errors`\n- Fixed `setMcpServers()` failing to start a stdio MCP server whose config leaves out `args`\n- Fixed `forkSession()` copies losing earlier messages after a very long message\n- Fixed sessions resumed with the `forkSession` option taking over the original session's `/goal` while the original was still open in another process; the copy now leaves the goal with the original\n- Fixed a skill with `context: fork` returning \"Skill execution completed\" or \"Command completed\" in place of its last text when a tool call, a hook or an empty reply ended its run\n- Fixed an `interrupt()` made just befor",
       "pre": false,
-      "url": "https://github.com/anthropics/claude-agent-sdk-typescript/releases/tag/v0.3.323",
+      "url": "https://github.com/anthropics/claude-agent-sdk-typescript/releases/tag/v0.3.349",
       "ver_type": "patch"
     },
     "cl_min_rel": {
@@ -17363,7 +17405,7 @@
       "ver_type": "patch"
     },
     "dow": {
-      "Wednesday": 56,
+      "Wednesday": 59,
       "Friday": 57,
       "Sunday": 7,
       "Monday": 27,
@@ -17384,15 +17426,15 @@
       "2026-09": 27,
       "2026-10": 26,
       "2026-11": 15,
-      "2026-12": 11
+      "2026-12": 14
     },
     "years": {
       "2025": 3,
-      "2026": 279
+      "2026": 282
     },
     "fav_dow": [
-      "Friday",
-      57
+      "Wednesday",
+      59
     ],
     "busiest_month": [
       "2026-06",
@@ -17401,11 +17443,11 @@
     "streak": 10,
     "streak_start": "2026-02-19T23:28:39+00:00",
     "vtypes": {
-      "patch": 282
+      "patch": 285
     },
     "vel_trend": "steady",
-    "vel_first": 5.576271186440678,
-    "vel_second": 5.423076923076923
+    "vel_first": 5.553072625698324,
+    "vel_second": 5.469945355191257
   },
   {
     "label": "\ud83d\udcd8 TS SDK [npm]",
