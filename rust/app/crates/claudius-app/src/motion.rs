@@ -14,12 +14,11 @@
 //! `prefersReducedMotion` setting (`useReducedMotionSetting`'s
 //! `data-reduced-motion="1"`), either one ([`reduce_motion`]). GPUI
 //! neither reads the OS setting nor reports its changes, so the shell
-//! reads it ([`os_reduce_motion`]) at launch and each time the window
-//! becomes active (`chrome.rs`).
+//! reads it at launch and follows macOS display-option notifications
+//! ([`OsMotion`], U04n).
 //!
 //! [`App::reduce_motion`]: gpui_kit::App::reduce_motion
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -129,32 +128,88 @@ pub fn reduce_motion(os: bool, forced: bool) -> bool {
     os || forced
 }
 
-/// What reads the OS's "Reduce motion" (off the main thread).
-pub type OsMotion = Arc<dyn Fn() -> bool + Send + Sync>;
-
-/// `defaults read com.apple.universalaccess reduceMotion`'s answer: `1`
-/// is on; `0`, or the key never set (a failed read), is off.
-pub fn parse_reduce_motion_default(success: bool, stdout: &str) -> bool {
-    success && stdout.trim() == "1"
+/// A display-option notification only wakes the GPUI task. Read the latest
+/// flag on that task, so bursts coalesce and callbacks never touch GPUI.
+pub struct OsMotion {
+    read: Box<dyn Fn() -> bool>,
+    changes: tokio::sync::mpsc::Receiver<()>,
+    #[cfg(target_os = "macos")]
+    _observer: mac::Observer,
 }
 
-/// macOS "Reduce motion" (System Settings → Accessibility → Display), the
-/// preference `NSWorkspace`'s `accessibilityDisplayShouldReduceMotion` and
-/// the browser's media query read. Read only; off elsewhere.
-pub fn os_reduce_motion() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("/usr/bin/defaults")
-            .args(["read", "com.apple.universalaccess", "reduceMotion"])
-            .stderr(std::process::Stdio::null())
-            .output()
-            .is_ok_and(|o| {
-                parse_reduce_motion_default(o.status.success(), &String::from_utf8_lossy(&o.stdout))
-            })
+impl OsMotion {
+    pub(crate) fn current(&self) -> bool {
+        (self.read)()
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        false
+
+    pub(crate) async fn changed(&mut self) -> Option<bool> {
+        self.changes.recv().await?;
+        Some(self.current())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn os_motion() -> Option<OsMotion> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+pub fn os_motion() -> Option<OsMotion> {
+    let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+    Some(OsMotion::observe(
+        workspace.notificationCenter(),
+        move || workspace.accessibilityDisplayShouldReduceMotion(),
+    ))
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::OsMotion;
+    use block2::RcBlock;
+    use objc2::rc::Retained;
+    use objc2::runtime::{NSObjectProtocol, ProtocolObject};
+    use objc2_app_kit::NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification;
+    use objc2_foundation::{NSNotification, NSNotificationCenter};
+    use std::ptr::NonNull;
+
+    pub(super) struct Observer {
+        center: Retained<NSNotificationCenter>,
+        token: Retained<ProtocolObject<dyn NSObjectProtocol>>,
+    }
+
+    impl Drop for Observer {
+        fn drop(&mut self) {
+            // SAFETY: this is the token registered on this exact center.
+            unsafe { self.center.removeObserver(self.token.as_ref()) }
+        }
+    }
+
+    impl OsMotion {
+        /// Accept a private notification center for headless tests.
+        pub fn observe(
+            center: Retained<NSNotificationCenter>,
+            read: impl Fn() -> bool + 'static,
+        ) -> Self {
+            let (wake, changes) = tokio::sync::mpsc::channel(1);
+            let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+                let _ = wake.try_send(());
+            });
+            // SAFETY: the center copies the block, whose only capture is
+            // an owned, thread-safe sender. No notification data escapes.
+            let token = unsafe {
+                center.addObserverForName_object_queue_usingBlock(
+                    Some(NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification),
+                    None,
+                    None,
+                    &block,
+                )
+            };
+            Self {
+                read: Box::new(read),
+                changes,
+                _observer: Observer { center, token },
+            }
+        }
     }
 }
 
@@ -237,13 +292,17 @@ mod tests {
         assert!(reduce_motion(true, true));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
-    fn the_defaults_answer_reads_one_as_on() {
-        assert!(parse_reduce_motion_default(true, "1\n"));
-        assert!(!parse_reduce_motion_default(true, "0\n"));
-        // The key was never set: `defaults` exits 1.
-        assert!(!parse_reduce_motion_default(false, ""));
-        assert!(!parse_reduce_motion_default(false, "1"));
+    fn dropping_the_observer_unregisters_the_callback() {
+        let center = objc2_foundation::NSNotificationCenter::new();
+        let source = OsMotion::observe(center.clone(), || false);
+        assert!(!source.changes.is_closed());
+        drop(source._observer);
+        // Keep the center alive. Removing the token must release the
+        // callback and its sole sender before the center goes away.
+        assert!(source.changes.is_closed());
+        drop(center);
     }
 
     #[test]

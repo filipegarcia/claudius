@@ -64,6 +64,9 @@ struct Filed {
 pub struct MessageIndex {
     /// The address of each filed message, by position (`Arc::as_ptr`).
     addrs: Vec<usize>,
+    /// Only the main transcript owns these. Like the rest of the cache
+    /// they are absent from snapshots and ignored by equality.
+    trails: Vec<MessageIndex>,
     filed: Vec<Filed>,
     /// Hash of a uuid / tool_use id → the filed positions holding it,
     /// ascending (a hash collision only adds candidates: lookups compare).
@@ -501,6 +504,26 @@ impl ChatState {
         }
     }
 
+    /// U04q: applyToolResultToTrails. Pair by position, even if a public
+    /// edit reordered the trails. holding_tool syncs against the actual
+    /// messages before returning positions, including after a replacement.
+    pub(crate) fn apply_trail_result(&mut self, id: &str, result: &ToolResult) {
+        let index = &mut self.message_index;
+        index
+            .trails
+            .resize_with(self.subagent_messages.len(), MessageIndex::default);
+        for (trail, list) in index
+            .trails
+            .iter_mut()
+            .zip(self.subagent_messages.values_mut())
+        {
+            trail.tail = index.tail;
+            for at in trail.holding_tool(list, id) {
+                crate::messages::set_tool_result(&mut list[at], id, Some(result));
+            }
+        }
+    }
+
     /// Test hook (U04o): syncs the message index and checks it against a
     /// scan of `messages` and a fresh build. The golden and replay tests
     /// call it after every event.
@@ -542,6 +565,46 @@ mod tests {
             tail: Some(tail),
             ..MessageIndex::default()
         }
+    }
+
+    #[test]
+    fn trail_results_match_a_scan_after_reorder_eviction_and_replacement() {
+        let mut state = ChatState::new("tab");
+        let mut long = vec![msg("first", &["x", "x"]), msg("second", &["x"])];
+        long.extend((0..TAIL).map(|_| msg("tail", &["other"])));
+        state.subagent_messages.insert("a".into(), long);
+        state
+            .subagent_messages
+            .insert("b".into(), vec![msg("short", &["x"])]);
+        let snapshot = state.clone();
+        let compare = |state: &mut ChatState, id: &str, content: &str| {
+            let result = ToolResult {
+                content: content.into(),
+                ..Default::default()
+            };
+            let mut expected = state.subagent_messages.clone();
+            crate::messages::apply_tool_result_to_trails(&mut expected, id, Some(&result));
+            state.apply_trail_result(id, &result);
+            assert_eq!(state.subagent_messages, expected);
+        };
+        compare(&mut state, "x", "first");
+        assert_eq!(state.message_index.trails[0].filed.len(), 2);
+        assert!(state.clone().message_index.trails.is_empty());
+        assert_eq!(
+            snapshot.subagent_messages["a"][0],
+            msg("first", &["x", "x"])
+        );
+        compare(&mut state, "x", "again");
+        state.subagent_messages.swap_indices(0, 1);
+        state.subagent_messages["a"][0] = msg("replacement", &["new"]);
+        compare(&mut state, "new", "replacement");
+        state.subagent_messages.shift_remove("b");
+        state.subagent_messages["a"].remove(0);
+        compare(&mut state, "x", "moved");
+        compare(&mut state, "absent", "ignored");
+        state.subagent_messages.clear();
+        compare(&mut state, "x", "gone");
+        assert!(state.message_index.trails.is_empty());
     }
 
     #[test]

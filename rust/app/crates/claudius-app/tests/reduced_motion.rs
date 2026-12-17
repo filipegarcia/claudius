@@ -1,6 +1,6 @@
 //! Reduced motion (U04l) in a headless GPUI window over the bundled
 //! fixture: `App::reduce_motion` follows the OS's "Reduce motion" (read at
-//! launch and again when the window becomes active) and the user-scope
+//! launch and on display-option notifications) and the user-scope
 //! `prefersReducedMotion` (`useReducedMotionSetting`, read again when the
 //! Settings page saves it), either one (`globals.css` :321–338). The U04c
 //! motion itself honours the flag (GPUI's `with_animation`, tested in
@@ -22,6 +22,9 @@ use claudius_settings::fixture::FixtureSettingsData;
 use claudius_settings::{Scope, SettingsData};
 use gpui::{Entity, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use gpui_apple::AppleTextSystem;
+use objc2::rc::Retained;
+use objc2_app_kit::NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification;
+use objc2_foundation::NSNotificationCenter;
 use serde_json::{Value, json};
 
 fn app() -> TestAppContext {
@@ -60,15 +63,41 @@ fn reduced(cx: &mut VisualTestContext) -> bool {
 }
 
 /// An OS flag the test flips, counting its reads.
-fn os_flag(on: bool) -> (Arc<AtomicBool>, Arc<AtomicUsize>, OsMotion) {
+struct Flag {
+    value: Arc<AtomicBool>,
+    center: Retained<NSNotificationCenter>,
+}
+
+impl Flag {
+    fn set(&self, on: bool) {
+        self.value.store(on, Ordering::SeqCst);
+        // SAFETY: the private center has no object filter or payload.
+        unsafe {
+            self.center.postNotificationName_object(
+                NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
+                None,
+            );
+        }
+    }
+}
+
+fn os_flag(on: bool) -> (Flag, Arc<AtomicUsize>, OsMotion) {
+    let center = NSNotificationCenter::new();
     let flag = Arc::new(AtomicBool::new(on));
     let reads = Arc::new(AtomicUsize::new(0));
     let (f, r) = (flag.clone(), reads.clone());
-    let reader: OsMotion = Arc::new(move || {
+    let reader = OsMotion::observe(center.clone(), move || {
         r.fetch_add(1, Ordering::SeqCst);
         f.load(Ordering::SeqCst)
     });
-    (flag, reads, reader)
+    (
+        Flag {
+            value: flag,
+            center,
+        },
+        reads,
+        reader,
+    )
 }
 
 fn user_settings(user: Value) -> Arc<FixtureSettingsData> {
@@ -109,7 +138,7 @@ fn nothing_set_leaves_the_motion_running() {
 }
 
 #[test]
-fn the_os_flag_stills_the_motion_and_is_read_again_on_activation() {
+fn display_changes_update_motion_live_without_activation() {
     // `@media (prefers-reduced-motion: reduce)` (globals.css :327).
     let mut app = app();
     let (shell, cx) = open(&mut app);
@@ -123,16 +152,27 @@ fn the_os_flag_stills_the_motion_and_is_read_again_on_activation() {
         cx.read(|cx| shell.read(cx).reduced_motion_inputs()),
         (true, false)
     );
-    // The user turns it off in System Settings and comes back.
-    flag.store(false, Ordering::SeqCst);
-    let before = reads.load(Ordering::SeqCst);
     reactivate(cx);
-    assert!(reads.load(Ordering::SeqCst) > before, "read on activation");
+    assert_eq!(reads.load(Ordering::SeqCst), 1, "no activation poll");
+    flag.set(false);
+    settle(cx);
     assert!(!reduced(cx));
-    // And on again.
-    flag.store(true, Ordering::SeqCst);
-    reactivate(cx);
+    flag.set(true);
+    flag.set(false);
+    flag.set(true);
+    settle(cx);
     assert!(reduced(cx));
+    assert_eq!(reads.load(Ordering::SeqCst), 3, "one read per burst");
+
+    shell.update(cx, |s, cx| {
+        s.set_reduced_motion_sources(None, None, ".".into(), cx)
+    });
+    settle(cx);
+    flag.set(true);
+    settle(cx);
+    assert!(!reduced(cx));
+    assert_eq!(reads.load(Ordering::SeqCst), 3);
+    assert_eq!(Arc::strong_count(&reads), 1, "released the reader");
 }
 
 #[test]
@@ -280,8 +320,8 @@ fn either_one_is_enough() {
     settle(cx);
     assert!(reduced(cx));
     // The OS lets go: the setting still forces it.
-    flag.store(false, Ordering::SeqCst);
-    reactivate(cx);
+    flag.set(false);
+    settle(cx);
     assert!(reduced(cx));
     let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned().expect("the page"));
     screen.update(cx, |p, cx| {

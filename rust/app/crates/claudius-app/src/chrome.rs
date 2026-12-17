@@ -25,19 +25,16 @@
 //! ([`crate::motion::reduce_motion`]). The setting is read as
 //! `useReducedMotionSetting` reads it (`GET /api/settings?scope=user&cwd=`
 //! for the chat's cwd, again when that cwd changes; a failed read keeps
-//! the last answer), and follows the Settings page's saves. GPUI doesn't
-//! report the OS setting or its changes, so the OS flag is read at launch
-//! and each time the window becomes active (the setting is read again
-//! then too).
+//! the last answer), and follows the Settings page's saves. Window activation
+//! refreshes the user setting. OS changes arrive independently via
+//! display-option notifications (U04n).
 //!
 //! [`App::set_reduce_motion`]: gpui_kit::App::set_reduce_motion
 
 use std::sync::Arc;
 
 use claudius_settings::{Scope, SettingsData};
-use gpui_kit::{
-    AppContext as _, Context, FocusHandle, KeyDownEvent, Pixels, Subscription, Task, Window, px,
-};
+use gpui_kit::{Context, FocusHandle, KeyDownEvent, Pixels, Subscription, Task, Window, px};
 
 use crate::motion::{C_INDEX, GLYPH_STEP, OsMotion, next_glyph, should_force_reduced_motion};
 use crate::shell::Shell;
@@ -67,7 +64,6 @@ struct Motion {
     os: bool,
     /// `prefersReducedMotion` forces it.
     forced: bool,
-    reader: Option<OsMotion>,
     settings: Option<Arc<dyn SettingsData>>,
     /// The cwd to read the setting for while no chat names one.
     fallback_cwd: String,
@@ -213,7 +209,22 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let m = &mut self.chrome.motion;
-        m.reader = os;
+        m.os = os.as_ref().is_some_and(OsMotion::current);
+        m.os_task = os.map(|mut source| {
+            cx.spawn(async move |this, cx| {
+                while let Some(on) = source.changed().await {
+                    if this
+                        .update(cx, |this, cx| {
+                            this.chrome.motion.os = on;
+                            apply_motion(this, cx);
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+        });
         m.settings = settings;
         m.fallback_cwd = cwd;
         m.page_seen = None;
@@ -235,23 +246,11 @@ impl Shell {
                 }
             })
         });
-        self.refresh_reduced_motion(cx);
+        apply_motion(self, cx);
+        self.refresh_motion_setting(cx);
     }
 
-    /// Reads the OS flag and the setting again (the window became
-    /// active).
-    pub fn refresh_reduced_motion(&mut self, cx: &mut Context<Self>) {
-        if let Some(reader) = self.chrome.motion.reader.clone() {
-            let read = cx.background_spawn(async move { reader() });
-            self.chrome.motion.os_task = Some(cx.spawn(async move |this, cx| {
-                let on = read.await;
-                this.update(cx, |this, cx| {
-                    this.chrome.motion.os = on;
-                    apply_motion(this, cx);
-                })
-                .ok();
-            }));
-        }
+    pub(crate) fn refresh_motion_setting(&mut self, cx: &mut Context<Self>) {
         self.chrome.motion.read_for = None;
         sync_motion_setting(self, cx);
     }

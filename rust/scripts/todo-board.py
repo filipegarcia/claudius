@@ -63,7 +63,7 @@ def short_title(text, limit=110):
     m = TITLE_CUT_RE.search(text)
     title = text[: m.start()] if m and m.start() >= 12 else text
     if title.count("(") > title.count(")"):  # cut before an unclosed "(...)"
-        title = title[: title.rfind("(")]
+        title = title[: title.rfind("(")] or text
     title = title.strip().rstrip(":;,").strip()
     if len(title) > limit:
         title = title[: limit - 1].rstrip() + "…"
@@ -277,6 +277,12 @@ h1 { margin: 0 0 4px; font-size: 22px; }
 .c-park { color: var(--park); }
 .overall { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
   padding: 14px 16px; margin-bottom: 20px; }
+.table-wrap { overflow-x: auto; }
+.filters { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.filters select { font: inherit; color: inherit; background: var(--panel); padding: 6px 10px;
+  border: 1px solid var(--line); border-radius: 6px; }
+.filters output { color: var(--muted); }
+.card { overflow-wrap: anywhere; }
 .overall .big { font-size: 26px; font-weight: 650; margin-right: 10px; }
 table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
 th, td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--line); }
@@ -317,15 +323,49 @@ td a { color: inherit; text-decoration: underline dotted var(--muted); }
 td a:hover { color: var(--impl); }
 .section:target > summary { outline: 2px solid var(--impl); outline-offset: 4px; border-radius: 6px; }
 .empty { color: var(--muted); font-size: 12px; font-style: italic; }
+main.single .cols { grid-template-columns: 1fr; }
+main.single .col { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); }
+main.single .col h3 { grid-column: 1 / -1; }
+main.single .col[hidden] { display: none; }
 @media (max-width: 900px) { .cols { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 560px) { main { padding: 10px; } .cols { grid-template-columns: 1fr; } }
 """
 
 
 JUMP_SCRIPT = """<script>
+const filter = document.getElementById("status");
+function filterCards() {
+  const mode = filter.value;
+  let visible = 0;
+  document.querySelectorAll("details.section").forEach(section => {
+    let matches = 0;
+    section.querySelectorAll(".col").forEach(column => {
+      let count = 0;
+      column.querySelectorAll(".card").forEach(card => {
+        const closed = card.matches(".st-finished, .st-wont-do");
+        card.hidden = mode === "open" ? closed : mode !== "all" && !card.classList.contains("st-" + mode);
+        if (!card.hidden) count++;
+      });
+      column.hidden = mode !== "all" && count === 0;
+      column.querySelector("h3 span:last-child").textContent = count;
+      matches += count;
+    });
+    section.hidden = mode !== "all" && matches === 0;
+    visible += matches;
+  });
+  document.querySelector("main").classList.toggle("single", !["all", "open"].includes(mode));
+  document.getElementById("matches").textContent = visible + " matching entries";
+}
+filter.addEventListener("change", filterCards);
+filterCards();
 // Clicking a section link in the summary: open that section first, then bring it into view.
 function openTarget() {
   var el = location.hash && document.getElementById(location.hash.slice(1));
-  if (el && el.tagName === "DETAILS") { el.open = true; el.scrollIntoView({ block: "start" }); }
+  if (el && el.tagName === "DETAILS") {
+    if (el.hidden) { filter.value = "all"; filterCards(); }
+    el.open = true;
+    el.scrollIntoView({ block: "start" });
+  }
 }
 // Remember which sections are open, so a refresh keeps the same layout.
 var STATE_KEY = "todo-board:open";
@@ -341,6 +381,9 @@ document.querySelectorAll("details.section").forEach(function (d) {
     try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch (e) {}
   });
 });
+document.querySelectorAll("td a").forEach(link => link.addEventListener("click", () => {
+  if (link.hash === location.hash) openTarget();
+}));
 window.addEventListener("hashchange", openTarget);
 openTarget();
 </script>"""
@@ -349,6 +392,11 @@ openTarget();
 def render(sections, source_name, watch):
     all_items = [it for s in sections for it in s["items"]]
     overall = count(all_items)
+    remaining = overall["total"] - overall["finished"] - overall["wont-do"]
+    options = "".join(
+        f'<option value="{key}">{esc(label)} ({overall[key]})</option>'
+        for key, label in LABELS.items()
+    )
 
     rows = []
     for s in sections:
@@ -394,7 +442,7 @@ def render(sections, source_name, watch):
 <div class="overall">
   <span class="big">{percent(overall)}%</span>{stat_chips(overall)}
   <div class="bar"><i style="width:{percent(overall)}%"></i></div>
-  <table>
+  <div class="table-wrap"><table>
     <thead><tr><th>Section</th><th>Total</th><th>Finished</th><th>Implementation</th><th>Todo</th><th>Parked</th><th>Finished %</th></tr></thead>
     <tbody>{"".join(rows)}
       <tr><td><strong>Overall</strong></td><td><strong>{overall["total"]}</strong></td>
@@ -404,7 +452,15 @@ def render(sections, source_name, watch):
       <td class="c-park"><strong>{overall["blocked"] + overall["decision"] + overall["wont-do"]}</strong></td>
       <td><strong>{percent(overall)}%</strong></td></tr>
     </tbody>
-  </table>
+  </table></div>
+</div>
+<div class="filters">
+  <strong>{remaining} remaining</strong>
+  <span>{overall["blocked"]} blocked · {overall["decision"]} need a decision · {overall["wont-do"]} excluded</span>
+  <label for="status">Show</label>
+  <select id="status"><option value="all">All entries ({overall["total"]})</option>
+    <option value="open">Remaining ({remaining})</option>{options}</select>
+  <output id="matches" for="status"></output>
 </div>
 {"".join(blocks)}
 </main>

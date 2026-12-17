@@ -44,8 +44,8 @@
 //! session (comma-separated: `permission`, `permission-queue`, `plan`,
 //! `plan-mode`, `elicitation`, `elicitation-url`, `ask`).
 //!
-//! Reduced motion follows macOS "Reduce motion" (read at launch and on
-//! window activation) and the user-scope `prefersReducedMotion` (U04l).
+//! Reduced motion follows live macOS display-option changes (U04n)
+//! and the user-scope `prefersReducedMotion` (U04l).
 //!
 //! Focus mode and the per-workspace route memory persist in
 //! `~/.claude/.claudius/native-app/local-storage.json` (`store.rs`).
@@ -535,7 +535,7 @@ fn main() -> anyhow::Result<()> {
                     // Reduced motion (U04l): macOS "Reduce motion" or the
                     // user's `prefersReducedMotion`.
                     s.set_reduced_motion_sources(
-                        Some(Arc::new(claudius_app::motion::os_reduce_motion)),
+                        claudius_app::motion::os_motion(),
                         Some(settings),
                         settings_cwd,
                         cx,

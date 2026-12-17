@@ -101,6 +101,12 @@ tokio.workspace = true
 # `newTabId()`'s random bytes.
 uuid = { version = "1", features = ["v4"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAccessibility", "NSWorkspace"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSNotification", "NSOperation"] }
+
 [dev-dependencies]
 # The probe's text fields (`probe::fields`, U22h5) need the toolkit's
 # `test-support` feature: tests only.

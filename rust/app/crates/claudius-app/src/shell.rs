@@ -416,8 +416,7 @@ impl Shell {
             if window.is_window_active() {
                 this.load_workspaces(cx);
                 this.load_customizations(cx);
-                // GPUI doesn't report the OS's "Reduce motion" (U04l).
-                this.refresh_reduced_motion(cx);
+                this.refresh_motion_setting(cx);
             }
         });
         let visibility =

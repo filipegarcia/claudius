@@ -4,6 +4,10 @@ Hand-maintained. `rust/app/crates/claudius-app/tests/native_ui_status.rs` (U21c)
 `tests/e2e/*.spec.ts`, grouped by page or feature. When a native test starts covering a spec, or a TODO item lands,
 update the spec's row in the same change.
 
+On 2026-12-17 the Rust Chromium run passed all three tests in `cc-parity-2.1.319-earlier-subagents` and
+`sdk-update-0.3.214-subagent-retry-badge`. U04q compares indexed trail updates with a full scan in
+`rust/crates/claudius-client/src/message_index.rs`. The native flow gaps below remain open.
+
 Statuses:
 - `ported`: a native flow test (`rust/app/crates/*/tests/flow_*.rs`, on the U21b driver) runs the spec's steps and checks its assertions.
 - `covered`: native view, model or golden tests check the spec's assertions. There is no flow test.

@@ -48,7 +48,7 @@ use crate::blocks::{
 };
 use crate::compact::merge_compact_boundary;
 use crate::idle_reconcile::apply_thinking_tokens_estimate;
-use crate::messages::{apply_tool_result_to_trails, trailing_bubble_uuid};
+use crate::messages::trailing_bubble_uuid;
 use crate::sdk_filters::{
     CliWrapper, is_compact_summary_content, is_image_resize_note_content,
     is_local_command_caveat_content, is_sdk_internal_envelope, is_sdk_slash_user_message,
@@ -336,7 +336,7 @@ impl ChatState {
         let holders = self.tool_use_holders(id);
         let block = self.tool_use_block_sorted(&holders, id);
         self.apply_tool_result_at(&holders, id, Some(&result));
-        apply_tool_result_to_trails(&mut self.subagent_messages, id, Some(&result));
+        self.apply_trail_result(id, &result);
         self.tool_progress.shift_remove(id);
         if let Some(row) = self.tool_history.iter_mut().find(|e| e.tool_use_id == id) {
             row.done = Some(true);
