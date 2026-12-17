@@ -138,9 +138,11 @@ describe("resumePermissionMode — a reaped or restarted session", () => {
   });
 
   test("a switch older than the last prompt loses to the prompt's stamp", async () => {
-    writeTranscript("s-older", [prompt("default", T0 + 60_000)]);
+    // acceptEdits, not default: since CC 2.1.352 Manual (default) is carried
+    // over like plan, so it can't stand in for "a mode that isn't kept".
+    writeTranscript("s-older", [prompt("acceptEdits", T0 + 60_000)]);
     await mergeSessionState(CWD, "s-older", permissionModeRecord("plan", T0));
-    expect(await resumePermissionMode("s-older", CWD, "acceptEdits")).toBe("acceptEdits");
+    expect(await resumePermissionMode("s-older", CWD, "auto")).toBe("auto");
   });
 
   test("nothing persisted keeps the 2.1.292 transcript-only behaviour", async () => {

@@ -106,4 +106,24 @@ describe("resumePermissionMode", () => {
     internals.sessions.set("s-live", { getPermissionMode: () => "plan" } as unknown as Session);
     expect(await resumePermissionMode("s-live", CWD, "acceptEdits")).toBe("plan");
   });
+
+  // CC 2.1.352 — "[VSCode] Fixed a session leaving Manual mode when reloaded
+  // or reopened". Manual (`default`) is restrictive, like plan, so it's kept.
+  test("restores Manual (default) from the transcript over an auto workspace default", async () => {
+    writeTranscript("s-manual", [prompt("auto"), prompt("default")]);
+    expect(await resumePermissionMode("s-manual", CWD, "auto")).toBe("default");
+  });
+
+  test("a live session in Manual keeps it (tab-switch wake POST)", async () => {
+    writeTranscript("s-live", [prompt("auto")]);
+    internals.sessions.set("s-live", { getPermissionMode: () => "default" } as unknown as Session);
+    expect(await resumePermissionMode("s-live", CWD, "auto")).toBe("default");
+  });
+
+  test("auto and acceptEdits still yield to the workspace default", async () => {
+    writeTranscript("s-auto", [prompt("auto")]);
+    expect(await resumePermissionMode("s-auto", CWD, "default")).toBe("default");
+    writeTranscript("s-accept", [prompt("acceptEdits")]);
+    expect(await resumePermissionMode("s-accept", CWD, "plan")).toBe("plan");
+  });
 });

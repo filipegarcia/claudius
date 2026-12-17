@@ -236,6 +236,13 @@ export async function persistedPermissionMode(
  * of the transcript's stamp and the switch `Session` persisted (see
  * `pickRecordedPermissionMode`), so a switch with no prompt after it
  * survives a reap or restart.
+ *
+ * CC 2.1.352 — "[VSCode] Fixed a session leaving Manual mode when reloaded
+ * or reopened". Manual (`default`) is carried over too: a session the user
+ * put in Manual resumed — or, live, was reconciled on the tab-switch wake
+ * POST — into the workspace default (`auto` for new workspaces), silently
+ * letting Claude act without asking. Like plan, keeping Manual never widens
+ * what the session may do; every other mode still yields to the default.
  */
 export async function resumePermissionMode(
   id: string,
@@ -249,7 +256,7 @@ export async function resumePermissionMode(
         await lastRecordedPermissionModeAt(id, cwd),
         await persistedPermissionMode(id, cwd),
       );
-  return was === "plan" ? "plan" : fallback;
+  return was === "plan" || was === "default" ? was : fallback;
 }
 
 /**
