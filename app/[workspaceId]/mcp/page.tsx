@@ -524,7 +524,7 @@ function ServerRow({
             <span data-testid={`mcp-pending-hint-${server.name}`}>
               Pending approval — project <code className="font-mono">.mcp.json</code> servers start only once
               approved. Add it to <code className="font-mono">enabledMcpjsonServers</code> (or turn on{" "}
-              <code className="font-mono">enableAllProjectMcpServers</code>) in your User settings under MCP in{" "}
+              <code className="font-mono">enableAllProjectMcpServers</code>) under MCP in{" "}
               <Link href="/settings#mcp" className="underline hover:text-[var(--foreground)]">
                 Settings
               </Link>

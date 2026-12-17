@@ -163,6 +163,17 @@ describe("project .mcp.json shape on add", () => {
     });
   });
 
+  test("a plain-string enabledMcpjsonServers / disabledMcpjsonServers counts as a one-item list", async () => {
+    await fs.writeFile(file, JSON.stringify({ mcpServers: { linear: added, sentry: added } }));
+    await fs.mkdir(join(cwd, ".claude"), { recursive: true });
+    await fs.writeFile(
+      join(cwd, ".claude", "settings.local.json"),
+      JSON.stringify({ enabledMcpjsonServers: "linear", disabledMcpjsonServers: "sentry" }),
+    );
+    const rows = Object.fromEntries((await listConfigured(cwd)).map((s) => [s.name, [s.pendingApproval, s.rejected]]));
+    expect(rows).toEqual({ linear: [undefined, undefined], sentry: [undefined, true] });
+  });
+
   test("enableAllProjectMcpServers approves every project server", async () => {
     await fs.writeFile(file, JSON.stringify({ mcpServers: { linear: added, github: added } }));
     await fs.mkdir(join(cwd, ".claude"), { recursive: true });

@@ -11,6 +11,7 @@ import {
   type SettingsScope,
 } from "./settings";
 import { assertWithin } from "./safe-path";
+import { stringListSettingValue } from "@/lib/shared/string-list-setting";
 
 export type McpStdioConfig = {
   type?: "stdio";
@@ -351,10 +352,9 @@ export async function listConfiguredWithErrors(
   let approveAll = false;
   for (const s of [userSettings, projectSettings, localSettings]) {
     const rec = s as Record<string, unknown>;
-    const list = rec.disabledMcpjsonServers;
-    if (Array.isArray(list)) for (const n of list) if (typeof n === "string") rejected.add(n);
-    const enabled = rec.enabledMcpjsonServers;
-    if (Array.isArray(enabled)) for (const n of enabled) if (typeof n === "string") approved.add(n);
+    // A plain string counts as a one-item list (CC 2.1.299, as the engine reads it).
+    for (const n of stringListSettingValue(rec.disabledMcpjsonServers)) rejected.add(n);
+    for (const n of stringListSettingValue(rec.enabledMcpjsonServers)) approved.add(n);
     if (rec.enableAllProjectMcpServers === true) approveAll = true;
   }
 
