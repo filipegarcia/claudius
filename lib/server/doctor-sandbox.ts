@@ -86,22 +86,40 @@ export function windowsSandboxPathsCheck(files: readonly OwnSettingsFile[]): San
 /**
  * The managed-off row: managed settings set `sandbox.enabled: false` while
  * one of your own files sets it to `true`, which then does nothing.
+ *
+ * Claudius adds its own source: the workspace settings page's sandbox toggle
+ * (`defaults.sandboxEnabled`), which the session forwards as
+ * `sandbox.enabled: true` and which a managed `false` overrides the same way.
+ * `sandboxWorkspaces` names the workspaces with it on.
  */
 export function managedSandboxOffCheck(
   managedEnabled: unknown,
   files: readonly OwnSettingsFile[],
+  sandboxWorkspaces: readonly string[] = [],
 ): SandboxDoctorCheck | null {
   if (managedEnabled !== false) return null;
   const on = files.filter((f) => asRecord(f.settings.sandbox)?.enabled === true).map((f) => f.file);
-  if (on.length === 0) return null;
+  if (on.length === 0 && sandboxWorkspaces.length === 0) return null;
+  const parts: string[] = [];
+  if (on.length > 0) parts.push(`sandbox.enabled: true in ${on.join(", ")}`);
+  if (sandboxWorkspaces.length > 0) {
+    const names = sandboxWorkspaces.map((n) => `"${n}"`).join(", ");
+    parts.push(`the sandbox setting of workspace${sandboxWorkspaces.length === 1 ? "" : "s"} ${names}`);
+  }
+  const stop = [
+    on.length > 0 ? "removing sandbox.enabled from your own settings" : null,
+    sandboxWorkspaces.length > 0 ? "turning the sandbox off in workspace settings" : null,
+  ]
+    .filter(Boolean)
+    .join(" and ");
   return {
     id: "sandbox-managed-off",
     label: "Sandbox",
     status: "warn",
     detail:
-      `Managed settings turn the sandbox off, so sandbox.enabled: true in ${on.join(", ")} has no effect. ` +
+      `Managed settings turn the sandbox off, so ${parts.join(" and ")} ${parts.length > 1 ? "have" : "has"} no effect. ` +
       `Your admin can remove sandbox.enabled from managed settings, which leaves the choice to each person. ` +
-      `Removing sandbox.enabled from your own settings stops this warning.`,
+      `${stop.charAt(0).toUpperCase()}${stop.slice(1)} stops this warning.`,
   };
 }
 
@@ -121,9 +139,13 @@ async function managedSandboxEnabled(): Promise<unknown> {
   return undefined;
 }
 
-/** User settings plus each project workspace's project and local files. */
-async function ownSettingsFiles(): Promise<OwnSettingsFile[]> {
+/**
+ * User settings plus each project workspace's project and local files, and
+ * the names of workspaces whose own sandbox setting is on.
+ */
+async function ownSandboxSources(): Promise<{ files: OwnSettingsFile[]; sandboxWorkspaces: string[] }> {
   const out: OwnSettingsFile[] = [];
+  const sandboxWorkspaces: string[] = [];
   const seen = new Set<string>();
   const add = async (scope: "user" | "project" | "local", cwd: string) => {
     const file = pathFor(scope, cwd);
@@ -143,19 +165,26 @@ async function ownSettingsFiles(): Promise<OwnSettingsFile[]> {
     // no workspace list — user settings only.
   }
   for (const ws of workspaces) {
+    if (ws.defaults?.sandboxEnabled === true) sandboxWorkspaces.push(ws.name);
     if ((ws.kind ?? "project") !== "project") continue;
     await add("project", ws.rootPath);
     await add("local", ws.rootPath);
   }
-  return out;
+  return { files: out, sandboxWorkspaces };
 }
 
 /** Both rows, macOS and Linux only (as in Claude Code). Never throws. */
 export async function sandboxDoctorChecks(platform: NodeJS.Platform = process.platform): Promise<SandboxDoctorCheck[]> {
   if (platform === "win32") return [];
   try {
-    const [files, managedEnabled] = await Promise.all([ownSettingsFiles(), managedSandboxEnabled()]);
-    return [windowsSandboxPathsCheck(files), managedSandboxOffCheck(managedEnabled, files)].filter(
+    const [{ files, sandboxWorkspaces }, managedEnabled] = await Promise.all([
+      ownSandboxSources(),
+      managedSandboxEnabled(),
+    ]);
+    return [
+      windowsSandboxPathsCheck(files),
+      managedSandboxOffCheck(managedEnabled, files, sandboxWorkspaces),
+    ].filter(
       (c): c is SandboxDoctorCheck => c !== null,
     );
   } catch {

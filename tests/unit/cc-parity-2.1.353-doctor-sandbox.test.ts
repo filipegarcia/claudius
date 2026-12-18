@@ -72,6 +72,23 @@ describe("managedSandboxOffCheck", () => {
     expect(check!.detail).toContain("Removing sandbox.enabled from your own settings stops this warning.");
   });
 
+  test("a workspace's own sandbox setting counts too", () => {
+    const only = managedSandboxOffCheck(false, [files[1]], ["claudius"]);
+    expect(only!.detail).toBe(
+      'Managed settings turn the sandbox off, so the sandbox setting of workspace "claudius" has no effect. ' +
+        "Your admin can remove sandbox.enabled from managed settings, which leaves the choice to each person. " +
+        "Turning the sandbox off in workspace settings stops this warning.",
+    );
+    const both = managedSandboxOffCheck(false, files, ["a", "b"]);
+    expect(both!.detail).toContain(
+      'sandbox.enabled: true in /Users/me/.claude/settings.json and the sandbox setting of workspaces "a", "b" have no effect.',
+    );
+    expect(both!.detail).toContain(
+      "Removing sandbox.enabled from your own settings and turning the sandbox off in workspace settings stops this warning.",
+    );
+    expect(managedSandboxOffCheck(undefined, [], ["claudius"])).toBeNull();
+  });
+
   test("silent unless managed is exactly false and some own file says true", () => {
     expect(managedSandboxOffCheck(undefined, files)).toBeNull();
     expect(managedSandboxOffCheck(true, files)).toBeNull();
