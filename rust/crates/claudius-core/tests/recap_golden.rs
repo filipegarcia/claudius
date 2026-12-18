@@ -105,6 +105,12 @@ fn read_json(p: &Path) -> Value {
         .unwrap_or(Value::Null)
 }
 
+fn logged_lines(p: &Path) -> usize {
+    std::fs::read_to_string(p)
+        .ok()
+        .map_or(0, |s| s.bytes().filter(|&b| b == b'\n').count())
+}
+
 /// The stdin log with host request ids numbered and CLI ids masked.
 fn read_stdin(p: &Path) -> Value {
     let Ok(text) = std::fs::read_to_string(p) else {
@@ -168,13 +174,22 @@ async fn generate_recap_matches_on_the_wire() {
         if opts["preAborted"] == true {
             token.cancel();
         }
-        if let Some(ms) = opts["abortAfterMs"].as_u64() {
+        let aborter = opts["abortAfterMs"].as_u64().map(|ms| {
             let t = token.clone();
+            let log = log.clone();
+            let expected_lines = g["stdin"].as_array().map_or(0, Vec::len);
             tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(ms)).await;
+                // Wait until the fake CLI has booted and logged the expected
+                // stdin lines (`argv.json` and `env.json` are written before
+                // the stdin loop starts), so heavy CPU load cannot fire the
+                // abort timer before the CLI is actually mid-flight (I39).
+                while logged_lines(&log) < expected_lines {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                tokio::time::sleep(Duration::from_millis(ms.min(200))).await;
                 t.cancel();
-            });
-        }
+            })
+        });
         let input = RecapInput {
             cwd: cwd.display().to_string(),
             transcript_tail: f["tail"].as_str().unwrap().to_owned(),
@@ -185,6 +200,9 @@ async fn generate_recap_matches_on_the_wire() {
         let outcome = tokio::time::timeout(Duration::from_secs(30), generate_recap(input, token))
             .await
             .unwrap_or_else(|_| panic!("{name}: timed out"));
+        if let Some(h) = aborter {
+            h.abort();
+        }
 
         let want = &g["outcome"];
         let outcome_ok = match (&outcome, want["ok"] == true) {
