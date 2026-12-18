@@ -1757,6 +1757,246 @@ fn a_column_only_spans_cross_draws_no_line_of_its_own() {
     }
 }
 
+/// Descendant block-level boxes inside a collapsed-border table cell paint
+/// their background and border before the table's collapsed edges, while
+/// their text still paints over them (`kDescendantBlockBackgroundsOnly`,
+/// `box_fragment_painter.cc`:873, U08k16): both a uniform solid border and
+/// a styled/rounded (`marks_at`) border stay under the collapsed edge where
+/// the block overflows into it, while still painting outside it.
+#[test]
+fn descendant_block_backgrounds_and_borders_paint_under_collapsed_edges() {
+    if !metal() {
+        return;
+    }
+    let f = frame(concat!(
+        r#"<table><tr><td style="padding:4px;border:12px solid #22d">"#,
+        r#"<div style="margin-left:-24px;padding:6px 4px;background:#fc0;border:3px solid #0a0;color:#e11;font-size:20px;line-height:20px">overflow</div>"#,
+        r#"</td><td style="padding:4px;border:12px solid #22d">b</td></tr></table>"#,
+        r#"<table style="margin-top:16px"><tr><td style="padding:4px;border:12px solid #22d">"#,
+        r#"<div style="margin-left:-24px;width:90px;height:28px;background:#fc0;border:4px dashed #0a0;border-radius:6px"></div>"#,
+        r#"</td><td style="padding:4px;border:12px solid #22d">b</td></tr></table>"#,
+    ));
+    assert_eq!(f.scale, 2.0);
+    // Table 1: left 12 px collapsed border spans X0 .. X0 + 12; block starts
+    // at X0 - 8, Y0 + 16 (3 px green border, 6 px top padding, 20 px text).
+    // Outside the table to the left (X0 - 8 .. X0): block's green border and
+    // yellow background are visible on the white canvas.
+    assert_rgb(
+        f.at(X0 - 6.5, Y0 + 26.0),
+        0x00aa00,
+        "solid block left border outside table",
+    );
+    assert_rgb(
+        f.at(X0 - 2.0, Y0 + 21.0),
+        0xffcc00,
+        "solid block bg outside table",
+    );
+    assert_rgb(
+        f.at(X0 - 2.0, Y0 + 17.5),
+        0x00aa00,
+        "solid block top border outside table",
+    );
+    // On the 12 px blue collapsed border where the block's green top border
+    // and yellow top padding cross it: pure blue, under the collapsed edge.
+    for x in [X0 + 2.0, X0 + 6.0, X0 + 10.0] {
+        assert_rgb(
+            f.at(x, Y0 + 17.5),
+            0x2222dd,
+            "solid block top border under collapsed edge",
+        );
+        assert_rgb(
+            f.at(x, Y0 + 21.0),
+            0x2222dd,
+            "solid block bg under collapsed edge",
+        );
+    }
+    // Inside the cell (right of the collapsed border): green top border and
+    // yellow background paint normally.
+    assert_rgb(
+        f.at(X0 + 22.0, Y0 + 17.5),
+        0x00aa00,
+        "solid block top border inside cell",
+    );
+    assert_rgb(
+        f.at(X0 + 22.0, Y0 + 21.0),
+        0xffcc00,
+        "solid block bg inside cell",
+    );
+    // Text inside the block still paints OVER the collapsed blue border:
+    // scan the 12 px collapsed border across the text band for red strokes.
+    let mut saw_red_over_blue = false;
+    let x0 = (X0 * f.scale) as usize;
+    let x1 = ((X0 + 12.0) * f.scale) as usize;
+    for y in ((Y0 + 25.0) * f.scale) as usize..((Y0 + 44.0) * f.scale) as usize {
+        for x in x0..x1 {
+            if red(f.device(x, y)) {
+                saw_red_over_blue = true;
+            }
+        }
+    }
+    assert!(
+        saw_red_over_blue,
+        "block text should paint over the collapsed border"
+    );
+
+    // Table 2: starts after Table 1 (12 + 4 + 38 + 4 + 12 = 70 px) + 16 px
+    // margin = Y0 + 86. Dashed/rounded block starts at X0 - 8, Y0 + 86 + 16.
+    let y2 = Y0 + 86.0;
+    // Block's yellow interior is visible outside the table to the left.
+    assert_rgb(
+        f.at(X0 - 2.0, y2 + 30.0),
+        0xffcc00,
+        "dashed/rounded block bg outside table",
+    );
+    // On the 12 px blue collapsed border across the entire block height
+    // (including its dashed green top/bottom border and yellow fill): pure
+    // blue, never painted over by the block's background or dashed border.
+    for dy in [17.0, 18.0, 24.0, 30.0, 42.0, 43.0] {
+        for dx in [2.0, 6.0, 10.0] {
+            assert_rgb(
+                f.at(X0 + dx, y2 + dy),
+                0x2222dd,
+                &format!("dashed/rounded block under collapsed edge at ({dx}, {dy})"),
+            );
+        }
+    }
+}
+
+/// Inline and `inline-block` boxes inside a collapsed-border table cell
+/// paint in the foreground phase, OVER the collapsed borders (U08k16).
+#[test]
+fn inline_and_inline_block_overflow_paints_over_collapsed_edges() {
+    if !metal() {
+        return;
+    }
+    let f = frame(concat!(
+        r#"<table><tr><td style="padding:4px;border:12px solid #22d">"#,
+        r#"<div style="width:20px;white-space:nowrap">"#,
+        r#"<span style="display:inline-block;width:60px;height:16px;background:#fc0;border:2px solid #0a0"></span>"#,
+        r#"</div></td><td style="padding:4px 4px 4px 60px;border:12px solid #22d">b</td></tr></table>"#,
+        r#"<table style="margin-top:16px"><tr><td style="padding:4px;border:12px solid #22d">"#,
+        r#"<div style="width:20px;white-space:nowrap;line-height:20px">"#,
+        r#"<span style="background:#fc0;color:#e11">overflowing inline</span>"#,
+        r#"</div></td><td style="padding:4px 4px 4px 60px;border:12px solid #22d">b</td></tr></table>"#,
+    ));
+    assert_eq!(f.scale, 2.0);
+    // Table 1: cell 0 content is 20 px wide + 4 px padding each side + 12 px
+    // left border => the middle 12 px collapsed border starts at
+    // X0 + 12 + 4 + 20 + 4 = X0 + 40 and runs to X0 + 52.
+    let mid_x = X0 + 46.0;
+    // Above the inline-block (on the top collapsed border): pure blue.
+    assert_rgb(
+        f.at(mid_x, Y0 + 6.0),
+        0x2222dd,
+        "top collapsed border above inline-block",
+    );
+    // Across the middle collapsed border where the inline-block overflows:
+    // yellow background and green border paint OVER the blue collapsed edge.
+    let (mut saw_yellow, mut saw_green) = (false, false);
+    let col = (mid_x * f.scale) as usize;
+    for y in ((Y0 + 12.0) * f.scale) as usize..((Y0 + 44.0) * f.scale) as usize {
+        let px = f.device(col, y);
+        if close(px, [0xff, 0xcc, 0x00]) {
+            saw_yellow = true;
+        }
+        if close(px, [0x00, 0xaa, 0x00]) {
+            saw_green = true;
+        }
+    }
+    assert!(
+        saw_yellow,
+        "inline-block bg should paint over collapsed edge"
+    );
+    assert!(
+        saw_green,
+        "inline-block border should paint over collapsed edge"
+    );
+
+    // Table 2: inline `<span style="background:#fc0;color:#e11">` overflowing
+    // across the middle 12 px collapsed border at X0 + 40 .. X0 + 52.
+    let (mut saw_inline_yellow, mut saw_inline_red) = (false, false);
+    for y in ((Y0 + 60.0) * f.scale) as usize..((Y0 + 120.0) * f.scale) as usize {
+        for x in ((X0 + 41.0) * f.scale) as usize..((X0 + 51.0) * f.scale) as usize {
+            let px = f.device(x, y);
+            if close(px, [0xff, 0xcc, 0x00]) {
+                saw_inline_yellow = true;
+            }
+            if red(px) {
+                saw_inline_red = true;
+            }
+        }
+    }
+    assert!(
+        saw_inline_yellow,
+        "inline span bg should paint over collapsed edge"
+    );
+    assert!(
+        saw_inline_red,
+        "inline span text should paint over collapsed edge"
+    );
+}
+
+/// Delegated descendant block backgrounds inside a collapsed-border table
+/// cell respect ancestor `overflow: hidden` clipping and block `opacity`
+/// (U08k16).
+#[test]
+fn descendant_block_clipping_and_opacity_inside_collapsed_table() {
+    if !metal() {
+        return;
+    }
+    let f = frame(concat!(
+        r#"<table><tr><td style="padding:4px;border:12px solid #22d;overflow:hidden">"#,
+        r#"<div style="margin-left:-24px;width:60px;height:20px;background:#fc0"></div>"#,
+        r#"</td></tr></table>"#,
+        r#"<table style="margin-top:16px"><tr><td style="padding:4px;border:12px solid #22d">"#,
+        r#"<div style="margin-left:-24px;width:60px;height:20px;background:#fc0;opacity:0.5"></div>"#,
+        r#"</td></tr></table>"#,
+        r#"<div style="margin-top:16px;width:40px;height:20px;background:#fc0;opacity:0.5"></div>"#,
+    ));
+    assert_eq!(f.scale, 2.0);
+    // Table 1: cell has `overflow: hidden`, so the overflowing block's yellow
+    // background is clipped to the cell's padding box (does not leak left of
+    // the table onto the white canvas), while still visible inside the cell.
+    assert_rgb(
+        f.at(X0 - 4.0, Y0 + 26.0),
+        WHITE,
+        "overflow:hidden cell clips block bg outside table",
+    );
+    assert_rgb(
+        f.at(X0 + 6.0, Y0 + 26.0),
+        0x2222dd,
+        "collapsed border stays blue",
+    );
+    assert_rgb(
+        f.at(X0 + 24.0, Y0 + 26.0),
+        0xffcc00,
+        "block bg visible inside clipped cell",
+    );
+
+    // Table 2: starts at Y0 + (12 + 4 + 20 + 4 + 12) + 16 = Y0 + 68.
+    // Reference div starts at Y0 + 68 + 52 + 16 = Y0 + 136.
+    // Block has `opacity: 0.5`: outside the table on the white canvas, it
+    // matches a native `opacity: 0.5` block (neither opaque #fc0 nor white),
+    // while on the collapsed border pure blue still paints over it.
+    let y2 = Y0 + 68.0;
+    let y3 = Y0 + 136.0;
+    let native_half = f.at(X0 + 10.0, y3 + 10.0);
+    let delegated_half = f.at(X0 - 4.0, y2 + 26.0);
+    assert!(
+        close(delegated_half, native_half),
+        "half-opacity delegated block {delegated_half:?} should match native {native_half:?}"
+    );
+    assert!(
+        !close(delegated_half, [0xff, 0xcc, 0x00]) && !close(delegated_half, [0xff, 0xff, 0xff]),
+        "half-opacity block should be blended, got {delegated_half:?}"
+    );
+    assert_rgb(
+        f.at(X0 + 6.0, y2 + 26.0),
+        0x2222dd,
+        "collapsed border paints over half-opacity block bg",
+    );
+}
+
 /// Not (near) white.
 fn ink(c: [u8; 3]) -> bool {
     c.iter().any(|v| *v < 200)

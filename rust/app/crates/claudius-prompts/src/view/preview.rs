@@ -183,6 +183,17 @@ struct Cursor {
     /// anonymous item's paragraph is as wide as its text then, not its
     /// line (CSS Flexbox §4, §9.2).
     flex: bool,
+    /// Active collapsed-border table's descendant block-background context
+    /// (`kDescendantBlockBackgroundsOnly`, U08k16): `Some` while inside a
+    /// table cell's in-flow block subtree (cleared inside inline-level atoms
+    /// and flex items, replaced by nested tables).
+    table_ctx: Option<TableContext>,
+}
+
+struct TableContext {
+    blocks: Vec<CellBlock>,
+    clips: Vec<BoxSlot>,
+    opacity: f32,
 }
 
 impl HtmlPreview {
@@ -570,6 +581,14 @@ impl HtmlPreview {
                 None;
                 t.rows.iter().map(|r| r.cells.len()).sum()
             ]));
+        let outer_table = cur.table_ctx.take();
+        if !t.borders.painted.is_empty() {
+            cur.table_ctx = Some(TableContext {
+                blocks: Vec::new(),
+                clips: Vec::new(),
+                opacity: 1.0,
+            });
+        }
         let rows: Vec<AnyElement> = t
             .rows
             .iter()
@@ -616,6 +635,12 @@ impl HtmlPreview {
                 }
             })
             .collect();
+        let cell_blocks = cur
+            .table_ctx
+            .take()
+            .map(|ctx| ctx.blocks)
+            .unwrap_or_default();
+        cur.table_ctx = outer_table;
         let mut el = self.extent.listen(apply_box(div(), &t.style, border));
         {
             let s = el.style();
@@ -630,10 +655,19 @@ impl HtmlPreview {
                 s.border_color = Some(gpui_kit::transparent_black());
             }
         }
-        // The layer before the rows: the cells' backgrounds, then the
-        // edges, then the cells' content over them (U08k14).
+        // The layer before the rows: the cells' backgrounds, descendant
+        // block backgrounds/borders (U08k16), then the edges, then the
+        // cells' foreground content over them (U08k14).
         el.debug_selector(move || format!("ask-preview-table-{n}"))
-            .child(collapsed_borders(t, &layout, boxes, border, n, rim))
+            .child(collapsed_borders(
+                t,
+                &layout,
+                boxes,
+                cell_blocks,
+                border,
+                n,
+                rim,
+            ))
             .children(rows)
             .into_any_element()
     }
@@ -649,6 +683,21 @@ impl HtmlPreview {
         let k = cur.cells;
         cur.cells += 1;
         let f = cell_flex(l, c.col, c.colspan);
+        let st = &c.cell.style;
+        // Its halves of the collapsed lines around it, split on the
+        // device's pixels as the columns were measured (U08k12).
+        let w = cell_borders(st, self.scale.get());
+        let mut cell_clip: Option<BoxSlot> = None;
+        let outer_opacity = cur.table_ctx.as_mut().map(|ctx| {
+            let prev = ctx.opacity;
+            ctx.opacity *= st.opacity;
+            if st.overflow_hidden {
+                let slot: BoxSlot = Rc::new(RefCell::new(None));
+                ctx.clips.push(slot.clone());
+                cell_clip = Some(slot);
+            }
+            prev
+        });
         let outer = std::mem::replace(&mut cur.flex, false);
         let children: Vec<AnyElement> = c
             .cell
@@ -657,10 +706,12 @@ impl HtmlPreview {
             .map(|n| self.node(n, cur, border))
             .collect();
         cur.flex = outer;
-        let st = &c.cell.style;
-        // Its halves of the collapsed lines around it, split on the
-        // device's pixels as the columns were measured (U08k12).
-        let w = cell_borders(st, self.scale.get());
+        if let (Some(ctx), Some(prev)) = (cur.table_ctx.as_mut(), outer_opacity) {
+            ctx.opacity = prev;
+            if cell_clip.is_some() {
+                ctx.clips.pop();
+            }
+        }
         let mut el = self.extent.listen(apply_box(div(), st, border));
         {
             let s = el.style();
@@ -731,6 +782,9 @@ impl HtmlPreview {
                 if let Some(b) = boxes.borrow_mut().get_mut(slot) {
                     *b = Some(bounds);
                 }
+                if let Some(clip) = &cell_clip {
+                    *clip.borrow_mut() = Some(inset_bounds(bounds, w));
+                }
             },
             |_, (), _, _| {},
         )
@@ -754,17 +808,112 @@ impl HtmlPreview {
         {
             return self.inside_symbol(m, n);
         }
-        let outer = std::mem::replace(&mut cur.flex, b.style.display.is_flex());
-        let children: Vec<AnyElement> = b
-            .children
-            .iter()
-            .map(|n| self.node(n, cur, border))
-            .collect();
-        cur.flex = outer;
-        let mut el = self.extent.listen(apply_box(div(), &b.style, border));
+        let st = &b.style;
+        let is_in_flow_block = !st.display.is_inline_level() && !b.flex_item;
+        let has_bg = st.background.is_some();
+        let has_border = st.border_width.iter().any(|w| *w > 0.0);
+        // Inside a collapsed-border table cell, an in-flow block-level box
+        // delegates its background and border to the table's layer so they
+        // paint under the collapsed edges (`kDescendantBlockBackgroundsOnly`,
+        // U08k16). Flex items and inline-level boxes paint in the foreground
+        // phase instead (CSS 2.1 Appendix E, Flexbox §4).
+        let mut bounds_slot: Option<BoxSlot> = None;
+        let mut clip_slot: Option<BoxSlot> = None;
+        let children: Vec<AnyElement> = if is_in_flow_block && cur.table_ctx.is_some() {
+            let prev_opacity = {
+                let ctx = cur.table_ctx.as_mut().expect("checked Some");
+                let box_opacity = ctx.opacity * st.opacity;
+                if has_bg || has_border {
+                    let slot: BoxSlot = Rc::new(RefCell::new(None));
+                    let background = st.background.map(|bg| {
+                        let mut c = color(bg);
+                        c.a *= box_opacity;
+                        c
+                    });
+                    let radii = st.radius.map(|r| corner_px(st, r));
+                    let block_border = if !has_border {
+                        BlockBorder::None
+                    } else if painted_border(st) {
+                        let mut sides = border_sides(st, border);
+                        for s in &mut sides {
+                            s.color.a *= box_opacity;
+                            s.alpha *= box_opacity;
+                        }
+                        BlockBorder::Marks(sides)
+                    } else {
+                        let mut c = match st.uniform_border() {
+                            Some((Line::Solid, c)) => c.map(color).unwrap_or(border),
+                            _ => gpui_kit::transparent_black(),
+                        };
+                        c.a *= box_opacity;
+                        BlockBorder::Solid {
+                            widths: st.border_width,
+                            color: c,
+                        }
+                    };
+                    ctx.blocks.push(CellBlock {
+                        bounds: slot.clone(),
+                        clips: ctx.clips.clone(),
+                        background,
+                        border: block_border,
+                        radii,
+                    });
+                    bounds_slot = Some(slot);
+                }
+                if st.overflow_hidden {
+                    let slot: BoxSlot = Rc::new(RefCell::new(None));
+                    ctx.clips.push(slot.clone());
+                    clip_slot = Some(slot);
+                }
+                std::mem::replace(&mut ctx.opacity, box_opacity)
+            };
+            // Flex items paint atomically like inline-blocks (foreground phase).
+            let suspended = if st.display.is_flex() {
+                cur.table_ctx.take()
+            } else {
+                None
+            };
+            let outer = std::mem::replace(&mut cur.flex, st.display.is_flex());
+            let kids: Vec<AnyElement> = b
+                .children
+                .iter()
+                .map(|n| self.node(n, cur, border))
+                .collect();
+            cur.flex = outer;
+            if let Some(ctx) = suspended {
+                cur.table_ctx = Some(ctx);
+            }
+            if let Some(ctx) = cur.table_ctx.as_mut() {
+                ctx.opacity = prev_opacity;
+                if clip_slot.is_some() {
+                    ctx.clips.pop();
+                }
+            }
+            kids
+        } else {
+            let outer_table = cur.table_ctx.take();
+            let outer = std::mem::replace(&mut cur.flex, st.display.is_flex());
+            let kids: Vec<AnyElement> = b
+                .children
+                .iter()
+                .map(|n| self.node(n, cur, border))
+                .collect();
+            cur.flex = outer;
+            cur.table_ctx = outer_table;
+            kids
+        };
+        let delegated = bounds_slot.is_some();
+        let mut el = self.extent.listen(apply_box(div(), st, border));
+        if delegated {
+            let s = el.style();
+            s.background = None;
+            if has_border {
+                s.border_color = Some(gpui_kit::transparent_black());
+            }
+        }
         if !b.flex_item
-            && b.style.width == PxSize::Auto
-            && (b.style.margin[1] == PxSize::Auto || b.style.margin[3] == PxSize::Auto)
+            && st.width == PxSize::Auto
+            && (st.margin[1] == PxSize::Auto || st.margin[3] == PxSize::Auto)
         {
             // A block's `width: auto` fills the line (then `max-width`
             // clamps it and the auto margins share the rest); a flex
@@ -772,12 +921,41 @@ impl HtmlPreview {
             el = el.w_full();
         }
         let marker = b.marker.as_ref().map(|m| self.outside_marker(b, m, n));
-        let edge = border_canvas(&b.style, border, format!("ask-preview-box-{n}-border"));
+        let edge = if delegated {
+            None
+        } else {
+            border_canvas(st, border, format!("ask-preview-box-{n}-border"))
+        };
+        let probe = if bounds_slot.is_some() || clip_slot.is_some() {
+            let w = st.border_width;
+            Some(
+                gpui_kit::canvas(
+                    move |bounds, _, _| {
+                        if let Some(slot) = &bounds_slot {
+                            *slot.borrow_mut() = Some(bounds);
+                        }
+                        if let Some(clip) = &clip_slot {
+                            *clip.borrow_mut() = Some(inset_bounds(bounds, w));
+                        }
+                    },
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .top(px(-w[0]))
+                .right(px(-w[1]))
+                .bottom(px(-w[2]))
+                .left(px(-w[3]))
+                .into_any_element(),
+            )
+        } else {
+            None
+        };
         let el = el
             .debug_selector(move || format!("ask-preview-box-{n}"))
             .children(children)
             .children(marker)
-            .children(edge);
+            .children(edge)
+            .children(probe);
         match &b.link {
             Some(url) => {
                 cur.id += 1;
@@ -1073,10 +1251,14 @@ impl HtmlPreview {
                     }
                     Inline::Atom(n) => {
                         // Its paragraphs join this one's participant, the
-                        // first inside the line (or after its break).
+                        // first inside the line (or after its break). Inline
+                        // atoms paint in the foreground phase, over collapsed
+                        // table borders (U08k16).
                         let outer = std::mem::replace(&mut cur.group, group.clone());
                         let outer_lead = std::mem::replace(&mut cur.lead, sep);
+                        let outer_table = cur.table_ctx.take();
                         let el = self.node(n, cur, border);
+                        cur.table_ctx = outer_table;
                         cur.group = outer;
                         cur.lead = outer_lead;
                         sep = "";
@@ -1728,8 +1910,114 @@ fn border_marks(sides: [Side<Hsla>; 4], radii: [f32; 4]) -> impl IntoElement {
 /// order (U08k8).
 type CellBoxes = Rc<RefCell<Vec<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>>;
 
+/// One measured box in window px (filled during prepaint, read when the
+/// table's collapsed borders layer paints: U08k16).
+type BoxSlot = Rc<RefCell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>;
+
+/// A descendant block-level box's border delegated to its table's collapsed
+/// borders layer (U08k16).
+enum BlockBorder {
+    None,
+    /// Uniform solid border: painted as a GPUI quad with `radii`.
+    Solid {
+        widths: [f32; 4],
+        color: Hsla,
+    },
+    /// Per-side or styled border: painted with [`marks_at`].
+    Marks([Side<Hsla>; 4]),
+}
+
+/// One descendant block-level box inside a table cell whose background
+/// and/or border paints in the table's layer before the collapsed edges
+/// (`kDescendantBlockBackgroundsOnly`, U08k16).
+struct CellBlock {
+    bounds: BoxSlot,
+    clips: Vec<BoxSlot>,
+    background: Option<Hsla>,
+    border: BlockBorder,
+    radii: [f32; 4],
+}
+
+/// Insets a border box `b` by border widths `[top, right, bottom, left]` to
+/// obtain its padding box (for `overflow: hidden` clipping, U08k16).
+fn inset_bounds(
+    b: gpui_kit::Bounds<gpui_kit::Pixels>,
+    w: [f32; 4],
+) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    let left = px(w[3]);
+    let top = px(w[0]);
+    let width = (b.size.width - px(w[1] + w[3])).max(px(0.));
+    let height = (b.size.height - px(w[0] + w[2])).max(px(0.));
+    gpui_kit::Bounds {
+        origin: gpui_kit::point(b.origin.x + left, b.origin.y + top),
+        size: gpui_kit::size(width, height),
+    }
+}
+
+/// Paints a delegated descendant block-level box's background and border
+/// before the table's collapsed edges (U08k16).
+fn paint_cell_block(
+    block: &CellBlock,
+    bounds: gpui_kit::Bounds<gpui_kit::Pixels>,
+    scale: f32,
+    window: &mut Window,
+) {
+    let corner_radii = gpui_kit::Corners {
+        top_left: px(block.radii[0]),
+        top_right: px(block.radii[1]),
+        bottom_right: px(block.radii[2]),
+        bottom_left: px(block.radii[3]),
+    };
+    if let Some(bg) = block.background
+        && bg.a > 0.0
+    {
+        let mut transparent_border = bg;
+        transparent_border.a = 0.0;
+        window.paint_quad(gpui_kit::quad(
+            bounds,
+            corner_radii,
+            bg,
+            gpui_kit::Edges::default(),
+            transparent_border,
+            gpui_kit::BorderStyle::Solid,
+        ));
+    }
+    match &block.border {
+        BlockBorder::None => {}
+        BlockBorder::Solid { widths, color } if color.a > 0.0 => {
+            let mut transparent_bg = *color;
+            transparent_bg.a = 0.0;
+            let border_widths = gpui_kit::Edges {
+                top: px(widths[0]),
+                right: px(widths[1]),
+                bottom: px(widths[2]),
+                left: px(widths[3]),
+            };
+            window.paint_quad(gpui_kit::quad(
+                bounds,
+                corner_radii,
+                transparent_bg,
+                border_widths,
+                *color,
+                gpui_kit::BorderStyle::Solid,
+            ));
+        }
+        BlockBorder::Solid { .. } => {}
+        BlockBorder::Marks(sides) => {
+            let b = BoxBorder {
+                size: [f32::from(bounds.size.width), f32::from(bounds.size.height)],
+                sides: *sides,
+                radii: block.radii,
+            };
+            paint_marks(&marks_at(&b, scale), bounds.origin, window);
+        }
+    }
+}
+
 /// A table's collapsed borders (U08k8): one layer under its rows that
 /// paints the cells' backgrounds (each over its border box: [`snapped`]),
+/// then descendant block-level boxes' backgrounds and borders in tree order
+/// (`kDescendantBlockBackgroundsOnly`, U08k16),
 /// then every edge as Chromium does (`TablePainter::PaintCollapsedBorders`,
 /// `table_painters.cc`:518), edge by edge in its order
 /// ([`CollapsedBorders::painted`]), each a side drawn on its own
@@ -1744,6 +2032,7 @@ fn collapsed_borders(
     t: &TableNode,
     layout: &TableLayout,
     boxes: CellBoxes,
+    cell_blocks: Vec<CellBlock>,
     page_border: Hsla,
     n: usize,
     rim: [f32; 4],
@@ -1780,9 +2069,27 @@ fn collapsed_borders(
                     window.paint_quad(gpui_kit::fill(snapped(*b), *f));
                 }
             }
+            let scale = window.scale_factor();
+            for block in &cell_blocks {
+                let Some(bounds) = *block.bounds.borrow() else {
+                    continue;
+                };
+                let mut clip: Option<gpui_kit::Bounds<gpui_kit::Pixels>> = None;
+                for slot in &block.clips {
+                    if let Some(b) = *slot.borrow() {
+                        clip = Some(match clip {
+                            Some(prev) => prev.intersect(&b),
+                            None => b,
+                        });
+                    }
+                }
+                window.with_content_mask(
+                    clip.map(|bounds| gpui_kit::ContentMask { bounds }),
+                    |window| paint_cell_block(block, bounds, scale, window),
+                );
+            }
             let lines = grid_lines(&cells, &boxes, borders.rows, &widths);
             let Some((xs, ys)) = lines else { return };
-            let scale = window.scale_factor();
             for e in &borders.painted {
                 let Some([x0, y0, x1, y1]) = edge_rect(e, &xs, &ys) else {
                     continue;
