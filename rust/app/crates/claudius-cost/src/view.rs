@@ -473,7 +473,19 @@ fn segment(id: &str, label: &str, active: bool, c: &Colors) -> Stateful<Div> {
         })
 }
 
-/// The segmented toggle's frame.
+/// The segmented toggles' line (page.tsx:82 and the ScopeToggle, :108,
+/// ScopeToggle.tsx:36; U14a1). Their `text-[10px]` sets no line, so they
+/// keep the header's `text-xs` one, a unitless `calc(1 / 0.75)`: 13.33 px
+/// at 10 px, not the header's 16 (Chromium: the buttons 17.33 px, the
+/// toggles 23.33, 5.83 down). GPUI snaps a text's line to the device pixel
+/// before layout, so 13.33 would be a 13.5 px line at 2x, and the toggles
+/// would draw 0.5 px taller and higher than Chromium paints them. A 13 px
+/// line draws Chromium's edges at 2x and 1x: the buttons at 9..26 in the
+/// header, the toggles at 6..29 (as Memory's ScopeToggle, U13f7).
+const TOGGLE_LINE: f32 = 13.;
+
+/// The segmented toggle's frame (page.tsx:82, ScopeToggle.tsx:36: `ml-2
+/// inline-flex items-center rounded-md border p-0.5 text-[10px]`).
 fn segments(c: &Colors) -> Div {
     div()
         .ml(px(8.))
@@ -485,7 +497,7 @@ fn segments(c: &Colors) -> Div {
         .bg(h(c.panel_2))
         .p(px(2.))
         .text_size(px(10.))
-        .line_height(px(14.))
+        .line_height(px(TOGGLE_LINE))
 }
 
 /// `rounded-md border bg-[var(--panel)]/40 px-4 py-N text-center text-sm`.
@@ -623,6 +635,7 @@ impl CostScreen {
         let muted = h(c.muted);
         let fg = h(c.foreground);
         div()
+            .debug_selector(|| "cost-header".into())
             .flex()
             .flex_none()
             .h(px(36.))
@@ -666,6 +679,7 @@ impl CostScreen {
             )
             .child(
                 segments(c)
+                    .debug_selector(|| "cost-view".into())
                     .child(
                         // page.tsx:83-106: two plain `<button>`s (no pressed
                         // state in the TS).
@@ -691,6 +705,7 @@ impl CostScreen {
                     // "Scope", two `role="radio"` with `aria-checked`.
                     segments(c)
                         .id("cost-scope")
+                        .debug_selector(|| "cost-scope".into())
                         .role(Role::RadioGroup)
                         .aria_label("Scope")
                         .child(

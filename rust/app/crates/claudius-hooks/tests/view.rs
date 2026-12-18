@@ -4,9 +4,9 @@
 //! hint, the scope buttons and the Workspace / Account toggle, the search
 //! and its empty result, `disableAllHooks`, remove with its confirm, the add
 //! form (its checks, the Event and Handler type selects with the browser's
-//! keys, the hints, the POST, "Saving…"), loading, the error, the Chat link
-//! and the unmount.
-//! macOS (the CoreText text system).
+//! keys, the hints, the POST, "Saving…"), loading, the error, the Chat
+//! link, the unmount, and the header and its scope toggle on the TS's lines
+//! (U13e3). macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -822,4 +822,207 @@ fn the_textareas_corners_drag_their_heights() {
     ui.click("hooks-add");
     ui.handler("prompt");
     assert_eq!(ui.height("hook-form-prompt"), 62.);
+}
+
+// ---- U13e3: the header and its ScopeToggle on the TS's lines ----------------
+
+/// Where GPUI's 2x edge snap puts an absolute `y` (gpui-pre `taffy.rs`:
+/// each box's edges are rounded to device pixels, midpoints toward zero).
+fn snap(y: f32) -> f32 {
+    let d = y * 2.;
+    let r = if d.fract() == 0.5 {
+        d.trunc()
+    } else {
+        d.round()
+    };
+    r / 2.
+}
+
+/// The header's boxes against Chromium's; each miss is a line in `wrong`.
+struct Boxes<'a> {
+    ui: &'a mut Ui,
+    wrong: Vec<String>,
+}
+
+impl Boxes<'_> {
+    fn bounds(&mut self, selector: &str) -> gpui::Bounds<gpui::Pixels> {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.ui
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+    }
+
+    /// `selector`'s top below `parent`'s and its height: Chromium's
+    /// (fractional, a line or a box centered in the header) where GPUI's
+    /// 2x snap puts its edges.
+    fn at(&mut self, selector: &str, parent: &str, top: f32, height: f32) {
+        let (b, p) = (self.bounds(selector), self.bounds(parent));
+        let p_top = f32::from(p.top());
+        let (y0, y1) = (snap(p_top + top), snap(p_top + top + height));
+        let want = (y0 - p_top, y1 - y0);
+        let got = (f32::from(b.top() - p.top()), f32::from(b.size.height));
+        if got != want {
+            self.wrong.push(format!(
+                "{selector} in {parent}: top {}, h {}; want top {}, h {} (Chromium {top}, {height})",
+                got.0, got.1, want.0, want.1
+            ));
+        }
+    }
+
+    /// `selector`'s left edge `gap` px right of `prev`'s right edge.
+    fn after(&mut self, selector: &str, prev: &str, gap: f32) {
+        let got = f32::from(self.bounds(selector).left() - self.bounds(prev).right());
+        if got != gap {
+            self.wrong
+                .push(format!("{selector} after {prev}: {got}; want {gap}"));
+        }
+    }
+
+    /// `selector`'s left edge `left` px right of `parent`'s.
+    fn left(&mut self, selector: &str, parent: &str, left: f32) {
+        let got = f32::from(self.bounds(selector).left() - self.bounds(parent).left());
+        if got != left {
+            self.wrong
+                .push(format!("{selector} in {parent}: left {got}; want {left}"));
+        }
+    }
+
+    /// `selector`'s right edge `right` px left of `parent`'s.
+    fn right(&mut self, selector: &str, parent: &str, right: f32) {
+        let got = f32::from(self.bounds(parent).right() - self.bounds(selector).right());
+        if got != right {
+            self.wrong
+                .push(format!("{selector} in {parent}: right {got}; want {right}"));
+        }
+    }
+
+    /// `selector`'s width, at most 1 px over Chromium's (a text's box:
+    /// CoreText's shaping, rounded up to the device pixel and snapped).
+    fn width(&mut self, selector: &str, width: f32) {
+        let got = f32::from(self.bounds(selector).size.width);
+        if !(width..width + 1.).contains(&got) {
+            self.wrong
+                .push(format!("{selector}: w {got}; want {width} (+1)"));
+        }
+    }
+}
+
+/// U13e3: the header (page.tsx:100-145, `flex h-9 items-center gap-3
+/// border-b px-4 text-xs`) and its ScopeToggle (ScopeToggle.tsx:32-72),
+/// every number Chromium's (headless Chromium over the classes, Tailwind
+/// v4's preflight and Geist; `par/cl-TOGGLE/scratch/measure/headers.out`),
+/// where GPUI's own line is 1.618 times the text:
+/// - the header 36 px. Chat (:101, its icon and text `gap-1`), the `·`
+///   (:104), "Hooks" (:106), the count (:108), "loading…" (:109) and the
+///   error (:110) are `text-xs`'s 16 px lines, 9.5 px down; the search
+///   (:119, `py-1`) 26 px, 4.5 down, its clear button (:126, `h-5 w-5`) 3
+///   px down it; Refresh (:135, `border px-2 py-0.5`) 22 px, 6.5 down; Add
+///   (:141, `px-2 py-0.5`, no border) 20 px, 7.5 down.
+/// - the ScopeToggle (:107, ScopeToggle.tsx:36, `ml-2 inline-flex
+///   items-center rounded-md border p-0.5 text-[10px]`): `text-[10px]`
+///   sets no line, so it keeps `text-xs`'s unitless `calc(1 / 0.75)`,
+///   13.33 px at 10 px. Its radios (:49, :63, `px-2 py-0.5 font-medium`)
+///   are 17.33 px, 8.83 down; the toggle 23.33 px, 5.83 down. Both where
+///   GPUI's 2x snap puts Chromium's edges: 9..26 and 6..29.
+/// - across: Chat 16 px in (`px-4`); `gap-3` between the pieces, 8 px more
+///   before the toggle (`ml-2`); the radios 3 px inside the toggle (its
+///   border and `p-0.5`) and side by side, each its text and `px-2`; Add
+///   16 px from the end (`px-4`), `gap-3` after Refresh; a text's box +1
+///   px at most (GPUI rounds a text's width up).
+#[test]
+fn the_header_and_its_scope_toggle_are_on_the_ts_s_lines() {
+    let (toggle, ws, acct) = (
+        "hooks-scope-toggle",
+        "hooks-scope-workspace",
+        "hooks-scope-account",
+    );
+    // Workspace picked, no query.
+    let mut wrong = header_boxes(FixtureHooksData::demo(), |_| {}, &[]);
+    // Account picked, a query (the clear button).
+    wrong.extend(header_boxes(
+        FixtureHooksData::demo(),
+        |ui| {
+            ui.click(acct);
+            ui.screen(|s, w, cx| s.search("compact", w, cx));
+        },
+        &[("hooks-search-clear", 7.5, 20.)],
+    ));
+    // A failed read, then Refresh: "loading…" and the error.
+    let data = FixtureHooksData::demo();
+    data.fail_list(Some("HTTP 400"));
+    let held = data.clone();
+    wrong.extend(header_boxes(
+        data,
+        move |ui| {
+            held.hold(Gate::List);
+            held.fail_list(None);
+            ui.click("hooks-refresh");
+        },
+        &[("hooks-loading", 9.5, 16.), ("hooks-error", 9.5, 16.)],
+    ));
+
+    // Across, in the demo.
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    let mut b = Boxes {
+        ui: &mut ui,
+        wrong: Vec::new(),
+    };
+    b.left("hooks-chat-link", "hooks-header", 16.);
+    b.width("hooks-chat-link", 44.031_25);
+    b.width("hooks-dot", 2.421_875);
+    b.width("hooks-title", 35.421_875);
+    b.after("hooks-dot", "hooks-chat-link", 12.);
+    // The `Webhook` icon (14 px) between them.
+    b.after("hooks-title", "hooks-dot", 12. + 14. + 12.);
+    b.after(toggle, "hooks-title", 12. + 8.);
+    b.left(ws, toggle, 3.);
+    b.after(acct, ws, 0.);
+    b.right(acct, toggle, 3.);
+    b.width(ws, 68.437_5);
+    b.width(acct, 55.031_25);
+    b.after("hooks-count", toggle, 12.);
+    b.width("hooks-count", 80.703_125);
+    b.width("hooks-refresh", 76.453_125);
+    b.after("hooks-add", "hooks-refresh", 12.);
+    b.right("hooks-add", "hooks-header", 16.);
+    b.width("hooks-add", 53.968_75);
+    wrong.append(&mut b.wrong);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The header's boxes on the page over `data` after `act`: every piece's
+/// top and height against Chromium's, and `more`'s.
+fn header_boxes(
+    data: FixtureHooksData,
+    act: impl FnOnce(&mut Ui),
+    more: &[(&str, f32, f32)],
+) -> Vec<String> {
+    let head = "hooks-header";
+    // Chromium's (top, height) of each piece in the header.
+    let lines = [
+        ("hooks-chat-link", 9.5, 16.),
+        ("hooks-dot", 9.5, 16.),
+        ("hooks-title", 9.5, 16.),
+        ("hooks-scope-toggle", 5.828_125, 23.328_125),
+        ("hooks-scope-workspace", 8.828_125, 17.328_125),
+        ("hooks-scope-account", 8.828_125, 17.328_125),
+        ("hooks-count", 9.5, 16.),
+        ("hooks-search", 4.5, 26.),
+        ("hooks-refresh", 6.5, 22.),
+        ("hooks-add", 7.5, 20.),
+    ];
+    let mut app = app();
+    let mut ui = open(&mut app, data);
+    act(&mut ui);
+    let mut b = Boxes {
+        ui: &mut ui,
+        wrong: Vec::new(),
+    };
+    b.at(head, "hooks-screen", 0., 36.);
+    for &(sel, top, height) in lines.iter().chain(more) {
+        b.at(sel, head, top, height);
+    }
+    b.wrong
 }

@@ -332,6 +332,9 @@ pub const EARLIER_SAVED_LEAD: &str =
 /// The link after the path (`SystemPill.tsx:422`).
 pub const EARLIER_HISTORY_LINK: &str = "View full history";
 
+/// The text between the path and the link (`SystemPill.tsx:416`).
+const EARLIER_SEP: &str = " \u{b7} ";
+
 /// `historyHref` without a workspace (`SystemPill.tsx:377-379`): the
 /// session viewer, which reads the whole transcript. The shell's redirect
 /// rules put it in the active workspace.
@@ -2354,6 +2357,26 @@ impl TranscriptView {
             let text = self.titled_a11y(&hk("error"), &label, &title, label.clone());
             (text, title)
         });
+        // The accent dot pulses while the reply streams (`streamingLive ?
+        // "animate-pulse"`, AssistantMessage.tsx:96), on the view's one
+        // frame timer (U27a1a): with the working row's spinner under it
+        // for the whole turn, the two cost what one does.
+        let dot = div()
+            .debug_selector(|| "assistant-dot".into())
+            .size(px(6.))
+            .rounded_full()
+            .bg(h(c.accent));
+        let dot = if m.streaming_live {
+            card_view::pulsing(
+                dot,
+                format!("pulse-head-{}", m.uuid),
+                "assistant-dot-pulse",
+                &self.frames,
+            )
+            .into_any_element()
+        } else {
+            dot.into_any_element()
+        };
         let header = text_px(div(), 11., 16.)
             .mb(px(4.))
             .flex()
@@ -2361,7 +2384,7 @@ impl TranscriptView {
             .gap(px(8.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(h(c.muted))
-            .child(div().size(px(6.)).rounded_full().bg(h(c.accent)))
+            .child(dot)
             .child("Claude")
             .when_some(streaming, |d, text| {
                 d.child(
@@ -2481,28 +2504,39 @@ impl TranscriptView {
                 label,
                 count,
                 detail,
-            } => base
-                .debug_selector(|| "pill".into())
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .text_color(tone(c, *row_tone))
-                .children(icon(name, 12., tone(c, *icon_tone)))
-                .child(label.clone())
-                .when_some(*count, |d, n| {
-                    d.child(
-                        text_px(div(), 10., 14.)
-                            .rounded_full()
-                            .bg(h(c.panel_2))
-                            .px(px(6.))
-                            .py(px(2.))
-                            .opacity(0.8)
-                            .child(format!("×{n}")),
-                    )
-                })
-                .when_some(detail.clone(), |d, t| {
-                    d.child(div().opacity(0.7).child(format!("— {t}")))
-                }),
+            } => {
+                // Its texts (U22f4a1): the label's `<span>`, the count's,
+                // described by its `title` (a tooltip too), and the
+                // detail's (SystemPill.tsx:234-243).
+                let label = self.text_a11y(&pk("label"), label, TextShape::Text, label.clone());
+                let count = count.map(|n| {
+                    let text = format!("×{n}");
+                    let title = format!("Repeated {n}× in a row (collapsed)");
+                    let el = text_px(div(), 10., 14.)
+                        .id(SharedString::from(format!("{toggle_id}-count")))
+                        .debug_selector(|| "pill-count".into())
+                        .rounded_full()
+                        .bg(h(c.panel_2))
+                        .px(px(6.))
+                        .py(px(2.))
+                        .opacity(0.8)
+                        .child(text.clone())
+                        .tooltip(tip(title.clone()));
+                    self.titled_a11y(&pk("count"), &text, &title, el)
+                });
+                let detail = detail
+                    .as_deref()
+                    .map(|t| self.pill_text(&pk("detail"), format!("— {t}"), 0.7));
+                base.debug_selector(|| "pill".into())
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_color(tone(c, *row_tone))
+                    .children(icon(name, 12., tone(c, *icon_tone)))
+                    .child(label)
+                    .children(count)
+                    .children(detail)
+            }
             Pill::Compaction {
                 label,
                 stats,
@@ -2514,6 +2548,52 @@ impl TranscriptView {
             } => {
                 let open = *expanded;
                 let line = |c: &Colors| div().h(px(1.)).flex_1().bg(h(c.border));
+                // Its one-line texts (U22f4a1): the label, the stats and
+                // the detail (SystemPill.tsx:392-394); in a resumed session
+                // the lead, the path's `<span title>` and the " · " before
+                // the link (:408-427).
+                let label_el = self.text_a11y(
+                    &pk("label"),
+                    label,
+                    TextShape::Text,
+                    div().font_weight(FontWeight::MEDIUM).child(label.clone()),
+                );
+                let stats_el = stats
+                    .as_deref()
+                    .map(|t| self.pill_text(&pk("stats"), format!("· {t}"), 0.7));
+                let detail_el = detail
+                    .as_deref()
+                    .map(|t| self.pill_text(&pk("detail"), format!("— {t}"), 0.7));
+                let session = self.acts.session.clone();
+                let earlier = earlier_saved_in.clone().map(|path| {
+                    let lead = self.text_a11y(
+                        &pk("earlier"),
+                        EARLIER_SAVED_LEAD,
+                        TextShape::Text,
+                        EARLIER_SAVED_LEAD,
+                    );
+                    let path_el = self.titled_a11y(
+                        &pk("earlier-path"),
+                        &path,
+                        &path,
+                        div()
+                            .id(SharedString::from(format!("{toggle_id}-path")))
+                            .debug_selector(|| "compact-earlier-path".into())
+                            .min_w_0()
+                            .font_family(fonts::MONO)
+                            .tooltip(tip(path.clone()))
+                            .child(path.clone()),
+                    );
+                    let sep = session.as_ref().map(|_| {
+                        self.text_a11y(
+                            &pk("earlier-sep"),
+                            EARLIER_SEP,
+                            TextShape::Text,
+                            EARLIER_SEP,
+                        )
+                    });
+                    (lead, path_el, sep)
+                });
                 base.debug_selector(|| "compaction-divider".into())
                     .my(px(12.))
                     .w_full()
@@ -2531,15 +2611,9 @@ impl TranscriptView {
                                     .items_center()
                                     .gap(px(8.))
                                     .children(icon("GitMerge", 14., tone(c, Tone::Violet)))
-                                    .child(
-                                        div().font_weight(FontWeight::MEDIUM).child(label.clone()),
-                                    )
-                                    .when_some(stats.clone(), |d, t| {
-                                        d.child(div().opacity(0.7).child(format!("· {t}")))
-                                    })
-                                    .when_some(detail.clone(), |d, t| {
-                                        d.child(div().opacity(0.7).child(format!("— {t}")))
-                                    })
+                                    .child(label_el)
+                                    .children(stats_el)
+                                    .children(detail_el)
                                     .when(summary.is_some(), |d| {
                                         d.child(
                                             text_px(div(), 10., 14.)
@@ -2577,9 +2651,8 @@ impl TranscriptView {
                             )
                             .child(line(c)),
                     )
-                    .when_some(earlier_saved_in.clone(), |d, path| {
+                    .when_some(earlier, |d, (lead, path, sep)| {
                         // SystemPill.tsx:408-427.
-                        let session = self.acts.session.clone();
                         d.child(
                             text_px(div(), 10., 14.)
                                 .debug_selector(|| "compact-earlier-saved".into())
@@ -2588,18 +2661,10 @@ impl TranscriptView {
                                 .flex_wrap()
                                 .justify_center()
                                 .opacity(0.8)
-                                .child(EARLIER_SAVED_LEAD)
-                                .child(
-                                    div()
-                                        .id(SharedString::from(format!("{toggle_id}-path")))
-                                        .debug_selector(|| "compact-earlier-path".into())
-                                        .min_w_0()
-                                        .font_family(fonts::MONO)
-                                        .tooltip(tip(path.clone()))
-                                        .child(path),
-                                )
-                                .when_some(session, |d, session| {
-                                    d.child(" \u{b7} ").child(
+                                .child(lead)
+                                .child(path)
+                                .when_some(session.zip(sep), |d, (session, sep)| {
+                                    d.child(sep).child(
                                         div()
                                             .id(SharedString::from(format!("{toggle_id}-history")))
                                             .debug_selector(|| {
@@ -2687,8 +2752,37 @@ impl TranscriptView {
                 at_ms,
             } => {
                 let line = |c: &Colors| div().h(px(1.)).flex_1().bg(h(c.border));
+                // Its texts (U22f4a1): the label, the detail, and the time,
+                // `<span className="opacity-50" title={formatted.full}>·
+                // {formatted.short}</span>` (SystemPill.tsx:479-485), its
+                // `title` the description and a tooltip. "Today" is the
+                // view's clock's (`new Date()`), as a bubble's stamp; the
+                // reset's own time was "today" in the app, which sets no
+                // clock, so a reset from another day lost its date.
+                let label_el = self.text_a11y(
+                    &pk("label"),
+                    label,
+                    TextShape::Text,
+                    div().font_weight(FontWeight::MEDIUM).child(label.clone()),
+                );
+                let detail_el = detail
+                    .as_deref()
+                    .map(|t| self.pill_text(&pk("detail"), format!("— {t}"), 0.7));
                 let stamp = at_ms.and_then(|t| {
-                    message_stamp_with(t, self.now_ms.unwrap_or(t), false, &self.opts.clock)
+                    let short = message_stamp_with(t, self.clock_ms(), false, &self.opts.clock)?;
+                    Some((
+                        format!("· {short}"),
+                        message_full_stamp_with(t, &self.opts.clock).unwrap_or_default(),
+                    ))
+                });
+                let stamp_el = stamp.map(|(text, full)| {
+                    let el = div()
+                        .id(SharedString::from(format!("{toggle_id}-stamp")))
+                        .debug_selector(|| "reset-stamp".into())
+                        .opacity(0.5)
+                        .child(text.clone())
+                        .when(!full.is_empty(), |d| d.tooltip(tip(full.clone())));
+                    self.titled_a11y(&pk("stamp"), &text, &full, el)
                 });
                 base.debug_selector(|| "reset-divider".into())
                     .my(px(12.))
@@ -2697,11 +2791,9 @@ impl TranscriptView {
                     .gap(px(12.))
                     .child(line(c))
                     .children(icon("Eraser", 14., tone(c, Tone::Violet)))
-                    .child(div().font_weight(FontWeight::MEDIUM).child(label.clone()))
-                    .when_some(detail.clone(), |d, t| {
-                        d.child(div().opacity(0.7).child(format!("— {t}")))
-                    })
-                    .when_some(stamp, |d, t| d.child(div().opacity(0.6).child(t)))
+                    .child(label_el)
+                    .children(detail_el)
+                    .children(stamp_el)
                     .child(line(c))
             }
             Pill::RateLimit {
@@ -2918,26 +3010,37 @@ impl TranscriptView {
                         })
                     })
             }
-            Pill::Refusal { label, detail } => base
-                .debug_selector(|| "refusal-pill".into())
-                .my(px(4.))
-                .flex()
-                .items_start()
-                .gap(px(8.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(a(step("red-500"), 30.))
-                .bg(a(step("red-500"), 5.))
-                .px(px(8.))
-                .py(px(6.))
-                .children(icon("ShieldAlert", 14., h(step("red-400"))))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .child(div().text_color(h(c.foreground)).child(label.clone()))
-                        .when_some(detail.clone(), |d, t| d.child(div().mt(px(2.)).child(t))),
-                ),
+            Pill::Refusal { label, detail } => {
+                // Its texts (U22f4a1): the label's `<div>` and the detail's
+                // (SystemPill.tsx:206-207).
+                let label_el = self.text_a11y(
+                    &pk("label"),
+                    label,
+                    TextShape::Text,
+                    div().text_color(h(c.foreground)).child(label.clone()),
+                );
+                let detail_el = detail.as_deref().map(|t| {
+                    self.text_a11y(
+                        &pk("detail"),
+                        t,
+                        TextShape::Text,
+                        div().mt(px(2.)).child(t.to_owned()),
+                    )
+                });
+                base.debug_selector(|| "refusal-pill".into())
+                    .my(px(4.))
+                    .flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(a(step("red-500"), 30.))
+                    .bg(a(step("red-500"), 5.))
+                    .px(px(8.))
+                    .py(px(6.))
+                    .children(icon("ShieldAlert", 14., h(step("red-400"))))
+                    .child(div().min_w_0().flex_1().child(label_el).children(detail_el))
+            }
         }
     }
 

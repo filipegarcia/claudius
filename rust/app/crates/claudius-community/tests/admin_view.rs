@@ -8,7 +8,8 @@
 //! its section, a member's DM button opening the thread, and the fields'
 //! compact `px-2 py-1 text-xs` boxes (U16d1), the members' refresh glyph
 //! turning while they load (U16a1), and the header, headings, notes and
-//! errors on the TS's lines, every box where Chromium puts it (U16d3).
+//! errors on the TS's lines, every box where Chromium puts it (U16d3), and
+//! the headings' and the bans' kinds' `tracking-wider` (U16d4).
 //! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
@@ -24,10 +25,11 @@ use claudius_community::fixture::FixtureCommunityData;
 use claudius_community::page::{CommunityPage, Local};
 use claudius_community::types::Consent;
 use claudius_community::view::CommunityScreen;
+use claudius_gpui_theme::tracking::{TRACKING_WIDER, letter_spacing, tracked_width};
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui::{
-    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
-    WindowOptions, px, size,
+    AppContext as _, Entity, FontWeight, Modifiers, Pixels, TestAppContext, TestDispatcher,
+    VisualTestContext, WindowOptions, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -1019,5 +1021,163 @@ fn the_headings_notes_and_errors_are_on_the_ts_s_lines() {
     boxes.check("loading", &[("community-admin-word", 1061.5, 26.)]);
 
     let wrong = std::mem::take(&mut boxes.wrong);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// ---- U16d4: the uppercase labels' letter spacing ------------------------------
+
+/// How wide `text` shapes in the window's text style, in `family` at
+/// `size` and `weight` (CoreText, the bundled faces): the line
+/// `tracking::tracked` shapes before it spaces the letters.
+fn shaped_in(
+    ui: &mut Ui,
+    family: &'static str,
+    size: f32,
+    weight: FontWeight,
+    text: &str,
+) -> Pixels {
+    let text: gpui::SharedString = text.to_owned().into();
+    ui.cx.update(|window, _| {
+        let mut style = window.text_style();
+        style.font_family = family.into();
+        style.font_size = px(size).into();
+        style.font_weight = weight;
+        let run = style.to_run(text.len());
+        window
+            .text_system()
+            .shape_line(text.clone(), px(size), &[run], None)
+            .width
+    })
+}
+
+/// The panel's `uppercase tracking-wider` labels: each label's selector,
+/// its text, its face, size and weight, its line, and its width in Chromium
+/// (headless, Geist, the `letter-spacing: var(--tracking-wider)` of
+/// Tailwind v4, `scratch/measure/labels.html` of the clone `par/cl-COMM4`).
+const ADMIN_LABELS: &[(&str, &str, &str, f32, FontWeight, f32, f32)] = &[
+    // The `h3`s, `text-xs font-medium` (AdminPanel.tsx:369, :431, :467,
+    // :516, :569, :661, :748).
+    (
+        "community-admin-kill-switch-heading-label",
+        "COMMUNITY STATE",
+        fonts::SANS,
+        12.,
+        FontWeight::MEDIUM,
+        16.,
+        119.1719,
+    ),
+    (
+        "community-admin-announce-heading-label",
+        "POST AS ADMIN",
+        fonts::SANS,
+        12.,
+        FontWeight::MEDIUM,
+        16.,
+        99.375,
+    ),
+    (
+        "community-admin-create-channel-heading-label",
+        "OPEN CHANNEL",
+        fonts::SANS,
+        12.,
+        FontWeight::MEDIUM,
+        16.,
+        99.7969,
+    ),
+    (
+        "community-admin-room-ops-heading-label",
+        "ROOM OPS",
+        fonts::SANS,
+        12.,
+        FontWeight::MEDIUM,
+        16.,
+        69.25,
+    ),
+    (
+        "community-admin-members-heading-label",
+        "MEMBERS",
+        fonts::SANS,
+        12.,
+        FontWeight::MEDIUM,
+        16.,
+        63.4531,
+    ),
+    (
+        "community-admin-bans-heading-label",
+        "BANS",
+        fonts::SANS,
+        12.,
+        FontWeight::MEDIUM,
+        16.,
+        35.0156,
+    ),
+    (
+        "community-admin-banned-words-heading-label",
+        "BANNED WORDS",
+        fonts::SANS,
+        12.,
+        FontWeight::MEDIUM,
+        16.,
+        103.9219,
+    ),
+    // A ban's kind, `font-mono text-[10px]` (:724), on its row's 16 px line.
+    (
+        "community-admin-ban-1-kind",
+        "NICK",
+        fonts::MONO,
+        10.,
+        FontWeight::NORMAL,
+        16.,
+        26.,
+    ),
+    (
+        "community-admin-ban-2-kind",
+        "IP",
+        fonts::MONO,
+        10.,
+        FontWeight::NORMAL,
+        16.,
+        13.,
+    ),
+];
+
+/// U16d4: the section headings (`text-xs font-medium uppercase
+/// tracking-wider`) and a ban's kind (`font-mono text-[10px] uppercase
+/// tracking-wider`) have their letters `0.05em` apart (`tracking::tracked`):
+/// each label is its text's shaped width plus 0.6 px (0.5 px for the kind)
+/// after every letter, rounded up as GPUI's text box is, so it is
+/// Chromium's width less than a pixel up, and wider than the plain text.
+/// The spacing changes no line: the U16d3 boxes keep their heights.
+#[test]
+fn the_uppercase_labels_are_tracked_wider() {
+    let app = &mut app();
+    let mut ui = open(app, admin_data());
+    ui.open_panel();
+    let mut wrong = Vec::new();
+    for &(selector, text, family, size, weight, line, chromium) in ADMIN_LABELS {
+        let b = ui.bounds(selector);
+        let plain = shaped_in(&mut ui, family, size, weight, text);
+        let spacing = letter_spacing(px(size), TRACKING_WIDER);
+        let want = tracked_width(plain, text.chars().count(), spacing).ceil();
+        if b.size.width != want {
+            wrong.push(format!(
+                "{selector}: {:?} wide, want {want:?}",
+                b.size.width
+            ));
+        }
+        if b.size.width <= plain.ceil() {
+            wrong.push(format!("{selector}: no wider than the plain {plain:?}"));
+        }
+        let from_chromium = f32::from(b.size.width) - chromium;
+        if !(-0.05..1.).contains(&from_chromium) {
+            wrong.push(format!(
+                "{selector}: {:?} wide, Chromium {chromium}",
+                b.size.width
+            ));
+        }
+        if b.size.height != px(line) {
+            wrong.push(format!("{selector}: {:?} tall, want {line}", b.size.height));
+        }
+    }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }

@@ -5,7 +5,8 @@
 //! room, the rooms error, the nickname picker, the kill-switch and pinned
 //! banners, the admin's members list and ban confirm, the cache write, and
 //! the unmount closing the stream, and the hydrating spinner turning
-//! (U16a1). macOS (the CoreText text system).
+//! (U16a1), and the uppercase labels' `tracking-wider` (U16d4). macOS (the
+//! CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -19,10 +20,11 @@ use claudius_community::fixture::FixtureCommunityData;
 use claudius_community::page::{LS_CONSENT, LS_MESSAGES, LS_NICK, Local};
 use claudius_community::types::{Consent, Prefs};
 use claudius_community::view::{CommunityEvent, CommunityScreen};
-use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::tracking::{TRACKING_WIDER, letter_spacing, tracked_width};
+use claudius_gpui_theme::{ThemeName, fonts};
 use gpui::{
-    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
-    WindowOptions, px, size,
+    AppContext as _, Entity, FontWeight, Modifiers, Pixels, TestAppContext, TestDispatcher,
+    VisualTestContext, WindowOptions, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -721,5 +723,210 @@ fn the_pages_other_titles_are_tooltips() {
     ] {
         ui.hover(selector);
         assert_eq!(ui.titles_shown(), [title], "{selector}");
+    }
+}
+
+// ---- U16d4: the uppercase labels' letter spacing ------------------------------
+
+impl Ui {
+    fn bounds(&mut self, selector: &str) -> gpui::Bounds<Pixels> {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't drawn"))
+    }
+
+    /// How wide `text` shapes in the window's text style, in `family` at
+    /// `size` and `weight` (CoreText, the bundled faces), and the line GPUI's
+    /// own text takes at `size`: what `tracking::tracked` shapes before it
+    /// spaces the letters, and the line it keeps.
+    fn shaped(
+        &mut self,
+        family: &'static str,
+        size: f32,
+        weight: FontWeight,
+        text: &str,
+    ) -> (Pixels, Pixels) {
+        let text: gpui::SharedString = text.to_owned().into();
+        self.cx.update(|window, _| {
+            let mut style = window.text_style();
+            style.font_family = family.into();
+            style.font_size = px(size).into();
+            style.font_weight = weight;
+            let line = window.pixel_snap(
+                style
+                    .line_height
+                    .to_pixels(px(size).into(), window.rem_size()),
+            );
+            let run = style.to_run(text.len());
+            let width = window
+                .text_system()
+                .shape_line(text.clone(), px(size), &[run], None)
+                .width;
+            (width, line)
+        })
+    }
+}
+
+/// The page's `uppercase tracking-wider` labels: each one's selector, its
+/// text, its face, size and weight, what its box adds round the text (a
+/// badge's padding, the pin glyph and its gap), and that box's width in
+/// Chromium (headless, Geist, the `letter-spacing: var(--tracking-wider)` of
+/// Tailwind v4, `scratch/measure/labels.html` of the clone `par/cl-COMM4`).
+const PAGE_LABELS: &[(&str, &str, &str, f32, FontWeight, f32, f32)] = &[
+    // The rail's "Rooms" and "Direct messages" (CommunityChat.tsx:231,
+    // :259) and the members list's header (MembersList.tsx:51), `text-xs
+    // font-medium`.
+    (
+        "community-rooms-label",
+        "ROOMS",
+        fonts::SANS,
+        12.,
+        FontWeight::MEDIUM,
+        0.,
+        47.4844,
+    ),
+    (
+        "community-dms-label",
+        "DIRECT MESSAGES",
+        fonts::SANS,
+        12.,
+        FontWeight::MEDIUM,
+        0.,
+        118.875,
+    ),
+    (
+        "community-members-label",
+        "MEMBERS",
+        fonts::SANS,
+        12.,
+        FontWeight::MEDIUM,
+        0.,
+        63.4531,
+    ),
+    // A message's "admin" badge, `px-1 font-mono text-[9px]` (Message.tsx:108).
+    (
+        "community-message-admin-m4",
+        "ADMIN",
+        fonts::MONO,
+        9.,
+        FontWeight::NORMAL,
+        8.,
+        37.25,
+    ),
+    // "pinned", after its 10 px pin and `gap-0.5` (Message.tsx:113).
+    (
+        "community-message-pinned-m2",
+        "PINNED",
+        fonts::MONO,
+        9.,
+        FontWeight::NORMAL,
+        12.,
+        47.1094,
+    ),
+    // The New DM modal's "To" and "Message", `text-[11px]` (NewDMModal.tsx:83, :94).
+    (
+        "community-new-dm-peer-label",
+        "TO",
+        fonts::SANS,
+        11.,
+        FontWeight::NORMAL,
+        0.,
+        14.875,
+    ),
+    (
+        "community-new-dm-body-label",
+        "MESSAGE",
+        fonts::SANS,
+        11.,
+        FontWeight::NORMAL,
+        0.,
+        55.0156,
+    ),
+];
+
+/// U16d4: the page's uppercase labels (the rail's two, the members list's,
+/// a message's "admin" and "pinned", the New DM modal's two) have their
+/// letters `0.05em` apart (`tracking::tracked`): each is its text's shaped
+/// width plus the spacing after every letter, rounded up as GPUI's text box
+/// is, so it is Chromium's width less than a pixel up, and wider than the
+/// plain text. The spacing keeps the plain text's line.
+#[test]
+fn the_uppercase_labels_are_tracked_wider() {
+    let app = &mut app();
+    let data = FixtureCommunityData::demo_at(NOW);
+    data.set_admin(true);
+    let mut ui = open(app, data, opted_in(Some("linus")));
+    // m2 pinned; the New DM modal open over the page.
+    ui.data.push_frame(
+        "general",
+        json!({"type": "message_pinned", "roomSlug": "general", "id": "m2"}),
+    );
+    ui.settle();
+    ui.click("community-dm-new");
+    assert!(ui.drawn("community-new-dm-modal"));
+    let mut wrong = Vec::new();
+    for &(selector, text, family, size, weight, chrome, chromium) in PAGE_LABELS {
+        let b = ui.bounds(selector);
+        let (plain, line) = ui.shaped(family, size, weight, text);
+        let spacing = letter_spacing(px(size), TRACKING_WIDER);
+        let want = tracked_width(plain, text.chars().count(), spacing).ceil() + px(chrome);
+        if b.size.width != want {
+            wrong.push(format!(
+                "{selector}: {:?} wide, want {want:?}",
+                b.size.width
+            ));
+        }
+        if b.size.width <= plain.ceil() + px(chrome) {
+            wrong.push(format!("{selector}: no wider than the plain {plain:?}"));
+        }
+        let from_chromium = f32::from(b.size.width) - chromium;
+        if !(-0.05..1.).contains(&from_chromium) {
+            wrong.push(format!(
+                "{selector}: {:?} wide, Chromium {chromium}",
+                b.size.width
+            ));
+        }
+        // A label's box is its line; a badge's has its padding round it.
+        if chrome == 0. && b.size.height != line {
+            wrong.push(format!(
+                "{selector}: {:?} tall, want {line:?}",
+                b.size.height
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The members count (`font-mono text-[10px]`, MembersList.tsx:56-61)
+/// inherits its header's `font-medium tracking-wider` (:51): the spacing
+/// CSS computed at the header's 12 px, 0.6 px after each digit (U16d4a).
+/// Chromium 1254 draws "5" 6.6094 px wide and "12" 13.2031 (cl-COMM4's
+/// `scratch/measure/labels.out`). The weight is `note_color_pixels`'.
+#[test]
+fn the_members_count_takes_its_header_s_letter_spacing() {
+    for (n, chromium) in [(5, 6.6094), (12, 13.2031)] {
+        let app = &mut app();
+        let data = FixtureCommunityData::demo_at(NOW);
+        // The list is the admin's.
+        data.set_admin(true);
+        let mut nicks: Vec<String> = (1..n).map(|i| format!("member-{i:02}")).collect();
+        nicks.push("linus".to_owned());
+        data.set_presence(nicks);
+        let mut ui = open(app, data, opted_in(Some("linus")));
+        let text = n.to_string();
+        let b = ui.bounds("community-members-count");
+        let (plain, line) = ui.shaped(fonts::MONO, 10., FontWeight::MEDIUM, &text);
+        let spacing = letter_spacing(px(12.), TRACKING_WIDER);
+        let want = tracked_width(plain, text.chars().count(), spacing).ceil();
+        assert_eq!(b.size.width, want, "{text}");
+        assert!(b.size.width > plain.ceil(), "{text}: no wider than plain");
+        let from_chromium = f32::from(b.size.width) - chromium;
+        assert!(
+            (-0.05..1.).contains(&from_chromium),
+            "{text}: {:?} wide, Chromium {chromium}",
+            b.size.width
+        );
+        assert_eq!(b.size.height, line, "{text}");
     }
 }

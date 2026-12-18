@@ -8,8 +8,9 @@ use claudius_client::RateLimitInfo;
 use claudius_gpui_theme::fonts;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px,
 };
 
 use super::{Colors, TranscriptView, a, h, icon, step, text_px};
@@ -18,9 +19,19 @@ use crate::rate_limit::{
     UPGRADE_TEAM_URL,
 };
 use crate::rows::RateTone;
+use crate::text_a11y::TextShape;
 
 /// The compaction summary's tools line (`SystemPill.tsx:441`).
 pub(super) const COMPACT_TOOLS_LEAD: &str = "Tools called before this summary:";
+
+/// After a countdown (`SystemPill.tsx:682`, `RateLimitHitPanel.tsx:158`).
+const UNTIL_RESET: &str = "until reset";
+
+/// Before the "cost settings" link (`SystemPill.tsx:690`).
+const PAYG_LEAD: &str = "Need to keep going? Switch this session to pay-as-you-go billing in your";
+
+/// "Slow your burn:" (`SystemPill.tsx:717`).
+const BURN_LEAD: &str = "Slow your burn:";
 
 /// What a pill's link or chip asks the host to do
 /// ([`TranscriptView::set_on_pill_action`]).
@@ -56,9 +67,22 @@ fn faded(c: Hsla, pct: f32) -> Hsla {
 /// The live countdown under a rate-limit headline (`mt-1 flex items-center
 /// gap-1.5 opacity-90`): the Timer icon, the mono countdown, "until reset"
 /// at 70% (`SystemPill.tsx:678-684`, `RateLimitHitPanel.tsx:154-160`). The
-/// line is `{selector}`, its countdown `{selector}:{text}`.
-pub(super) fn countdown_line(selector: &'static str, text: String, fg: Hsla) -> Div {
+/// line is `{selector}`, its countdown `{selector}:{text}`. `texts` gets
+/// each of its two texts' elements, as `("countdown", text, el)` and
+/// `("until", text, el)`, and returns what to draw: the pill wraps them
+/// with their nodes (U22f4a1).
+pub(super) fn countdown_line(
+    selector: &'static str,
+    text: String,
+    fg: Hsla,
+    texts: &mut dyn FnMut(&str, &str, AnyElement) -> AnyElement,
+) -> Div {
     let shown = text.clone();
+    let countdown = div()
+        .debug_selector(move || format!("{selector}:{shown}"))
+        .font_family(fonts::MONO)
+        .child(text.clone());
+    let until = div().opacity(0.7).child(UNTIL_RESET);
     div()
         .debug_selector(move || selector.into())
         .mt(px(4.))
@@ -67,16 +91,18 @@ pub(super) fn countdown_line(selector: &'static str, text: String, fg: Hsla) -> 
         .gap(px(6.))
         .opacity(0.9)
         .children(icon("Timer", 12., fg))
-        .child(
-            div()
-                .debug_selector(move || format!("{selector}:{shown}"))
-                .font_family(fonts::MONO)
-                .child(text),
-        )
-        .child(div().opacity(0.7).child("until reset"))
+        .child(texts("countdown", &text, countdown.into_any_element()))
+        .child(texts("until", UNTIL_RESET, until.into_any_element()))
 }
 
 impl TranscriptView {
+    /// A pill's `<span className="opacity-…">` text, with its node
+    /// (U22f4a1) under `key`.
+    pub(super) fn pill_text(&mut self, key: &str, text: String, opacity: f32) -> AnyElement {
+        let el = div().opacity(opacity).child(text.clone());
+        self.text_a11y(key, &text, TextShape::Text, el)
+    }
+
     pub(super) fn pill_act(
         &mut self,
         action: PillAction,
@@ -181,9 +207,37 @@ impl TranscriptView {
             burn,
             next_steps,
         } = rate_limit::details(info, resets_at, self.clock_ms(), &self.opts.levers);
-        let countdown = rate_limit::pill_countdown(info, resets_at, self.clock_ms());
+        // Its texts' nodes (U22f4a1), under `pill:<uuid>/<part>`: each
+        // `<span>`'s (SystemPill.tsx:666-801), the links and chips aside
+        // (U22e named them).
+        let pk = |part: &str| format!("pill:{uuid}/{part}");
+        let headline = self.text_a11y(
+            &pk("headline"),
+            headline,
+            TextShape::Text,
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .child(headline.to_owned()),
+        );
+        let countdown = rate_limit::pill_countdown(info, resets_at, self.clock_ms()).map(|t| {
+            countdown_line(
+                "rate-limit-pill-countdown",
+                t,
+                fg,
+                &mut |part: &str, text: &str, el: AnyElement| {
+                    self.text_a11y(&pk(part), text, TextShape::Text, el)
+                },
+            )
+        });
         // `liveReset ? formatResetClock(liveReset) : null`.
-        let clock = rate_limit::reset_clock(resets_at, rate_limit::format_reset_clock);
+        let clock = rate_limit::reset_clock(resets_at, rate_limit::format_reset_clock).map(|t| {
+            let text = format!("· resets {t}");
+            let el = div()
+                .debug_selector(|| "rate-limit-resets".into())
+                .opacity(0.8)
+                .child(text.clone());
+            self.text_a11y(&pk("resets"), &text, TextShape::Text, el)
+        });
         // `mt-1.5 border-t border-current/10 pt-1.5`.
         let section = || {
             div()
@@ -210,23 +264,10 @@ impl TranscriptView {
                     .items_center()
                     .gap(px(8.))
                     .children(icon("AlertTriangle", 14., fg))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(headline.to_owned()),
-                    )
-                    .when_some(clock, |d, t| {
-                        d.child(
-                            div()
-                                .debug_selector(|| "rate-limit-resets".into())
-                                .opacity(0.8)
-                                .child(format!("· resets {t}")),
-                        )
-                    }),
+                    .child(headline)
+                    .children(clock),
             )
-            .when_some(countdown, |d, t| {
-                d.child(countdown_line("rate-limit-pill-countdown", t, fg))
-            });
+            .children(countdown);
         if let Some(OverageLine {
             switch_to_payg,
             blocked,
@@ -240,29 +281,27 @@ impl TranscriptView {
                 .flex_wrap()
                 .gap_x(px(4.));
             if switch_to_payg {
+                // `<span>` lead, `<Link>`, ".": a text each side.
+                let lead = self.text_a11y(&pk("payg"), PAYG_LEAD, TextShape::Text, PAYG_LEAD);
+                let end = self.text_a11y(&pk("payg-end"), ".", TextShape::Text, ".");
                 line = line
-                    .child(
-                        "Need to keep going? Switch this session to pay-as-you-go billing in your",
-                    )
+                    .child(lead)
                     .child(self.pill_link(
                         format!("rate-limit-cost-{uuid}"),
                         "cost settings",
                         PillAction::CostSettings,
                         cx,
                     ))
-                    .child(".");
+                    .child(end);
             }
             if let Some(t) = blocked {
-                line = line.child(t);
+                line = line.child(self.text_a11y(&pk("blocked"), t, TextShape::Text, t));
             }
             if let Some((state, t)) = extra_usage {
-                line = line.child(
-                    div()
-                        .debug_selector(move || {
-                            format!("rate-limit-extra-usage-{}", state.as_str())
-                        })
-                        .child(t),
-                );
+                let el = div()
+                    .debug_selector(move || format!("rate-limit-extra-usage-{}", state.as_str()))
+                    .child(t);
+                line = line.child(self.text_a11y(&pk("extra-usage"), t, TextShape::Text, el));
             }
             pill = pill.child(line);
         }
@@ -272,6 +311,7 @@ impl TranscriptView {
             threshold,
         }) = burn
         {
+            let lead = self.pill_text(&pk("burn"), BURN_LEAD.into(), 0.7);
             pill = pill.child(
                 section()
                     .debug_selector(|| "rate-limit-burn".into())
@@ -280,7 +320,7 @@ impl TranscriptView {
                     .items_center()
                     .gap_x(px(8.))
                     .gap_y(px(4.))
-                    .child(div().opacity(0.7).child("Slow your burn:"))
+                    .child(lead)
                     .when(sonnet, |d| {
                         d.child(self.pill_chip(
                             AxRole::Button,
@@ -316,22 +356,26 @@ impl TranscriptView {
                     }),
             );
         }
-        let muted_line = |sel: &'static str, t: &'static str| {
+        // The next steps' lead `<span>`: one at most, so one key.
+        let muted_line = |this: &mut Self, sel: &'static str, t: &'static str| {
             section()
                 .debug_selector(move || sel.into())
-                .child(div().opacity(0.7).child(t))
+                .child(this.pill_text(&pk("steps"), t.into(), 0.7))
         };
         let steps = match next_steps {
             None => None,
             Some(NextSteps::ResetNotice) => Some(muted_line(
+                self,
                 "rate-limit-pill-reset-notice",
                 rate_limit::LIMIT_RESET_NOTICE,
             )),
             Some(NextSteps::CreditsContactAdmin) => Some(muted_line(
+                self,
                 "rate-limit-credits-contact-admin",
                 "Credits required to continue — contact your administrator.",
             )),
             Some(NextSteps::GroupPoolContactAdmin) => Some(muted_line(
+                self,
                 "rate-limit-group-pool-contact-admin",
                 "This is a shared team limit — contact your administrator to increase it.",
             )),
@@ -343,7 +387,11 @@ impl TranscriptView {
                     .items_center()
                     .gap_x(px(12.))
                     .gap_y(px(4.))
-                    .child(div().opacity(0.7).child("Credits required to continue:"))
+                    .child(self.pill_text(
+                        &pk("steps"),
+                        "Credits required to continue:".into(),
+                        0.7,
+                    ))
                     .child(self.pill_link(
                         "rate-limit-buy-credits-link".into(),
                         label,
@@ -362,7 +410,7 @@ impl TranscriptView {
                     .items_center()
                     .gap_x(px(12.))
                     .gap_y(px(4.))
-                    .child(div().opacity(0.7).child(lead))
+                    .child(self.pill_text(&pk("steps"), lead.into(), 0.7))
                     .when(get_more_usage, |d| {
                         d.child(self.pill_link(
                             "rate-limit-get-more-usage-link".into(),

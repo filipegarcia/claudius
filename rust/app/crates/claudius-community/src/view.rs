@@ -47,6 +47,7 @@ use claudius_a11y::{
     A11yExt as _, A11yExtra, FocusScroll as _, Live, Pressable as _, Ring, Role, scroll,
 };
 use claudius_dialog::{Ids, PageDialog, Spec};
+use claudius_gpui_theme::tracking::{TRACKING_WIDER, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use futures::StreamExt as _;
@@ -1170,13 +1171,24 @@ impl Render for Tip {
     }
 }
 
-/// `text-xs font-medium uppercase tracking-wider text-muted`.
-fn section_label(text: &str, c: &Colors) -> Div {
-    div()
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(h(c.muted))
-        .child(text.to_uppercase())
+/// `text-xs font-medium uppercase tracking-wider text-muted`
+/// (CommunityChat.tsx:231, :259; MembersList.tsx:51), its letters `0.05em`
+/// apart (U16d4), tagged `selector`.
+/// The members count's letter spacing, in its own 10 px: the header's
+/// `tracking-wider` (MembersList.tsx:51), which CSS computes at the
+/// header's 12 px (0.6 px) and the count inherits with its `font-medium`
+/// (U16d4a).
+const MEMBERS_COUNT_TRACKING: f32 = TRACKING_WIDER * 12. / 10.;
+
+fn section_label(selector: &str, text: &str, c: &Colors) -> Div {
+    tag(
+        div()
+            .text_size(px(12.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(h(c.muted))
+            .child(tracked(text.to_uppercase(), TRACKING_WIDER)),
+        selector,
+    )
 }
 
 /// A rounded card centered in the content (the opt-in screens').
@@ -1230,8 +1242,10 @@ fn accent_button(id: &str, label: &str, c: &Colors) -> Stateful<Div> {
 }
 
 /// Text in runs (sans with mono `<code>` pieces), wrapping as one
-/// paragraph.
-fn rich(parts: &[(&str, bool)], color: Hsla) -> StyledText {
+/// paragraph: the sans runs in `color`, the mono ones in `mono_color` (the
+/// AdminPanel's room name is `text-foreground` in a muted note, U16d5;
+/// "not configured"'s `<code>` keeps the paragraph's muted).
+fn rich(parts: &[(&str, bool)], color: Hsla, mono_color: Hsla) -> StyledText {
     let mut text = String::new();
     let mut runs = Vec::new();
     for (t, mono) in parts {
@@ -1239,7 +1253,7 @@ fn rich(parts: &[(&str, bool)], color: Hsla) -> StyledText {
         runs.push(TextRun {
             len: t.len(),
             font: font(if *mono { fonts::MONO } else { fonts::SANS }),
-            color,
+            color: if *mono { mono_color } else { color },
             background_color: None,
             underline: None,
             strikethrough: None,
@@ -1341,7 +1355,9 @@ fn not_configured(c: &Colors) -> Stateful<Div> {
                 .mt(px(8.))
                 .text_size(px(14.))
                 .line_height(px(20.))
-                .child(rich(&parts, h(c.muted))),
+                // `<code className="font-mono">` in the muted `<p>`
+                // (CommunityChat.tsx:208-217): muted too.
+                .child(rich(&parts, h(c.muted), h(c.muted))),
         ),
     )
 }
@@ -1611,7 +1627,7 @@ impl CommunityScreen {
                     .px(px(12.))
                     .pt(px(12.))
                     .pb(px(4.))
-                    .child(section_label("Rooms", c))
+                    .child(section_label("community-rooms-label", "Rooms", c))
                     .child(wifi),
             )
             .child(rooms)
@@ -1624,7 +1640,7 @@ impl CommunityScreen {
                     .justify_between()
                     .px(px(12.))
                     .pb(px(4.))
-                    .child(section_label("Direct messages", c))
+                    .child(section_label("community-dms-label", "Direct messages", c))
                     .child(self.new_dm_button(p, c, cx)),
             )
             .child(self.dm_list(chat, c, cx))
@@ -2125,8 +2141,10 @@ impl CommunityScreen {
             .text_size(px(11.))
             .text_color(muted)
             .child(nick)
+            // `font-mono text-[9px] uppercase tracking-wider` (Message.tsx:108,
+            // :113), the letters `0.05em` apart (U16d4).
             .when(m.is_admin && !deleted, |d| {
-                d.child(
+                d.child(tag(
                     div()
                         .rounded(px(4.))
                         .bg(a(c.accent, 10.))
@@ -2135,11 +2153,12 @@ impl CommunityScreen {
                         .font_family(fonts::MONO)
                         .text_size(px(9.))
                         .text_color(h(c.accent))
-                        .child("ADMIN"),
-                )
+                        .child(tracked("ADMIN", TRACKING_WIDER)),
+                    format!("community-message-admin-{}", m.id),
+                ))
             })
             .when(pinned && !deleted, |d| {
-                d.child(
+                d.child(tag(
                     div()
                         .flex()
                         .items_center()
@@ -2147,8 +2166,9 @@ impl CommunityScreen {
                         .font_family(fonts::MONO)
                         .text_size(px(9.))
                         .child(icon("Pin", 10., muted))
-                        .child("PINNED"),
-                )
+                        .child(tracked("PINNED", TRACKING_WIDER)),
+                    format!("community-message-pinned-{}", m.id),
+                ))
             })
             .child(div().font_family(fonts::MONO).child(time));
         let body: AnyElement = if deleted {
@@ -2470,14 +2490,15 @@ impl CommunityScreen {
                             .items_center()
                             .gap(px(6.))
                             .child(icon("Users", 14., muted))
-                            .child(section_label("Members", c)),
+                            .child(section_label("community-members-label", "Members", c)),
                     )
                     .child(tag(
                         div()
                             .font_family(fonts::MONO)
                             .text_size(px(10.))
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(muted)
-                            .child(sorted.len().to_string()),
+                            .child(tracked(sorted.len().to_string(), MEMBERS_COUNT_TRACKING)),
                         "community-members-count",
                     )),
             )

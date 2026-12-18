@@ -1,4 +1,4 @@
-//! U21j: three Playwright specs' transcript assertions on the drawn rows, in
+//! U21j: Playwright specs' transcript assertions on the drawn rows, in
 //! a headless GPUI window (`TestAppContext`, CoreText). Each test replays
 //! the spec's own SSE events through `claudius-client`.
 //!
@@ -13,8 +13,21 @@
 //!   the top; a fresh session's row has no such line.
 //! - `cc-parity-2.1.216-context-and-compact`, the client half of its two
 //!   `/compact` tests only: the spec's streams leave "Compaction failed: …"
-//!   (or the budget stop alone) in the session's errors. Nothing native
-//!   draws that list yet (`session-error`, U26).
+//!   (or the budget stop alone) in the session's errors. The chat's error
+//!   list draws them (`session-error`, U26:
+//!   `claudius-app/tests/chat_surface_banners.rs`).
+//! - `cc-parity-2.1.326-rate-limit-reset-and-hook-stop` (U21o): a limit
+//!   whose reset has passed leaves the panel's header and "This limit has
+//!   reset." in the panel and the pill, with no countdown and no upgrade
+//!   link; a failed PostToolUse hook shows its reason under its pill by
+//!   default, and a Stop hook that ended the turn is one amber info line
+//!   with "blocked".
+//! - `cc-parity-2.1.326-stopped-agent-rows` (U21o2): a stopped agent's
+//!   unfinished Bash reads "Interrupted · agent stopped" (its title on
+//!   hover, no timer, no pulse), and its finished Read keeps its check.
+//! - `cc-parity-2.1.247-peer-message-collapse` (U21o2): peer messages
+//!   read back from disk, in both delivery shapes, are one-line previews
+//!   with no envelope text.
 //!
 //! macOS (the CoreText text system).
 
@@ -23,15 +36,19 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use claudius_a11y::probe;
+use claudius_a11y::{Role, probe};
+use claudius_chat::cards::{CallCard, CallStatus, Card, SubBlock, SubMessage, TaskCard};
 use claudius_chat::fixture::{self, DEMO_START_MS, EventLine};
-use claudius_chat::rows::{Pill, Row};
+use claudius_chat::rate_limit::{self, HitTitle, LIMIT_RESET_NOTICE, Levers, Part};
+use claudius_chat::rows::{AssistantBlock, Pill, Row, Tone};
 use claudius_chat::script::Script;
+use claudius_chat::tool_text::SettledToolReason;
 use claudius_chat::view::{
     ABORTED_BADGE, ABORTED_TITLE, EARLIER_HISTORY_LINK, EARLIER_SAVED_LEAD, HOOK_REASON_LINES,
     HOOK_REASON_MAX_H, RowAction, history_href,
 };
 use claudius_chat::{TranscriptChange, TranscriptSource, TranscriptView};
+use claudius_client::SystemEntryKind;
 use claudius_client::effect::{Effect, FetchOutcome};
 use claudius_client::env::FixedEnv;
 use claudius_client::state::ChatState;
@@ -839,5 +856,584 @@ fn a_compact_turn_that_ends_without_a_boundary_leaves_compaction_failed() {
         !format!("{:?}", state.errors).contains("Compaction failed"),
         "{:?}",
         state.errors
+    );
+}
+
+// ---- cc-parity-2.1.326-rate-limit-reset-and-hook-stop ------------------
+
+/// The view's clock ([`open_state`]'s `set_now`).
+const NOW_MS: f64 = DEMO_START_MS + 3_600_000.0;
+
+/// The spec's `RESET_PASSED_AT`: two minutes before the page's clock.
+fn reset_passed_at() -> f64 {
+    (NOW_MS / 1000.0).floor() - 120.0
+}
+
+/// The spec's `rateLimitTranscript()`: a rejected 5-hour limit whose reset
+/// has already passed, then the CLI's "You've hit your session limit".
+fn limit_reset() -> Vec<EventLine> {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.event(ready());
+    s.event(json!({"type": "sdk", "message": {
+        "type": "system", "subtype": "init", "uuid": "sys-init-326r", "model": "claude-sonnet-4-6"}}));
+    user_text(&mut s, "u-1", "Finish the settings-loader refactor.");
+    done(&mut s);
+    s.event(json!({"type": "plan_usage", "subscriptionType": "max",
+        "rateLimitsAvailable": false, "rateLimits": null}));
+    s.event(json!({"type": "sdk", "message": {
+        "type": "rate_limit_event", "uuid": "rl-326", "session_id": "s",
+        "rate_limit_info": {"status": "rejected", "rateLimitType": "five_hour",
+            "resetsAt": reset_passed_at()}}}));
+    assistant_text(
+        &mut s,
+        "a-hit-326",
+        "You've hit your session limit \u{b7} resets 3pm",
+    );
+    s.lines()
+}
+
+/// The names of the drawn links (`<a>`s, by their text).
+fn links(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|window, _| {
+        probe::all(window)
+            .into_iter()
+            .filter(|s| s.role() == Some(Role::Link))
+            .filter_map(|s| s.name().map(str::to_owned))
+            .collect()
+    })
+}
+
+/// `RateLimitUpgradeLinks` (RateLimitHitPanel.tsx:56-87), by their text.
+const UPGRADE_LINKS: [&str; 3] = [
+    "Get more usage",
+    "Upgrade your plan",
+    "Upgrade to Team plan",
+];
+
+#[test]
+fn a_usage_limit_whose_reset_has_passed_drops_the_upgrade_hint() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, &limit_reset());
+    // The plan the stream's `plan_usage` names, as claudius-app passes it
+    // (U05f's `set_levers`): a Max plan is offered "Get more usage".
+    view.update(cx, |v, cx| {
+        v.set_levers(
+            Levers {
+                subscription_type: Some("max".into()),
+                ..Levers::default()
+            },
+            cx,
+        )
+    });
+    settle(cx);
+    // :122-124: the panel's notice, in the panel under the hit.
+    let panel = bounds(cx, "rate-limit-hit-panel");
+    let notice = bounds(cx, "rate-limit-reset-notice");
+    assert!(panel.contains(&notice.center()), "{notice:?} in {panel:?}");
+    // :126-130: what the view draws at its clock (`rate_limit::hit_panel`):
+    // the header stays as history, the notice is the last line's only
+    // part, no countdown ("until reset") and no "Out of usage?".
+    let hit = cx
+        .update(|_, cx| {
+            view.read(cx)
+                .transcript()
+                .rows
+                .iter()
+                .find_map(|r| match r {
+                    Row::Assistant(m) => m.rate_limit_hit.clone(),
+                    _ => None,
+                })
+        })
+        .expect("the hit's panel");
+    let clock = cx.update(|_, cx| view.read(cx).clock_ms());
+    assert_eq!(clock, NOW_MS);
+    let p = rate_limit::hit_panel(&hit, clock, false, rate_limit::format_reset_clock);
+    assert!(
+        matches!(&p.title, HitTitle::Limit { text, .. } if text == "You've hit your 5-hour limit"),
+        "{:?}",
+        p.title
+    );
+    assert_eq!(LIMIT_RESET_NOTICE, "This limit has reset.");
+    assert_eq!(
+        p.next.parts,
+        [Part::Muted {
+            text: LIMIT_RESET_NOTICE,
+            testid: Some("rate-limit-reset-notice"),
+        }]
+    );
+    assert_eq!(p.countdown, None);
+    assert_eq!(p.auto_continue, None);
+    assert!(!drawn(cx, "rate-limit-hit-countdown"));
+    // :133: the rejected pill drops its next steps the same way.
+    let pill = bounds(cx, "rate-limit-pill");
+    let pill_notice = bounds(cx, "rate-limit-pill-reset-notice");
+    assert!(
+        pill.contains(&pill_notice.center()),
+        "{pill_notice:?} in {pill:?}"
+    );
+    assert!(!drawn(cx, "rate-limit-pill-countdown"));
+    assert!(!drawn(cx, "rate-limit-upgrade"));
+    // :136-138: no get-more-usage link, and no upgrade link anywhere.
+    assert!(!drawn(cx, "rate-limit-get-more-usage-link"));
+    let shown = links(cx);
+    for link in UPGRADE_LINKS {
+        assert!(!shown.iter().any(|l| l == link), "{link} in {shown:?}");
+    }
+    // The control: two minutes before the reset the same transcript
+    // offers them, in the panel and in the pill.
+    view.update(cx, |v, cx| {
+        v.set_now(reset_passed_at() * 1000.0 - 120_000.0, cx)
+    });
+    settle(cx);
+    assert!(!drawn(cx, "rate-limit-reset-notice"));
+    assert!(!drawn(cx, "rate-limit-pill-reset-notice"));
+    assert!(drawn(cx, "rate-limit-get-more-usage-link"));
+    let shown = links(cx);
+    for link in UPGRADE_LINKS {
+        assert!(shown.iter().any(|l| l == link), "{link} in {shown:?}");
+    }
+    assert_eq!(
+        shown.iter().filter(|l| *l == "Upgrade your plan").count(),
+        2,
+        "the panel's and the pill's: {shown:?}"
+    );
+}
+
+const HOOK_326_STDERR: &str = "eslint: 2 errors in lib/server/migrate.ts";
+const STOP_326: &str = "Stop hook stopped Claude: 3 specs in tests/unit are still failing";
+
+/// The spec's `hookTranscript()`: a failed PostToolUse hook (not one of
+/// the lifecycle hooks that always get a pill) and a Stop hook's
+/// `system/informational` with `prevent_continuation`.
+fn hook_stop() -> Vec<EventLine> {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.event(ready());
+    s.event(json!({"type": "sdk", "message": {
+        "type": "system", "subtype": "init", "uuid": "sys-init-326h", "model": "claude-sonnet-4-6"}}));
+    user_text(
+        &mut s,
+        "u-1",
+        "Wrap up the migration and stop when the tests pass.",
+    );
+    assistant_text(
+        &mut s,
+        "a-1",
+        "Migration done \u{2014} handing off to the Stop hook.",
+    );
+    s.event(json!({"type": "sdk", "message": {
+        "type": "system", "subtype": "hook_response", "uuid": "hook-response-326", "hook_id": "h-lint",
+        "hook_name": "PostToolUse", "hook_event": "PostToolUse", "output": "", "stdout": "",
+        "stderr": HOOK_326_STDERR, "exit_code": 2, "outcome": "error"}}));
+    s.event(json!({"type": "sdk", "message": {
+        "type": "system", "subtype": "informational", "uuid": "info-stop-326", "session_id": "s",
+        "level": "notice", "content": STOP_326, "prevent_continuation": true}}));
+    done(&mut s);
+    s.lines()
+}
+
+#[test]
+fn a_hook_that_stops_claude_is_amber_and_a_failed_hook_shows_its_reason() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, &hook_stop());
+    // :146-148: the failed hook's pill, with "exit 2" in it.
+    let (uuid, pill) = hook_pill(&view, cx);
+    assert_eq!(
+        pill,
+        Pill::HookFailure {
+            label: "Hook PostToolUse \u{2192} error".into(),
+            detail: Some("exit 2".into()),
+            stderr: Some(Arc::from(HOOK_326_STDERR)),
+            expanded: false,
+        }
+    );
+    assert!(drawn(cx, "hook-failure-pill"));
+    let toggle = format!("pill-{uuid}");
+    let button = cx
+        .update(|window, _| probe::find(window, &toggle))
+        .expect("the pill's button");
+    assert_eq!(
+        button.name(),
+        Some("Hook PostToolUse \u{2192} error \u{2014} exit 2")
+    );
+    // :149-151: the reason shows by default, under the pill's line, closed
+    // (one line of stderr).
+    let pill_box = bounds(cx, "hook-failure-pill");
+    let reason = bounds(cx, "hook-failure-reason");
+    assert!(
+        reason.origin.y > pill_box.origin.y && reason.bottom() <= pill_box.bottom(),
+        "under the pill's line: {reason:?} in {pill_box:?}"
+    );
+    assert_eq!(reason.size.height, reason_height(1));
+    assert!(!drawn(cx, "hook-failure-reason-expanded"));
+    assert_eq!(button.expanded(), Some(false));
+    // :153-160: the Stop hook's line, once: an info row (`data-kind`) with
+    // the warning level's amber (`data-info-level="warning"`), the reason
+    // in its text and "blocked" beside it.
+    let rows: Vec<(SystemEntryKind, Pill)> = cx.update(|_, cx| {
+        view.read(cx)
+            .transcript()
+            .rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::System(s) => Some((s.kind, s.pill.clone())),
+                _ => None,
+            })
+            .collect()
+    });
+    let stops: Vec<&(SystemEntryKind, Pill)> = rows
+        .iter()
+        .filter(|(_, p)| format!("{p:?}").contains("Stop hook stopped Claude"))
+        .collect();
+    assert_eq!(stops.len(), 1, "{rows:?}");
+    let (kind, stop) = stops[0];
+    assert_eq!(*kind, SystemEntryKind::Info);
+    let Pill::Plain {
+        icon_tone,
+        row_tone,
+        label,
+        count,
+        detail,
+        ..
+    } = stop
+    else {
+        panic!("{stop:?}")
+    };
+    assert_eq!((*icon_tone, *row_tone), (Tone::Amber, Tone::Amber));
+    assert_eq!(label, STOP_326);
+    assert!(label.contains("3 specs in tests/unit are still failing"));
+    assert_eq!(detail.as_deref(), Some("blocked"));
+    assert_eq!(count, &None);
+    // It is drawn, under the failed hook: the plain pills are the init's
+    // "Session ready" (above the hook) and this one, and GPUI keeps the
+    // last-drawn bounds of a shared selector.
+    let plain: Vec<SystemEntryKind> = rows
+        .iter()
+        .filter(|(_, p)| matches!(p, Pill::Plain { .. }))
+        .map(|(k, _)| *k)
+        .collect();
+    assert_eq!(plain, [SystemEntryKind::Init, SystemEntryKind::Info]);
+    let line = bounds(cx, "pill");
+    assert!(
+        line.origin.y >= pill_box.bottom(),
+        "{line:?} under {pill_box:?}"
+    );
+}
+
+// ---- cc-parity-2.1.326-stopped-agent-rows (U21o2) ----------------------------
+
+/// `cc-parity-2.1.326-stopped-agent-rows.spec.ts`'s `EVENTS` (:28-158): an
+/// Agent call whose subagent finishes a Read, starts a Bash that never
+/// gets a result, and is stopped (`task_notification`, `stopped`).
+fn stopped_agent() -> Vec<EventLine> {
+    let at = |ms: f64| DEMO_START_MS - ms;
+    let mut s = prelude(ready());
+    done(&mut s);
+    s.event(json!({"type": "sdk", "at": at(5_000.), "message": {
+        "type": "user", "uuid": "user-sa-1", "parent_tool_use_id": null, "isSynthetic": false,
+        "message": {"role": "user", "content": [{"type": "text", "text": "Run the test suite in a subagent."}]}}}));
+    s.event(json!({"type": "sdk", "at": at(4_000.), "message": {
+        "type": "assistant", "uuid": "assistant-sa-1", "parent_tool_use_id": null,
+        "message": {"id": "msg_sa_1", "model": "claude-sonnet-4-6", "content": [
+            {"type": "text", "text": "Handing the test run to a subagent."},
+            {"type": "tool_use", "id": "toolu_agent_326_1", "name": "Agent", "input": {
+                "subagent_type": "general-purpose", "description": "Run the test suite",
+                "prompt": "Run the unit tests and report failures."}}],
+            "usage": {"input_tokens": 40, "output_tokens": 20}}}}));
+    s.event(json!({"type": "sdk", "at": at(3_500.), "message": {
+        "type": "system", "subtype": "task_started", "uuid": "sys-task-started-sa", "task_id": "task_sa_1",
+        "tool_use_id": "toolu_agent_326_1", "description": "Run the test suite",
+        "subagent_type": "general-purpose"}}));
+    s.event(json!({"type": "sdk", "at": at(3_000.), "message": {
+        "type": "assistant", "uuid": "sub-assistant-sa-1", "parent_tool_use_id": "toolu_agent_326_1",
+        "message": {"id": "msg_sub_sa_1", "model": "claude-sonnet-4-6", "content": [
+            {"type": "tool_use", "id": "toolu_inner_read_326_1", "name": "Read",
+                "input": {"file_path": "/tmp/package.json"}}],
+            "usage": {"input_tokens": 20, "output_tokens": 10}}}}));
+    s.event(json!({"type": "sdk", "at": at(2_800.), "message": {
+        "type": "user", "uuid": "sub-user-sa-1", "parent_tool_use_id": "toolu_agent_326_1",
+        "message": {"role": "user", "content": [{"type": "tool_result",
+            "tool_use_id": "toolu_inner_read_326_1", "content": "{ \"name\": \"demo\" }"}]}}}));
+    s.event(json!({"type": "sdk", "at": at(2_500.), "message": {
+        "type": "assistant", "uuid": "sub-assistant-sa-2", "parent_tool_use_id": "toolu_agent_326_1",
+        "message": {"id": "msg_sub_sa_2", "model": "claude-sonnet-4-6", "content": [
+            {"type": "tool_use", "id": "toolu_inner_bash_326_1", "name": "Bash",
+                "input": {"command": "bun run test"}}],
+            "usage": {"input_tokens": 20, "output_tokens": 10}}}}));
+    s.event(json!({"type": "sdk", "at": at(1_000.), "message": {
+        "type": "system", "subtype": "task_notification", "uuid": "sys-task-notification-sa",
+        "task_id": "task_sa_1", "tool_use_id": "toolu_agent_326_1", "status": "stopped",
+        "summary": "Run the test suite"}}));
+    s.lines()
+}
+
+/// The Task card of tool call `id`.
+fn task_card(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, id: &str) -> TaskCard {
+    cx.update(|_, cx| {
+        view.read(cx)
+            .transcript()
+            .rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Assistant(a) => Some(a.blocks.clone()),
+                _ => None,
+            })
+            .flatten()
+            .find_map(|b| match b {
+                AssistantBlock::Tool(t) if t.id == id => match t.card.clone() {
+                    Card::Task(c) => Some(c),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no Task card for {id}"))
+    })
+}
+
+/// A Task card's subagent calls, in order.
+fn inner_calls(t: &TaskCard) -> Vec<CallCard> {
+    t.body
+        .as_ref()
+        .expect("the open card's body")
+        .inner
+        .iter()
+        .flat_map(|m| match m {
+            SubMessage::Assistant { blocks, .. } => blocks.clone(),
+            SubMessage::User { .. } => Vec::new(),
+        })
+        .filter_map(|b| match b {
+            SubBlock::Tool(c) => Some(*c),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The texts the frame pushed (`TranscriptView::a11y_pushed`), as
+/// `(key, value, description)` of each node.
+fn pushed_texts(
+    view: &Entity<TranscriptView>,
+    cx: &mut VisualTestContext,
+) -> Vec<(String, String, String)> {
+    view.read_with(cx, |v, _| v.a11y_pushed())
+        .into_iter()
+        .flat_map(|p| {
+            let key = p.key().to_owned();
+            p.plan
+                .nodes()
+                .iter()
+                .map(|n| {
+                    (
+                        key.clone(),
+                        n.value().unwrap_or_default().to_owned(),
+                        n.description().unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// cc-parity-2.1.326-stopped-agent-rows, "a stopped agent's unfinished
+/// last command reads Interrupted, not running" (:193-222).
+#[test]
+fn a_stopped_agents_unfinished_call_reads_interrupted_and_the_finished_one_keeps_its_state() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, &stopped_agent());
+    view.update(cx, |v, cx| v.set_a11y_always(true, cx));
+    // :196-198: the Task card, `data-task-status="stopped"`.
+    assert!(drawn(cx, "task-toggle"));
+    assert_eq!(task_card(&view, cx, "toolu_agent_326_1").status, "stopped");
+    // :201-204: open its trail.
+    if !drawn(cx, "task-body") {
+        let toggle = bounds(cx, "task-toggle");
+        cx.simulate_click(toggle.center(), Modifiers::default());
+        settle(cx);
+    }
+    assert!(drawn(cx, "task-body"));
+    // :206-207: two calls in the trail.
+    let calls = inner_calls(&task_card(&view, cx, "toolu_agent_326_1"));
+    let names: Vec<&str> = calls.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["Read", "Bash"]);
+    // :209-211: the finished Read keeps its completed state.
+    assert_eq!(calls[0].status, CallStatus::Ok);
+    // :213-222: the Bash is settled as stopped: not "not run", no timer,
+    // no pulse.
+    assert_eq!(
+        calls[1].status,
+        CallStatus::Interrupted(SettledToolReason::Stopped)
+    );
+    assert!(!calls[1].dim(), "data-not-run is not set");
+    assert_eq!(calls[1].timer(), None);
+    // As drawn: the `tool-call-interrupted` badge is inside the Bash card
+    // (and the frame pushes one, below); the Read card has its check
+    // mark; nothing pulses or counts.
+    let read = bounds(cx, "tool-call:Read");
+    let bash = bounds(cx, "tool-call:Bash");
+    let badge = bounds(cx, "tool-call-interrupted");
+    assert!(
+        bash.contains(&badge.center()) && !read.contains(&badge.center()),
+        "{badge:?} in Bash {bash:?}, not Read {read:?}"
+    );
+    let ok = bounds(cx, "tool-call-ok");
+    assert!(read.contains(&ok.center()), "{ok:?} in Read {read:?}");
+    assert!(!drawn(cx, "tool-call-pulse"));
+    // The badge's text and its `title` (:218-220), as the frame pushed
+    // them: "Interrupted · agent stopped", described by the title.
+    let texts = pushed_texts(&view, cx);
+    let interrupted: Vec<_> = texts
+        .iter()
+        .filter(|(k, _, _)| k.ends_with("/status:interrupted"))
+        .collect();
+    assert_eq!(interrupted.len(), 1, "{texts:?}");
+    assert_eq!(interrupted[0].1, "Interrupted \u{b7} agent stopped");
+    assert!(
+        interrupted[0].2.contains("agent was stopped"),
+        "{interrupted:?}"
+    );
+    assert!(
+        !texts.iter().any(|(k, _, _)| k.contains("/status:elapsed")),
+        "no elapsed timer"
+    );
+    // The `title` is the badge's tooltip.
+    let title = SettledToolReason::Stopped.title();
+    let tooltip: &'static str = Box::leak(format!("tooltip: {title}").into_boxed_str());
+    assert!(!drawn(cx, tooltip));
+    cx.simulate_mouse_move(badge.center(), None, Modifiers::default());
+    settle(cx);
+    cx.executor().advance_clock(Duration::from_millis(600));
+    settle(cx);
+    assert!(drawn(cx, tooltip), "the title on hover");
+}
+
+// ---- cc-parity-2.1.247-peer-message-collapse (U21o2) -------------------------
+
+/// The spec's `peerRecord` (:187-210): a peer message read back from disk,
+/// `is_meta`, queued (the raw envelope) or idle (the "Another Claude
+/// session sent a message:" one), with its `origin`.
+fn peer_record(uuid: &str, at: f64, name: &str, sock: &str, body: &str, queued: bool) -> Value {
+    let envelope = format!(
+        "<cross-session-message from=\"uds:{sock}\" from-name=\"{name}\" from-mode=\"bypass\">\n{body}\n</cross-session-message>"
+    );
+    let content = if queued {
+        envelope
+    } else {
+        format!("Another Claude session sent a message:\n{envelope}")
+    };
+    let mut message = json!({
+        "type": "user", "uuid": uuid, "session_id": SESSION, "parent_tool_use_id": null,
+        "is_meta": true, "timestamp": "2026-02-25T06:13:30.000Z",
+        "message": {"role": "user", "content": content},
+        "origin": {"kind": "peer", "from": format!("uds:{sock}"), "name": name, "fromMode": "bypass", "body": body},
+    });
+    if queued {
+        message["isQueuedCommand"] = json!(true);
+    }
+    json!({"type": "sdk", "at": at, "message": message})
+}
+
+fn peer_reply(uuid: &str, at: f64, text: &str) -> Value {
+    json!({"type": "sdk", "at": at, "message": {
+        "type": "assistant", "uuid": uuid, "parent_tool_use_id": null,
+        "message": {"id": format!("msg_{uuid}"), "model": "claude-sonnet-4-6",
+            "content": [{"type": "text", "text": text}], "usage": {"input_tokens": 1, "output_tokens": 1}}}})
+}
+
+/// cc-parity-2.1.247-peer-message-collapse, "peer messages replayed from
+/// disk after a tab switch still render (both delivery shapes)"
+/// (:182-260): the spec's replay, its two peer records and three replies.
+#[test]
+fn peer_messages_replayed_from_disk_render_in_both_delivery_shapes() {
+    let mut app = app();
+    let t = 1_772_000_000_000.0;
+    let mut s = prelude(ready());
+    s.event(peer_reply("r-1", t, "Working on the bench harness."));
+    s.event(peer_record(
+        "peer-queued",
+        t + 10_000.,
+        "compliance-benchmark-7b",
+        "/tmp/cc-socks/4757.sock",
+        "FYI: new private lane cases/.\nPlease stay out of it.",
+        true,
+    ));
+    s.event(peer_reply(
+        "r-2",
+        t + 20_000.,
+        "Noted \u{2014} staying out of cases/.",
+    ));
+    s.event(peer_record(
+        "peer-idle",
+        t + 30_000.,
+        "compliance-benchmark-07",
+        "/tmp/cc-socks/3974.sock",
+        "node@22 is fixed.",
+        false,
+    ));
+    s.event(peer_reply(
+        "r-3",
+        t + 40_000.,
+        "Thanks, re-running with node@22.",
+    ));
+    done(&mut s);
+    let (view, cx) = open(&mut app, &s.lines());
+    view.update(cx, |v, cx| v.set_a11y_always(true, cx));
+    settle(cx);
+    // :251: the last reply is there.
+    let texts = pushed_texts(&view, cx);
+    assert!(
+        texts
+            .iter()
+            .any(|(_, v, _)| v.contains("Thanks, re-running with node@22.")),
+        "{texts:?}"
+    );
+    // :253-256: two peer rows, in order, each its one-line preview (the
+    // header's button is named by the preview it draws).
+    let headers: Vec<(f32, String)> = cx.update(|window, _| {
+        probe::all(window)
+            .into_iter()
+            // The headers (`peer-<uuid>`), not the sender links beside
+            // them (`peer-open-<uuid>`, U21p5).
+            .filter(|n| {
+                n.path
+                    .last()
+                    .is_some_and(|id| id.starts_with("peer-") && !id.starts_with("peer-open-"))
+            })
+            .map(|n| {
+                (
+                    n.bounds.map_or(0., |b| f32::from(b.origin.y)),
+                    n.name().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
+    });
+    let mut headers = headers;
+    headers.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let names: Vec<&str> = headers.iter().map(|(_, n)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Message from compliance-benchmark-7b: FYI: new private lane cases/.",
+            "Message from compliance-benchmark-07: node@22 is fixed.",
+        ]
+    );
+    // :258-259: the raw envelope never leaks into the transcript: no text
+    // the frame draws, and no row's text, has it.
+    for needle in [
+        "cross-session-message",
+        "Another Claude session sent a message",
+    ] {
+        assert!(
+            !texts.iter().any(|(_, v, _)| v.contains(needle)),
+            "{needle} drawn: {texts:?}"
+        );
+        assert!(
+            !names.iter().any(|n| n.contains(needle)),
+            "{needle} in a header"
+        );
+    }
+    // The bodies are collapsed (:166): the second line isn't drawn.
+    assert!(
+        !texts
+            .iter()
+            .any(|(_, v, _)| v.contains("Please stay out of it.")),
+        "{texts:?}"
     );
 }

@@ -26,6 +26,11 @@ use serde_json::{Value, json};
 
 const S1: &str = "dispatch-s1";
 
+/// The spec's `/api/plugins/reload` answers (:86-107): with `force=1`, the
+/// reload applied; without, held, with one MCP server it would add.
+const RELOAD_APPLIED: &str = r#"{"plugins":[],"mcpServers":[],"error_count":0,"held":false}"#;
+const RELOAD_HELD: &str = r#"{"plugins":[],"mcpServers":[],"error_count":0,"held":true,"cache_impact":{"mcp_servers_added":["docs-server"],"mcp_servers_removed":[],"lsp_tool_change":null}}"#;
+
 /// A session the test shapes, and everything the composer asked of it.
 struct Target {
     state: Mutex<ChatState>,
@@ -97,6 +102,14 @@ impl ComposerTarget for Target {
             "{\"color\":null}"
         } else if req.url.ends_with("/commands") {
             "{\"commands\":[]}"
+        } else if req.url.starts_with("/api/plugins/reload") {
+            // sdk-update-0.3.268-reload-plugins-hold.spec.ts:83-108: held
+            // unless `force=1`.
+            if req.url.contains("force=1") {
+                RELOAD_APPLIED
+            } else {
+                RELOAD_HELD
+            }
         } else {
             "{}"
         };
@@ -382,4 +395,55 @@ fn a_path_goes_out_as_text() {
     let s = sends(&t);
     assert_eq!(s[0].0, "/usr/bin/env ls");
     assert!(!s[0].1.as_slash_command);
+}
+
+/// The reload POSTs the composer made, in order.
+fn reloads(t: &Target) -> Vec<String> {
+    t.fetches
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.method == "POST" && r.url.starts_with("/api/plugins/reload"))
+        .map(|r| r.url.clone())
+        .collect()
+}
+
+/// sdk-update-0.3.268-reload-plugins-hold, "'/reload-plugins' holds and
+/// summarizes the impact; 'force' applies it" (:116-154), with the Send
+/// button (`prompt-send`): the held answer's toast names the impact and
+/// the forced command; `/reload-plugins force` sends `force=1`, and the
+/// toast says it reloaded. The toast as drawn is the composer's polite
+/// status (`composer-toast`), read from its node.
+#[test]
+fn reload_plugins_holds_then_force_applies_it() {
+    let t = Target::new(|_| {});
+    let mut app = app();
+    claudius_a11y::probe::enable();
+    let (view, _, cx) = open(&mut app, &t);
+    let drawn_toast = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| claudius_a11y::probe::find(window, "composer-toast"))
+            .and_then(|n| n.value().map(str::to_owned))
+    };
+    // :125-129: no `force` on the first reload.
+    send_button(&view, cx, "/reload-plugins");
+    assert_eq!(reloads(&t), [format!("/api/plugins/reload?sessionId={S1}")]);
+    // :131-135.
+    let held = drawn_toast(cx).expect("the toast");
+    assert!(held.contains("Reload held"), "{held}");
+    assert!(held.contains("+1 MCP server"), "{held}");
+    assert!(held.contains("/reload-plugins force"), "{held}");
+    assert_eq!(toast(&view, cx).as_deref(), Some(&*held));
+    assert!(sends(&t).is_empty(), "nothing goes to the session");
+    // :145-151: `force=1`.
+    send_button(&view, cx, "/reload-plugins force");
+    assert_eq!(
+        reloads(&t),
+        [
+            format!("/api/plugins/reload?sessionId={S1}"),
+            format!("/api/plugins/reload?sessionId={S1}&force=1"),
+        ]
+    );
+    // :153.
+    assert_eq!(drawn_toast(cx).as_deref(), Some("Plugins reloaded"));
+    assert!(sends(&t).is_empty());
 }

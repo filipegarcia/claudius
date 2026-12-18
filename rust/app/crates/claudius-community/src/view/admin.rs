@@ -11,7 +11,11 @@
 //! errors and empty lines (`text-[10px]`) on the page's `line-height: 1.5`,
 //! 15 px. The announcement's `<textarea>` keeps the 7 px its section's line
 //! hangs under it, and the bans' empty `<ul>` (still loading) drops its
-//! `mt-3`, which CSS collapses into the gap below the section.
+//! `mt-3`, which CSS collapses into the gap below the section. The section
+//! headings and a ban's kind are `uppercase tracking-wider`: their letters
+//! are `0.05em` apart, through `claudius_gpui_theme::tracking` (U16d4).
+//! The two room notes are muted but name the room in the foreground
+//! (U16d5).
 //!
 //! Where GPUI draws differently from the browser: the two `<select>`s are
 //! `claudius-select`'s drop-down (its trigger's height set to Chromium's
@@ -23,6 +27,7 @@
 
 use claudius_a11y::{FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
 use claudius_gpui_theme::fonts;
+use claudius_gpui_theme::tracking::{TRACKING_WIDER, tracked};
 use claudius_select::{self as select, Answer, PageSelect};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -888,7 +893,10 @@ impl CommunityScreen {
                     .items_center()
                     .gap(px(6.))
                     .child(icon("Users", 14., muted))
-                    .child(label_text("Members", c))
+                    .child(tag(
+                        label_text("Members", c),
+                        "community-admin-members-heading-label",
+                    ))
                     .child(refresh),
                 "community-admin-members-heading",
             ))
@@ -985,11 +993,16 @@ impl CommunityScreen {
             list = list.child(
                 row(format!("community-admin-ban-{}", b.id), c)
                     .child(
-                        div()
-                            .font_family(fonts::MONO)
-                            .text_size(px(10.))
-                            .text_color(muted)
-                            .child(b.kind.to_uppercase()),
+                        // `font-mono text-[10px] uppercase tracking-wider`
+                        // (AdminPanel.tsx:724, U16d4).
+                        tag(
+                            div()
+                                .font_family(fonts::MONO)
+                                .text_size(px(10.))
+                                .text_color(muted)
+                                .child(tracked(b.kind.to_uppercase(), TRACKING_WIDER)),
+                            format!("community-admin-ban-{}-kind", b.id),
+                        ),
                     )
                     .child(
                         div()
@@ -1145,18 +1158,18 @@ impl CommunityScreen {
 // ---- small pieces -------------------------------------------------------------------
 
 /// `text-xs font-medium uppercase tracking-wider text-muted`, on `text-xs`'s
-/// 16 px line (U16d3).
+/// 16 px line (U16d3), its letters `0.05em` apart (U16d4).
 fn label_text(text: &str, c: &Colors) -> Div {
     div()
         .text_size(px(12.))
         .line_height(px(compact::LINE))
         .font_weight(FontWeight::MEDIUM)
         .text_color(h(c.muted))
-        .child(text.to_uppercase())
+        .child(tracked(text.to_uppercase(), TRACKING_WIDER))
 }
 
 /// A section's `h3`, tagged `selector`: an optional icon (muted unless
-/// colored), the label.
+/// colored), the label (tagged `<selector>-label`).
 fn heading(
     selector: &str,
     icon_name: Option<&str>,
@@ -1170,7 +1183,7 @@ fn heading(
         .items_center()
         .gap(px(6.))
         .children(icon_name.map(|n| icon(n, 14., color.unwrap_or(h(c.muted)))))
-        .child(label_text(text, c));
+        .child(tag(label_text(text, c), format!("{selector}-label")));
     tag(h3, selector)
 }
 
@@ -1202,8 +1215,9 @@ fn error(e: &Option<String>, selector: &str, c: &Colors) -> Option<Div> {
     e.as_ref().map(|e| tag(err_text(e, c), selector))
 }
 
-/// A note naming the room in mono (`font-mono text-foreground`), on the
-/// note's 15 px line (the mono run's line is the same 15 px in Chromium).
+/// A muted note naming the room in mono, `font-mono text-foreground`
+/// (AdminPanel.tsx:521, :588, U16d5), on the note's 15 px line (the mono
+/// run's line is the same 15 px in Chromium).
 fn room_note(before: &str, room: &str, after: &str, c: &Colors) -> Div {
     let muted = h(c.muted);
     div()
@@ -1214,6 +1228,7 @@ fn room_note(before: &str, room: &str, after: &str, c: &Colors) -> Div {
         .child(super::rich(
             &[(before, false), (room, true), (after, false)],
             muted,
+            h(c.foreground),
         ))
 }
 

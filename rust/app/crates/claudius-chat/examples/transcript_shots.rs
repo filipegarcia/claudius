@@ -77,6 +77,33 @@ mod shots {
         s.lines()
     }
 
+    /// U22f4a1: two conversation resets, one from an earlier day (its time
+    /// carries the date) and one from today. Each time reads "· 10:30 AM"
+    /// at half opacity, its full time the title (SystemPill.tsx:481-485).
+    fn u22f4a1_turn(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
+        use serde_json::json;
+        let iso = |ms: f64| {
+            chrono::DateTime::from_timestamp_millis(ms as i64)
+                .expect("a time")
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+        };
+        let mut s = Script::new("u22f4a1", t);
+        s.ready();
+        s.event(json!({"type": "sdk", "message": {
+            "type": "conversation_reset", "uuid": "reset-earlier", "session_id": "u22f4a1",
+            "trigger": "clear", "timestamp": iso(t - 2.0 * 86_400_000.0)}}));
+        s.replay_done();
+        s.user("List the settings files.");
+        s.text(
+            "msg_R1",
+            "Three: `settings.json`, `settings.local.json` and `.mcp.json`.",
+        );
+        s.event(json!({"type": "sdk", "message": {
+            "type": "conversation_reset", "uuid": "reset-today", "session_id": "u22f4a1",
+            "trigger": "fresh_session", "timestamp": iso(t + 30.0 * 60_000.0)}}));
+        s.lines()
+    }
+
     fn source() -> Arc<FixtureTranscripts> {
         let src = FixtureTranscripts::new();
         let t = DEMO_START_MS;
@@ -95,6 +122,7 @@ mod shots {
         );
         src.insert("json-token", &json_token_turn(t));
         src.insert("u21j", &u21j_turn(t));
+        src.insert("u22f4a1", &u22f4a1_turn(t));
         src.insert("u21c2", &u21c2_turn(t));
         src.insert("u21c2c", &u21c2c_turn(t));
         src.insert("u21c2k", &u21c2k_turn(t));
@@ -572,6 +600,12 @@ mod shots {
                 session: "u21j",
                 height: 500.,
                 setup: expand_hook_failures,
+            },
+            Scene {
+                name: "u22f4a1-resets",
+                session: "u22f4a1",
+                height: 400.,
+                setup: |_, _| {},
             },
             Scene {
                 name: "u21c2c-capped",

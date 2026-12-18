@@ -48,6 +48,11 @@
 //! its section is a `flex-col`, so the text runs and the `<span>` between
 //! them are three flex items.
 //!
+//! And so is the header (U13f7): Chat, the `·`, the title and the cwd on
+//! `text-xs`'s 16 px line, 9.5 px down the 36 px header; the ScopeToggle's
+//! `text-[10px]` on the line it inherits from `text-xs` (13.33 px; 13
+//! here, [`TOGGLE_LINE`]), so its radios are 17 px and the toggle 23.
+//!
 //! Accessibility (U22j): every clickable is a `claudius-a11y` pressable
 //! with the role and name the React page gives it (the citations are at
 //! each site): the scope radios in their radio group, the Chat link, the
@@ -772,6 +777,15 @@ const ROW_META_DROP: f32 = 1.;
 /// edit forms' bodies are in `flex flex-col` labels (:702, :1010), with no
 /// line.
 const TEXTAREA_STRUT: f32 = 7.;
+/// The header's ScopeToggle line (ScopeToggle.tsx:36, U13f7). Its
+/// `text-[10px]` sets no line, so it keeps the header's `text-xs` one, a
+/// unitless `calc(1 / 0.75)`: 13.33 px at 10 px, not the page's 1.5
+/// (Chromium: the radios 17.33 px, the toggle 23.33, 5.83 down). GPUI
+/// snaps a text's line to the device pixel before layout, so 13.33 would
+/// be a 13.5 px line at 2x, and the toggle would draw 0.5 px taller and
+/// higher than Chromium paints it. A 13 px line draws Chromium's edges at
+/// 2x and 1x: the radios at 9..26 in the header, the toggle at 6..29.
+const TOGGLE_LINE: f32 = 13.;
 
 // ---- colors and small pieces ------------------------------------------------
 
@@ -1071,7 +1085,10 @@ impl MemoryScreen {
             .border_color(h(c.border))
             .bg(panel_2)
             .p(px(2.))
+            // ScopeToggle.tsx:36: `text-[10px]`, on the header's line
+            // (U13f7).
             .text_size(px(10.))
+            .line_height(px(TOGGLE_LINE))
             .child(toggle_side(IaScope::Workspace, cx))
             .child(toggle_side(IaScope::Account, cx))
             .a11y();
@@ -1131,6 +1148,9 @@ impl MemoryScreen {
                 }),
         );
         let cwd = p.cwd().to_owned();
+        // page.tsx:34: `flex h-9 items-center gap-3 border-b px-4 text-xs`:
+        // Chat, the `·`, the title and the cwd on `text-xs`'s 16 px line,
+        // 9.5 px down the 36 px header (U13f7).
         div()
             .debug_selector(|| "memory-header".into())
             .flex()
@@ -1143,6 +1163,7 @@ impl MemoryScreen {
             .bg(panel)
             .px(px(16.))
             .text_size(px(12.))
+            .line_height(px(compact::LINE))
             .child(
                 hit("memory-chat-link")
                     // page.tsx:35-37: a `<Link>` named by its text.
@@ -1159,9 +1180,13 @@ impl MemoryScreen {
                     .on_click(cx.listener(|this, _, _, cx| this.act(|p| p.chat_link(), cx)))
                     .a11y(),
             )
-            .child(div().opacity(0.5).child("\u{b7}"))
+            .child(tag("memory-dot").opacity(0.5).child("\u{b7}"))
             .child(icon("BookText", 14., muted))
-            .child(div().font_weight(FontWeight::MEDIUM).child("Memory"))
+            .child(
+                tag("memory-title")
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Memory"),
+            )
             .child(toggle)
             .when(!cwd.is_empty(), |d| {
                 d.child(

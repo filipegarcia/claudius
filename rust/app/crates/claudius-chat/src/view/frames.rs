@@ -1,7 +1,8 @@
 //! One redraw budget for the transcript's animations (U27a1).
 //!
 //! In the TS, `animate-pulse` (a running call's dot, a live ask's pill, a
-//! running chip, a workflow's live summary) and `animate-spin` (the working
+//! running chip, a workflow's live summary, a streaming reply's header dot
+//! (U27a1a), the jump pill's pending dot) and `animate-spin` (the working
 //! row's and Restore files' `Loader2`) are CSS animations: the compositor
 //! runs them and React never renders again. Here every frame of an
 //! animation renders the transcript's visible rows again, so how often

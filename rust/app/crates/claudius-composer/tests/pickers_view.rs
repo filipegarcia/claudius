@@ -8,19 +8,26 @@
 
 #![cfg(target_os = "macos")]
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use claudius_chat::fixture::{EventLine, FixtureTranscripts};
+use claudius_chat::TranscriptChange;
+use claudius_chat::fixture::{DEMO_START_MS, EventLine, FixtureTranscripts};
+use claudius_chat::script::Script;
+use claudius_client::effect::{FetchOutcome, FetchRequest};
+use claudius_client::state::ChatState;
 use claudius_composer::fixture::FixtureComposer;
 use claudius_composer::model::Menu;
-use claudius_composer::{ComposerTarget, ComposerView};
+use claudius_composer::{ComposerTarget, ComposerView, SessionCall};
 use claudius_gpui_theme::ThemeName;
+use futures::channel::mpsc::UnboundedReceiver;
+use futures::channel::oneshot;
 use gpui::{
     AppContext as _, Context, Entity, IntoElement, Modifiers, ParentElement as _, Render,
     Styled as _, TestAppContext, TestDispatcher, VisualTestContext, Window, div, px, size,
 };
 use gpui_apple::AppleTextSystem;
-use serde_json::json;
+use serde_json::{Value, json};
 
 const S1: &str = "pickers-s1";
 
@@ -345,4 +352,164 @@ fn the_sessions_init_reaches_an_open_picker() {
             .iter()
             .any(|(m, u, _)| m == "GET" && u == "/api/settings?scope=user&cwd=%2Fwork%2Felsewhere")
     );
+}
+
+// ---- cc-parity-2.1.300-recall-no-picker (U21p) -------------------------
+
+const MENTION_PROMPT: &str = "explain what this file exports: @lib/foo.ts";
+
+/// The session's transcript: the spec's `PRELUDE`, its replayed prompt
+/// (and reply), `replay_done`. The `@` search offers the spec's two files,
+/// so a file menu that opened would have rows to pick.
+fn recalled(prompt: &str, reply: Option<&str>) -> Arc<FixtureComposer> {
+    let transcripts = Arc::new(FixtureTranscripts::new());
+    let mut s = Script::new(S1, DEMO_START_MS);
+    s.ready();
+    s.user(prompt);
+    if let Some(reply) = reply {
+        s.text("msg_a-1", reply);
+    }
+    s.replay_done();
+    let lines = s.lines();
+    transcripts.insert(S1, &lines);
+    let fx = FixtureComposer::new(transcripts, None);
+    fx.seed(S1, lines);
+    fx.set_files(&[("lib/foo-bar.ts", false), ("lib/foo.ts", false)]);
+    fx
+}
+
+/// The texts the composer sent (`SessionCall::Send`), in order.
+fn sends(fx: &FixtureComposer) -> Vec<String> {
+    fx.calls()
+        .into_iter()
+        .filter_map(|(_, c)| match c {
+            SessionCall::Send { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+fn wait(cx: &mut VisualTestContext, ms: u64) {
+    cx.executor().advance_clock(Duration::from_millis(ms));
+    settle(cx);
+}
+
+#[test]
+fn a_recalled_mention_opens_no_menu_and_enter_sends_it_as_written() {
+    let mut app = app();
+    let fx = recalled(
+        MENTION_PROMPT,
+        Some("`lib/foo.ts` exports `loadFoo` and the `Foo` type."),
+    );
+    let (view, cx) = open(&mut app, &fx);
+    // :243-245: Cmd+Up recalls the replayed prompt.
+    click(cx, "composer-input");
+    keys(cx, "cmd-up");
+    assert_eq!(editor_text(&view, cx), MENTION_PROMPT);
+    // :248-251: a search would have landed by now; no file menu opened.
+    wait(cx, 400);
+    assert_eq!(menu(&view, cx), None);
+    assert!(!drawn(cx, "composer-at-picker"));
+    // :255-258: Enter sends the recalled text verbatim.
+    keys(cx, "enter");
+    assert_eq!(sends(&fx), [MENTION_PROMPT]);
+    assert_eq!(editor_text(&view, cx), "");
+    // The control: the same text typed opens the menu over `@lib/foo.ts`.
+    typed(cx, MENTION_PROMPT);
+    assert!(drawn(cx, "composer-at-picker"));
+    assert_eq!(rows(&view, cx).0, ["lib/foo.ts"]);
+}
+
+#[test]
+fn a_recalled_slash_command_opens_no_menu_until_it_is_edited() {
+    let mut app = app();
+    let fx = recalled("/comp", None);
+    let (view, cx) = open(&mut app, &fx);
+    // :272-277: recalled, and no slash menu over it.
+    click(cx, "composer-input");
+    keys(cx, "cmd-up");
+    assert_eq!(editor_text(&view, cx), "/comp");
+    assert_eq!(menu(&view, cx), None);
+    assert!(!drawn(cx, "composer-slash-picker"));
+    // :278-281: the first real edit brings the menu back, one row picked.
+    keys(cx, "end");
+    typed(cx, "a");
+    assert_eq!(editor_text(&view, cx), "/compa");
+    assert!(drawn(cx, "composer-slash-picker"));
+    let (names, hi) = rows(&view, cx);
+    assert!(names.iter().any(|n| n == "compact"), "{names:?}");
+    assert_eq!(hi, 0);
+    assert_eq!(sends(&fx), Vec::<String>::new());
+}
+
+/// The fixture, but the first send can't reach the server (the spec's
+/// `failFirstInput`: the input POST aborted).
+struct FailFirstSend {
+    fx: Arc<FixtureComposer>,
+    sent: Mutex<Vec<String>>,
+}
+
+impl ComposerTarget for FailFirstSend {
+    fn read(&self, session_id: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
+        self.fx.read(session_id, f)
+    }
+
+    fn subscribe(&self) -> UnboundedReceiver<TranscriptChange> {
+        self.fx.subscribe()
+    }
+
+    fn call(&self, session_id: &str, call: SessionCall) -> oneshot::Receiver<Value> {
+        if let SessionCall::Send { text, .. } = &call {
+            let mut sent = self.sent.lock().unwrap();
+            sent.push(text.clone());
+            if sent.len() == 1 {
+                let (tx, rx) = oneshot::channel();
+                let _ = tx.send(json!({"ok": false, "error": "network"}));
+                return rx;
+            }
+        }
+        self.fx.call(session_id, call)
+    }
+
+    fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
+        self.fx.fetch(req)
+    }
+}
+
+#[test]
+fn a_slash_command_restored_after_a_failed_send_opens_no_menu_and_enter_resends_it() {
+    let mut app = app();
+    let fx = fixture();
+    let target = Arc::new(FailFirstSend {
+        fx: fx.clone(),
+        sent: Mutex::new(Vec::new()),
+    });
+    let host_target: Arc<dyn ComposerTarget> = target.clone();
+    let (host, cx) = app.add_window_view(|window, cx| {
+        Host(cx.new(|cx| ComposerView::new(host_target, ThemeName::Dark, window, cx)))
+    });
+    let view = cx.update(|_, cx| host.read(cx).0.clone());
+    cx.simulate_resize(size(px(900.), px(700.)));
+    view.update_in(cx, |v, window, cx| v.set_session(Some(S1), window, cx));
+    settle(cx);
+    // :311-313: `/compact` filled in and sent with the button.
+    click(cx, "composer-input");
+    typed(cx, "/compact");
+    assert!(drawn(cx, "composer-slash-picker"));
+    click(cx, "composer-send");
+    // :315-318: refused at the network layer, restored as written, with
+    // the notice and no slash menu.
+    assert_eq!(*target.sent.lock().unwrap(), ["/compact"]);
+    assert!(drawn(cx, "composer-send-failed-notice"));
+    assert_eq!(editor_text(&view, cx), "/compact");
+    wait(cx, 300);
+    assert_eq!(menu(&view, cx), None);
+    assert!(!drawn(cx, "composer-slash-picker"));
+    // :320-324: End, Enter: the same text again, not completed to
+    // "/compact ".
+    click(cx, "composer-input");
+    keys(cx, "end");
+    keys(cx, "enter");
+    assert_eq!(*target.sent.lock().unwrap(), ["/compact", "/compact"]);
+    assert_eq!(sends(&fx), ["/compact"]);
 }

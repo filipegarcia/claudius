@@ -11,8 +11,10 @@ use std::sync::Arc;
 
 use claudius_chat::TranscriptView;
 use claudius_chat::fixture::{DEMO_START_MS, FixtureTranscripts};
+use claudius_chat::markdown::TOO_DEEP_NOTE;
+use claudius_chat::markdown_a11y::{blocks, dump, encode, plain};
 use claudius_chat::rate_limit::{Levers, PURCHASE_CREDITS_URL};
-use claudius_chat::rows::{Pill, Row, UserSegment};
+use claudius_chat::rows::{AssistantBlock, Fold, Pill, Row, UserSegment};
 use claudius_chat::script::{self, Script};
 use claudius_chat::verbose::Verbose;
 use claudius_chat::view::PillAction;
@@ -282,6 +284,91 @@ fn a_message_nested_too_deeply_is_plain_text_with_the_note() {
     assert!(nested_fallback(65));
     assert!(nested_fallback(3000));
     assert!(!nested_fallback(8));
+}
+
+/// `cc-parity-2.1.291-chat-surface` :131-153 (U21p): the spec's own two
+/// replies, a short list and a quote, then quotes 2500 deep. The deep one
+/// is its text with the note under it, read from the block's accessibility
+/// nodes (U22f: the text the view shows); the reply before it still
+/// formats.
+#[test]
+fn the_spec_s_deep_reply_is_its_text_and_the_note_and_the_one_before_formats() {
+    let normal = "A normal reply with a short list:\n\n- one\n  - two\n\n> a quote";
+    let deep = format!("{} the innermost quote", ">".repeat(2500));
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.text("msg_a-normal", normal);
+    s.text("msg_a-deep", &deep);
+    let mut app = app();
+    let (view, cx) = open(&mut app, &s.lines(), 1600.);
+    update(&view, cx, |v, cx| v.set_a11y_always(true, cx));
+    // Each reply's text block: its plan's key, whether it fell back, its
+    // text.
+    let texts: Vec<(String, bool, String)> = read(&view, cx, |v| {
+        v.transcript()
+            .rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Assistant(m) => Some(m),
+                _ => None,
+            })
+            .flat_map(|m| {
+                m.blocks.iter().filter_map(|b| match b {
+                    AssistantBlock::Text {
+                        index,
+                        fold,
+                        text,
+                        too_deep,
+                        ..
+                    } => {
+                        assert!(matches!(fold, Fold::Whole), "{fold:?}");
+                        let key = format!("t:{}:{index}", m.uuid);
+                        let key = if *too_deep {
+                            format!("plain:{key}")
+                        } else {
+                            key
+                        };
+                        Some((key, *too_deep, text.to_string()))
+                    }
+                    _ => None,
+                })
+            })
+            .collect()
+    });
+    let [
+        (normal_key, false, normal_text),
+        (deep_key, true, deep_text),
+    ] = &texts[..]
+    else {
+        panic!("{texts:?}")
+    };
+    assert_eq!(normal_text, normal);
+    assert_eq!(deep_text, &deep);
+    // :145: the fallback is drawn, once.
+    assert!(drawn(cx, "markdown-plain-fallback"));
+    // :146-147: the innermost quote's words, and the note under them.
+    let plan = read(&view, cx, |v| v.a11y_plan(deep_key)).expect("the fallback's nodes");
+    assert_eq!(*plan, encode(&plain(&deep, Some(TOO_DEEP_NOTE))));
+    let text = plan.nodes()[0].value().expect("the text");
+    assert!(text.ends_with(" the innermost quote"), "{text}");
+    let note = plan.nodes()[2].value().expect("the note");
+    assert!(
+        note.contains("nests lists or quotes too deeply to format"),
+        "{note}"
+    );
+    // :149-150: the ordinary reply still goes through the markdown parser:
+    // a quote and the nested list's "two".
+    let plan = read(&view, cx, |v| v.a11y_plan(normal_key)).expect("the reply's nodes");
+    let parsed = blocks(normal, false);
+    assert_eq!(*plan, encode(&parsed));
+    let tree = dump(&parsed);
+    assert!(tree.lines().any(|l| l.trim() == "quote"), "{tree}");
+    assert!(tree.contains("a quote"), "{tree}");
+    assert!(
+        tree.lines().filter(|l| l.trim() == "item").count() >= 2,
+        "{tree}"
+    );
+    assert!(tree.contains("two"), "{tree}");
 }
 
 #[test]

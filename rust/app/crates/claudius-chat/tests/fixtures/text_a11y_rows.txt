@@ -720,6 +720,8 @@ row s:s-hook
   pill:s-hook/reason
     Label value="lint: 3 errors\nsrc/a.ts:1\nsrc/b.ts:2\nsrc/c.ts:3"
 row s:s-compact
+  pill:s-compact/label
+    Label value="Conversation compacted"
   pill:s-compact/tools
     Label value="Tools called before this summary:"
     Label value="Read"
@@ -742,3 +744,83 @@ row working
   working/tip
     Label value="Tip:"
     Label value="Plug in tools from anywhere over the Model Context Protocol — they show "… (99 chars)
+== pills
+row s:s-earlier
+  pill:s-earlier/label
+    Label value="Conversation compacted"
+  pill:s-earlier/earlier
+    Label value="Earlier messages aren't loaded in this resumed session — they're saved i"… (74 chars)
+  pill:s-earlier/earlier-path
+    Label value="/tmp/sess-0.jsonl" desc="/tmp/sess-0.jsonl"
+  pill:s-earlier/earlier-sep
+    Label value=" · "
+row m:u1
+  u:u1:0
+    Paragraph value="Go on."
+      Label value="Go on."
+row m:a1
+  t:a1:0
+    Paragraph value="Going."
+      Label value="Going."
+row s:s-retry
+  pill:s-retry/label
+    Label value="Retrying the API request"
+  pill:s-retry/count
+    Label value="×3" desc="Repeated 3× in a row (collapsed)"
+  pill:s-retry/detail
+    Label value="— attempt 2 of 10"
+row s:s-hook-ok
+  pill:s-hook-ok/label
+    Label value="SessionStart hook"
+  pill:s-hook-ok/detail
+    Label value="— exit 0"
+row s:s-compacted
+  pill:s-compacted/label
+    Label value="Conversation compacted"
+  pill:s-compacted/stats
+    Label value="· 12,000→3,000 tokens · 4s"
+  pill:s-compacted/detail
+    Label value="— manual"
+row s:s-reset
+  pill:s-reset/label
+    Label value="Conversation reset"
+  pill:s-reset/detail
+    Label value="— by /clear"
+row s:s-warn
+  pill:s-warn/headline
+    Label value="You've used 82% of your 5-hour limit"
+  pill:s-warn/extra-usage
+    Label value="Extra usage is on — you'll keep going on extra usage after this limit."
+  pill:s-warn/burn
+    Label value="Slow your burn:"
+row s:s-hit
+  pill:s-hit/headline
+    Label value="You've hit your Weekly limit"
+  pill:s-hit/payg
+    Label value="Need to keep going? Switch this session to pay-as-you-go billing in your"
+  pill:s-hit/payg-end
+    Label value="."
+  pill:s-hit/blocked
+    Label value="Out of credits — add funds to keep going."
+  pill:s-hit/steps
+    Label value="Out of usage? Upgrade to keep going:"
+row s:s-credits
+  pill:s-credits/headline
+    Label value="You've hit your Weekly Opus limit"
+  pill:s-credits/steps
+    Label value="Credits required to continue:"
+row s:s-admin
+  pill:s-admin/headline
+    Label value="You've hit your Extra-usage limit"
+  pill:s-admin/steps
+    Label value="Credits required to continue — contact your administrator."
+row s:s-pool
+  pill:s-pool/headline
+    Label value="You've hit your 5-hour limit"
+  pill:s-pool/steps
+    Label value="This is a shared team limit — contact your administrator to increase it."
+row s:s-refusal
+  pill:s-refusal/label
+    Label value="Claude declined to answer"
+  pill:s-refusal/detail
+    Label value="The request was flagged."

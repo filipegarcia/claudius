@@ -3,7 +3,8 @@
 //! command, the retry line, a cooldown tip's record) and a prompt's footer
 //! (`UserMessage`: Copy, Restore files' dry run / preview / confirm /
 //! result, Rewind here's fork), over a source whose requests a test
-//! answers. macOS (the CoreText text system).
+//! answers; the spinners' and a streaming reply's dot's frames (U27a1a).
+//! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -19,7 +20,7 @@ use claudius_chat::tips::{TipContext, default_tips};
 use claudius_chat::view::RowAction;
 use claudius_client::api_retry::ApiRetryState;
 use claudius_client::effect::{FetchOutcome, FetchRequest};
-use claudius_client::state::ChatState;
+use claudius_client::state::{ChatState, Prompt};
 use claudius_client::{DisplayBlock, DisplayMessage, Role};
 use claudius_gpui_theme::ThemeName;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -795,4 +796,104 @@ fn restore_files_spinner_animates_while_loading_and_respects_reduced_motion() {
     assert!(!drawn(cx, "restore-files-spinner"));
     assert!(redraws(&view, cx, 100) <= 1);
     assert_eq!(redraws(&view, cx, 200), 0, "spinner stops after loading");
+}
+
+/// `reply`, streaming.
+fn streaming(uuid: &str, text: &str) -> Arc<DisplayMessage> {
+    let mut m = DisplayMessage::new(uuid, Role::Assistant, vec![DisplayBlock::text(text)]);
+    m.streaming = Some(true);
+    Arc::new(m)
+}
+
+/// U27a1a: a streaming reply's header dot pulses (`streamingLive ?
+/// "animate-pulse"`, AssistantMessage.tsx:96) on the view's one frame
+/// timer. The working row's spinner is under it for the whole turn, and
+/// the reply starts streaming some frames after the spinner started: on
+/// timers of their own the two would run out of step and draw the
+/// transcript twice as often. A delta's redraw between two frames asks
+/// for no frame of its own. The dot is still while the stream reconnects
+/// (`!disconnected`, :75) and under reduced motion, and stops with the
+/// stream.
+#[test]
+fn a_streaming_replys_dot_pulses_on_the_views_one_frame_budget() {
+    let mut app = app();
+    let src = Arc::new(Source::default());
+    let (view, cx) = open(&mut app, &src, vec![]);
+    assert!(drawn(cx, "assistant-dot"));
+    assert!(
+        !drawn(cx, "assistant-dot-pulse"),
+        "a settled reply's is still"
+    );
+    assert_eq!(redraws(&view, cx, 100), 0);
+
+    // The turn runs: the spinner alone.
+    src.set(|s| s.pending = true);
+    settle(cx);
+    assert!(drawn(cx, "working-row-spinner"));
+    let n = redraws(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} redraws while spinning");
+
+    // The reply starts streaming 20 ms into the spinner's frame.
+    cx.executor().advance_clock(Duration::from_millis(20));
+    settle(cx);
+    src.set(|s| s.messages[1] = streaming("a1", "hi"));
+    settle(cx);
+    assert!(drawn(cx, "assistant-dot-pulse"));
+    assert!(drawn(cx, "assistant-dot"));
+    assert!(drawn(cx, "working-row-spinner"));
+    let n = redraws(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} redraws while both animate");
+
+    // A delta lands 5 ms into a frame.
+    cx.executor().advance_clock(Duration::from_millis(5));
+    src.set(|s| s.messages[1] = streaming("a1", "hi there"));
+    settle(cx);
+    let n = redraws(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} redraws after a delta");
+
+    // A question pending hides the working row (MessageList.tsx:727-729):
+    // the dot alone keeps the same pace.
+    src.set(|s| {
+        s.pending_asks.push(Prompt(json!({
+            "requestId": "req-1",
+            "toolUseId": "toolu_ask_1",
+            "questions": []
+        })))
+    });
+    settle(cx);
+    assert!(!drawn(cx, "working-row-spinner"));
+    assert!(drawn(cx, "assistant-dot-pulse"));
+    let n = redraws(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} redraws with the dot alone");
+
+    // Reconnecting (CC 2.1.302): the dot stays, without its pulse.
+    src.set(|s| s.stream_status = "reconnecting");
+    settle(cx);
+    assert!(drawn(cx, "assistant-dot"));
+    assert!(!drawn(cx, "assistant-dot-pulse"));
+    assert!(redraws(&view, cx, 100) <= 1);
+    assert_eq!(redraws(&view, cx, 200), 0, "still while reconnecting");
+
+    // Reconnected, under reduced motion: drawn, and still.
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    src.set(|s| s.stream_status = "connected");
+    settle(cx);
+    assert!(drawn(cx, "assistant-dot-pulse"));
+    assert!(redraws(&view, cx, 100) <= 1);
+    assert_eq!(redraws(&view, cx, 200), 0, "reduced motion stills the dot");
+    cx.update(|_, cx| cx.set_reduce_motion(false));
+    settle(cx);
+    assert!(redraws(&view, cx, 200) >= 4, "it pulses again");
+
+    // The stream ends: the dot stays, still, and the frames stop.
+    src.set(|s| s.messages[1] = reply("a1", "hi there"));
+    settle(cx);
+    assert!(drawn(cx, "assistant-dot"));
+    assert!(!drawn(cx, "assistant-dot-pulse"));
+    assert!(redraws(&view, cx, 100) <= 1);
+    assert_eq!(
+        redraws(&view, cx, 350),
+        0,
+        "the pulse stops with the stream"
+    );
 }

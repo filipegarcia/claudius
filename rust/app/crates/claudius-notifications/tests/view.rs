@@ -213,6 +213,69 @@ fn the_drawer_lists_the_rows_as_the_tsx_draws_them() {
     assert!(ui.events.lock().unwrap().is_empty());
 }
 
+/// cc-parity-2.1.283-notification-expand, "a long blocked question
+/// truncates with an expand toggle that reveals the full text" (:77-140):
+/// the row the server stores for the spec's `permission_request`
+/// (notification-bus.ts:679-689: "Claude needs permission", the event's
+/// `title` as the body) in another session. The peek is the question, one
+/// truncated line; the toggle lets it wrap, and the row stays unread.
+#[gpui::test]
+fn cc_2_1_283_the_toggle_wraps_the_question_and_the_row_stays_unread() {
+    let long_question = "Delete every generated build artifact under dist/, .next/, and node_modules/.cache, then reinstall \
+        all workspace dependencies from a clean lockfile before re-running the full test suite?";
+    let mut spec_row = row(
+        "n-expand",
+        "wks_demo",
+        Some("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"),
+        "permission_request",
+        "Claude needs permission",
+        Some(long_question),
+        DEMO_NOW - 60_000.,
+    );
+    spec_row.payload =
+        Some(serde_json::json!({"toolName": "Bash", "toolUseId": "tool-e2e-expand-1"}));
+    let mut a = app();
+    let mut ui = open(&mut a, FixtureNotificationsData::new(vec![spec_row]));
+    // :109: the badge counts one.
+    assert_eq!(ui.read(|c| c.unread().total_unread()), 1);
+    assert!(ui.drawn("notifications-drawer-badge"));
+    ui.click("notifications-drawer-trigger");
+    assert!(ui.drawn("notifications-drawer-panel"));
+    // :114-115: the primary line is the whole question.
+    let r = ui.read(|c| c.rows()).into_iter().next().unwrap();
+    assert_eq!(r.primary, long_question);
+    assert!(r.peek && r.unread && r.expandable && !r.expanded);
+    // :117-120: the toggle, collapsed.
+    assert!(ui.drawn("notification-peek-expand-n-expand"));
+    // :124-125: one truncated line.
+    let collapsed = ui.cx.debug_bounds("notification-primary-n-expand").unwrap();
+    assert_eq!(collapsed.size.height, px(16.), "one 16 px line");
+    // :130-138: open, it's the same text, wrapped onto more lines.
+    ui.click("notification-peek-expand-n-expand");
+    let r = ui.read(|c| c.rows()).into_iter().next().unwrap();
+    assert!(r.expanded);
+    assert_eq!(r.primary, long_question);
+    let expanded = ui.cx.debug_bounds("notification-primary-n-expand").unwrap();
+    assert!(
+        expanded.size.height > collapsed.size.height,
+        "{expanded:?} vs {collapsed:?}"
+    );
+    // :134, :139: nothing navigated, nothing was read: the row is unread,
+    // the badge still counts one, and no mark-read went out.
+    assert!(ui.read(|c| c.drawer().open), "the drawer stays");
+    assert!(ui.events.lock().unwrap().is_empty(), "no jump");
+    assert!(r.unread);
+    assert_eq!(ui.read(|c| c.unread().total_unread()), 1);
+    assert!(ui.drawn("notifications-drawer-badge"));
+    assert!(
+        !ui.calls()
+            .iter()
+            .any(|c| matches!(c, Call::MarkRead { .. } | Call::MarkSession { .. })),
+        "{:?}",
+        ui.calls()
+    );
+}
+
 #[gpui::test]
 fn mark_read_removes_the_row_after_the_post() {
     let mut a = app();

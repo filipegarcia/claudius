@@ -9,8 +9,8 @@ use claudius_client::RateLimitHit;
 use claudius_gpui_theme::fonts;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
 use super::pill_view::{PillAction, countdown_line};
@@ -90,7 +90,12 @@ impl TranscriptView {
             .debug_selector(|| "rate-limit-hit-panel".into())
             .child(title)
             .when_some(p.countdown, |d, t| {
-                d.child(countdown_line("rate-limit-hit-countdown", t, fg))
+                d.child(countdown_line(
+                    "rate-limit-hit-countdown",
+                    t,
+                    fg,
+                    &mut |_: &str, _: &str, el: AnyElement| el,
+                ))
             })
             .when_some(p.fallback_model, |d, m| {
                 d.child(

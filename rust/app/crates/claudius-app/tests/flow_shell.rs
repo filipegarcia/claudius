@@ -179,7 +179,8 @@ fn click_tab(shell: &Entity<Shell>, cx: &mut VisualTestContext, id: &str) {
 }
 
 /// The chat's `session.sessionTitle`, which the recap banner draws
-/// (`recap-banner-title`; no banner natively yet, U26).
+/// (`recap-banner-title`, U26's RecapBanner; [`recap_title`] reads it as
+/// drawn).
 fn session_title(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
     cx.read(|cx| {
         let st = shell.read(cx).live_chat()?.state();
@@ -457,6 +458,142 @@ fn session_tab_switch_flow() {
         tab_label(&shell, cx, &id_a).as_deref() == Some(custom_title)
     });
     assert_ne!(id_c, id_a);
+    close(cx);
+    w.shutdown();
+}
+
+// ---- session-management -------------------------------------------------------
+
+/// `recap-banner-title`'s text: the RecapBanner's title, as drawn (the
+/// title button's AccessKit node is named by the text it draws,
+/// `chat_surface_banners.rs`'s `pressable(…, display_title, …)`).
+fn recap_title(cx: &mut VisualTestContext) -> Option<String> {
+    if !cx.drawn("recap-banner-title") {
+        return None;
+    }
+    node_name(cx, "recap-banner-button")
+}
+
+/// `session-picker-label`'s text, while drawn: the status line's session
+/// picker, whose node is named `Session: <its label>` (`seams_view.rs`).
+fn picker_label(cx: &mut VisualTestContext) -> Option<String> {
+    if !cx.drawn("session-picker-label") {
+        return None;
+    }
+    node_name(cx, "session-picker-button")
+        .and_then(|n| n.strip_prefix("Session: ").map(str::to_owned))
+}
+
+/// `Session <8 hex>` (session-management.spec.ts:75).
+fn is_short_session_label(label: &str) -> bool {
+    label
+        .strip_prefix("Session ")
+        .is_some_and(|h| h.len() == 8 && h.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+#[test]
+fn session_management() {
+    own_process("session_management", session_management_flow);
+}
+
+/// session-management.spec.ts, "Chat resumes the last-active session,
+/// refresh keeps it, naming persists" (:30-119). `page.reload()` is the
+/// window closed and a new one opened on the same store file;
+/// `waitForTimeout` is a real sleep, then a settle.
+fn session_management_flow() {
+    let w = world_env(test_bins::fake_claude(), &["Claudius"], false, &[]);
+    let ws = w.workspaces[0].id.clone();
+    let mut app = app();
+    probe::enable();
+    let pause = |cx: &mut VisualTestContext| {
+        std::thread::sleep(Duration::from_millis(500));
+        cx.settle();
+    };
+
+    // ── 1. (:32-38) the first auto-bound session.
+    clear_open_tabs(&w, &ws);
+    let (shell, cx) = goto_root(&mut app, &w, "management.json");
+    let id_a = wait_for_bound_session(&shell, cx, &ws, None);
+    pause(cx);
+
+    // ── 2. (:40-46) "+" opens a fresh session.
+    click_new_tab(cx);
+    let id_b = wait_for_bound_session(&shell, cx, &ws, Some(&id_a));
+    assert_ne!(id_b, id_a);
+
+    // ── 3. (:48-57) away to /sessions, then the Chat tile resumes B.
+    pause(cx);
+    goto(&shell, cx, "/sessions");
+    cx.wait_until_real("the sessions page", LIMIT, |cx| {
+        matches!(
+            cx.read(|cx| shell.read(cx).state().route().clone()),
+            Route::Workspace {
+                page: WorkspacePage::Sessions,
+                ..
+            }
+        )
+    });
+    // `getByTitle("Chat").first()`: the rail's Chat tile, a link named
+    // by its label (its title adds the chord).
+    assert_eq!(node_name(cx, "nav-nav.chat").as_deref(), Some("Chat"));
+    cx.click("nav-nav.chat");
+    let after_chat = wait_for_bound_session(&shell, cx, &ws, None);
+    assert_eq!(after_chat, id_b, "Chat resumes the last-active session");
+
+    // ── 4. (:59-66) a reload keeps the session.
+    pause(cx);
+    close(cx);
+    let (shell, cx) = goto_root(&mut app, &w, "management.json");
+    let after_reload = wait_for_bound_session(&shell, cx, &ws, None);
+    assert_eq!(after_reload, id_b, "the same session after the reload");
+
+    // ── 5. (:68-76) the picker shows the session's short id.
+    cx.wait_until_real("the session picker", LIMIT, |cx| {
+        picker_label(cx).is_some_and(|l| l.ends_with(&id_b[..8]))
+    });
+    let before_rename = picker_label(cx).unwrap();
+    assert!(is_short_session_label(&before_rename), "{before_rename}");
+    assert_eq!(before_rename, format!("Session {}", &id_b[..8]));
+
+    // ── 6. (:78-95) the rename, in the RecapBanner's inline editor.
+    let desired = "E2E Test k3v9x2";
+    cx.wait_until_real("the recap banner", LIMIT, |cx| {
+        recap_title(cx).as_deref() == Some("Untitled session")
+    });
+    cx.click("recap-banner-button");
+    cx.wait_until_real("the title editor", LIMIT, |cx| {
+        cx.drawn("recap-title-input")
+    });
+    cx.fill("recap-title-input", desired);
+    cx.press("enter");
+    // :94: the banner shows the new title; :95: the picker doesn't change.
+    cx.wait_until_real("the renamed recap title", LIMIT, |cx| {
+        recap_title(cx).as_deref() == Some(desired)
+    });
+    assert_eq!(session_title(&shell, cx).as_deref(), Some(desired));
+    assert!(!cx.drawn("recap-title-input"));
+    assert_eq!(picker_label(cx).as_deref(), Some(&*before_rename));
+    // :97-102: the active tab's label is the title.
+    wait_for_active_label(&shell, cx, &id_b, desired);
+
+    // ── 7. (:104-118) a reload keeps the title, on the banner and the tab.
+    pause(cx);
+    close(cx);
+    let (shell, cx) = goto_root(&mut app, &w, "management.json");
+    let after_rename_reload = wait_for_bound_session(&shell, cx, &ws, None);
+    assert_eq!(after_rename_reload, id_b);
+    cx.wait_until_real("the recap title after the reload", LIMIT, |cx| {
+        recap_title(cx).as_deref() == Some(desired)
+    });
+    cx.wait_until_real("the active tab's label after the reload", LIMIT, |cx| {
+        active_tab_label(&shell, cx).as_deref() == Some(desired)
+    });
+    let active = tab_views(&shell, cx)
+        .into_iter()
+        .find(|t| t.active)
+        .expect("an active tab");
+    assert_eq!(active.id, id_b);
+    assert_eq!(picker_label(cx).as_deref(), Some(&*before_rename));
     close(cx);
     w.shutdown();
 }

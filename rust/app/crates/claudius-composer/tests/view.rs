@@ -519,3 +519,77 @@ fn closing_the_window_flushes_the_draft() {
     cx.run_until_parked();
     assert_eq!(fx.draft(S1), Some(json!({"text": "unsaved", "images": []})));
 }
+
+/// `cc-parity-2.1.312-cleared-draft` (U21p): a draft the server restores,
+/// cleared with `clear` (Ctrl+C or a double Esc), is dropped on the server
+/// right away and stays cleared after a reload. The restored draft doesn't
+/// count as typed: the bug was that clearing it left an empty box the
+/// debounced save skipped, so the server kept the old text.
+fn a_restored_draft_cleared_stays_cleared(clear: &str) {
+    const DRAFT: &str = "half-written plan for the retry logic";
+    let mut app = app();
+    let fx = fixture();
+    // The draft row on the server, as a last launch left it.
+    {
+        let (view, cx) = open(&mut app, &fx, S1);
+        typed(cx, DRAFT);
+        drop(view);
+        cx.update(|window, _| window.remove_window());
+        cx.run_until_parked();
+    }
+    assert_eq!(fx.draft(S1), Some(json!({"text": DRAFT, "images": []})));
+    let draft_text = |fx: &FixtureComposer| {
+        fx.draft(S1)
+            .map(|d| d["text"].as_str().unwrap_or_default().to_owned())
+            .unwrap_or_default()
+    };
+    let deletes = |fx: &FixtureComposer| {
+        fx.requests()
+            .iter()
+            .filter(|(m, u, _)| m == "DELETE" && *u == format!("/api/sessions/{S1}/prompt-draft"))
+            .count()
+    };
+    assert_eq!(deletes(&fx), 0);
+    {
+        // :106-107: the next launch seeds it from the server.
+        let (view, cx) = open(&mut app, &fx, S1);
+        assert_eq!(editor_text(&view, cx), DRAFT, "{clear}");
+        assert_eq!(model_text(&view, cx), DRAFT);
+        // :109-115: cleared, and the server copy dropped at once (no
+        // debounce has run: the clock hasn't moved).
+        click(cx, "composer-input");
+        keys(cx, clear);
+        assert_eq!(editor_text(&view, cx), "", "{clear}");
+        assert_eq!(model_text(&view, cx), "");
+        assert_eq!(deletes(&fx), 1, "{clear}");
+        assert_eq!(draft_text(&fx), "", "{clear}");
+        // The debounce that follows doesn't bring it back.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(600));
+        settle(cx);
+        assert_eq!(draft_text(&fx), "", "{clear}");
+        // :117: the reload.
+        drop(view);
+        cx.update(|window, _| window.remove_window());
+        cx.run_until_parked();
+    }
+    assert_eq!(draft_text(&fx), "", "{clear}");
+    // :118-122: the seed lands and the box stays empty.
+    let (view, cx) = open(&mut app, &fx, S1);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(800));
+    settle(cx);
+    assert_eq!(editor_text(&view, cx), "", "{clear}");
+    assert_eq!(model_text(&view, cx), "");
+    assert_eq!(draft_text(&fx), "", "{clear}");
+}
+
+#[test]
+fn a_restored_draft_cleared_with_ctrl_c_stays_cleared_after_a_reload() {
+    a_restored_draft_cleared_stays_cleared("ctrl-c");
+}
+
+#[test]
+fn a_restored_draft_cleared_with_double_escape_stays_cleared_after_a_reload() {
+    a_restored_draft_cleared_stays_cleared("escape escape");
+}

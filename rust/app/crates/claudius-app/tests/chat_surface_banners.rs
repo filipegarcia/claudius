@@ -15,14 +15,15 @@ use std::time::Duration;
 
 use claudius_a11y::{Live, Role, probe};
 use claudius_app::chat_surface_banners::{
-    FEEDBACK_COOLDOWN_KEY, FeedbackResult, SESSION_ENDED_HINT, SurfaceBannerAct, SurfaceBannerSink,
-    TODOS_AUTO_CLEARED_DISMISS_MS, TODOS_EXPANDED_KEY,
+    ACCOUNTS_URL, FEEDBACK_COOLDOWN_KEY, FeedbackResult, SESSION_ENDED_HINT, SurfaceBannerAct,
+    SurfaceBannerSink, TODOS_AUTO_CLEARED_DISMISS_MS, TODOS_EXPANDED_KEY,
 };
 use claudius_app::data::ShellData;
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::nav::FocusLevel;
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shell::{Appearance, Shell};
+use claudius_app::shortcuts;
 use claudius_chat::TranscriptSource;
 use claudius_chat::fixture::FixtureTranscripts;
 use claudius_chat::source::TranscriptChange;
@@ -732,4 +733,397 @@ fn error_list_session_ended_hint_and_2_1_216_compaction_failed_streams() {
     assert_eq!(hint.live(), Some(Live::Polite));
     assert_eq!(hint.value(), Some(SESSION_ENDED_HINT));
     assert!(bounds(cx, "session-ended-hint").is_some());
+}
+
+// ---- U21p: the chat banners' specs, on the drawn panels ----------------------
+//
+// The copy is read from each panel's accessibility node: a live region's
+// `aria-value` is the text the panel draws (the same string, handed to
+// the view's `.child`), and a link or button is named by its text. The
+// links' targets are what a click opens (`cx.opened_url()` for an
+// outbound link, the route for an in-app one).
+
+impl SurfaceTranscripts {
+    /// Feeds the spec's SSE events to the session's state, as the stream
+    /// does (`ChatState::on_message`), in session [`SSE`] (the id the
+    /// chat's mount holds once its session exists, `use-session.ts`'s
+    /// `sessionId`).
+    fn stream(&self, events: &[Value]) {
+        self.edit(|s| {
+            s.session_id = Some(SSE.into());
+            let mut env = FixedEnv::new(0.0);
+            for ev in events {
+                let _ = s.on_message(&ev.to_string(), &mut env);
+            }
+        });
+    }
+
+    fn take_effects(&self) -> Vec<Effect> {
+        std::mem::take(&mut self.overlay.lock().unwrap().effects)
+    }
+}
+
+/// `cc-parity-2.1.311-session-exit-hint.spec.ts`'s `BASE` (:30-60): the
+/// session's ready, its init, the replay's end, one prompt and its reply.
+fn exit_hint_base() -> Vec<Value> {
+    vec![
+        json!({"type": "ready", "sessionId": SSE}),
+        json!({"type": "sdk", "message": {"type": "system", "subtype": "init", "uuid": "sys-init-311ex", "model": "claude-sonnet-4-6"}}),
+        json!({"type": "replay_done", "hasMoreAbove": false}),
+        json!({"type": "sdk", "at": 1_774_000_000_000_i64, "message": {
+            "type": "user", "uuid": "user-ex-1", "parent_tool_use_id": null, "isSynthetic": false,
+            "message": {"role": "user", "content": [{"type": "text", "text": "Add retries to the upload client."}]}}}),
+        json!({"type": "sdk", "at": 1_774_000_001_000_i64, "message": {
+            "type": "assistant", "uuid": "assistant-ex-1", "parent_tool_use_id": null,
+            "message": {"id": "msg_ex_1", "model": "claude-sonnet-4-6",
+                "content": [{"type": "text", "text": "Added exponential backoff with three retries to the upload client."}],
+                "usage": {"input_tokens": 40, "output_tokens": 20}}}}),
+    ]
+}
+
+/// cc-parity-2.1.311-session-exit-hint, "a process exit says how to
+/// resume, and sending clears it" (:113-138).
+#[test]
+fn cc_2_1_311_a_process_exit_says_how_to_resume_and_sending_clears_it() {
+    let mut app = app();
+    let (_shell, cx, tr) = open(&mut app);
+    let mut events = exit_hint_base();
+    events.push(json!({"type": "error", "message": "Claude Code process exited with code 1", "sessionEnded": true}));
+    tr.stream(&events);
+    settle(cx);
+    // :119-120: the error, with the stream's text.
+    let error = find(cx, "session-error");
+    assert_eq!(error.role(), Some(Role::Alert));
+    assert_eq!(
+        error.value(),
+        Some("Claude Code process exited with code 1")
+    );
+    // :121-126: the hint's copy, which promises no automatic restart.
+    let hint = find(cx, "session-ended-hint");
+    assert_eq!(
+        hint.value(),
+        Some(
+            "The session's process exited. Send a message to restart it \u{2014} the conversation so far is kept."
+        )
+    );
+    assert!(!hint.value().unwrap_or_default().contains("will restart"));
+    assert!(bounds(cx, "session-ended-hint").is_some());
+    // :131-137: the composer's Enter is `send`: the text goes to the
+    // session's input, and the error and the hint are gone.
+    let mut sent = Vec::new();
+    tr.edit(|s| {
+        let mut env = FixedEnv::new(0.0);
+        sent = s.send(
+            "Also add a timeout.",
+            None,
+            &claudius_client::queue::SendOpts::default(),
+            &mut env,
+        );
+    });
+    let inputs: Vec<Value> = sent
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Fetch(r) if r.url == format!("/api/sessions/{SSE}/input") => r
+                .body
+                .as_deref()
+                .and_then(|b| serde_json::from_str::<Value>(b).ok()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(inputs.len(), 1, "{sent:?}");
+    assert_eq!(inputs[0]["text"], "Also add a timeout.");
+    settle(cx);
+    assert!(bounds(cx, "session-ended-hint").is_none());
+    assert!(bounds(cx, "session-error").is_none());
+    assert!(bounds(cx, "session-errors").is_none());
+    // The send cleared the exit itself, not only the list that draws it
+    // (use-session.ts's send resets `processExited`): a later ordinary
+    // error draws no hint.
+    tr.stream(&[json!({"type": "error", "message": "Failed to load session history: EACCES"})]);
+    settle(cx);
+    assert!(bounds(cx, "session-error").is_some());
+    assert!(bounds(cx, "session-ended-hint").is_none());
+}
+
+/// cc-parity-2.1.311-session-exit-hint, "an ordinary error shows no
+/// restart hint" (:140-147).
+#[test]
+fn cc_2_1_311_an_ordinary_error_shows_no_restart_hint() {
+    let mut app = app();
+    let (_shell, cx, tr) = open(&mut app);
+    let mut events = exit_hint_base();
+    events.push(json!({"type": "error", "message": "Failed to load session history: EACCES"}));
+    tr.stream(&events);
+    settle(cx);
+    assert_eq!(
+        find(cx, "session-error").value(),
+        Some("Failed to load session history: EACCES")
+    );
+    assert!(bounds(cx, "session-ended-hint").is_none());
+    assert!(
+        cx.update(|window, _| probe::find(window, "session-ended-hint"))
+            .is_none()
+    );
+}
+
+/// The token panel's "Open accounts": a link named by its text, whose
+/// click dismisses the panel and opens `/usage#accounts` (the Usage page;
+/// `route::resolve` drops the fragment).
+fn open_accounts_from_the_token_panel(
+    shell: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    tr: &SurfaceTranscripts,
+) {
+    let link = find(cx, "token-expiring-open-accounts");
+    assert_eq!(link.role(), Some(Role::Link));
+    assert_eq!(link.name(), Some("Open accounts"));
+    assert_eq!(ACCOUNTS_URL, "/usage#accounts");
+    click(cx, "token-expiring-open-accounts");
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.state().route().clone()),
+        Route::Usage
+    );
+    assert!(tr.state().token_expiring_nudge.is_none());
+}
+
+/// cc-parity-2.1.204-token-expiring-notice, "token_expiring_required SSE
+/// event produces the amber banner with a working CTA" (:153-162): the
+/// spec's stream, a `ready` and the nudge two hours out.
+#[test]
+fn cc_2_1_204_the_login_expiry_panel_names_the_time_and_opens_accounts() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    let now = 1_700_000_000_000.0;
+    shell.update(cx, |s, _| s.set_surface_banner_clock(now));
+    tr.stream(&[
+        json!({"type": "ready"}),
+        json!({"type": "token_expiring_required", "expiresAt": now + 2.0 * 3_600_000.0}),
+    ]);
+    settle(cx);
+    let panel = find(cx, "token-expiring-panel");
+    assert_eq!(panel.role(), Some(Role::Status));
+    let text = panel.value().unwrap_or_default().to_owned();
+    // :158-159 (case-insensitive in the spec).
+    assert!(text.contains("Your login expires in about 2h"), "{text}");
+    assert!(text.contains("re-authenticate now"), "{text}");
+    assert!(!text.contains("sign in again"), "{text}");
+    // :160-161.
+    open_accounts_from_the_token_panel(&shell, cx, &tr);
+}
+
+/// cc-parity-2.1.319-sign-in-ends, "a claude.ai sign-in ending within 10
+/// days shows the sign-in banner" (:58-71): the nudge with
+/// `kind: "sign_in"`, six days and a minute out.
+#[test]
+fn cc_2_1_319_a_sign_in_ending_soon_says_sign_in_again() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    let now = 1_700_000_000_000.0;
+    let day = 24.0 * 3_600_000.0;
+    shell.update(cx, |s, _| s.set_surface_banner_clock(now));
+    tr.stream(&[
+        json!({"type": "ready", "sessionId": SSE}),
+        json!({"type": "token_expiring_required", "expiresAt": now + 6.0 * day + 60_000.0, "kind": "sign_in"}),
+    ]);
+    settle(cx);
+    // :67: `data-kind="sign_in"` picks the sign-in copy; natively the kind
+    // is what the panel's text is chosen by (there is no attribute).
+    let text = find(cx, "token-expiring-panel")
+        .value()
+        .unwrap_or_default()
+        .to_owned();
+    // :69-70.
+    assert!(
+        text.contains("Your claude.ai sign-in ends in about 6 days"),
+        "{text}"
+    );
+    assert!(text.contains("sign in again"), "{text}");
+    assert!(!text.contains("Your login expires"), "{text}");
+    // :71.
+    open_accounts_from_the_token_panel(&shell, cx, &tr);
+}
+
+/// cc-parity-2.1.309-feedback-refusal's `submitThumbsUp` (:98-103) over
+/// the session's survey, then `/api/feedback` answering `status` and
+/// `body`: the client's reading of the answer (`ChatState::fetch_settled`,
+/// `submitFeedback`'s `res.json()` and its defaults) is what the banner
+/// gets (`on_action_resolved`'s fields).
+fn refused_feedback(status: u16, body: Value, check: impl FnOnce(&mut VisualTestContext)) {
+    let mut app = app();
+    {
+        let (shell, cx, tr) = open(&mut app);
+        shell.update(cx, |s, _| s.set_surface_banner_clock(1_700_000_000_000.0));
+        tr.edit(|s| {
+            s.feedback_survey = Some(obj(json!({"type": "feedback_survey", "sessionId": SSE})))
+        });
+        settle(cx);
+        let up = find(cx, "feedback-thumbs-up");
+        assert_eq!(up.name(), Some("Thumbs up"));
+        click(cx, "feedback-thumbs-up");
+        click(cx, "feedback-send");
+        let fetch = tr
+            .take_effects()
+            .into_iter()
+            .find_map(|e| match e {
+                Effect::Fetch(r) if r.url == "/api/feedback" => Some(r),
+                _ => None,
+            })
+            .expect("the feedback POST");
+        assert_eq!(fetch.method, "POST");
+        let mut resolved = Vec::new();
+        tr.edit(|s| {
+            let mut env = FixedEnv::new(0.0);
+            resolved = s.fetch_settled(
+                fetch.id,
+                claudius_client::effect::FetchOutcome::Response {
+                    status,
+                    body: body.to_string(),
+                },
+                &mut env,
+            );
+        });
+        let value = resolved
+            .into_iter()
+            .find_map(|e| match e {
+                Effect::ActionResolved { outcome, .. } => Some(outcome),
+                _ => None,
+            })
+            .expect("submitFeedback's promise");
+        let flag = |k: &str| value.get(k).and_then(Value::as_bool).unwrap_or(false);
+        let res = FeedbackResult {
+            ok: flag("ok"),
+            stored: flag("stored"),
+            forwarded: flag("forwarded"),
+            reason: value
+                .get("reason")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+        };
+        shell.update(cx, |s, cx| s.resolve_feedback_result(res, cx));
+        settle(cx);
+        check(cx);
+    }
+}
+
+const REFUSAL: &str = "Your organization does not accept feedback.";
+
+/// cc-parity-2.1.309-feedback-refusal, "a refused feedback forward shows
+/// the server's reason and where to report a bug" (:110-133).
+#[test]
+fn cc_2_1_309_a_refused_forward_shows_the_reason_and_where_to_report_a_bug() {
+    refused_feedback(
+        200,
+        json!({"ok": true, "stored": true, "forwarded": false, "reason": REFUSAL}),
+        |cx| {
+            let fail = find(cx, "feedback-banner-fail");
+            // :120-124: the reason, after "Saved locally — not sent:".
+            assert_eq!(
+                fail.value(),
+                Some(
+                    "Saved locally \u{2014} not sent: Your organization does not accept feedback."
+                )
+            );
+            assert!(bounds(cx, "feedback-refusal-reason").is_some());
+            // :126: no connectivity framing.
+            assert!(
+                !fail
+                    .value()
+                    .unwrap_or_default()
+                    .contains("couldn't reach Anthropic")
+            );
+            // :128-129: "Open an issue", a link to the issue tracker.
+            let issue = find(cx, "feedback-open-issue");
+            assert_eq!(issue.role(), Some(Role::Link));
+            assert_eq!(issue.name(), Some("Open an issue"));
+            assert_eq!(cx.opened_url(), None);
+            click(cx, "feedback-open-issue");
+            assert_eq!(
+                cx.opened_url().as_deref(),
+                Some("https://github.com/anthropics/claude-code/issues")
+            );
+        },
+    );
+}
+
+/// cc-parity-2.1.309-feedback-refusal, "a failure without a reason keeps
+/// the connectivity copy" (:136-148).
+#[test]
+fn cc_2_1_309_a_failure_without_a_reason_keeps_the_connectivity_copy() {
+    refused_feedback(
+        200,
+        json!({"ok": true, "stored": true, "forwarded": false}),
+        |cx| {
+            assert_eq!(
+                find(cx, "feedback-banner-fail").value(),
+                Some("Saved \u{2014} but couldn't reach Anthropic")
+            );
+            assert!(bounds(cx, "feedback-refusal-reason").is_none());
+        },
+    );
+}
+
+/// cc-parity-2.1.309-feedback-refusal, "an error response's machine code
+/// is never shown as a refusal" (:150-165): a 409 whose body has a
+/// `reason`.
+#[test]
+fn cc_2_1_309_an_error_response_s_machine_code_is_never_shown() {
+    refused_feedback(
+        409,
+        json!({"ok": false, "stored": false, "forwarded": false, "reason": "session-unavailable"}),
+        |cx| {
+            let fail = find(cx, "feedback-banner-fail");
+            assert_eq!(fail.value(), Some("Couldn't submit your feedback"));
+            assert!(
+                !fail
+                    .value()
+                    .unwrap_or_default()
+                    .contains("session-unavailable")
+            );
+            assert!(bounds(cx, "feedback-refusal-reason").is_none());
+        },
+    );
+}
+
+/// The rename chord the session header shows: the effective
+/// `session.focusTitle` binding, formatted for macOS (`formatBinding`).
+fn rename_chord(cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|_, cx| {
+        shortcuts::active(cx)
+            .resolve("session.focusTitle")
+            .map(|b| shortcuts::format_binding(b, true))
+    })
+}
+
+/// session-rename-shortcut: the chip is drawn while `session.focusTitle`
+/// has a binding, with the binding's chord (⌘⌥T, then a rebound ⌘⇧E), and
+/// is gone when the binding is disabled (:51-52, :65-102). The overrides
+/// are the spec's `localStorage` values, applied as the shell applies the
+/// stored ones at start (`shell.rs`'s `Overrides::parse(store.get(...))`).
+#[test]
+fn session_rename_shortcut_the_chip_follows_a_rebound_or_disabled_binding() {
+    let mut app = app();
+    let (shell, cx, _tr) = open(&mut app);
+    assert_eq!(rename_chord(cx).as_deref(), Some("\u{2318}\u{2325}T"));
+    assert!(bounds(cx, "recap-rename-shortcut").is_some());
+    let apply = |cx: &mut VisualTestContext, raw: &str| {
+        cx.update(|_, cx| {
+            shortcuts::apply(shortcuts::Overrides::parse(Some(raw)), cx);
+        });
+        shell.update(cx, |_, cx| cx.notify());
+        settle(cx);
+    };
+    // :73-88: rebound to ⌘⇧E.
+    apply(
+        cx,
+        r#"{"session.focusTitle":{"mod":true,"shift":true,"code":"KeyE"}}"#,
+    );
+    assert_eq!(rename_chord(cx).as_deref(), Some("\u{2318}\u{21e7}E"));
+    assert!(bounds(cx, "recap-rename-shortcut").is_some());
+    // :90-99: disabled: no chip; the banner and its buttons stay.
+    apply(cx, r#"{"session.focusTitle":null}"#);
+    assert_eq!(rename_chord(cx), None);
+    assert!(bounds(cx, "recap-banner").is_some());
+    assert!(bounds(cx, "recap-rename-shortcut").is_none());
+    assert!(bounds(cx, "recap-rename-button").is_some());
 }

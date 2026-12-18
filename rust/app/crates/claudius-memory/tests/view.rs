@@ -7,8 +7,9 @@
 //! type selects with the browser's keys, the search, and the Chat link;
 //! a long raw file scrolling in its view (U22k2d1a), every kind of field
 //! at the TS's size (U13f4), the forms, tabs and rows on the TS's lines
-//! (U13f5), and the bars, notices, heads, empty lines and the account note
-//! on them too (U13f6). macOS (the CoreText text system).
+//! (U13f5), the bars, notices, heads, empty lines and the account note on
+//! them too (U13f6), and the header and its scope toggle (U13f7). macOS
+//! (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -1457,6 +1458,115 @@ fn the_bars_notices_heads_and_empty_lines_are_on_the_ts_s_lines() {
         b.middle(&line, section, 149.5);
         b.width(&line, width);
     }
+
+    wrong.append(&mut b.wrong);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+// ---- U13f7: the header and its ScopeToggle on the TS's lines ----------------
+
+impl Boxes<'_> {
+    /// `selector`'s left edge `gap` px right of `prev`'s right edge.
+    fn after(&mut self, selector: &str, prev: &str, gap: f32) {
+        let got = f32::from(self.ui.bounds(selector).left() - self.ui.bounds(prev).right());
+        if got != gap {
+            self.wrong
+                .push(format!("{selector} after {prev}: {got}; want {gap}"));
+        }
+    }
+}
+
+/// U13f7: the header (page.tsx:34-67, `flex h-9 items-center gap-3
+/// border-b px-4 text-xs`) and its ScopeToggle (ScopeToggle.tsx:32-72),
+/// every number Chromium's (headless Chromium over the classes, Tailwind
+/// v4's preflight and Geist, in this 1440 px window with no SideNav),
+/// where GPUI's own line is 1.618 times the text:
+/// - the header 36 px. Chat (:35, `flex items-center gap-1`: its icon and
+///   text), the `·` (:38), "Memory" (:40) and the cwd (:43, `font-mono`)
+///   are `text-xs`'s 16 px lines, 9.5 px down. The search (:53) is 26 px,
+///   4.5 px down; its clear button (:56, `h-5 w-5`, `top-1/2
+///   -translate-y-1/2`) 3 px down the search.
+/// - the ScopeToggle (:36, `ml-2 inline-flex items-center rounded-md
+///   border p-0.5 text-[10px]`): `text-[10px]` sets no line, so it keeps
+///   `text-xs`'s unitless `calc(1 / 0.75)`, 13.33 px at 10 px. Its radios
+///   (:49, :63, `px-2 py-0.5 font-medium`) are 17.33 px, 8.83 px down; the
+///   toggle 23.33 px, 5.83 px down. Both where GPUI's 2x snap puts
+///   Chromium's edges: 9..26 and 6..29.
+/// - across: Chat 16 px in (`px-4`), its icon and text `gap-1` apart;
+///   `gap-3` between the pieces, 8 px more before the toggle and the cwd
+///   (`ml-2`); the radios 3 px inside the toggle (its border and `p-0.5`)
+///   and side by side, each its text and `px-2`; a text's box +1 px at
+///   most (GPUI rounds a text's width up); the search at most 448 px
+///   (`max-w-md`); the cwd at most 240 px (`max-w-[240px] truncate`).
+#[test]
+fn the_header_and_its_scope_toggle_are_on_the_ts_s_lines() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    let mut b = Boxes {
+        ui: &mut ui,
+        wrong: Vec::new(),
+    };
+    let head = "memory-header";
+    let (toggle, ws, acct) = (
+        "memory-scope-toggle",
+        "memory-scope-workspace",
+        "memory-scope-account",
+    );
+    // Chromium's (top, height) of each piece in the header.
+    let lines = [
+        ("memory-chat-link", 9.5, 16.),
+        ("memory-dot", 9.5, 16.),
+        ("memory-title", 9.5, 16.),
+        (toggle, 5.828_125, 23.328_125),
+        (ws, 8.828_125, 17.328_125),
+        (acct, 8.828_125, 17.328_125),
+        ("memory-cwd", 9.5, 16.),
+        ("memory-search", 4.5, 26.),
+    ];
+    // Workspace picked, the demo cwd (172.81 px), no query.
+    b.at("memory-header", "memory-screen", 0., 36.);
+    for (sel, top, height) in lines {
+        b.at_snapped(sel, head, top, height);
+    }
+    b.left("memory-chat-link", head, 16.);
+    // Chat: its 14 px icon, `gap-1` and the text.
+    b.width("memory-chat-link", 44.031_25);
+    b.width("memory-dot", 2.421_875);
+    b.width("memory-title", 45.843_75);
+    b.after("memory-dot", "memory-chat-link", 12.);
+    // The `BookText` icon (14 px) between them.
+    b.after("memory-title", "memory-dot", 12. + 14. + 12.);
+    b.after(toggle, "memory-title", 12. + 8.);
+    b.left(ws, toggle, 3.);
+    b.after(acct, ws, 0.);
+    b.width(ws, 68.4375);
+    b.width(acct, 55.031_25);
+    let (t, a) = (b.ui.bounds(toggle), b.ui.bounds(acct));
+    let inset = f32::from(t.right() - a.right());
+    if inset != 3. {
+        b.wrong
+            .push(format!("{acct}: {inset} from the toggle's end; want 3"));
+    }
+    b.after("memory-cwd", toggle, 12. + 8.);
+    b.width("memory-cwd", 172.8125);
+    b.width("memory-search", 448.);
+
+    // Account picked, a query (the clear button), a cwd past 240 px.
+    let mut app = self::app();
+    let long = "/Users/demo/src/a-rather-long-workspace-folder/claudius";
+    let mut ui = open_at(&mut app, FixtureMemoryData::demo(), Some(long));
+    let mut wrong = std::mem::take(&mut b.wrong);
+    let mut b = Boxes {
+        ui: &mut ui,
+        wrong: Vec::new(),
+    };
+    b.ui.click(acct);
+    b.ui.type_into(Slot::Search, "user");
+    for (sel, top, height) in lines {
+        b.at_snapped(sel, head, top, height);
+    }
+    b.at("memory-search-clear", "memory-search", 3., 20.);
+    b.width("memory-cwd", 240.);
 
     wrong.append(&mut b.wrong);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

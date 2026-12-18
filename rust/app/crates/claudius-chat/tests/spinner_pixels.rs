@@ -1,6 +1,8 @@
 //! U27a1: the working row's `Loader2` turns on screen (`animate-spin`,
 //! MessageList.tsx:815), on the transcript's one frame timer, and holds
-//! still under reduced motion (`globals.css`). Read pixel by pixel from
+//! still under reduced motion (`globals.css`). U27a1a: so does a streaming
+//! reply's header dot fade and come back (`animate-pulse`,
+//! AssistantMessage.tsx:96), at its phase. Read pixel by pixel from
 //! gpui's headless Metal renderer (no window on screen), on the test
 //! dispatcher's clock, in the manner of `tests/focus_pixels.rs`. Skipped
 //! without Metal.
@@ -64,13 +66,24 @@ fn running() -> ChatState {
     s
 }
 
+/// A prompt, and its reply streaming with no working row under it, so
+/// the header's dot is the only animation.
+fn streaming() -> ChatState {
+    let mut s = running();
+    let mut m = DisplayMessage::new("a1", Role::Assistant, vec![DisplayBlock::text("Running.")]);
+    m.streaming = Some(true);
+    s.messages.push(Arc::new(m));
+    s.pending = false;
+    s
+}
+
 struct Stage {
     cx: HeadlessAppContext,
     handle: AnyWindowHandle,
 }
 
 impl Stage {
-    fn open() -> Stage {
+    fn open(state: ChatState) -> Stage {
         let mut cx = HeadlessAppContext::with_platform(
             Arc::new(AppleTextSystem::new()),
             Arc::new(IconAssets),
@@ -80,7 +93,7 @@ impl Stage {
             gpui_kit::init(cx);
             claudius_gpui_theme::init(ThemeName::Dark, cx);
         });
-        let source: Arc<dyn TranscriptSource> = Arc::new(Source(Mutex::new(running())));
+        let source: Arc<dyn TranscriptSource> = Arc::new(Source(Mutex::new(state)));
         let (handle, _) = cx
             .update(|cx| {
                 gpui_kit::open_window(
@@ -166,7 +179,7 @@ fn the_working_rows_spinner_turns_and_reduced_motion_holds_it() {
     if !metal() {
         return;
     }
-    let mut stage = Stage::open();
+    let mut stage = Stage::open(running());
     let start = stage.frame();
     // A quarter of its 1 s turn later, the spinner has turned, and nothing
     // else moved: what changed fits in its 14 px box (`h-3.5 w-3.5`).
@@ -187,5 +200,71 @@ fn the_working_rows_spinner_turns_and_reduced_motion_holds_it() {
     let still = stage.frame();
     assert_eq!(changed(&start, &still), None, "still at its start");
     stage.later(250);
+    assert_eq!(changed(&still, &stage.frame()), None, "and stays still");
+}
+
+/// A pixel's distance from another: the largest channel difference.
+fn dist(a: [u8; 4], b: [u8; 4]) -> f32 {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| x.abs_diff(y))
+        .max()
+        .unwrap_or(0) as f32
+}
+
+/// The pixel at `(x, y)` in window points.
+fn pixel(f: &(Vec<u8>, usize), x: f32, y: f32) -> [u8; 4] {
+    let scale = f.1 as f32 / WINDOW.0;
+    let (px, py) = ((x * scale) as usize, (y * scale) as usize);
+    let i = (py * f.1 + px) * 4;
+    [f.0[i], f.0[i + 1], f.0[i + 2], f.0[i + 3]]
+}
+
+#[test]
+fn a_streaming_replys_dot_fades_at_its_phase_and_reduced_motion_holds_it() {
+    if !metal() {
+        return;
+    }
+    let mut stage = Stage::open(streaming());
+    let start = stage.frame();
+    // Half its 2 s cycle on (`animate-pulse`: opacity 1 -> 0.5 -> 1), the
+    // dot has faded, and nothing else moved: what changed is its 6 px.
+    stage.later(500);
+    let quarter = stage.frame();
+    stage.later(500);
+    let half = stage.frame();
+    let at = changed(&start, &half).expect("the dot faded");
+    assert!(
+        at.size.width <= 6. && at.size.height <= 6.,
+        "only the dot changed: {at:?}"
+    );
+    let (cx, cy) = (
+        at.origin.x + at.size.width / 2.,
+        at.origin.y + at.size.height / 2.,
+    );
+    // Its center against the page a dot's width to its left.
+    let bg = pixel(&start, at.origin.x - 6., cy);
+    let full = dist(pixel(&start, cx, cy), bg);
+    let q = dist(pixel(&quarter, cx, cy), bg) / full;
+    let h = dist(pixel(&half, cx, cy), bg) / full;
+    assert!(full > 40., "the dot stands out: {full}");
+    // `pulse_opacity`: 0.75 at a quarter, 0.5 at the half.
+    assert!((0.6..0.9).contains(&q), "a quarter in: {q}");
+    assert!((0.35..0.65).contains(&h), "half way: {h}");
+    // Coming back, then whole again at the end of its cycle.
+    stage.later(500);
+    let back = dist(pixel(&stage.frame(), cx, cy), bg) / full;
+    assert!((0.6..0.9).contains(&back), "three quarters in: {back}");
+    stage.later(500);
+    assert_eq!(changed(&start, &stage.frame()), None, "a cycle later");
+    // Half way again, reduced motion puts it back where it starts, and
+    // it stays there.
+    stage.later(1_000);
+    assert!(changed(&half, &stage.frame()).is_none(), "the same phase");
+    stage.cx.update(|cx| cx.set_reduce_motion(true));
+    stage.draw();
+    let still = stage.frame();
+    assert_eq!(changed(&start, &still), None, "still at its start");
+    stage.later(500);
     assert_eq!(changed(&still, &stage.frame()), None, "and stays still");
 }

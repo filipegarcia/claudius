@@ -65,6 +65,18 @@
 //!   under `line-clamp-3`); a compaction's opened summary (:428-454): the
 //!   tools line's runs ("Tools called before this summary:" and each
 //!   `<code>`), then the body.
+//! - `SystemPill.tsx`, each pill's own one-line texts (U22f4a1): the
+//!   one-line pill's label, `×N` (described by its `title`) and detail
+//!   (:234-243; a retry's, a hook's and the other kinds'); a compaction's
+//!   label, stats and detail (:392-394) and, in a resumed session, its
+//!   lead, its path (described by itself, its `title`) and the " · "
+//!   before the link (:408-427); a reset's label, detail and time
+//!   (described by the full date, :479-485); a rate limit's headline,
+//!   "· resets …", the countdown and "until reset", the
+//!   pay-as-you-go lead and its ".", the blocked or extra-usage line,
+//!   "Slow your burn:" and the next steps' lead (:666-801); a refusal's
+//!   label and detail (:206-207). A failed hook's line and a reminder's
+//!   are `<button>`s, named by their text (U22e).
 //! - `MessageList.tsx:807-821` (`WorkingRow`): "Claude is working…" or
 //!   "Disconnected — reconnecting…"; `SpinnerTip.tsx`: the retry's message
 //!   (:102), or the tip's runs ("Tip:" and its text, :140-145). Its

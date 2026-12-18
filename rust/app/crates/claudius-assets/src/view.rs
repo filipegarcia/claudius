@@ -21,7 +21,10 @@
 //! - every thumbnail of the listed page loads at once (`loading="lazy"`
 //!   loads the ones near the viewport);
 //! - the detail's "Open" for a file that isn't an image (a new browser tab
-//!   on the route) asks the host to open it ([`AssetsEvent::Open`]).
+//!   on the route) asks the host to open it ([`AssetsEvent::Open`]);
+//! - the header's ScopeToggle is on a 13 px line where the browser's is
+//!   13.33 (U12d4, [`TOGGLE_LINE`]): GPUI snaps a line to the device
+//!   pixel, and 13 draws Chromium's edges at 2x and 1x.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -390,6 +393,21 @@ impl Colors {
     }
 }
 
+/// The header's `text-xs` line (page.tsx:39, U12d4): Chat, the `·`, the
+/// title, the count, "loading…" and the error on 16 px, 9.5 px down the 36
+/// px header; Re-index (`border px-2 py-0.5`) 22 px, 6.5 down.
+const HEADER_LINE: f32 = 16.;
+/// The header's ScopeToggle line (ScopeToggle.tsx:36, U12d4). Its
+/// `text-[10px]` sets no line, so it keeps the header's `text-xs` one, a
+/// unitless `calc(1 / 0.75)`: 13.33 px at 10 px, not the 16 px of the
+/// header's other text (Chromium: the radios 17.33 px, the toggle 23.33,
+/// 5.83 down). GPUI snaps a text's line to the device pixel before layout,
+/// so 13.33 would be a 13.5 px line at 2x, and the toggle would draw 0.5 px
+/// taller and higher than Chromium paints it. A 13 px line draws Chromium's
+/// edges at 2x and 1x: the radios at 9..26 in the header, the toggle at
+/// 6..29 (as Memory's, U13f7).
+const TOGGLE_LINE: f32 = 13.;
+
 fn h(c: Rgba) -> Hsla {
     hsla(c)
 }
@@ -634,10 +652,15 @@ impl AssetsScreen {
             .border_color(h(c.border))
             .bg(panel_2)
             .p(px(2.))
+            // ScopeToggle.tsx:36: `text-[10px]`, on the header's line
+            // (U12d4).
             .text_size(px(10.))
+            .line_height(px(TOGGLE_LINE))
             .child(toggle_side(IaScope::Workspace, cx))
             .child(toggle_side(IaScope::Account, cx))
             .a11y();
+        // page.tsx:39: `flex h-9 items-center gap-3 border-b px-4
+        // text-xs`, its text on `text-xs`'s 16 px line (U12d4).
         div()
             .debug_selector(|| "assets-header".into())
             .flex()
@@ -650,6 +673,7 @@ impl AssetsScreen {
             .bg(panel)
             .px(px(16.))
             .text_size(px(12.))
+            .line_height(px(HEADER_LINE))
             .child(
                 hit("assets-chat-link")
                     // page.tsx:40: `<Link href="/">… Chat`.
@@ -667,9 +691,13 @@ impl AssetsScreen {
                     .child("Chat")
                     .a11y(),
             )
-            .child(div().opacity(0.5).child("\u{b7}"))
+            .child(tag(div(), "assets-dot").opacity(0.5).child("\u{b7}"))
             .child(icon("Image", 14., muted))
-            .child(div().font_weight(FontWeight::MEDIUM).child("Assets"))
+            .child(
+                tag(div(), "assets-title")
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Assets"),
+            )
             .child(toggle)
             .child(
                 tag(div(), "assets-count")

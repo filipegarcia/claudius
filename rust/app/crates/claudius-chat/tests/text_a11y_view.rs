@@ -11,13 +11,17 @@
 //! them, with the element's id path (its row's `row-<key>` in it).
 //!
 //! - `fixtures/text_a11y_rows.txt`: every row of the card sessions, of a
-//!   session with every other kind of text, and of one with the
-//!   transcript's chrome (U22f4a), everything open: the plans pushed under
+//!   session with every other kind of text, of one with the transcript's
+//!   chrome (U22f4a), and of one with every kind of system pill (their
+//!   own one-line texts, U22f4a1), everything open: the plans pushed under
 //!   the row, in order (the markdown blocks' too, U22f, so the order among
 //!   them shows), each node's description (its `title`, U22f4c).
 //!   `UPDATE_GOLDEN=1` rewrites it; read the diff.
 //! - The chrome's other states: the centered notes, a retry's line, the
 //!   disconnected line, a hook's reason open or not, a pill's body shut.
+//! - The pills' texts that read the clock (a rate limit's reset and
+//!   countdown, a reset's time), their `title`s as tooltips, and turning
+//!   their nodes on moves nothing (U22f4a1).
 //! - Nothing is built while no assistive technology is connected.
 //! - A text's nodes are built when its text changes (a streaming thinking
 //!   body, a tool's input), not on a redraw.
@@ -34,15 +38,20 @@ use claudius_chat::cards::{Card, Details, JsonView};
 use claudius_chat::fixture::{self, CARDS_ROOT, DEMO_START_MS, EventLine, FixtureTranscripts, ids};
 use claudius_chat::markdown::A11yStats;
 use claudius_chat::markdown_a11y::Plan;
+use claudius_chat::rate_limit;
 use claudius_chat::rows::{AssistantBlock, Row, Toggle};
 use claudius_chat::script::{self, Script};
 use claudius_chat::verbose::Verbose;
 use claudius_chat::view::Pushed;
+use claudius_chat::view::{message_full_stamp, message_stamp};
 use claudius_chat::{TranscriptChange, TranscriptSource, TranscriptView};
 use claudius_client::api_retry::ApiRetryState;
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
-use claudius_client::{DisplayBlock, DisplayMessage, Role as Who, SystemEntry, SystemEntryKind};
+use claudius_client::{
+    CompactStats, DisplayBlock, DisplayMessage, RateLimitInfo, Role as Who, SystemEntry,
+    SystemEntryKind,
+};
 use claudius_gpui_theme::ThemeName;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::channel::oneshot;
@@ -330,6 +339,146 @@ fn chrome_state() -> ChatState {
     s
 }
 
+/// The reset pill's time in [`pills_state`]'s timed state: a minute
+/// before the clock [`open`] sets, so "today" in every zone.
+const RESET_TS: &str = "2026-11-26T11:29:00.000Z";
+
+/// The soft warning's rate limit in [`pills_state`]: 82% of the five-hour
+/// window, extra usage on; `resets_at` epoch seconds.
+fn warning(resets_at: Option<f64>) -> RateLimitInfo {
+    RateLimitInfo {
+        status: Some("allowed_warning".into()),
+        rate_limit_type: Some("five_hour".into()),
+        utilization: Some(0.82),
+        overage_status: Some("allowed".into()),
+        resets_at,
+        ..Default::default()
+    }
+}
+
+/// Every kind of system pill (U22f4a1), under a prompt and its reply: a
+/// compaction whose earlier messages aren't loaded here (it has no
+/// anchor, so it comes first), a retry repeated three times, a hook's
+/// line, a compaction with its stats, a conversation reset, a soft
+/// rate-limit warning, a hard stop offering pay-as-you-go with its
+/// overage blocked, one that needs credits, one whose credits only an
+/// admin can buy, a team's pooled limit, and a refusal. `timed`: the
+/// warning resets in two hours, the reset has its time, and a last hard
+/// stop has reset a minute ago; their texts read the clock and the local
+/// zone, so the golden leaves them out.
+fn pills_state(timed: bool) -> ChatState {
+    let mut s = ChatState::new("pills");
+    s.replaying = false;
+    s.session_id = Some("sess-1".into());
+    s.transcript_path = Some("/tmp/sess-0.jsonl".into());
+    s.messages = vec![
+        message("u1", Who::User, "Go on.", 1_000.),
+        message("a1", Who::Assistant, "Going.", 2_000.),
+    ]
+    .into_iter()
+    .map(Arc::new)
+    .collect();
+    let earlier = SystemEntry::new(
+        "s-earlier",
+        "",
+        SystemEntryKind::CompactBoundary,
+        "Conversation compacted",
+    );
+    let mut retry = SystemEntry::new(
+        "s-retry",
+        "a1",
+        SystemEntryKind::ApiRetry,
+        "Retrying the API request",
+    );
+    retry.count = Some(3.);
+    retry.detail = Some("attempt 2 of 10".into());
+    let mut hook = SystemEntry::new(
+        "s-hook-ok",
+        "a1",
+        SystemEntryKind::HookResponse,
+        "SessionStart hook",
+    );
+    hook.detail = Some("exit 0".into());
+    let mut compacted = SystemEntry::new(
+        "s-compacted",
+        "a1",
+        SystemEntryKind::CompactBoundary,
+        "Conversation compacted",
+    );
+    compacted.compact_stats = Some(CompactStats {
+        pre_tokens: Some(12_000.),
+        post_tokens: Some(3_000.),
+        duration_ms: Some(4_200.),
+        trigger: None,
+    });
+    compacted.detail = Some("manual".into());
+    let mut reset = SystemEntry::new(
+        "s-reset",
+        "a1",
+        SystemEntryKind::ConversationReset,
+        "Conversation reset",
+    );
+    reset.detail = Some("by /clear".into());
+    let mut warn = SystemEntry::new("s-warn", "a1", SystemEntryKind::RateLimit, "");
+    let now_s = (DEMO_START_MS + 9e6) / 1000.;
+    warn.rate_limit = Some(warning(timed.then_some(now_s + 7_200.)));
+    let mut hit = SystemEntry::new("s-hit", "a1", SystemEntryKind::RateLimit, "");
+    hit.rate_limit = Some(RateLimitInfo {
+        status: Some("rejected".into()),
+        rate_limit_type: Some("seven_day".into()),
+        overage_status: Some("allowed".into()),
+        overage_disabled_reason: Some("out_of_credits".into()),
+        ..Default::default()
+    });
+    let mut credits = SystemEntry::new("s-credits", "a1", SystemEntryKind::RateLimit, "");
+    credits.rate_limit = Some(RateLimitInfo {
+        status: Some("rejected".into()),
+        rate_limit_type: Some("seven_day_opus".into()),
+        error_code: Some("credits_required".into()),
+        ..Default::default()
+    });
+    let mut admin = SystemEntry::new("s-admin", "a1", SystemEntryKind::RateLimit, "");
+    admin.rate_limit = Some(RateLimitInfo {
+        status: Some("rejected".into()),
+        rate_limit_type: Some("overage".into()),
+        error_code: Some("credits_required".into()),
+        can_user_purchase_credits: Some(false),
+        ..Default::default()
+    });
+    let mut pool = SystemEntry::new("s-pool", "a1", SystemEntryKind::RateLimit, "");
+    pool.rate_limit = Some(RateLimitInfo {
+        status: Some("rejected".into()),
+        rate_limit_type: Some("five_hour".into()),
+        limit_scope: Some("group_pool".into()),
+        ..Default::default()
+    });
+    let mut refusal = SystemEntry::new(
+        "s-refusal",
+        "a1",
+        SystemEntryKind::ModelRefusal,
+        "Claude declined to answer",
+    );
+    refusal.detail = Some("The request was flagged.".into());
+    if timed {
+        reset.ts = Some(RESET_TS.into());
+    }
+    s.system_entries = vec![
+        earlier, retry, hook, compacted, reset, warn, hit, credits, admin, pool, refusal,
+    ];
+    if timed {
+        // A hard stop whose reset has passed: only a note under it.
+        let mut was = SystemEntry::new("s-was", "a1", SystemEntryKind::RateLimit, "");
+        was.rate_limit = Some(RateLimitInfo {
+            status: Some("rejected".into()),
+            rate_limit_type: Some("seven_day_sonnet".into()),
+            resets_at: Some(now_s - 60.),
+            ..Default::default()
+        });
+        s.system_entries.push(was);
+    }
+    s
+}
+
 /// Opens the pills `uuids` (their `▸`).
 fn open_pills(view: &Entity<TranscriptView>, vcx: &mut VisualTestContext, uuids: &[&str]) {
     view.update(vcx, |v, cx| {
@@ -611,6 +760,14 @@ fn each_rows_texts_are_pushed_under_it_in_reading_order() {
     open_pills(&view, vcx, &["s-reminder", "s-compact"]);
     out.push_str("== chrome\n");
     record(&view, vcx, &mut out, &mut seen);
+    // The system pills' own one-line texts (U22f4a1).
+    let mut cx = test_app();
+    let pills = StateSource::new(pills_state(false));
+    let (view, vcx) = open(&mut cx, &pills, "pills");
+    view.update(vcx, |v, cx| v.set_a11y_always(true, cx));
+    draw(vcx);
+    out.push_str("== pills\n");
+    record(&view, vcx, &mut out, &mut seen);
     golden("text_a11y_rows.txt", &out);
     // Every text the view wires (U22f4), seen at least once: its key's
     // end and a piece of its text.
@@ -680,6 +837,36 @@ fn each_rows_texts_are_pushed_under_it_in_reading_order() {
         ("working/label", "Claude is working\u{2026}"),
         ("working/tip", "Tip:|"),
         ("note:older", "Scroll up for older messages"),
+        // U22f4a1: the pills' own texts.
+        ("s-compact/label", "Conversation compacted"),
+        ("s-retry/label", "Retrying the API request"),
+        ("s-retry/count", "\u{d7}3"),
+        ("s-retry/detail", "\u{2014} attempt 2 of 10"),
+        ("s-hook-ok/label", "SessionStart hook"),
+        ("s-hook-ok/detail", "\u{2014} exit 0"),
+        (
+            "s-compacted/stats",
+            "\u{b7} 12,000\u{2192}3,000 tokens \u{b7} 4s",
+        ),
+        ("s-compacted/detail", "\u{2014} manual"),
+        ("s-earlier/earlier", "Earlier messages aren't loaded"),
+        ("s-earlier/earlier-path", "/tmp/sess-0.jsonl"),
+        ("s-earlier/earlier-sep", "\u{b7}"),
+        ("s-reset/label", "Conversation reset"),
+        ("s-reset/detail", "\u{2014} by /clear"),
+        ("s-warn/headline", "You've used 82% of your 5-hour limit"),
+        ("s-warn/extra-usage", "Extra usage is on"),
+        ("s-warn/burn", "Slow your burn:"),
+        ("s-hit/headline", "You've hit your Weekly limit"),
+        ("s-hit/payg", "Need to keep going?"),
+        ("s-hit/payg-end", "."),
+        ("s-hit/blocked", "Out of credits"),
+        ("s-hit/steps", "Out of usage? Upgrade to keep going:"),
+        ("s-credits/steps", "Credits required to continue:"),
+        ("s-admin/steps", "contact your administrator."),
+        ("s-pool/steps", "This is a shared team limit"),
+        ("s-refusal/label", "Claude declined to answer"),
+        ("s-refusal/detail", "The request was flagged."),
     ] {
         assert!(
             seen.iter()
@@ -718,6 +905,9 @@ fn each_rows_texts_are_pushed_under_it_in_reading_order() {
         ("/error", "The model turn ended with an error: server_error"),
         ("/badge", "Sent as the session goal"),
         ("/badge", "Sent from a suggested follow-up"),
+        // U22f4a1: the count's and the earlier transcript's `title`s.
+        ("s-retry/count", "Repeated 3\u{d7} in a row (collapsed)"),
+        ("s-earlier/earlier-path", "/tmp/sess-0.jsonl"),
     ] {
         assert!(
             seen.iter()
@@ -726,7 +916,15 @@ fn each_rows_texts_are_pushed_under_it_in_reading_order() {
         );
     }
     // Only a `title` describes: no other text has a description.
-    let titled = ["/status:", "/files/list", "/aborted", "/error", "/badge"];
+    let titled = [
+        "/status:",
+        "/files/list",
+        "/aborted",
+        "/error",
+        "/badge",
+        "/count",
+        "/earlier-path",
+    ];
     for s in &seen {
         if !s.descriptions.is_empty() {
             assert!(
@@ -736,6 +934,11 @@ fn each_rows_texts_are_pushed_under_it_in_reading_order() {
                 s.descriptions
             );
         }
+    }
+    // A failed hook's line and a reminder's are `<button>`s, named by
+    // their text (U22e), so their texts have no node of their own.
+    for key in ["pill:s-hook/label", "pill:s-reminder/label"] {
+        assert!(!seen.iter().any(|s| s.key == key), "{key}");
     }
 }
 
@@ -1003,12 +1206,17 @@ fn the_chromes_other_states_have_their_texts() {
     draw(vcx);
     let stderr = "lint: 3 errors\nsrc/a.ts:1\nsrc/b.ts:2\nsrc/c.ts:3";
 
-    // Shut, a reminder and a compaction show no body, so it has no node.
+    // Shut, a reminder and a compaction show no body, so it has no node;
+    // the compaction's own line (U22f4a1) has its node shut or open.
     // The hook's reason shows its first lines (`line-clamp-3`), and its
     // `<div>` holds the whole stderr, so the node does too.
     let t = texts(&view, vcx);
     assert!(!t.contains_key("pill:s-reminder/body"), "{t:?}");
-    assert!(!t.keys().any(|k| k.starts_with("pill:s-compact/")), "{t:?}");
+    let shut: Vec<&String> = t
+        .keys()
+        .filter(|k| k.starts_with("pill:s-compact/"))
+        .collect();
+    assert_eq!(shut, ["pill:s-compact/label"], "{t:?}");
     assert_eq!(
         t.get("pill:s-hook/reason").map(String::as_str),
         Some(stderr)
@@ -1119,4 +1327,194 @@ fn a_badges_title_is_its_tooltip_too() {
             "{selector}: not the bubble's"
         );
     }
+}
+
+/// Every text the rows push, by key: its plan's descriptions joined by
+/// `|`, the described ones only.
+fn descriptions(
+    view: &Entity<TranscriptView>,
+    vcx: &mut VisualTestContext,
+) -> BTreeMap<String, String> {
+    rows_pushes(view, vcx)
+        .into_iter()
+        .flat_map(|(_, pushes)| pushes)
+        .filter_map(|p| {
+            let d: Vec<&str> = p
+                .plan
+                .nodes()
+                .iter()
+                .filter_map(|n| n.description())
+                .collect();
+            (!d.is_empty()).then(|| (p.key().to_owned(), d.join("|")))
+        })
+        .collect()
+}
+
+#[test]
+fn the_pills_timed_texts_follow_the_clock() {
+    // U22f4a1: a rate limit's "· resets <clock>" and its countdown
+    // (SystemPill.tsx:670-684), and a reset's time, described by its full
+    // date (:481-485). They read the clock and the local zone, so the
+    // golden has none; here each is the text the pill draws.
+    let mut cx = test_app();
+    let src = StateSource::new(pills_state(true));
+    let (view, vcx) = open(&mut cx, &src, "pills");
+    view.update(vcx, |v, cx| v.set_a11y_always(true, cx));
+    draw(vcx);
+    let now = DEMO_START_MS + 9e6;
+    let info = warning(Some(now / 1000. + 7_200.));
+    let reset = rate_limit::live_reset(&info);
+    let clock = rate_limit::format_reset_clock(reset.expect("a reset")).expect("a clock");
+    let at = claudius_core::js_date::date_parse(RESET_TS).expect("a time") as f64;
+    let t = texts(&view, vcx);
+    assert_eq!(
+        t.get("pill:s-warn/resets").map(String::as_str),
+        Some(format!("\u{b7} resets {clock}").as_str())
+    );
+    let countdown = rate_limit::pill_countdown(&info, reset, now).expect("a countdown");
+    assert_eq!(
+        t.get("pill:s-warn/countdown").map(String::as_str),
+        Some(countdown.as_str())
+    );
+    assert_eq!(
+        t.get("pill:s-warn/until").map(String::as_str),
+        Some("until reset")
+    );
+    let stamp = message_stamp(at, now, false).expect("a stamp");
+    assert_eq!(
+        t.get("pill:s-reset/stamp").map(String::as_str),
+        Some(format!("\u{b7} {stamp}").as_str())
+    );
+    let d = descriptions(&view, vcx);
+    assert_eq!(
+        d.get("pill:s-reset/stamp").map(String::as_str),
+        message_full_stamp(at).as_deref()
+    );
+    // The time is "today"'s as the view's clock has it (`new Date()`):
+    // two days on, it has its date, here and when the view follows the
+    // executor's clock (the app sets no clock of its own).
+    view.update(vcx, |v, cx| v.set_now(at + 2. * 86_400_000., cx));
+    draw(vcx);
+    let dated = message_stamp(at, at + 2. * 86_400_000., false).expect("a stamp");
+    assert_ne!(dated, stamp);
+    assert_eq!(
+        texts(&view, vcx)
+            .get("pill:s-reset/stamp")
+            .map(String::as_str),
+        Some(format!("\u{b7} {dated}").as_str())
+    );
+    view.update(vcx, |v, cx| {
+        v.follow_executor_clock(at + 2. * 86_400_000., cx)
+    });
+    draw(vcx);
+    assert_eq!(
+        texts(&view, vcx)
+            .get("pill:s-reset/stamp")
+            .map(String::as_str),
+        Some(format!("\u{b7} {dated}").as_str())
+    );
+    view.update(vcx, |v, cx| v.set_now(now, cx));
+    draw(vcx);
+    // A hard stop that has reset: no countdown, the note (:757-762).
+    assert_eq!(
+        t.get("pill:s-was/steps").map(String::as_str),
+        Some(rate_limit::LIMIT_RESET_NOTICE)
+    );
+    assert!(!t.contains_key("pill:s-was/countdown"), "{t:?}");
+    // A second on, the countdown's node reads what the pill draws then.
+    view.update(vcx, |v, cx| v.set_now(now + 1_000., cx));
+    draw(vcx);
+    let later = rate_limit::pill_countdown(&info, reset, now + 1_000.).expect("a countdown");
+    assert_ne!(later, countdown);
+    let t = texts(&view, vcx);
+    assert_eq!(
+        t.get("pill:s-warn/countdown").map(String::as_str),
+        Some(later.as_str())
+    );
+    assert!(
+        vcx.debug_bounds(leak(format!("rate-limit-pill-countdown:{later}")))
+            .is_some()
+    );
+}
+
+fn leak(s: String) -> &'static str {
+    s.leak()
+}
+
+#[test]
+fn a_pills_titles_are_tooltips_too() {
+    // U22f4a1: the count's `title` (SystemPill.tsx:238) and the reset
+    // time's (:482) show on a hover, as a browser shows a `title`. (The
+    // earlier transcript's path had its tooltip already.)
+    let mut cx = test_app();
+    let src = StateSource::new(pills_state(true));
+    let (_, vcx) = open(&mut cx, &src, "pills");
+    let at = claudius_core::js_date::date_parse(RESET_TS).expect("a time") as f64;
+    let full = message_full_stamp(at).expect("a date");
+    for (selector, title) in [
+        (
+            "pill-count",
+            "Repeated 3\u{d7} in a row (collapsed)".to_owned(),
+        ),
+        ("reset-stamp", full),
+    ] {
+        let tooltip = leak(format!("tooltip: {title}"));
+        assert!(vcx.debug_bounds(tooltip).is_none(), "{selector}");
+        hover(vcx, selector);
+        assert!(vcx.debug_bounds(tooltip).is_some(), "{selector}'s tooltip");
+    }
+}
+
+#[test]
+fn turning_the_pills_nodes_on_moves_nothing() {
+    // U22f4a1: each pill's texts are wrapped where they are drawn, and the
+    // wrapper lays out as its text.
+    let mut cx = test_app();
+    let src = StateSource::new(pills_state(true));
+    let (view, vcx) = open(&mut cx, &src, "pills");
+    let rows = view.read_with(vcx, |v, _| v.transcript().rows.len());
+    let bounds = |view: &Entity<TranscriptView>,
+                  vcx: &mut VisualTestContext|
+     -> Vec<Option<Bounds<Pixels>>> {
+        let mut out = Vec::new();
+        for item_ix in 0..rows {
+            view.read_with(vcx, |v, _| {
+                v.list_state().scroll_to(ListOffset {
+                    item_ix,
+                    offset_in_item: px(0.),
+                })
+            });
+            draw(vcx);
+            out.push(view.read_with(vcx, |v, _| v.list_state().bounds_for_item(item_ix)));
+            for sel in [
+                "pill",
+                "pill-count",
+                "compaction-divider",
+                "compact-earlier-saved",
+                "compact-earlier-path",
+                "compact-earlier-history-link",
+                "reset-divider",
+                "reset-stamp",
+                "rate-limit-pill",
+                "rate-limit-resets",
+                "rate-limit-pill-countdown",
+                "rate-limit-overage",
+                "rate-limit-burn",
+                "rate-limit-threshold",
+                "rate-limit-upgrade",
+                "rate-limit-credits",
+                "refusal-pill",
+            ] {
+                out.push(vcx.debug_bounds(sel));
+            }
+        }
+        out
+    };
+    let off = bounds(&view, vcx);
+    view.update(vcx, |v, cx| v.set_a11y_always(true, cx));
+    draw(vcx);
+    let on = bounds(&view, vcx);
+    assert!(stats(&view, vcx).built > 20, "{:?}", stats(&view, vcx));
+    assert_eq!(on, off);
+    assert!(off.iter().flatten().count() > rows * 3);
 }

@@ -17,6 +17,7 @@ use super::{
 use crate::dms::{Dm, NewDm};
 use crate::page::{Chat, CommunityPage};
 use claudius_gpui_theme::fonts;
+use claudius_gpui_theme::tracking::{TRACKING_WIDER, tracked};
 
 impl CommunityScreen {
     /// The "+" (`community-dm-new`): disabled (`opacity-40`) unless
@@ -515,11 +516,15 @@ impl CommunityScreen {
                 selector,
             )
         };
-        let label = |text: &str| {
-            div()
-                .text_size(px(11.))
-                .text_color(muted)
-                .child(text.to_uppercase())
+        // `block text-[11px] uppercase tracking-wider text-muted`
+        // (NewDMModal.tsx:83, :94), the letters `0.05em` apart (U16d4). The
+        // text is tagged `selector` in a row of its own, so its box is the
+        // text's, not the card's width.
+        let label = |selector: &str, text: &str| {
+            div().flex().text_size(px(11.)).text_color(muted).child(tag(
+                div().child(tracked(text.to_uppercase(), TRACKING_WIDER)),
+                selector,
+            ))
         };
         let peer: AnyElement = match inputs {
             Some(n) => field(
@@ -602,9 +607,9 @@ impl CommunityScreen {
                             .control(false),
                     ),
             )
-            .child(label("To"))
+            .child(label("community-new-dm-peer-label", "To"))
             .child(peer)
-            .child(label("Message").mt(px(12.)))
+            .child(label("community-new-dm-body-label", "Message").mt(px(12.)))
             .child(body)
             .children(err)
             .child(

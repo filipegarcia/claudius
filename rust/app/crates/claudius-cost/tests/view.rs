@@ -3,8 +3,9 @@
 //! account scope, the limits panel), the clicks (the toggles, the sort and
 //! the pager, Refresh, Refresh prices, the links), the 30 s poll, typing
 //! and saving the limits (the `cc-parity-2.1.214-tool-caps` and
-//! `cc-parity-2.1.245-loops-breakdown` e2e specs), and the unmount.
-//! macOS (the CoreText text system).
+//! `cc-parity-2.1.245-loops-breakdown` e2e specs), the unmount, and the
+//! header's two toggles on the TS's lines (U14a1). macOS (the CoreText text
+//! system).
 
 #![cfg(target_os = "macos")]
 
@@ -502,4 +503,159 @@ fn without_a_cwd_the_limits_say_so() {
     ui.click("cost-view-limits");
     assert!(ui.drawn("limits-no-workspace"));
     assert_eq!(ui.count(|c| matches!(c, Call::Limits(_))), 0);
+}
+
+// ---- U14a1: the header's two toggles on the TS's lines ---------------------
+
+/// Where GPUI's 2x edge snap puts an absolute `y` (gpui-pre `taffy.rs`:
+/// each box's edges are rounded to device pixels, midpoints toward zero).
+fn snap(y: f32) -> f32 {
+    let d = y * 2.;
+    let r = if d.fract() == 0.5 {
+        d.trunc()
+    } else {
+        d.round()
+    };
+    r / 2.
+}
+
+/// The header's boxes against Chromium's; each miss is a line in `wrong`.
+struct Boxes<'a> {
+    ui: &'a mut Ui,
+    wrong: Vec<String>,
+}
+
+impl Boxes<'_> {
+    fn bounds(&mut self, selector: &str) -> gpui::Bounds<gpui::Pixels> {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.ui
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+    }
+
+    /// `selector`'s top below `parent`'s and its height: Chromium's
+    /// (fractional, a line or a box centered in the header) where GPUI's
+    /// 2x snap puts its edges.
+    fn at(&mut self, selector: &str, parent: &str, top: f32, height: f32) {
+        let (b, p) = (self.bounds(selector), self.bounds(parent));
+        let p_top = f32::from(p.top());
+        let (y0, y1) = (snap(p_top + top), snap(p_top + top + height));
+        let want = (y0 - p_top, y1 - y0);
+        let got = (f32::from(b.top() - p.top()), f32::from(b.size.height));
+        if got != want {
+            self.wrong.push(format!(
+                "{selector} in {parent}: top {}, h {}; want top {}, h {} (Chromium {top}, {height})",
+                got.0, got.1, want.0, want.1
+            ));
+        }
+    }
+
+    /// `selector`'s left edge `gap` px right of `prev`'s right edge.
+    fn after(&mut self, selector: &str, prev: &str, gap: f32) {
+        let got = f32::from(self.bounds(selector).left() - self.bounds(prev).right());
+        if got != gap {
+            self.wrong
+                .push(format!("{selector} after {prev}: {got}; want {gap}"));
+        }
+    }
+
+    /// `selector`'s left edge `left` px right of `parent`'s.
+    fn left(&mut self, selector: &str, parent: &str, left: f32) {
+        let got = f32::from(self.bounds(selector).left() - self.bounds(parent).left());
+        if got != left {
+            self.wrong
+                .push(format!("{selector} in {parent}: left {got}; want {left}"));
+        }
+    }
+
+    /// `selector`'s right edge `right` px left of `parent`'s.
+    fn right(&mut self, selector: &str, parent: &str, right: f32) {
+        let got = f32::from(self.bounds(parent).right() - self.bounds(selector).right());
+        if got != right {
+            self.wrong
+                .push(format!("{selector} in {parent}: right {got}; want {right}"));
+        }
+    }
+
+    /// `selector`'s width, at most 1 px over Chromium's (a text's box:
+    /// CoreText's shaping, rounded up to the device pixel and snapped).
+    fn width(&mut self, selector: &str, width: f32) {
+        let got = f32::from(self.bounds(selector).size.width);
+        if !(width..width + 1.).contains(&got) {
+            self.wrong
+                .push(format!("{selector}: w {got}; want {width} (+1)"));
+        }
+    }
+}
+
+/// U14a1: the header's two segmented toggles, the view toggle (page.tsx:82,
+/// `ml-2 inline-flex items-center rounded-md border p-0.5 text-[10px]`) and
+/// the ScopeToggle (:108, ScopeToggle.tsx:36, the same classes), every
+/// number Chromium's (headless Chromium over the classes, Tailwind v4's
+/// preflight and Geist; `par/cl-MEM3/scratch/measure/header.out` frame C,
+/// `par/cl-TOGGLE/scratch/measure/headers.out`):
+/// - `text-[10px]` sets no line, so both keep the header's `text-xs`
+///   unitless `calc(1 / 0.75)`, 13.33 px at 10 px (not 14). Their buttons
+///   (:83-105, ScopeToggle.tsx:49, :63, `px-2 py-0.5 font-medium`) are
+///   17.33 px, 8.83 down the 36 px header (page.tsx:75); the toggles 23.33
+///   px, 5.83 down. Both where GPUI's 2x snap puts Chromium's edges: 9..26
+///   and 6..29.
+/// - the rest of the header was already on the TS's lines (`text-xs`, 16
+///   px): Chat (:76) 9.5 px down; Refresh (:121, `border px-2 py-0.5`) 22
+///   px, 6.5 down.
+/// - across: `gap-3` and `ml-2` between the toggles; each toggle's buttons
+///   3 px inside it (its border and `p-0.5`) and side by side, each its
+///   text and `px-2`; a text's box +1 px at most (GPUI rounds a text's
+///   width up).
+#[test]
+fn the_headers_toggles_are_on_the_ts_s_lines() {
+    let head = "cost-header";
+    let view = [
+        ("cost-view", 5.828_125, 23.328_125),
+        ("cost-view-spend", 8.828_125, 17.328_125),
+        ("cost-view-limits", 8.828_125, 17.328_125),
+        ("cost-back", 9.5, 16.),
+        ("cost-refresh", 6.5, 22.),
+    ];
+    let scope = [
+        ("cost-scope", 5.828_125, 23.328_125),
+        ("cost-scope-workspace", 8.828_125, 17.328_125),
+        ("cost-scope-account", 8.828_125, 17.328_125),
+    ];
+    let mut wrong = Vec::new();
+    // Spend, Workspace picked; then Account; then Limits (no ScopeToggle).
+    for step in 0..3 {
+        let mut app = app();
+        let mut ui = open(&mut app, FixtureCostData::demo());
+        match step {
+            1 => ui.click("cost-scope-account"),
+            2 => ui.click("cost-view-limits"),
+            _ => {}
+        }
+        let mut b = Boxes {
+            ui: &mut ui,
+            wrong: Vec::new(),
+        };
+        b.at(head, "cost-screen", 0., 36.);
+        let boxes = if step == 2 { &[][..] } else { &scope[..] };
+        for &(sel, top, height) in view.iter().chain(boxes) {
+            b.at(sel, head, top, height);
+        }
+        if step == 0 {
+            b.left("cost-view-spend", "cost-view", 3.);
+            b.after("cost-view-limits", "cost-view-spend", 0.);
+            b.right("cost-view-limits", "cost-view", 3.);
+            b.width("cost-view-spend", 46.062_5);
+            b.width("cost-view-limits", 44.328_125);
+            b.after("cost-scope", "cost-view", 12. + 8.);
+            b.left("cost-scope-workspace", "cost-scope", 3.);
+            b.after("cost-scope-account", "cost-scope-workspace", 0.);
+            b.right("cost-scope-account", "cost-scope", 3.);
+            b.width("cost-scope-workspace", 68.437_5);
+            b.width("cost-scope-account", 55.031_25);
+        }
+        wrong.append(&mut b.wrong);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

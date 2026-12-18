@@ -5,8 +5,9 @@
 //! "loading…", a failed save's banner through the rollback read, the
 //! scope toggle and file buttons, the Auto mode tab (its read, typing and
 //! blur, Keep built-in rules, classify-all-shell, the reset confirm), the
-//! recent denials, the error state, the Chat link and the unmount.
-//! macOS (the CoreText text system).
+//! recent denials, the error state, the Chat link, the unmount, and the
+//! header and its scope toggle on the TS's lines (U13g5). macOS (the
+//! CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -794,4 +795,213 @@ fn a_press_on_the_text_doesn_t_resize() {
     // A drag in the textarea itself (a text selection) leaves the height.
     ui.drag_by("auto-mode-allow", 30.);
     assert_eq!(ui.height("auto-mode-allow"), 80.);
+}
+
+// ---- U13g5: the header and its ScopeToggle on the TS's lines ----------------
+
+/// Where GPUI's 2x edge snap puts an absolute `y` (gpui-pre `taffy.rs`:
+/// each box's edges are rounded to device pixels, midpoints toward zero).
+fn snap(y: f32) -> f32 {
+    let d = y * 2.;
+    let r = if d.fract() == 0.5 {
+        d.trunc()
+    } else {
+        d.round()
+    };
+    r / 2.
+}
+
+/// The header's boxes against Chromium's; each miss is a line in `wrong`.
+struct Boxes<'a> {
+    ui: &'a mut Ui,
+    wrong: Vec<String>,
+}
+
+impl Boxes<'_> {
+    fn bounds(&mut self, selector: &str) -> gpui::Bounds<gpui::Pixels> {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.ui
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+    }
+
+    /// `selector`'s top below `parent`'s and its height: Chromium's
+    /// (fractional, a line or a box centered in the header) where GPUI's
+    /// 2x snap puts its edges.
+    fn at(&mut self, selector: &str, parent: &str, top: f32, height: f32) {
+        let (b, p) = (self.bounds(selector), self.bounds(parent));
+        let p_top = f32::from(p.top());
+        let (y0, y1) = (snap(p_top + top), snap(p_top + top + height));
+        let want = (y0 - p_top, y1 - y0);
+        let got = (f32::from(b.top() - p.top()), f32::from(b.size.height));
+        if got != want {
+            self.wrong.push(format!(
+                "{selector} in {parent}: top {}, h {}; want top {}, h {} (Chromium {top}, {height})",
+                got.0, got.1, want.0, want.1
+            ));
+        }
+    }
+
+    /// `selector`'s left edge `gap` px right of `prev`'s right edge.
+    fn after(&mut self, selector: &str, prev: &str, gap: f32) {
+        let got = f32::from(self.bounds(selector).left() - self.bounds(prev).right());
+        if got != gap {
+            self.wrong
+                .push(format!("{selector} after {prev}: {got}; want {gap}"));
+        }
+    }
+
+    /// `selector`'s left edge `left` px right of `parent`'s.
+    fn left(&mut self, selector: &str, parent: &str, left: f32) {
+        let got = f32::from(self.bounds(selector).left() - self.bounds(parent).left());
+        if got != left {
+            self.wrong
+                .push(format!("{selector} in {parent}: left {got}; want {left}"));
+        }
+    }
+
+    /// `selector`'s right edge `right` px left of `parent`'s.
+    fn right(&mut self, selector: &str, parent: &str, right: f32) {
+        let got = f32::from(self.bounds(parent).right() - self.bounds(selector).right());
+        if got != right {
+            self.wrong
+                .push(format!("{selector} in {parent}: right {got}; want {right}"));
+        }
+    }
+
+    /// `selector`'s width, at most 1 px over Chromium's (a text's box:
+    /// CoreText's shaping, rounded up to the device pixel and snapped).
+    fn width(&mut self, selector: &str, width: f32) {
+        let got = f32::from(self.bounds(selector).size.width);
+        if !(width..width + 1.).contains(&got) {
+            self.wrong
+                .push(format!("{selector}: w {got}; want {width} (+1)"));
+        }
+    }
+}
+
+/// U13g5: the header (page.tsx:118-127, `flex h-9 items-center gap-3
+/// border-b px-4 text-xs`) and its ScopeToggle (ScopeToggle.tsx:32-72),
+/// every number Chromium's (headless Chromium over the classes, Tailwind
+/// v4's preflight and Geist; `par/cl-TOGGLE/scratch/measure/headers.out`),
+/// where GPUI's own line is 1.618 times the text:
+/// - the header 36 px. Chat (:119, its icon and text `gap-1`), the `·`
+///   (:122), "Permissions" (:123), the error (:125) and "loading…" (:126)
+///   are `text-xs`'s 16 px lines, 9.5 px down.
+/// - the ScopeToggle (:124, ScopeToggle.tsx:36, `ml-2 inline-flex
+///   items-center rounded-md border p-0.5 text-[10px]`): `text-[10px]`
+///   sets no line, so it keeps `text-xs`'s unitless `calc(1 / 0.75)`,
+///   13.33 px at 10 px. Its radios (:49, :63, `px-2 py-0.5 font-medium`)
+///   are 17.33 px, 8.83 down; the toggle 23.33 px, 5.83 down. Both where
+///   GPUI's 2x snap puts Chromium's edges: 9..26 and 6..29.
+/// - across: Chat 16 px in (`px-4`); `gap-3` between the pieces, 8 px more
+///   before the toggle (`ml-2`) and 12 more before the error and
+///   "loading…" (`ml-3`); the radios 3 px inside the toggle (its border
+///   and `p-0.5`) and side by side, each its text and `px-2`; a text's box
+///   +1 px at most (GPUI rounds a text's width up).
+#[test]
+fn the_header_and_its_scope_toggle_are_on_the_ts_s_lines() {
+    let (toggle, ws, acct) = (
+        "permissions-scope-toggle",
+        "permissions-scope-workspace",
+        "permissions-scope-account",
+    );
+    // Workspace picked.
+    let mut wrong = header_boxes(FixturePermissionsData::demo(), |_| {}, &[]);
+    // Account picked.
+    wrong.extend(header_boxes(
+        FixturePermissionsData::demo(),
+        |ui| ui.click(acct),
+        &[],
+    ));
+    // A failed read: its error.
+    let data = FixturePermissionsData::demo();
+    data.fail_rules(Some("HTTP 500"));
+    wrong.extend(header_boxes(
+        data,
+        |_| {},
+        &[("permissions-error", 9.5, 16.)],
+    ));
+    // "loading…".
+    let data = FixturePermissionsData::demo();
+    data.hold(Gate::Rules);
+    wrong.extend(header_boxes(
+        data,
+        |_| {},
+        &[("permissions-loading", 9.5, 16.)],
+    ));
+
+    // Across, in the demo, failed and loading.
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    let mut b = Boxes {
+        ui: &mut ui,
+        wrong: Vec::new(),
+    };
+    b.left("permissions-chat-link", "permissions-header", 16.);
+    b.width("permissions-chat-link", 44.031_25);
+    b.width("permissions-dot", 2.421_875);
+    b.width("permissions-title", 68.078_125);
+    b.after("permissions-dot", "permissions-chat-link", 12.);
+    b.after("permissions-title", "permissions-dot", 12.);
+    b.after(toggle, "permissions-title", 12. + 8.);
+    b.left(ws, toggle, 3.);
+    b.after(acct, ws, 0.);
+    b.right(acct, toggle, 3.);
+    b.width(ws, 68.437_5);
+    b.width(acct, 55.031_25);
+    wrong.append(&mut b.wrong);
+    let mut app = self::app();
+    let data = FixturePermissionsData::demo();
+    data.fail_rules(Some("HTTP 500"));
+    let mut ui = open(&mut app, data);
+    let mut b = Boxes {
+        ui: &mut ui,
+        wrong: Vec::new(),
+    };
+    b.after("permissions-error", toggle, 12. + 12.);
+    wrong.append(&mut b.wrong);
+    let mut app = self::app();
+    let data = FixturePermissionsData::demo();
+    data.hold(Gate::Rules);
+    let mut ui = open(&mut app, data);
+    let mut b = Boxes {
+        ui: &mut ui,
+        wrong: Vec::new(),
+    };
+    b.after("permissions-loading", toggle, 12. + 12.);
+    wrong.append(&mut b.wrong);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The header's boxes on the page over `data` after `act`: every piece's
+/// top and height against Chromium's, and `more`'s.
+fn header_boxes(
+    data: FixturePermissionsData,
+    act: impl FnOnce(&mut Ui),
+    more: &[(&str, f32, f32)],
+) -> Vec<String> {
+    let head = "permissions-header";
+    // Chromium's (top, height) of each piece in the header.
+    let lines = [
+        ("permissions-chat-link", 9.5, 16.),
+        ("permissions-dot", 9.5, 16.),
+        ("permissions-title", 9.5, 16.),
+        ("permissions-scope-toggle", 5.828_125, 23.328_125),
+        ("permissions-scope-workspace", 8.828_125, 17.328_125),
+        ("permissions-scope-account", 8.828_125, 17.328_125),
+    ];
+    let mut app = app();
+    let mut ui = open(&mut app, data);
+    act(&mut ui);
+    let mut b = Boxes {
+        ui: &mut ui,
+        wrong: Vec::new(),
+    };
+    b.at(head, "permissions-screen", 0., 36.);
+    for &(sel, top, height) in lines.iter().chain(more) {
+        b.at(sel, head, top, height);
+    }
+    b.wrong
 }
