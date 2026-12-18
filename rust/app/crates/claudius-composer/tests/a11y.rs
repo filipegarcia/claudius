@@ -4,41 +4,36 @@
 //! Enter or Space, a mouse press on one leaves the focus in the box, the
 //! queue strip's rows, the suggestion chips, the footer's hints and
 //! notices, the pickers as ListBoxes of options with their selection,
-//! position and set size, the sudo card as a modal Dialog, and the two live
-//! regions ("Message queued.", the permission mode). The names are the TS
-//! markup's (PromptInput.tsx, QueueIndicator.tsx, the pickers,
-//! ModeSelector.tsx). macOS (the CoreText text system).
+//! position and set size, the sudo card as a modal Dialog, and the live
+//! regions ("Message queued.", toast). The names are the TS
+//! markup's (PromptInput.tsx, QueueIndicator.tsx, the pickers). macOS (the
+//! CoreText text system).
 //!
 //! The probe sees each element's own node, not the tree (U22c): what
 //! VoiceOver says, and which node it reports as focused, are U22b's.
 
 #![cfg(target_os = "macos")]
 
-use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_a11y::probe::{self, Snapshot};
 use claudius_a11y::{Live, Role};
 use claudius_chat::fixture::FixtureTranscripts;
-use claudius_chat::source::TranscriptChange;
-use claudius_client::effect::{FetchOutcome, FetchRequest};
-use claudius_client::state::ChatState;
 use claudius_composer::fixture::FixtureComposer;
 use claudius_composer::model::Menu;
 use claudius_composer::view::{
-    ATTACH_TITLE, INTERRUPT_TITLE, MODE_LIVE_ID, QUEUE_LIVE_ID, QUEUE_TITLE, SEND_ALL_TITLE,
-    SEND_TITLE, SUDO_LABEL,
+    ATTACH_TITLE, INTERRUPT_TITLE, QUEUE_LIVE_ID, QUEUE_TITLE, SEND_ALL_TITLE, SEND_TITLE,
+    SUDO_LABEL,
 };
 use claudius_composer::{ComposerTarget, ComposerView, SessionCall, rules};
 use claudius_gpui_theme::ThemeName;
-use futures::channel::{mpsc, oneshot};
 use gpui::{
     AppContext as _, Entity, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
     MouseButton, TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, px, size,
 };
 use gpui_apple::AppleTextSystem;
-use serde_json::{Value, json};
+use serde_json::json;
 
 const S1: &str = "a11y-s1";
 
@@ -1156,180 +1151,6 @@ fn message_queued_is_said_by_a_polite_live_region() {
     cx.executor().advance_clock(Duration::from_millis(200));
     settle(cx);
     assert_eq!(node(cx, QUEUE_LIVE_ID).value(), None);
-}
-
-/// A session whose permission mode the test sets.
-struct ModeTarget {
-    state: Mutex<ChatState>,
-    feed: Mutex<Vec<mpsc::UnboundedSender<TranscriptChange>>>,
-}
-
-impl ModeTarget {
-    fn new(mode: Option<&str>) -> Arc<ModeTarget> {
-        let mut s = ChatState::new("tab");
-        s.session_id = Some(S1.into());
-        s.ready = true;
-        s.permission_mode = mode.map(|m| json!(m));
-        Arc::new(ModeTarget {
-            state: Mutex::new(s),
-            feed: Mutex::new(Vec::new()),
-        })
-    }
-
-    /// The session's mode changes (the menu, Shift+Tab, another tab).
-    fn set_mode(&self, mode: &str) {
-        self.state.lock().unwrap().permission_mode = Some(json!(mode));
-        for f in self.feed.lock().unwrap().iter() {
-            f.unbounded_send(TranscriptChange {
-                session_id: S1.into(),
-            })
-            .ok();
-        }
-    }
-}
-
-impl ComposerTarget for ModeTarget {
-    fn read(&self, session_id: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
-        let s = self.state.lock().unwrap();
-        if s.session_id.as_deref() != Some(session_id) {
-            return false;
-        }
-        f(&s);
-        true
-    }
-
-    fn subscribe(&self) -> mpsc::UnboundedReceiver<TranscriptChange> {
-        let (tx, rx) = mpsc::unbounded();
-        self.feed.lock().unwrap().push(tx);
-        rx
-    }
-
-    fn call(&self, _session_id: &str, _call: SessionCall) -> oneshot::Receiver<Value> {
-        oneshot::channel().1
-    }
-
-    fn fetch(&self, _req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
-        let (tx, rx) = oneshot::channel();
-        let _ = tx.send(FetchOutcome::Response {
-            status: 200,
-            body: "{}".into(),
-        });
-        rx
-    }
-}
-
-fn words(mode: &str) -> String {
-    format!("Permission mode: {mode}")
-}
-
-#[test]
-fn a_permission_mode_change_is_said_by_a_polite_live_region() {
-    let mut app = app();
-    let t = ModeTarget::new(None);
-    let (view, mut cx) = open(&mut app, t.clone());
-    let cx = &mut cx;
-    // Without the host's words there is no region.
-    assert!(gone(cx, MODE_LIVE_ID));
-    assert!(!cx.update(|_, cx| view.read(cx).has_mode_words()));
-    view.update(cx, |v, cx| v.set_mode_words(Rc::new(words), cx));
-    settle(cx);
-    assert!(cx.update(|_, cx| view.read(cx).has_mode_words()));
-    // The region exists from the first render and stays empty until the
-    // mode changes: the mount is no change (ModeSelector.tsx:91-93,
-    // :120-127).
-    let live = node(cx, MODE_LIVE_ID);
-    assert_eq!(MODE_LIVE_ID, "mode-selector-announcement");
-    assert_eq!(live.role(), Some(Role::Status));
-    assert_eq!(live.live(), Some(Live::Polite));
-    assert_eq!(live.value(), None);
-    assert!(live.in_tree());
-    let b = live.bounds.expect("drawn");
-    assert_eq!((b.size.width, b.size.height), (px(1.), px(1.)));
-    // A session that hasn't said its mode is in `default`: `default` again
-    // is no change.
-    t.set_mode("default");
-    settle(cx);
-    assert_eq!(node(cx, MODE_LIVE_ID).value(), None);
-    t.set_mode("acceptEdits");
-    settle(cx);
-    assert_eq!(
-        node(cx, MODE_LIVE_ID).value(),
-        Some("Permission mode: acceptEdits")
-    );
-    assert_eq!(
-        cx.update(|_, cx| view.read(cx).mode_announcement().to_owned()),
-        "Permission mode: acceptEdits"
-    );
-    // A second change says the new mode; the text stays (no timer).
-    t.set_mode("plan");
-    settle(cx);
-    cx.executor().advance_clock(Duration::from_secs(60));
-    settle(cx);
-    assert_eq!(
-        node(cx, MODE_LIVE_ID).value(),
-        Some("Permission mode: plan")
-    );
-    // The "Message queued." region is its own node.
-    assert_eq!(node(cx, QUEUE_LIVE_ID).value(), None);
-}
-
-#[test]
-fn the_mode_region_goes_with_the_selector_and_a_new_mount_starts_silent() {
-    let mut app = app();
-    let t = ModeTarget::new(Some("plan"));
-    let (view, mut cx) = open(&mut app, t.clone());
-    let cx = &mut cx;
-    view.update(cx, |v, cx| v.set_mode_words(Rc::new(words), cx));
-    settle(cx);
-    // Mounted in `plan`: silent.
-    assert_eq!(node(cx, MODE_LIVE_ID).value(), None);
-    t.set_mode("auto");
-    settle(cx);
-    assert_eq!(
-        node(cx, MODE_LIVE_ID).value(),
-        Some("Permission mode: auto")
-    );
-    // Zen unmounts ModeSelector (StatusLine.tsx:675): no region, and a
-    // change meanwhile is not said when it comes back.
-    view.update(cx, |v, cx| v.set_mode_selector_shown(false, cx));
-    settle(cx);
-    assert!(gone(cx, MODE_LIVE_ID));
-    assert_eq!(
-        cx.update(|_, cx| view.read(cx).mode_announcement().to_owned()),
-        ""
-    );
-    t.set_mode("default");
-    settle(cx);
-    t.set_mode("acceptEdits");
-    settle(cx);
-    assert_eq!(
-        cx.update(|_, cx| view.read(cx).mode_announcement().to_owned()),
-        "",
-        "nothing is said while it is unmounted"
-    );
-    view.update(cx, |v, cx| v.set_mode_selector_shown(true, cx));
-    settle(cx);
-    assert_eq!(node(cx, MODE_LIVE_ID).value(), None, "a new mount");
-    t.set_mode("plan");
-    settle(cx);
-    assert_eq!(
-        node(cx, MODE_LIVE_ID).value(),
-        Some("Permission mode: plan")
-    );
-    // Leaving the chat page remounts PromptInput and the status line with
-    // it (U07n): silent again.
-    view.update_in(cx, |v, window, cx| {
-        v.remount(window, cx);
-        v.set_session(Some(S1), window, cx);
-    });
-    settle(cx);
-    assert_eq!(node(cx, MODE_LIVE_ID).value(), None, "remounted");
-    t.set_mode("auto");
-    settle(cx);
-    assert_eq!(
-        node(cx, MODE_LIVE_ID).value(),
-        Some("Permission mode: auto")
-    );
 }
 
 #[test]

@@ -120,12 +120,67 @@ pub fn trigger_title(meta: &ModeMeta) -> String {
     )
 }
 
+/// The element id of the permission mode's live region: the TS's
+/// `data-testid` (ModeSelector.tsx:121).
+pub const MODE_LIVE_ID: &str = "mode-selector-announcement";
+
 /// The `aria-live` announcement after a mode change (ModeSelector.tsx:95).
 pub fn announcement(meta: &ModeMeta) -> String {
     format!(
         "Permission mode: {} \u{2014} {}",
         meta.label, meta.description
     )
+}
+
+/// ModeSelector's `prevModeRef` and `announcement` (ModeSelector.tsx:91-97):
+/// nothing is said for the mode the selector mounts with, each later change
+/// says the new mode, and the text stays until the next change.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModeLive {
+    /// `prevModeRef`: the mode last seen (`None`: not mounted).
+    seen: Option<String>,
+    /// `announcement`.
+    said: String,
+}
+
+impl ModeLive {
+    /// The selector's `mode` prop this render. `say` words a mode's
+    /// announcement. `true` when the announcement changed.
+    pub fn observe(&mut self, mode: &str, say: impl FnOnce(&str) -> String) -> bool {
+        match &self.seen {
+            // The first render seeds the ref: the mount is no change.
+            None => {
+                self.seen = Some(mode.to_owned());
+                false
+            }
+            Some(prev) if prev == mode => false,
+            Some(_) => {
+                self.seen = Some(mode.to_owned());
+                let next = say(mode);
+                let changed = next != self.said;
+                self.said = next;
+                changed
+            }
+        }
+    }
+
+    /// The selector unmounted (zen, the page left): a new mount starts
+    /// silent, seeded with the mode it mounts with. `true` when there was
+    /// an announcement to drop.
+    pub fn unmount(&mut self) -> bool {
+        self.seen = None;
+        !std::mem::take(&mut self.said).is_empty()
+    }
+
+    /// The live region's text (empty until the first change).
+    pub fn said(&self) -> &str {
+        &self.said
+    }
+
+    /// Whether the selector is mounted (a mode was seen).
+    pub fn mounted(&self) -> bool {
+        self.seen.is_some()
+    }
 }
 
 /// The menu's header (ModeSelector.tsx:158).
@@ -150,4 +205,82 @@ pub fn menu(mode: &str, disabled_modes: &[String]) -> Vec<ModeOption> {
             active: meta.mode == mode,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ModeLive, announcement, trigger_meta};
+
+    fn say(mode: &str) -> String {
+        format!("Permission mode: {mode}")
+    }
+
+    #[test]
+    fn a_mode_is_announced_with_its_label_and_description() {
+        // ModeSelector.tsx:95 over PERMISSION_MODE_META (:12-49).
+        assert_eq!(
+            announcement(trigger_meta("acceptEdits")),
+            "Permission mode: Accept edits \u{2014} Auto-approve file edits, prompt for the rest"
+        );
+        assert_eq!(
+            announcement(trigger_meta("plan")),
+            "Permission mode: Plan \u{2014} Read-only \u{2014} produce a plan, no tool side effects"
+        );
+        // A mode the table doesn't list shows as `default` does.
+        assert_eq!(
+            announcement(trigger_meta("nope")),
+            "Permission mode: Default \u{2014} Prompt for risky tools"
+        );
+    }
+
+    #[test]
+    fn the_mount_is_silent_and_each_change_says_the_new_mode() {
+        let mut live = ModeLive::default();
+        assert!(!live.mounted());
+        // The first render is not "a change" (ModeSelector.tsx:91-93).
+        assert!(!live.observe("default", say));
+        assert!(live.mounted());
+        assert_eq!(live.said(), "");
+        // The same mode again: nothing.
+        assert!(!live.observe("default", say));
+        assert_eq!(live.said(), "");
+        assert!(live.observe("acceptEdits", say));
+        assert_eq!(live.said(), "Permission mode: acceptEdits");
+        // The text stays until the next change.
+        assert!(!live.observe("acceptEdits", say));
+        assert_eq!(live.said(), "Permission mode: acceptEdits");
+        assert!(live.observe("plan", say));
+        assert_eq!(live.said(), "Permission mode: plan");
+        // Back to the first mode is a change too.
+        assert!(live.observe("default", say));
+        assert_eq!(live.said(), "Permission mode: default");
+    }
+
+    #[test]
+    fn a_new_mount_starts_silent_with_the_mode_it_mounts_with() {
+        let mut live = ModeLive::default();
+        // Nothing to drop before a change.
+        live.observe("default", say);
+        assert!(!live.unmount());
+        assert!(!live.mounted());
+        live.observe("default", say);
+        live.observe("plan", say);
+        assert!(live.unmount());
+        assert_eq!(live.said(), "");
+        assert!(!live.mounted());
+        // Mounting in `plan` says nothing; leaving it does.
+        assert!(!live.observe("plan", say));
+        assert_eq!(live.said(), "");
+        assert!(live.observe("auto", say));
+        assert_eq!(live.said(), "Permission mode: auto");
+    }
+
+    #[test]
+    fn a_change_whose_words_are_the_same_reports_no_change() {
+        let mut live = ModeLive::default();
+        live.observe("a", |_| "same".into());
+        assert!(live.observe("b", |_| "same".into()));
+        assert!(!live.observe("c", |_| "same".into()));
+        assert_eq!(live.said(), "same");
+    }
 }

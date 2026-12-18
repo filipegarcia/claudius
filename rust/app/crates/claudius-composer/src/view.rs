@@ -48,9 +48,7 @@
 //! selection, position and set size (the editor keeps the focus; no
 //! `aria_active_descendant`, which GPUI only honours for a descendant of
 //! the focused node, and the editor is the pickers' sibling); the sudo card
-//! is a modal Dialog; the notices are live Status nodes; and the host's
-//! permission mode is announced as ModeSelector announces it
-//! ([`MODE_LIVE_ID`], [`ComposerView::set_mode_words`]).
+//! is a modal Dialog; and the notices are live Status nodes.
 //!
 //! Attachments (U07c) come in through the editor's paste hook
 //! (`Textarea::on_paste`: a clipboard image or copied files, else the text
@@ -117,8 +115,8 @@ mod fake_audio;
 mod live;
 mod voice;
 pub use fake_audio::FakeAudio;
+pub use live::QUEUE_LIVE_ID;
 use live::{KeepsFocus as _, sr_status};
-pub use live::{MODE_LIVE_ID, ModeLive, QUEUE_LIVE_ID};
 pub use voice::{
     AudioSource, Capture, DEFAULT_LANGUAGE, MicLook, VoiceLink, VoiceStream, mic_look,
 };
@@ -376,11 +374,6 @@ pub fn read_attach(a: Attach) -> Incoming {
 /// composer's controls while `window.context_stack()` holds it.
 pub const KEY_CONTEXT: &str = "Composer";
 
-/// A permission mode's announcement, worded by the host (ModeSelector's
-/// `Permission mode: ${meta.label} \u{2014} ${meta.description}`,
-/// ModeSelector.tsx:95; the labels are claudius-status's).
-pub type ModeWords = Rc<dyn Fn(&str) -> String>;
-
 /// The paperclip's `title` (PromptInput.tsx:2097): its tooltip and its name.
 pub const ATTACH_TITLE: &str = "Attach file \u{2014} images embed inline, other files are \
                                 inserted as @path mentions";
@@ -497,12 +490,6 @@ pub struct ComposerView {
     /// The live microphone, and the task waiting for it then reading it.
     capture: Option<Box<dyn Capture>>,
     capture_task: Option<Task<()>>,
-    /// ModeSelector's live region (U22g): its state, the host's wording
-    /// ([`Self::set_mode_words`]) and whether the selector is mounted
-    /// ([`Self::set_mode_selector_shown`]).
-    mode_live: ModeLive,
-    mode_words: Option<ModeWords>,
-    mode_shown: bool,
     _subs: Vec<Subscription>,
     _listen: Task<()>,
 }
@@ -638,9 +625,6 @@ impl ComposerView {
             voice_stream: None,
             capture: None,
             capture_task: None,
-            mode_live: ModeLive::default(),
-            mode_words: None,
-            mode_shown: true,
             _subs: vec![
                 on_edit,
                 on_sudo,
@@ -768,8 +752,6 @@ impl ComposerView {
         self.focus_deps = ReadyDeps::default();
         self.menu_scroll = ScrollHandle::new();
         self.scrolled_to = None;
-        // ModeSelector unmounts with the page.
-        self.mode_live.unmount();
         // A new PromptInput reads `localStorage` again
         // (PromptInput.tsx:444); a drag in progress was the old one's.
         self.resize_drag = None;
@@ -780,69 +762,6 @@ impl ComposerView {
         self.editor.update(cx, |s, cx| s.set_value("", window, cx));
         self.sudo.update(cx, |s, cx| s.set_value("", window, cx));
         cx.notify();
-    }
-
-    /// How the host words a permission mode's announcement (U22g). With
-    /// it the composer draws ModeSelector's polite live region
-    /// ([`MODE_LIVE_ID`]): silent for the mode the selector mounts with,
-    /// then each change of the bound session's mode is said
-    /// (ModeSelector.tsx:91-97, :120-127).
-    pub fn set_mode_words(&mut self, words: ModeWords, cx: &mut Context<Self>) {
-        self.mode_words = Some(words);
-        self.follow_mode(cx);
-    }
-
-    /// Whether the host gave [`Self::set_mode_words`].
-    pub fn has_mode_words(&self) -> bool {
-        self.mode_words.is_some()
-    }
-
-    /// Whether ModeSelector is mounted (`!zen`, StatusLine.tsx:675). Its
-    /// unmount drops the announcement, and the next mount starts silent.
-    pub fn set_mode_selector_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
-        if self.mode_shown == shown {
-            return;
-        }
-        self.mode_shown = shown;
-        if shown {
-            self.follow_mode(cx);
-        } else if self.mode_live.unmount() {
-            cx.notify();
-        }
-    }
-
-    /// The permission mode's live region text (empty until a change).
-    pub fn mode_announcement(&self) -> &str {
-        self.mode_live.said()
-    }
-
-    /// The bound session's permission mode (`session.permissionMode`:
-    /// `default` until the session says).
-    fn permission_mode(&self) -> Option<String> {
-        let id = self.model.session_id()?;
-        let mut mode = String::from("default");
-        self.target.read(id, &mut |s| {
-            if let Some(m) = s.permission_mode.as_ref().and_then(|v| v.as_str()) {
-                mode = m.to_owned();
-            }
-        });
-        Some(mode)
-    }
-
-    /// ModeSelector's effect on its `mode` prop (ModeSelector.tsx:91).
-    fn follow_mode(&mut self, cx: &mut Context<Self>) {
-        if !self.mode_shown {
-            return;
-        }
-        let Some(words) = self.mode_words.clone() else {
-            return;
-        };
-        let Some(mode) = self.permission_mode() else {
-            return;
-        };
-        if self.mode_live.observe(&mode, |m| words(m)) {
-            cx.notify();
-        }
     }
 
     /// How the host answers the focus frame's checks (U07f; none: no
@@ -1539,7 +1458,6 @@ impl ComposerView {
     }
 
     fn reread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.follow_mode(cx);
         self.view = self.read_view();
         let outs = self.model.observe(&self.view);
         self.run(outs, window, cx);
@@ -1552,7 +1470,6 @@ impl ComposerView {
     /// command names off the same [`SessionView`], so they follow it here
     /// too ([`Composer::observe`]).
     fn on_session_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.follow_mode(cx);
         let view = self.read_view();
         if view != self.view {
             self.view = view;
@@ -3136,14 +3053,9 @@ impl Render for ComposerView {
                 }))
             })
             // ChatSurface's "Message queued." live region
-            // (ChatSurface.tsx:2318) and ModeSelector's
-            // (ModeSelector.tsx:120-127), both `sr-only`.
+            // (ChatSurface.tsx:2318), `sr-only`.
             .children(resize_listeners)
             .child(sr_status(QUEUE_LIVE_ID, self.model.announcement()))
-            .children(
-                (self.mode_shown && self.mode_words.is_some())
-                    .then(|| sr_status(MODE_LIVE_ID, self.mode_live.said())),
-            )
             .children(suggestions.map(|s| column(div().px(px(16.))).child(s)))
             .children(queue.map(|q| column(div().px(px(16.))).child(q)))
             .child(

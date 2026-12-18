@@ -1,16 +1,12 @@
 //! The composer's accessibility helpers (U22g): the visually hidden live
-//! regions and ModeSelector's announcement. The controls' focus ring is
+//! region and focus-keeping helper. The controls' focus ring is
 //! claudius-a11y's (`Ring`).
 //!
 //! - [`KeepsFocus`]: a mouse press on a control doesn't move the focus.
 //! - [`sr_status`]: `<div role="status" aria-live="polite"
-//!   className="sr-only">` (ChatSurface.tsx:2318, ModeSelector.tsx:120-127):
+//!   className="sr-only">` (ChatSurface.tsx:2318):
 //!   a 1 px clipped `Status` node whose value is the text, and no value
 //!   while the text is empty (clearing it announces nothing).
-//! - [`ModeLive`]: ModeSelector's `prevModeRef` and `announcement`
-//!   (ModeSelector.tsx:91-97): nothing is said for the mode the selector
-//!   mounts with, each later change says the new mode, and the text stays
-//!   until the next change.
 
 use claudius_a11y::{A11yExt as _, A11yExtra, Live, Role};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -22,9 +18,6 @@ use gpui_kit::{
 /// The element id of the "Message queued." live region: the TS's
 /// `data-testid` (ChatSurface.tsx:2318).
 pub const QUEUE_LIVE_ID: &str = "chat-live-announcer";
-/// The element id of the permission mode's live region: the TS's
-/// `data-testid` (ModeSelector.tsx:121).
-pub const MODE_LIVE_ID: &str = "mode-selector-announcement";
 
 /// A mouse press on a composer control leaves the focus where it is, as
 /// every press on one did before the controls became focusable (U22g): the
@@ -51,113 +44,4 @@ pub(super) fn sr_status(id: &'static str, text: &str) -> A11yExtra<Stateful<Div>
         .h(px(1.))
         .overflow_hidden()
         .a11y_live(Live::Polite)
-}
-
-/// ModeSelector's announcement state: see the [module docs](self).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ModeLive {
-    /// `prevModeRef`: the mode last seen (`None`: not mounted).
-    seen: Option<String>,
-    /// `announcement`.
-    said: String,
-}
-
-impl ModeLive {
-    /// The selector's `mode` prop this render. `say` words a mode's
-    /// announcement. `true` when the announcement changed.
-    pub fn observe(&mut self, mode: &str, say: impl FnOnce(&str) -> String) -> bool {
-        match &self.seen {
-            // The first render seeds the ref: the mount is no change.
-            None => {
-                self.seen = Some(mode.to_owned());
-                false
-            }
-            Some(prev) if prev == mode => false,
-            Some(_) => {
-                self.seen = Some(mode.to_owned());
-                let next = say(mode);
-                let changed = next != self.said;
-                self.said = next;
-                changed
-            }
-        }
-    }
-
-    /// The selector unmounted (zen, the page left): a new mount starts
-    /// silent, seeded with the mode it mounts with. `true` when there was
-    /// an announcement to drop.
-    pub fn unmount(&mut self) -> bool {
-        self.seen = None;
-        !std::mem::take(&mut self.said).is_empty()
-    }
-
-    /// The live region's text (empty until the first change).
-    pub fn said(&self) -> &str {
-        &self.said
-    }
-
-    /// Whether the selector is mounted (a mode was seen).
-    pub fn mounted(&self) -> bool {
-        self.seen.is_some()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::ModeLive;
-
-    fn say(mode: &str) -> String {
-        format!("Permission mode: {mode}")
-    }
-
-    #[test]
-    fn the_mount_is_silent_and_each_change_says_the_new_mode() {
-        let mut live = ModeLive::default();
-        assert!(!live.mounted());
-        // The first render is not "a change" (ModeSelector.tsx:91-93).
-        assert!(!live.observe("default", say));
-        assert!(live.mounted());
-        assert_eq!(live.said(), "");
-        // The same mode again: nothing.
-        assert!(!live.observe("default", say));
-        assert_eq!(live.said(), "");
-        assert!(live.observe("acceptEdits", say));
-        assert_eq!(live.said(), "Permission mode: acceptEdits");
-        // The text stays until the next change.
-        assert!(!live.observe("acceptEdits", say));
-        assert_eq!(live.said(), "Permission mode: acceptEdits");
-        assert!(live.observe("plan", say));
-        assert_eq!(live.said(), "Permission mode: plan");
-        // Back to the first mode is a change too.
-        assert!(live.observe("default", say));
-        assert_eq!(live.said(), "Permission mode: default");
-    }
-
-    #[test]
-    fn a_new_mount_starts_silent_with_the_mode_it_mounts_with() {
-        let mut live = ModeLive::default();
-        // Nothing to drop before a change.
-        live.observe("default", say);
-        assert!(!live.unmount());
-        assert!(!live.mounted());
-        live.observe("default", say);
-        live.observe("plan", say);
-        assert!(live.unmount());
-        assert_eq!(live.said(), "");
-        assert!(!live.mounted());
-        // Mounting in `plan` says nothing; leaving it does.
-        assert!(!live.observe("plan", say));
-        assert_eq!(live.said(), "");
-        assert!(live.observe("auto", say));
-        assert_eq!(live.said(), "Permission mode: auto");
-    }
-
-    #[test]
-    fn a_change_whose_words_are_the_same_reports_no_change() {
-        let mut live = ModeLive::default();
-        live.observe("a", |_| "same".into());
-        assert!(live.observe("b", |_| "same".into()));
-        assert!(!live.observe("c", |_| "same".into()));
-        assert_eq!(live.said(), "same");
-    }
 }

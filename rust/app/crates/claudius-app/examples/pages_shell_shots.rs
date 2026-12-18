@@ -5,7 +5,8 @@
 //! narrowest (800 x 600, the desktop app's minimum), drawn offscreen by
 //! gpui's headless Metal renderer (no window on screen, no Screen
 //! Recording grant). The scenes (`tests/support/page_scenes.rs`, shared
-//! with `tests/pages_shell.rs`): `/<ws>/skills`, `agents`, `hooks`,
+//! with `tests/pages_shell.rs`): the chat route with the status line and
+//! composer (U36e), `/<ws>/skills`, `agents`, `hooks`,
 //! `memory`, `permissions`, `keybindings`, `schedule`, `workspace`,
 //! `assets`, `/usage`, `/plugins`, `/release-notes`, `/welcome`, `/doctor`,
 //! `/settings`, and U24's new-workspace form and tile menu over the chat.
@@ -68,8 +69,9 @@ mod shots {
             || Ok(Some(Box::new(MetalHeadlessRenderer::new()?))),
         );
         cx.update(|cx| claudius_app::init(theme, cx));
-        let data = page_scenes::shell_data(scene);
-        let transcripts = page_scenes::transcripts();
+        let fixtures = page_scenes::shell_fixtures(scene);
+        let status = fixtures.status;
+        let composer = fixtures.composer;
         let (handle, shell): (AnyWindowHandle, Entity<Shell>) = cx.update(|cx| {
             gpui_kit::open_window(
                 WindowOptions {
@@ -85,8 +87,8 @@ mod shots {
                 |window, cx| {
                     cx.new(|cx| {
                         Shell::with_transcripts(
-                            data,
-                            transcripts,
+                            fixtures.data,
+                            fixtures.transcripts,
                             Appearance::Fixed(theme),
                             window,
                             cx,
@@ -95,7 +97,12 @@ mod shots {
                 },
             )
         })?;
-        cx.update(|cx| shell.update(cx, page_scenes::install));
+        cx.update(|cx| {
+            shell.update(cx, |s, cx| {
+                page_scenes::install(s, cx);
+                page_scenes::install_chat(s, status, composer, cx);
+            })
+        });
         draw(&mut cx, handle)?;
         cx.update(|cx| shell.update(cx, |s, cx| page_scenes::open(s, scene, cx)));
         draw(&mut cx, handle)?;

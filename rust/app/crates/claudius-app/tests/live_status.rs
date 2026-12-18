@@ -84,11 +84,11 @@ fn wait<T>(
     }
 }
 
-/// ModeSelector's live region (U22g): its value, `None` while it is silent
-/// or not drawn.
+/// ModeSelector's live region (U22g / U22g3): its value, `None` while it is
+/// silent or not drawn.
 fn mode_said(cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|window, _| {
-        claudius_a11y::probe::find(window, claudius_composer::view::MODE_LIVE_ID)
+        claudius_a11y::probe::find(window, claudius_status::view::MODE_LIVE_ID)
             .and_then(|n| n.value().map(str::to_owned))
     })
 }
@@ -181,9 +181,7 @@ fn the_status_line_runs_over_the_in_process_engine() {
     // polite and empty: the mount is no change (ModeSelector.tsx:91-93,
     // :120-127; the spec's first assertions)
     let live = cx
-        .update(|window, _| {
-            claudius_a11y::probe::find(window, claudius_composer::view::MODE_LIVE_ID)
-        })
+        .update(|window, _| claudius_a11y::probe::find(window, claudius_status::view::MODE_LIVE_ID))
         .expect("the mode's live region is drawn");
     assert_eq!(live.role(), Some(claudius_a11y::Role::Status));
     assert_eq!(live.live(), Some(claudius_a11y::Live::Polite));
@@ -230,6 +228,21 @@ fn the_status_line_runs_over_the_in_process_engine() {
     assert_eq!(
         mode_said(cx).as_deref(),
         Some("Permission mode: Accept edits \u{2014} Auto-approve file edits, prompt for the rest")
+    );
+
+    // U22g3: Shift+Tab cycles the mode through claudius-status and
+    // announces through its live region too.
+    assert!(shell.update_in(cx, |s, window, cx| s.shift_tab(true, false, window, cx)));
+    wait(
+        cx,
+        &shell,
+        "the trigger on auto after Shift+Tab",
+        |s, cx| (line(s, cx)?.mode.meta.mode == "auto").then_some(()),
+    );
+    settle(cx);
+    assert_eq!(
+        mode_said(cx).as_deref(),
+        Some("Permission mode: Auto \u{2014} Auto-approve with background safety checks")
     );
 
     // ── a turn: the working label, then idle with the done time

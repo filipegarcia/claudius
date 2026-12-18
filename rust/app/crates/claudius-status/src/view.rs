@@ -35,7 +35,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, A11yExtra, Live, Pressable as _, Role};
 use claudius_client::state::ChatState;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -45,7 +45,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, Context, Div, ElementId, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    IntoElement, MouseButton, ParentElement as _, Render, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, deferred, div, px,
 };
 
@@ -53,6 +53,7 @@ use crate::advisor::{self, AdvisorBadge};
 use crate::compact::{self, Compaction};
 use crate::line::{CtxLevel, RowItem, StatusLineModel, StatusProps, label_max_w, status_line};
 use crate::modes;
+pub use crate::modes::{MODE_LIVE_ID, ModeLive};
 use crate::more::{self, Probe};
 use crate::picker::{
     self, ContextSummary, ModelList, Pick, PickerInputs, StatusSettings, context_summary_from,
@@ -269,6 +270,8 @@ pub struct StatusLineView {
     probe_task: Option<Task<()>>,
     /// `session.advisorModel`.
     advisor_model: Option<String>,
+    /// ModeSelector's screen-reader live region (U22g / U22g3).
+    mode_live: ModeLive,
     /// Escape closes the open popover.
     _keys: Subscription,
     _listen: Task<()>,
@@ -326,6 +329,7 @@ impl StatusLineView {
             probe: Probe::default(),
             probe_task: None,
             advisor_model: None,
+            mode_live: ModeLive::default(),
             seams: Seams::default(),
             _keys: keys,
             _listen: listen,
@@ -485,6 +489,11 @@ impl StatusLineView {
     /// The props as last read, the host's parts in (`None`: no chat).
     pub fn props(&self) -> Option<&StatusProps> {
         self.props.as_ref()
+    }
+
+    /// The permission mode's live region text (empty until a change, U22g3).
+    pub fn mode_announcement(&self) -> &str {
+        self.mode_live.said()
     }
 
     /// The status line as it draws now.
@@ -799,6 +808,19 @@ impl StatusLineView {
             };
         }
         self.props = next;
+        // ModeSelector's live region (ModeSelector.tsx:91-97, :120-127, U22g3):
+        // silent for the mode it mounts with, announces each later change,
+        // and drops when unmounted (zen or no chat).
+        match &self.props {
+            Some(p) if !p.zen => {
+                self.mode_live.observe(&p.permission_mode, |m| {
+                    modes::announcement(modes::trigger_meta(m))
+                });
+            }
+            _ => {
+                self.mode_live.unmount();
+            }
+        }
         if self.props.is_none()
             && let Some(was) = self.open.take()
         {
@@ -1401,9 +1423,24 @@ fn mode_selector(
     div()
         .relative()
         .flex_none()
+        .child(mode_live_region(this.mode_live.said()))
         .child(trigger)
         .when(open, |d| d.child(mode_menu(this, c, cx)))
         .into_any_element()
+}
+
+/// ModeSelector's `sr-only` polite live region (ModeSelector.tsx:120-127, U22g3).
+fn mode_live_region(text: &str) -> A11yExtra<Stateful<Div>> {
+    let value: SharedString = text.to_owned().into();
+    div()
+        .id(MODE_LIVE_ID)
+        .role(Role::Status)
+        .when(!value.is_empty(), |d| d.aria_value(value))
+        .absolute()
+        .w(px(1.))
+        .h(px(1.))
+        .overflow_hidden()
+        .a11y_live(Live::Polite)
 }
 
 /// The open mode menu (`w-72`, under the trigger, right-aligned).

@@ -52,15 +52,16 @@ fn open(
     (w, h): (f32, f32),
 ) -> (VisualTestContext, Entity<Shell>) {
     app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
-    let data = page_scenes::shell_data(scene);
-    let transcripts = page_scenes::transcripts();
+    let fixtures = page_scenes::shell_fixtures(scene);
+    let status = fixtures.status;
+    let composer = fixtures.composer;
     let (handle, shell): (_, Entity<Shell>) = app
         .update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
                 cx.new(|cx| {
                     Shell::with_transcripts(
-                        data,
-                        transcripts,
+                        fixtures.data,
+                        fixtures.transcripts,
                         Appearance::Fixed(ThemeName::Dark),
                         window,
                         cx,
@@ -71,7 +72,12 @@ fn open(
         .unwrap();
     let mut cx = VisualTestContext::from_window(handle, app);
     cx.simulate_resize(size(px(w), px(h)));
-    cx.update(|_, cx| shell.update(cx, page_scenes::install));
+    cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            page_scenes::install(s, cx);
+            page_scenes::install_chat(s, status, composer, cx);
+        })
+    });
     settle(&mut cx);
     cx.update(|_, cx| shell.update(cx, |s, cx| page_scenes::open(s, scene, cx)));
     settle(&mut cx);
@@ -198,5 +204,51 @@ fn the_schedule_scene_reads_the_same_at_any_hour() {
                 "{minutes} min on: {k} isn't drawn"
             );
         }
+    }
+}
+
+/// The chat scene draws both the status line and the composer inside the
+/// full shell (U36e), at the default and narrowest window sizes.
+#[test]
+fn the_chat_scene_draws_status_line_and_composer() {
+    let scene = page_scenes::scenes()
+        .into_iter()
+        .find(|s| s.name == "chat")
+        .unwrap();
+    for window in [DEFAULT_SIZE, NARROW_SIZE] {
+        let (w, h) = window;
+        let mut app = app();
+        let (mut cx, shell) = open(&mut app, &scene, window);
+        let label = format!("chat at {w} x {h}");
+        assert!(
+            cx.read(|cx| shell.read(cx).status_view().is_some()),
+            "{label}: status_view not mounted"
+        );
+        assert!(
+            cx.read(|cx| shell.read(cx).composer().is_some()),
+            "{label}: composer not mounted"
+        );
+        let status = bounds(&mut cx, "status-line")
+            .unwrap_or_else(|| panic!("{label}: `status-line` isn't drawn"));
+        let composer = bounds(&mut cx, "composer")
+            .unwrap_or_else(|| panic!("{label}: `composer` isn't drawn"));
+        assert!(
+            status.size.width > px(0.) && status.size.height > px(0.),
+            "{label}: `status-line` is {:?}",
+            status.size
+        );
+        assert!(
+            composer.size.width > px(0.) && composer.size.height > px(0.),
+            "{label}: `composer` is {:?}",
+            composer.size
+        );
+        assert!(
+            status.bottom() < composer.top(),
+            "{label}: status line ({status:?}) should sit above composer ({composer:?})"
+        );
+        assert!(
+            composer.bottom() <= px(h + 0.5),
+            "{label}: composer ({composer:?}) runs past window bottom {h}"
+        );
     }
 }

@@ -26,8 +26,10 @@ mod shots {
     use claudius_app::nav::FocusLevel;
     use claudius_app::route::{Route, WorkspacePage};
     use claudius_app::shell::{Appearance, Shell};
+    use claudius_app::status::FixtureShellStatus;
     use claudius_chat::TranscriptSource;
     use claudius_chat::fixture::FixtureTranscripts;
+    use claudius_composer::fixture::FixtureComposer;
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, WindowBounds,
@@ -123,8 +125,12 @@ mod shots {
             || Ok(Some(Box::new(MetalHeadlessRenderer::new()?))),
         );
         cx.update(|cx| claudius_app::init(theme, cx));
-        let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
-        let transcripts: Arc<dyn TranscriptSource> = FixtureTranscripts::builtin();
+        let fixture = FixtureShellData::builtin();
+        let status = FixtureShellStatus::new(fixture.clone());
+        let data: Arc<dyn ShellData> = Arc::new(fixture);
+        let transcripts_fx = FixtureTranscripts::builtin();
+        let composer = FixtureComposer::builtin(transcripts_fx.clone(), None);
+        let transcripts: Arc<dyn TranscriptSource> = transcripts_fx;
         let (handle, shell): (AnyWindowHandle, Entity<Shell>) = cx.update(|cx| {
             gpui_kit::open_window(
                 WindowOptions {
@@ -139,13 +145,16 @@ mod shots {
                 cx,
                 |window, cx| {
                     cx.new(|cx| {
-                        Shell::with_transcripts(
+                        let mut shell = Shell::with_transcripts(
                             data,
                             transcripts,
                             Appearance::Fixed(theme),
                             window,
                             cx,
-                        )
+                        );
+                        shell.set_status_target(status, cx);
+                        shell.set_composer_target(composer, cx);
+                        shell
                     })
                 },
             )

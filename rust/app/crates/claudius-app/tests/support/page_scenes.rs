@@ -1,5 +1,6 @@
 //! The native pages inside the full shell (U36): every page's route over
-//! the bundled shell fixture and each page crate's demo data, plus U24's
+//! the bundled shell fixture and each page crate's demo data, the chat
+//! route with the status line and composer (U36e), plus U24's
 //! new-workspace form and tile menu open over the chat. Shared by
 //! `examples/pages_shell_shots.rs` (the PNGs) and `tests/pages_shell.rs`
 //! (the same scenes headless), each `#[path]`-including this file.
@@ -12,8 +13,12 @@ use std::sync::Arc;
 use claudius_app::data::{ShellData, WorkspaceList};
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::shell::Shell;
+use claudius_app::status::FixtureShellStatus;
 use claudius_chat::TranscriptSource;
 use claudius_chat::fixture::FixtureTranscripts;
+use claudius_composer::ComposerTarget;
+use claudius_composer::fixture::FixtureComposer;
+use claudius_status::StatusTarget;
 use gpui_kit::Context;
 
 /// The bundled fixture's first (and active) workspace, `claudius`.
@@ -65,6 +70,8 @@ fn page(name: &'static str, url: String, root: &str) -> Scene {
 pub fn scenes() -> Vec<Scene> {
     let ws = |p: &str| format!("/{W1}/{p}");
     vec![
+        // U36e: the chat route with both the status line and the composer.
+        page("chat", format!("/{W1}"), "composer"),
         page("skills", ws("skills"), "skills-screen"),
         page("agents", ws("agents"), "agents-screen"),
         page("hooks", ws("hooks"), "hooks-screen"),
@@ -118,6 +125,50 @@ pub fn shell_data(scene: &Scene) -> Arc<dyn ShellData> {
 /// over the chat).
 pub fn transcripts() -> Arc<dyn TranscriptSource> {
     FixtureTranscripts::builtin()
+}
+
+/// The shell fixture paired with the status line and composer targets
+/// `main.rs` mounts over it (U36e), so the chat route draws the status
+/// line above the transcript and the composer below it.
+pub struct ShellFixtures {
+    pub data: Arc<dyn ShellData>,
+    pub transcripts: Arc<dyn TranscriptSource>,
+    pub status: Arc<dyn StatusTarget>,
+    pub composer: Arc<dyn ComposerTarget>,
+}
+
+/// Builds the shared shell, transcript, status-line and composer fixtures
+/// for `scene` (U36e).
+pub fn shell_fixtures(scene: &Scene) -> ShellFixtures {
+    let fixture = if scene.url == "/welcome" {
+        let mut f = FixtureShellData::builtin().snapshot();
+        f.workspaces = WorkspaceList::default();
+        f.open_tabs.clear();
+        f.active_session.clear();
+        FixtureShellData::new(f)
+    } else {
+        FixtureShellData::builtin()
+    };
+    let status = FixtureShellStatus::new(fixture.clone());
+    let transcripts_fx = FixtureTranscripts::builtin();
+    let composer = FixtureComposer::builtin(transcripts_fx.clone(), None);
+    ShellFixtures {
+        data: Arc::new(fixture),
+        transcripts: transcripts_fx,
+        status,
+        composer,
+    }
+}
+
+/// Mounts the fixture status line and composer targets on `shell` (U36e).
+pub fn install_chat(
+    shell: &mut Shell,
+    status: Arc<dyn StatusTarget>,
+    composer: Arc<dyn ComposerTarget>,
+    cx: &mut Context<Shell>,
+) {
+    shell.set_status_target(status, cx);
+    shell.set_composer_target(composer, cx);
 }
 
 /// Gives the shell every page's demo data, as `main.rs` does over the
