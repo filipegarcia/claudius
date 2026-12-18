@@ -30,6 +30,9 @@ gpui-kit.workspace = true
 # The HTML preview's sanitizer (U08b): the parser gpui-base's text view uses
 # (same versions, already in the lock), so both read the same tree.
 html5ever = "0.27"
+# UAX #14 line-break opportunities for hanging trailing spaces (U08v), the
+# same segmenter gpui-pre and claudius-chat already pull into the lock.
+icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 # A preview's `data:image/` sources (servo's parser; in the lock through usvg).
 data-url = "0.3"
 # Sniffing a data image's bytes (only raster formats are drawn), their

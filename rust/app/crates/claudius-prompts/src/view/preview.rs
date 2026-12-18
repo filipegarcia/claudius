@@ -36,6 +36,7 @@ use gpui_kit::{
     StrikethroughStyle, Styled as _, StyledImage as _, StyledText, TextAlign, TextLayout, TextRun,
     UnderlineStyle, Window, WrappedLineLayout, div, img, px, relative, rgb,
 };
+use icu_segmenter::LineSegmenter;
 
 use super::preview_scroll::ExtentProbe;
 use super::preview_select::{Group, SelectDoc};
@@ -88,10 +89,14 @@ pub struct HtmlPreview {
     /// text (0 otherwise), by paragraph index: its box's minimum width, so
     /// the line's overflow is a box the pane's scroll measures (U08p).
     nowrap: Vec<f32>,
+    /// Pre-wrapped visual lines for simple paragraphs in a definite-width box
+    /// where GPUI's wrapper would break early on a hanging trailing space
+    /// (U08v), indexed by paragraph index (`None`: draw as one `StyledText`).
+    wrapped: Vec<Option<Vec<VisualLine>>>,
     /// The canvas's measured width, for the pane's sideways scroll (U08p).
     extent: ExtentProbe,
     /// The texts the last frame drew, in order (for the baseline tests).
-    texts: RefCell<Vec<(SharedString, TextLayout)>>,
+    texts: RefCell<Vec<(SharedString, Vec<TextLayout>)>>,
     /// The window's device scale on the last render/sync (gpui snaps line
     /// heights to it, U08u).
     scale: Cell<f32>,
@@ -120,6 +125,21 @@ pub struct DrawnText {
     pub first: f32,
     /// Its last line's.
     pub last: f32,
+    /// Its laid-out visual lines, top to bottom.
+    pub lines: Vec<String>,
+}
+
+/// One visual line of a pre-wrapped simple paragraph (U08v).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct VisualLine {
+    /// Byte range in the paragraph's flat text (`\n`-separated hard lines).
+    range: Range<usize>,
+    /// `true` when the line's non-space ink fits within the box (drawn with
+    /// `whitespace_nowrap` so its trailing space hangs); `false` when a single
+    /// unbreakable segment overflows (left to GPUI to break).
+    nowrap: bool,
+    /// `true` when a hard break (`<br>` / `\n`) precedes this line.
+    after_break: bool,
 }
 
 /// Where the draw is in the tree's resources (they're in walk order).
@@ -263,6 +283,10 @@ impl HtmlPreview {
                 });
             }
         });
+        // Simple paragraphs in a definite-width box: pre-wrap with hanging
+        // trailing spaces when GPUI's wrapper would break a word early (U08v).
+        let mut wrapped = Vec::new();
+        collect_wrapped(&tree.children, None, window, &mut wrapped);
         tree.walk(&mut |n| match n {
             Node::Svg(s) => svg_docs.push(s.clone()),
             Node::Image(i) => images.push(Arc::new(Image::from_bytes(
@@ -293,6 +317,7 @@ impl HtmlPreview {
             metrics,
             widths,
             nowrap,
+            wrapped,
             extent: old_extent,
             texts: RefCell::default(),
             scale: Cell::new(scale),
@@ -308,10 +333,7 @@ impl HtmlPreview {
         self.texts
             .borrow()
             .iter()
-            .map(|(text, l)| {
-                let b = l.bounds();
-                let lh = f32::from(l.line_height());
-                let lines = l.line_layouts();
+            .map(|(text, layouts)| {
                 let ad = |w: Option<&Arc<WrappedLineLayout>>| {
                     w.map_or((0.0, 0.0), |w| {
                         (
@@ -320,18 +342,42 @@ impl HtmlPreview {
                         )
                     })
                 };
-                let rows: usize = lines.iter().map(|w| w.wrap_boundaries().len() + 1).sum();
-                let (a, d) = ad(lines.first());
-                let (la, ld) = ad(lines.last());
-                let top = f32::from(b.origin.y);
+                let (x, width, first) = layouts.first().map_or((0.0, 0.0, 0.0), |l| {
+                    let b = l.bounds();
+                    let lh = f32::from(l.line_height());
+                    let lines = l.line_layouts();
+                    let (a, d) = ad(lines.first());
+                    let top = f32::from(b.origin.y);
+                    (
+                        f32::from(b.origin.x),
+                        lines
+                            .first()
+                            .map_or(0.0, |w| f32::from(w.unwrapped_layout.width)),
+                        top + (lh - a - d) / 2.0 + a,
+                    )
+                });
+                let last = layouts.last().map_or(first, |l| {
+                    let b = l.bounds();
+                    let lh = f32::from(l.line_height());
+                    let lines = l.line_layouts();
+                    let rows: usize = lines.iter().map(|w| w.wrap_boundaries().len() + 1).sum();
+                    let (la, ld) = ad(lines.last());
+                    let top = f32::from(b.origin.y);
+                    top + rows.saturating_sub(1) as f32 * lh + (lh - la - ld) / 2.0 + la
+                });
+                let mut visual = Vec::new();
+                for l in layouts {
+                    if !l.line_layouts().is_empty() {
+                        visual.extend(l.wrapped_text().split('\n').map(str::to_owned));
+                    }
+                }
                 DrawnText {
                     text: text.to_string(),
-                    x: f32::from(b.origin.x),
-                    width: lines
-                        .first()
-                        .map_or(0.0, |w| f32::from(w.unwrapped_layout.width)),
-                    first: top + (lh - a - d) / 2.0 + a,
-                    last: top + rows.saturating_sub(1) as f32 * lh + (lh - la - ld) / 2.0 + la,
+                    x,
+                    width,
+                    first,
+                    last,
+                    lines: visual,
                 }
             })
             .collect()
@@ -708,9 +754,10 @@ impl HtmlPreview {
             None => {
                 let b_m = (lh - a - d) / 2.0 + a;
                 let text = marker_text(m);
-                self.texts
-                    .borrow_mut()
-                    .push((SharedString::from(m.text.clone()), text.layout().clone()));
+                self.texts.borrow_mut().push((
+                    SharedString::from(m.text.clone()),
+                    vec![text.layout().clone()],
+                ));
                 // Measured, not right-aligned: gpui rounds a text's box up.
                 div()
                     .absolute()
@@ -825,57 +872,67 @@ impl HtmlPreview {
         };
         let el = if simple {
             let font_size = para_sizes(p).first().copied().unwrap_or(p.text.font_size);
-            let mut text = String::new();
-            let mut runs = Vec::new();
-            let mut links: Vec<(Range<usize>, String)> = Vec::new();
-            for item in &p.items {
-                match item {
-                    Inline::Run(r) => {
-                        let start = text.len();
-                        text.push_str(&r.text);
-                        runs.push(text_run(r, r.text.len()));
-                        if let Some(url) = &r.style.link {
-                            links.push((start..text.len(), url.clone()));
-                        }
-                    }
-                    Inline::Break => {
-                        text.push('\n');
-                        let style = runs.last().cloned().unwrap_or_else(|| plain_run(p.text));
-                        runs.push(TextRun { len: 1, ..style });
-                    }
-                    Inline::Atom(_) => {}
-                }
-            }
-            cur.id += 1;
-            let text = SharedString::from(text);
-            let styled = StyledText::new(text.clone()).with_runs(runs);
-            if let Some(g) = &group {
-                g.push(text.clone(), styled.layout(), sep);
-            }
-            self.texts
-                .borrow_mut()
-                .push((text, styled.layout().clone()));
-            let ranges: Vec<Range<usize>> = links.iter().map(|(r, _)| r.clone()).collect();
-            let urls: Vec<String> = links.into_iter().map(|(_, u)| u).collect();
-            let text_el = InteractiveText::new(("ask-preview-text", cur.id), styled);
-            let text_el = if ranges.is_empty() {
-                text_el
-            } else {
-                text_el.on_click(ranges, move |ix, _, cx| {
-                    if let Some(url) = urls.get(ix) {
-                        open(url, cx);
-                    }
-                })
-            };
+            let SimplePara { text, runs, links } = simple_para_parts(p);
             // Its first baseline (U08j): a flex container aligning items on
             // their baselines reads it off this marker (gpui's text gives
             // taffy none).
             let a = para_first_line(p, self).baseline();
-            base.flex()
-                .flex_col()
-                .text_size(px(font_size))
-                .child(column_baseline(a))
-                .child(text_el)
+            if let Some(visual_lines) = self.wrapped.get(n).and_then(|v| v.as_deref()) {
+                let mut line_els = Vec::with_capacity(visual_lines.len());
+                let mut line_layouts = Vec::with_capacity(visual_lines.len());
+                for (idx, vl) in visual_lines.iter().enumerate() {
+                    let line_text = SharedString::from(text[vl.range.clone()].to_owned());
+                    let line_runs = slice_runs(&runs, vl.range.clone());
+                    let styled = StyledText::new(line_text.clone()).with_runs(line_runs);
+                    let line_sep = if idx == 0 {
+                        sep
+                    } else if vl.after_break {
+                        "\n"
+                    } else {
+                        ""
+                    };
+                    if let Some(g) = &group {
+                        g.push(line_text, styled.layout(), line_sep);
+                    }
+                    line_layouts.push(styled.layout().clone());
+                    let (ranges, urls) = slice_links(&links, vl.range.clone());
+                    cur.id += 1;
+                    let text_el = interactive_text(cur.id, styled, ranges, urls);
+                    let row = div().w_full().min_w_0();
+                    let row = if vl.nowrap {
+                        row.whitespace_nowrap()
+                    } else {
+                        row
+                    };
+                    line_els.push(row.child(text_el).into_any_element());
+                }
+                self.texts
+                    .borrow_mut()
+                    .push((SharedString::from(text), line_layouts));
+                base.flex()
+                    .flex_col()
+                    .text_size(px(font_size))
+                    .child(column_baseline(a))
+                    .children(line_els)
+            } else {
+                cur.id += 1;
+                let text = SharedString::from(text);
+                let styled = StyledText::new(text.clone()).with_runs(runs);
+                if let Some(g) = &group {
+                    g.push(text.clone(), styled.layout(), sep);
+                }
+                self.texts
+                    .borrow_mut()
+                    .push((text, vec![styled.layout().clone()]));
+                let ranges: Vec<Range<usize>> = links.iter().map(|(r, _)| r.clone()).collect();
+                let urls: Vec<String> = links.into_iter().map(|(_, u)| u).collect();
+                let text_el = interactive_text(cur.id, styled, ranges, urls);
+                base.flex()
+                    .flex_col()
+                    .text_size(px(font_size))
+                    .child(column_baseline(a))
+                    .child(text_el)
+            }
         } else {
             // CSS 2.1 §10.8: each word is an inline box around its font's
             // ascent and descent at its own line height, merged with the
@@ -905,7 +962,7 @@ impl HtmlPreview {
                             }
                             self.texts
                                 .borrow_mut()
-                                .push((text, styled.layout().clone()));
+                                .push((text, vec![styled.layout().clone()]));
                             let el = div()
                                 .flex()
                                 .flex_none()
@@ -1039,6 +1096,281 @@ fn para_lines(p: &Para) -> Vec<Vec<&Run>> {
         }
     }
     lines
+}
+
+/// A simple paragraph's flat text (`\n` at `<br>`), matching `TextRun`s, and
+/// clickable link ranges.
+struct SimplePara {
+    text: String,
+    runs: Vec<TextRun>,
+    links: Vec<(Range<usize>, String)>,
+}
+
+fn simple_para_parts(p: &Para) -> SimplePara {
+    let mut text = String::new();
+    let mut runs = Vec::new();
+    let mut links: Vec<(Range<usize>, String)> = Vec::new();
+    for item in &p.items {
+        match item {
+            Inline::Run(r) => {
+                let start = text.len();
+                text.push_str(&r.text);
+                runs.push(text_run(r, r.text.len()));
+                if let Some(url) = &r.style.link {
+                    links.push((start..text.len(), url.clone()));
+                }
+            }
+            Inline::Break => {
+                text.push('\n');
+                let style = runs.last().cloned().unwrap_or_else(|| plain_run(p.text));
+                runs.push(TextRun { len: 1, ..style });
+            }
+            Inline::Atom(_) => {}
+        }
+    }
+    SimplePara { text, runs, links }
+}
+
+/// The part of `runs` (covering a paragraph's flat text) inside `range`.
+fn slice_runs(runs: &[TextRun], range: Range<usize>) -> Vec<TextRun> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for run in runs {
+        let (start, end) = (at, at + run.len);
+        at = end;
+        let (s, e) = (start.max(range.start), end.min(range.end));
+        if s < e {
+            out.push(TextRun {
+                len: e - s,
+                ..run.clone()
+            });
+        }
+    }
+    out
+}
+
+/// An `InteractiveText` that opens the clicked link range's URL.
+fn interactive_text(
+    id: usize,
+    styled: StyledText,
+    ranges: Vec<Range<usize>>,
+    urls: Vec<String>,
+) -> InteractiveText {
+    let text_el = InteractiveText::new(("ask-preview-text", id), styled);
+    if ranges.is_empty() {
+        text_el
+    } else {
+        text_el.on_click(ranges, move |ix, _, cx| {
+            if let Some(url) = urls.get(ix) {
+                open(url, cx);
+            }
+        })
+    }
+}
+
+/// The links overlapping `range`, rebased to `0..range.len()`.
+fn slice_links(
+    links: &[(Range<usize>, String)],
+    range: Range<usize>,
+) -> (Vec<Range<usize>>, Vec<String>) {
+    let mut ranges = Vec::new();
+    let mut urls = Vec::new();
+    for (r, url) in links {
+        let s = r.start.max(range.start);
+        let e = r.end.min(range.end);
+        if s < e {
+            ranges.push((s - range.start)..(e - range.start));
+            urls.push(url.clone());
+        }
+    }
+    (ranges, urls)
+}
+
+/// The definite content-box width of `b` (CSS px) when it can be determined
+/// without the viewport width, else `None`.
+fn box_content_width(b: &BoxNode, parent_content: Option<f32>) -> Option<f32> {
+    let st = &b.style;
+    if b.flex_item && (st.shrink > 0.0 || st.grow > 0.0) {
+        return None;
+    }
+    let resolve_px = |p: Px| -> Option<f32> {
+        match p {
+            Px::Px(v) => Some(v),
+            Px::Pct(pct) => parent_content.map(|pw| pw * pct / 100.0),
+        }
+    };
+    let resolve_size = |s: PxSize| -> Option<f32> {
+        match s {
+            PxSize::Px(v) => Some(v),
+            PxSize::Pct(pct) => parent_content.map(|pw| pw * pct / 100.0),
+            PxSize::Auto => None,
+        }
+    };
+    let mut outer = match st.width {
+        PxSize::Px(v) => v,
+        PxSize::Pct(pct) => parent_content? * pct / 100.0,
+        PxSize::Auto => {
+            if b.flex_item || st.display != Display::Block {
+                return None;
+            }
+            let pw = parent_content?;
+            let ml = resolve_size(st.margin[3])?;
+            let mr = resolve_size(st.margin[1])?;
+            (pw - ml - mr).max(0.0)
+        }
+    };
+    if let Some(max) = st.max_width {
+        outer = outer.min(resolve_px(max)?);
+    }
+    if st.min_width != PxSize::Auto {
+        outer = outer.max(resolve_size(st.min_width)?);
+    }
+    let pad_h = resolve_px(st.padding[1])? + resolve_px(st.padding[3])?;
+    let border_h = st.border_width[1] + st.border_width[3];
+    Some((outer - pad_h - border_h).max(0.0))
+}
+
+/// Pre-wraps simple paragraphs in definite-width boxes in `BoxNode::walk`
+/// pre-order (one entry per `Node::Para`, U08v).
+fn collect_wrapped(
+    nodes: &[Node],
+    parent_content: Option<f32>,
+    window: &Window,
+    out: &mut Vec<Option<Vec<VisualLine>>>,
+) {
+    for n in nodes {
+        collect_wrapped_node(n, parent_content, window, out);
+    }
+}
+
+fn collect_wrapped_node(
+    n: &Node,
+    parent_content: Option<f32>,
+    window: &Window,
+    out: &mut Vec<Option<Vec<VisualLine>>>,
+) {
+    match n {
+        Node::Box(b) => {
+            let child_width = if b.style.display.is_flex()
+                && matches!(b.style.direction, Direction::Row | Direction::RowReverse)
+            {
+                None
+            } else {
+                box_content_width(b, parent_content)
+            };
+            collect_wrapped(&b.children, child_width, window, out);
+        }
+        Node::Table(t) => {
+            for r in &t.rows {
+                for c in &r.cells {
+                    collect_wrapped(&c.cell.children, None, window, out);
+                }
+            }
+        }
+        Node::Para(p) => {
+            let entry = if is_simple(p) && !p.text.nowrap {
+                parent_content.and_then(|w| pre_wrap_para(p, w, window))
+            } else {
+                None
+            };
+            out.push(entry);
+            for i in &p.items {
+                if let Inline::Atom(a) = i {
+                    collect_wrapped_node(a, None, window, out);
+                }
+            }
+        }
+        Node::Svg(_) | Node::Image(_) => {}
+    }
+}
+
+/// Splits a simple paragraph into visual lines at `wrap` px with hanging
+/// trailing spaces (CSS Text 3 §4.1.3). Returns `None` when GPUI's own
+/// wrapper produces the same breaks (no line's trailing space pushes its
+/// full advance past `wrap`).
+fn pre_wrap_para(p: &Para, wrap: f32, window: &Window) -> Option<Vec<VisualLine>> {
+    let SimplePara { text, runs, .. } = simple_para_parts(p);
+    if text.is_empty() {
+        return None;
+    }
+    let font_size = para_sizes(p).first().copied().unwrap_or(p.text.font_size);
+    let ts = window.text_system();
+    let mut lines = Vec::new();
+    let mut any_hanging = false;
+    let mut at = 0;
+    for hard in text.split('\n') {
+        let hard_range = at..at + hard.len();
+        let after_hard = at > 0;
+        at = hard_range.end + 1;
+        if hard.is_empty() {
+            lines.push(VisualLine {
+                range: hard_range,
+                nowrap: true,
+                after_break: after_hard,
+            });
+            continue;
+        }
+        let hard_runs = slice_runs(&runs, hard_range.clone());
+        let whole = ts.shape_line(
+            SharedString::from(hard.to_owned()),
+            px(font_size),
+            &hard_runs,
+            None,
+        );
+        let visual = wrap_line_hanging(hard, wrap, |i| f32::from(whole.x_for_index(i)));
+        for (idx, (r, nowrap, hanging)) in visual.into_iter().enumerate() {
+            any_hanging |= hanging;
+            lines.push(VisualLine {
+                range: hard_range.start + r.start..hard_range.start + r.end,
+                nowrap,
+                after_break: idx == 0 && after_hard,
+            });
+        }
+    }
+    any_hanging.then_some(lines)
+}
+
+/// Breaks one hard line `text` at `wrap` px using UAX #14 opportunities with
+/// trailing spaces hanging (not counted against `wrap`). Each entry is
+/// `(byte_range, ink_fits, trailing_space_hangs)`.
+fn wrap_line_hanging(
+    text: &str,
+    wrap: f32,
+    x: impl Fn(usize) -> f32,
+) -> Vec<(Range<usize>, bool, bool)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut fits: Option<usize> = None;
+    let ink_end = |from: usize, to: usize| -> usize {
+        from + text[from..to].trim_end_matches([' ', '\t']).len()
+    };
+    let ink_width = |from: usize, to: usize| x(ink_end(from, to)) - x(from);
+    let push = |out: &mut Vec<(Range<usize>, bool, bool)>, from: usize, to: usize, nowrap: bool| {
+        let hanging = nowrap && (x(to) - x(from)) > wrap;
+        out.push((from..to, nowrap, hanging));
+    };
+    let segmenter = LineSegmenter::new_for_non_complex_scripts(Default::default());
+    for b in segmenter.segment_str(text).filter(|&b| b > 0) {
+        if ink_width(start, b) <= wrap {
+            fits = Some(b);
+            continue;
+        }
+        if let Some(end) = fits.take() {
+            push(&mut out, start, end, true);
+            start = end;
+        }
+        if ink_width(start, b) > wrap {
+            push(&mut out, start, b, false);
+            start = b;
+        } else {
+            fits = Some(b);
+        }
+    }
+    if start < text.len() || out.is_empty() {
+        let nowrap = ink_width(start, text.len()) <= wrap;
+        push(&mut out, start, text.len(), nowrap);
+    }
+    out
 }
 
 /// The text selection participants [`HtmlPreview::element`] draws: each
@@ -1927,6 +2259,7 @@ mod tests {
             metrics: Vec::new(),
             widths: Vec::new(),
             nowrap: Vec::new(),
+            wrapped: Vec::new(),
             extent: ExtentProbe::default(),
             texts: RefCell::default(),
             scale: Cell::new(1.0),
@@ -1980,5 +2313,75 @@ mod tests {
             sym_2x.style().inset.top,
             Some(Length::Definite(px(7.0).into()))
         );
+    }
+
+    #[test]
+    fn wrap_line_hanging_lets_trailing_spaces_hang() {
+        // Monospace pen: 1 px per byte. "wraps onto" is 10 px (fits in 10),
+        // while "wraps onto " is 11 px (trailing space hangs past 10).
+        let text = "wraps onto lines";
+        let lines = wrap_line_hanging(text, 10.0, |i| i as f32);
+        let texts: Vec<(&str, bool, bool)> = lines
+            .iter()
+            .map(|(r, nowrap, hanging)| (&text[r.clone()], *nowrap, *hanging))
+            .collect();
+        assert_eq!(texts, [("wraps onto ", true, true), ("lines", true, false)]);
+        // When every line fits including its space, nothing hangs.
+        let loose = wrap_line_hanging(text, 12.0, |i| i as f32);
+        assert!(
+            loose
+                .iter()
+                .all(|(_, nowrap, hanging)| *nowrap && !*hanging)
+        );
+        // An unbreakable word wider than the wrap width is left to GPUI.
+        let long = "superlongword next";
+        let overflow = wrap_line_hanging(long, 5.0, |i| i as f32);
+        assert_eq!(overflow[0], (0..14, false, false));
+        assert_eq!(overflow[1], (14..18, true, false));
+    }
+
+    #[test]
+    fn box_content_width_subtracts_padding_and_border() {
+        let tree = build(&sanitize(
+            r#"<p><span style="display:inline-block;padding:4px 8px;border:1px solid #000;width:90px">chip</span></p>"#,
+        ));
+        let Node::Box(p) = &tree.children[0] else {
+            panic!()
+        };
+        let Node::Para(para) = &p.children[0] else {
+            panic!()
+        };
+        let Inline::Atom(atom) = &para.items[0] else {
+            panic!()
+        };
+        let Node::Box(span) = atom.as_ref() else {
+            panic!()
+        };
+        assert_eq!(box_content_width(span, None), Some(72.0));
+        // A flex item that can shrink doesn't have a fixed content width.
+        let mut flex_child = span.clone();
+        flex_child.flex_item = true;
+        assert_eq!(box_content_width(&flex_child, None), None);
+    }
+
+    #[test]
+    fn slice_runs_and_links_rebase_to_visual_line() {
+        let base = plain_run(Computed::root().text);
+        let runs = vec![
+            TextRun {
+                len: 6,
+                ..base.clone()
+            },
+            TextRun { len: 10, ..base },
+        ];
+        let sliced = slice_runs(&runs, 4..12);
+        assert_eq!(sliced.iter().map(|r| r.len).collect::<Vec<_>>(), vec![2, 6]);
+        let links = vec![
+            (0..5, "https://a.example".to_owned()),
+            (8..15, "https://b.example".to_owned()),
+        ];
+        let (ranges, urls) = slice_links(&links, 4..12);
+        assert_eq!(ranges, vec![0..1, 4..8]);
+        assert_eq!(urls, vec!["https://a.example", "https://b.example"]);
     }
 }

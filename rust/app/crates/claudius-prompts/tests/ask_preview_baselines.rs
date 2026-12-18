@@ -320,3 +320,29 @@ fn an_inline_flex_box_sits_on_its_first_baseline() {
     on(text(&all, "b").first, base, "b");
     assert!(text(&all, "second").first > base + 10.0);
 }
+
+#[test]
+fn ninety_px_inline_block_chip_wraps_onto_same_line_as_chromium() {
+    // U08v: a 90 px inline-block chip (74 px content width with 8 px
+    // horizontal padding) must let the trailing space after "onto" hang
+    // (CSS Text 3 §4.1.3), keeping "wraps onto" together on line 2 just
+    // like Chromium instead of wrapping "wraps" alone.
+    let html = r#"<p style="margin-top:8px"><span style="display:inline-block;padding:4px 8px;background:#eef6ff;border-radius:4px;width:90px">a chip that wraps onto lines</span> after a two-line chip</p>"#;
+    let mut app = app();
+    let (view, cx) = open(&mut app, html);
+    let all = texts(cx, &view);
+    let chip = text(&all, "a chip that wraps onto lines");
+    let lines: Vec<&str> = chip.lines.iter().map(|s| s.trim_end()).collect();
+    assert_eq!(lines, ["a chip that", "wraps onto", "lines"], "{chip:?}");
+    let chip_box = innermost(cx, "ask-preview-box", chip.x + 1.0);
+    on(
+        f32::from(chip_box.size.width),
+        90.0,
+        "the chip's border box width",
+    );
+    on(
+        text(&all, "after").first,
+        chip.last,
+        "after sits on last baseline",
+    );
+}
