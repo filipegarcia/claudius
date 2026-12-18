@@ -1080,3 +1080,195 @@ fn sessions_detail_controls_have_roles_names_and_keyboard_activation() {
         "Space on Cancel exits rename mode"
     );
 }
+
+#[test]
+fn u34_history_error_compaction_summary_and_system_rows() {
+    probe::enable();
+    const SSE: &str = "e2a96d07-4b1c-4f3e-8d5a-6c7b8a9f0e1d";
+
+    let mut app = app();
+    let mut ui = open(&mut app);
+
+    // (1) Session without historyError: no partial-history banner; (3) system
+    // row labelled by subtype (`— api error —`) is drawn on SHELL.
+    ui.open(&format!("/{W1}/sessions/{SHELL}?dir={ROOT_Q}"));
+    assert!(!ui.drawn("session-history-partial"));
+    assert!(ui.drawn("transcript-system-6"));
+
+    // (1) Session with historyError: notice banner with Role::Status and exact copy.
+    ui.open(&format!("/{W1}/sessions/{SSE}?dir={ROOT_Q}"));
+    assert!(ui.drawn("session-history-partial"));
+    let notice = ui
+        .cx
+        .update(|window, _| probe::find(window, "session-history-partial"))
+        .expect("partial history status node");
+    assert_eq!(notice.role(), Some(Role::Status));
+    assert_eq!(
+        notice.value(),
+        Some(
+            "Showing only the messages since the last compaction. The earlier ones couldn't be read."
+        )
+    );
+    assert_eq!(
+        ui.screen(|s| s.detail().unwrap().history_error().map(str::to_owned)),
+        Some("ENOENT: the pre-compaction transcript is gone".into())
+    );
+
+    // (1) Empty historyError string does not show the banner.
+    ui.data.answer_next(
+        |r| matches!(r, SessionsRequest::Transcript { .. }),
+        Ok(Reply::json(
+            200,
+            &json!({
+                "historyError": "",
+                "messages": [
+                    {
+                        "type": "user",
+                        "uuid": "sum-only",
+                        "message": {
+                            "content": "This session is being continued from a previous conversation. Earlier details here."
+                        }
+                    },
+                    {
+                        "type": "system",
+                        "subtype": "microcompact_boundary",
+                        "uuid": "sys-sub"
+                    }
+                ]
+            }),
+        )),
+    );
+    ui.open(&format!("/{W1}/sessions/{FLAKY}?dir={ROOT_Q}"));
+    assert!(!ui.drawn("session-history-partial"));
+    // (2) Standalone summary (no boundary row) marks the compaction behind
+    // "show summary" instead of rendering as a user bubble.
+    assert!(ui.drawn("transcript-compaction-0"));
+    assert!(ui.drawn("transcript-summary-0"));
+    assert!(!ui.drawn("transcript-user-0"));
+    let folded = ui.cx.debug_bounds("transcript-compaction-0").unwrap();
+    ui.click("transcript-summary-0");
+    let opened = ui.cx.debug_bounds("transcript-compaction-0").unwrap();
+    assert!(opened.size.height > folded.size.height + px(20.));
+    // (3) System row labelled by subtype (`— microcompact boundary —`).
+    assert!(ui.drawn("transcript-system-1"));
+}
+
+#[test]
+fn u34_delete_rename_and_fork_failures_show_alerts_and_clear_on_retry() {
+    probe::enable();
+    let mut app = app();
+
+    // (5a) History list: 409 body.error, HTTP status fallback, network error;
+    // list does NOT refresh on failure; error clears on next try and refreshes on success.
+    let mut ui = on_list(&mut app);
+    for (reply, want) in [
+        (
+            Ok(Reply::json(
+                409,
+                &json!({"error": "session is currently active"}),
+            )),
+            "Delete failed (3e9a7c41): session is currently active",
+        ),
+        (
+            Ok(Reply {
+                status: 502,
+                body: "Bad Gateway".into(),
+                filename: None,
+            }),
+            "Delete failed (3e9a7c41): HTTP 502",
+        ),
+        (
+            Err("Failed to fetch".into()),
+            "Delete failed (3e9a7c41): Failed to fetch",
+        ),
+    ] {
+        ui.data.clear_requests();
+        ui.data
+            .answer_next(|r| matches!(r, SessionsRequest::Delete { .. }), reply);
+        ui.click("session-delete-0");
+        ui.click("sessions-confirm-yes");
+        let alert = ui
+            .cx
+            .update(|window, _| probe::find(window, "sessions-action-error"))
+            .expect("list action error alert");
+        assert_eq!(alert.role(), Some(Role::Alert));
+        assert_eq!(alert.value(), Some(want));
+        // Only the DELETE was sent; no List refresh on failure.
+        assert_eq!(ui.data.requests().len(), 1);
+        assert!(matches!(
+            ui.data.requests()[0],
+            SessionsRequest::Delete { .. }
+        ));
+    }
+    // Next try succeeds: error clears and list refreshes.
+    ui.data.clear_requests();
+    ui.click("session-delete-0");
+    ui.click("sessions-confirm-yes");
+    assert!(!ui.drawn("sessions-action-error"));
+    assert_eq!(ui.data.requests().len(), 2);
+    assert!(matches!(
+        ui.data.requests()[1],
+        SessionsRequest::List { .. }
+    ));
+
+    // (5b) Detail page: Delete failed (409), Rename failed (HTTP fallback),
+    // Fork failed (full fork + rewind), cleared on next try.
+    let mut ui = on_session(&mut app);
+    ui.data.answer_next(
+        |r| matches!(r, SessionsRequest::Delete { .. }),
+        Ok(Reply::json(
+            409,
+            &json!({"error": "cannot delete active session"}),
+        )),
+    );
+    ui.click("session-delete");
+    ui.click("sessions-confirm-yes");
+    let alert = ui
+        .cx
+        .update(|window, _| probe::find(window, "session-detail-error"))
+        .expect("detail delete error alert");
+    assert_eq!(alert.role(), Some(Role::Alert));
+    assert_eq!(
+        alert.value(),
+        Some("Delete failed: cannot delete active session")
+    );
+
+    // Rename failed with non-JSON 503 -> HTTP 503 fallback.
+    ui.data.answer_next(
+        |r| matches!(r, SessionsRequest::Rename { .. }),
+        Ok(Reply {
+            status: 503,
+            body: "Service Unavailable".into(),
+            filename: None,
+        }),
+    );
+    ui.click("session-rename");
+    ui.keys("enter");
+    assert_eq!(
+        ui.screen(|s| s.detail().unwrap().error().map(str::to_owned)),
+        Some("Rename failed: HTTP 503".into())
+    );
+    ui.click("session-rename-cancel");
+
+    // Fork failed (full fork).
+    ui.data.answer_next(
+        |r| matches!(r, SessionsRequest::Fork { .. }),
+        Ok(Reply::json(500, &json!({"error": "disk full"}))),
+    );
+    ui.click("session-fork");
+    assert_eq!(
+        ui.screen(|s| s.detail().unwrap().error().map(str::to_owned)),
+        Some("Fork failed".into())
+    );
+
+    // Fork failed (rewind).
+    ui.data.answer_next(
+        |r| matches!(r, SessionsRequest::Fork { .. }),
+        Err("Failed to fetch".into()),
+    );
+    ui.click("transcript-rewind-0");
+    assert_eq!(
+        ui.screen(|s| s.detail().unwrap().error().map(str::to_owned)),
+        Some("Fork failed".into())
+    );
+}

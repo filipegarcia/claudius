@@ -2199,6 +2199,10 @@ impl SessionsScreen {
                     .into_any_element()
             }
             Row::System { text, .. } => div()
+                .debug_selector({
+                    let s = format!("transcript-system-{i}");
+                    move || s.clone()
+                })
                 .map(text_px(11., 16.))
                 .text_color(c.muted)
                 .child(div().opacity(0.6).child(text.clone()))

@@ -415,6 +415,7 @@ impl TranscriptPage {
             history_error: v
                 .get("historyError")
                 .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
                 .map(str::to_owned),
         }
     }

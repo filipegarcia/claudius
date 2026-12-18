@@ -295,11 +295,12 @@ impl SessionDetail {
     }
 
     /// "Save" / Enter: the trimmed title; a blank one does nothing.
-    pub fn save_rename(&self) -> Vec<DetailEffect> {
+    pub fn save_rename(&mut self) -> Vec<DetailEffect> {
         let title = js_trim(&self.title_draft);
         if title.is_empty() {
             return Vec::new();
         }
+        self.error = None;
         vec![DetailEffect::Send(
             DetailCall::Rename,
             SessionsRequest::Rename {
@@ -316,7 +317,8 @@ impl SessionDetail {
     }
 
     /// "Fork": the whole session.
-    pub fn fork(&self) -> Vec<DetailEffect> {
+    pub fn fork(&mut self) -> Vec<DetailEffect> {
+        self.error = None;
         vec![DetailEffect::Send(
             DetailCall::Fork,
             SessionsRequest::Fork {
@@ -332,6 +334,7 @@ impl SessionDetail {
         if self.rewinding.as_deref() == Some(uuid) {
             return Vec::new();
         }
+        self.error = None;
         self.rewinding = Some(uuid.to_owned());
         vec![DetailEffect::Send(
             DetailCall::Rewind {
@@ -379,6 +382,7 @@ impl SessionDetail {
         if !std::mem::take(&mut self.confirm_delete) || !yes {
             return Vec::new();
         }
+        self.error = None;
         vec![DetailEffect::Send(
             DetailCall::Delete,
             SessionsRequest::Delete {

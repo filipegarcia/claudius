@@ -334,13 +334,21 @@ pub const EARLIER_HISTORY_LINK: &str = "View full history";
 /// The text between the path and the link (`SystemPill.tsx:416`).
 const EARLIER_SEP: &str = " \u{b7} ";
 
-/// `historyHref` without a workspace (`SystemPill.tsx:377-379`): the
-/// session viewer, which reads the whole transcript. The shell's redirect
-/// rules put it in the active workspace.
-pub fn history_href(session_id: &str) -> String {
+/// `historyHref` (`SystemPill.tsx:377-379`): the session viewer, which reads
+/// the whole transcript. Includes `/{workspaceId}` when known; without one,
+/// the shell's redirect rules put `/sessions/<id>` in the active workspace.
+pub fn history_href_in(workspace_id: Option<&str>, session_id: &str) -> String {
     let id = claudius_core::js_string::encode_uri_component(session_id)
         .unwrap_or_else(|| session_id.to_owned());
-    format!("/sessions/{id}")
+    match workspace_id.filter(|w| !w.is_empty()) {
+        Some(w) => format!("/{w}/sessions/{id}"),
+        None => format!("/sessions/{id}"),
+    }
+}
+
+/// [`history_href_in`] without a workspace.
+pub fn history_href(session_id: &str) -> String {
+    history_href_in(None, session_id)
 }
 
 /// A reply's line height: `leading-7 2xl:leading-8`
@@ -2484,6 +2492,7 @@ impl TranscriptView {
                     .as_deref()
                     .map(|t| self.pill_text(&pk("detail"), format!("— {t}"), 0.7));
                 let session = self.acts.session.clone();
+                let workspace_id = self.peers.workspace_id.clone();
                 let earlier = earlier_saved_in.clone().map(|path| {
                     let lead = self.text_a11y(
                         &pk("earlier"),
@@ -2596,7 +2605,10 @@ impl TranscriptView {
                                             .child(EARLIER_HISTORY_LINK)
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 this.row_action(
-                                                    RowAction::Navigate(history_href(&session)),
+                                                    RowAction::Navigate(history_href_in(
+                                                        workspace_id.as_deref(),
+                                                        &session,
+                                                    )),
                                                     Some(window),
                                                     cx,
                                                 )
@@ -3457,5 +3469,20 @@ mod tests {
         assert_eq!(center_scroll_delta(250., 100., 50., 500.), 0.);
         // Card taller than the viewport still aligns centers.
         assert_eq!(center_scroll_delta(100., 700., 0., 500.), 200.);
+    }
+
+    #[test]
+    fn history_href_in_scopes_to_workspace_when_known() {
+        assert_eq!(
+            history_href_in(Some("wks_123"), "sess-1"),
+            "/wks_123/sessions/sess-1"
+        );
+        assert_eq!(
+            history_href_in(Some("wks_123"), "a b/c"),
+            "/wks_123/sessions/a%20b%2Fc"
+        );
+        assert_eq!(history_href_in(Some(""), "sess-1"), "/sessions/sess-1");
+        assert_eq!(history_href_in(None, "a b/c"), "/sessions/a%20b%2Fc");
+        assert_eq!(history_href("a b/c"), "/sessions/a%20b%2Fc");
     }
 }

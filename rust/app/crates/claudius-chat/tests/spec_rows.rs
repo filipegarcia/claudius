@@ -694,6 +694,18 @@ fn a_resumed_sessions_compaction_row_says_where_the_earlier_messages_are_saved()
         row_actions(&view, cx),
         [RowAction::Navigate(format!("/sessions/{SESSION}"))]
     );
+    // With a workspace id set, the link includes `/<workspaceId>`.
+    view.update(cx, |v, cx| v.set_workspace_id(Some("wks_demo".into()), cx));
+    settle(cx);
+    let link = bounds(cx, "compact-earlier-history-link");
+    cx.simulate_click(link.center(), Modifiers::default());
+    settle(cx);
+    assert_eq!(
+        row_actions(&view, cx).last(),
+        Some(&RowAction::Navigate(format!(
+            "/wks_demo/sessions/{SESSION}"
+        )))
+    );
     // `encodeURIComponent(sessionId)`.
     assert_eq!(history_href("a b/c"), "/sessions/a%20b%2Fc");
 }
