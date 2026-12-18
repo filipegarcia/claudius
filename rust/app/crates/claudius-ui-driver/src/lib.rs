@@ -63,7 +63,7 @@ use gpui::{
 };
 
 pub use crate::a11y::Name;
-use crate::field::{Field, field_by_label, fields_in};
+use crate::field::{Field, LabelField, field_by_label, fields_in};
 
 use crate::registry::Registry;
 use crate::select::{Resolved, Target, intern, resolve};
@@ -207,9 +207,10 @@ pub trait Drive {
     /// isn't drawn or is ambiguous (as [`Drive::bounds`]).
     fn contains_text(&mut self, selector: &str, needle: &str) -> bool;
     /// The current value of the text field `selector` names (a gpui-kit
-    /// `Input`, `Textarea`, or `Editor` drawn in that element), or `None`
-    /// when the field exposes no value (a password). Panics when `selector`
-    /// isn't drawn, is ambiguous, or names zero or multiple text fields.
+    /// `Input`, `Textarea`, `Editor`, or `OtpInput` when `gpui_kit::base::Root`
+    /// is mounted), or `None` when the field exposes no value (a password or
+    /// masked `OtpInput`). Panics when `selector` isn't drawn, is ambiguous,
+    /// or names zero or multiple text fields.
     fn field_value(&mut self, selector: &str) -> Option<String>;
 
     /// A left click.
@@ -223,19 +224,23 @@ pub trait Drive {
     /// Clicks the element (focusing it), then types `text` into the focus.
     fn type_in<'a>(&mut self, at: impl Into<Spot<'a>>, text: &str);
     /// Playwright's `locator.fill`: sets the whole value of the text field
-    /// `selector` names (a gpui-kit `Input`, `Textarea` or `Editor` drawn in
-    /// that element) in one input event, as a paste over a select-all does.
-    /// It clicks the field, presses select-all, then hands `text` to the
-    /// focused field's input handler in one call, so the field reports one
-    /// change, with the final value. `""` clears it (no event when it is
-    /// empty already). Nothing is written behind the view: a view that
-    /// ignores its field sees nothing.
+    /// `selector` names (a gpui-kit `Input`, `Textarea`, `Editor`, or
+    /// `OtpInput` drawn in that element). For editor-backed fields it clicks
+    /// the field, presses select-all, then hands `text` to the focused field's
+    /// input handler in one call, so the field reports one change, with the
+    /// final value. For `OtpInput`, it clicks a cell to focus, clears any
+    /// existing digits via `backspace`, and enters each digit via keystrokes.
+    /// `""` clears the field (no event when it is empty already and observable).
+    /// Nothing is written behind the view: a view that ignores its field sees
+    /// nothing.
     ///
     /// Panics when the selector isn't drawn (as every verb), when it names
     /// no text field or more than one, and when the field can't be edited:
-    /// disabled or under something else (the click doesn't focus it), or
-    /// read-only (its value stays). A field that exposes no value (a
-    /// password) can't be checked for read-only, nor known to be empty.
+    /// disabled or under something else (the click doesn't focus it or it
+    /// refuses keystrokes), read-only (its value stays), or invalid input for
+    /// an `OtpInput` (non-digits or longer than its length). A field that
+    /// exposes no value (a password) can't be checked for read-only, nor known
+    /// to be empty.
     fn fill(&mut self, selector: &str, text: &str);
     /// Keystrokes, GPUI's syntax: `"cmd-alt-g"`, `"tab space"`.
     fn press(&mut self, keystrokes: &str);
@@ -322,9 +327,9 @@ pub trait Drive {
     /// Left-clicks the element with accessible label matching `name`.
     fn click_label<'a>(&mut self, name: impl Into<Name<'a>>);
     /// Playwright's `getByLabel(name).fill(text)`: fills the unique drawn
-    /// text field (`Input` / `Textarea` / `Editor`) whose accessible label
-    /// matches `name`, with the same focus and read-only checks as
-    /// [`Drive::fill`].
+    /// text field (`Input` / `Textarea` / `Editor`, or an `OtpInput` inside a
+    /// uniquely labeled container) whose accessible label matches `name`, with
+    /// the same focus and read-only checks as [`Drive::fill`].
     fn fill_label<'a>(&mut self, name: impl Into<Name<'a>>, text: &str);
     /// The current value of the text field whose accessible label matches
     /// `name`.
@@ -456,7 +461,20 @@ impl Drive for VisualTestContext {
 
     fn field_value(&mut self, selector: &str) -> Option<String> {
         let r = resolve(selector);
-        field_of(self, &r, "can't be read").value
+        let within = match find(self, &r) {
+            Found::One(b) => b,
+            Found::Many(hits) => ambiguous(&r, &hits),
+            Found::None => missing(self, &r),
+        };
+        let mut fields = fields_in(self, within);
+        match fields.len() {
+            1 => fields.remove(0).value,
+            0 => match field::try_read_otp(self, within) {
+                Some(val) => val,
+                None => panic!("{r} can't be read: no text field is drawn in it"),
+            },
+            n => panic!("{r} can't be read: {n} text fields are drawn in it. Name one"),
+        }
     }
 
     fn click<'a>(&mut self, at: impl Into<Spot<'a>>) {
@@ -507,7 +525,21 @@ impl Drive for VisualTestContext {
     fn fill(&mut self, selector: &str, text: &str) {
         let r = resolve(selector);
         let desc = r.to_string();
-        fill_inner(self, &desc, |cx| field_of(cx, &r, "can't be filled"), text);
+        let within = match find(self, &r) {
+            Found::One(b) => b,
+            Found::Many(hits) => ambiguous(&r, &hits),
+            Found::None => missing(self, &r),
+        };
+        let fields = fields_in(self, within);
+        match fields.len() {
+            1 => fill_inner(self, &desc, |cx| field_of(cx, &r, "can't be filled"), text),
+            0 => {
+                if !field::try_fill_otp(self, within, &desc, text) {
+                    panic!("{r} can't be filled: no text field is drawn in it");
+                }
+            }
+            n => panic!("{r} can't be filled: {n} text fields are drawn in it. Name one"),
+        }
     }
 
     fn press(&mut self, keystrokes: &str) {
@@ -664,16 +696,44 @@ impl Drive for VisualTestContext {
     fn fill_label<'a>(&mut self, name: impl Into<Name<'a>>, text: &str) {
         let name = name.into();
         let desc = format!("text field labeled {name}");
-        fill_inner(
-            self,
-            &desc,
-            |cx| field_by_label(cx, name, "can't be filled"),
-            text,
-        );
+        match field::lookup_label(self, name, "can't be filled") {
+            LabelField::Editor(_) => {
+                fill_inner(
+                    self,
+                    &desc,
+                    |cx| field_by_label(cx, name, "can't be filled"),
+                    text,
+                );
+            }
+            LabelField::Container { bounds, all_labels } => {
+                if !field::try_fill_otp(self, bounds, &desc, text) {
+                    panic!(
+                        "text field labeled {name} can't be filled: no matching text field is drawn. \
+                         Drawn text fields ({}): {}",
+                        all_labels.len(),
+                        all_labels.join(", ")
+                    );
+                }
+            }
+        }
     }
 
     fn field_value_by_label<'a>(&mut self, name: impl Into<Name<'a>>) -> Option<String> {
-        field_by_label(self, name.into(), "can't be read").value
+        let name = name.into();
+        match field::lookup_label(self, name, "can't be read") {
+            LabelField::Editor(f) => f.value,
+            LabelField::Container { bounds, all_labels } => {
+                match field::try_read_otp(self, bounds) {
+                    Some(val) => val,
+                    None => panic!(
+                        "text field labeled {name} can't be read: no matching text field is drawn. \
+                         Drawn text fields ({}): {}",
+                        all_labels.len(),
+                        all_labels.join(", ")
+                    ),
+                }
+            }
+        }
     }
 
     fn wait_label<'a>(&mut self, name: impl Into<Name<'a>>, limit: Duration) {

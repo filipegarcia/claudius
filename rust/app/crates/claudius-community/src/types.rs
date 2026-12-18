@@ -10,8 +10,13 @@
 //! - [`linkify_urls`] (`lib/client/linkify-urls.ts`), [`format_time`]
 //!   (Message.tsx:178) and [`sort_members`] (MembersList.tsx:38).
 
+use std::cmp::Ordering;
+use std::sync::LazyLock;
+
 use chrono::{DateTime, Datelike as _, TimeZone, Timelike as _};
 use claudius_agent::js;
+use icu_collator::options::CollatorOptions;
+use icu_collator::{Collator, CollatorBorrowed, CollatorPreferences};
 use serde_json::{Map, Value, json};
 
 /// `MAX_BODY_LEN` (community.ts:204): the composer's `maxLength`.
@@ -480,22 +485,14 @@ fn at<Tz: TimeZone>(tz: &Tz, ms: f64) -> Option<DateTime<Tz>> {
     tz.timestamp_millis_opt(ms.floor() as i64).single()
 }
 
-/// ICU root collation's primary order for the characters a nickname holds
-/// (`_` < `-` < digits < letters); anything else after them, by code point.
-fn collation_key(s: &str) -> Vec<u32> {
-    s.chars()
-        .map(|c| match c {
-            '_' => 0,
-            '-' => 1,
-            '0'..='9' => 2 + (c as u32 - '0' as u32),
-            'a'..='z' => 12 + (c as u32 - 'a' as u32),
-            other => 100 + other as u32,
-        })
-        .collect()
-}
+static MEMBER_COLLATOR: LazyLock<CollatorBorrowed<'static>> = LazyLock::new(|| {
+    Collator::try_new(CollatorPreferences::default(), CollatorOptions::default())
+        .expect("the root collation data is compiled in")
+});
 
 /// MembersList.tsx:38: own nick first (case-insensitive), then
-/// `toLowerCase()` names by `localeCompare`.
+/// `toLowerCase()` names by `localeCompare` (ICU root collation with default
+/// tertiary strength).
 pub fn sort_members(members: &[String], my_nick: Option<&str>) -> Vec<String> {
     let my = my_nick.map(str::to_lowercase);
     let mut out = members.to_vec();
@@ -503,13 +500,13 @@ pub fn sort_members(members: &[String], my_nick: Option<&str>) -> Vec<String> {
         let (al, bl) = (a.to_lowercase(), b.to_lowercase());
         if let Some(my) = &my {
             if &al == my && &bl != my {
-                return std::cmp::Ordering::Less;
+                return Ordering::Less;
             }
             if &bl == my && &al != my {
-                return std::cmp::Ordering::Greater;
+                return Ordering::Greater;
             }
         }
-        collation_key(&al).cmp(&collation_key(&bl))
+        MEMBER_COLLATOR.compare(&al, &bl)
     });
     out
 }

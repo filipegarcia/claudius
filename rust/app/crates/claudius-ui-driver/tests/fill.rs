@@ -15,7 +15,9 @@ use gpui::{
     Render, Role, StatefulInteractiveElement as _, Styled as _, Subscription, TestAppContext,
     VisualTestContext, Window, div, prelude::FluentBuilder as _, px, size,
 };
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{
+    Input, InputEvent, InputState, OtpEvent, OtpInput, OtpState, Textarea, TextareaState,
+};
 
 /// A workspace root as a person has one: 59 characters, the length U21d
 /// counted 59 requests for.
@@ -461,4 +463,256 @@ fn fill_panics_when_select_all_is_not_bound() {
     );
     assert_eq!(held(&f, cx, |f| &f.name), "mine");
     assert_eq!(heard(&f, cx), [("name", "mine".to_owned())]);
+}
+
+// ---------------------------------------------------------------------------
+// OtpInput (U21d1c)
+// ---------------------------------------------------------------------------
+
+struct OtpForm {
+    name: Entity<InputState>,
+    code: Entity<OtpState>,
+    masked: Entity<OtpState>,
+    off: Entity<OtpState>,
+    under: Entity<OtpState>,
+    labelled: Entity<OtpState>,
+    changes: Vec<(&'static str, String)>,
+    completed: Vec<&'static str>,
+    _subs: Vec<Subscription>,
+}
+
+impl OtpForm {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut subs = Vec::new();
+        let name = cx.new(|cx| InputState::new(window, cx));
+        let mut otp = |label: &'static str, len: usize, masked: bool, cx: &mut Context<Self>| {
+            let state = cx.new(|cx| OtpState::new(len, window, cx).masked(masked));
+            subs.push(cx.subscribe(
+                &state,
+                move |this: &mut Self, s, ev: &OtpEvent, cx| match ev {
+                    OtpEvent::Change => {
+                        this.changes.push((label, s.read(cx).value().to_string()));
+                        cx.notify();
+                    }
+                    OtpEvent::Complete => {
+                        this.completed.push(label);
+                        cx.notify();
+                    }
+                    OtpEvent::Focus | OtpEvent::Blur => {}
+                },
+            ));
+            state
+        };
+        let code = otp("code", 6, false, cx);
+        let masked = otp("masked", 4, true, cx);
+        let off = otp("off", 6, false, cx);
+        let under = otp("under", 6, false, cx);
+        let labelled = otp("labelled", 6, false, cx);
+        Self {
+            name,
+            code,
+            masked,
+            off,
+            under,
+            labelled,
+            changes: Vec::new(),
+            completed: Vec::new(),
+            _subs: subs,
+        }
+    }
+}
+
+impl Render for OtpForm {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::component::Disableable as _;
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(frame("fl-otp-name").child(Input::new(&self.name)))
+            // Default 2 groups of 3: `bounds.center()` lands in the `gap_5` between groups.
+            .child(frame("fl-otp").child(OtpInput::new(&self.code)))
+            .child(frame("fl-otp-masked").child(OtpInput::new(&self.masked).groups(1)))
+            .child(frame("fl-otp-off").child(OtpInput::new(&self.off).disabled(true)))
+            .child(
+                frame("fl-otp-under")
+                    .relative()
+                    .child(OtpInput::new(&self.under))
+                    .child(div().absolute().inset_0().occlude()),
+            )
+            .child(
+                div()
+                    .id("fl-otp-labelled")
+                    .test_support()
+                    .aria_label("Verification code")
+                    .w(px(360.))
+                    .child(OtpInput::new(&self.labelled)),
+            )
+    }
+}
+
+fn otp_form_bare(app: &mut TestAppContext) -> (Entity<OtpForm>, &mut VisualTestContext) {
+    app.update(gpui_kit::init);
+    open(app, size(px(800.), px(500.)), OtpForm::new)
+}
+
+fn otp_form_with_root(app: &mut TestAppContext) -> (Entity<OtpForm>, &mut VisualTestContext) {
+    app.update(gpui_kit::init);
+    let mut inner: Option<Entity<OtpForm>> = None;
+    let (_, cx) = open(app, size(px(800.), px(500.)), |window, cx| {
+        let view = cx.new(|cx| OtpForm::new(window, cx));
+        inner = Some(view.clone());
+        gpui_kit::base::Root::new(view, window, cx)
+    });
+    (inner.expect("OtpForm created"), cx)
+}
+
+fn otp_held(
+    f: &Entity<OtpForm>,
+    cx: &mut VisualTestContext,
+    pick: impl Fn(&OtpForm) -> &Entity<OtpState>,
+) -> String {
+    cx.read(|cx| pick(f.read(cx)).read(cx).value().to_string())
+}
+
+fn otp_focused(
+    f: &Entity<OtpForm>,
+    cx: &mut VisualTestContext,
+    pick: impl Fn(&OtpForm) -> &Entity<OtpState>,
+) -> bool {
+    cx.update(|window, cx| {
+        use gpui::Focusable as _;
+        pick(f.read(cx)).focus_handle(cx).is_focused(window)
+    })
+}
+
+#[test]
+fn fill_otp_input_without_root_fills_replaces_and_clears() {
+    let mut app = app();
+    let (f, cx) = otp_form_bare(&mut app);
+
+    cx.fill("fl-otp", "123456");
+    assert_eq!(otp_held(&f, cx, |f| &f.code), "123456");
+    assert!(otp_focused(&f, cx, |f| &f.code));
+    assert_eq!(cx.read(|cx| f.read(cx).completed.clone()), vec!["code"]);
+
+    // Replacing an existing value clears it first.
+    cx.fill("fl-otp", "654321");
+    assert_eq!(otp_held(&f, cx, |f| &f.code), "654321");
+    assert_eq!(
+        cx.read(|cx| f.read(cx).completed.clone()),
+        vec!["code", "code"]
+    );
+
+    // Partial and fullwidth digits work.
+    cx.fill("fl-otp", "４２");
+    assert_eq!(otp_held(&f, cx, |f| &f.code), "42");
+
+    // Empty string clears the OTP input.
+    cx.fill("fl-otp", "");
+    assert_eq!(otp_held(&f, cx, |f| &f.code), "");
+
+    // Masked OTP input fills and replaces too.
+    cx.fill("fl-otp-masked", "9876");
+    assert_eq!(otp_held(&f, cx, |f| &f.masked), "9876");
+    cx.fill("fl-otp-masked", "11");
+    assert_eq!(otp_held(&f, cx, |f| &f.masked), "11");
+
+    // `fill_label` works on a labeled container wrapping an `OtpInput`.
+    cx.fill_label("Verification code", "246810");
+    assert_eq!(otp_held(&f, cx, |f| &f.labelled), "246810");
+}
+
+#[test]
+fn fill_and_read_otp_input_with_root() {
+    let mut app = app();
+    let (f, cx) = otp_form_with_root(&mut app);
+
+    assert_eq!(cx.field_value("fl-otp").as_deref(), Some(""));
+    assert_eq!(cx.field_value("fl-otp-masked"), None);
+
+    // Empty fill on an already-empty OTP emits no Change event.
+    cx.fill("fl-otp", "");
+    assert!(cx.read(|cx| f.read(cx).changes.is_empty()));
+
+    cx.fill("fl-otp", "123456");
+    assert_eq!(cx.field_value("fl-otp").as_deref(), Some("123456"));
+    assert!(otp_focused(&f, cx, |f| &f.code));
+    assert_eq!(cx.read(|cx| f.read(cx).completed.clone()), vec!["code"]);
+
+    // Replacing an existing value clears the exact previous digits.
+    cx.fill("fl-otp", "987654");
+    assert_eq!(cx.field_value("fl-otp").as_deref(), Some("987654"));
+
+    // Masked OTP fills and keeps `field_value` hidden (`None`).
+    cx.fill("fl-otp-masked", "4321");
+    assert_eq!(otp_held(&f, cx, |f| &f.masked), "4321");
+    assert_eq!(cx.field_value("fl-otp-masked"), None);
+
+    // `fill_label` and `field_value_by_label` work on a labeled OTP container.
+    cx.fill_label("Verification code", "135790");
+    assert_eq!(
+        cx.field_value_by_label("Verification code").as_deref(),
+        Some("135790")
+    );
+}
+
+#[test]
+fn fill_otp_panics_cleanly_on_disabled_covered_and_invalid_inputs() {
+    let mut app = app();
+    let (f, cx) = otp_form_with_root(&mut app);
+
+    cx.fill("fl-otp-name", "mine");
+    cx.fill("fl-otp", "1234");
+    cx.fill("fl-otp-name", "mine");
+
+    // Disabled OTP input refuses keyboard input and restores prior focus.
+    let msg = panic_of(|| cx.fill("fl-otp-off", "123456"));
+    assert!(msg.contains("`fl-otp-off` can't be filled"), "{msg}");
+    assert!(msg.contains("disabled"), "{msg}");
+    assert_eq!(otp_held(&f, cx, |f| &f.off), "");
+    assert_eq!(cx.field_value("fl-otp-name").as_deref(), Some("mine"));
+
+    // Covered OTP input cannot be focused and restores prior focus.
+    let msg = panic_of(|| cx.fill("fl-otp-under", "123456"));
+    assert_eq!(
+        msg,
+        "`fl-otp-under` can't be filled: no text field is drawn in it"
+    );
+    assert_eq!(otp_held(&f, cx, |f| &f.under), "");
+    assert_eq!(cx.field_value("fl-otp-name").as_deref(), Some("mine"));
+
+    // Non-digit input fails cleanly without corrupting the existing value.
+    let msg = panic_of(|| cx.fill("fl-otp", "12a4"));
+    assert!(msg.contains("only accepts digits"), "{msg}");
+    assert_eq!(otp_held(&f, cx, |f| &f.code), "1234");
+
+    // Over-length input fails cleanly without corrupting the existing value.
+    let msg = panic_of(|| cx.fill("fl-otp", "1234567"));
+    assert!(msg.contains("only holds 6"), "{msg}");
+    assert_eq!(otp_held(&f, cx, |f| &f.code), "1234");
+}
+
+#[test]
+fn fill_otp_without_root_panics_cleanly_on_disabled_and_invalid_inputs() {
+    let mut app = app();
+    let (f, cx) = otp_form_bare(&mut app);
+
+    cx.fill("fl-otp-name", "mine");
+
+    let msg = panic_of(|| cx.fill("fl-otp-off", "123456"));
+    assert!(msg.contains("`fl-otp-off` can't be filled"), "{msg}");
+    assert!(msg.contains("disabled"), "{msg}");
+    assert_eq!(otp_held(&f, cx, |f| &f.off), "");
+    assert_eq!(
+        cx.read(|cx| f.read(cx).name.read(cx).value().to_string()),
+        "mine"
+    );
+
+    let msg = panic_of(|| cx.fill("fl-otp", "12a4"));
+    assert!(msg.contains("only accepts digits"), "{msg}");
+
+    let msg = panic_of(|| cx.fill("fl-otp", "1234567"));
+    assert!(msg.contains("rejected '7' at position 6"), "{msg}");
 }

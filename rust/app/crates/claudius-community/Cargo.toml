@@ -30,6 +30,8 @@ claudius-theme.workspace = true
 claudius-transport.workspace = true
 futures = "0.3"
 gpui-kit.workspace = true
+# MembersList.tsx's `localeCompare` (`sort_members`, U16a2).
+icu_collator = "2"
 indexmap = "2"
 # The chat server over HTTP(S), as claudius-core's outbound client (same
 # version and features: already in the tree).

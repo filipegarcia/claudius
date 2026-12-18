@@ -503,10 +503,48 @@ fn members_order() {
         sort_members(&m(&["zed", "Bob", "ada", "me"]), Some("ME")),
         m(&["me", "ada", "Bob", "zed"])
     );
-    // ICU: `_` < `-` < digits < letters.
+    // ICU root collation: `_` < `-` < digits < letters.
     assert_eq!(
         sort_members(&m(&["a1", "a-b", "a_b", "ab"]), None),
         m(&["a_b", "a-b", "a1", "ab"])
+    );
+    // Default `localeCompare` is non-numeric (`"u10"` < `"u2"`).
+    assert_eq!(
+        sort_members(&m(&["u2", "u10", "u1"]), None),
+        m(&["u1", "u10", "u2"])
+    );
+    // Diacritics sort with their base letter (secondary weight): e < é < f, a < ä < b.
+    assert_eq!(
+        sort_members(&m(&["caff", "café", "cafe"]), None),
+        m(&["cafe", "café", "caff"])
+    );
+    assert_eq!(
+        sort_members(&m(&["b", "Ä", "a", "é", "e", "f"]), None),
+        m(&["a", "Ä", "b", "e", "é", "f"])
+    );
+    // Mixed case with accents: lowercased before collation, so `"eclair"` < `"Éclair"` < `"eclat"`.
+    assert_eq!(
+        sort_members(&m(&["eclat", "Éclair", "eclair"]), None),
+        m(&["eclair", "Éclair", "eclat"])
+    );
+    // Own nick floats first even with accented/mixed case.
+    assert_eq!(
+        sort_members(&m(&["ada", "éva", "bob"]), Some("ÉVA")),
+        m(&["éva", "ada", "bob"])
+    );
+    // Case-only ties compare equal after lowercasing; stable sort preserves input order.
+    assert_eq!(
+        sort_members(&m(&["Bob", "bob", "ada"]), None),
+        m(&["ada", "Bob", "bob"])
+    );
+    assert_eq!(
+        sort_members(&m(&["bob", "Bob", "ada"]), None),
+        m(&["ada", "bob", "Bob"])
+    );
+    // Canonical equivalence: NFC `"é"` and NFD `"e\u{0301}"` collate equal (stable order).
+    assert_eq!(
+        sort_members(&m(&["caf\u{00e9}", "cafe\u{0301}", "cafe"]), None),
+        m(&["cafe", "caf\u{00e9}", "cafe\u{0301}"])
     );
 }
 

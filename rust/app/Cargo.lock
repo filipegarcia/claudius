@@ -1288,6 +1288,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-apple",
  "http",
+ "icu_collator",
  "image",
  "indexmap",
  "reqwest",
