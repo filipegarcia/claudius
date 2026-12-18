@@ -54,6 +54,7 @@ pub mod sessions;
 pub mod settings;
 pub mod shell;
 pub mod shortcuts;
+pub mod single_instance;
 mod skills;
 pub mod state;
 pub mod status;

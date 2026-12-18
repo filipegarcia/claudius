@@ -55,9 +55,10 @@
 //!
 //! `claudius://workspace/<id>[?session=<id>]` and `claudius://session/<id>`
 //! open that page (U18b, `deep_links.rs`): the URL that launches the app
-//! and each later one (gpui's `on_open_urls`; the launch argv on Linux and
-//! Windows). macOS hands them only to a bundle whose `Info.plist` declares
-//! the scheme (U20).
+//! and each later one (gpui's `on_open_urls` on macOS; the launch argv and
+//! single-instance forwarding on Linux and Windows, U18b1,
+//! `single_instance.rs`). macOS hands them only to a bundle whose
+//! `Info.plist` declares the scheme (U20).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -139,6 +140,22 @@ fn main() -> anyhow::Result<()> {
         );
         return Ok(());
     }
+    // Single-instance lock (U18b1): on Linux and Windows a second launch
+    // forwards any `claudius://` argv URLs (or a focus ping) to the running
+    // primary instance and exits 0 before spinning up a second backend or
+    // GPUI window. On macOS this is a no-op because the OS routes `open-url`
+    // directly to the running bundle.
+    let (single_instance_guard, second_instance_rx) =
+        match claudius_app::single_instance::acquire_default(std::env::args_os()) {
+            Ok(claudius_app::single_instance::Acquire::Primary { guard, rx }) => {
+                (Some(guard), Some(rx))
+            }
+            Ok(claudius_app::single_instance::Acquire::Secondary) => return Ok(()),
+            Err(e) => {
+                eprintln!("claudius-app: single-instance lock unavailable: {e:#}");
+                (None, None)
+            }
+        };
     let mut backend: Option<Arc<Backend>> = None;
     // The Files page's data: the fixture's demo tree, or the engine's
     // routes through each workspace's page transport.
@@ -242,10 +259,39 @@ fn main() -> anyhow::Result<()> {
     if !launch.is_empty() {
         let _ = deep_links.unbounded_send(launch);
     }
+    let forwarded_deep_links = deep_links.clone();
     claudius_app::deep_links::forward_open_urls(gpui_kit::application(), deep_links)
         .with_assets(IconAssets)
         .run(move |cx| {
             claudius_app::init(ThemeName::DEFAULT, cx);
+            if let Some(guard) = single_instance_guard {
+                let mut guard = Some(guard);
+                cx.on_app_quit(move |_| {
+                    drop(guard.take());
+                    async {}
+                })
+                .detach();
+            }
+            if let Some(mut second_instances) = second_instance_rx {
+                use futures::StreamExt as _;
+                let deep_links_tx = forwarded_deep_links.clone();
+                cx.spawn(async move |cx| {
+                    while let Some(msg) = second_instances.next().await {
+                        if !msg.urls.is_empty() {
+                            let _ = deep_links_tx.unbounded_send(msg.urls);
+                        }
+                        cx.update(|cx| {
+                            cx.activate(true);
+                            for window in cx.windows() {
+                                window
+                                    .update(cx, |_, window, _| window.activate_window())
+                                    .ok();
+                            }
+                        });
+                    }
+                })
+                .detach();
+            }
             if let Ok(origin) = std::env::var("CLAUDIUS_APP_REMOTE")
                 && !origin.is_empty()
             {
