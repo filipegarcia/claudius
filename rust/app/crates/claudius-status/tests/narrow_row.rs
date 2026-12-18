@@ -340,9 +340,9 @@ fn narrower_than_its_content_the_row_shrinks_the_name_and_the_model_and_clips_th
     let natural = naturals(cx, false);
     let name_full = f32::from(bounds(cx, "status-line-workspace-name").unwrap().size.width);
     assert!(name_full > 20., "{name_full}");
-    for width in [1440., 1280., 1024., 800.] {
+    for width in [1440., 1280., 1024.] {
         check_row(cx, width, &natural, false);
-        // `@3xl/statusline`: 768 px of row and up keeps the labels.
+        // `WIDE_PX` (1024 px) and up keeps the right-cluster labels.
         assert!(bounds(cx, "status-line-compact-label").is_some(), "{width}");
     }
     let width_of =
@@ -385,8 +385,10 @@ fn narrower_than_its_content_the_row_shrinks_the_name_and_the_model_and_clips_th
             "status-line-done"
         ]
     );
+    // Below `WIDE_PX` (1024 px), right-cluster labels collapse to icon-only.
     resize(cx, 800.);
-    assert_eq!(clipped(cx, 800.), RIGHT[2..]);
+    assert!(bounds(cx, "status-line-compact-label").is_none());
+    assert!(bounds(cx, "mode-selector-label").is_none());
 }
 
 #[gpui::test]
@@ -397,7 +399,7 @@ fn the_deprecated_model_chip_keeps_its_width() {
     let chat = chat("claude-3-opus-20240229");
     let cx = open(&mut app, &chat, "project", 2400.);
     let natural = naturals(cx, true);
-    for width in [1440., 1280., 1024., 800.] {
+    for width in [1440., 1280., 1024.] {
         check_row(cx, width, &natural, true);
     }
 }
@@ -524,4 +526,64 @@ fn what_runs_past_the_row_is_cut_off() {
     // …while the row's own items take theirs.
     let verbose = bounds(cx, "verbose-selector").unwrap();
     assert!(f32::from(verbose.right()) < 1280.);
+}
+
+#[gpui::test]
+fn mode_selector_fits_inside_status_row_at_880px() {
+    // At 1280×800 with both side rails open (112 px left + 288 px right),
+    // the status row is 880 px wide. `mode-selector-trigger` must fit
+    // completely inside the row so a plain click on its center opens the
+    // menu instead of hitting the right rail (U21g1).
+    let mut app = app();
+    let chat = FixtureStatus::new("00000000-1111-2222-3333-444444444444");
+    chat.update(|s| {
+        s.model = json!("claude-sonnet-4-6");
+        s.cwd = json!("/Users/demo/project");
+        s.permission_mode = Some(json!("default"));
+    });
+    chat.reply(
+        &picker::settings_url(Some("/Users/demo/project")).unwrap(),
+        200,
+        json!({ "settings": {} }),
+    );
+    chat.reply(
+        "/api/workspaces/wks_demo",
+        200,
+        json!({ "id": "wks_demo", "defaults": { "verbose": "normal" } }),
+    );
+    let cx = open(&mut app, &chat, "Claudius", 880.);
+    let row = bounds(cx, "status-line").expect("status-line");
+    assert_eq!(f32::from(row.size.width), 880.);
+    let trigger = bounds(cx, "mode-selector-trigger").expect("mode-selector-trigger");
+    assert!(
+        trigger.left() >= row.left() && trigger.right() <= row.right(),
+        "mode-selector-trigger {trigger:?} must stay inside status-line {row:?}"
+    );
+    // A plain click on the trigger's center opens the mode menu.
+    cx.simulate_click(trigger.center(), gpui::Modifiers::default());
+    settle(cx);
+    assert!(
+        bounds(cx, "mode-selector-menu").is_some(),
+        "plain click on mode-selector-trigger opens the menu"
+    );
+
+    // Even with cost and context chips present, the trigger still stays
+    // inside the 880 px row.
+    chat.update(|s| {
+        s.usage = json!({ "totalCostUsd": 0.4821, "outputTokens": 18_432 });
+    });
+    chat.reply(
+        &picker::context_url("00000000-1111-2222-3333-444444444444"),
+        200,
+        json!({ "percentage": 62 }),
+    );
+    cx.executor()
+        .advance_clock(Duration::from_millis(picker::context_poll_delay_ms(false)));
+    settle(cx);
+    let row = bounds(cx, "status-line").expect("status-line");
+    let trigger = bounds(cx, "mode-selector-trigger").expect("mode-selector-trigger");
+    assert!(
+        trigger.left() >= row.left() && trigger.right() <= row.right(),
+        "mode-selector-trigger {trigger:?} must stay inside status-line {row:?} with cost+context"
+    );
 }

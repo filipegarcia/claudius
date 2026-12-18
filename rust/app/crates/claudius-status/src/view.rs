@@ -11,7 +11,7 @@
 //! `useMaxEffortLevel`) and the model list (fetched each time the picker
 //! opens). It ticks once a second while a turn or a hook runs (the
 //! elapsed timers). The row's width is measured each frame for the
-//! `@3xl/statusline` labels (768 px and up).
+//! right-cluster text labels ([`WIDE_PX`], 1024 px and up).
 //!
 //! The seams (U09c: the workspace chip, the session picker, the agent
 //! picker's menu, the notification menu, copy session ID, the focus toggle
@@ -65,8 +65,12 @@ pub use crate::seams_view::{StatusEvent, StatusHost};
 use crate::target::{StatusTarget, get};
 use crate::tone::{Chip, Tone};
 
-/// `@3xl/statusline`: 48rem of the row.
-pub const WIDE_PX: f32 = 768.;
+/// Row width at and above which right-cluster buttons show text labels
+/// (`64rem` / `@5xl`). Below this (e.g. 880 px at 1280×800 with both side
+/// rails open) the right cluster collapses to icon-only so
+/// `mode-selector-trigger` stays inside the row instead of clipping under
+/// the right rail (U21g1).
+pub const WIDE_PX: f32 = 1024.;
 
 /// What the model picker hangs off (U09p).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -529,7 +533,7 @@ impl StatusLineView {
         self.ticks
     }
 
-    /// The row is at least [`WIDE_PX`] wide (`@3xl/statusline`).
+    /// The row is at least [`WIDE_PX`] wide (right-cluster labels shown).
     pub fn wide(&self) -> bool {
         self.width >= WIDE_PX
     }

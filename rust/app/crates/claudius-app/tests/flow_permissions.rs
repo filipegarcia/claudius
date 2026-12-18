@@ -51,7 +51,7 @@ use flow::{
     LIMIT, canned_page, click_at, close, fill_field, goto_settings, page, ready_session,
     save_settings, search_settings, side_routes, user_draft, user_settings, user_settings_file,
 };
-use gpui::{ClipboardItem, Entity, Focusable as _, TestAppContext, VisualTestContext, px};
+use gpui::{ClipboardItem, Entity, Focusable as _, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 use world::World;
 use world_extra::{own_process, world_env};
@@ -1303,21 +1303,6 @@ fn ask_paste_other_flow() {
 
 // ---- the permissions page --------------------------------------------------
 
-/// `trigger.click()` on the mode selector. At the spec's viewport the
-/// status row (880 px between the rails) is narrower than its items, and
-/// the selector, last in the row, runs off its right edge, clipped (see
-/// the report): the click lands on the part that shows.
-fn click_mode_trigger(cx: &mut VisualTestContext) {
-    let row = cx.bounds("status-line");
-    let trigger = cx.bounds("mode-selector-trigger");
-    let shown = trigger.intersect(&row);
-    assert!(
-        shown.size.width > px(8.),
-        "the mode selector shows in the status row: {trigger:?} in {row:?}"
-    );
-    cx.click(shown.center());
-}
-
 /// `field.locator("select").selectOption(..)` on a catalog row: the
 /// native select is a trigger (`catalog-<key>`) and its options
 /// (`catalog-<key>-<index>`, "Default" first).
@@ -1501,7 +1486,7 @@ fn disable_auto_mode_flow() {
     cx.wait_until_real("the mode selector", LIMIT, |cx| {
         cx.drawn("mode-selector-trigger")
     });
-    click_mode_trigger(cx);
+    cx.click("mode-selector-trigger");
     cx.wait_until_real("Auto in the menu", LIMIT, |cx| {
         cx.drawn("mode-selector-option-auto")
     });
@@ -1539,7 +1524,7 @@ fn disable_auto_mode_flow() {
     cx.wait_until_real("the mode selector", LIMIT, |cx| {
         cx.drawn("mode-selector-trigger")
     });
-    click_mode_trigger(cx);
+    cx.click("mode-selector-trigger");
     cx.wait_until_real("the menu without Auto", LIMIT, |cx| {
         cx.drawn("mode-selector-option-default") && cx.hidden("mode-selector-option-auto")
     });
