@@ -234,7 +234,9 @@ pub struct Decls {
     pub border_width: [Option<Len>; 4],
     pub border_style: [Option<Line>; 4],
     pub border_color: [Option<Paint>; 4],
+    /// Horizontal and vertical radii, clockwise from the top left.
     pub radius: [Option<Len>; 4],
+    pub radius_y: [Option<Len>; 4],
     pub background: Option<Paint>,
     pub color: Option<Rgba>,
     pub weight: Option<Weight>,
@@ -983,18 +985,15 @@ pub fn apply(d: &mut Decls, name: &str, value: &str) -> bool {
             set!(d.border_color[side(name)], one().and_then(color))
         }
         "border-radius" => {
-            // `a b / c d` (elliptical corners): the horizontal radii.
-            let horizontal = value.split('/').next().unwrap_or_default();
-            match all(&tokens(horizontal), length_nn)
-                .as_deref()
-                .and_then(sides)
-            {
-                Some(v) => {
-                    d.radius = v.map(Some);
-                    true
-                }
-                None => false,
-            }
+            // Expand each axis independently before committing either.
+            let axis = |v: &str| all(&tokens(v), length_nn).as_deref().and_then(sides);
+            let (horizontal, vertical) = value.split_once('/').unwrap_or((value, value));
+            let (Some(x), Some(y)) = (axis(horizontal), axis(vertical)) else {
+                return false;
+            };
+            d.radius = x.map(Some);
+            d.radius_y = y.map(Some);
+            true
         }
         "border-top-left-radius"
         | "border-top-right-radius"
@@ -1006,8 +1005,14 @@ pub fn apply(d: &mut Decls, name: &str, value: &str) -> bool {
                 "border-bottom-right-radius" => 2,
                 _ => 3,
             };
-            // `a b` (elliptical): the horizontal radius.
-            set!(d.radius[i], t.first().and_then(|v| length_nn(v)))
+            let (x, y) = match all(&t, length_nn).as_deref() {
+                Some([r]) => (*r, *r),
+                Some([x, y]) => (*x, *y),
+                _ => return false,
+            };
+            d.radius[i] = Some(x);
+            d.radius_y[i] = Some(y);
+            true
         }
         "background-color" => set!(d.background, one().and_then(color)),
         "background" => {
@@ -1367,6 +1372,7 @@ pub struct Computed {
     /// `currentColor` resolves against the inheriting `<table>`'s own `color`.
     pub border_paints: [Option<Paint>; 4],
     pub radius: [Px; 4],
+    pub radius_y: [Px; 4],
     pub background: Option<Rgba>,
     /// Drawn on this element's text and its inline descendants' (CSS
     /// propagates decorations; they aren't inherited, but the effect is).
@@ -1712,6 +1718,7 @@ impl Computed {
             border_colors,
             border_paints,
             radius: d.radius.map(|r| r.map(px).unwrap_or(zero)),
+            radius_y: d.radius_y.map(|r| r.map(px).unwrap_or(zero)),
             background,
             decoration: deco,
             width: px_size(d.width),
@@ -2080,6 +2087,41 @@ mod tests {
             p("border-bottom-left-radius: 4px 9px").radius[3],
             Some(Len::Px(4.0))
         );
+    }
+
+    #[test]
+    fn elliptical_radii_expand_and_cascade_by_corner() {
+        let css = "font-size:10px;border-radius:1px 2px 3px/10% 2em 30% 4px;\
+                   border-bottom-right-radius:5px 6px;border-bottom-left-radius:7px";
+        let d = p(css);
+        assert_eq!(p(&sanitize_style(css)), d);
+        let c = Computed::of(&ROOT_TEXT, Decoration::default(), "div", &d);
+        assert_eq!(c.radius, [1., 2., 5., 7.].map(Px::Px));
+        assert_eq!(
+            c.radius_y,
+            [Px::Pct(10.), Px::Px(20.), Px::Px(6.), Px::Px(7.)]
+        );
+        let d = p("border-radius:1px/2px;border-radius:3px 4px 5px");
+        assert_eq!(d.radius_y, d.radius);
+        assert_eq!(d.radius_y[3], Some(Len::Px(4.)));
+    }
+
+    #[test]
+    fn invalid_radii_leave_both_axes_untouched() {
+        let base = "border-radius:1px / 2px";
+        for bad in [
+            "border-radius:3px/",
+            "border-radius:/4px",
+            "border-radius:3px/4px/5px",
+            "border-radius:3px / -1px",
+            "border-radius:3px / 1px 2px 3px 4px 5px",
+            "border-top-right-radius:3px 4px 5px",
+            "border-top-left-radius:3px auto",
+            "border-bottom-left-radius:3px / 4px",
+        ] {
+            assert_eq!(p(&format!("{base};{bad}")), p(base), "{bad}");
+            assert_eq!(sanitize_style(bad), "", "{bad}");
+        }
     }
 
     /// U08k: `dotted` is its own line (not dashed), and each side keeps its

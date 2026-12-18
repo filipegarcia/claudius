@@ -2042,6 +2042,7 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
                 s.border_colors[k] = e.color;
             }
             s.radius = [Px::Px(0.0); 4];
+            s.radius_y = [Px::Px(0.0); 4];
             if s.background.is_none() {
                 s.background = rs.background.or(gs.background);
             }
@@ -2099,6 +2100,7 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
     ];
     st.padding = [Px::Px(0.0); 4];
     st.radius = [Px::Px(0.0); 4];
+    st.radius_y = [Px::Px(0.0); 4];
     TableNode {
         style: st,
         columns,
@@ -2755,6 +2757,7 @@ mod tests {
         assert_eq!(tb.style.border_width, [1.5; 4]);
         assert_eq!(tb.style.padding, [Px::Px(0.0); 4]);
         assert_eq!(tb.style.radius, [Px::Px(0.0); 4]);
+        assert_eq!(tb.style.radius_y, [Px::Px(0.0); 4]);
         let w = |r: usize, c: usize| tb.rows[r].cells[c].cell.style.border_width;
         // Each cell lays out with half of each side's edge (U08k12). a: top
         // and left are the table's (3 beats 1); right is its own 1 (b has
@@ -2773,6 +2776,7 @@ mod tests {
             [Line::Solid, Line::Solid, Line::Dashed, Line::Solid]
         );
         assert_eq!(a.radius, [Px::Px(0.0); 4]);
+        assert_eq!(a.radius_y, [Px::Px(0.0); 4]);
         // b: top the table's, right the table's, bottom the row's 2 over d's
         // 1, left a's 1.
         assert_eq!(w(0, 1), [1.5, 1.5, 1.0, 0.5]);
