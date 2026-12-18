@@ -183,6 +183,7 @@ impl Shell {
                 this.load_icons(cx);
                 this.run(effects, cx);
                 if let Some(url) = url {
+                    this.document_load(cx);
                     this.open_url(&url, cx);
                 }
             })

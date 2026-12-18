@@ -33,6 +33,9 @@ pub enum Effect {
     /// doesn't hold (`WorkspaceIdGuard`), then
     /// [`ShellState::workspace_checked`] with `ask`.
     CheckWorkspace { id: String, ask: u64 },
+    /// A history traversal crossed documents (U21p6i7: Back/Forward onto an
+    /// entry recorded before a document load or workspace switch).
+    DocumentLoad,
 }
 
 /// The `[workspaceId]` layout's `WorkspaceIdGuard`
@@ -49,6 +52,9 @@ struct Guard {
     /// The ask out (`waiting`), by number: its pages render nothing until
     /// the answer. `None`: none out.
     asking: Option<u64>,
+    /// Whether arrival came from a forward navigation (bumps the entry's
+    /// document number on a workspace switch) rather than Back/Forward.
+    bump_on_switch: bool,
 }
 
 #[derive(Debug, Default)]
@@ -61,12 +67,14 @@ struct WorkspaceData {
     saved_active: Option<String>,
 }
 
-/// A history entry: the page, and its URL's `#fragment` (`location.hash`
-/// without the `#`; [`route::fragment`]).
+/// A history entry: the page, its URL's `#fragment` (`location.hash`
+/// without the `#`; [`route::fragment`]), and the document number it was
+/// recorded under (U21p6i7).
 #[derive(Clone, Debug, PartialEq)]
 struct Entry {
     route: Route,
     hash: Option<String>,
+    document: u64,
 }
 
 #[derive(Debug)]
@@ -78,6 +86,12 @@ pub struct ShellState {
     selected: Option<String>,
     history: Vec<Entry>,
     index: usize,
+    /// Next monotonic document number to assign on a hard document load or
+    /// workspace switch (U21p6i7).
+    next_document: u64,
+    /// When `Some(doc)`, the next pushed or replaced entry carries `doc`
+    /// (or the current entry takes it if the load reloads the same URL).
+    pending_document: Option<u64>,
     data: HashMap<String, WorkspaceData>,
     /// Per-workspace route memory (`workspace-route-memory.ts`).
     last_page: HashMap<String, WorkspacePage>,
@@ -104,8 +118,11 @@ impl Default for ShellState {
             history: vec![Entry {
                 route: Route::Welcome,
                 hash: None,
+                document: 0,
             }],
             index: 0,
+            next_document: 1,
+            pending_document: None,
             data: HashMap::new(),
             last_page: HashMap::new(),
             focus: FocusLevel::Off,
@@ -149,6 +166,11 @@ impl ShellState {
     /// which the page it shows scrolls to.
     pub fn hash(&self) -> Option<&str> {
         self.history[self.index].hash.as_deref()
+    }
+
+    /// The current history entry's document number (U21p6i7).
+    pub fn document(&self) -> u64 {
+        self.history[self.index].document
     }
 
     /// Whether the workspace list has arrived.
@@ -358,7 +380,8 @@ impl ShellState {
         if let Some(g) = self.guard.as_mut()
             && g.asking.take().is_some()
         {
-            return self.arrive();
+            let bump = g.bump_on_switch;
+            return self.arrive(bump);
         }
         Vec::new()
     }
@@ -380,7 +403,8 @@ impl ShellState {
             return self.replace_url("/");
         }
         g.passed = true;
-        self.arrive()
+        let bump = g.bump_on_switch;
+        self.arrive(bump)
     }
 
     /// A workspace's strip and sessions arrived: hydrate, then boot its chat
@@ -486,6 +510,21 @@ impl ShellState {
 
     // ---- navigation -------------------------------------------------------
 
+    fn bump_document(&mut self) -> u64 {
+        let doc = self.next_document;
+        self.next_document += 1;
+        doc
+    }
+
+    /// Records that a hard document load is taking place (U21p6i7): the next
+    /// pushed or replaced history entry carries the new document number, or
+    /// if the load reloads the current URL without pushing
+    /// (`location.reload()`), the current entry takes the new number.
+    pub fn begin_document_load(&mut self) {
+        let doc = self.bump_document();
+        self.pending_document = Some(doc);
+    }
+
     /// Opens a URL through the redirect rules, as a new history entry that
     /// keeps the URL's `#fragment`.
     pub fn open_url(&mut self, url: &str) -> Vec<Effect> {
@@ -502,11 +541,16 @@ impl ShellState {
     /// The same, replacing the current entry (`router.replace`).
     fn replace_url(&mut self, url: &str) -> Vec<Effect> {
         let route = route::resolve(url, self);
+        let document = self
+            .pending_document
+            .take()
+            .unwrap_or(self.history[self.index].document);
         self.history[self.index] = Entry {
             route,
             hash: route::fragment(url),
+            document,
         };
-        self.arrive()
+        self.arrive(true)
     }
 
     /// A new history entry for a page (a link, a tile, a shortcut). The
@@ -521,36 +565,63 @@ impl ShellState {
     /// `app-router-state.js:362-364`): nothing arrives, and the page reads
     /// the new [`Self::hash`].
     fn push(&mut self, route: Route, hash: Option<String>) -> Vec<Effect> {
+        let pending = self.pending_document.take();
         let current = &self.history[self.index];
         if current.route == route && current.hash == hash {
+            if let Some(doc) = pending {
+                self.history[self.index].document = doc;
+            }
             return Vec::new();
         }
         let same_page = current.route == route;
+        let document = pending.unwrap_or(current.document);
         self.history.truncate(self.index + 1);
-        self.history.push(Entry { route, hash });
+        self.history.push(Entry {
+            route,
+            hash,
+            document,
+        });
         self.index = self.history.len() - 1;
         if same_page {
             return Vec::new();
         }
-        self.arrive()
+        self.arrive(true)
     }
 
-    /// Back (⌘[), as the browser's.
+    /// Back (⌘[), as the browser's. Traversing across documents (an entry
+    /// recorded before a document load or workspace switch; U21p6i7) emits
+    /// [`Effect::DocumentLoad`].
     pub fn back(&mut self) -> Vec<Effect> {
         if !self.can_go_back() {
             return Vec::new();
         }
+        self.pending_document = None;
+        let prev_doc = self.history[self.index].document;
         self.index -= 1;
-        self.arrive()
+        let crossed = self.history[self.index].document != prev_doc;
+        self.traverse(crossed)
     }
 
-    /// Forward (⌘]).
+    /// Forward (⌘]). Traversing across documents emits
+    /// [`Effect::DocumentLoad`] (U21p6i7).
     pub fn forward(&mut self) -> Vec<Effect> {
         if !self.can_go_forward() {
             return Vec::new();
         }
+        self.pending_document = None;
+        let prev_doc = self.history[self.index].document;
         self.index += 1;
-        self.arrive()
+        let crossed = self.history[self.index].document != prev_doc;
+        self.traverse(crossed)
+    }
+
+    fn traverse(&mut self, crossed_document: bool) -> Vec<Effect> {
+        let mut out = Vec::new();
+        if crossed_document {
+            out.push(Effect::DocumentLoad);
+        }
+        out.extend(self.arrive(false));
+        out
     }
 
     /// What landing on the current route does: a workspace page selects its
@@ -566,7 +637,7 @@ impl ShellState {
     /// under the id, as the `[workspaceId]` layout stays mounted: a page of
     /// the same id waits for the same ask, and one it let through needs no
     /// other.
-    fn arrive(&mut self) -> Vec<Effect> {
+    fn arrive(&mut self, bump_on_switch: bool) -> Vec<Effect> {
         let mut out = Vec::new();
         let Route::Workspace { id, page } = self.route().clone() else {
             self.guard = None;
@@ -575,6 +646,7 @@ impl ShellState {
         if self.guard.as_ref().is_none_or(|g| g.id != id) {
             self.guard = Some(Guard {
                 id: id.clone(),
+                bump_on_switch,
                 ..Guard::default()
             });
         }
@@ -590,6 +662,10 @@ impl ShellState {
             }
         }
         if self.selected.as_deref() != Some(id.as_str()) {
+            if bump_on_switch && self.selected.is_some() {
+                let doc = self.bump_document();
+                self.history[self.index].document = doc;
+            }
             self.selected = Some(id.clone());
             out.push(Effect::SelectWorkspace(id.clone()));
         }
@@ -948,5 +1024,150 @@ mod tests {
         assert!(s.workspaces_loaded(list(Some(W3))).is_empty());
         assert_eq!(s.route(), &Route::Settings);
         assert_eq!(s.active_workspace().unwrap().id, W3);
+    }
+
+    #[test]
+    fn same_document_back_and_forward_stay_client_side() {
+        let mut s = ShellState::new();
+        s.workspaces_loaded(list(Some(W1)));
+        let doc0 = s.document();
+        assert_eq!(doc0, 0);
+
+        assert!(!s.nav("nav.git").contains(&Effect::DocumentLoad));
+        assert_eq!(s.document(), doc0);
+        assert!(!s.navigate(Route::Settings).contains(&Effect::DocumentLoad));
+        assert_eq!(s.document(), doc0);
+        assert!(
+            !s.open_url("/usage#accounts")
+                .contains(&Effect::DocumentLoad)
+        );
+        assert_eq!(s.document(), doc0);
+        // Hash-only push stays in the same document.
+        assert!(s.open_url("/usage#limits").is_empty());
+        assert_eq!(s.document(), doc0);
+
+        for _ in 0..4 {
+            let effects = s.back();
+            assert!(
+                !effects.contains(&Effect::DocumentLoad),
+                "same-doc back should be client-side: {effects:?}"
+            );
+            assert_eq!(s.document(), doc0);
+        }
+        assert!(!s.can_go_back());
+
+        for _ in 0..4 {
+            let effects = s.forward();
+            assert!(
+                !effects.contains(&Effect::DocumentLoad),
+                "same-doc forward should be client-side: {effects:?}"
+            );
+            assert_eq!(s.document(), doc0);
+        }
+        assert!(!s.can_go_forward());
+    }
+
+    #[test]
+    fn back_and_forward_across_workspace_switch_trigger_document_load() {
+        let mut s = ShellState::new();
+        s.workspaces_loaded(list(Some(W1)));
+        let doc0 = s.document();
+        s.navigate(Route::Settings);
+        assert_eq!(s.document(), doc0);
+
+        // Switching to W2 starts a new document.
+        s.select_workspace(W2);
+        let doc1 = s.document();
+        assert!(doc1 > doc0);
+        s.nav("nav.git");
+        assert_eq!(s.document(), doc1);
+
+        // Back within W2 stays client-side.
+        let effects = s.back();
+        assert!(!effects.contains(&Effect::DocumentLoad));
+        assert_eq!(s.route(), &Route::chat(W2));
+        assert_eq!(s.document(), doc1);
+
+        // Back across the switch to Settings (global page, selected stays W2)
+        // crosses documents and emits DocumentLoad.
+        let effects = s.back();
+        assert!(effects.contains(&Effect::DocumentLoad));
+        assert_eq!(s.route(), &Route::Settings);
+        assert_eq!(s.document(), doc0);
+
+        // Back from Settings to W1's chat stays within doc0 (client-side).
+        let effects = s.back();
+        assert!(!effects.contains(&Effect::DocumentLoad));
+        assert_eq!(s.route(), &Route::chat(W1));
+        assert_eq!(s.document(), doc0);
+
+        // Forward to Settings stays within doc0.
+        let effects = s.forward();
+        assert!(!effects.contains(&Effect::DocumentLoad));
+        assert_eq!(s.route(), &Route::Settings);
+
+        // Forward across the switch to W2's chat crosses documents.
+        let effects = s.forward();
+        assert!(effects.contains(&Effect::DocumentLoad));
+        assert_eq!(s.route(), &Route::chat(W2));
+        assert_eq!(s.document(), doc1);
+
+        // Forward within W2 stays client-side.
+        let effects = s.forward();
+        assert!(!effects.contains(&Effect::DocumentLoad));
+        assert_eq!(s.route(), &Route::page(W2, WorkspacePage::Git));
+        assert_eq!(s.document(), doc1);
+    }
+
+    #[test]
+    fn back_and_forward_across_document_load_and_reload_trigger_document_load() {
+        let mut s = ShellState::new();
+        s.workspaces_loaded(list(Some(W1)));
+        let doc0 = s.document();
+        s.nav("nav.workspace");
+        assert_eq!(s.document(), doc0);
+
+        // Hard navigation to another route (e.g. community toast / AssignUrl).
+        s.begin_document_load();
+        s.navigate(Route::Community);
+        let doc1 = s.document();
+        assert!(doc1 > doc0);
+
+        // Back crosses doc1 -> doc0.
+        let effects = s.back();
+        assert!(effects.contains(&Effect::DocumentLoad));
+        assert_eq!(s.route(), &Route::page(W1, WorkspacePage::Workspace));
+        assert_eq!(s.document(), doc0);
+
+        // Forward crosses doc0 -> doc1.
+        let effects = s.forward();
+        assert!(effects.contains(&Effect::DocumentLoad));
+        assert_eq!(s.route(), &Route::Community);
+        assert_eq!(s.document(), doc1);
+
+        // Same-URL reload (location.reload(), e.g. long-context Restart)
+        // updates the current entry's document without pushing a new entry.
+        let mut s = ShellState::new();
+        s.workspaces_loaded(list(Some(W1)));
+        let doc0 = s.document();
+        s.nav("nav.workspace");
+        assert_eq!(s.document(), doc0);
+        let path = s.route().path();
+        s.begin_document_load();
+        assert!(s.open_url(&path).is_empty());
+        let doc1 = s.document();
+        assert!(doc1 > doc0);
+
+        // Back onto W1's chat (still doc0) crosses documents.
+        let effects = s.back();
+        assert!(effects.contains(&Effect::DocumentLoad));
+        assert_eq!(s.route(), &Route::chat(W1));
+        assert_eq!(s.document(), doc0);
+
+        // Forward onto the reloaded Workspace page (doc1) crosses documents.
+        let effects = s.forward();
+        assert!(effects.contains(&Effect::DocumentLoad));
+        assert_eq!(s.route(), &Route::page(W1, WorkspacePage::Workspace));
+        assert_eq!(s.document(), doc1);
     }
 }

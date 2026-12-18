@@ -1140,6 +1140,14 @@ impl Shell {
     ///
     /// A client-side route change does not call this.
     pub(crate) fn document_load(&mut self, cx: &mut Context<Self>) {
+        self.state.begin_document_load();
+        self.apply_document_load(cx);
+    }
+
+    /// Runs the document-load teardown without advancing the history's
+    /// document counter (used both by [`Self::document_load`] and when
+    /// Back/Forward traverses across documents, U21p6i7).
+    fn apply_document_load(&mut self, cx: &mut Context<Self>) {
         self.chat = None;
         self.page_gone();
         self.tab.reload();
@@ -1367,6 +1375,7 @@ impl Shell {
                     })
                     .detach();
                 }
+                Effect::DocumentLoad => self.apply_document_load(cx),
             }
         }
         crate::sessions::view::sync(self, cx);

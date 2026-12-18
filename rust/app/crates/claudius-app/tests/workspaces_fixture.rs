@@ -1130,6 +1130,139 @@ mod shell {
         );
     }
 
+    /// Back or Forward across a document load or workspace switch stops the
+    /// save the Workspace page left in flight, while same-document Back/Forward
+    /// stays client-side and keeps the save running (U21p6i7).
+    #[test]
+    fn back_and_forward_across_documents_stop_the_save_the_page_left() {
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        let w3_chat = || Route::page(W3, WorkspacePage::Chat { session: None });
+        let desk = claudius_os_notifications::fake::RecordingDesktop::new();
+        let delivery = Arc::new(claudius_os_notifications::OsDelivery::new(
+            Arc::new(desk),
+            "run",
+        ));
+        shell.update(cx, |s, cx| s.set_os_delivery(delivery, cx));
+        settle(cx);
+
+        // ── 1. Same-document Back: W3 Workspace (doc 1) -> W3 Chat -> Settings
+        // -> Back to W3 Chat (all doc 1). Client-side: the PATCH goes out.
+        let left = leave_mid_move(
+            cx,
+            &shell,
+            "Docs",
+            "/Users/demo/projects/notes",
+            vec![
+                Box::new(move |s: &mut Shell, cx: &mut Context<Shell>| s.navigate(w3_chat(), cx)),
+                Box::new(|s: &mut Shell, cx: &mut Context<Shell>| s.navigate(Route::Settings, cx)),
+                Box::new(|s: &mut Shell, cx: &mut Context<Shell>| {
+                    s.update_state(cx, |st| st.back())
+                }),
+            ],
+        );
+        assert_eq!(left, 1);
+        let saved = entry(&fixture, W3);
+        assert_eq!(saved.root_path, "/Users/demo/projects/notes");
+        assert_eq!(saved.name, "Docs");
+        assert_eq!(route(cx, &shell), w3_chat());
+
+        // ── 2. Back across a document load (community toast):
+        // W3 Chat (doc 1) -> community toast (Community, doc 2) -> W3 Workspace
+        // (doc 2, start Move/Save) -> Back to Community (doc 2, still running)
+        // -> Back to W3 Chat (doc 1, cross-document: stops!).
+        shell.update(cx, |s, cx| {
+            s.os_notification_clicked("community:live-1", cx);
+        });
+        settle(cx);
+        assert_eq!(route(cx, &shell), Route::Community);
+        let left = save_then(
+            cx,
+            &shell,
+            "Docs 2",
+            "/Users/demo/projects/website",
+            Box::new(|s: &mut Shell, cx: &mut Context<Shell>| s.update_state(cx, |st| st.back())),
+            Box::new(|s: &mut Shell, cx: &mut Context<Shell>| s.update_state(cx, |st| st.back())),
+        );
+        assert_eq!(left, 0);
+        let saved = entry(&fixture, W3);
+        assert_eq!(saved.root_path, "/Users/demo/projects/website");
+        assert_eq!(saved.name, "Docs", "the save's PATCH not sent");
+        assert_eq!(route(cx, &shell), w3_chat());
+
+        // ── 3. Forward across a document load (community toast):
+        // W3 Workspace (doc 1) -> W3 Chat (doc 1) -> community toast (Community,
+        // doc 2) -> Back -> Back to W3 Workspace (doc 1, start Move/Save) ->
+        // Forward to W3 Chat (doc 1, still running) -> Forward to Community
+        // (doc 2, cross-document: stops!).
+        go(cx, &shell, W3, WorkspacePage::Workspace);
+        go(cx, &shell, W3, WorkspacePage::Chat { session: None });
+        shell.update(cx, |s, cx| {
+            s.os_notification_clicked("community:live-2", cx);
+        });
+        settle(cx);
+        assert_eq!(route(cx, &shell), Route::Community);
+        shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
+        shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
+        settle(cx);
+        assert_eq!(route(cx, &shell), Route::page(W3, WorkspacePage::Workspace));
+        page_type(cx, &shell, PageField::Name, "Docs 3");
+        page_type(cx, &shell, PageField::Root, "/Users/demo/Documents/thesis");
+        click(cx, "workspace-save");
+        assert!(drawn(cx, "move-sessions-prompt"));
+        let s = screen(cx, &shell);
+        cx.update(|window, cx| {
+            s.update(cx, |s, cx| s.move_answer(MoveAnswer::Move, cx));
+            shell.update(cx, |sh, cx| sh.update_state(cx, |st| st.forward()));
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        assert_eq!(
+            cx.read(|cx| s.read(cx).pages_running_off_screen()),
+            1,
+            "same-doc forward keeps save running"
+        );
+        cx.update(|window, cx| {
+            shell.update(cx, |sh, cx| sh.update_state(cx, |st| st.forward()));
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        assert_eq!(
+            cx.read(|cx| s.read(cx).pages_running_off_screen()),
+            0,
+            "cross-doc forward stops save"
+        );
+        settle(cx);
+        let saved = entry(&fixture, W3);
+        assert_eq!(saved.root_path, "/Users/demo/Documents/thesis");
+        assert_eq!(saved.name, "Docs", "the save's PATCH not sent");
+        assert_eq!(route(cx, &shell), Route::Community);
+
+        // ── 4. Back across a workspace switch onto a global page (Settings):
+        // W1 Chat -> Settings (doc A) -> select_workspace(W3) (W3 Chat, doc B)
+        // -> W3 Workspace (doc B, start Move/Save) -> Back to W3 Chat (doc B,
+        // still running) -> Back to Settings (doc A, cross-document even though
+        // `selected` remains W3: stops!).
+        go(cx, &shell, W1, WorkspacePage::Chat { session: None });
+        shell.update(cx, |s, cx| s.navigate(Route::Settings, cx));
+        settle(cx);
+        shell.update(cx, |s, cx| s.update_state(cx, |st| st.select_workspace(W3)));
+        settle(cx);
+        let left = save_then(
+            cx,
+            &shell,
+            "Docs 4",
+            "/Users/demo/projects/notes",
+            Box::new(|s: &mut Shell, cx: &mut Context<Shell>| s.update_state(cx, |st| st.back())),
+            Box::new(|s: &mut Shell, cx: &mut Context<Shell>| s.update_state(cx, |st| st.back())),
+        );
+        assert_eq!(left, 0);
+        let saved = entry(&fixture, W3);
+        assert_eq!(saved.root_path, "/Users/demo/projects/notes");
+        assert_eq!(saved.name, "Docs", "the save's PATCH not sent");
+        assert_eq!(route(cx, &shell), Route::Settings);
+    }
+
     /// A root another client moves keeps the workspace's Permissions and
     /// Hooks pages (U21p6i2): its `PATCH /api/workspaces/<id>` (another
     /// window's Save, or its move's) reaches the shell's list, and the TS's

@@ -79,6 +79,7 @@ impl Harness {
                     let next = self.state.workspace_checked(ask, status);
                     self.run(next);
                 }
+                Effect::DocumentLoad => {}
             }
         }
     }
@@ -652,11 +653,19 @@ fn a_page_of_a_workspace_the_list_lost_asks_then_goes_home() {
     let list = block_on(h.data.workspaces()).unwrap();
     assert!(h.act(|s| s.workspaces_loaded(list)).is_empty());
 
-    // ── Back onto W3's Hooks page: the ask alone
+    // ── Back onto W3's Hooks page: crosses documents (W1 -> W3) and asks
+    // the guard; nothing arrives meanwhile (no select, no load, no boot).
     let hooks = Route::page(W3, WorkspacePage::Hooks);
     let effects = h.state.back();
     let (id, ask) = ask_of(&effects).expect("the guard asks");
-    assert_eq!((id.as_str(), effects.len()), (W3, 1), "{effects:?}");
+    assert_eq!(
+        effects,
+        [
+            Effect::DocumentLoad,
+            Effect::CheckWorkspace { id: W3.into(), ask }
+        ]
+    );
+    assert_eq!(id.as_str(), W3);
     assert_eq!(h.state.route(), &hooks);
     assert!(h.state.is_checking_workspace());
     assert_eq!(h.state.active_workspace().unwrap().id, W1, "not selected");

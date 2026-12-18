@@ -313,6 +313,92 @@ fn document_loads_renew_the_page_and_remount_chat_and_composer() {
         load4 > load3,
         "community toast renewed TabPage.load: {load4} after {load3}"
     );
+    cx.read(|cx| shell.read(cx).tab_store().remove(BOOT_MARKER_KEY));
+
+    // ── 4a. Same-document Back/Forward (U21p6i7): navigating to Git and
+    // Back stays client-side — TabPage.load is unchanged, so a boot marker
+    // from load4 is NOT treated as an earlier page load.
+    click(cx, "nav-nav.git");
+    assert_eq!(
+        cx.read(|cx| shell.read(cx).state().route().clone()),
+        Route::page(&w1.id, WorkspacePage::Git)
+    );
+    cx.read(|cx| {
+        shell
+            .read(cx)
+            .tab_store()
+            .set(BOOT_MARKER_KEY, &marker(&s4, load4));
+    });
+    shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
+    let (m5, s5) = wait(cx, &shell, "chat mounted after same-doc back", |s| {
+        mounted(s, &w1.id, Some(&m4))
+    });
+    assert_eq!(s5, s4, "same-document Back does not skip s4");
+    assert_eq!(
+        m5.state().page_load,
+        load4,
+        "same-document Back keeps TabPage.load unchanged"
+    );
+    cx.read(|cx| shell.read(cx).tab_store().remove(BOOT_MARKER_KEY));
+
+    // ── 4b. Cross-document Back and Forward (U21p6i7): crossing back over the
+    // community toast's document load (doc_after_toast -> doc_before_toast)
+    // renews TabPage.load and remounts the chat (boot guard skips s4).
+    // History right now ends with:
+    //   [..., w1 Chat (before toast, doc A), Community (toast, doc B), w1 Chat (doc B)]
+    // Back once lands on Community (same doc B).
+    shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
+    settle(cx);
+    assert_eq!(
+        cx.read(|cx| shell.read(cx).state().route().clone()),
+        Route::Community
+    );
+    // Plant an unrendered boot marker for s3 (the session on the pre-toast
+    // Chat entry) from load4: the next Back crosses doc B -> doc A, which
+    // triggers a document load (tab.reload() + page_gone()) so TabPage.load
+    // renews and the boot guard skips s3.
+    cx.read(|cx| {
+        shell
+            .read(cx)
+            .tab_store()
+            .set(BOOT_MARKER_KEY, &marker(&s3, load4));
+    });
+    shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
+    let (m6, s6) = wait(cx, &shell, "chat mounted after cross-doc back", |s| {
+        let (c, id) = mounted(s, &w1.id, Some(&m5))?;
+        (id != s3 && c.state().skipped_boot_session().as_deref() == Some(s3.as_str()))
+            .then_some((c, id))
+    });
+    let load6 = m6.state().page_load;
+    assert_ne!(s6, s3);
+    assert!(
+        load6 > load4,
+        "cross-document Back renewed TabPage.load: {load6} after {load4}"
+    );
+    assert_eq!(
+        toast(&shell, cx),
+        None,
+        "cross-document Back remounted the composer"
+    );
+
+    // Forward across doc A -> doc B (to Community, then w1 Chat) renews
+    // TabPage.load again.
+    cx.read(|cx| shell.read(cx).tab_store().remove(BOOT_MARKER_KEY));
+    shell.update(cx, |s, cx| s.update_state(cx, |st| st.forward()));
+    settle(cx);
+    assert_eq!(
+        cx.read(|cx| shell.read(cx).state().route().clone()),
+        Route::Community
+    );
+    shell.update(cx, |s, cx| s.update_state(cx, |st| st.forward()));
+    let (m7, _) = wait(cx, &shell, "chat mounted after cross-doc forward", |s| {
+        mounted(s, &w1.id, Some(&m6))
+    });
+    assert!(
+        m7.state().page_load > load6,
+        "cross-document Forward renewed TabPage.load: {} after {load6}",
+        m7.state().page_load
+    );
 
     w.shutdown();
 }
