@@ -28,8 +28,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px,
+    ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, point, px,
 };
 use serde_json::Value;
 
@@ -364,6 +364,9 @@ pub struct SettingsScreen {
     /// over the app's updater once the shell gives it one, and the
     /// subscription that passes its "Open updater" on.
     updater_card: (Entity<claudius_updater::UpdaterCard>, Subscription),
+    /// The page's scroll handle, refreshed from `scroll::area_handle` on render
+    /// so shell-level screenshot harnesses can scroll to off-screen cards (U29a1).
+    scroll: Option<ScrollHandle>,
 }
 
 impl gpui_kit::EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -418,9 +421,19 @@ impl SettingsScreen {
             selects: Default::default(),
             select_open: None,
             updater_card: updater_card(cx),
+            scroll: None,
         };
         screen.reload(cx);
         screen
+    }
+
+    /// Scrolls the settings page to the bottom of its scroll area, if rendered
+    /// (used by shell-level screenshot harnesses, U29a1).
+    pub fn scroll_to_bottom(&self) {
+        if let Some(scroll) = &self.scroll {
+            let max = scroll.max_offset();
+            scroll.set_offset(point(px(0.), -max.y));
+        }
     }
 
     /// The workspace the page reads (`useActiveCwd()`).
@@ -1268,6 +1281,7 @@ impl Render for SettingsScreen {
         // controls and fields into view (U22k2d), while wheeling `#screen`
         // still lands on this full-size scroller.
         let page_scroll = scroll::area_handle("settings-scroll", window, cx);
+        self.scroll = Some(page_scroll.clone());
         let wrap = |page: Div| {
             div()
                 .id("settings-scroll")

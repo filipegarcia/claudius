@@ -7,10 +7,9 @@
 //! and "Other" with a row of each kind, a JSON parse error and the add-key
 //! row refusing a taken name.
 //!
-//! A header scene is the shell's window as it opens on the page; a scene
-//! of the page's last card draws the page alone with its end at the
-//! window's bottom (the page is taller than any window, and the shell's
-//! scroll has no handle to move).
+//! Every scene draws in the full shell window; a scene of a lower card
+//! (`raw`, `raw-refused`, `other`) scrolls the Settings page's scroll area
+//! to its end inside the shell (U29a1).
 //!
 //! `cargo run -p claudius-app --example settings_header_shots -- <out-dir>`
 //! (from rust/app) writes `<theme>-settings-<scene>.png` at 2x. macOS only.
@@ -34,15 +33,13 @@ mod shots {
     use claudius_app::data::ShellData;
     use claudius_app::fixture::FixtureShellData;
     use claudius_app::route::Route;
-    use claudius_app::settings::SettingsScreen;
     use claudius_app::shell::{Appearance, Shell};
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use claudius_settings::Scope;
     use claudius_settings::fixture::FixtureSettingsData;
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, IntoElement,
-        ParentElement as _, Render, Styled as _, Window, WindowBounds, WindowOptions, div, px,
-        size,
+        AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, WindowBounds,
+        WindowOptions, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
     use serde_json::json;
@@ -50,30 +47,6 @@ mod shots {
     /// The window's size in points (the shots are 2x).
     const WIDTH: f32 = 1280.;
     const HEIGHT: f32 = 900.;
-
-    /// The page alone, its end at the window's bottom.
-    struct End {
-        screen: Entity<SettingsScreen>,
-        background: gpui::Rgba,
-    }
-
-    impl Render for End {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div()
-                .size_full()
-                .relative()
-                .overflow_hidden()
-                .bg(self.background)
-                .child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .bottom_0()
-                        .w_full()
-                        .child(self.screen.clone()),
-                )
-        }
-    }
 
     #[derive(Clone, Copy)]
     enum Act {
@@ -164,52 +137,23 @@ mod shots {
             ..Default::default()
         };
         let settings = Arc::new(data());
-        let (handle, screen): (AnyWindowHandle, Entity<SettingsScreen>) = match k {
-            Keep::Top => {
-                let shell_data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
-                let (handle, shell): (AnyWindowHandle, Entity<Shell>) = cx.update(|cx| {
-                    gpui_kit::open_window(options, cx, |window, cx| {
-                        cx.new(|cx| Shell::new(shell_data, Appearance::Fixed(theme), window, cx))
-                    })
-                })?;
-                cx.update(|cx| {
-                    shell.update(cx, |s, cx| {
-                        s.set_settings_data(settings, "/Users/me/claudius".into(), cx)
-                    })
-                });
-                draw(&mut cx, handle)?;
-                cx.update(|cx| shell.update(cx, |s, cx| s.navigate(Route::Settings, cx)));
-                draw(&mut cx, handle)?;
-                let screen = cx
-                    .update(|cx| shell.read(cx).settings_screen().cloned())
-                    .expect("the shell has the settings screen");
-                (handle, screen)
-            }
-            Keep::End => {
-                let p = claudius_theme::Theme::of(theme).palette.background;
-                let background = gpui::Rgba {
-                    r: p.r,
-                    g: p.g,
-                    b: p.b,
-                    a: p.a,
-                };
-                let screen = cx.update(|cx| {
-                    claudius_app::settings::new_screen(settings, "/Users/me/claudius".into(), cx)
-                });
-                cx.update(|cx| screen.update(cx, |s, cx| s.set_theme(theme, cx)));
-                let end = screen.clone();
-                let (handle, _): (AnyWindowHandle, Entity<End>) = cx.update(|cx| {
-                    gpui_kit::open_window(options, cx, |_, cx| {
-                        cx.new(|_| End {
-                            screen: end,
-                            background,
-                        })
-                    })
-                })?;
-                draw(&mut cx, handle)?;
-                (handle, screen)
-            }
-        };
+        let shell_data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+        let (handle, shell): (AnyWindowHandle, Entity<Shell>) = cx.update(|cx| {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| Shell::new(shell_data, Appearance::Fixed(theme), window, cx))
+            })
+        })?;
+        cx.update(|cx| {
+            shell.update(cx, |s, cx| {
+                s.set_settings_data(settings, "/Users/me/claudius".into(), cx)
+            })
+        });
+        draw(&mut cx, handle)?;
+        cx.update(|cx| shell.update(cx, |s, cx| s.navigate(Route::Settings, cx)));
+        draw(&mut cx, handle)?;
+        let screen = cx
+            .update(|cx| shell.read(cx).settings_screen().cloned())
+            .expect("the shell has the settings screen");
         match act {
             Act::Header => {}
             Act::HeaderDirty => {
@@ -250,6 +194,10 @@ mod shots {
             }
         }
         draw(&mut cx, handle)?;
+        if matches!(k, Keep::End) {
+            cx.update(|cx| screen.read(cx).scroll_to_bottom());
+            draw(&mut cx, handle)?;
+        }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-settings-{name}.png", theme.id()));
         image.save(&path)?;
