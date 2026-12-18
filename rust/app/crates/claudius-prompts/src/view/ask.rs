@@ -4,11 +4,11 @@
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClipboardEntry, ClipboardItem, Context, Div, Entity,
-    EventEmitter, ExternalPaths, FocusHandle, Focusable, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, Modifiers, MouseMoveEvent, ParentElement as _, Render, ScrollEvent,
-    ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, point,
-    px,
+    AnyElement, App, AppContext as _, BoxShadow, ClipboardEntry, ClipboardItem, Context, Div,
+    Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, Modifiers, MouseMoveEvent,
+    ParentElement as _, Render, ScrollEvent, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, hsla, point, px,
 };
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
@@ -956,9 +956,22 @@ impl Render for AskView {
             .text_color(h(c.foreground))
             .border_1();
         card = if inline {
+            let lg = hsla(0., 0., 0., 0.1);
+            // `shadow-lg`, then `ring-1 ring-[var(--accent)]/20` (Tailwind
+            // composes `--tw-ring-shadow` on top of `--tw-shadow`, and GPUI
+            // paints `box_shadow` in Vec order so the later ring paints over
+            // the drop shadow).
             card.max_h(window.viewport_size().height * 0.7)
                 .border_color(a(c.accent, 50.))
-                .shadow_lg()
+                .shadow(vec![
+                    BoxShadow::new(px(0.), px(10.), lg)
+                        .blur_radius(px(15.))
+                        .spread_radius(px(-3.)),
+                    BoxShadow::new(px(0.), px(4.), lg)
+                        .blur_radius(px(6.))
+                        .spread_radius(px(-4.)),
+                    BoxShadow::new(px(0.), px(0.), a(c.accent, 20.)).spread_radius(px(1.)),
+                ])
         } else {
             card.max_w(px(896.))
                 .max_h(window.viewport_size().height * 0.85)
