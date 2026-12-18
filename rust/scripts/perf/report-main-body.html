@@ -1,0 +1,461 @@
+<body class="viz-root">
+<style>.dumb { grid-template-columns: minmax(150px, 230px) 1fr minmax(160px, 180px); }</style>
+<main>
+  <header>
+    <div>
+      <h1>The Rust port against main's TypeScript backend</h1>
+      <p class="sub" id="lede"></p>
+      <p class="meta" id="metaLine"></p>
+    </div>
+    <button class="theme" id="themeBtn" type="button" aria-label="Toggle color theme">Theme: auto</button>
+  </header>
+
+  <div class="grid4" role="list">
+    <div class="card tile" role="listitem">
+      <div class="label">Start-up, to the first API answer</div>
+      <div class="value" id="kStart"></div>
+      <div class="delta" id="kStartD"></div>
+      <div class="note">Median of 7 cold starts each, under the machine's load.</div>
+    </div>
+    <div class="card tile" role="listitem">
+      <div class="label">Requests per second, 32 at once</div>
+      <div class="value" id="kRps"></div>
+      <div class="delta" id="kRpsD"></div>
+      <div class="note">The workspace list, both servers side by side.</div>
+    </div>
+    <div class="card tile" role="listitem">
+      <div class="label">Memory held after heavy use</div>
+      <div class="value" id="kHeld"></div>
+      <div class="delta" id="kHeldD"></div>
+      <div class="note">30 s after the memory probe's last step (RSS).</div>
+    </div>
+    <div class="card tile" role="listitem">
+      <div class="label">Peak memory, highest step</div>
+      <div class="value" id="kPeak"></div>
+      <div class="delta worse" id="kPeakD"></div>
+      <div class="note">The port's comes from four 107 MB loads at once, main's from search. The one budget the port misses. See <a href="#peak">why</a>.</div>
+    </div>
+  </div>
+
+  <section aria-labelledby="lat">
+    <div class="card">
+      <h2 id="lat">How long each request takes, side by side</h2>
+      <p class="sub">Both servers ran at once on the same data, and each timed call went to one and then the other. So a swing in the machine's load hits both alike. Median time per request once warm, on a log scale. Sorted by how much faster the port is. The port is faster on <b id="fasterN"></b>, and even on <b id="evenN"></b>.</p>
+      <div class="legend" aria-hidden="true"><span><i class="dot" style="background:var(--rs)"></i>Rust port</span><span><i class="dot" style="background:var(--ts)"></i>TypeScript (main)</span></div>
+      <div class="dumb" id="dumb"></div>
+      <details>
+        <summary>Show as table, with each run's ratio and the response size</summary>
+        <table id="latTable"><thead><tr><th>Request</th><th class="num">main median</th><th class="num">port median</th><th class="num">port / main</th><th class="num">each run</th><th class="num">response</th></tr></thead><tbody></tbody></table>
+        <p class="meta" style="margin-top:8px" id="latNote"></p>
+      </details>
+    </div>
+  </section>
+
+  <section aria-labelledby="cpu">
+    <div class="card">
+      <h2 id="cpu">Server CPU per request</h2>
+      <p class="sub">How much CPU time the server spent on each request, from the one-at-a-time bench. Unlike wall time, it barely moves with the machine's load, so it's the work each request costs. Log scale.</p>
+      <div class="legend" aria-hidden="true"><span><i class="dot" style="background:var(--rs)"></i>Rust port</span><span><i class="dot" style="background:var(--ts)"></i>TypeScript (main)</span></div>
+      <div class="dumb" id="cpuChart"></div>
+      <details>
+        <summary>Show as table, with the sequential bench's wall times</summary>
+        <table id="cpuTable"><thead><tr><th>Request</th><th class="num">main CPU ms</th><th class="num">port CPU ms</th><th class="num">main median</th><th class="num">port median</th><th class="num">main first call</th><th class="num">port first call</th></tr></thead><tbody></tbody></table>
+        <p class="meta" style="margin-top:8px">One server at a time, two rounds each, alternating. Medians are the mean of the rounds. “First call” is the first request on a freshly started server (round 1). Main's first cost overview had no cache file and parsed all 245 MB. The port's ran after main's round had written that file. Git status counts only the server's own share, not git's.</p>
+      </details>
+    </div>
+  </section>
+
+  <section class="grid2" aria-label="Throughput and start-up">
+    <div class="card">
+      <h2>Requests per second, many at once</h2>
+      <p class="sub" style="margin-bottom:10px">Clients sending back-to-back requests, in 2 s windows that alternate between the two servers. Each request has its own scale.</p>
+      <div class="legend" aria-hidden="true"><span><i style="background:var(--rs)"></i>Rust port</span><span><i style="background:var(--ts)"></i>TypeScript (main)</span></div>
+      <div id="conc"></div>
+    </div>
+    <div class="card">
+      <h2>Start-up, every run</h2>
+      <p class="sub" style="margin-bottom:10px">From starting the process to its first answer on <code>/api/workspaces</code>. 7 cold starts each, alternating. Log scale.</p>
+      <div class="legend" aria-hidden="true"><span><i class="dot" style="background:var(--rs)"></i>Rust port</span><span><i class="dot" style="background:var(--ts)"></i>TypeScript (main)</span></div>
+      <div class="strip" id="strip"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="hol">
+    <div class="card">
+      <h2 id="hol">Does one heavy request slow the others down?</h2>
+      <p class="sub">The time of a tiny request (the workspace list), first with nothing else running, then while two clients keep loading the 107 MB transcript. Log scale.</p>
+      <div class="legend" aria-hidden="true"><span><i class="dot" style="background:var(--rs)"></i>Rust port</span><span><i class="dot" style="background:var(--ts)"></i>TypeScript (main)</span><span><i class="dot hollow"></i>Nothing else running</span><span><i class="dot" style="background:var(--text-secondary)"></i>While big transcripts load</span></div>
+      <div class="dumb" id="holChart"></div>
+      <p class="secondary" style="margin-top:10px" id="holNote"></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="mem">
+    <div class="card">
+      <h2 id="mem">Memory as the work piles up</h2>
+      <p class="sub">Memory each server holds 1.5 s after each step. The steps run in this order on a freshly started server. The port gives back what a request took once requests go quiet. Main's garbage collector keeps much of it.</p>
+      <div class="legend" aria-hidden="true"><span><i class="line" style="background:var(--rs)"></i>Rust port</span><span><i class="line" style="background:var(--ts)"></i>TypeScript (main)</span></div>
+      <div id="memChart" class="chartbox"></div>
+      <details>
+        <summary>Show as table, with each step's peak and macOS's footprint</summary>
+        <table id="memTable"><thead><tr><th>Step</th><th class="num">main after</th><th class="num">port after</th><th class="num">main peak</th><th class="num">port peak</th><th class="num">main footprint</th><th class="num">port footprint</th></tr></thead><tbody></tbody></table>
+      </details>
+    </div>
+  </section>
+
+  <section aria-labelledby="peak">
+    <div class="card">
+      <h2 id="peak">The highest point of each step</h2>
+      <p class="sub">The peak memory sampled during each step (every 50 ms). This is the figure F07's peak budget judges: the port must stay at or below main's.</p>
+      <div class="legend" aria-hidden="true"><span><i class="dot" style="background:var(--rs)"></i>Rust port</span><span><i class="dot" style="background:var(--ts)"></i>TypeScript (main)</span></div>
+      <div class="dumb lin" id="peakChart"></div>
+      <div class="callout warning" style="margin-top:16px">
+        <h3>Why: the full transcript answer grew 30×</h3>
+        <p class="secondary" id="peakWhy"></p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="budget">
+    <div class="card">
+      <h2 id="budget">The memory budget (F07)</h2>
+      <p class="sub"><code>check-budget.mjs --require-ts</code> on this run's memory probe. Each budget is judged on RSS and on macOS's footprint (what Activity Monitor shows). A miss on either fails.</p>
+      <table class="score" id="score"><thead><tr><th>Budget</th><th>Figure</th><th class="num">port</th><th class="num">main</th><th class="num">limit</th><th>Result</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <section aria-labelledby="how">
+    <div class="card">
+      <h2 id="how">How this was measured</h2>
+      <ul class="plain" id="howList">
+        <li><b>Both sides from clean checkouts</b>: main in a detached worktree, built with <code>next build</code> and served by <code>next start</code>. The port in a detached worktree of HEAD, release build, served by <code>claudius --no-next</code>. The working tree's uncommitted changes reached neither.</li>
+        <li><b>Same data for both</b>: a synthetic world of 35 Claude Code transcripts (245 MB: median 1.7 MB, largest 107 MB) and a clone of the repo as the workspace. <span id="sameSize"></span></li>
+        <li><b>Isolated</b>: every server ran with HOME inside the world, the agent environment stripped, the updater off and no Claude CLI, so nothing read or wrote the real <code>~/.claude</code>.</li>
+        <li><b>Side by side</b> (the request chart and the throughput): both servers at once, every timed call sent to each in turn, two runs. <b>One at a time</b> (CPU, start-up, memory, heavy-vs-light): a fresh server per round, alternating, two rounds each.</li>
+        <li><b>Not measured</b>: running a Claude session (the <code>claude</code> CLI's time), live streaming (SSE), and the UI.</li>
+      </ul>
+      <p class="meta" style="margin-top:10px" id="howMeta"></p>
+    </div>
+  </section>
+
+  <footer id="foot"></footer>
+</main>
+<div id="tip" role="tooltip"></div>
+
+<script>
+const DATA = __DATA__;
+(function () {
+  "use strict";
+  // ---------- helpers (textContent only) ----------
+  const el = (tag, attrs, ...kids) => {
+    const n = document.createElement(tag);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) { if (k === "style") n.style.cssText = v; else if (k === "class") n.className = v; else n.setAttribute(k, v); }
+    for (const k of kids) if (k != null) n.append(k instanceof Node ? k : document.createTextNode(String(k)));
+    return n;
+  };
+  const NS = "http://www.w3.org/2000/svg";
+  const s = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v); return n; };
+  const tip = document.getElementById("tip");
+  function showTipAt(rect, rows) {
+    tip.replaceChildren(...rows.map(([v, k, color]) => el("div", null, el("div", { class: "v" }, v), el("div", { class: "k" }, color ? el("span", { class: "key", style: "background:" + color }) : null, k))));
+    tip.style.display = "block";
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let x = rect.left + rect.width / 2 - tw / 2; x = Math.max(8, Math.min(x, innerWidth - tw - 8));
+    let y = rect.top - th - 8; if (y < 8) y = rect.bottom + 8;
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  }
+  const hideTip = () => { tip.style.display = "none"; };
+  function hover(node, rows) {
+    node.tabIndex = 0;
+    node.setAttribute("aria-label", rows.map((r) => r[0] + " " + r[1]).join("; "));
+    const show = () => showTipAt(node.getBoundingClientRect(), rows);
+    node.addEventListener("pointerenter", show); node.addEventListener("pointerleave", hideTip);
+    node.addEventListener("focus", show); node.addEventListener("blur", hideTip);
+  }
+  const ms = (x) => x < 1 ? x.toFixed(2) + " ms" : x < 10 ? x.toFixed(1) + " ms" : x < 1000 ? Math.round(x) + " ms" : (x / 1000).toFixed(2) + " s";
+  const mib = (x) => x >= 1000 ? (x / 1024).toFixed(2) + " GB" : Math.round(x) + " MB";
+  const kb = (b) => b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : b >= 1e3 ? Math.round(b / 1e3) + " kB" : b + " B";
+  const times = (f) => (f >= 10 ? Math.round(f) : f.toFixed(1)) + "×";
+  const pct = (r) => (r >= 1 ? "+" : "−") + Math.abs((r - 1) * 100).toFixed(1) + "%";
+  const ICON_UP = '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="var(--good)"/><path d="M4 7.2 6.1 9.2 10 5" fill="none" stroke="#fff" stroke-width="1.6"/></svg>';
+  const ICON_WARN = '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.2 13 12.3H1z" fill="var(--warning)"/><rect x="6.3" y="5" width="1.4" height="4" fill="#0b0b0b"/><rect x="6.3" y="9.8" width="1.4" height="1.4" fill="#0b0b0b"/></svg>';
+  const ICON_FAIL = '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="var(--critical)"/><path d="M4.6 4.6 9.4 9.4M9.4 4.6 4.6 9.4" stroke="#fff" stroke-width="1.6"/></svg>';
+  const ICON_EQ = '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="var(--text-muted)" stroke-width="1.6"/><rect x="4" y="6.3" width="6" height="1.4" fill="var(--text-muted)"/></svg>';
+  const icon = (markup) => { const t = document.createElement("template"); t.innerHTML = markup; return t.content.firstChild; }; // static markup only
+  const median = (a) => { const v = [...a].sort((x, y) => x - y), m = Math.floor(v.length / 2); return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  const set = (id, ...kids) => document.getElementById(id).replaceChildren(...kids);
+  const EVEN = 0.05; // within ±5%: "even" (the paired timer's A/A noise floor is about ±2%)
+
+  // Friendly names, by the bench's request order.
+  const NAMES = ["Workspace list", "Session list (32 sessions)", "Full transcript, 1.7 MB", "Last 50 messages, 1.7 MB transcript", "Last 50 messages, 107 MB transcript", "Full transcript, 107 MB", "Search across all sessions", "Git status", "Files at the repo root", "File name search", "Cost overview (warm)"];
+  const STEPS = [["fresh", "start"], ["session", "list ×10"], ["all 32", "transcripts"], ["107 MB", "transcript ×3"], ["107 MB,", "last 50 ×3"], ["search", "×3"], ["session list,", "8 parallel"], ["107 MB,", "4 parallel"], ["cost", "overview ×3"]];
+  const CN = ["Workspace list, 32 clients", "Session list, 8 clients", "Files at the repo root, 16 clients"];
+
+  // ---------- derive ----------
+  const meta = DATA.meta;
+  const ab = DATA.ab;
+  const ti = ab[0].labels.indexOf("ts"), ri = ab[0].labels.indexOf("rust");
+  const paired = ab[0].seq.map((row, i) => {
+    const per = ab.map((a) => a.seq[i]);
+    return { name: NAMES[i] ?? row.name, ts: median(per.map((p) => p.p50[ti])), rust: median(per.map((p) => p.p50[ri])), ratio: median(per.map((p) => p.ratio[ri] / p.ratio[ti])), runs: per.map((p) => p.ratio[ri] / p.ratio[ti]) };
+  });
+  const conc = ab[0].conc.map((row, i) => {
+    const per = ab.map((a) => a.conc[i]);
+    return { name: CN[i], ts: median(per.map((p) => p.rps[ti])), rust: median(per.map((p) => p.rps[ri])), ratio: median(per.map((p) => p.ratio[ri] / p.ratio[ti])) };
+  });
+  const starts = { ts: [], rust: [] }; DATA.results.filter((r) => r.readyMs).forEach((r) => starts[r.kind].push(r.readyMs));
+  const bench = { ts: DATA.results.filter((r) => r.label === "ts" && r.seq), rust: DATA.results.filter((r) => r.label === "rust" && r.seq) };
+  const seq = bench.ts[0].seq.map((_, i) => {
+    const a = (k, f) => mean(bench[k].map((b) => b.seq[i][f]));
+    return { name: NAMES[i], tsCpu: a("ts", "cpuMs"), rustCpu: a("rust", "cpuMs"), ts: a("ts", "p50"), rust: a("rust", "p50"), tsFirst: bench.ts[0].seq[i].first, rustFirst: bench.rust[0].seq[i].first, bytes: bench.ts[0].seq[i].bytes, rustBytes: bench.rust[0].seq[i].bytes };
+  });
+  const ph = { ts: DATA.phases.find((p) => p.label === "ts"), rust: DATA.phases.find((p) => p.label === "rust") };
+  const held30 = (p) => p.held.find((h) => h.s === 30);
+  const peakOf = (p) => Math.max(...p.phases.map((x) => x.peakMiB));
+  const hol = { ts: DATA.hol.find((h) => h.label === "ts").hol, rust: DATA.hol.find((h) => h.label === "rust").hol };
+  const loads = ab.flatMap((a) => a.load);
+
+  // ---------- header ----------
+  const faster = paired.filter((r) => r.ratio < 1 - EVEN), even = paired.filter((r) => Math.abs(r.ratio - 1) <= EVEN), slower = paired.filter((r) => r.ratio > 1 + EVEN);
+  const fx = faster.map((r) => 1 / r.ratio);
+  const st = { ts: median(starts.ts), rust: median(starts.rust) };
+  const h = { ts: held30(ph.ts), rust: held30(ph.rust) };
+  const pk = { ts: peakOf(ph.ts), rust: peakOf(ph.rust) };
+  const lede = document.getElementById("lede");
+  lede.append(
+    `Measured ${meta.date.slice(0, 10)} on this Mac: main's TypeScript backend and the Rust port, answering the same API over the same data. `,
+    el("b", null, `The port is faster on ${faster.length} of ${paired.length} requests`), ` (${times(Math.min(...fx))} to ${times(Math.max(...fx))}), even on ${even.length}${slower.length ? `, slower on ${slower.length}` : ""}. It starts ${times(st.ts / st.rust)} sooner, serves ${times(Math.min(...conc.map((c) => c.rust / c.ts)))}–${times(Math.max(...conc.map((c) => c.rust / c.ts)))} the requests at once, and holds ${mib(h.rust.rssMiB)} after heavy use against main's ${mib(h.ts.rssMiB)}. `,
+    el("b", null, "One thing to fix"), `: with four 107 MB transcripts loading at once, its peak memory (${mib(pk.rust)}) goes above main's (${mib(pk.ts)}). That fails F07's peak budget. See `, el("a", { href: "#peak" }, "why"), ".");
+  set("metaLine", `${meta.machine.cpu} (${meta.machine.cores} cores), ${meta.machine.memGiB} GB, macOS ${meta.machine.os} · main ${meta.ts.commit.slice(0, 8)}: Next ${meta.ts.next} production build (next start, Node ${meta.ts.node.replace(/^v/, "")}) · port ${meta.rust.commit.slice(0, 8)}: release claudius (${(meta.rust.bytes / 1e6).toFixed(1)} MB) · load average ${Math.round(Math.min(meta.load1.start, ...loads))}–${Math.round(Math.max(meta.load1.end, ...loads))} on ${meta.machine.cores} cores (other agents were building).`);
+
+  // ---------- KPI tiles ----------
+  set("kStart", st.rust + " ms ", el("small", null, "vs " + (st.ts / 1000).toFixed(2) + " s"));
+  set("kStartD", icon(ICON_UP), " " + times(st.ts / st.rust) + " faster");
+  const c0 = conc[0];
+  set("kRps", (c0.rust / 1000).toFixed(1) + "k ", el("small", null, "vs " + (c0.ts / 1000).toFixed(1) + "k"));
+  set("kRpsD", icon(ICON_UP), " " + times(c0.rust / c0.ts) + " more");
+  set("kHeld", mib(h.rust.rssMiB) + " ", el("small", null, "vs " + mib(h.ts.rssMiB)));
+  set("kHeldD", icon(ICON_UP), " " + times(h.ts.rssMiB / h.rust.rssMiB) + " less");
+  set("kPeak", mib(pk.rust) + " ", el("small", null, "vs " + mib(pk.ts)));
+  set("kPeakD", icon(ICON_WARN), " " + pct(pk.rust / pk.ts) + ", over budget");
+
+  // ---------- a dumbbell row on a log scale ----------
+  function dumbbell(host, rows, { lo, hi, ticks, fmt, side, what }) {
+    const LO = Math.log10(lo), HI = Math.log10(hi);
+    const xp = (v) => ((Math.log10(Math.min(Math.max(v, lo), hi)) - LO) / (HI - LO)) * 100;
+    const axis = () => { const a = el("div", { class: "axis" }); for (const [v, t] of ticks) a.append(el("span", { style: `left:${xp(v)}%` }, t)); return a; };
+    host.append(el("div"), axis(), el("div"));
+    for (const r of rows) {
+      host.append(el("div", { class: "lab" }, r.name));
+      const track = el("div", { class: "track" });
+      for (const [v] of ticks) track.append(el("i", { class: "gl", style: `left:${xp(v)}%` }));
+      const a = Math.min(xp(r.ts), xp(r.rust)), b = Math.max(xp(r.ts), xp(r.rust));
+      track.append(el("i", { class: "span", style: `left:${a}%;width:${b - a}%` }));
+      for (const [k, v, color] of [["TypeScript (main)", r.ts, "var(--ts)"], ["Rust port", r.rust, "var(--rs)"]]) {
+        const d = el("span", { class: "pt", style: `left:${xp(v)}%;--c:${color}` });
+        hover(d, [[fmt(v), `${k}, ${what} · ${r.name}`, color]]);
+        track.append(d);
+      }
+      const lowV = Math.min(r.ts, r.rust), highV = Math.max(r.ts, r.rust);
+      if (b - a > 9) {
+        track.append(el("em", { class: "vl left", style: `right:${100 - a}%` }, fmt(lowV)));
+        track.append(el("em", { class: "vl right", style: `left:${b}%` }, fmt(highV)));
+      } else {
+        const both = `port ${fmt(r.rust)} · main ${fmt(r.ts)}`;
+        track.append(b > 55 ? el("em", { class: "vl left", style: `right:${100 - a}%` }, both) : el("em", { class: "vl right", style: `left:${b}%` }, both));
+      }
+      host.append(track);
+      const [mark, text, worse] = side(r);
+      host.append(el("div", { class: "side" + (worse ? " worse" : "") }, icon(mark), " " + text));
+    }
+    host.append(el("div"), axis(), el("div"));
+  }
+  const sideRatio = (r) => r.ratio < 1 - EVEN ? [ICON_UP, `${times(1 / r.ratio)} faster`, false] : r.ratio > 1 + EVEN ? [ICON_WARN, `${times(r.ratio)} slower`, true] : [ICON_EQ, `even (${pct(r.ratio)})`, false];
+
+  // ---------- paired latency ----------
+  set("fasterN", `${faster.length} of ${paired.length}`);
+  set("evenN", `${even.length}`);
+  const MS_TICKS = [[0.1, "0.1 ms"], [1, "1 ms"], [10, "10 ms"], [100, "100 ms"], [1000, "1 s"], [10000, "10 s"]];
+  dumbbell(document.getElementById("dumb"), [...paired].sort((a, b) => a.ratio - b.ratio), { lo: 0.1, hi: 30000, ticks: MS_TICKS, fmt: ms, side: sideRatio, what: "median" });
+  const lt = document.querySelector("#latTable tbody");
+  paired.forEach((r, i) => lt.append(el("tr", null, el("td", null, r.name), el("td", { class: "num" }, ms(r.ts)), el("td", { class: "num" }, ms(r.rust)), el("td", { class: "num" }, pct(r.ratio)), el("td", { class: "num" }, r.runs.map(pct).join(", ")), el("td", { class: "num" }, kb(seq[i].bytes) + (seq[i].bytes === seq[i].rustBytes ? "" : " / " + kb(seq[i].rustBytes))))));
+  set("latNote", `${ab.length} paired runs, load average ${Math.round(Math.min(...loads))}–${Math.round(Math.max(...loads))}. “port / main” is the median of the per-call ratios: each call to one server is compared with the call to the other right next to it. Under 0% means the port is faster. Response sizes were identical on both backends.`);
+
+  // ---------- CPU per request ----------
+  const cpuRows = seq.map((r) => ({ name: r.name, ts: r.tsCpu, rust: r.rustCpu, ratio: r.rustCpu / r.tsCpu }));
+  dumbbell(document.getElementById("cpuChart"), [...cpuRows].sort((a, b) => a.ratio - b.ratio), { lo: 0.1, hi: 30000, ticks: MS_TICKS, fmt: ms, side: (r) => r.ratio < 1 - EVEN ? [ICON_UP, `${times(1 / r.ratio)} less CPU`, false] : r.ratio > 1 + EVEN ? [ICON_WARN, `${times(r.ratio)} more CPU`, true] : [ICON_EQ, "even", false], what: "CPU per request" });
+  const ct = document.querySelector("#cpuTable tbody");
+  for (const r of seq) ct.append(el("tr", null, el("td", null, r.name), ...[r.tsCpu, r.rustCpu, r.ts, r.rust, r.tsFirst, r.rustFirst].map((v) => el("td", { class: "num" }, ms(v)))));
+
+  // ---------- throughput small multiples ----------
+  const concBox = document.getElementById("conc");
+  for (const c of conc) {
+    const max = Math.max(c.ts, c.rust);
+    const box = el("div", { class: "cm" }, el("div", { class: "cmh" }, el("span", null, c.name), el("span", { class: "muted" }, times(c.rust / c.ts) + " more on the port")));
+    for (const [k, v, color] of [["Rust port", c.rust, "var(--rs)"], ["TypeScript", c.ts, "var(--ts)"]]) {
+      const row = el("div", { class: "cmr" }, el("span", { class: "cml" }, k));
+      const track = el("div", { class: "cmt" });
+      const bar = el("div", { class: "cmb", style: `width:${(v / max) * 80}%;background:${color}` });
+      hover(bar, [[Math.round(v).toLocaleString("en-US") + " req/s", `${k} · ${c.name}`, color]]);
+      track.append(bar, el("span", { class: "cmv", style: `left:${(v / max) * 80}%` }, Math.round(v).toLocaleString("en-US") + "/s"));
+      row.append(track); box.append(row);
+    }
+    concBox.append(box);
+  }
+
+  // ---------- start-up strip (log scale) ----------
+  const SLO = Math.log10(20), SHI = Math.log10(30000);
+  const sx = (v) => ((Math.log10(v) - SLO) / (SHI - SLO)) * 100;
+  const strip = document.getElementById("strip");
+  for (const [k, key, color] of [["Rust port", "rust", "var(--rs)"], ["TypeScript", "ts", "var(--ts)"]]) {
+    const track = el("div", { class: "track" });
+    for (const v of [20, 100, 1000, 10000]) track.append(el("i", { class: "gl", style: `left:${sx(v)}%` }));
+    starts[key].forEach((v, i) => { const d = el("span", { class: "pt", style: `left:${sx(v)}%;--c:${color}` }); hover(d, [[v + " ms", `${k}, start ${i + 1} of ${starts[key].length}`, color]]); track.append(d); });
+    track.append(el("em", { class: "vl right", style: `left:${sx(Math.max(...starts[key]))}%` }, "median " + ms(median(starts[key]))));
+    strip.append(el("div", { class: "lab" }, k), track);
+  }
+  const sa = el("div", { class: "axis" }); for (const [v, t] of [[20, "20 ms"], [100, "100 ms"], [1000, "1 s"], [10000, "10 s"]]) sa.append(el("span", { style: `left:${sx(v)}%` }, t));
+  strip.append(el("div"), sa);
+
+  // ---------- heavy request vs light (log scale) ----------
+  const HLO = Math.log10(0.05), HHI = Math.log10(10000);
+  const hx = (v) => ((Math.log10(Math.max(v, 0.05)) - HLO) / (HHI - HLO)) * 100;
+  const HT = [[0.1, "0.1 ms"], [1, "1 ms"], [10, "10 ms"], [100, "100 ms"], [1000, "1 s"]];
+  const hc = document.getElementById("holChart");
+  const haxis = () => { const a = el("div", { class: "axis" }); for (const [v, t] of HT) a.append(el("span", { style: `left:${hx(v)}%` }, t)); return a; };
+  hc.append(el("div"), haxis(), el("div"));
+  for (const [k, key, color] of [["TypeScript", "ts", "var(--ts)"], ["Rust port", "rust", "var(--rs)"]]) {
+    for (const [stat, label] of [["p50", "median"], ["p99", "slowest 1%"], ["max", "slowest"]]) {
+      const q = hol[key].quiet[stat], l = hol[key].loaded[stat];
+      hc.append(el("div", { class: "lab" }, `${k}, ${label}`));
+      const track = el("div", { class: "track" });
+      for (const [v] of HT) track.append(el("i", { class: "gl", style: `left:${hx(v)}%` }));
+      const a = Math.min(hx(q), hx(l)), b = Math.max(hx(q), hx(l));
+      track.append(el("i", { class: "span", style: `left:${a}%;width:${b - a}%` }));
+      const dl = el("span", { class: "pt", style: `left:${hx(l)}%;--c:${color}` });
+      hover(dl, [[ms(l), `${k}, ${label}, while big transcripts load`, color]]);
+      const dq = el("span", { class: "pt hollow", style: `left:${hx(q)}%;--c:${color}` });
+      hover(dq, [[ms(q), `${k}, ${label}, nothing else running`, color]]);
+      track.append(dl, dq);
+      const lo = Math.min(q, l), hi = Math.max(q, l);
+      if (hx(hi) - hx(lo) > 9) track.append(el("em", { class: "vl left", style: `right:${100 - hx(lo)}%` }, ms(lo)));
+      track.append(el("em", { class: "vl right", style: `left:${hx(hi)}%` }, hx(hi) - hx(lo) > 9 ? ms(hi) : ms(l)));
+      hc.append(track);
+      const f = l / q;
+      hc.append(el("div", { class: "side" + (f >= 3 ? " worse" : "") }, icon(f >= 3 ? ICON_WARN : ICON_UP), f >= 1.5 ? ` ${times(f)} slower under load` : " unchanged"));
+    }
+  }
+  hc.append(el("div"), haxis(), el("div"));
+  set("holNote", `In those 12 seconds main answered ${hol.ts.loaded.n.toLocaleString("en-US")} tiny requests and finished ${hol.ts.heavyLoads} of the big loads. The port answered ${hol.rust.loaded.n.toLocaleString("en-US")} and finished ${hol.rust.heavyLoads}. Requests over 100 ms: ${hol.ts.loaded.over100} on main, ${hol.rust.loaded.over100} on the port. Main runs JavaScript on one thread, so small requests wait behind the heavy parse. The port runs them side by side.`);
+
+  // ---------- memory line chart ----------
+  const box = document.getElementById("memChart");
+  const Wd = 760, Ht = 300, L = 54, R = 110, T = 14, B = 46;
+  const svgEl = s("svg", { viewBox: `0 0 ${Wd} ${Ht}`, width: "100%", role: "img", "aria-label": "Memory held after each step, TypeScript (main) and the Rust port" });
+  const n = STEPS.length, X = (i) => L + (i * (Wd - L - R)) / (n - 1);
+  const top = Math.max(...ph.ts.phases.map((p) => p.afterMiB), ...ph.rust.phases.map((p) => p.afterMiB));
+  const YMAX = Math.ceil(top / 256) * 256, Y = (v) => T + (1 - v / YMAX) * (Ht - T - B);
+  for (let v = 0; v <= YMAX; v += 256) {
+    svgEl.append(s("line", { x1: L, x2: Wd - R, y1: Y(v), y2: Y(v), stroke: v === 0 ? "var(--baseline)" : "var(--grid)", "stroke-width": 1 }));
+    const t = s("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end", class: "tick" }); t.textContent = v === 0 ? "0" : YMAX >= 1024 ? (v / 1024).toFixed(2) + " GB" : v + " MB"; svgEl.append(t);
+  }
+  STEPS.forEach(([a, b], i) => {
+    const t = s("text", { x: X(i), y: Ht - B + 18, "text-anchor": "middle", class: "tick" });
+    const t1 = s("tspan", { x: X(i), dy: 0 }); t1.textContent = a; const t2 = s("tspan", { x: X(i), dy: 13 }); t2.textContent = b; t.append(t1, t2); svgEl.append(t);
+  });
+  for (const [k, data, color] of [["TypeScript", ph.ts.phases, "var(--ts)"], ["Rust port", ph.rust.phases, "var(--rs)"]]) {
+    svgEl.append(s("polyline", { points: data.map((p, i) => `${X(i)},${Y(p.afterMiB)}`).join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round" }));
+    data.forEach((p, i) => svgEl.append(s("circle", { cx: X(i), cy: Y(p.afterMiB), r: 4, fill: color, stroke: "var(--surface-1)", "stroke-width": 2 })));
+    const last = data[data.length - 1];
+    const lab = s("text", { x: Wd - R + 10, y: Y(last.afterMiB) + 4, class: "dl" }); lab.textContent = `${k} ${mib(last.afterMiB)}`; svgEl.append(lab);
+  }
+  const cross = s("line", { y1: T, y2: Ht - B, stroke: "var(--baseline)", "stroke-width": 1, visibility: "hidden" });
+  svgEl.append(cross);
+  STEPS.forEach(([a, b], i) => {
+    const w = (Wd - L - R) / (n - 1);
+    const t = ph.ts.phases[i], r = ph.rust.phases[i];
+    const hit = s("rect", { x: X(i) - w / 2, y: T, width: w, height: Ht - T - B, fill: "transparent", tabindex: 0, "aria-label": `${a} ${b}: TypeScript ${mib(t.afterMiB)}, Rust port ${mib(r.afterMiB)}` });
+    const show = () => {
+      cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
+      const rr = svgEl.getBoundingClientRect(), sc = rr.width / Wd;
+      const y = Math.min(Y(t.afterMiB), Y(r.afterMiB));
+      showTipAt({ left: rr.left + X(i) * sc, width: 0, top: rr.top + y * sc, bottom: rr.top + y * sc }, [
+        [mib(r.afterMiB), `Rust port after “${a} ${b}” (peak ${mib(r.peakMiB)})`, "var(--rs)"],
+        [mib(t.afterMiB), `TypeScript (peak ${mib(t.peakMiB)})`, "var(--ts)"],
+      ]);
+    };
+    const hide = () => { cross.setAttribute("visibility", "hidden"); hideTip(); };
+    hit.addEventListener("pointerenter", show); hit.addEventListener("pointerleave", hide); hit.addEventListener("focus", show); hit.addEventListener("blur", hide);
+    svgEl.append(hit);
+  });
+  box.append(svgEl);
+  const mt = document.querySelector("#memTable tbody");
+  STEPS.forEach(([a, b], i) => { const t = ph.ts.phases[i], r = ph.rust.phases[i]; mt.append(el("tr", null, el("td", null, a + " " + b), ...[t.afterMiB, r.afterMiB, t.peakMiB, r.peakMiB, t.footprintMiB, r.footprintMiB].map((v) => el("td", { class: "num" }, v == null ? "-" : mib(v))))); });
+  mt.append(el("tr", null, el("td", null, "held 30 s after the last step"), el("td", { class: "num" }, mib(h.ts.rssMiB)), el("td", { class: "num" }, mib(h.rust.rssMiB)), el("td", { class: "num" }, "-"), el("td", { class: "num" }, "-"), el("td", { class: "num" }, mib(h.ts.footprintMiB)), el("td", { class: "num" }, mib(h.rust.footprintMiB))));
+
+  // ---------- step peaks (linear scale) ----------
+  const pc = document.getElementById("peakChart");
+  const PMAX = Math.ceil((Math.max(pk.ts, pk.rust) * 1.25) / 500) * 500;
+  const px = (v) => (v / PMAX) * 100;
+  const PT = []; for (let v = 0; v <= PMAX; v += 500) PT.push([v, v === 0 ? "0" : v >= 1000 ? (v / 1024).toFixed(1) + " GB" : v + " MB"]);
+  const paxis = () => { const a = el("div", { class: "axis" }); for (const [v, t] of PT) a.append(el("span", { style: `left:${px(v)}%` }, t)); return a; };
+  pc.append(el("div"), paxis(), el("div"));
+  STEPS.forEach(([a, b], i) => {
+    const t = ph.ts.phases[i].peakMiB, r = ph.rust.phases[i].peakMiB;
+    pc.append(el("div", { class: "lab" }, `${a} ${b}`));
+    const track = el("div", { class: "track" });
+    for (const [v] of PT) track.append(el("i", { class: "gl", style: `left:${px(v)}%` }));
+    const lo = Math.min(px(t), px(r)), hi = Math.max(px(t), px(r));
+    track.append(el("i", { class: "span", style: `left:${lo}%;width:${hi - lo}%` }));
+    for (const [k, v, color] of [["TypeScript (main)", t, "var(--ts)"], ["Rust port", r, "var(--rs)"]]) {
+      const d = el("span", { class: "pt", style: `left:${px(v)}%;--c:${color}` });
+      hover(d, [[mib(v), `${k}, peak during “${a} ${b}”`, color]]);
+      track.append(d);
+    }
+    if (hi - lo > 12) {
+      track.append(el("em", { class: "vl left", style: `right:${100 - lo}%` }, mib(Math.min(t, r))));
+      track.append(el("em", { class: "vl right", style: `left:${hi}%` }, mib(Math.max(t, r))));
+    } else {
+      const both = `port ${mib(r)} · main ${mib(t)}`;
+      track.append(hi > 55 ? el("em", { class: "vl left", style: `right:${100 - lo}%` }, both) : el("em", { class: "vl right", style: `left:${hi}%` }, both));
+    }
+    pc.append(track);
+    const over = r > t;
+    pc.append(el("div", { class: "side" + (over ? " worse" : "") }, icon(over ? ICON_WARN : ICON_UP), over ? ` ${pct(r / t)} above main` : ` ${times(t / Math.max(r, 1))} lower`));
+  });
+  pc.append(el("div"), paxis(), el("div"));
+  const big = seq[5], step = ph.rust.phases[7], before = ph.rust.phases[6];
+  set("peakWhy", `Since B8 (71435b03) the port returns the full history across compactions, as main's SDK does: the 107 MB transcript now answers with ${kb(big.bytes)}, against 1.45 MB on 5 Dec. With four such loads in flight the port peaked at ${mib(step.peakMiB)}, about ${mib((step.peakMiB - before.afterMiB) / 4)} per load. That is roughly eight times the answer, from the parsed messages, the chain and the serialized body all alive at once. On 5 Dec the same step peaked at 58 MB. Every other step peaks at ${mib(Math.max(...ph.rust.phases.filter((_, i) => i !== 7).map((p) => p.peakMiB)))} or less, and the port gives it all back within seconds (${mib(step.afterMiB)} right after). The fix to try: write the answer as it's built (stream the JSON body) instead of holding it whole, or cap how many full loads build at once.`);
+
+  // ---------- F07 budget ----------
+  const fpPeak = { ts: ph.ts.footprintPeakMiB, rust: ph.rust.footprintPeakMiB };
+  const idle = ph.rust.phases[0];
+  const BUD = [
+    ["Idle", "RSS", idle.afterMiB, null, 24, null],
+    ["Idle", "footprint", idle.footprintMiB, null, 20, null],
+    ["Held 30 s", "RSS", h.rust.rssMiB, h.ts.rssMiB, h.ts.rssMiB / 2, "50% of main"],
+    ["Held 30 s", "footprint", h.rust.footprintMiB, h.ts.footprintMiB, h.ts.footprintMiB / 2, "50% of main"],
+    ["Peak", "RSS", pk.rust, pk.ts, pk.ts, "main's"],
+    ["Peak", "footprint", fpPeak.rust, fpPeak.ts, fpPeak.ts, "main's"],
+  ];
+  const sb = document.querySelector("#score tbody");
+  for (const [b, f, rv, tv, lim, limText] of BUD) {
+    const ok = rv <= lim;
+    sb.append(el("tr", null, el("th", { scope: "row" }, b), el("td", null, f), el("td", { class: "num" }, mib(rv)), el("td", { class: "num" }, tv == null ? "-" : mib(tv)), el("td", { class: "num" }, limText ? `≤ ${mib(lim)} (${limText})` : `≤ ${mib(lim)}`),
+      el("td", null, icon(ok ? ICON_UP : ICON_FAIL), el("span", null, ok ? " pass" : " fail"))));
+  }
+
+  // ---------- how ----------
+  const diff = seq.filter((r) => r.bytes !== r.rustBytes);
+  set("sameSize", diff.length ? `The responses differed in size on ${diff.length} of ${seq.length} requests (${diff.map((r) => r.name).join(", ")}); see the table under the CPU chart.` : `Every response was the same size on both backends, to the byte.`);
+  set("howMeta", "Re-run: ", el("code", null, "rust/scripts/perf/compare-main.sh"), " (about 15 min). Rebuild this page: ", el("code", null, "node rust/scripts/perf/build-main-report.mjs <out.html> <results-dir>"), ". Raw results, embedded in this page too: ", el("code", null, "rust/scripts/perf/results/" + DATA.dir + "/"), ". The figures are explained in ", el("code", null, "rust/parity/perf.md"), " (“Main against the port”).");
+  set("foot", `Built from the run of ${meta.date.slice(0, 16).replace("T", " ")} UTC. The port is still in progress; these figures are for commit ${meta.rust.commit.slice(0, 8)}.`);
+
+  // ---------- theme ----------
+  const btn = document.getElementById("themeBtn"); const modes = ["auto", "light", "dark"]; let m = 0;
+  btn.addEventListener("click", () => { m = (m + 1) % 3; if (modes[m] === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", modes[m]); btn.textContent = "Theme: " + modes[m]; });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-18T13:19:19.500Z",
+  "ts": {
+    "rev": "origin/main",
+    "commit": "4ae71f6cf2c66085560e75128bba7a51008c4144",
+    "next": "16.4.6",
+    "node": "v22.23.3"
+  },
+  "rust": {
+    "rev": "HEAD",
+    "commit": "b5f55024694698f6c0e81f44054af1c48d0f458d",
+    "binary": "release build of the rev",
+    "bytes": 30010144
+  },
+  "machine": {
+    "cpu": "Apple M5 Max",
+    "cores": 18,
+    "memGiB": 64,
+    "os": "27.0"
+  },
+  "load1": {
+    "start": 32.82,
+    "end": 42.19
+  },
+  "world": {
+    "transcripts": "synthetic"
+  }
+}

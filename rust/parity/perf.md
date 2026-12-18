@@ -524,3 +524,73 @@ Held after the sequence: RSS 52 / footprint 39 MiB 5 s later, 47 / 35 MiB 30 s l
 The paired timer's A/A run (the same binary twice, one run, load 38–70) is its noise floor: the per-call ratio medians were within ±2% on 9 of the 11 requests. The page of 50 of the 107 MB file (1.5–1.7 ms) was −6.3% and the warm cost overview (5.3–5.6 ms) −8.6%. The concurrent rows, from 4 alternating 2 s windows, were +1.8%, +5.8% and +17.5%. Judge a change by more than one run, and by the sequential rows.
 
 **For F07:** judge each budget on both figures, from `perf-phases.jsonl`. Idle: the first step's `afterMiB` and `footprintMiB`. Held: `held` at 30 s, `rssMiB` and `footprintMiB`. Peak: the largest `peakMiB`, and `footprintPeakMiB`. A figure within budget in footprint but not in RSS is memory given back that the kernel hasn't taken yet: report both, and fail on either unless F07 decides otherwise. TS's footprint figures come from F01b's run (`run-all.sh … both` now records them).
+
+## Main against the port (18 Dec 2026)
+
+The TS backend users run today against the Rust port, both built from clean, detached worktrees by `rust/scripts/perf/compare-main.sh` (README, "Main against the port"). Raw results, `summary.md` and `meta.json` are in `rust/scripts/perf/results/2026-12-18-main-vs-port/`.
+
+- **TS:** main at `4ae71f6c` (Next 16.4.6 production build, `next start`, Node 22.23.3).
+- **Rust:** the port at `b5f55024`, release `claudius` (30,010,144 bytes, arm64).
+- **World:** `setup-world.sh` defaults (seed `perf-1`, scale 1, 245 MB in 35 files), with a clone of `b5f55024` (4,657 files) as the workspace.
+- **Machine and load:** the same M5 Max (18 cores, 64 GB, macOS 27.0). The port loops were running, so the 1-minute load average was 33 at the start and 42–50 during the paired runs. The sequential p50s are inflated by that load. Read the paired table and CPU ms first.
+- **Same answers:** every row's response was the same size on both backends, to the byte. The full 107 MB transcript is now 44.6 MB on both, not 1.45 MB as in baseline B: the port took main's full history across compactions (B8, `71435b03`).
+- **Run from inside the desktop app:** the script ran detached in its own session with `PERF_GUARD_PID` set to the app's next-server. That server and the three CLIs live at the start kept their PIDs through main's `next build` and all 10 `next start`s.
+
+**Paired, side by side** (`run-ab.sh ts=<main> rust=<port>`, 2 runs, load 42–50; the ratio is the median of per-call ratios, under 0% is faster):
+
+| request | main p50 ms | port p50 ms | port / main | per run |
+| --- | --- | --- | --- | --- |
+| workspaces | 2 | 0.5 | −75.8% | −79.9%, −71.8% |
+| session list (32) | 31.9 | 32 | +0.8% | +0.9%, +0.6% |
+| transcript, median (1.7 MB) | 48.1 | 14.3 | −70.7% | −71.2%, −70.3% |
+| transcript page of 50, median | 17 | 2 | −87.4% | −88.1%, −86.7% |
+| transcript page of 50, largest (107 MB) | 46 | 1.8 | −95.4% | −96%, −94.8% |
+| transcript, largest (107 MB, 44.6 MB answer) | 3111.9 | 830.5 | −73.8% | −73.4%, −74.2% |
+| search all sessions | 1013.3 | 143.5 | −84.8% | −82.2%, −87.5% |
+| git status | 154.2 | 138.1 | −2.8% | −2.7%, −2.9% |
+| files, repo root | 4.3 | 1 | −76.8% | −77.8%, −75.8% |
+| files, name search | 69.3 | 33.3 | −50.8% | −50%, −51.6% |
+| cost overview | 36.1 | 4.4 | −87.7% | −87.7%, −87.8% |
+| workspaces, 32 at once (req/s) | 995 | 6015 | +570.9% | +514.8%, +627% |
+| session list, 8 at once (req/s) | 47 | 144 | +242.5% | +300.8%, +184.1% |
+| files, repo root, 16 at once (req/s) | 377 | 4778 | +1181.1% | +1016.3%, +1346% |
+
+The session list and git status are even: git status is mostly git's own time, and neither side counts git's CPU. Every other row is 50–96% faster on the port.
+
+**Server CPU per request** (ms, `run-all.sh`'s bench, mean of 2 rounds each; the load-proof figure):
+
+| request | main | port | port / main |
+| --- | --- | --- | --- |
+| workspaces | 3.92 | 0.27 | 0.07× |
+| session list (32) | 26 | 14.3 | 0.55× |
+| transcript, median (1.7 MB) | 60.5 | 11.75 | 0.19× |
+| transcript page of 50, median | 23.17 | 1.5 | 0.06× |
+| transcript page of 50, largest | 52 | 1.5 | 0.03× |
+| transcript, largest | 3357 | 797 | 0.24× |
+| search all sessions | 778.5 | 285.5 | 0.37× |
+| git status (the server's share) | 12.17 | 5.17 | 0.42× |
+| files, repo root | 6.9 | 0.75 | 0.11× |
+| files, name search | 132.25 | 42.75 | 0.32× |
+| cost overview | 53.5 | 4 | 0.07× |
+
+**Start-up** (median of 7 cold starts, under load): main 2,568 ms (1,708–3,803), port 153 ms (50–579).
+
+**First calls:** main's first cost overview took 4.87 s: no cache file existed yet, and it parsed all 245 MB. The port's first took 236 ms, but it ran after main's round had written `.claudius-cost-cache.json`, so it read that file. F05 measured the port's own cold path at 741 ms.
+
+**Memory per step** (phase probe, MiB; after = 1.5 s after the step):
+
+| step | main after | main peak | port after | port peak |
+| --- | --- | --- | --- | --- |
+| idle | 173 | 173 | 21 | 22 |
+| session list ×10 | 183 | 183 | 23 | 23 |
+| every transcript once (32) | 510 | 677 | 29 | 397 |
+| 107 MB transcript ×3 | 627 | 724 | 29 | 446 |
+| 107 MB page of 50 ×3 | 488 | 627 | 23 | 162 |
+| search ×3 | 974 | 1400 | 25 | 27 |
+| session list, 8 at once for 3 s | 474 | 983 | 43 | 43 |
+| 107 MB transcript, 4 at once | 1305 | 1366 | 63 | **1492** |
+| cost overview ×3 | 1306 | 1317 | 75 | 129 |
+
+Held 30 s after the sequence: main 668 MiB RSS / 613 MiB footprint, port 54 / 44. A tiny request while two clients load the 107 MB transcript: main p99 100.2 ms (10 over 100 ms, 4 heavy loads done in 12 s), port p99 7.6 ms (3 over 100 ms, 31 loads done).
+
+**F07 (`check-budget.mjs --require-ts`): FAIL on peak only.** Idle (21 / 10 MiB) and held (54 / 44 against limits of 334 / 306) pass. The peak is 1,492 MiB RSS and 1,578 MiB footprint, against main's 1,400 and 1,359. It comes from one step, four 107 MB full loads at once: about 360 MiB per load in flight for a 44.6 MB answer. F04b's run had 58 MiB for that step, with 1.45 MB answers before B8. Every other step peaks at 446 MiB or less. Shrinking the full load's in-flight copies (e.g. streaming the body instead of building it whole) is what would close it.

@@ -12,13 +12,15 @@ Benchmarks the TS backend (`next start`) against the Rust one (`claudius --no-ne
 | `phase-probe.mjs` | Memory after each kind of request, in order, on a fresh server: RSS and macOS's `phys_footprint` per step, and both 5 s and 30 s after the last step. |
 | `hol-probe.mjs` | A tiny request's latency while two clients load the largest transcript. |
 | `prices-probe.mjs` | The cost overview twice, 6 s apart, and the price table's status; fails if the two answers differ. |
-| `ab.mjs`, `run-ab.sh` | Paired timing: two or more Rust binaries side by side on one world, every timed call sent to each in turn. |
+| `ab.mjs`, `run-ab.sh` | Paired timing: two or more servers (Rust binaries, or TS checkouts with a production build) side by side on one world, every timed call sent to each in turn. |
+| `compare-main.sh` | One command: main's TS (a clean worktree, `next build`) against the port (a clean worktree of HEAD, release build), `run-all.sh … both` and the paired timer, then `summary.md` and `meta.json`. See "Main against the port" below. |
 | `run-all.sh` | 5 cold starts per backend, the bench twice each, the phase and head-of-line probes, then the memory budget check when Rust ran. |
 | `run-combo.sh` | The Rust front door with `next start` serving pages behind it. |
 | `summarize.mjs` | Markdown tables from a results dir (what `perf.md` records). The CPU ms, footprint, held and A/B tables appear only for results that have them. |
 | `check-budget.mjs` | F07's memory budget on a results dir's `perf-phases.jsonl`: Rust's idle, held and peak memory against fixed limits and TS's figures. Exits 1 on any miss or missing figure (see "Memory budget" below). |
 | `check-budget.test.mjs` | Its self-test: synthetic `perf-phases.jsonl` files through the real script. `node scripts/perf/check-budget.test.mjs`. |
 | `build-report.mjs`, `report-*` | The 23 Nov HTML report, rebuilt from a results dir. |
+| `build-main-report.mjs`, `report-main-body.html` | The "main against the port" HTML report from a `compare-main.sh` results dir: `node scripts/perf/build-main-report.mjs target/perf/report.html scripts/perf/results/<date>-main-vs-port`. Every figure is computed from the embedded results; it reuses the 23 Nov report's head and CSS. |
 | `clean-world.sh` | Deletes a world (only a dir holding setup-world's `.perf-world` marker). |
 | `results/<date>…/` | Raw results, `perf-*.jsonl`. |
 
@@ -39,9 +41,24 @@ node scripts/perf/check-budget.mjs "$out"                  # TS figures: the 23 
 scripts/perf/clean-world.sh && rm -rf target/release
 ```
 
+## Main against the port
+
+`compare-main.sh` compares the TS backend users run today (main) with the Rust port. Each side comes from a clean, detached worktree next to the repo (`../claudius-perf/main-ts` and `../claudius-perf/port-src`), so uncommitted changes in the working tree never reach either side:
+
+```sh
+rust/scripts/perf/compare-main.sh                      # results/<date>-main-vs-port/; about 15 min, plus the builds on a first run
+```
+
+- **TS:** a worktree of `origin/main` (`MAIN_REV`), `bun install`, `next build`, then `next start` under Node 22.
+- **Rust:** a worktree of `HEAD` (`PORT_REV`) and `cargo build --release -p claudius-server`, or `RUST_BIN` to skip the build.
+- **Runs:** on the default world (made if missing), `run-all.sh … both` (cold starts, the bench twice per backend, the phase and head-of-line probes, the memory budget), then the paired timer with main's `next start` and the port side by side (`AB_RUNS`, default 2). The paired figures are the ones to read on a busy machine.
+- **Output:** `summary.md` (summarize.mjs), `meta.json` (both commits, Next and Node versions, the binary's size, the machine, the 1-minute load at the start and end) and the `perf-*.jsonl` files.
+- **Reuse:** a second run reuses the worktrees, and installs, builds or makes the world again only when its commit or lockfile changed (stamps in `node_modules/.perf-installed`, `.next/.perf-built-from` and `rust/target/.perf-built-from`). `SKIP_ALL=1` runs only the paired timer, `AB_RUNS=0` skips it, and `NO_FETCH=1` skips `git fetch`.
+- **From inside the desktop app:** on 18 Dec 2026 the whole script ran from a desktop-app session, started in its own session (`nohup perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' -- rust/scripts/perf/compare-main.sh`) with `PERF_GUARD_PID=<the app's next-server pid>`. The app's server and its live CLIs kept their PIDs through main's `next build` and every `next start`. `PERF_GUARD_PID` stops the run if that process ever exits. `next dev` and the e2e suite are a different case: they still restart the app (see the note below).
+
 ## TS and Rust
 
-`next build` and `next start` restart the desktop app's server, which kills its chats. Run this from a terminal outside the app:
+`next build` and `next start` in this checkout used to be run from a terminal outside the app, because `next dev` (the e2e suite) restarted the desktop app's server and killed its chats. `compare-main.sh` builds and serves from a separate worktree, which has run safely from inside the app (above). For this checkout's own TS, from a terminal:
 
 ```sh
 bun run build                                             # in the repo root: the .next production build
@@ -97,7 +114,7 @@ AB_RUNS=3 scripts/perf/run-ab.sh target/perf/world base=/path/to/old/claudius ne
 node scripts/perf/summarize.mjs scripts/perf/results/$(date +%F)-ab
 ```
 
-(Make the results dir first.) `AB_ONLY=search,cost` times only the requests whose names start so, without the concurrent rows unless `AB_CONC=1`; `AB_N_SCALE` multiplies every *n*; `AB_REPS` sets the concurrent windows per server (default 4). `ab.mjs` takes any servers on one world (`<label>=<url>`), so a TS `next start` started by hand can be paired too. Running the same binary twice (an A/A run) shows the noise floor.
+(Make the results dir first.) A `<label>=<dir>` entry instead of a binary is a TS checkout with a production build: `run-ab.sh` runs `next start` from it, as `compare-main.sh` does with `ts=<main worktree>`. `AB_ONLY=search,cost` times only the requests whose names start so, without the concurrent rows unless `AB_CONC=1`; `AB_N_SCALE` multiplies every *n*; `AB_REPS` sets the concurrent windows per server (default 4). `ab.mjs` takes any servers on one world (`<label>=<url>`), so a TS `next start` started by hand can be paired too. Running the same binary twice (an A/A run) shows the noise floor.
 
 ## CPU ms per request
 
