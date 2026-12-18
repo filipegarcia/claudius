@@ -132,6 +132,11 @@ export function replyPreview(text: unknown, max: number = REPLY_PREVIEW_MAX): st
 /**
  * Body of a "Claude finished a turn" notification: the session label, then —
  * when previews are on and the turn ended with text — the start of the reply.
+ *
+ * Applied when the row is written (`notification-bus.ts`), not when it's
+ * rendered: turning previews off stops new rows carrying one, and rows
+ * already in the inbox keep theirs, as Claude Code's own toggle does for
+ * notifications already shown.
  */
 export function sessionIdleBody(label: string, reply: unknown, showPreviews: boolean): string {
   const preview = showPreviews ? replyPreview(reply) : null;

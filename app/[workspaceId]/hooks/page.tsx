@@ -401,7 +401,7 @@ function EventRow({
                         title={
                           h.type === "mcp_tool"
                             ? "If the call fails — including when the server's connection or session is lost — the failure is reported and the action goes ahead"
-                            : "If this hook fails, the failure is reported and the action goes ahead"
+                            : "Set explicitly to fail-open: if this hook fails, the failure is reported and the action goes ahead (also what happens when it's unset)"
                         }
                         className="ml-2 text-[var(--muted)]"
                       >

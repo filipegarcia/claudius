@@ -452,7 +452,7 @@ export function StatusLine({
                   data-retired={notice.retired ? "true" : "false"}
                   data-provider={notice.provider}
                   title={notice.message}
-                  aria-label={`${prettyModelName(model)} — ${notice.message}`}
+                  aria-label={notice.provider ? notice.message : `${prettyModelName(model)} — ${notice.message}`}
                   className="flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-200"
                 >
                   <AlertTriangle className="h-3 w-3" />
