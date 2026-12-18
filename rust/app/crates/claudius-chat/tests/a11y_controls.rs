@@ -840,6 +840,88 @@ fn the_tips_command_and_dismiss_are_buttons_and_the_status_page_a_link() {
     );
 }
 
+// ---- U21p1: a refusal's "Edit & retry" -----------------------------------
+
+/// `MENTION_PROMPT` (cc-parity-2.1.300-recall-no-picker.spec.ts:30).
+const MENTION_PROMPT: &str = "explain what this file exports: @lib/foo.ts";
+
+/// The spec's refused prompt and its refusal (:187-205): `u-refused`,
+/// then `model_refusal_no_fallback` naming it.
+fn refused_prompt() -> Arc<Source> {
+    let mut s = Script::new("tab", DEMO_START_MS);
+    s.ready();
+    s.event(json!({"type": "sdk", "message": {
+        "type": "user", "uuid": "u-refused",
+        "message": {"role": "user", "content": [{"type": "text", "text": MENTION_PROMPT}]}}}));
+    s.event(json!({"type": "sdk", "message": {
+        "type": "system", "subtype": "model_refusal_no_fallback", "uuid": "sys-refusal-300rc",
+        "content": "The model declined this request.", "api_refusal_explanation": null,
+        "refused_user_message_uuid": "u-refused"}}));
+    s.replay_done();
+    scripted(s, false)
+}
+
+#[test]
+fn a_refusals_edit_and_retry_is_a_button_that_asks_for_the_refused_prompt() {
+    let src = refused_prompt();
+    let mut app = app();
+    let (view, cx) = open(&mut app, &src, 700.);
+
+    // SystemPill.tsx:209-218: a Button named by its text, at the end of
+    // the refusal's row (`shrink-0`, after the label's `flex-1`).
+    let button = named(cx, Role::Button, "Edit & retry");
+    control(&button);
+    let drawn_at = cx.debug_bounds("model-refusal-edit-retry");
+    assert_eq!(button.bounds, drawn_at);
+    let b = drawn_at.expect("the button");
+    let row = cx.debug_bounds("refusal-pill").expect("the refusal");
+    assert!(row.contains(&b.center()), "{b:?} in {row:?}");
+    // `px-2` inside the row's `px-2` border box: the button ends 9 px in.
+    assert_eq!(row.right() - b.right(), px(9.), "{b:?} in {row:?}");
+    assert!(b.left() > row.center().x, "{b:?} in {row:?}");
+
+    // :212: a click asks the host for the prompt as written.
+    click(cx, "model-refusal-edit-retry");
+    assert_eq!(
+        read(&view, cx, |v| v.pill_actions().to_vec()),
+        [PillAction::EditAndRetry(MENTION_PROMPT.into())]
+    );
+    // And the keyboard: the button is the first tab stop (the refusal is
+    // anchored above the prompt), before the prompt's Copy and Rewind here.
+    let n = stops(cx).len();
+    assert_eq!(n, 3, "{:?}", stops(cx));
+    assert_eq!(
+        walk_pill_actions(&view, cx, n),
+        [PillAction::EditAndRetry(MENTION_PROMPT.into())]
+    );
+}
+
+#[test]
+fn a_refusal_of_no_prompt_or_of_a_textless_one_asks_for_nothing() {
+    let src = refused_prompt();
+    let mut app = app();
+    let (view, cx) = open(&mut app, &src, 700.);
+    // :209: no `refusedUserMessageUuid` (the refused turn wasn't the
+    // user's): no button.
+    src.set(|s| s.system_entries[0].refused_user_message_uuid = None);
+    settle(cx);
+    assert!(drawn(cx, "refusal-pill"));
+    assert!(!drawn(cx, "model-refusal-edit-retry"));
+    assert!(all_named(cx, Role::Button, "Edit & retry").is_empty());
+
+    // ChatSurface.tsx:2799-2807: a prompt that isn't in the session, or
+    // has no text, leaves the composer alone (`if (!text) return`).
+    for (uuid, text) in [("u-gone", MENTION_PROMPT), ("u-refused", " \n ")] {
+        src.set(|s| {
+            s.system_entries[0].refused_user_message_uuid = Some(uuid.into());
+            s.messages[0] = user("u-refused", text);
+        });
+        settle(cx);
+        click(cx, "model-refusal-edit-retry");
+        assert_eq!(read(&view, cx, |v| v.pill_actions().len()), 0, "{uuid}");
+    }
+}
+
 // ---- U22e3: the jump pill's pendingAsk variants --------------------------
 
 #[test]

@@ -12,8 +12,9 @@
 //!
 //! - `fixtures/text_a11y_rows.txt`: every row of the card sessions, of a
 //!   session with every other kind of text, of one with the transcript's
-//!   chrome (U22f4a), and of one with every kind of system pill (their
-//!   own one-line texts, U22f4a1), everything open: the plans pushed under
+//!   chrome (U22f4a), of one with every kind of system pill (their own
+//!   one-line texts, U22f4a1), and of one with every kind of panel under
+//!   a reply (U22f4a2), everything open: the plans pushed under
 //!   the row, in order (the markdown blocks' too, U22f, so the order among
 //!   them shows), each node's description (its `title`, U22f4c).
 //!   `UPDATE_GOLDEN=1` rewrites it; read the diff.
@@ -22,6 +23,9 @@
 //! - The pills' texts that read the clock (a rate limit's reset and
 //!   countdown, a reset's time), their `title`s as tooltips, and turning
 //!   their nodes on moves nothing (U22f4a1).
+//! - The hit panel's texts that read the clock (its reset, countdown and
+//!   auto-continue notice), and turning the panels' nodes on moves nothing
+//!   (U22f4a2).
 //! - Nothing is built while no assistive technology is connected.
 //! - A text's nodes are built when its text changes (a streaming thinking
 //!   body, a tool's input), not on a redraw.
@@ -49,8 +53,8 @@ use claudius_client::api_retry::ApiRetryState;
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
 use claudius_client::{
-    CompactStats, DisplayBlock, DisplayMessage, RateLimitInfo, Role as Who, SystemEntry,
-    SystemEntryKind,
+    CompactStats, DisplayBlock, DisplayMessage, RateLimitHit, RateLimitInfo, Role as Who,
+    SystemEntry, SystemEntryKind,
 };
 use claudius_gpui_theme::ThemeName;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -479,6 +483,122 @@ fn pills_state(timed: bool) -> ChatState {
     s
 }
 
+/// The fallback a per-model weekly hit names in [`panels_state`].
+const FALLBACK_MODEL: &str = "claude-sonnet-4-5";
+
+/// Every kind of panel under a reply (U22f4a2), each reply's under one
+/// prompt: a five-hour hit offering the upgrade links, a model that needs
+/// usage credits, a weekly Opus hit that fell back to another model, one
+/// that needs credits an admin buys, a team's pooled limit, a Team plan's
+/// hit (usage credits), one that can buy credits, a credits-only model
+/// whose credits an admin manages, and the Opus high-demand notice.
+/// `timed`: the five-hour hit resets in two hours, and a last hit reset a
+/// minute ago; their texts read the clock and the local zone, so the
+/// golden leaves them out.
+fn panels_state(timed: bool) -> ChatState {
+    let mut s = ChatState::new("panels");
+    s.replaying = false;
+    s.session_id = Some("sess-1".into());
+    let now_s = (DEMO_START_MS + 9e6) / 1000.;
+    let mut messages = vec![message("u1", Who::User, "Go on.", 1_000.)];
+    let mut reply = |uuid: &str, text: &str, hit: Option<RateLimitHit>| {
+        let mut m = message(uuid, Who::Assistant, text, 2_000.);
+        m.rate_limit_hit = hit;
+        messages.push(m);
+    };
+    let hit = |rate_limit_type: &str| RateLimitHit {
+        rate_limit_type: Some(rate_limit_type.into()),
+        ..Default::default()
+    };
+    reply(
+        "a-hit",
+        "You've hit your session limit.",
+        Some(RateLimitHit {
+            resets_at: timed.then_some(now_s + 7_200.),
+            ..hit("five_hour")
+        }),
+    );
+    reply(
+        "a-credits",
+        "Claude Opus 4.5 requires usage credits.",
+        Some(RateLimitHit {
+            model_needs_credits: Some("Claude Opus 4.5".into()),
+            subscription_type: Some("pro".into()),
+            ..Default::default()
+        }),
+    );
+    reply(
+        "a-fallback",
+        "You've hit your weekly Opus limit.",
+        Some(RateLimitHit {
+            fallback_model: Some(FALLBACK_MODEL.into()),
+            ..hit("seven_day_opus")
+        }),
+    );
+    reply(
+        "a-admin",
+        "Credits are required.",
+        Some(RateLimitHit {
+            error_code: Some("credits_required".into()),
+            can_user_purchase_credits: Some(false),
+            ..hit("overage")
+        }),
+    );
+    reply(
+        "a-pool",
+        "Your team's limit is used up.",
+        Some(RateLimitHit {
+            limit_scope: Some("group_pool".into()),
+            ..hit("five_hour")
+        }),
+    );
+    reply(
+        "a-team",
+        "You've hit your weekly limit.",
+        Some(RateLimitHit {
+            subscription_type: Some("team".into()),
+            ..hit("seven_day")
+        }),
+    );
+    reply(
+        "a-buy",
+        "Credits are required.",
+        Some(RateLimitHit {
+            error_code: Some("credits_required".into()),
+            ..hit("seven_day")
+        }),
+    );
+    reply(
+        "a-model-admin",
+        "Claude Opus 4.5 requires usage credits.",
+        Some(RateLimitHit {
+            model_needs_credits: Some("Claude Opus 4.5".into()),
+            can_user_purchase_credits: Some(false),
+            ..Default::default()
+        }),
+    );
+    if timed {
+        reply(
+            "a-was",
+            "You've hit your weekly Sonnet limit.",
+            Some(RateLimitHit {
+                resets_at: Some(now_s - 60.),
+                ..hit("seven_day_sonnet")
+            }),
+        );
+    }
+    let mut demand = message(
+        "a-demand",
+        Who::Assistant,
+        "We are experiencing high demand for Opus 4.",
+        3_000.,
+    );
+    demand.opus_high_demand = Some(true);
+    messages.push(demand);
+    s.messages = messages.into_iter().map(Arc::new).collect();
+    s
+}
+
 /// Opens the pills `uuids` (their `▸`).
 fn open_pills(view: &Entity<TranscriptView>, vcx: &mut VisualTestContext, uuids: &[&str]) {
     view.update(vcx, |v, cx| {
@@ -768,6 +888,14 @@ fn each_rows_texts_are_pushed_under_it_in_reading_order() {
     draw(vcx);
     out.push_str("== pills\n");
     record(&view, vcx, &mut out, &mut seen);
+    // The panels under a reply (U22f4a2).
+    let mut cx = test_app();
+    let panels = StateSource::new(panels_state(false));
+    let (view, vcx) = open(&mut cx, &panels, "panels");
+    view.update(vcx, |v, cx| v.set_a11y_always(true, cx));
+    draw(vcx);
+    out.push_str("== panels\n");
+    record(&view, vcx, &mut out, &mut seen);
     golden("text_a11y_rows.txt", &out);
     // Every text the view wires (U22f4), seen at least once: its key's
     // end and a piece of its text.
@@ -867,6 +995,27 @@ fn each_rows_texts_are_pushed_under_it_in_reading_order() {
         ("s-pool/steps", "This is a shared team limit"),
         ("s-refusal/label", "Claude declined to answer"),
         ("s-refusal/detail", "The request was flagged."),
+        // U22f4a2: the panels under a reply.
+        ("a-hit/title", "You've hit your 5-hour limit"),
+        ("a-hit/next:0", "Out of usage? Upgrade to keep going:"),
+        ("a-credits/title", "Claude Opus 4.5 needs usage credits"),
+        ("a-credits/next:0", "Claude stopped here. To keep going:"),
+        ("a-credits/next:4", "or switch models with /model"),
+        ("a-fallback/title", "You've hit your weekly Opus limit"),
+        ("a-fallback/fallback", "Now using |claude-sonnet-4-5|."),
+        ("a-admin/next:0", "contact your administrator."),
+        ("a-pool/next:0", "This is a shared team limit"),
+        ("a-team/next:0", "Out of usage?"),
+        ("a-buy/next:0", "Credits required to continue:"),
+        (
+            "a-model-admin/next:0",
+            "Usage credits are managed by your administrator",
+        ),
+        ("a-demand/title", "Opus 4 is experiencing high demand"),
+        (
+            "a-demand/body",
+            "To continue immediately, use|/model|to switch to another model and keep coding.",
+        ),
     ] {
         assert!(
             seen.iter()
@@ -1517,4 +1666,120 @@ fn turning_the_pills_nodes_on_moves_nothing() {
     assert!(stats(&view, vcx).built > 20, "{:?}", stats(&view, vcx));
     assert_eq!(on, off);
     assert!(off.iter().flatten().count() > rows * 3);
+}
+
+#[test]
+fn the_hit_panels_timed_texts_follow_the_clock() {
+    // U22f4a2: the hit panel's "· resets <clock>" (RateLimitHitPanel.tsx:
+    // 149), its countdown and "until reset" (:154-160) and the
+    // auto-continue notice (:176) read the clock and the local zone, so
+    // the golden has none; here each is the text the panel draws.
+    let mut cx = test_app();
+    let src = StateSource::new(panels_state(true));
+    let (view, vcx) = open(&mut cx, &src, "panels");
+    view.update(vcx, |v, cx| {
+        v.set_a11y_always(true, cx);
+        v.set_auto_continue(true, cx);
+    });
+    draw(vcx);
+    let now = DEMO_START_MS + 9e6;
+    let hit = RateLimitHit {
+        rate_limit_type: Some("five_hour".into()),
+        resets_at: Some(now / 1000. + 7_200.),
+        ..Default::default()
+    };
+    let p = rate_limit::hit_panel(&hit, now, true, rate_limit::format_reset_clock);
+    let clock = rate_limit::format_reset_clock(now / 1000. + 7_200.).expect("a clock");
+    let countdown = p.countdown.clone().expect("a countdown");
+    let t = texts(&view, vcx);
+    let at = |t: &BTreeMap<String, String>, key: &str| t.get(key).cloned();
+    assert_eq!(
+        at(&t, "hit:a-hit/resets"),
+        Some(format!("\u{b7} resets {clock}"))
+    );
+    assert_eq!(at(&t, "hit:a-hit/countdown"), Some(countdown.clone()));
+    assert_eq!(at(&t, "hit:a-hit/until").as_deref(), Some("until reset"));
+    assert_eq!(at(&t, "hit:a-hit/auto-continue"), p.auto_continue.clone());
+    assert_eq!(
+        p.auto_continue.as_deref(),
+        Some(format!("Continuing automatically at {clock}").as_str())
+    );
+    // A hit that has reset: the note, no countdown and no notice
+    // (:195-200).
+    assert_eq!(
+        at(&t, "hit:a-was/next:0").as_deref(),
+        Some(rate_limit::LIMIT_RESET_NOTICE)
+    );
+    for part in ["countdown", "until", "auto-continue"] {
+        assert!(!t.contains_key(&format!("hit:a-was/{part}")), "{t:?}");
+    }
+    // A second on, the countdown's node reads what the panel draws then.
+    view.update(vcx, |v, cx| v.set_now(now + 1_000., cx));
+    draw(vcx);
+    let later = rate_limit::hit_panel(&hit, now + 1_000., true, rate_limit::format_reset_clock)
+        .countdown
+        .expect("a countdown");
+    assert_ne!(later, countdown);
+    assert_eq!(
+        at(&texts(&view, vcx), "hit:a-hit/countdown"),
+        Some(later.clone())
+    );
+    assert!(
+        vcx.debug_bounds(leak(format!("rate-limit-hit-countdown:{later}")))
+            .is_some()
+    );
+}
+
+#[test]
+fn turning_the_panels_nodes_on_moves_nothing() {
+    // U22f4a2: each panel's texts are wrapped where they are drawn, and
+    // the wrapper lays out as its text.
+    let mut cx = test_app();
+    let src = StateSource::new(panels_state(true));
+    let (view, vcx) = open(&mut cx, &src, "panels");
+    view.update(vcx, |v, cx| v.set_auto_continue(true, cx));
+    draw(vcx);
+    let rows = view.read_with(vcx, |v, _| v.transcript().rows.len());
+    let bounds = |view: &Entity<TranscriptView>,
+                  vcx: &mut VisualTestContext|
+     -> Vec<Option<Bounds<Pixels>>> {
+        let mut out = Vec::new();
+        for item_ix in 0..rows {
+            view.read_with(vcx, |v, _| {
+                v.list_state().scroll_to(ListOffset {
+                    item_ix,
+                    offset_in_item: px(0.),
+                })
+            });
+            draw(vcx);
+            out.push(view.read_with(vcx, |v, _| v.list_state().bounds_for_item(item_ix)));
+            for sel in [
+                "rate-limit-hit-panel",
+                "model-needs-credits-title",
+                "rate-limit-hit-resets",
+                "rate-limit-hit-countdown",
+                "rate-limit-hit-fallback",
+                "auto-continue-notice",
+                "auto-continue-cancel",
+                "rate-limit-reset-notice",
+                "model-needs-credits-options",
+                "model-needs-credits-switch-hint",
+                "model-needs-credits-contact-admin",
+                "credits-contact-admin",
+                "group-pool-contact-admin",
+                "buy-credits-link",
+                "opus-high-demand-panel",
+            ] {
+                out.push(vcx.debug_bounds(sel));
+            }
+        }
+        out
+    };
+    let off = bounds(&view, vcx);
+    view.update(vcx, |v, cx| v.set_a11y_always(true, cx));
+    draw(vcx);
+    let on = bounds(&view, vcx);
+    assert!(stats(&view, vcx).built > 20, "{:?}", stats(&view, vcx));
+    assert_eq!(on, off);
+    assert!(off.iter().flatten().count() > rows * 2);
 }

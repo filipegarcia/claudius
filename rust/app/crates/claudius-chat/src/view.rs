@@ -2406,7 +2406,7 @@ impl TranscriptView {
             body = body.child(self.rate_limit_hit_panel(&m.uuid, hit, cx));
         }
         if m.opus_high_demand {
-            body = body.child(Self::opus_high_demand_panel());
+            body = body.child(self.opus_high_demand_panel(&m.uuid));
         }
         div()
             .debug_selector(|| "assistant-message".into())
@@ -2941,7 +2941,11 @@ impl TranscriptView {
                         })
                     })
             }
-            Pill::Refusal { label, detail } => {
+            Pill::Refusal {
+                label,
+                detail,
+                retry,
+            } => {
                 // Its texts (U22f4a1): the label's `<div>` and the detail's
                 // (SystemPill.tsx:206-207).
                 let label_el = self.text_a11y(
@@ -2958,6 +2962,13 @@ impl TranscriptView {
                         div().mt(px(2.)).child(t.to_owned()),
                     )
                 });
+                // "Edit & retry" when the refused turn was the user's
+                // (`retryUuid && levers?.onEditAndRetry`, :209, U21p1):
+                // ChatSurface always passes the lever, and it is the
+                // view's only host.
+                let retry_el = retry
+                    .clone()
+                    .map(|uuid| self.edit_and_retry_button(&s.uuid, uuid, cx));
                 base.debug_selector(|| "refusal-pill".into())
                     .my(px(4.))
                     .flex()
@@ -2971,6 +2982,7 @@ impl TranscriptView {
                     .py(px(6.))
                     .children(icon("ShieldAlert", 14., h(step("red-400"))))
                     .child(div().min_w_0().flex_1().child(label_el).children(detail_el))
+                    .children(retry_el)
             }
         }
     }

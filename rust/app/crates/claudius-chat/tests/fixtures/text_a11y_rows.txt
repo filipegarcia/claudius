@@ -824,3 +824,88 @@ row s:s-refusal
     Label value="Claude declined to answer"
   pill:s-refusal/detail
     Label value="The request was flagged."
+== panels
+row m:u1
+  u:u1:0
+    Paragraph value="Go on."
+      Label value="Go on."
+row m:a-hit
+  t:a-hit:0
+    Paragraph value="You've hit your session limit."
+      Label value="You've hit your session limit."
+  hit:a-hit/title
+    Label value="You've hit your 5-hour limit"
+  hit:a-hit/next:0
+    Label value="Out of usage? Upgrade to keep going:"
+row m:a-credits
+  t:a-credits:0
+    Paragraph value="Claude Opus 4.5 requires usage credits."
+      Label value="Claude Opus 4.5 requires usage credits."
+  hit:a-credits/title
+    Label value="Claude Opus 4.5 needs usage credits"
+  hit:a-credits/next:0
+    Label value="Claude stopped here. To keep going:"
+  hit:a-credits/next:4
+    Label value="or switch models with /model"
+row m:a-fallback
+  t:a-fallback:0
+    Paragraph value="You've hit your weekly Opus limit."
+      Label value="You've hit your weekly Opus limit."
+  hit:a-fallback/title
+    Label value="You've hit your weekly Opus limit"
+  hit:a-fallback/fallback
+    Label value="Now using "
+    Label value="claude-sonnet-4-5"
+    Label value="."
+  hit:a-fallback/next:0
+    Label value="Out of usage? Upgrade to keep going:"
+row m:a-admin
+  t:a-admin:0
+    Paragraph value="Credits are required."
+      Label value="Credits are required."
+  hit:a-admin/title
+    Label value="You've hit your extra-usage limit"
+  hit:a-admin/next:0
+    Label value="Credits required to continue — contact your administrator."
+row m:a-pool
+  t:a-pool:0
+    Paragraph value="Your team's limit is used up."
+      Label value="Your team's limit is used up."
+  hit:a-pool/title
+    Label value="You've hit your 5-hour limit"
+  hit:a-pool/next:0
+    Label value="This is a shared team limit — contact your administrator to increase it."
+row m:a-team
+  t:a-team:0
+    Paragraph value="You've hit your weekly limit."
+      Label value="You've hit your weekly limit."
+  hit:a-team/title
+    Label value="You've hit your weekly limit"
+  hit:a-team/next:0
+    Label value="Out of usage?"
+row m:a-buy
+  t:a-buy:0
+    Paragraph value="Credits are required."
+      Label value="Credits are required."
+  hit:a-buy/title
+    Label value="You've hit your weekly limit"
+  hit:a-buy/next:0
+    Label value="Credits required to continue:"
+row m:a-model-admin
+  t:a-model-admin:0
+    Paragraph value="Claude Opus 4.5 requires usage credits."
+      Label value="Claude Opus 4.5 requires usage credits."
+  hit:a-model-admin/title
+    Label value="Claude Opus 4.5 needs usage credits"
+  hit:a-model-admin/next:0
+    Label value="Usage credits are managed by your administrator — ask them to turn them "… (105 chars)
+row m:a-demand
+  t:a-demand:0
+    Paragraph value="We are experiencing high demand for Opus 4."
+      Label value="We are experiencing high demand for Opus 4."
+  opus:a-demand/title
+    Label value="Opus 4 is experiencing high demand"
+  opus:a-demand/body
+    Label value="To continue immediately, use"
+    Label value="/model"
+    Label value="to switch to another model and keep coding."

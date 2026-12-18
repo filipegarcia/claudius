@@ -30,6 +30,12 @@
 //!     {autoContinueAtUsageLimit: false}, unset: []}}` for the active
 //!     workspace's root (none: nothing), best effort. The notice stays: the
 //!     hook only reads again on a new cwd or a remount.
+//!   - [`PillAction::EditAndRetry`] (`onEditAndRetry`, ChatSurface.tsx:
+//!     2796-2818, U21p1): the refused prompt's text into the chat's
+//!     composer as a recalled prompt
+//!     ([`claudius_composer::ComposerView::inject_recalled`]): it
+//!     replaces the draft, opens no menu and takes the focus. A resting
+//!     tab's composer takes it too (a send wakes the tab).
 
 use std::sync::Arc;
 
@@ -223,7 +229,7 @@ impl Shell {
 
 /// What a transcript's pill asks of the shell.
 pub(crate) fn on_pill_action(shell: WeakEntity<Shell>) -> PillActionHandler {
-    Box::new(move |action, _window, cx| match action.clone() {
+    Box::new(move |action, window, cx| match action.clone() {
         PillAction::OpenUrl(url) => {
             crate::link_target::open(&url, cx);
         }
@@ -272,6 +278,16 @@ pub(crate) fn on_pill_action(shell: WeakEntity<Shell>) -> PillActionHandler {
             let shell = shell.clone();
             cx.defer(move |cx| {
                 let _ = shell.update(cx, cancel_auto_continue);
+            });
+        }
+        PillAction::EditAndRetry(text) => {
+            let shell = shell.clone();
+            window.defer(cx, move |window, cx| {
+                let _ = shell.update(cx, |s, cx| {
+                    if let Some(c) = s.composer() {
+                        c.update(cx, |c, cx| c.inject_recalled(&text, window, cx));
+                    }
+                });
             });
         }
     })

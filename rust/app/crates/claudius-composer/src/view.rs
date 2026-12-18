@@ -881,6 +881,15 @@ impl ComposerView {
         self.run(outs, window, cx);
     }
 
+    /// [`Self::inject`] as a recalled prompt (`draftInjection`'s
+    /// `recalled: true`, PromptInput.tsx:597): a refusal's "Edit & retry"
+    /// (ChatSurface.tsx:2796-2818). No menu opens over it until the next
+    /// edit (CC 2.1.300), so Enter sends it as written.
+    pub fn inject_recalled(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let outs = self.model.inject(text, Vec::new(), true);
+        self.run(outs, window, cx);
+    }
+
     /// Appends `text` to the draft (`draftInjection`'s append mode,
     /// PromptInput.tsx:572): joins with a `\n` unless the draft is empty or
     /// already ends with one, leaving attached images untouched.

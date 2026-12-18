@@ -18,7 +18,7 @@ use crate::rate_limit::{
     self, BurnChips, Details, NextSteps, OverageLine, PURCHASE_CREDITS_URL, UPGRADE_PLAN_URL,
     UPGRADE_TEAM_URL,
 };
-use crate::rows::RateTone;
+use crate::rows::{self, RateTone};
 use crate::text_a11y::TextShape;
 
 /// The compaction summary's tools line (`SystemPill.tsx:441`).
@@ -32,6 +32,9 @@ const PAYG_LEAD: &str = "Need to keep going? Switch this session to pay-as-you-g
 
 /// "Slow your burn:" (`SystemPill.tsx:717`).
 const BURN_LEAD: &str = "Slow your burn:";
+
+/// A refusal's button (`SystemPill.tsx:217`, `Edit &amp; retry`).
+pub const EDIT_AND_RETRY: &str = "Edit & retry";
 
 /// What a pill's link or chip asks the host to do
 /// ([`TranscriptView::set_on_pill_action`]).
@@ -54,6 +57,13 @@ pub enum PillAction {
     /// `autoContinueAtUsageLimit` off (`MessageList.tsx:229`: a one-key
     /// `PUT /api/settings/full` patch for the workspace's cwd).
     CancelAutoContinue,
+    /// A refusal's "Edit & retry" (`levers.onEditAndRetry`, U21p1): the
+    /// refused prompt's text ([`crate::rows::refused_prompt_text`]), for
+    /// the composer as a recalled prompt (`setDraftInjection({text, mode:
+    /// "replace", recalled: true})`, ChatSurface.tsx:2796-2818). The view
+    /// reads the text from the state it draws, which is ChatSurface's
+    /// `session.messages`.
+    EditAndRetry(String),
 }
 
 /// `text` at `pct`% of its alpha (`border-current/10`).
@@ -69,8 +79,8 @@ fn faded(c: Hsla, pct: f32) -> Hsla {
 /// at 70% (`SystemPill.tsx:678-684`, `RateLimitHitPanel.tsx:154-160`). The
 /// line is `{selector}`, its countdown `{selector}:{text}`. `texts` gets
 /// each of its two texts' elements, as `("countdown", text, el)` and
-/// `("until", text, el)`, and returns what to draw: the pill wraps them
-/// with their nodes (U22f4a1).
+/// `("until", text, el)`, and returns what to draw: the pill and the hit
+/// panel wrap them with their nodes (U22f4a1, U22f4a2).
 pub(super) fn countdown_line(
     selector: &'static str,
     text: String,
@@ -113,6 +123,53 @@ impl TranscriptView {
             f(&action, window, cx);
         }
         self.pill_actions.push(action);
+    }
+
+    /// A refusal's "Edit & retry" (SystemPill.tsx:209-218), for the
+    /// refused prompt `refused`: `shrink-0 rounded-md border
+    /// border-red-500/40 bg-red-500/10 px-2 py-0.5 font-medium
+    /// text-red-300 hover:bg-red-500/20`, a `<button>` named by its text.
+    pub(super) fn edit_and_retry_button(
+        &self,
+        row: &str,
+        refused: String,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let accent = Colors::of(self.theme).accent;
+        let red = step("red-500");
+        div()
+            .id(SharedString::from(format!("refusal-retry-{row}")))
+            .debug_selector(|| "model-refusal-edit-retry".into())
+            .pressable(AxRole::Button, EDIT_AND_RETRY, accent)
+            .flex_none()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(a(red, 40.))
+            .bg(a(red, 10.))
+            .px(px(8.))
+            .py(px(2.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(h(step("red-300")))
+            .hover(move |s| s.bg(a(red, 20.)))
+            .child(EDIT_AND_RETRY)
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.edit_and_retry(&refused, window, cx)),
+            )
+            .a11y()
+    }
+
+    /// "Edit & retry"'s click, `onEditAndRetry(uuid)` (ChatSurface.tsx:
+    /// 2798-2807): the refused prompt's text from the state the view
+    /// draws, for the host; one with no text asks nothing (`if (!text)
+    /// return`).
+    fn edit_and_retry(&mut self, refused: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let mut text = None;
+        self.source.read(&self.session_id, &mut |s| {
+            text = rows::refused_prompt_text(s, refused);
+        });
+        if let Some(text) = text {
+            self.pill_act(PillAction::EditAndRetry(text), window, cx);
+        }
     }
 
     /// A link that runs `action`: underlined, medium. An `<a href>` /

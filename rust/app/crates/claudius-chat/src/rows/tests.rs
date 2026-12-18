@@ -1268,12 +1268,57 @@ fn a_model_refusal_is_a_box_with_its_reason() {
     let mut e = entry("m", "u", K::ModelRefusal, "Claude declined");
     e.detail = Some("policy".into());
     assert_eq!(
+        one_pill(e.clone()),
+        Some(Pill::Refusal {
+            label: "Claude declined".into(),
+            detail: Some("policy".into()),
+            retry: None,
+        })
+    );
+    // U21p1: a refused prompt of the user's offers "Edit & retry".
+    e.refused_user_message_uuid = Some("u-refused".into());
+    assert_eq!(
         one_pill(e),
         Some(Pill::Refusal {
             label: "Claude declined".into(),
             detail: Some("policy".into()),
+            retry: Some("u-refused".into()),
         })
     );
+}
+
+/// `onEditAndRetry`'s text (ChatSurface.tsx:2798-2807): the user message
+/// with that uuid, its text blocks joined and trimmed; nothing when
+/// there is no text.
+#[test]
+fn edit_and_retry_reads_the_refused_prompts_text() {
+    let thinking = || B::Thinking {
+        text: "hidden".into(),
+        redacted: None,
+    };
+    let mut s = state();
+    let prompt = DisplayMessage::new(
+        "u-1",
+        Role::User,
+        vec![B::text("  explain "), thinking(), B::text("@lib/foo.ts\n")],
+    );
+    let reply = assistant("a-1", vec![B::text("same id")], 2.);
+    let twin = assistant("u-2", vec![B::text("a reply")], 3.);
+    let no_text = DisplayMessage::new("u-3", Role::User, vec![thinking(), B::text(" \n ")]);
+    s.messages = vec![prompt, reply, twin, no_text]
+        .into_iter()
+        .map(Arc::new)
+        .collect();
+    assert_eq!(
+        refused_prompt_text(&s, "u-1").as_deref(),
+        Some("explain @lib/foo.ts")
+    );
+    // Only a user message: a reply with the uuid is not one.
+    assert_eq!(refused_prompt_text(&s, "a-1"), None);
+    assert_eq!(refused_prompt_text(&s, "u-2"), None);
+    // No text, or no such message: nothing.
+    assert_eq!(refused_prompt_text(&s, "u-3"), None);
+    assert_eq!(refused_prompt_text(&s, "u-9"), None);
 }
 
 #[test]

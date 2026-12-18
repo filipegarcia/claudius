@@ -1475,7 +1475,7 @@ fn system_row_text(pill: &Pill) -> String {
         }
         Pill::Reset { label, detail, .. }
         | Pill::HookFailure { label, detail, .. }
-        | Pill::Refusal { label, detail } => match detail {
+        | Pill::Refusal { label, detail, .. } => match detail {
             Some(d) => format!("{label} \u{2014} {d}"),
             None => label.clone(),
         },

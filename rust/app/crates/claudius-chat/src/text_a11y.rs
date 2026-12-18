@@ -77,6 +77,14 @@
 //!   "Slow your burn:" and the next steps' lead (:666-801); a refusal's
 //!   label and detail (:206-207). A failed hook's line and a reminder's
 //!   are `<button>`s, named by their text (U22e).
+//! - The panels under a reply (U22f4a2), keyed `hit:<uuid>/<part>` and
+//!   `opus:<uuid>/<part>`: `RateLimitHitPanel.tsx`'s title, or the
+//!   model's "needs usage credits" (:140-151), "· resets …" (:149), the
+//!   countdown and "until reset" (:154-160), "Now using <model>." as its
+//!   runs (:162-166), the auto-continue notice (:176) and each muted
+//!   `<span>` of the last line, by its place (`next:<i>`, :195-290);
+//!   `OpusHighDemandPanel.tsx`'s title (:27) and its hint's runs, the text
+//!   either side of the `/model` `<code>` and the code (:29-32).
 //! - `MessageList.tsx:807-821` (`WorkingRow`): "Claude is working…" or
 //!   "Disconnected — reconnecting…"; `SpinnerTip.tsx`: the retry's message
 //!   (:102), or the tip's runs ("Tip:" and its text, :140-145). Its

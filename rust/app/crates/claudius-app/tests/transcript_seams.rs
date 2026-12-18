@@ -12,6 +12,9 @@
 //!   - `StepEffortDown` → `set_effort("medium")` (inert while resting)
 //!   - `CancelAutoContinue` → `PUT /api/settings/full` patch clearing
 //!     `autoContinueAtUsageLimit` (notice stays until remount).
+//!   - `EditAndRetry` → the refused prompt into the chat's composer as a
+//!     recalled prompt: no menu over it, Enter sends it as written (U21p1,
+//!     cc-parity-2.1.300-recall-no-picker :187-217).
 //!
 //! macOS (the CoreText text system) for headless GPUI tests.
 
@@ -101,6 +104,8 @@ mod gpui_tests {
     use claudius_chat::script::{self, Script};
     use claudius_client::ClientEnv;
     use claudius_client::effect::{FetchOutcome, FetchRequest};
+    use claudius_composer::SessionCall;
+    use claudius_composer::fixture::FixtureComposer;
     use claudius_gpui_theme::ThemeName;
     use claudius_settings::fixture::FixtureSettingsData;
     use claudius_settings::{Scope, SettingsData};
@@ -108,7 +113,10 @@ mod gpui_tests {
     use claudius_status::{Act, StatusTarget};
     use futures::channel::oneshot;
     use futures::stream::BoxStream;
-    use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+    use gpui::{
+        Entity, Focusable as _, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px,
+        size,
+    };
     use gpui_apple::AppleTextSystem;
     use serde_json::Value;
 
@@ -585,5 +593,91 @@ mod gpui_tests {
             .expect("stamp present");
         assert_eq!(updated.text, "02:05 PM");
         assert_eq!(updated.full, "Jan 15, 2026, 02:05:09 PM");
+    }
+
+    /// `MENTION_PROMPT` (cc-parity-2.1.300-recall-no-picker.spec.ts:30).
+    const MENTION_PROMPT: &str = "explain what this file exports: @lib/foo.ts";
+
+    /// cc-parity-2.1.300-recall-no-picker :187-217 over the shell (U21p1):
+    /// the refusal's "Edit & retry" puts the refused prompt in the chat's
+    /// composer, which takes the focus and opens no menu over it, and
+    /// Enter sends it as written.
+    #[test]
+    fn edit_and_retry_restores_the_refused_prompt_in_the_composer_with_no_menu() {
+        let mut app = app();
+        app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+        // :188-203: the refused prompt, the refusal naming it, the end of
+        // the replay.
+        let mut s = Script::new(ids::DEMO, DEMO_START_MS);
+        s.ready();
+        s.event(json!({"type": "sdk", "message": {
+            "type": "user", "uuid": "u-refused",
+            "message": {"role": "user", "content": [{"type": "text", "text": MENTION_PROMPT}]}}}));
+        s.event(json!({"type": "sdk", "message": {
+            "type": "system", "subtype": "model_refusal_no_fallback", "uuid": "sys-refusal-300rc",
+            "content": "The model declined this request.", "api_refusal_explanation": null,
+            "refused_user_message_uuid": "u-refused"}}));
+        s.replay_done();
+        let lines = s.lines();
+        let src = Arc::new(FixtureTranscripts::new());
+        src.insert(ids::DEMO, &lines);
+        let fx = FixtureComposer::new(src.clone(), None);
+        fx.seed(ids::DEMO, lines);
+        // The spec's `@` search (:90-103): a file menu that opened would
+        // offer these.
+        fx.set_files(&[("lib/foo-bar.ts", false), ("lib/foo.ts", false)]);
+        let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+        let transcripts: Arc<dyn TranscriptSource> = src;
+        let (shell, cx) = app.add_window_view(|window, cx| {
+            Shell::with_parts(
+                data,
+                transcripts,
+                Appearance::Fixed(ThemeName::Dark),
+                LocalStore::in_memory(),
+                window,
+                cx,
+            )
+        });
+        cx.simulate_resize(size(px(1440.), px(900.)));
+        shell.update(cx, |s, cx| s.set_composer_target(fx.clone(), cx));
+        settle(cx);
+        let composer = cx
+            .read(|cx| shell.read(cx).composer())
+            .expect("the composer");
+        let value =
+            |cx: &mut VisualTestContext| cx.read(|cx| composer.read(cx).model().value().to_owned());
+        assert_eq!(value(cx), "");
+
+        // :208-209: the prompt in the box, which has the focus.
+        click(cx, "model-refusal-edit-retry");
+        assert_eq!(value(cx), MENTION_PROMPT);
+        assert!(cx.update(|window, cx| {
+            composer
+                .read(cx)
+                .editor()
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        }));
+        // :210-211: a search would have landed by now; no menu opened.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(400));
+        settle(cx);
+        assert_eq!(cx.read(|cx| composer.read(cx).model().menu()), None);
+        assert!(!drawn(cx, "composer-at-picker"));
+
+        // :213-217: End, Enter: sent as written.
+        cx.simulate_keystrokes("end");
+        cx.simulate_keystrokes("enter");
+        settle(cx);
+        let sends: Vec<String> = fx
+            .calls()
+            .into_iter()
+            .filter_map(|(_, c)| match c {
+                SessionCall::Send { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sends, [MENTION_PROMPT]);
     }
 }

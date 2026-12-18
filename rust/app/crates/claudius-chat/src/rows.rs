@@ -345,11 +345,14 @@ pub enum Pill {
         stderr: Option<Arc<str>>,
         expanded: bool,
     },
-    /// The model-refusal box (the "Edit & retry" lever is the composer's,
-    /// U07).
+    /// The model-refusal box (SystemPill.tsx:197-219).
     Refusal {
         label: String,
         detail: Option<String>,
+        /// `entry.refusedUserMessageUuid`: the refused turn was the user's,
+        /// so "Edit & retry" shows (U21p1); it loads that prompt into the
+        /// composer ([`refused_prompt_text`]).
+        retry: Option<String>,
     },
 }
 
@@ -2220,6 +2223,20 @@ fn kind_meta(kind: SystemEntryKind) -> (IconRef, Tone) {
     }
 }
 
+/// What "Edit & retry" loads into the composer: `onEditAndRetry(uuid)`
+/// (ChatSurface.tsx:2798-2807) finds the user message `uuid` in the
+/// session's messages and joins its text blocks, trimmed. `None` when
+/// there is no such message or it has no text: the lever does nothing.
+pub fn refused_prompt_text(state: &ChatState, uuid: &str) -> Option<String> {
+    let m = state
+        .messages
+        .iter()
+        .find(|m| m.uuid == uuid && m.role == Role::User)?;
+    let text: String = m.blocks.iter().filter_map(DisplayBlock::as_text).collect();
+    let text = claudius_agent::js::trim(&text);
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
 /// `SystemPill`'s branches, in its order.
 fn system_row(
     e: &SystemEntry,
@@ -2318,6 +2335,7 @@ fn system_row(
         K::ModelRefusal => Pill::Refusal {
             label: e.label.clone(),
             detail,
+            retry: e.refused_user_message_uuid.clone(),
         },
         _ => {
             // A notification is toned by its priority, an info line by its

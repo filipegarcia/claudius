@@ -23,8 +23,8 @@ use claudius_gpui_theme::ThemeName;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::channel::oneshot;
 use gpui::{
-    AppContext as _, Context, Entity, IntoElement, Modifiers, ParentElement as _, Render,
-    Styled as _, TestAppContext, TestDispatcher, VisualTestContext, Window, div, px, size,
+    AppContext as _, Context, Entity, Focusable as _, IntoElement, Modifiers, ParentElement as _,
+    Render, Styled as _, TestAppContext, TestDispatcher, VisualTestContext, Window, div, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -440,6 +440,54 @@ fn a_recalled_slash_command_opens_no_menu_until_it_is_edited() {
     assert!(names.iter().any(|n| n == "compact"), "{names:?}");
     assert_eq!(hi, 0);
     assert_eq!(sends(&fx), Vec::<String>::new());
+}
+
+fn editor_focused(view: &Entity<ComposerView>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, cx| {
+        view.read(cx)
+            .editor()
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window)
+    })
+}
+
+/// The composer's half of :187-217 (U21p1): a refusal's "Edit & retry"
+/// hands the host the refused prompt, which puts it in the box as a
+/// recalled prompt (`claudius-app`'s pill host; the click itself is
+/// `claudius-chat/tests/a11y_controls.rs`, the whole spec over the shell
+/// `claudius-app/tests/transcript_seams.rs`).
+#[test]
+fn edit_and_retry_on_a_refused_prompt_restores_it_with_no_menu_open() {
+    let mut app = app();
+    let fx = recalled(MENTION_PROMPT, None);
+    let (view, cx) = open(&mut app, &fx);
+    // A draft the injection replaces (it can come back with ↑, CC 2.1.295).
+    click(cx, "composer-input");
+    typed(cx, "half a thought");
+    cx.update(|window, cx| window.blur(cx));
+    // :208-209: the refused prompt in the box, which takes the focus.
+    view.update_in(cx, |v, window, cx| {
+        v.inject_recalled(MENTION_PROMPT, window, cx)
+    });
+    settle(cx);
+    assert_eq!(editor_text(&view, cx), MENTION_PROMPT);
+    assert!(editor_focused(&view, cx));
+    // :210-211: a search would have landed by now; no file menu opened.
+    wait(cx, 400);
+    assert_eq!(menu(&view, cx), None);
+    assert!(!drawn(cx, "composer-at-picker"));
+    // :213-217: End, Enter: sent as written.
+    keys(cx, "end");
+    keys(cx, "enter");
+    assert_eq!(sends(&fx), [MENTION_PROMPT]);
+    assert_eq!(editor_text(&view, cx), "");
+    // The control: the same text injected unrecalled (a prefill) opens
+    // the menu over `@lib/foo.ts`.
+    view.update_in(cx, |v, window, cx| v.inject(MENTION_PROMPT, window, cx));
+    settle(cx);
+    assert!(drawn(cx, "composer-at-picker"));
+    assert_eq!(rows(&view, cx).0, ["lib/foo.ts"]);
 }
 
 /// The fixture, but the first send can't reach the server (the spec's

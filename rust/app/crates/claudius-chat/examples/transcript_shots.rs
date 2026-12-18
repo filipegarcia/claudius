@@ -104,6 +104,37 @@ mod shots {
         s.lines()
     }
 
+    /// U21p1: two model refusals. The first names the prompt it refused
+    /// (`refused_user_message_uuid`), so it offers "Edit & retry"
+    /// (SystemPill.tsx:197-219); the second, after a tool's turn, names
+    /// none and offers nothing.
+    fn u21p1_turn(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
+        use serde_json::json;
+        let mut s = Script::new("u21p1", t);
+        s.ready();
+        s.event(json!({"type": "sdk", "message": {
+            "type": "user", "uuid": "u-refused", "session_id": "u21p1",
+            "message": {"role": "user", "content": [{"type": "text",
+                "text": "explain what this file exports: @lib/foo.ts"}]}}}));
+        s.event(json!({"type": "sdk", "message": {
+            "type": "system", "subtype": "model_refusal_no_fallback", "uuid": "sys-refusal-1",
+            "session_id": "u21p1",
+            "content": "The model declined this request.",
+            "api_refusal_explanation": "This request may violate the usage policy.",
+            "refused_user_message_uuid": "u-refused"}}));
+        s.user("List the settings files.");
+        s.text(
+            "msg_P1",
+            "Three: `settings.json`, `settings.local.json` and `.mcp.json`.",
+        );
+        s.event(json!({"type": "sdk", "message": {
+            "type": "system", "subtype": "model_refusal_fallback", "uuid": "sys-refusal-2",
+            "session_id": "u21p1",
+            "content": "The model declined to continue; retried on a fallback model."}}));
+        s.replay_done();
+        s.lines()
+    }
+
     fn source() -> Arc<FixtureTranscripts> {
         let src = FixtureTranscripts::new();
         let t = DEMO_START_MS;
@@ -123,6 +154,7 @@ mod shots {
         src.insert("json-token", &json_token_turn(t));
         src.insert("u21j", &u21j_turn(t));
         src.insert("u22f4a1", &u22f4a1_turn(t));
+        src.insert("u21p1", &u21p1_turn(t));
         src.insert("u21c2", &u21c2_turn(t));
         src.insert("u21c2c", &u21c2c_turn(t));
         src.insert("u21c2k", &u21c2k_turn(t));
@@ -605,6 +637,12 @@ mod shots {
                 name: "u22f4a1-resets",
                 session: "u22f4a1",
                 height: 400.,
+                setup: |_, _| {},
+            },
+            Scene {
+                name: "u21p1-refusal",
+                session: "u21p1",
+                height: 420.,
                 setup: |_, _| {},
             },
             Scene {
