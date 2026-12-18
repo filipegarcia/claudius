@@ -306,3 +306,113 @@ fn open_whats_new_from_release_notes_page_and_rail() {
     assert_eq!(ui.route(), Route::ReleaseNotes);
     assert!(ui.cx.read(|cx| ui.shell.read(cx).whats_new().is_none()));
 }
+
+/// whats-new.spec.ts, "version label opens the window; history page lists
+/// every release" (:49-83), over the spec's fixture (:15-42): the rail's
+/// version label opens the window on the user-facing releases, newest
+/// first, without the maintenance-only one; the first lists its feature
+/// and counts the release-machinery and docs commits; "All release notes"
+/// opens `/release-notes` and closes the window, whose history lists two
+/// releases, then three with the maintenance box. An entry's text is read
+/// from the window's model, its element is the drawn one (no text query
+/// reads a plain `div`).
+#[test]
+fn whats_new_spec_version_label_window_and_history() {
+    let fixture = json!({"version": 1, "head": null, "releases": [
+        {"tag": "v0.0.1.3", "previous": "v0.0.1.2", "date": "2026-11-10T07:43:41Z", "commits": [
+            {"sha": "c3000001", "subject": "feat(chat): show the rename shortcut on hover"},
+            {"sha": "c3000002", "subject": "fix(release): pin Linux jobs"},
+            {"sha": "c3000003", "subject": "docs: internal note"}]},
+        {"tag": "v0.0.1.2", "previous": "v0.0.1.1", "date": "2026-11-09T07:43:41Z", "commits": [
+            {"sha": "c2000001", "subject": "chore: refresh analytics [skip ci]"}]},
+        {"tag": "v0.0.1.1", "previous": "v0.0.1.0", "date": "2026-11-08T07:43:41Z", "commits": [
+            {"sha": "c1000001", "subject": "fix(files): stop the tree flickering"}]}
+    ]});
+    let notes = FixtureReleaseNotesData::with(Answer::Ready(Ok(parse_release_notes(&fixture))));
+    let mut app = app();
+    let mut ui = open_with(&mut app, LocalStore::in_memory(), notes);
+    let top = |ui: &mut Ui, s: &str| {
+        let s: &'static str = Box::leak(s.to_owned().into_boxed_str());
+        ui.cx.debug_bounds(s).map(|b| b.origin.y)
+    };
+
+    // :60-62.
+    ui.click("claudius-version");
+    assert!(ui.drawn("whats-new-window"));
+    // :64-68: two releases, v0.0.1.3 then v0.0.1.1; the maintenance-only
+    // v0.0.1.2 isn't one.
+    let releases = ui.cx.read(|cx| {
+        let view = ui.shell.read(cx).whats_new().expect("the window");
+        view.read(cx).state().releases.clone()
+    });
+    let tags: Vec<&str> = releases.iter().map(|n| n.tag.as_str()).collect();
+    assert_eq!(tags, ["v0.0.1.3", "v0.0.1.1"]);
+    let window = ui.cx.debug_bounds("whats-new-releases").unwrap();
+    for tag in ["v0.0.1.3", "v0.0.1.1"] {
+        let s: &'static str = Box::leak(format!("whats-new-release-note-{tag}").into_boxed_str());
+        let b = ui.cx.debug_bounds(s).unwrap_or_else(|| panic!("{tag}"));
+        assert!(window.contains(&b.origin), "{tag} in the list");
+    }
+    assert!(!ui.drawn("whats-new-release-note-v0.0.1.2"));
+    assert!(
+        top(&mut ui, "whats-new-release-note-v0.0.1.3")
+            < top(&mut ui, "whats-new-release-note-v0.0.1.1")
+    );
+    // :69: the feature, in the first release.
+    let first = &releases[0];
+    let entries: Vec<&str> = first
+        .groups
+        .iter()
+        .flat_map(|g| g.entries.iter().map(|e| e.text.as_str()))
+        .collect();
+    assert_eq!(entries, ["Show the rename shortcut on hover"]);
+    let release = ui
+        .cx
+        .debug_bounds("whats-new-release-note-v0.0.1.3")
+        .unwrap();
+    let entry = ui.cx.debug_bounds("changelog-entry-c3000001").unwrap();
+    assert!(release.contains(&entry.origin));
+    // :71-72: the release-machinery and docs commits are counted, not
+    // listed.
+    assert!(!ui.drawn("changelog-entry-c3000002"));
+    assert!(!ui.drawn("changelog-entry-c3000003"));
+    assert_eq!(
+        claudius_release_notes::page::hidden_label(first).as_deref(),
+        Some("+2 internal changes")
+    );
+    let hidden = ui
+        .cx
+        .debug_bounds("whats-new-release-note-hidden-v0.0.1.3")
+        .unwrap();
+    assert!(release.contains(&hidden.origin));
+    assert!(!ui.drawn("whats-new-release-note-hidden-v0.0.1.1"));
+
+    // :74-76.
+    ui.click("whats-new-all");
+    assert_eq!(ui.route(), Route::ReleaseNotes);
+    assert!(ui.cx.read(|cx| ui.shell.read(cx).whats_new().is_none()));
+    assert!(!ui.drawn("whats-new-window"));
+
+    // :78-82: the history, then the maintenance release second.
+    let history = ui.cx.debug_bounds("release-notes-history").unwrap();
+    let listed = |ui: &mut Ui| -> Vec<&'static str> {
+        ["v0.0.1.3", "v0.0.1.2", "v0.0.1.1"]
+            .into_iter()
+            .filter(|t| ui.drawn(&format!("release-note-{t}")))
+            .collect()
+    };
+    assert_eq!(listed(&mut ui), ["v0.0.1.3", "v0.0.1.1"]);
+    let b = ui.cx.debug_bounds("release-note-v0.0.1.3").unwrap();
+    assert!(history.contains(&b.origin));
+    ui.click("release-notes-show-maintenance");
+    assert_eq!(listed(&mut ui), ["v0.0.1.3", "v0.0.1.2", "v0.0.1.1"]);
+    let y = |ui: &mut Ui, t: &str| top(ui, &format!("release-note-{t}")).unwrap();
+    assert!(y(&mut ui, "v0.0.1.3") < y(&mut ui, "v0.0.1.2"));
+    assert!(y(&mut ui, "v0.0.1.2") < y(&mut ui, "v0.0.1.1"));
+    let second = ui.cx.debug_bounds("release-note-v0.0.1.2").unwrap();
+    let maintenance = ui
+        .cx
+        .debug_bounds("release-note-maintenance-v0.0.1.2")
+        .unwrap();
+    assert!(second.contains(&maintenance.origin));
+}

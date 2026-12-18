@@ -366,3 +366,236 @@ fn status_line_cost_chip_is_accessible_and_emits_open_cost() {
     settle(&mut cx);
     assert_eq!(*events.lock().unwrap(), vec![StatusEvent::OpenCost]);
 }
+
+// ---- U21p: cc-parity-2.1.321-fast-mode-label, over the spec's data -----------
+
+const FAST_SID: &str = "aaaaaaaa-bbbb-cccc-dddd-00000321fast";
+
+/// The spec's `GET /model` (:28-56).
+fn fast_models() -> serde_json::Value {
+    json!({ "models": [
+        {
+            "value": "claude-fable-5-2",
+            "displayName": "Fable 5.2",
+            "description": "Most capable for your hardest and longest-running tasks.",
+            "supportsEffort": true,
+            "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"],
+            "supportsAdaptiveThinking": true,
+            "supportsFastMode": true
+        },
+        {
+            "value": "opus",
+            "resolvedModel": "claude-opus-5-5",
+            "displayName": "Opus 5.5",
+            "description": "Best for everyday, complex tasks.",
+            "supportsEffort": true,
+            "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"],
+            "supportsAdaptiveThinking": true,
+            "supportsFastMode": true
+        },
+        {
+            "value": "sonnet",
+            "resolvedModel": "claude-sonnet-5-5",
+            "displayName": "Sonnet 5.5",
+            "description": "Efficient for routine tasks.",
+            "supportsEffort": true,
+            "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"]
+        }
+    ] })
+}
+
+/// The spec's stream (:67-75): its init (`model: claude-fable-5-2`, plus
+/// `init_extra`) and the user's prompt, through the SSE handler.
+fn fast_chat(init_extra: serde_json::Value) -> Arc<FixtureStatus> {
+    let chat = FixtureStatus::new(FAST_SID);
+    chat.reply(
+        &picker::models_url(Some(FAST_SID)).unwrap(),
+        200,
+        fast_models(),
+    );
+    let mut init = json!({
+        "type": "system", "subtype": "init", "uuid": "sys-init-321f", "model": "claude-fable-5-2",
+    });
+    if let (Some(init), Some(extra)) = (init.as_object_mut(), init_extra.as_object()) {
+        init.extend(extra.clone());
+    }
+    for ev in [
+        json!({ "type": "ready", "sessionId": FAST_SID }),
+        json!({ "type": "sdk", "message": init }),
+        json!({ "type": "sdk", "message": { "type": "user", "uuid": "u-1",
+            "message": { "role": "user", "content": [{ "type": "text", "text": "Profile the slow import path." }] } } }),
+        json!({ "type": "replay_done", "hasMoreAbove": false }),
+    ] {
+        chat.event(ev);
+    }
+    chat
+}
+
+fn click_at(cx: &mut VisualTestContext, selector: &'static str) {
+    let b = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} isn't drawn"));
+    cx.simulate_click(b.center(), Modifiers::none());
+    settle(cx);
+}
+
+/// Scrolls the open picker to its end, where the fast row sits.
+fn picker_to_end(cx: &mut VisualTestContext) {
+    let b = cx
+        .debug_bounds("model-picker-panel")
+        .expect("the picker is open");
+    cx.simulate_event(gpui::ScrollEvent {
+        position: b.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-2000.))),
+        ..Default::default()
+    });
+    settle(cx);
+}
+
+/// The rows' `(value, fast chip, credits note)` from the open picker's
+/// own inputs, as the view draws them (view.rs `picker::picker(list,
+/// &self.picker_inputs())`).
+fn fast_rows(
+    view: &Entity<StatusLineView>,
+    cx: &mut VisualTestContext,
+) -> Vec<(String, bool, bool)> {
+    cx.update(|_, cx| {
+        let v = view.read(cx);
+        let picker::ModelList::Loaded(list) = v.models() else {
+            panic!("the list loaded: {:?}", v.models())
+        };
+        picker::picker(list, &v.picker_inputs())
+            .rows
+            .into_iter()
+            .map(|r| (r.value, r.fast_tag, r.credits))
+            .collect()
+    })
+}
+
+/// A picker row's drawn height: the credits note is a line of its own.
+fn row_h(cx: &mut VisualTestContext, value: &str) -> f32 {
+    let name: &'static str = Box::leak(format!("model-picker-option-{value}").into_boxed_str());
+    f32::from(
+        cx.debug_bounds(name)
+            .unwrap_or_else(|| panic!("{name} isn't drawn"))
+            .size
+            .height,
+    )
+}
+
+/// Spec :105-145: the Fast toggle names the current model (and its alias's
+/// resolved model), the credits note shows only once fast mode is on, and
+/// a model without fast mode has no toggle.
+#[test]
+fn cc_2_1_321_the_fast_toggle_names_the_current_model() {
+    let chat = fast_chat(json!({}));
+    let mut app = app();
+    let (view, mut cx) = open(&mut app, &chat, StatusHost::default());
+    let cx = &mut cx;
+    // :109-110.
+    assert_eq!(
+        node(cx, "status-line-model").name(),
+        Some("Model: Fable 5.2")
+    );
+    click_at(cx, "status-line-model");
+    assert!(cx.debug_bounds("model-picker-panel").is_some());
+
+    // :115-116.
+    let fast = node(cx, "model-picker-fast");
+    assert_eq!(fast.role(), Some(Role::Switch));
+    assert_eq!(fast.name(), Some("Fast mode (Fable 5.2)"));
+    assert_eq!(fast.toggled(), Some(Toggled::False));
+    // :124-126: the Fable row keeps its `fast` chip; no row has the
+    // credits note while fast mode is off.
+    let off = vec![
+        ("claude-fable-5-2".to_owned(), true, false),
+        ("opus".to_owned(), true, false),
+        ("sonnet".to_owned(), false, false),
+    ];
+    assert_eq!(fast_rows(&view, cx), off);
+    let (fable_off, sonnet_off) = (row_h(cx, "claude-fable-5-2"), row_h(cx, "sonnet"));
+
+    // :128-129: turning fast on closes the picker.
+    picker_to_end(cx);
+    click_at(cx, "model-picker-fast-off");
+    assert!(cx.debug_bounds("model-picker-panel").is_none());
+    let fast_posts: Vec<_> = chat
+        .posts()
+        .into_iter()
+        .filter(|(u, _)| *u == format!("POST /api/sessions/{FAST_SID}/fast"))
+        .map(|(_, b)| serde_json::from_str::<serde_json::Value>(&b.unwrap()).unwrap())
+        .collect();
+    assert_eq!(fast_posts, [json!({ "enabled": true })]);
+
+    // :130-132: reopened, the toggle is pressed and the Fable row has the
+    // note: drawn one line taller, Sonnet's row unchanged.
+    click_at(cx, "status-line-model");
+    assert_eq!(node(cx, "model-picker-fast").toggled(), Some(Toggled::True));
+    assert_eq!(
+        fast_rows(&view, cx),
+        vec![
+            ("claude-fable-5-2".to_owned(), true, true),
+            ("opus".to_owned(), true, true),
+            ("sonnet".to_owned(), false, false),
+        ]
+    );
+    let fable_on = row_h(cx, "claude-fable-5-2");
+    assert!(fable_on >= fable_off + 10., "{fable_off} -> {fable_on}");
+    assert_eq!(row_h(cx, "sonnet"), sonnet_off);
+
+    // :135-140: the opus alias, picked, is the selected row and relabels
+    // the toggle with its resolved model.
+    click_at(cx, "model-picker-option-opus");
+    assert_eq!(node(cx, "model-picker-option-opus").selected(), Some(true));
+    assert_eq!(
+        node(cx, "model-picker-option-claude-fable-5-2").selected(),
+        Some(false)
+    );
+    assert_eq!(
+        node(cx, "model-picker-fast").name(),
+        Some("Fast mode (Opus 5.5)")
+    );
+
+    // :143-144: a model without fast mode has no toggle at all.
+    click_at(cx, "model-picker-option-sonnet");
+    assert!(gone(cx, "model-picker-fast"));
+    assert!(cx.debug_bounds("model-picker-fast-on").is_none());
+    assert!(cx.debug_bounds("model-picker-fast-off").is_none());
+}
+
+/// Spec :147-161: with fast mode already on as the engine reports it (the
+/// init's `fast_mode_state`, e.g. after a reload, the picker's own toggle
+/// reset), the Fable row shows the credits note and Sonnet's never does.
+#[test]
+fn cc_2_1_321_fast_mode_on_from_the_sdk_shows_the_credits_note() {
+    let chat = fast_chat(json!({ "fast_mode_state": "on" }));
+    let mut app = app();
+    let (view, mut cx) = open(&mut app, &chat, StatusHost::default());
+    let cx = &mut cx;
+    click_at(cx, "status-line-model");
+    // The toggle itself is off: the note follows the engine, not it.
+    assert_eq!(
+        node(cx, "model-picker-fast").toggled(),
+        Some(Toggled::False)
+    );
+    assert_eq!(
+        fast_rows(&view, cx),
+        vec![
+            ("claude-fable-5-2".to_owned(), true, true),
+            ("opus".to_owned(), true, true),
+            ("sonnet".to_owned(), false, false),
+        ]
+    );
+    let (fable_on, sonnet_on) = (row_h(cx, "claude-fable-5-2"), row_h(cx, "sonnet"));
+
+    // The engine reports it off: the note goes, a line shorter.
+    chat.event(json!({ "type": "sdk", "message": {
+        "type": "system", "subtype": "init", "uuid": "sys-init-321g",
+        "model": "claude-fable-5-2", "fast_mode_state": "off",
+    } }));
+    settle(cx);
+    assert!(fast_rows(&view, cx).iter().all(|r| !r.2));
+    let fable_off = row_h(cx, "claude-fable-5-2");
+    assert!(fable_on >= fable_off + 10., "{fable_off} -> {fable_on}");
+    assert_eq!(row_h(cx, "sonnet"), sonnet_on);
+}

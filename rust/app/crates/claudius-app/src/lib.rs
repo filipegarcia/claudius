@@ -41,6 +41,7 @@ pub mod nav;
 mod notifications;
 mod os_notifications;
 pub mod overlays;
+pub mod pane_labels;
 mod permissions;
 pub mod pill_host;
 mod plugins;

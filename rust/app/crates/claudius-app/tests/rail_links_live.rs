@@ -252,6 +252,21 @@ fn the_rail_s_links_run_over_the_in_process_engine() {
     });
     assert!(drawn(cx, "task-body"), "the open card is on screen");
 
+    // ── Draft: "Earlier in this session" → Message puts a SendMessage
+    // prompt for that agent in the composer, unsent (U21p,
+    // cc-parity-2.1.319-earlier-subagents :193-196)
+    let composer = cx.read(|cx| shell.read(cx).composer().expect("the composer"));
+    let value =
+        |cx: &mut VisualTestContext| cx.read(|cx| composer.read(cx).model().value().to_owned());
+    assert_eq!(value(cx), "");
+    click(cx, "earlier-subagent-message-task_1");
+    assert_eq!(
+        value(cx),
+        "Use SendMessage to send agent task_1 this message: "
+    );
+    let pending = cx.read(|cx| shell.read(cx).live_chat().map(|c| c.state().pending));
+    assert_eq!(pending, Some(false), "nothing sent");
+
     // ── OpenContext: the context bar opens the context overlay
     assert_eq!(cx.read(|cx| shell.read(cx).overlay_kind()), None);
     click(cx, "context-bar");

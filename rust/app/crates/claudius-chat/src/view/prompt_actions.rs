@@ -22,6 +22,7 @@ use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_dialog::{Modal, ModalSpec};
 use claudius_gpui_theme::fonts;
 use claudius_gpui_theme::thin_scroll::thin_scroll_y;
+use gpui_kit::base::{ObservedTextElement, TestTextExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId, FocusHandle, FontWeight,
@@ -545,8 +546,8 @@ impl TranscriptView {
     }
 }
 
-/// `h2.mb-1.text-sm.font-semibold`.
-fn title(text: &'static str, color: gpui_kit::Hsla) -> Div {
+/// `h2.mb-1.text-sm.font-semibold`, its text readable as drawn in tests.
+fn title(text: &'static str, color: gpui_kit::Hsla) -> ObservedTextElement<Div> {
     div()
         .mb(px(4.))
         .text_size(px(14.))
@@ -554,17 +555,21 @@ fn title(text: &'static str, color: gpui_kit::Hsla) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(color)
         .child(text)
+        .test_text(text)
 }
 
-/// `p.mb-3.text-xs.text-muted` (`break-words`).
-fn note(text: impl Into<SharedString>, c: &Colors) -> Div {
+/// `p.mb-3.text-xs.text-muted` (`break-words`), its text readable as
+/// drawn in tests.
+fn note(text: impl Into<SharedString>, c: &Colors) -> ObservedTextElement<Div> {
+    let text = text.into();
     div()
         .mb(px(12.))
         .text_size(px(12.))
         .line_height(px(16.))
         .text_color(h(c.muted))
         .whitespace_normal()
-        .child(text.into())
+        .child(text.clone())
+        .test_text(text)
 }
 
 /// `FileStat`: the count, `+insertions` / `-deletions` when they're
@@ -578,7 +583,10 @@ fn file_stat(r: &RewindResult, c: &Colors) -> Div {
         .font_family(fonts::MONO)
         .text_size(px(12.))
         .line_height(px(16.))
-        .child(acts::files_label(r.files_changed.len()))
+        .child({
+            let count = acts::files_label(r.files_changed.len());
+            div().child(count.clone()).test_text(count)
+        })
         .children(
             r.insertions
                 .map(|i| div().text_color(h(c.accent)).child(format!("+{}", n(i)))),

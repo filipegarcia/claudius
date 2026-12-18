@@ -201,6 +201,121 @@ fn context_over_the_window_warns() {
     assert_eq!(closed.get(), 1);
 }
 
+/// `sdk-update-0.3.304-context-usage.spec.ts`'s `CONTEXT_RESPONSE` (:27-66).
+fn spec_context() -> serde_json::Value {
+    json!({
+        "categories": [
+            { "id": "system_prompt", "name": "System prompt", "tokens": 4000, "color": "claude" },
+            { "id": "mcp_instructions", "name": "MCP instructions", "tokens": 1500, "color": "permission" },
+            { "id": "messages", "name": "Messages", "tokens": 2000, "color": "text" },
+            { "id": "free_space", "name": "Free space", "tokens": 192_500, "color": "inactive", "kind": "free" },
+        ],
+        "totalTokens": 7500,
+        "maxTokens": 200_000,
+        "rawMaxTokens": 200_000,
+        "percentage": 4,
+        "gridRows": [],
+        "model": "claude-sonnet-4-6",
+        "memoryFiles": [],
+        "mcpTools": [],
+        "mcpInstructions": [
+            { "serverName": "github", "tokens": 300 },
+            { "serverName": "linear", "tokens": 1200 },
+        ],
+        "agents": [
+            { "agentType": "code-reviewer", "source": "plugin", "pluginId": "viz-tools@acme-marketplace", "path": "/home/u/agents/code-reviewer.md", "tokens": 400 },
+            { "agentType": "docs-writer", "source": "projectSettings", "tokens": 150 },
+        ],
+        "skills": {
+            "totalSkills": 2,
+            "includedSkills": 2,
+            "tokens": 700,
+            "skillFrontmatter": [
+                {
+                    "name": "dataviz",
+                    "source": "plugin",
+                    "tokens": 500,
+                    "pluginName": "viz-tools",
+                    "pluginId": "viz-tools@acme-marketplace",
+                    "path": "/home/u/.claude/plugins/viz-tools/skills/dataviz/SKILL.md",
+                },
+                { "name": "loop", "source": "userSettings", "tokens": 200 },
+            ],
+        },
+    })
+}
+
+/// The 0.3.304 spec's older-CLI case (:182-201): no `mcpInstructions`, no
+/// `agents`, and categories with only `{ name, tokens, color }`. No
+/// MCP-instruction or agent row, and the four category rows, keyed on
+/// the name. The spec's own reply first, so the absent rows are rows this
+/// overlay draws for a newer CLI.
+#[test]
+fn context_from_an_older_cli_draws_no_mcp_instruction_or_agent_rows() {
+    let mut app = app();
+    let (_, _, cx) = context(&mut app, Some("s1"), ContextReply::Json(spec_context()));
+    for s in [
+        "mcp-instructions-list",
+        "mcp-instructions-row",
+        "agent-cost-list",
+        "agent-cost-row-code-reviewer",
+        "agent-cost-row-docs-writer",
+        "context-category-row-mcp_instructions",
+    ] {
+        assert!(shown(cx, s), "{s}");
+    }
+
+    let mut older = spec_context();
+    let o = older.as_object_mut().unwrap();
+    o.remove("mcpInstructions");
+    o.remove("agents");
+    for c in o["categories"].as_array_mut().unwrap() {
+        let c = c.as_object_mut().unwrap();
+        c.retain(|k, _| matches!(k.as_str(), "name" | "tokens" | "color"));
+    }
+    let mut app = self::app();
+    let (view, _, cx) = context(&mut app, Some("s1"), ContextReply::Json(older));
+    assert!(shown(cx, "context-overlay-data"));
+    for s in [
+        "mcp-instructions-list",
+        "mcp-instructions-row",
+        "agent-cost-list",
+        "agent-cost-row-code-reviewer",
+        "agent-cost-row-docs-writer",
+    ] {
+        assert!(!shown(cx, s), "{s}");
+    }
+    let names: Vec<String> = cx.read(|cx| {
+        let m = view.read(cx).model();
+        let d = m.data.as_ref().unwrap();
+        d.categories.iter().map(|c| c.name.clone()).collect()
+    });
+    assert_eq!(
+        names,
+        [
+            "System prompt",
+            "MCP instructions",
+            "Messages",
+            "Free space"
+        ]
+    );
+    let list = cx.debug_bounds("context-categories").unwrap();
+    for name in &names {
+        let row = cx
+            .debug_bounds(sel(&format!("context-category-row-{name}")))
+            .unwrap_or_else(|| panic!("{name}'s row isn't drawn"));
+        assert!(list.contains(&row.origin), "{name}: {row:?} {list:?}");
+    }
+    for id in [
+        "system_prompt",
+        "mcp_instructions",
+        "messages",
+        "free_space",
+    ] {
+        assert!(!shown(cx, &format!("context-category-row-{id}")), "{id}");
+    }
+}
+
 fn skills<'a>(
     app: &'a mut TestAppContext,
     data: Arc<FixtureOverlayData>,

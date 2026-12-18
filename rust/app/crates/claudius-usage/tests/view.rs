@@ -658,3 +658,67 @@ fn the_add_form_selects_take_the_browsers_keys() {
         r#"{"label":"Work","kind":"bedrock","bedrock":{"auth":"ambient","region":"","model":"","regionPrefix":"jp","baseUrl":""}}"#
     );
 }
+
+/// `/usage#accounts` (U21p4): the hash scroll (`scrollIntoView()`,
+/// `block: "start"`, layout-router.js:156-158) puts the Accounts section at
+/// the top of the body, `scroll-mt-12` (page.tsx:773) short of its top: the
+/// section is the body's first, so the body scrolls to 0 and the section
+/// sits its 24 px of padding under the top, as in the browser. It scrolls
+/// on a hash-only change of the shown page and on an arrival; the same
+/// fragment again, none, or one that names no element scroll nothing.
+#[test]
+fn the_accounts_hash_scrolls_the_section_to_the_top_of_the_body() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureUsageData::demo_at(NOW));
+    ui.cx.simulate_resize(size(px(1100.), px(700.)));
+    ui.settle();
+    let screen = ui.screen.clone();
+    let top = |ui: &mut Ui| ui.cx.debug_bounds("accounts-section").unwrap().origin.y;
+    let scroll = |ui: &mut Ui, y: f32| {
+        ui.cx
+            .update(|_, cx| screen.update(cx, |s, _| s.scroll_to(y)));
+        ui.settle();
+    };
+    // What the host does each frame: the route, then its fragment.
+    let route = |ui: &mut Ui, shown: bool, hash: Option<&str>| {
+        ui.cx.update(|_, cx| {
+            screen.update(cx, |s, cx| {
+                s.sync(shown, ThemeName::Dark, cx);
+                s.sync_hash(hash, cx);
+            })
+        });
+        ui.settle();
+    };
+    let at_top = top(&mut ui);
+    let screen_top = ui.cx.debug_bounds("usage-screen").unwrap().origin.y;
+    // The 36 px header, then the body's 24 px of padding.
+    assert_eq!(at_top, screen_top + px(36. + 24.));
+    scroll(&mut ui, 400.);
+    assert_eq!(top(&mut ui), at_top - px(400.));
+
+    // The fragment turns to `#accounts` on the shown page.
+    route(&mut ui, true, Some("accounts"));
+    assert_eq!(top(&mut ui), at_top);
+
+    // The reader scrolls on: the same fragment again keeps the body there,
+    // as do no fragment and one naming no element.
+    scroll(&mut ui, 400.);
+    route(&mut ui, true, Some("accounts"));
+    assert_eq!(top(&mut ui), at_top - px(400.));
+    route(&mut ui, true, None);
+    route(&mut ui, true, Some("spend"));
+    assert_eq!(top(&mut ui), at_top - px(400.));
+
+    // Back to `#accounts` from another fragment: a scroll again.
+    route(&mut ui, true, Some("accounts"));
+    assert_eq!(top(&mut ui), at_top);
+
+    // Leaving, then arriving with `#accounts` on a body left scrolled: the
+    // new page opens at the section.
+    scroll(&mut ui, 400.);
+    route(&mut ui, false, None);
+    assert!(!ui.drawn("accounts-section"));
+    route(&mut ui, true, Some("accounts"));
+    assert_eq!(ui.count(|c| *c == Call::Accounts), 2);
+    assert_eq!(top(&mut ui), at_top);
+}

@@ -4,7 +4,7 @@
 //! (`SessionTabs.tsx`) over the screen. Sizes and colors are the Tailwind
 //! classes' (`h-9`, `w-14`, `text-[11px]`, `bg-[var(--panel)]`, …).
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role};
+use claudius_a11y::{A11yExt as _, PaneExt as _, Pressable as _, Ring, Role};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -163,10 +163,10 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .min_h_0()
         .when(rails, |d| {
             d.when(focus.shows_workspace_rail() && !narrow, |d| {
-                d.child(workspace_rail(this, &c, false, cx))
+                d.child(workspace_rail(this, &c, false, cx).pane("workspace-switcher"))
             })
             .when(focus.shows_nav_rail(), |d| {
-                d.child(nav_rail(this, &c, narrow, cx))
+                d.child(nav_rail(this, &c, narrow, cx).pane("left-nav"))
             })
         })
         .child(main_column(this, &c, window, cx));
@@ -180,6 +180,9 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .font_family(fonts::SANS)
         .child(title_bar(this, &c, cx))
         .child(body)
+        // The pane-name overlay (U32): `z-40`, over the body, under the
+        // overlays and dialogs.
+        .children(crate::pane_labels::element(this, cx))
         .when(drawer, |d| d.child(workspace_drawer(this, &c, cx)))
         .when_some(this.tab_drag(), |d, drag| {
             d.child(drag_clone(this, drag, &c, cx))
@@ -1136,8 +1139,9 @@ fn main_column(
     let on_chat = state.on_chat() && state.active_workspace().is_some();
     // The page's Main landmark (U22d): ChatSurface's `<main
     // data-pane-name="chat-area">` holds the tabs and the chat
-    // (ChatSurface.tsx:2325-2330); the other pages' `<main>` is the page.
-    div()
+    // (ChatSurface.tsx:2325-2330); the other pages' `<main>` is the page
+    // (its `*-main` pane name is the screen's, `crate::screens`).
+    let main = div()
         .id("main")
         .role(Role::Main)
         .key_context(MAIN_CONTEXT)
@@ -1147,10 +1151,16 @@ fn main_column(
         .flex_1()
         .min_w_0()
         .h_full()
-        .when(on_chat, |d| d.child(tab_strip(this, c, window, cx)))
+        .when(on_chat, |d| {
+            d.child(tab_strip(this, c, window, cx).pane("session-tabs"))
+        })
         .child(crate::screens::screen(this, c, window, cx))
-        .a11y()
-        .into_any_element()
+        .a11y();
+    if on_chat {
+        main.pane("chat-area").into_any_element()
+    } else {
+        main.into_any_element()
+    }
 }
 
 /// `StatusDot`: running pulses the accent, needs-input pulses amber

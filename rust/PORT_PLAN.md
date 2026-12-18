@@ -1292,8 +1292,8 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - Deliberate differences: the file window is a GPUI window whose Split choice reaches the page live; Create Patch uses the native save dialog; transport rejections also log to the console; no caret move after a programmatic commit-box reset; the header's root path truncates. The rest is in TODO U12a.
 - Mirrored TS quirks: near-invisible `+` / `-` diff text on the three light themes, 1.00:1 to 1.08:1 (`DiffViewer.tsx`'s `rowClass` has one set of classes for every theme; pinned by `claudius-git/tests/u12j_diff_colors.rs`, whose `TS_FAULT` ratchet fails if only one side is fixed; the decision is U12j1); `busy: X` in the branch popover; MM files only under Staged; a closed popover's reload leaves `loading` set.
 
-**Native Files page (U12c)**
-- Gaps: the HTML preview (U06c); the assets page's FileDetail / FileGrid (U12d); the active find match while the editor is unfocused (U12e).
+**Native Files page (U12c, U12e)**
+- Gaps: the HTML preview (U06c); the assets page's FileDetail / FileGrid (U12d). Find in file keeps the active match painted while the editor is unfocused, in the theme's selection colour (U12e; a headed Chromium check is U12e1).
 - Deliberate differences: the page mounts FindInFile, FindInFolder and the last-open memory, which the branch's page leaves unmounted; a binary image shows its picture; in-window dialogs for `prompt()` / `confirm()`. The rest is in TODO U12c.
 - Mirrored TS quirks: Cmd-S saves a clean file; the URL keeps `?path=` after a delete; case-insensitive find applies `toLowerCase` offsets to the original text; github-dark-default colours in light themes; a failed roots read falls back to the primary root.
 
@@ -1313,7 +1313,8 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - Mirrored TS quirks: rows mount before the data, so they start closed; a row the search hid comes back open if it has groups; a scope switch keeps each row's state; refresh keeps the old error until a read lands; a newer read drops the older reply; a failed add / remove / disable shows nothing; an ok add from an earlier form closes whichever form is open; the header count takes every key of every scope; the disable box posts the opposite of the shown flag; header values are `String(v)` and a `__proto__` key is dropped; a `""` matcher shows `""`, a missing one `*`; picking PermissionRequest turns an agent hook into a command hook; the light theme's faint amber "can block".
 
 **Native Account / Usage page (U14b)**
-- Gaps: none known.
+- Gaps: the body keeps its scroll offset across a leave and return; the browser mounts a fresh page at the top (U21p6).
+- `/usage#accounts` scrolls the Accounts section to the top of the body on arrival or on a fragment-only change (U21p4): the shell's history keeps a URL's `#fragment` beside its route (`route::fragment`, decoded as `decodeURIComponent`; `ShellState::hash`), and a hash-only change pushes an entry with no arrival effects, as Next's `onlyHashChange`.
 - Deliberate differences: the kind, AWS-auth and prefix `<select>`s are claudius-select's (U37a), 38 px tall like the page's native inputs (the TS's are 26 px), and the checkbox is drawn; `window.confirm` is an in-window dialog; `window.open` and `target=_blank` open the system browser; the chart is hand-drawn with recharts' exact ticks (bars 60% of their band capped at 24 px, not floored to whole pixels; a band tint and a card following the pointer; no grow-in animation); dates are en-US in the local zone; a non-string `error` in a refusal is shown stringified (React would throw); `title`s are GPUI tooltips; no SideNav.
 - Mirrored TS quirks: "No accounts configured" shows while the accounts load; the session's `/api/account` answer replaces `account` whole (whichever lands last wins); the active provider card's `<pre>` has the card's own background; an unknown `apiProvider` shows the default label with no card active; a failed `/api/sessions` keeps the previous session silently; a rejected switch / delete / auto-rotate changes nothing and shows nothing; the overview's `today` stays pinned across Refresh; a failed code exchange drops the flow; low-contrast amber / red text on light themes.
 
@@ -1526,6 +1527,12 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
 - Gaps: none new (the Refresh spinner is U12g's).
 - Deliberate differences: the nav and workspace shortcuts still work on the page (U31a); while the route's workspace isn't listed yet an empty area is drawn (the TS guard renders null); the page shares the Git page's data and reads its toggles from the store when it mounts.
 - Mirrored TS quirks: a new `?mode=` on the same page is ignored (`useState(initialMode)`); Refresh with no path only sets loading and the button stays disabled (`runRef` is null); the loaded status is kept while there is no path and shows at once when one comes back; the route isn't remembered, so coming back to the workspace doesn't land on it.
+
+**Native pane labels (U32)**
+- `claudius-a11y`'s `pane` (`PaneExt::pane`, `pane::collect`) is the React UI's `data-pane-name`: a surface that ports a TS element with a `data-pane-name` tags it with `.pane("…")`. The overlay (`claudius-app/src/pane_labels.rs`, PaneLabelsOverlay.tsx) opens on ⌘. / Ctrl+. outside a text field or `OpenPaneLabels`; 47 of the TS's 65 names are drawn natively.
+- Gaps: regions drawn after the overlay (the quit toast, the narrow window's drawer) aren't boxed (U32a); no label fade (U32b); a cached view (`Entity::cached`) skips its regions in a frame that reuses it, so a host draws it uncached while `pane_labels_open()` (as `screens::with_rail` does).
+- Deliberate differences: `chat-area` includes the rail (the native rail sits in the main column); regions are re-read every frame instead of listeners and a 250 ms poll; hover is by geometry (the last region painted under the pointer), not DOM ancestry; only text fields count as typing; Ctrl+. on the chat doesn't cycle focus mode (U32c).
+- Mirrored TS quirks: the hover changes only on a mouse move (stale after a scroll or resize); boxes paint over the close pill; the pinned label sits at +4 px, the others at +6 px; Esc closes inside a text field; on the chat outside a field ⌘. both cycles focus mode and toggles the labels.
 
 **Native Community AdminPanel (U16d)**
 - Gaps: none known.

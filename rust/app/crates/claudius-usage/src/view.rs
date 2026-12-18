@@ -29,6 +29,15 @@
 //! Links ask the host ([`UsageEvent`]): app routes (`/`, `/<ws>/cost`), the
 //! sign-in page and the Anthropic dashboard (new browser tabs in the TS).
 //!
+//! The URL's `#fragment` ([`UsageScreen::sync_hash`], U21p4): arriving with
+//! `#accounts` (`/usage#accounts`, the chat's auth and token panels' "Open
+//! accounts"), or the fragment turning to it on the shown page, scrolls the
+//! body to the Accounts section (`id="accounts"`, page.tsx:772) as Next's
+//! hash scroll does (`scrollIntoView()`, `block: "start"`, under the
+//! section's `scroll-mt-12`; `next/dist/client/components/layout-router.js`
+//! :88-96, :156-158). Any other fragment names no element and scrolls
+//! nothing.
+//!
 //! Accessibility (U22i), through claudius-a11y: every `<button>` is a
 //! Button and every `<Link>` / `<a>` a Link, named by its text or its
 //! `aria-label`; the auto-rotate checkbox is a CheckBox with its state,
@@ -46,6 +55,8 @@
 //! column sorts, so no header carries a sort direction. "Show all" is
 //! after the `<table>`, outside it.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
@@ -61,7 +72,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity,
     EventEmitter, Focusable as _, FontWeight, Hsla, InteractiveElement as _, InteractiveText,
-    IntoElement, ParentElement as _, Render, ScrollHandle, Stateful,
+    IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, Stateful,
     StatefulInteractiveElement as _, Styled, StyledText, Subscription, TextRun, Window, div, font,
     point, px, relative,
 };
@@ -235,6 +246,14 @@ struct Mounted {
     generation: u64,
 }
 
+/// The Accounts section's `id` (page.tsx:772): `/usage#accounts` scrolls
+/// to it.
+pub const ACCOUNTS_HASH: &str = "accounts";
+
+/// The section's `scroll-mt-12` (page.tsx:773), in px: the hash scroll
+/// stops this far short of its top.
+pub const ACCOUNTS_SCROLL_MARGIN: f32 = 48.;
+
 /// The Account page's screen.
 pub struct UsageScreen {
     data: Arc<dyn UsageData>,
@@ -248,6 +267,13 @@ pub struct UsageScreen {
     dialog: Option<PageDialog>,
     clock: fn() -> f64,
     scroll: ScrollHandle,
+    /// The URL's `#fragment` the shown page last had ([`Self::sync_hash`]).
+    hash: Option<String>,
+    /// The hash scroll to the Accounts section is due.
+    hash_scroll: bool,
+    /// Where the Accounts section was last laid out: its top, and the
+    /// body's scroll offset then (`None` until this mount lays it out).
+    accounts_at: Rc<Cell<Option<(Pixels, Pixels)>>>,
     /// The Add form's selects, while they show.
     kind_select: Option<PageSelect>,
     auth_select: Option<PageSelect>,
@@ -350,6 +376,9 @@ impl UsageScreen {
             shown: None,
             clock: now_ms,
             scroll: ScrollHandle::new(),
+            hash: None,
+            hash_scroll: false,
+            accounts_at: Rc::default(),
             kind_select: None,
             auth_select: None,
             prefix_select: None,
@@ -535,10 +564,13 @@ impl UsageScreen {
                 self.shown = None;
                 self.dialog = None;
                 self.select_open = None;
+                self.hash = None;
+                self.hash_scroll = false;
                 cx.notify();
             }
             (true, false) => {
                 self.generation += 1;
+                self.accounts_at.set(None);
                 let (page, out) = UsagePage::new();
                 self.mounted = Some(Mounted {
                     page,
@@ -549,6 +581,36 @@ impl UsageScreen {
             }
             _ => {}
         }
+    }
+
+    /// The URL's `#fragment` while the route shows the page (after
+    /// [`Self::sync`], each frame): arriving with [`ACCOUNTS_HASH`], or the
+    /// fragment turning to it on the shown page (a hash-only navigation),
+    /// scrolls the Accounts section into view once it is laid out; the
+    /// same fragment again scrolls nothing (Next scrolls for a navigation,
+    /// not for a render).
+    pub fn sync_hash(&mut self, hash: Option<&str>, cx: &mut Context<Self>) {
+        if self.mounted.is_none() || self.hash.as_deref() == hash {
+            return;
+        }
+        self.hash = hash.map(str::to_owned);
+        if hash == Some(ACCOUNTS_HASH) {
+            self.hash_scroll = true;
+            cx.notify();
+        }
+    }
+
+    /// The hash scroll (`scrollIntoView()`, `block: "start"`): the body
+    /// scrolls to put the Accounts section [`ACCOUNTS_SCROLL_MARGIN`] under
+    /// its top, as far as it scrolls. The section is the body's first, so
+    /// that is the top (the TS's too: its 24 px are under the margin).
+    fn scroll_to_accounts(&self, (top, painted_offset): (Pixels, Pixels)) {
+        // Where the section is in the content, unscrolled.
+        let in_content = f32::from(top - painted_offset - self.scroll.bounds().top());
+        let max = f32::from(self.scroll.max_offset().y).max(0.);
+        let to = (in_content - ACCOUNTS_SCROLL_MARGIN).clamp(0., max);
+        self.scroll
+            .set_offset(point(self.scroll.offset().x, px(-to)));
     }
 
     /// Runs `f` on the mounted page, then its requests.
@@ -3122,6 +3184,18 @@ impl Render for UsageScreen {
             return root;
         };
         let page = m.page.clone();
+        if self.hash_scroll {
+            match self.accounts_at.get() {
+                Some(at) => {
+                    self.hash_scroll = false;
+                    self.scroll_to_accounts(at);
+                }
+                // The arrival's first frame lays the section out.
+                None => window.request_animation_frame(),
+            }
+        }
+        let accounts_at = self.accounts_at.clone();
+        let body_scroll = self.scroll.clone();
         let content = div().flex().justify_center().child(
             div()
                 .w_full()
@@ -3131,6 +3205,13 @@ impl Render for UsageScreen {
                 .flex()
                 .flex_col()
                 .gap(px(20.))
+                // Where Accounts (the first section) is laid out, for the
+                // hash scroll.
+                .on_children_prepainted(move |sections, _, _| {
+                    if let Some(accounts) = sections.first() {
+                        accounts_at.set(Some((accounts.top(), body_scroll.offset().y)));
+                    }
+                })
                 .child(self.accounts(&page, &c, window, cx))
                 .child(self.spend(&page, today, &c, cx))
                 .child(self.account_section(&page, &c))

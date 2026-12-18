@@ -12,7 +12,7 @@ use claudius_files::model::{
     Answer, Busy, Call, Dialog, Effect, FOLDER_SEARCH_DEBOUNCE_MS, FilesPage, Pane, Request,
     TREE_SEARCH_DEBOUNCE_MS, Timer, TreeBody, TreeRow,
 };
-use claudius_files::rules::{ContentMatch, KeyEvent, NewKind};
+use claudius_files::rules::{self, ContentMatch, KeyEvent, NewKind};
 use futures::executor::block_on;
 
 const WS: &str = "w1";
@@ -1140,6 +1140,120 @@ fn stepping_with_no_matches_does_nothing_find_in_file_tsx_124() {
     r.page.find_step(true);
     assert_eq!(r.page.find.as_ref().unwrap().reveal_seq, seq);
     assert_eq!(r.page.active_match(), None);
+}
+
+/// What the toolbar put in the editor's selection (U12e), in UTF-16 units.
+fn mark(r: &Run) -> Option<(usize, usize)> {
+    r.page
+        .find
+        .as_ref()
+        .and_then(|f| f.mark)
+        .map(|m| (m.start, m.end))
+}
+
+fn reveal_seq(r: &Run) -> u64 {
+    r.page.find.as_ref().map_or(0, |f| f.reveal_seq)
+}
+
+#[test]
+fn the_mark_is_the_active_match_find_in_file_tsx_96() {
+    let mut r = Run::mounted(demo());
+    r.click("notes.txt");
+    r.page.open_find();
+    assert_eq!(mark(&r), None, "nothing revealed yet");
+    r.page.set_find_query("hello");
+    assert_eq!(mark(&r), Some((0, 5)));
+    r.page.find_step(true);
+    assert_eq!(mark(&r), Some((6, 11)), "next");
+    r.page.find_step(false);
+    r.page.find_step(false);
+    assert_eq!(mark(&r), Some((12, 17)), "previous wraps");
+    r.page.toggle_find_case();
+    assert_eq!(
+        mark(&r),
+        Some((6, 11)),
+        "case-sensitive: the one exact match"
+    );
+    r.page.set_find_query("HEL");
+    assert_eq!(mark(&r), Some((12, 15)), "a new query: its first match");
+}
+
+#[test]
+fn a_query_without_matches_leaves_the_mark_find_in_file_tsx_110() {
+    // `if (matches.length > 0) reveal(activeIdx)`: with no match nothing
+    // calls `setSelectionRange`, so the last match stays selected.
+    let mut r = Run::mounted(demo());
+    r.click("notes.txt");
+    r.page.open_find();
+    r.page.set_find_query("hello");
+    r.page.find_step(true);
+    let seq = reveal_seq(&r);
+    r.page.set_find_query("hellox");
+    assert_eq!(mark(&r), Some((6, 11)), "No results");
+    r.page.set_find_query("");
+    assert_eq!(mark(&r), Some((6, 11)), "an emptied box");
+    r.page.find_step(true);
+    r.page.edit("nothing here\n");
+    assert_eq!(mark(&r), Some((6, 11)), "a step and an edit with no match");
+    assert_eq!(reveal_seq(&r), seq, "nothing revealed");
+}
+
+#[test]
+fn an_edit_moves_the_mark_to_the_active_match_find_in_file_tsx_110() {
+    // `reveal` depends on `value`, so an edit with matches selects the
+    // active match again, at its new offsets.
+    let mut r = Run::mounted(demo());
+    r.click("notes.txt");
+    r.page.open_find();
+    r.page.set_find_query("hello");
+    r.page.find_step(true);
+    let seq = reveal_seq(&r);
+    r.page.edit("Oh Hello hello HELLO\n");
+    assert_eq!(r.page.find.as_ref().unwrap().active, 1);
+    assert_eq!(mark(&r), Some((9, 14)));
+    assert!(reveal_seq(&r) > seq);
+}
+
+#[test]
+fn closing_find_drops_the_mark_find_in_file_tsx_139() {
+    let mut r = Run::mounted(demo());
+    r.click("notes.txt");
+    r.page.open_find();
+    r.page.set_find_query("hello");
+    r.page.close_find();
+    assert_eq!(r.page.find, None);
+    r.page.open_find();
+    assert_eq!(mark(&r), None, "a reopened toolbar has revealed nothing");
+}
+
+#[test]
+fn a_file_opened_under_the_toolbar_is_searched_and_marked_find_in_file_tsx_69_110() {
+    // FindInFile reacts to a new `value`: the count's clamp, then the
+    // reveal in the new text.
+    let mut r = Run::mounted(demo());
+    r.click("notes.txt");
+    r.page.open_find();
+    r.page.set_find_query("hello");
+    r.page.find_step(false);
+    assert_eq!(r.page.find.as_ref().unwrap().active, 2);
+    let seq = reveal_seq(&r);
+    r.click("README.md");
+    let f = r.page.find.clone().unwrap();
+    assert_eq!(f.active, 0, "clamped to its one match");
+    assert_eq!(
+        rules::find_counter(&f.query, r.page.find_matches().len(), f.active),
+        "1 / 1"
+    );
+    assert_eq!(mark(&r), Some((7, 12)));
+    assert!(f.reveal_seq > seq, "revealed in the new editor");
+    // A file without the query keeps no mark from the old text.
+    let seq = reveal_seq(&r);
+    r.click("src/");
+    r.click("src/deep/");
+    r.click("src/deep/inner.rs");
+    assert_eq!(r.page.open.as_ref().unwrap().rel_path, "src/deep/inner.rs");
+    assert_eq!(mark(&r), None);
+    assert_eq!(reveal_seq(&r), seq);
 }
 
 #[test]

@@ -542,3 +542,127 @@ fn data_changes_reach_the_screen() {
         Some(UNTITLED)
     );
 }
+
+/// `workspace-cwd-binding.spec.ts`: the Agents list is re-read against the
+/// active workspace's root on each tile click (A's agent, then B's, then
+/// A's again), with the spec's route memory seeded so each tile lands on
+/// its Agents page.
+mod workspace_cwd_binding {
+    use std::sync::Mutex;
+
+    use claudius_agents_page::AgentsData;
+    use claudius_agents_page::data::{LoadedReply, Reply};
+    use claudius_agents_page::fixture::{agent, agent_md};
+    use claudius_agents_page::types::{AgentScope, ScopeFiles};
+    use futures::future::{BoxFuture, FutureExt as _};
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    const W1_ROOT: &str = "/Users/demo/src/claudius";
+    const W2_ROOT: &str = "/Users/demo/src/claudius-rust";
+
+    /// Each root's one project agent (the spec's scratch workspaces, :30-41),
+    /// and the cwds listed.
+    #[derive(Default)]
+    struct PerRoot {
+        listed: Mutex<Vec<String>>,
+    }
+
+    impl AgentsData for PerRoot {
+        fn list(&self, cwd: &str) -> BoxFuture<'static, Result<Vec<ScopeFiles>, String>> {
+            self.listed.lock().unwrap().push(cwd.to_owned());
+            let only = match cwd {
+                W1_ROOT => Some(("alpha-only", "present in workspace A only", "A-body")),
+                W2_ROOT => Some(("beta-only", "present in workspace B only", "B-body")),
+                _ => None,
+            };
+            let files = only
+                .map(|(name, description, body)| {
+                    let front = format!("name: {name}\ndescription: {description}");
+                    agent(
+                        AgentScope::Project,
+                        name,
+                        json!({ "name": name, "description": description }),
+                        &agent_md(&front, &format!("{body}\n")),
+                    )
+                })
+                .into_iter()
+                .collect();
+            let scopes = vec![
+                ScopeFiles {
+                    scope: AgentScope::User,
+                    files: Vec::new(),
+                },
+                ScopeFiles {
+                    scope: AgentScope::Project,
+                    files,
+                },
+            ];
+            async move { Ok(scopes) }.boxed()
+        }
+
+        fn put(&self, _: AgentScope, _: &str, _: &str, _: &str) -> BoxFuture<'static, Reply> {
+            async { Reply::Ok }.boxed()
+        }
+
+        fn delete(&self, _: AgentScope, _: &str, _: &str) -> BoxFuture<'static, Reply> {
+            async { Reply::Ok }.boxed()
+        }
+
+        fn sessions(&self) -> BoxFuture<'static, Result<Value, String>> {
+            async { Ok(json!([])) }.boxed()
+        }
+
+        fn session_agents(&self, _: &str) -> BoxFuture<'static, LoadedReply> {
+            async { LoadedReply::Agents(Vec::new()) }.boxed()
+        }
+    }
+
+    /// Which of the two agents the Agents sidebar draws.
+    fn listed_agents(cx: &mut VisualTestContext) -> Vec<&'static str> {
+        let aside = cx.bounds("agents-aside");
+        ["alpha-only", "beta-only"]
+            .into_iter()
+            .filter(|name| {
+                cx.try_bounds(&format!("agent-row-project-{name}"))
+                    .is_some_and(|row| aside.contains(&row.center()))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_agents_list_follows_the_workspace_tiles() {
+        let mut app = app();
+        let (shell, cx) = builtin(&mut app);
+        let data = Arc::new(PerRoot::default());
+        let d: Arc<dyn AgentsData> = data.clone();
+        cx.update(|_, cx| {
+            shell.update(cx, |s, cx| {
+                s.set_agents_data(d, cx);
+                s.update_state(cx, |st| {
+                    st.remember_page(W1, WorkspacePage::Agents);
+                    st.remember_page(W2, WorkspacePage::Agents);
+                    st.navigate(Route::page(W1, WorkspacePage::Agents))
+                });
+            })
+        });
+        cx.settle();
+        let last_listed = || data.listed.lock().unwrap().last().cloned();
+        assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Agents));
+        assert_eq!(listed_agents(cx), ["alpha-only"]);
+        assert_eq!(last_listed().as_deref(), Some(W1_ROOT));
+
+        cx.click("ws-1");
+        assert_eq!(workspace(&shell, cx), W2);
+        assert_eq!(route(&shell, cx), Route::page(W2, WorkspacePage::Agents));
+        assert_eq!(listed_agents(cx), ["beta-only"]);
+        assert_eq!(last_listed().as_deref(), Some(W2_ROOT));
+
+        cx.click("ws-0");
+        assert_eq!(workspace(&shell, cx), W1);
+        assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Agents));
+        assert_eq!(listed_agents(cx), ["alpha-only"]);
+        assert_eq!(last_listed().as_deref(), Some(W1_ROOT));
+    }
+}

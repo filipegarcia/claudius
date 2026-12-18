@@ -39,6 +39,9 @@
 //! - [`block`]: [`BlockA11y`], [`Plan`], [`A11yNode`], [`Kind`], and [`encode`]
 //!   for opaque text blocks (such as `TextView`) that emit no GPUI
 //!   accessibility nodes of their own (U22f / U22f5).
+//! - [`pane`]: [`PaneExt::pane`], the React UI's `data-pane-name` on an
+//!   element, and [`pane::collect`], the element that reads the named
+//!   regions a frame drew (the pane-name overlay, U32).
 //!
 //! The `test-support` feature is for `[dev-dependencies]` only. It turns
 //! gpui-kit's own `test-support` on, and with it every [`A11yExtra`] around
@@ -51,6 +54,7 @@
 pub mod announce;
 pub mod block;
 pub mod extra;
+pub mod pane;
 pub mod press;
 pub mod probe;
 pub mod scroll;
@@ -62,6 +66,7 @@ pub use block::{A11yNode, BlockA11y, Kind, Plan, block_a11y};
 pub use extra::{A11yExt, A11yExtra};
 pub use gpui_kit::Role;
 pub use gpui_kit::accesskit::{Invalid, Live, Toggled};
+pub use pane::{Pane, PaneExt, PaneRect};
 pub use press::{Place, Pressable, Ring};
 pub use scroll::{FocusField, FocusScroll, FocusScrolled, area_handle, field};
 pub use tab::tab_leaves;

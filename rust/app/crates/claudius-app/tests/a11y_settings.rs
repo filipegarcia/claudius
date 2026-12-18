@@ -1339,3 +1339,177 @@ fn escape_and_the_dimmed_layer_close_the_dialog_without_cancelling() {
     assert!(!ui.importing());
     assert!(data.cancelled().is_empty());
 }
+
+// ---- U21p: cc-parity-2.1.295-advisor-unavailable, over the spec's data ------
+
+/// The spec's beforeEach saves `advisorModel: "claude-fable-5"` in the user
+/// settings (:69-72); `/api/models` answers from a live session
+/// (`source: "session"`, authoritative) or the fallback list, Opus and
+/// Sonnet only (:43-57).
+fn saved_fable(authoritative: bool) -> Arc<FixtureSettingsData> {
+    let mut user = user_file();
+    user["advisorModel"] = json!("claude-fable-5");
+    Arc::new(
+        FixtureSettingsData::new(HashMap::from([
+            (Scope::User, user),
+            (Scope::Project, json!({ "outputStyle": "Explanatory" })),
+            (Scope::Local, json!({})),
+        ]))
+        .with_advisor_access(authoritative, false),
+    )
+}
+
+impl Ui {
+    /// The advisor radios drawn, in order: `(name, checked)`.
+    fn advisor_radios(&mut self) -> Vec<(String, bool)> {
+        (0..8)
+            .filter_map(|i| self.maybe(&format!("advisor-setting-option-{i}")))
+            .map(|row| {
+                assert_eq!(row.role(), Some(Role::RadioButton));
+                (
+                    row.name().unwrap_or_default().to_owned(),
+                    row.toggled() == Some(Toggled::True),
+                )
+            })
+            .collect()
+    }
+
+    /// The text painted inside `selector` (text components and
+    /// `test_text`), in paint order.
+    fn drawn_texts(&mut self, selector: &'static str) -> Vec<String> {
+        let within = self
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} isn't drawn"));
+        self.cx.update(|window, _| {
+            gpui_kit::base::test_support::texts(window)
+                .into_iter()
+                .filter(|t| t.visible() && !t.is_alternative())
+                .filter(|t| within.contains(&t.bounds().center()))
+                .map(|t| t.text().to_owned())
+                .collect()
+        })
+    }
+
+    /// The user scope's saved `advisorModel` as the page holds it, and
+    /// whether the page has an unsaved draft of that scope.
+    fn saved_advisor(&mut self) -> (Option<Value>, bool) {
+        self.read(|s| {
+            (
+                s.baseline(Scope::User)
+                    .and_then(|b| b.get("advisorModel").cloned()),
+                s.draft(Scope::User).is_some(),
+            )
+        })
+    }
+}
+
+fn radios(rows: &[(&str, bool)]) -> Vec<(String, bool)> {
+    rows.iter().map(|(n, c)| ((*n).to_owned(), *c)).collect()
+}
+
+/// Spec :78-101: a saved Fable advisor the live model list lacks opens on
+/// "No advisor", with the note naming it, and opening the page saves
+/// nothing.
+#[test]
+fn cc_2_1_295_a_saved_fable_the_live_list_lacks_opens_on_no_advisor() {
+    let mut app = app();
+    let data = saved_fable(true);
+    let mut ui = open(&mut app, data.clone());
+    ui.query("advisorModel");
+    assert!(ui.drawn("catalog-field-advisorModel"));
+
+    // :82-86: the note, inside the field, in the spec's words.
+    let field = ui.cx.debug_bounds("catalog-field-advisorModel").unwrap();
+    let note = ui
+        .cx
+        .debug_bounds("advisor-setting-unavailable")
+        .expect("the unavailable note is drawn");
+    assert!(field.contains(&note.center()));
+    assert_eq!(
+        ui.drawn_texts("advisor-setting-unavailable"),
+        [
+            "Saved advisor Fable 5 isn't available to this account \u{2014} pick another, or keep No advisor."
+        ]
+    );
+    // :88-91: four rows, none of them Fable, and "No advisor" the only one
+    // checked.
+    assert_eq!(
+        ui.advisor_radios(),
+        radios(&[
+            ("Opus 5.5 recommended", false),
+            ("Opus 4.8", false),
+            ("Sonnet 5", false),
+            ("No advisor", true),
+        ])
+    );
+    // :93: not filed as a hand-edited "custom" advisor either.
+    assert!(!ui.drawn("advisor-setting-custom"));
+    // :99-100: the saved value is left alone until a row is picked.
+    assert!(data.patches().is_empty(), "{:?}", data.patches());
+    assert_eq!(data.value(Scope::User)["advisorModel"], "claude-fable-5");
+    assert_eq!(ui.saved_advisor(), (Some(json!("claude-fable-5")), false));
+}
+
+/// Spec :103-111: without a live model list it can't tell, so the saved
+/// Fable advisor stays checked and no note shows.
+#[test]
+fn cc_2_1_295_without_a_live_list_the_saved_fable_stays_checked() {
+    let mut app = app();
+    let data = saved_fable(false);
+    let mut ui = open(&mut app, data.clone());
+    ui.query("advisorModel");
+    assert!(ui.drawn("catalog-field-advisorModel"));
+    assert_eq!(
+        ui.advisor_radios(),
+        radios(&[
+            ("Opus 5.5 recommended", false),
+            ("Opus 4.8", false),
+            ("Sonnet 5", false),
+            ("Fable 5", true),
+            ("No advisor", false),
+        ])
+    );
+    assert!(!ui.drawn("advisor-setting-unavailable"));
+    assert!(data.patches().is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// U21p: goal.spec.ts "hide: the × dismisses the empty goal prompt and
+// Settings restores it" (:133-172), the Settings side: a dismissed prompt
+// (the stored "1" the × writes) reads unchecked, and checking it clears it.
+
+#[test]
+fn goal_spec_settings_shows_a_dismissed_prompt_unchecked_and_restores_it() {
+    let mut app = app();
+    let mut ui = open(&mut app, fixture(user_file()));
+    let shell = ui.shell.clone();
+    let stored = |ui: &mut Ui| {
+        let shell = ui.shell.clone();
+        ui.cx.update(|_, cx| {
+            shell
+                .read(cx)
+                .store()
+                .get(claudius_panels::goal::GOAL_HIDDEN_KEY)
+                .map(str::to_owned)
+        })
+    };
+    ui.cx
+        .update(|_, cx| shell.update(cx, |s, cx| s.set_goal_banner_hidden(true, cx)));
+    assert_eq!(stored(&mut ui), Some("1".into()));
+    ui.cx
+        .update(|_, cx| shell.update(cx, |s, cx| s.navigate(Route::Settings, cx)));
+    ui.settle();
+    // :160-162: the toggle reflects the hidden state.
+    assert_eq!(
+        ui.find("goal-banner-toggle").toggled(),
+        Some(Toggled::False)
+    );
+    ui.click_node("goal-banner-toggle");
+    assert_eq!(ui.find("goal-banner-toggle").toggled(), Some(Toggled::True));
+    assert_eq!(
+        stored(&mut ui),
+        Some("0".into()),
+        "the prompt is shown again"
+    );
+}

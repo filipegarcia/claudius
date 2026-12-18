@@ -44,12 +44,13 @@ use claudius_client::queue::FeedbackInput;
 use claudius_client::state::{ChatState, RecapStatus, SessionRecap};
 use claudius_gpui_theme::{density, fonts};
 use gpui_kit::assets::IconName;
+use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    AnyElement, AnyView, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
+    FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px, relative,
 };
 use serde_json::Value;
@@ -462,6 +463,7 @@ pub struct SurfaceBanners {
     recap_save_err: Option<String>,
     recap_seen_nonce: u64,
     recap_pending_focus_composer: bool,
+    recap_focus: Option<RecapFocus>,
     // TodosAutoClearedToast auto-dismiss timer (keyed by payload.id)
     todos_cleared_timer: Option<(i64, Task<()>)>,
     // FeedbackBanner state
@@ -476,6 +478,68 @@ pub struct SurfaceBanners {
     feedback_timer: Option<Task<()>>,
     // TokenExpiringPanel mount timestamp snapshot
     token_expiring_mounted_at: Option<f64>,
+}
+
+/// `RecapBanner`'s row is a `group` (RecapBanner.tsx:171): the pencil, the
+/// chord chip and "show goal" show while it is hovered.
+const RECAP_ROW_GROUP: &str = "recap-banner-row";
+
+/// The focus handles of `RecapBanner`'s three controls (the title, the
+/// pencil, "show goal"), so the row knows when the keyboard is in it: the
+/// chip's `group-focus-within:opacity-100` (RecapBanner.tsx:275). They are
+/// the controls' own handles (`track_focus`), not one on the row: a row
+/// that tracked a handle would take the focus on a press of its padding
+/// (GPUI focuses a tracked element on mouse down), where the page's row,
+/// a plain div, takes none.
+struct RecapFocus {
+    title: FocusHandle,
+    pencil: FocusHandle,
+    goal: FocusHandle,
+}
+
+impl RecapFocus {
+    fn new(cx: &mut App) -> Self {
+        // Tab stops, as `pressable` makes the handles it creates.
+        let stop = |cx: &mut App| cx.focus_handle().tab_stop(true);
+        Self {
+            title: stop(cx),
+            pencil: stop(cx),
+            goal: stop(cx),
+        }
+    }
+
+    /// `:focus-within` on the row: one of its controls has the focus.
+    fn within(&self, window: &Window) -> bool {
+        [&self.title, &self.pencil, &self.goal]
+            .iter()
+            .any(|h| h.is_focused(window))
+    }
+}
+
+/// A `title=` tooltip: the shell's [`tooltip`], in a view whose test
+/// selector is `tooltip: {text}` and whose text a test reads as drawn
+/// (`test_text`), as the composer's and claudius-schedule's `tip`.
+fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |window, cx| {
+        let tip = tooltip(text.clone())(window, cx);
+        let text = text.clone();
+        cx.new(|_| Tip { text, tip }).into()
+    }
+}
+
+struct Tip {
+    text: String,
+    tip: AnyView,
+}
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let sel = format!("tooltip: {}", self.text);
+        div()
+            .debug_selector(move || sel)
+            .test_text(self.text.clone())
+            .child(self.tip.clone())
+    }
 }
 
 fn current_epoch_ms(override_ms: Option<f64>) -> f64 {
@@ -514,6 +578,9 @@ fn todos_expanded(this: &Shell) -> bool {
 /// and `TokenExpiringPanel` mount timestamp.
 pub(crate) fn sync_surface_banners(this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     this.surface_banners.width = window.viewport_size().width;
+    if this.surface_banners.recap_focus.is_none() {
+        this.surface_banners.recap_focus = Some(RecapFocus::new(cx));
+    }
     // 1. Focus composer after a committed Enter rename (deferred one frame).
     if this.surface_banners.recap_pending_focus_composer {
         this.surface_banners.recap_pending_focus_composer = false;
@@ -850,6 +917,15 @@ impl Shell {
         self.surface_banners.recap_editing
     }
 
+    /// Whether the keyboard is on one of `RecapBanner`'s controls: the
+    /// row's `:focus-within`, which shows the chord chip.
+    pub fn recap_focus_within(&self, window: &Window) -> bool {
+        self.surface_banners
+            .recap_focus
+            .as_ref()
+            .is_some_and(|f| f.within(window))
+    }
+
     /// Sets the `RecapBanner` input draft (tests).
     pub fn set_recap_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(e) = &self.surface_banners.recap_input {
@@ -1067,8 +1143,11 @@ pub(crate) fn session_header_el(
         .unwrap_or_default();
     let has_title = title.is_some();
     let editing = this.surface_banners.recap_editing;
+    let focus = this.surface_banners.recap_focus.as_ref();
+    let focus_within = focus.is_some_and(|f| f.within(window));
 
     let mut inner = div()
+        .group(RECAP_ROW_GROUP)
         .mx_auto()
         .w_full()
         .max_w(col)
@@ -1086,7 +1165,7 @@ pub(crate) fn session_header_el(
                 .flex()
                 .flex_none()
                 .child(icon(IconName::ScrollText, 14., c.muted))
-                .tooltip(tooltip(format!("Rename session{shortcut_suffix}"))),
+                .tooltip(tip(format!("Rename session{shortcut_suffix}"))),
         );
 
     if editing {
@@ -1142,6 +1221,7 @@ pub(crate) fn session_header_el(
             .child(
                 div()
                     .id("recap-banner-button")
+                    .when_some(focus.map(|f| &f.title), |d, h| d.track_focus(h))
                     .pressable(A11yRole::Button, display_title.clone(), c.accent)
                     .debug_selector(|| "recap-banner-button".into())
                     .min_w_0()
@@ -1154,7 +1234,7 @@ pub(crate) fn session_header_el(
                         c.muted
                     })
                     .when(!has_title, |d| d.italic())
-                    .tooltip(tooltip(title_tip))
+                    .tooltip(tip(title_tip))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.start_recap_edit(window, cx);
                     }))
@@ -1169,18 +1249,30 @@ pub(crate) fn session_header_el(
             .child(
                 div()
                     .id("recap-rename-button")
+                    .when_some(focus.map(|f| &f.pencil), |d, h| d.track_focus(h))
                     .pressable(A11yRole::Button, rename_label, c.accent)
                     .debug_selector(|| "recap-rename-button".into())
                     .flex_none()
                     .rounded(px(4.))
                     .p(px(2.))
                     .text_color(c.muted)
+                    // RecapBanner.tsx:256-261: on the hovered row, or at
+                    // 70 % while there is no title; `focus:` shows it.
+                    .map(|d| {
+                        if has_title {
+                            d.opacity(0.)
+                                .group_hover(RECAP_ROW_GROUP, |s| s.opacity(1.))
+                        } else {
+                            d.opacity(0.7)
+                        }
+                    })
+                    .focus(|s| s.opacity(1.))
                     .hover({
                         let bg = c.panel;
                         move |d| d.bg(bg)
                     })
                     .cursor_pointer()
-                    .tooltip(tooltip(format!("{rename_label}{shortcut_suffix}")))
+                    .tooltip(tip(format!("{rename_label}{shortcut_suffix}")))
                     .child(icon(IconName::Pencil, 12., c.muted))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.start_recap_edit(window, cx);
@@ -1201,6 +1293,13 @@ pub(crate) fn session_header_el(
                     .font_family(fonts::MONO)
                     .text_size(px(10.))
                     .text_color(c.muted)
+                    // RecapBanner.tsx:275: on the hovered row or while the
+                    // keyboard is in it.
+                    .when(!focus_within, |d| {
+                        d.opacity(0.)
+                            .group_hover(RECAP_ROW_GROUP, |s| s.opacity(1.))
+                    })
+                    .test_text(chord.clone())
                     .child(chord),
             );
         }
@@ -1208,17 +1307,22 @@ pub(crate) fn session_header_el(
             inner = inner.child(
                 div()
                     .id("recap-show-goal")
+                    .when_some(focus.map(|f| &f.goal), |d, h| d.track_focus(h))
                     .pressable(A11yRole::Button, "Set a session goal", c.accent)
                     .debug_selector(|| "recap-show-goal".into())
                     .flex_none()
                     .rounded(px(4.))
                     .p(px(2.))
+                    // RecapBanner.tsx:287: as the pencil with a title.
+                    .opacity(0.)
+                    .group_hover(RECAP_ROW_GROUP, |s| s.opacity(1.))
+                    .focus(|s| s.opacity(1.))
                     .hover({
                         let bg = c.panel;
                         move |d| d.bg(bg)
                     })
                     .cursor_pointer()
-                    .tooltip(tooltip("Set a session goal".into()))
+                    .tooltip(tip("Set a session goal".into()))
                     .child(icon(IconName::Target, 12., c.muted))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.show_goal_from_recap(window, cx);
@@ -1650,22 +1754,17 @@ pub(crate) fn feedback_banner_el(
             let res = this.surface_banners.feedback_result.as_ref();
             let saved_locally = res.is_some_and(|r| r.stored);
             let refusal = res.and_then(|r| r.reason.clone());
+            // FeedbackBanner.tsx:182-196: the first span, drawn and read out
+            // from this one string (a refusal's prefix, or the headline).
+            let headline = match (&refusal, saved_locally) {
+                (Some(_), true) => "Saved locally \u{2014} not sent:",
+                (Some(_), false) => "Feedback not sent:",
+                (None, true) => "Saved \u{2014} but couldn't reach Anthropic",
+                (None, false) => "Couldn't submit your feedback",
+            };
             let announcement = match &refusal {
-                Some(r) => format!(
-                    "{} {r}",
-                    if saved_locally {
-                        "Saved locally \u{2014} not sent:"
-                    } else {
-                        "Feedback not sent:"
-                    }
-                ),
-                None => {
-                    if saved_locally {
-                        "Saved \u{2014} but couldn't reach Anthropic".into()
-                    } else {
-                        "Couldn't submit your feedback".into()
-                    }
-                }
+                Some(r) => format!("{headline} {r}"),
+                None => headline.to_owned(),
             };
             let mut row = div()
                 .id("feedback-banner-fail")
@@ -1695,11 +1794,8 @@ pub(crate) fn feedback_banner_el(
                             .flex_none()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(c.foreground)
-                            .child(if saved_locally {
-                                "Saved locally \u{2014} not sent:"
-                            } else {
-                                "Feedback not sent:"
-                            }),
+                            .test_text(headline)
+                            .child(headline),
                     )
                     .child(
                         div()
@@ -1707,31 +1803,28 @@ pub(crate) fn feedback_banner_el(
                             .min_w_0()
                             .truncate()
                             .text_color(c.foreground)
+                            .test_text(reason.clone())
                             .child(reason),
                     )
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_color(c.muted)
-                            .child("To report a bug:"),
-                    );
+                    .child(div().flex_none().text_color(c.muted).map(|d| {
+                        let lead = "To report a bug:";
+                        d.test_text(lead).child(lead)
+                    }));
             } else {
+                let share = if saved_locally {
+                    "kept a local copy. You can also share it directly:"
+                } else {
+                    "you can still share it directly:"
+                };
                 row = row
                     .child(
                         div()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(c.foreground)
-                            .child(if saved_locally {
-                                "Saved \u{2014} but couldn't reach Anthropic"
-                            } else {
-                                "Couldn't submit your feedback"
-                            }),
+                            .test_text(headline)
+                            .child(headline),
                     )
-                    .child(div().text_color(c.muted).child(if saved_locally {
-                        "kept a local copy. You can also share it directly:"
-                    } else {
-                        "you can still share it directly:"
-                    }));
+                    .child(div().text_color(c.muted).test_text(share).child(share));
             }
 
             Some(

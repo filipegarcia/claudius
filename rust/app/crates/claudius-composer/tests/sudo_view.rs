@@ -540,3 +540,24 @@ fn sudo_input_border_tracks_focus_and_disabled_state() {
     t.finish_bash();
     settle(cx);
 }
+
+// ---- U21p: cc-parity-2.1.280-invisible-unicode-paste, the `!` path ----------
+
+/// Spec :104-145: a `!` command typed with a zero-width space (not
+/// pasted) is run without it (`submitBash` strips too), and the footer
+/// notice says how many went (PromptInput.tsx:918-930, :1311-1316).
+#[test]
+fn cc_2_1_280_a_bang_command_runs_stripped_and_the_footer_says_so() {
+    let mut app = app();
+    let t = Held::new();
+    let (view, mut cx) = open(&mut app, t.clone());
+    let cx = &mut cx;
+    assert!(!drawn(cx, "composer-invisible-notice"));
+    send(cx, "!echo \u{200b}ok");
+    assert_eq!(t.posts(), [r#"{"command":"echo ok"}"#]);
+    assert!(drawn(cx, "composer-invisible-notice"));
+    assert_eq!(
+        cx.update(|_, cx| view.read(cx).model().invisible_notice().map(str::to_owned)),
+        Some("Removed 1 hidden character".to_owned())
+    );
+}

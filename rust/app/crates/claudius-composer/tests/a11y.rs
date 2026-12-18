@@ -1167,3 +1167,112 @@ fn the_composer_toast_is_a_polite_status_live_region() {
     assert_eq!(toast.value(), Some("Copied to clipboard."));
     assert!(!toast.focusable());
 }
+
+/// `sdk-update-0.3.245-queued-turn-count.spec.ts`'s three cases, in one
+/// stream: `SDK_QUEUE_ONLY` (:104-110) draws the strip with only the SDK
+/// row, no header above it and no Remove / Send now / Edit button in it
+/// (:141-172); `BOTH_QUEUES` (:113-125) keeps our row, its header and one
+/// Remove above the singular SDK row (:174-192); `DRAINED` (:128-134)
+/// takes the strip away (:194-201). The row's text is a plain div: the
+/// count it is built from, and the label that count gives, are checked.
+#[test]
+fn the_strip_shows_sdk_queued_turns_beside_our_own_rows_until_both_drain() {
+    let mut app = app();
+    let fx = fixture();
+    let (view, mut cx) = open(&mut app, fx.clone());
+    let cx = &mut cx;
+    let sdk_label = |view: &Entity<ComposerView>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| rules::sdk_queued_turns_label(view.read(cx).session().sdk_queued_turns))
+    };
+    // The strip's Buttons, by name.
+    let strip_buttons = |cx: &mut VisualTestContext| {
+        let strip = cx
+            .debug_bounds("queue-indicator")
+            .expect("the strip is drawn");
+        cx.update(|window, _| {
+            probe::all(window)
+                .into_iter()
+                .filter(|s| s.role() == Some(Role::Button))
+                .filter(|s| s.bounds.is_some_and(|b| strip.contains(&b.center())))
+                .map(|s| s.name().unwrap_or_default().to_owned())
+                .collect::<Vec<_>>()
+        })
+    };
+    let at = 2_000.0;
+    let mut s = claudius_chat::script::Script::new(S1, at);
+    s.ready()
+        .event(json!({
+            "type": "sdk",
+            "message": { "type": "system", "subtype": "init", "uuid": "sys-init-0", "model": "claude-sonnet-4-6" },
+        }))
+        .replay_done()
+        .event(json!({
+            "type": "queue:updated", "at": at, "sessionId": S1, "queue": [], "sdkQueuedTurns": 2,
+        }));
+    let history = s.take();
+    s.event(json!({
+        "type": "queue:updated", "at": at + 100.0, "sessionId": S1,
+        "queue": [{ "uuid": "q-1", "text": "and then update the changelog", "createdAtMs": at }],
+        "sdkQueuedTurns": 1,
+    }))
+    .event(json!({
+        "type": "queue:updated", "at": at + 200.0, "sessionId": S1, "queue": [], "sdkQueuedTurns": 0,
+    }));
+    fx.transcripts().insert_streaming(S1, &history, s.lines());
+    settle(cx);
+
+    // SDK_QUEUE_ONLY.
+    let strip = cx.debug_bounds("queue-indicator").expect("the strip");
+    let sdk = cx.debug_bounds("sdk-queued-turns").expect("the SDK row");
+    assert!(strip.contains(&sdk.center()), "{sdk:?} in {strip:?}");
+    // No header: the SDK row is the strip's first child.
+    assert_eq!(sdk.origin.y, strip.origin.y);
+    assert!(cx.debug_bounds("queue-item-0").is_none());
+    assert_eq!(
+        sdk_label(&view, cx),
+        "2 more turns sent \u{b7} runs automatically"
+    );
+    let names = strip_buttons(cx);
+    for n in ["Remove", "Send now", "Edit"] {
+        assert!(!names.iter().any(|b| b.contains(n)), "{n}: {names:?}");
+    }
+
+    // BOTH_QUEUES.
+    assert!(fx.transcripts().advance(S1));
+    settle(cx);
+    assert_eq!(queued(&fx), ["and then update the changelog"]);
+    let strip = cx.debug_bounds("queue-indicator").expect("the strip");
+    let row = cx.debug_bounds("queue-item-0").expect("our row");
+    let sdk = cx.debug_bounds("sdk-queued-turns").expect("the SDK row");
+    // The header sits above our row, and the SDK row below it.
+    assert!(row.origin.y > strip.origin.y, "{row:?} {strip:?}");
+    assert!(
+        sdk.origin.y >= row.origin.y + row.size.height,
+        "{sdk:?} {row:?}"
+    );
+    assert!(strip.contains(&sdk.center()));
+    let names = strip_buttons(cx);
+    assert!(
+        names.iter().any(|b| b == "and then update the changelog"),
+        "{names:?}"
+    );
+    assert_eq!(
+        names.iter().filter(|b| b.contains("Remove")).count(),
+        1,
+        "{names:?}"
+    );
+    assert_eq!(
+        sdk_label(&view, cx),
+        "1 more turn sent \u{b7} runs automatically"
+    );
+
+    // DRAINED.
+    assert!(fx.transcripts().advance(S1));
+    settle(cx);
+    assert!(cx.debug_bounds("sdk-queued-turns").is_none());
+    assert!(cx.debug_bounds("queue-indicator").is_none());
+    assert!(
+        cx.debug_bounds("composer-send").is_some(),
+        "the composer is up"
+    );
+}

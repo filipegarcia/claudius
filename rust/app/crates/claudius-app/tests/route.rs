@@ -3,8 +3,8 @@
 //! layout's guard) land where the browser would.
 
 use claudius_app::route::{
-    DevPage, Resolution, Route, SCOPED, WorkspacePage, Workspaces, is_workspace_id, resolve,
-    resolve_step,
+    DevPage, Resolution, Route, SCOPED, WorkspacePage, Workspaces, fragment, is_workspace_id,
+    resolve, resolve_step,
 };
 
 const A: &str = "wks_3f2a9c81d0e4";
@@ -430,4 +430,21 @@ fn placeholders_name_their_parameters() {
     assert!(!Route::Settings.is_workspace_scoped());
     assert_eq!(page(WorkspacePage::Git).workspace(), Some(A));
     assert_eq!(Route::Plugins.workspace(), None);
+}
+
+/// U21p4: a URL's `#fragment` chooses no page, and is read beside it as
+/// Next reads it for the hash scroll (`decodeURIComponent(url.hash
+/// .slice(1))`; an empty hash is none).
+#[test]
+fn the_fragment_is_read_beside_the_page() {
+    assert_eq!(resolve("/usage#accounts", &two()), Route::Usage);
+    assert_eq!(fragment("/usage#accounts").as_deref(), Some("accounts"));
+    assert_eq!(fragment("/usage"), None);
+    assert_eq!(fragment("/usage#"), None);
+    assert_eq!(
+        fragment(&format!("/{A}/files?path=a#b%20c")).as_deref(),
+        Some("b c")
+    );
+    // Only the first `#` starts it.
+    assert_eq!(fragment("/usage#a#b").as_deref(), Some("a#b"));
 }

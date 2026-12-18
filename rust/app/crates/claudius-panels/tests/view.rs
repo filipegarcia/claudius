@@ -1682,3 +1682,250 @@ fn rail_cost_triggers_emit_open_cost() {
     click(o.cx, "plan-usage-details");
     assert_eq!(o.events.lock().unwrap().last(), Some(&RailEvent::OpenCost));
 }
+
+// ---------------------------------------------------------------------------
+// U21p: cc-parity-2.1.319-earlier-subagents (:150-197): the spec's three
+// finished subagents, replayed as its stream sends them.
+
+/// The spec's `subagent(n, …)` (:47-118): the Agent call, `task_started`,
+/// `task_notification` (completed) and the tool result (its text doesn't
+/// reach the rail).
+fn earlier_subagent(chat: &FixtureRail, n: u32, description: &str) {
+    let tool_use_id = format!("toolu_earlier_{n}");
+    let task_id = format!("a0e9b2{n}");
+    let at = T0 + f64::from(n) * 10.;
+    chat.status.event(json!({
+        "type": "sdk", "at": at,
+        "message": {"type": "assistant", "uuid": format!("a-{n}"), "parent_tool_use_id": null,
+            "message": {"id": format!("msg_{n}"), "model": "claude-sonnet-5-5",
+                "content": [{"type": "tool_use", "id": tool_use_id, "name": "Agent",
+                    "input": {"description": description, "prompt": format!("Please {}", description.to_lowercase()), "subagent_type": "general-purpose"}}],
+                "usage": {"input_tokens": 40, "output_tokens": 20}}}
+    }));
+    chat.status.event(json!({
+        "type": "sdk", "at": at + 1.,
+        "message": {"type": "system", "subtype": "task_started", "uuid": format!("ts-{n}"),
+            "task_id": task_id, "tool_use_id": tool_use_id, "description": description,
+            "task_type": "local_agent"}
+    }));
+    chat.status.event(json!({
+        "type": "sdk", "at": at + 2.,
+        "message": {"type": "system", "subtype": "task_notification", "uuid": format!("tn-{n}"),
+            "task_id": task_id, "tool_use_id": tool_use_id, "status": "completed",
+            "summary": description,
+            "usage": {"total_tokens": 1234, "tool_uses": 5, "duration_ms": 6789}}
+    }));
+    chat.status.event(json!({
+        "type": "sdk", "at": at + 3.,
+        "message": {"type": "user", "uuid": format!("u-{n}"), "parent_tool_use_id": null,
+            "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id,
+                "content": [{"type": "text", "text": format!("{description}\nagentId: {task_id}")}]}]}}
+    }));
+}
+
+#[gpui::test]
+fn cc_2_1_319_finished_subagents_are_listed_under_earlier_with_open_and_message() {
+    probe::enable();
+    let mut app = app();
+    let chat = chat();
+    chat.status.event(json!({"type": "sdk", "message": {"type": "system", "subtype": "init", "uuid": "sys-init-0", "model": "claude-sonnet-5-5"}}));
+    chat.status.event(
+        json!({"type": "sdk", "at": T0, "message": {"type": "user", "uuid": "u-0",
+        "message": {"role": "user", "content": "Audit the auth module and the session store"}}}),
+    );
+    earlier_subagent(&chat, 1, "Audit auth module");
+    earlier_subagent(&chat, 2, "Map session store writes");
+    earlier_subagent(&chat, 3, "Check reaper timings");
+    chat.status
+        .event(json!({"type": "replay_done", "hasMoreAbove": false}));
+    let mut o = open(&mut app, &chat, Prefs::new());
+    // The shell's wiring (shell.rs: `set_message_wired(true)`).
+    o.rail.update(o.cx, |r, cx| r.set_message_wired(true, cx));
+    settle(o.cx);
+
+    // The group and its header (:170-172).
+    assert!(drawn(o.cx, "activity-section-earlier"));
+    let header =
+        o.cx.update(|window, _| probe::find(window, "activity-section-toggle-earlier"))
+            .expect("the earlier header is probed");
+    assert_eq!(header.role(), Some(Role::Button));
+    assert_eq!(header.name(), Some("Earlier in this session"));
+    // Uncapped, newest first (:173-177).
+    let m = model(&mut o);
+    let earlier = m.earlier.as_ref().expect("an earlier group");
+    let rows: Vec<(&str, &str, &str)> = earlier
+        .body
+        .iter()
+        .map(|r| {
+            (
+                r.task_id.as_str(),
+                r.description.as_str(),
+                r.status.text.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("a0e9b23", "Check reaper timings", "completed"),
+            ("a0e9b22", "Map session store writes", "completed"),
+            ("a0e9b21", "Audit auth module", "completed"),
+        ]
+    );
+    let tops: Vec<f32> = ["a0e9b23", "a0e9b22", "a0e9b21"]
+        .iter()
+        .map(|id| {
+            let b =
+                o.cx.debug_bounds(leak(format!("earlier-subagent-row-{id}")))
+                    .unwrap_or_else(|| panic!("the {id} row is drawn"));
+            f32::from(b.top())
+        })
+        .collect();
+    assert!(tops[0] < tops[1] && tops[1] < tops[2], "{tops:?}");
+    // Finished subagents moved out of "Recent" (:179-180).
+    assert!(m.recent.is_none());
+    assert!(!drawn(o.cx, "activity-section-recent"));
+
+    // Open → the subagent's Task call (:188-191).
+    click(o.cx, "earlier-subagent-open-a0e9b21");
+    assert_eq!(
+        o.events.lock().unwrap().last(),
+        Some(&RailEvent::OpenTask("toolu_earlier_1".into()))
+    );
+    // Message → a SendMessage draft for that agent, unsent (:193-196).
+    let message =
+        o.cx.update(|window, _| probe::find(window, "earlier-subagent-message-a0e9b21"))
+            .expect("Message is probed");
+    assert_eq!(message.role(), Some(Role::Button));
+    assert_eq!(message.name(), Some("Message"));
+    click(o.cx, "earlier-subagent-message-a0e9b21");
+    assert_eq!(
+        o.events.lock().unwrap().last(),
+        Some(&RailEvent::Draft(
+            "Use SendMessage to send agent a0e9b21 this message: ".into()
+        ))
+    );
+    assert!(chat.held().is_empty(), "nothing sent");
+}
+
+// ---------------------------------------------------------------------------
+// U21p: goal.spec.ts's flows, the server's `goal_changed` events replayed
+// (`Session.goalEvent()`, session.ts:4897).
+
+const SPEC_GOAL: &str = "Ship the goal feature mj2k4x";
+const SPEC_SUMMARY: &str = "Built the GoalBanner and wired the SDK tool.";
+
+fn goal_changed(chat: &FixtureRail, achieved: bool, summary: Value) {
+    chat.status.event(json!({
+        "type": "goal_changed", "goal": SPEC_GOAL, "achieved": achieved, "summary": summary,
+        "setAt": T0, "achievedAt": if achieved { json!(T0 + 1000.) } else { Value::Null },
+    }));
+}
+
+fn spec_banner(goal: &Entity<GoalBannerView>, cx: &mut VisualTestContext) -> Option<Banner> {
+    goal.read_with(cx, |g, _| g.banner().cloned())
+}
+
+/// goal.spec.ts "goal state: set, show achievement, persist across
+/// reload, and clear" (:28-99).
+#[gpui::test]
+fn goal_spec_set_achieved_after_a_reload_and_cleared() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let goal = o.goal.clone();
+    assert!(drawn(o.cx, "goal-banner-empty"));
+    // The POST's broadcast (:58-62): the goal, not achieved.
+    goal_changed(&chat, false, Value::Null);
+    settle(o.cx);
+    assert!(drawn(o.cx, "goal-banner"));
+    assert!(drawn(o.cx, "goal-banner-text"));
+    assert!(!drawn(o.cx, "goal-banner-achieved"), "data-achieved=0");
+    assert_eq!(
+        spec_banner(&goal, o.cx),
+        Some(Banner::Goal {
+            text: SPEC_GOAL.into(),
+            achieved: false,
+            summary: None,
+            edit_label: "Edit goal",
+        })
+    );
+    // The achievement broadcast (:64-82).
+    goal_changed(&chat, true, json!(SPEC_SUMMARY));
+    settle(o.cx);
+    assert!(drawn(o.cx, "goal-banner-achieved"), "data-achieved=1");
+    assert!(drawn(o.cx, "goal-banner-summary"));
+    assert_eq!(
+        spec_banner(&goal, o.cx),
+        Some(Banner::Goal {
+            text: SPEC_GOAL.into(),
+            achieved: true,
+            summary: Some(SPEC_SUMMARY.into()),
+            edit_label: "Set a new goal",
+        })
+    );
+
+    // A reload (:84-94): a fresh state, the subscribe re-emit of the
+    // in-memory goal (the achievement was only broadcast).
+    let reloaded = self::chat();
+    goal_changed(&reloaded, false, Value::Null);
+    let mut app2 = self::app();
+    let o2 = open(&mut app2, &reloaded, Prefs::new());
+    let goal2 = o2.goal.clone();
+    assert!(drawn(o2.cx, "goal-banner-text"));
+    assert!(!drawn(o2.cx, "goal-banner-achieved"));
+    assert_eq!(
+        spec_banner(&goal2, o2.cx),
+        Some(Banner::Goal {
+            text: SPEC_GOAL.into(),
+            achieved: false,
+            summary: None,
+            edit_label: "Edit goal",
+        })
+    );
+    // Clear (:96-98): the banner goes at once, `{ goal: null }` posted.
+    click(o2.cx, "goal-banner-clear");
+    assert!(!drawn(o2.cx, "goal-banner"));
+    assert_eq!(spec_banner(&goal2, o2.cx), Some(Banner::Empty));
+    assert_eq!(posted(&reloaded, "goal"), vec![json!({ "goal": null })]);
+}
+
+/// goal.spec.ts "goal input: the header composer sets the goal and starts
+/// a turn" (:100-131), typed: Set → the editor, focused → Enter.
+#[gpui::test]
+fn goal_spec_the_header_editor_sets_the_goal_and_starts_a_turn() {
+    let mut app = app();
+    let chat = chat();
+    let o = open(&mut app, &chat, Prefs::new());
+    let goal = o.goal.clone();
+    click(o.cx, "goal-banner-set");
+    assert!(drawn(o.cx, "goal-prompt-input"));
+    o.cx.simulate_input("Composer goal mj2k4x");
+    settle(o.cx);
+    assert_eq!(
+        goal.read_with(o.cx, |g, cx| g.draft(cx)),
+        Some("Composer goal mj2k4x".into())
+    );
+    o.cx.simulate_keystrokes("enter");
+    settle(o.cx);
+    assert_eq!(
+        chat.held(),
+        vec![("setGoal", "Composer goal mj2k4x".to_owned())]
+    );
+    // The banner replaces the editor with the goal.
+    assert!(!drawn(o.cx, "goal-prompt-input"));
+    assert!(drawn(o.cx, "goal-banner-text"));
+    assert!(matches!(
+        spec_banner(&goal, o.cx),
+        Some(Banner::Goal { text, achieved: false, .. }) if text == "Composer goal mj2k4x"
+    ));
+    // Then the goal goes out as a user message, `fromGoal` (the badge's
+    // source).
+    chat.answer(json!({ "ok": true }));
+    settle(o.cx);
+    assert_eq!(
+        chat.held(),
+        vec![("send", "Composer goal mj2k4x".to_owned())]
+    );
+    assert!(chat.held_opts().is_some_and(|o| o.from_goal));
+}

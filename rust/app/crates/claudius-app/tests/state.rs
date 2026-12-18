@@ -560,3 +560,57 @@ fn the_fixture_answers_like_the_routes() {
         .unwrap();
     assert!(format!("{err:#}").contains("/nonexistent/shell.json"));
 }
+
+/// U21p4: the history keeps a URL's `#fragment` with its page, as the
+/// browser's entries keep `location.hash`. A hash-only change is a new
+/// entry on the same page (Next's `pushState`, app-router-state.js:362-364)
+/// with nothing arriving; the same URL again adds none; a page opened with
+/// no fragment, or the chat's `?session=` writer replacing the entry, has
+/// none.
+#[test]
+fn the_history_keeps_each_entrys_fragment() {
+    let mut h = Harness::builtin();
+    assert_eq!(h.state.route(), &Route::chat(W1));
+    assert_eq!(h.state.hash(), None);
+    // "Open accounts" from the chat.
+    assert!(h.act(|s| s.open_url("/usage#accounts")).is_empty());
+    assert_eq!(h.state.route(), &Route::Usage);
+    assert_eq!(h.state.hash(), Some("accounts"));
+    // The same URL again: no entry.
+    assert!(h.act(|s| s.open_url("/usage#accounts")).is_empty());
+    h.act(|s| s.back());
+    assert_eq!(h.state.route(), &Route::chat(W1));
+    assert_eq!(h.state.hash(), None);
+    h.act(|s| s.forward());
+    assert_eq!(h.state.route(), &Route::Usage);
+    assert_eq!(h.state.hash(), Some("accounts"));
+    // The rail's Account tile on `/usage#accounts`: a new entry for the
+    // same page, without the fragment; back returns to it.
+    assert!(h.act(|s| s.navigate(Route::Usage)).is_empty());
+    assert_eq!(h.state.hash(), None);
+    assert!(h.state.can_go_back());
+    h.act(|s| s.back());
+    assert_eq!(h.state.route(), &Route::Usage);
+    assert_eq!(h.state.hash(), Some("accounts"));
+    // A hash-only change on the shown page: a new entry, nothing arrives.
+    assert!(h.act(|s| s.open_url("/usage#top")).is_empty());
+    assert_eq!(h.state.hash(), Some("top"));
+    h.act(|s| s.back());
+    assert_eq!(h.state.hash(), Some("accounts"));
+    // Another page drops it; the chat's writer replaces its own entry's.
+    h.act(|s| s.open_url(&format!("/{W1}/git#x")));
+    assert_eq!(h.state.route(), &Route::page(W1, WorkspacePage::Git));
+    assert_eq!(h.state.hash(), Some("x"));
+    h.act(|s| s.nav("nav.chat"));
+    assert_eq!(h.state.hash(), None);
+    h.act(|s| s.open_url(&format!("/{W1}?session={RUNNING}#y")));
+    assert_eq!(h.state.hash(), Some("y"));
+    // A hash-only change on the chat: nothing arrives (no boot, no save).
+    assert!(
+        h.act(|s| s.open_url(&format!("/{W1}?session={RUNNING}#z")))
+            .is_empty()
+    );
+    assert_eq!(h.state.hash(), Some("z"));
+    h.act(|s| s.replace_location(&format!("/{W1}?session={RUNNING}")));
+    assert_eq!(h.state.hash(), None);
+}

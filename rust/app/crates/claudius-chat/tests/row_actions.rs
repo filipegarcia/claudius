@@ -897,3 +897,104 @@ fn a_streaming_replys_dot_pulses_on_the_views_one_frame_budget() {
         "the pulse stops with the stream"
     );
 }
+
+/// The visible text drawn inside `selector` in a fresh frame, in paint
+/// order: what gpui-kit's text observation recorded (its text components,
+/// and elements opted in with `.test_text`), as claudius-ui-driver's
+/// `Drive::drawn_texts` reads it (U21d2, U21p3).
+fn drawn_texts(cx: &mut VisualTestContext, selector: &'static str) -> Vec<String> {
+    cx.update(|window, cx| {
+        gpui_kit::base::test_support::begin_frame(window);
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    let within = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} isn't drawn"));
+    cx.update(|window, _| {
+        gpui_kit::base::test_support::texts(window)
+            .into_iter()
+            .filter(|t| t.visible() && !t.is_alternative())
+            .filter(|t| within.contains(&t.bounds().center()))
+            .map(|t| t.text().to_owned())
+            .collect()
+    })
+}
+
+/// cc-parity-2.1.311-restore-files-copy (U21p3), over the spec's session
+/// and its dry run's three files (:43-112): both prompts are drawn
+/// (:122-123); on the first one, Restore files opens the preview, whose title (:133), file count (:134) and note
+/// (:136-141: later changes, your own and Bash's, are overwritten; files
+/// only you or Bash changed are left as they are; nothing about "Unsaved")
+/// are read as drawn; Cancel closes it with no rewind (:147-148).
+#[test]
+fn cc_2_1_311_the_restore_preview_says_later_edits_are_overwritten() {
+    const SID: &str = "aaaaaaaa-bbbb-cccc-dddd-00000311rf01";
+    claudius_a11y::probe::enable();
+    let mut app = app();
+    let src = Arc::new(Source::default());
+    let (view, cx) = open(&mut app, &src, vec![]);
+    src.set(|s| {
+        s.session_id = Some(SID.into());
+        s.messages = vec![
+            user(
+                "user-msg-1",
+                "Split the pricing module into tiers and update the tests.",
+            ),
+            reply(
+                "a1",
+                "Done. The pricing module is split into tiers, and the tests are updated.",
+            ),
+            user("user-msg-2", "Now run the formatter."),
+        ];
+    });
+    settle(cx);
+    // :122-123: both prompts drawn.
+    let shown = drawn_texts(cx, "transcript").join("\n");
+    assert!(shown.contains("Split the pricing module"), "{shown}");
+    assert!(shown.contains("Now run the formatter."), "{shown}");
+    src.reply(
+        200,
+        r#"{"result":{"canRewind":true,"filesChanged":["lib/pricing/index.ts","lib/pricing/tiers.ts","tests/pricing.test.ts"],"insertions":48,"deletions":17}}"#,
+    );
+
+    // :125-129: the first prompt's Restore files, on its hover.
+    view.update(cx, |v, cx| v.set_hovered("m:user-msg-1", true, cx));
+    settle(cx);
+    let restore = cx
+        .update(|window, _| claudius_a11y::probe::find(window, "restore-u-user-msg-1"))
+        .and_then(|s| s.bounds)
+        .expect("the first prompt's Restore files");
+    cx.simulate_click(restore.center(), Modifiers::default());
+    settle(cx);
+    assert_eq!(
+        src.requests(),
+        [(
+            format!("/api/sessions/{SID}/rewind"),
+            Some(r#"{"userMessageId":"user-msg-1","dryRun":true}"#.into())
+        )]
+    );
+
+    // :131-134.
+    assert!(drawn(cx, "restore-files-dialog"));
+    let preview = drawn_texts(cx, "restore-files-preview");
+    assert_eq!(preview[0], "Restore files to this message?", "{preview:?}");
+    assert!(preview.iter().any(|t| t == "3 files"), "{preview:?}");
+    // :136-141.
+    let note = drawn_texts(cx, "restore-files-preview-note").join("\n");
+    assert!(note.contains("removing any it created since"), "{note}");
+    assert!(
+        note.contains("Later changes to them are overwritten, including your own edits and Bash's"),
+        "{note}"
+    );
+    assert!(
+        note.contains("files changed only by you or by Bash commands are left as they are."),
+        "{note}"
+    );
+    assert!(!note.contains("Unsaved"), "{note}");
+
+    // :147-148.
+    click(cx, "restore-cancel");
+    assert!(!drawn(cx, "restore-files-dialog"));
+    assert_eq!(src.requests().len(), 1, "no rewind");
+}

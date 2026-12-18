@@ -395,6 +395,13 @@ pub struct FindInFile {
     last_count: usize,
     /// Bumped whenever the active match should be revealed again.
     pub reveal_seq: u64,
+    /// The range the toolbar last put in the editor's selection
+    /// (FindInFile.tsx:96 `setSelectionRange(m.start, m.end)`), in the
+    /// buffer as it was then; `None` before the first reveal in this
+    /// buffer. A count without matches doesn't reveal (:110-112), so the
+    /// last match stays selected. While the toolbar is open the view keeps
+    /// this selection painted with the editor unfocused (U12e).
+    pub mark: Option<Match16>,
 }
 
 /// FindInFolder.tsx's state (it replaces the editor pane while open).
@@ -869,6 +876,15 @@ impl FilesPage {
             }
             Ok(file) => {
                 self.draft = file.content.clone();
+                // An open toolbar searches the new buffer as FindInFile
+                // does when its `value` changes: the count's clamp
+                // (FindInFile.tsx:69-76) and the reveal (:110-112). The
+                // last mark was in the old text.
+                if let Some(f) = &mut self.find {
+                    f.mark = None;
+                    let matches = rules::find_matches(&self.draft, &f.query, f.case_sensitive);
+                    Self::clamp_find(f, &matches);
+                }
                 self.dirty = false;
                 self.open_seq += 1;
                 self.pending_line = line;
@@ -913,8 +929,8 @@ impl FilesPage {
         self.dirty = next != open.content;
         self.draft = next.to_owned();
         if let Some(f) = &mut self.find {
-            let count = rules::find_matches(&self.draft, &f.query, f.case_sensitive).len();
-            Self::clamp_find(f, count);
+            let matches = rules::find_matches(&self.draft, &f.query, f.case_sensitive);
+            Self::clamp_find(f, &matches);
         }
     }
 
@@ -1121,12 +1137,23 @@ impl FilesPage {
             .unwrap_or_default()
     }
 
-    fn clamp_find(f: &mut FindInFile, count: usize) {
+    /// FindInFile.tsx:69-76 the clamp when the count changed, then the
+    /// reveal (:110-112).
+    fn clamp_find(f: &mut FindInFile, matches: &[Match16]) {
+        let count = matches.len();
         if count != f.last_count {
             f.last_count = count;
             f.active = rules::find_clamp(f.active, count);
         }
-        if count > 0 {
+        Self::reveal_find(f, matches);
+    }
+
+    /// FindInFile.tsx:110-112 / :94-96: with a match, the active one goes
+    /// into the editor's selection (the mark); with none the selection
+    /// stays as it was.
+    fn reveal_find(f: &mut FindInFile, matches: &[Match16]) {
+        if let Some(m) = matches.get(f.active) {
+            f.mark = Some(*m);
             f.reveal_seq += 1;
         }
     }
@@ -1137,8 +1164,8 @@ impl FilesPage {
         if let Some(f) = &mut self.find {
             f.query = q.to_owned();
             f.active = 0;
-            let count = rules::find_matches(draft, q, f.case_sensitive).len();
-            Self::clamp_find(f, count);
+            let matches = rules::find_matches(draft, q, f.case_sensitive);
+            Self::clamp_find(f, &matches);
         }
     }
 
@@ -1147,19 +1174,18 @@ impl FilesPage {
         let draft = &self.draft;
         if let Some(f) = &mut self.find {
             f.case_sensitive = !f.case_sensitive;
-            let count = rules::find_matches(draft, &f.query, f.case_sensitive).len();
-            Self::clamp_find(f, count);
+            let matches = rules::find_matches(draft, &f.query, f.case_sensitive);
+            Self::clamp_find(f, &matches);
         }
     }
 
-    /// FindInFile.tsx:123-130 Enter / Shift+Enter, the arrows.
+    /// FindInFile.tsx:123-130 Enter / Shift+Enter, the arrows (nothing
+    /// without a match).
     pub fn find_step(&mut self, forward: bool) {
-        let count = self.find_matches().len();
-        if let Some(f) = &mut self.find
-            && count > 0
-        {
-            f.active = rules::find_step(f.active, count, forward);
-            f.reveal_seq += 1;
+        let matches = self.find_matches();
+        if let Some(f) = &mut self.find {
+            f.active = rules::find_step(f.active, matches.len(), forward);
+            Self::reveal_find(f, &matches);
         }
     }
 

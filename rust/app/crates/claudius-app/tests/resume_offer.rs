@@ -9,15 +9,18 @@
 
 #![cfg(target_os = "macos")]
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_a11y::{Toggled, probe};
 use claudius_app::chat_banners::{
     self, RESUME_NEVER_TOAST, RESUME_SUMMARY_KEY, ResumeInputs, ResumeSummaryOffer,
     last_activity_at, resume_offer, resume_offer_title, resume_summary_enabled, stale_resume_offer,
 };
 use claudius_app::data::ShellData;
 use claudius_app::fixture::FixtureShellData;
+use claudius_app::route::Route;
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::status::FixtureShellStatus;
 use claudius_app::store::LocalStore;
@@ -27,6 +30,8 @@ use claudius_client::types::DisplayMessage;
 use claudius_composer::SessionCall;
 use claudius_composer::fixture::FixtureComposer;
 use claudius_gpui_theme::ThemeName;
+use claudius_settings::Scope;
+use claudius_settings::fixture::FixtureSettingsData;
 use claudius_status::FixtureStatus;
 use claudius_status::picker::ContextSummary;
 use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
@@ -525,6 +530,50 @@ fn dont_ask_again_turns_it_off_and_toasts() {
         })
         .is_some()
     );
+}
+
+/// Settings' checkbox after "Don't ask me again" (resume-from-summary.spec.ts
+/// :160-166): the shell reads the stored `"false"` into it, unchecked, and
+/// checking it stores `"true"` under the key the offer reads
+/// (ResumeFromSummarySection.tsx:36-50, resume-from-summary.ts).
+#[test]
+fn after_dont_ask_again_the_settings_checkbox_is_off_and_checking_it_stores_true() {
+    probe::enable();
+    let mut app = app();
+    let mut o = open(&mut app, 135., 140_000., 95.);
+    let data = Arc::new(FixtureSettingsData::new(HashMap::from([
+        (Scope::User, json!({})),
+        (Scope::Project, json!({})),
+        (Scope::Local, json!({})),
+    ])));
+    o.shell.update(o.cx, |s, cx| {
+        s.set_settings_data(data, "/launch/dir".into(), cx)
+    });
+    settle(o.cx);
+    offer(&mut o).expect("the offer");
+    click(o.cx, "resume-summary-never");
+    assert_eq!(
+        store_get(&mut o, RESUME_SUMMARY_KEY).as_deref(),
+        Some("false")
+    );
+    // Tall, so that the section is on screen and can be clicked.
+    o.cx.simulate_resize(size(px(1440.), px(9000.)));
+    o.shell
+        .update(o.cx, |s, cx| s.navigate(Route::Settings, cx));
+    settle(o.cx);
+    let toggle = |o: &mut Open| {
+        o.cx.update(|window, _| probe::find(window, "resume-summary-toggle"))
+            .expect("the checkbox is drawn")
+    };
+    assert_eq!(toggle(&mut o).toggled(), Some(Toggled::False));
+    let b = toggle(&mut o).bounds.expect("the checkbox has bounds");
+    o.cx.simulate_click(b.center(), Modifiers::default());
+    settle(o.cx);
+    assert_eq!(
+        store_get(&mut o, RESUME_SUMMARY_KEY).as_deref(),
+        Some("true")
+    );
+    assert_eq!(toggle(&mut o).toggled(), Some(Toggled::True));
 }
 
 #[test]

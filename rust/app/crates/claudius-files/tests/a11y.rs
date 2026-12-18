@@ -729,6 +729,43 @@ fn tab_skips_find_s_disabled_arrows() {
 }
 
 #[test]
+fn the_match_stays_painted_as_tab_walks_find_s_controls() {
+    // U12e over U22k's keyboard access: Tab from find's box to its case
+    // toggle and arrows moves the focus off the box, and the editor's
+    // selection (the active match) stays painted, as the unfocused
+    // textarea's does in the TS (FindInFile.tsx:81-96).
+    let mut app = app();
+    let mut ui = open(&mut app, demo());
+    ui.click("files-row-notes.txt");
+    ui.click("files-find-button");
+    ui.click("files-find-input");
+    ui.typed("hello");
+    let linked = |ui: &mut Ui| {
+        ui.cx.update(|window, cx| {
+            let e = ui.view.read(cx).editor().expect("an editor").read(cx);
+            (
+                e.focus_handle(cx).is_focused(window),
+                e.has_selection_focus(window, cx),
+                e.selected_range(),
+            )
+        })
+    };
+    let (focused, painted, range) = linked(&mut ui);
+    assert!(!focused && painted, "the box");
+    assert_eq!(range, 0..5);
+    for stop in 1..=3 {
+        ui.tabs(1);
+        assert!(
+            ui.page(|p| p.find.as_ref().is_some_and(|f| f.query == "hello")),
+            "Tab {stop} moves the focus, it types nothing"
+        );
+        let (focused, painted, range) = linked(&mut ui);
+        assert!(!focused && painted, "Tab {stop}");
+        assert_eq!(range, 0..5, "Tab {stop}");
+    }
+}
+
+#[test]
 fn a_mouse_press_on_a_control_leaves_the_focus_on_the_screen() {
     let mut app = app();
     let mut ui = open(&mut app, demo());
@@ -1266,4 +1303,328 @@ fn shift_f10_and_show_context_menu_open_a_tree_row_s_menu() {
         ui.page(|p| p.menu.as_ref().is_some_and(|m| m.rel_path == "src/")),
         "Shift-F10 opens the focused tree row's context menu"
     );
+}
+
+// ---- U21p: cc-parity 2.1.299 / 2.1.301, over the specs' own bytes -----------
+
+/// 2.1.299 :25-30: "café au lait" with a lone 0xE9, valid Windows-1252 and
+/// invalid UTF-8.
+const CP1252_BYTES: &[u8] = b"caf\xe9 au lait\n";
+/// 2.1.299 :31.
+const UTF16_TEXT: &str = "h\u{e9}llo w\u{f6}rld\n";
+
+/// 2.1.299 :32: a UTF-16LE BOM, then the text.
+fn utf16le_bytes() -> Vec<u8> {
+    let mut out = vec![0xff, 0xfe];
+    for u in UTF16_TEXT.encode_utf16() {
+        out.extend(u.to_le_bytes());
+    }
+    out
+}
+
+/// 2.1.301 :27-32: a ZIP local-file header, the first entry's name, and
+/// 2 KiB of deflate-ish bytes.
+fn xlsm_bytes() -> Vec<u8> {
+    let mut out = vec![
+        0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 0x08, 0x00, 0x00, 0x00, 0x21, 0x00,
+    ];
+    out.extend(b"[Content_Types].xml");
+    out.extend((0..2048u32).map(|i| ((i * 37) % 256) as u8));
+    out
+}
+
+/// `GET …/files?path=` as the route answers a file's bytes
+/// (`app/api/workspaces/[id]/files/route.ts:136-196`): a known binary
+/// extension gets `binaryPayload`; otherwise the sniffed encoding picks
+/// the content, and a file it can't write back is read-only with the
+/// sniffer's reason.
+fn served(rel: &str, bytes: &[u8]) -> String {
+    use claudius_core::text_encoding::{self, Detected};
+    let mut body = serde_json::json!({
+        "rootId": "primary", "rootPath": ROOT, "relPath": rel, "kind": "file",
+    });
+    let b = body.as_object_mut().unwrap();
+    if claudius_core::file_types::is_known_binary_path(rel) {
+        b.extend(
+            serde_json::json!({
+                "content": "", "binary": true, "sizeBytes": bytes.len(),
+                "modifiedMs": 1_795_723_200_000.0, "encoding": "unsupported",
+                "encodingLabel": "binary", "editable": false,
+                "readOnlyReason": "Binary file \u{2014} not shown as text.",
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
+        return body.to_string();
+    }
+    let detected = text_encoding::detect(bytes);
+    b.extend(
+        serde_json::json!({
+            "content": text_encoding::content(bytes, detected),
+            "sizeBytes": bytes.len(), "modifiedMs": 1_795_723_200_000.0,
+            "encoding": detected.encoding(), "encodingLabel": detected.label(),
+            "editable": matches!(detected, Detected::Editable(_)),
+        })
+        .as_object()
+        .unwrap()
+        .clone(),
+    );
+    if let Detected::Unsupported(guess) = detected {
+        b.insert("readOnlyReason".into(), guess.reason().into());
+    }
+    body.to_string()
+}
+
+/// The fixture's tree, with the specs' files read from their bytes
+/// through the client's parser, and searches refused while the folder is
+/// unreadable (2.1.301 :89, `chmod 000`).
+struct SpecFiles {
+    inner: Arc<FixtureFilesData>,
+    bytes: Vec<(&'static str, Vec<u8>)>,
+    unreadable: std::sync::atomic::AtomicBool,
+}
+
+/// The search route's answer for a folder it can't read
+/// (`files/route.ts:280-288`, `searchFailed` on `EACCES`).
+const SEARCH_DENIED: &str =
+    r#"{"error":"Search failed: permission denied — can't read this folder (EACCES)"}"#;
+
+impl FilesData for SpecFiles {
+    fn roots(&self, ws: &str) -> FilesFuture<Vec<WorkspaceRoot>> {
+        self.inner.roots(ws)
+    }
+    fn list(&self, ws: &str, root: Option<&str>, path: &str) -> FilesFuture<Listing> {
+        self.inner.list(ws, root, path)
+    }
+    fn search(&self, ws: &str, root: Option<&str>, q: &str) -> FilesFuture<SearchResult> {
+        if self.unreadable.load(std::sync::atomic::Ordering::SeqCst) {
+            return Box::pin(futures::future::ready(claudius_files::data::parse_search(
+                403,
+                SEARCH_DENIED,
+            )));
+        }
+        self.inner.search(ws, root, q)
+    }
+    fn read(&self, ws: &str, root: &str, rel: &str) -> FilesFuture<FileContent> {
+        match self.bytes.iter().find(|(p, _)| *p == rel) {
+            Some((_, bytes)) => Box::pin(futures::future::ready(claudius_files::data::parse_file(
+                200,
+                &served(rel, bytes),
+                root,
+            ))),
+            None => self.inner.read(ws, root, rel),
+        }
+    }
+    fn save(&self, ws: &str, root: &str, rel: &str, text: &str) -> FilesFuture<()> {
+        self.inner.save(ws, root, rel, text)
+    }
+    fn delete(&self, ws: &str, root: &str, rel: &str) -> FilesFuture<()> {
+        self.inner.delete(ws, root, rel)
+    }
+    fn rename(&self, ws: &str, root: &str, rel: &str, next: &str) -> FilesFuture<()> {
+        self.inner.rename(ws, root, rel, next)
+    }
+    fn create(&self, ws: &str, root: &str, path: &str, kind: NewKind) -> FilesFuture<()> {
+        self.inner.create(ws, root, path, kind)
+    }
+    fn content_search(
+        &self,
+        ws: &str,
+        root: &str,
+        folder: &str,
+        q: &str,
+        case_sensitive: bool,
+    ) -> FilesFuture<ContentSearch> {
+        self.inner
+            .content_search(ws, root, folder, q, case_sensitive)
+    }
+    fn reveal(&self, ws: &str, root: Option<&str>, rel: &str) -> FilesFuture<()> {
+        self.inner.reveal(ws, root, rel)
+    }
+    fn image(&self, ws: &str, root: &str, rel: &str) -> FilesFuture<(Vec<u8>, String)> {
+        self.inner.image(ws, root, rel)
+    }
+}
+
+/// A scratch workspace holding `files` (listed by the fixture, read from
+/// their bytes).
+fn spec_workspace(
+    app: &mut TestAppContext,
+    files: Vec<(&'static str, Vec<u8>)>,
+) -> (Ui, Arc<SpecFiles>) {
+    let mut fixture = FixtureFilesData::new(ROOT);
+    for (rel, bytes) in &files {
+        fixture = fixture.with_file("primary", rel, &String::from_utf8_lossy(bytes));
+    }
+    let data = Arc::new(fixture);
+    let spec = Arc::new(SpecFiles {
+        inner: data.clone(),
+        bytes: files,
+        unreadable: std::sync::atomic::AtomicBool::new(false),
+    });
+    let shared: Arc<dyn FilesData> = spec.clone();
+    (open_over(app, data, shared, route(true)), spec)
+}
+
+impl Ui {
+    fn editor_value(&mut self) -> Option<String> {
+        self.cx.update(|_, cx| {
+            self.view
+                .read(cx)
+                .editor()
+                .map(|e| e.read(cx).value().to_string())
+        })
+    }
+
+    fn drawn(&mut self, selector: &str) -> bool {
+        self.cx.debug_bounds(sel(selector)).is_some()
+    }
+
+    /// The open file's editor (`files-editor-<language>`).
+    fn editor_selector(&mut self) -> String {
+        let lang = self
+            .page(|p| claudius_files::rules::editor_language(&p.open.as_ref().unwrap().rel_path));
+        format!("files-editor-{lang}")
+    }
+}
+
+/// 2.1.299 :64-100: the Windows-1252 file opens read-only with the
+/// server's reason, Save off, its preview decoded, and neither typing nor
+/// Enter / Backspace edits it; the UTF-16LE file decodes, shows its
+/// encoding badge, has no banner and is editable.
+#[test]
+fn cc_2_1_299_a_windows_1252_file_is_read_only_and_a_utf16le_one_decodes() {
+    let mut app = app();
+    let (mut ui, _) = spec_workspace(
+        &mut app,
+        vec![
+            ("legacy-cp1252.txt", CP1252_BYTES.to_vec()),
+            ("notes-utf16le.txt", utf16le_bytes()),
+        ],
+    );
+
+    // :73-77: the banner, with the server's reason.
+    ui.click("files-row-legacy-cp1252.txt");
+    let banner = ui.find("files-encoding-readonly");
+    let reason = banner.value().unwrap_or_default().to_owned();
+    assert!(reason.contains("Read-only"), "{reason}");
+    assert!(reason.contains("Windows-1252"), "{reason}");
+    // :78-81: Save off, the preview readable, the editor read-only.
+    assert!(off(&ui.find("files-save")));
+    assert_eq!(ui.editor_value().as_deref(), Some("caf\u{e9} au lait\n"));
+    assert!(ui.page(|p| p.read_only()));
+    // :83-89: typing, Enter and Backspace leave it as it was, not dirty.
+    let editor = ui.editor_selector();
+    ui.click(&editor);
+    ui.typed("x");
+    ui.keys("enter");
+    ui.keys("backspace");
+    assert_eq!(ui.editor_value().as_deref(), Some("caf\u{e9} au lait\n"));
+    assert!(!ui.page(|p| p.dirty));
+    assert!(!ui.drawn("files-dirty"));
+
+    // :95-99: the UTF-16LE file: its badge, the decoded text, no banner,
+    // editable.
+    ui.click("files-row-notes-utf16le.txt");
+    assert!(ui.drawn("files-encoding-badge"));
+    let badge = ui.page(|p| {
+        let o = p.open.as_ref().unwrap();
+        claudius_files::rules::encoding_badge(
+            o.binary,
+            o.encoding.as_deref(),
+            o.encoding_label.as_deref(),
+        )
+        .map(str::to_uppercase)
+    });
+    assert_eq!(badge.as_deref(), Some("UTF-16LE"));
+    assert_eq!(ui.editor_value().as_deref(), Some(UTF16_TEXT));
+    assert!(ui.maybe("files-encoding-readonly").is_none());
+    assert!(!ui.page(|p| p.read_only()));
+    let editor = ui.editor_selector();
+    ui.click(&editor);
+    ui.typed("!");
+    let edited = ui.editor_value().unwrap_or_default();
+    assert!(edited != UTF16_TEXT && edited.contains('!'), "{edited:?}");
+    assert!(ui.drawn("files-dirty"));
+}
+
+/// 2.1.301 :59-78: a binary .xlsm shows the placeholder (its headline and
+/// its name), no editor and Save off; a text file next to it opens in the
+/// editor again.
+#[test]
+fn cc_2_1_301_a_binary_xlsm_shows_the_placeholder_and_a_text_file_the_editor() {
+    let mut app = app();
+    let (mut ui, _) = spec_workspace(
+        &mut app,
+        vec![
+            ("budget-2026.xlsm", xlsm_bytes()),
+            (
+                "README.md",
+                b"# Quarterly numbers\n\nSee budget-2026.xlsm.\n".to_vec(),
+            ),
+        ],
+    );
+    ui.click("files-row-budget-2026.xlsm");
+    let placeholder = ui.find("files-binary-placeholder");
+    let summary = placeholder.value().unwrap_or_default().to_owned();
+    assert!(
+        summary.contains("Binary file \u{2014} not shown as text"),
+        "{summary}"
+    );
+    assert!(summary.contains("budget-2026.xlsm"), "{summary}");
+    let editor = ui.editor_selector();
+    assert!(!ui.drawn(&editor), "no editor under the placeholder");
+    assert!(off(&ui.find("files-save")));
+
+    // :74-77: README.md opens in the editor; the placeholder goes.
+    ui.click("files-row-README.md");
+    assert!(
+        ui.editor_value()
+            .is_some_and(|v| v.contains("Quarterly numbers"))
+    );
+    let editor = ui.editor_selector();
+    assert!(ui.drawn(&editor));
+    assert!(ui.maybe("files-binary-placeholder").is_none());
+}
+
+/// 2.1.301 :81-105: a search over a folder that can't be read says it
+/// failed (the server's words), not "No files match."; readable again,
+/// the next search finds the file and the error goes.
+#[test]
+fn cc_2_1_301_a_search_that_cant_read_the_folder_says_it_failed() {
+    let mut app = app();
+    let (mut ui, spec) = spec_workspace(
+        &mut app,
+        vec![
+            ("budget-2026.xlsm", xlsm_bytes()),
+            (
+                "README.md",
+                b"# Quarterly numbers\n\nSee budget-2026.xlsm.\n".to_vec(),
+            ),
+        ],
+    );
+    assert!(ui.drawn("files-row-README.md"));
+
+    spec.unreadable
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    ui.click("files-search");
+    ui.typed("budget");
+    ui.wait();
+    let err = ui.find("file-search-error");
+    let text = err.value().unwrap_or_default().to_owned();
+    assert!(text.contains("Search failed: permission denied"), "{text}");
+    assert!(ui.page(|p| matches!(
+        p.trees[0].body(&p.query),
+        claudius_files::model::TreeBody::SearchError(_)
+    )));
+    assert!(!ui.drawn("files-hit-budget-2026.xlsm"));
+
+    // :100-104: readable again, `budget-` finds the file.
+    spec.unreadable
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    ui.typed("-");
+    ui.wait();
+    assert!(ui.drawn("files-hit-budget-2026.xlsm"));
+    assert!(ui.maybe("file-search-error").is_none());
 }

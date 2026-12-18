@@ -219,6 +219,198 @@ fn cmd_f_opens_transcript_search_jumps_highlights_and_escape_closes() {
     });
 }
 
+// ---------------------------------------------------------------------------
+// U21p: transcript-find.spec.ts over its own transcript
+// ---------------------------------------------------------------------------
+
+mod find_spec {
+    use std::sync::Arc;
+
+    use claudius_app::data::ShellData;
+    use claudius_app::fixture::FixtureShellData;
+    use claudius_app::overlays::extract_search_entries;
+    use claudius_app::shell::{Appearance, Shell};
+    use claudius_chat::TranscriptSource;
+    use claudius_chat::fixture::{DEMO_START_MS, FixtureTranscripts, ids};
+    use claudius_chat::script::Script;
+    use claudius_composer::fixture::FixtureComposer;
+    use claudius_gpui_theme::ThemeName;
+    use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
+    use serde_json::{Value, json};
+
+    use super::{click, settle, shown};
+
+    fn user(uuid: &str, text: &str) -> Value {
+        json!({ "type": "sdk", "message": { "type": "user", "uuid": uuid,
+            "message": { "content": [{ "type": "text", "text": text }] } } })
+    }
+
+    fn assistant(uuid: &str, text: &str) -> Value {
+        json!({ "type": "sdk", "message": { "type": "assistant", "uuid": uuid,
+            "parent_tool_use_id": null,
+            "message": { "model": "claude-sonnet-4-6", "content": [{ "type": "text", "text": text }],
+                "usage": { "input_tokens": 10, "output_tokens": 10 } } } })
+    }
+
+    /// The shell over the spec's transcript (:85-95: four case-insensitive
+    /// "d10", two of them upper-case), the late reply (:112) held back.
+    fn open(
+        app: &mut TestAppContext,
+    ) -> (
+        Entity<Shell>,
+        &mut VisualTestContext,
+        Arc<FixtureTranscripts>,
+    ) {
+        app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+        let mut s = Script::new(ids::DEMO, DEMO_START_MS);
+        s.ready().replay_done();
+        s.event(user("find-user-1", "Tell me about the D10 rule"));
+        s.event(assistant(
+            "find-asst-1",
+            &[
+                "The **D10** reminder says held-out is never visible to contributors.",
+                "",
+                "A second paragraph mentions d10 again, and inline code `use d10` too.",
+            ]
+            .join("\n"),
+        ));
+        let history = s.take();
+        s.event(assistant("find-asst-2", "Late arrival: one more d10 here."));
+        let src = Arc::new(FixtureTranscripts::new());
+        src.insert_streaming(ids::DEMO, &history, s.lines());
+        let fx = FixtureComposer::builtin(src.clone(), None);
+        let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+        let transcripts: Arc<dyn TranscriptSource> = src.clone();
+        let (shell, cx) = app.add_window_view(|window, cx| {
+            Shell::with_transcripts(
+                data,
+                transcripts,
+                Appearance::Fixed(ThemeName::Dark),
+                window,
+                cx,
+            )
+        });
+        cx.simulate_resize(size(px(1440.), px(900.)));
+        shell.update(cx, |s, cx| s.set_composer_target(fx, cx));
+        settle(cx);
+        (shell, cx, src)
+    }
+
+    /// The bar's counter, the text of every hit it found (lower-cased:
+    /// the spec's `paintedTexts`), and the row the chat highlights.
+    fn find(
+        shell: &Entity<Shell>,
+        cx: &mut VisualTestContext,
+    ) -> (String, Vec<String>, Option<String>) {
+        cx.read(|cx| {
+            let s = shell.read(cx);
+            let m = s
+                .transcript_search_view()
+                .expect("the find bar is open")
+                .read(cx)
+                .model()
+                .clone();
+            let chat = s.chat_view(&s.chat_tab().unwrap()).unwrap().read(cx);
+            let entries = extract_search_entries(chat);
+            let hits = m
+                .matches()
+                .iter()
+                .map(|h| entries[h.entry_index].text[h.start..h.end].to_lowercase())
+                .collect();
+            (
+                m.status_text(),
+                hits,
+                chat.search_highlight().map(str::to_owned),
+            )
+        })
+    }
+
+    fn keys(cx: &mut VisualTestContext, k: &str) {
+        cx.simulate_keystrokes(k);
+        settle(cx);
+    }
+
+    fn d10(n: usize) -> Vec<String> {
+        vec!["d10".to_owned(); n]
+    }
+
+    /// Spec :76-149 (all but the inline paint and the remembered query):
+    /// Cmd+F, the counted hits, a late reply picked up, Enter / Shift+Enter
+    /// stepping with wrap, Cmd+G from outside the input, match case, a
+    /// miss, Esc.
+    #[test]
+    fn cmd_f_counts_every_hit_steps_with_wrap_and_clears_on_esc() {
+        let mut app = super::app();
+        let (shell, cx, src) = open(&mut app);
+        let user = Some("find-user-1".to_owned());
+        let reply = Some("find-asst-1".to_owned());
+        let late = Some("find-asst-2".to_owned());
+
+        // :98-103: Cmd+F opens the bar, its input focused.
+        keys(cx, "cmd-f");
+        assert!(shown(cx, "transcript-find"));
+        let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+        assert!(cx.update(|window, cx| search.read(cx).focus(cx).is_focused(window)));
+
+        // :105-108: typed, four hits; the first one's row is highlighted.
+        cx.simulate_input("d10");
+        settle(cx);
+        assert_eq!(
+            find(&shell, cx),
+            ("1 of 4 matches".into(), d10(4), user.clone())
+        );
+
+        // :110-114: a reply landing while the bar is open is counted.
+        assert!(src.advance(ids::DEMO));
+        settle(cx);
+        assert_eq!(
+            find(&shell, cx),
+            ("1 of 5 matches".into(), d10(5), user.clone())
+        );
+
+        // :116-124: Enter / Shift+Enter step, wrapping at both ends; the
+        // highlight follows the current hit's row.
+        keys(cx, "enter");
+        assert_eq!(find(&shell, cx).0, "2 of 5 matches");
+        assert_eq!(find(&shell, cx).2, reply);
+        keys(cx, "shift-enter");
+        assert_eq!(find(&shell, cx).0, "1 of 5 matches");
+        assert_eq!(find(&shell, cx).2, user);
+        keys(cx, "shift-enter");
+        assert_eq!(find(&shell, cx).0, "5 of 5 matches");
+        assert_eq!(find(&shell, cx).2, late);
+        keys(cx, "enter");
+        assert_eq!(find(&shell, cx).0, "1 of 5 matches");
+        assert_eq!(find(&shell, cx).2, user);
+
+        // :126-128: Cmd+G steps from anywhere, not just the input.
+        cx.update(|window, cx| window.blur(cx));
+        settle(cx);
+        assert!(!cx.update(|window, cx| search.read(cx).focus(cx).is_focused(window)));
+        keys(cx, "cmd-g");
+        assert_eq!(find(&shell, cx).0, "2 of 5 matches");
+
+        // :130-135: match case keeps the three lower-case hits.
+        click(cx, "transcript-find-match-case");
+        assert_eq!(find(&shell, cx).0, "1 of 3 matches");
+        assert_eq!(find(&shell, cx).1, d10(3));
+        click(cx, "transcript-find-match-case");
+        assert_eq!(find(&shell, cx).0, "1 of 5 matches");
+
+        // :137-140: a miss reads as such, with nothing highlighted.
+        click(cx, "transcript-find-input");
+        keys(cx, "cmd-a");
+        cx.simulate_input("zzz-not-in-transcript");
+        settle(cx);
+        assert_eq!(find(&shell, cx), ("No matches".into(), vec![], None));
+
+        // :142-145: Esc closes the bar.
+        keys(cx, "escape");
+        assert!(!shown(cx, "transcript-find"));
+        assert!(!cx.read(|cx| shell.read(cx).transcript_search_open()));
+    }
+}
+
 #[test]
 fn transcript_viewer_overlay_opens_filters_exports_and_closes_in_shell() {
     let mut app = app();
@@ -1126,5 +1318,311 @@ mod inline_find_highlights {
             assert_eq!(tv.read(cx).painted_find_hits(cx).len(), 0);
             assert_eq!(tv.read(cx).search_highlight(), None);
         });
+    }
+}
+
+/// `transcript-find-older.spec.ts` over the real client: the find bar asks
+/// a source that pages as the live one does (`ChatState::load_older`, as
+/// `transcripts.rs`'s does), the pages are the spec's JSONL records, and
+/// each request is answered as the spec's route answers it (:60-70). The
+/// spec's server search (:71-74) has no native counterpart: the find bar
+/// pages until a page holds a match.
+mod older_paging_spec {
+    use std::sync::{Arc, Mutex};
+
+    use claudius_app::data::ShellData;
+    use claudius_app::fixture::FixtureShellData;
+    use claudius_app::shell::{Appearance, Shell};
+    use claudius_chat::{TranscriptChange, TranscriptSource};
+    use claudius_client::FixedEnv;
+    use claudius_client::effect::{Effect, FetchOutcome, FetchRequest};
+    use claudius_client::state::ChatState;
+    use claudius_gpui_theme::ThemeName;
+    use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+    use futures::channel::oneshot;
+    use gpui::{px, size};
+    use serde_json::{Value, json};
+
+    use super::{app, settle};
+
+    const NEEDLE: &str = "quokka";
+
+    /// `jsonlUser` (:34-39).
+    fn jsonl_user(uuid: &str, text: &str, timestamp: &str) -> Value {
+        json!({
+            "type": "user",
+            "uuid": uuid,
+            "timestamp": timestamp,
+            "message": { "role": "user", "content": text },
+        })
+    }
+
+    struct Inner {
+        session_id: Option<String>,
+        state: ChatState,
+        env: FixedEnv,
+        in_flight: Option<(FetchRequest, oneshot::Sender<()>)>,
+        cursors: Vec<String>,
+        searches: Vec<String>,
+        subscribers: Vec<UnboundedSender<TranscriptChange>>,
+    }
+
+    impl Inner {
+        fn changed(&mut self) {
+            if let Some(sid) = self.session_id.clone() {
+                self.subscribers.retain(|tx| {
+                    tx.unbounded_send(TranscriptChange {
+                        session_id: sid.clone(),
+                    })
+                    .is_ok()
+                });
+            }
+        }
+    }
+
+    #[derive(Clone)]
+    struct SpecPages {
+        inner: Arc<Mutex<Inner>>,
+    }
+
+    impl SpecPages {
+        /// The spec's live history (:81-89): twelve prompts, then
+        /// `replay_done` with more above.
+        fn new() -> Self {
+            let mut state = ChatState::new("tab-spec");
+            let mut env = FixedEnv::new(1_800_000_000_000.0);
+            let filler = (1..=8)
+                .map(|i| format!("Filler paragraph {i}."))
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            let mut events = vec![json!({ "type": "ready", "sessionId": "spec-session" })];
+            events.extend((0..12).map(|i| {
+                json!({
+                    "type": "sdk",
+                    "message": {
+                        "type": "user",
+                        "uuid": format!("live-u-{i}"),
+                        "message": { "content": [{ "type": "text", "text": format!("live {i}\n\n{filler}") }] },
+                    },
+                })
+            }));
+            events.push(json!({ "type": "replay_done", "hasMoreAbove": true }));
+            for ev in events {
+                env.now += 1000.0;
+                let _ = state.on_message(&ev.to_string(), &mut env);
+            }
+            SpecPages {
+                inner: Arc::new(Mutex::new(Inner {
+                    session_id: None,
+                    state,
+                    env,
+                    in_flight: None,
+                    cursors: Vec::new(),
+                    searches: Vec::new(),
+                    subscribers: Vec::new(),
+                })),
+            }
+        }
+
+        fn cursors(&self) -> Vec<String> {
+            self.inner.lock().unwrap().cursors.clone()
+        }
+
+        fn searches(&self) -> Vec<String> {
+            self.inner.lock().unwrap().searches.clone()
+        }
+
+        fn in_flight(&self) -> bool {
+            self.inner.lock().unwrap().in_flight.is_some()
+        }
+
+        fn holds(&self, uuid: &str) -> bool {
+            let inner = self.inner.lock().unwrap();
+            inner.state.messages.iter().any(|m| m.uuid == uuid)
+        }
+
+        /// Answers the page in flight as the spec's route does (:60-70).
+        /// The live source's waiter and its change feed both wake on the
+        /// page landing, in either order: `done_first` picks which.
+        fn serve(&self, done_first: bool) {
+            let mut guard = self.inner.lock().unwrap();
+            let inner = &mut *guard;
+            let (req, done) = inner.in_flight.take().expect("a page in flight");
+            let page1 = [
+                jsonl_user("older-p1-a", "page one, first", "2025-01-02T10:00:00.000Z"),
+                jsonl_user("older-p1-b", "page one, second", "2025-01-02T10:01:00.000Z"),
+            ];
+            let page2 = [
+                jsonl_user(
+                    "older-p2-a",
+                    &format!("the {NEEDLE} lives up here"),
+                    "2025-01-01T10:00:00.000Z",
+                ),
+                jsonl_user("older-p2-b", "page two, second", "2025-01-01T10:01:00.000Z"),
+            ];
+            let body = match param(&req.url, "before").as_deref() {
+                Some("older-p1-a") => json!({ "messages": page2, "hasMore": true }),
+                Some("older-p2-a") => json!({ "messages": [], "hasMore": false }),
+                _ => json!({ "messages": page1, "hasMore": true }),
+            };
+            let _ = inner.state.fetch_settled(
+                req.id,
+                FetchOutcome::Response {
+                    status: 200,
+                    body: body.to_string(),
+                },
+                &mut inner.env,
+            );
+            if done_first {
+                let _ = done.send(());
+                inner.changed();
+            } else {
+                inner.changed();
+                let _ = done.send(());
+            }
+        }
+    }
+
+    /// A URL's query parameter (`searchParams.get(key)`).
+    fn param(url: &str, key: &str) -> Option<String> {
+        let (_, query) = url.split_once('?')?;
+        query.split('&').find_map(|kv| {
+            let (k, v) = kv.split_once('=')?;
+            (k == key).then(|| v.to_owned())
+        })
+    }
+
+    impl TranscriptSource for SpecPages {
+        fn read(&self, session_id: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
+            let mut inner = self.inner.lock().unwrap();
+            match inner.session_id.as_deref() {
+                None => {
+                    inner.session_id = Some(session_id.to_owned());
+                    inner.state.session_id = Some(session_id.to_owned());
+                }
+                Some(s) if s != session_id => return false,
+                Some(_) => {}
+            }
+            f(&inner.state);
+            true
+        }
+
+        fn subscribe(&self) -> UnboundedReceiver<TranscriptChange> {
+            let (tx, rx) = unbounded();
+            self.inner.lock().unwrap().subscribers.push(tx);
+            rx
+        }
+
+        /// The spec's search route (:71-74): the needle's one hit is
+        /// older-p2-a, any other query has none.
+        fn fetch(&self, req: FetchRequest) -> Option<oneshot::Receiver<FetchOutcome>> {
+            if !req.url.contains("/search?") {
+                return None;
+            }
+            self.inner.lock().unwrap().searches.push(req.url.clone());
+            let hits = if param(&req.url, "q").as_deref() == Some(NEEDLE) {
+                json!([{ "messageUuid": "older-p2-a" }])
+            } else {
+                json!([])
+            };
+            let (tx, rx) = oneshot::channel();
+            let _ = tx.send(FetchOutcome::Response {
+                status: 200,
+                body: json!({ "hits": hits }).to_string(),
+            });
+            Some(rx)
+        }
+
+        fn load_older(&self, session_id: &str) -> Option<oneshot::Receiver<()>> {
+            let mut guard = self.inner.lock().unwrap();
+            let inner = &mut *guard;
+            if inner.session_id.as_deref() != Some(session_id) {
+                return None;
+            }
+            let req = inner
+                .state
+                .load_older(&mut inner.env)
+                .into_iter()
+                .find_map(|e| match e {
+                    Effect::Fetch(f) if f.url.contains("/transcript") => Some(f),
+                    _ => None,
+                })?;
+            inner.cursors.extend(param(&req.url, "before"));
+            let (tx, rx) = oneshot::channel();
+            inner.in_flight = Some((req, tx));
+            inner.changed();
+            Some(rx)
+        }
+    }
+
+    /// Both orders of the page's two wake-ups.
+    #[test]
+    fn a_match_two_pages_up_is_paged_in_each_cursor_fetched_once() {
+        for done_first in [false, true] {
+            paged_in(done_first);
+        }
+    }
+
+    fn paged_in(done_first: bool) {
+        let mut app = app();
+        app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+        let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+        let pages = SpecPages::new();
+        let transcripts: Arc<dyn TranscriptSource> = Arc::new(pages.clone());
+        let (shell, cx) = app.add_window_view(|window, cx| {
+            Shell::with_transcripts(
+                data,
+                transcripts,
+                Appearance::Fixed(ThemeName::Dark),
+                window,
+                cx,
+            )
+        });
+        cx.simulate_resize(size(px(1440.), px(900.)));
+        settle(cx);
+        let tab = cx.read(|cx| shell.read(cx).chat_tab().expect("active chat tab"));
+        assert!(!pages.in_flight(), "nothing pages older history by itself");
+
+        // :91-94.
+        cx.simulate_keystrokes("cmd-f");
+        settle(cx);
+        let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+        cx.update(|window, cx| assert!(search.read(cx).focus(cx).is_focused(window)));
+        cx.update(|window, cx| search.update(cx, |v, cx| v.set_query(NEEDLE, window, cx)));
+        settle(cx);
+
+        // Page 1, then page 2, each requested once the one before landed.
+        pages.serve(done_first);
+        settle(cx);
+        pages.serve(done_first);
+        settle(cx);
+        assert!(
+            !pages.in_flight(),
+            "paging stops once the match landed (done first: {done_first})"
+        );
+
+        // :96: the match's record is paged in.
+        assert!(pages.holds("older-p2-a"));
+        // :97.
+        cx.update(|window, cx| {
+            let v = search.read(cx);
+            let m = v.model();
+            assert_eq!(m.count(), 1);
+            assert_eq!(m.status_text(), "1 of 1 match");
+            assert_eq!(m.current_message_uuid(), Some("older-p2-a"));
+            assert!(v.focus(cx).is_focused(window));
+            let chat = shell.read(cx).chat_view(&tab).unwrap();
+            assert_eq!(chat.read(cx).search_highlight(), Some("older-p2-a"));
+        });
+        // :98-100: the live head, then page 1's oldest, each once.
+        let cursors = pages.cursors();
+        assert_eq!(cursors, ["live-u-0", "older-p1-a"]);
+        // :71-74: the oldest hit was asked of the search route once.
+        let sid = pages.inner.lock().unwrap().session_id.clone();
+        let sid = sid.expect("the bar read the session");
+        assert_eq!(
+            pages.searches(),
+            [format!("/api/sessions/{sid}/search?q={NEEDLE}&limit=1")]
+        );
     }
 }

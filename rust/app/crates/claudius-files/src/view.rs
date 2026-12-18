@@ -547,6 +547,9 @@ impl FilesScreen {
             });
         }
         if !find_open && self.find_shown {
+            if let Some(e) = &self.editor {
+                e.update(cx, |s, cx| s.set_selection_focus(None, cx));
+            }
             self.focus_editor(window, cx);
         }
         self.find_shown = find_open;
@@ -554,12 +557,13 @@ impl FilesScreen {
             && f.reveal_seq != self.reveal_seq
         {
             self.reveal_seq = f.reveal_seq;
-            if let Some(m) = self.page.active_match() {
+            if let Some(m) = f.mark {
                 let draft = &self.page.draft;
                 let range = rules::byte_offset(draft, m.start)..rules::byte_offset(draft, m.end);
                 editor.update(cx, |s, cx| s.set_selected_range(range, cx));
             }
         }
+        self.link_selection(window, cx);
         // Find in folder: a fresh query box on each open.
         let folder_open = self.page.folder_find.is_some();
         if folder_open && !self.folder_shown {
@@ -617,6 +621,32 @@ impl FilesScreen {
         match &self.editor {
             Some(e) => e.update(cx, |s, cx| s.focus(window, cx)),
             None => self.focus.focus(window, cx),
+        }
+    }
+
+    /// U12e: while find in file is open, the editor's selection (the
+    /// active match after a reveal) stays painted with the focus elsewhere:
+    /// in the find box, or on the page after a click on the bar's arrows.
+    /// The TS leaves the textarea unfocused and counts on Chromium painting
+    /// its selection (FindInFile.tsx:81-88). gpui-kit paints a selection
+    /// only while its editor, or the handle given to `set_selection_focus`,
+    /// has the focus, so the editor is linked to whatever has it, in the
+    /// theme's selection color (`::selection`'s: the CSS has no
+    /// `:window-inactive` one).
+    ///
+    /// A link that no longer holds (the focus moved, or the editor's
+    /// context menu reset it) is set again on the next frame; closing the
+    /// toolbar drops it ([`Self::sync_widgets`]) and gives the editor the
+    /// focus back, so its selection shows as the real one.
+    fn link_selection(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(editor), Some(_)) = (&self.editor, &self.page.find) else {
+            return;
+        };
+        if editor.read(cx).has_selection_focus(window, cx) {
+            return;
+        }
+        if let Some(focused) = window.focused(cx) {
+            editor.update(cx, |s, cx| s.set_selection_focus(Some(focused), cx));
         }
     }
 

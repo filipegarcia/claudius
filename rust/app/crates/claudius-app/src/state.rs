@@ -41,6 +41,14 @@ struct WorkspaceData {
     saved_active: Option<String>,
 }
 
+/// A history entry: the page, and its URL's `#fragment` (`location.hash`
+/// without the `#`; [`route::fragment`]).
+#[derive(Clone, Debug, PartialEq)]
+struct Entry {
+    route: Route,
+    hash: Option<String>,
+}
+
 #[derive(Debug)]
 pub struct ShellState {
     workspaces: Vec<Workspace>,
@@ -48,7 +56,7 @@ pub struct ShellState {
     store_active: Option<String>,
     /// The workspace the user is in (the `claudius.workspace` cookie).
     selected: Option<String>,
-    history: Vec<Route>,
+    history: Vec<Entry>,
     index: usize,
     data: HashMap<String, WorkspaceData>,
     /// Per-workspace route memory (`workspace-route-memory.ts`).
@@ -68,7 +76,10 @@ impl Default for ShellState {
             workspaces: Vec::new(),
             store_active: None,
             selected: None,
-            history: vec![Route::Welcome],
+            history: vec![Entry {
+                route: Route::Welcome,
+                hash: None,
+            }],
             index: 0,
             data: HashMap::new(),
             last_page: HashMap::new(),
@@ -104,7 +115,13 @@ impl ShellState {
     // ---- reads ------------------------------------------------------------
 
     pub fn route(&self) -> &Route {
-        &self.history[self.index]
+        &self.history[self.index].route
+    }
+
+    /// The current entry's `#fragment` (`/usage#accounts`: `accounts`),
+    /// which the page it shows scrolls to.
+    pub fn hash(&self) -> Option<&str> {
+        self.history[self.index].hash.as_deref()
     }
 
     /// Whether the workspace list has arrived.
@@ -392,10 +409,11 @@ impl ShellState {
 
     // ---- navigation -------------------------------------------------------
 
-    /// Opens a URL through the redirect rules, as a new history entry.
+    /// Opens a URL through the redirect rules, as a new history entry that
+    /// keeps the URL's `#fragment`.
     pub fn open_url(&mut self, url: &str) -> Vec<Effect> {
         let route = route::resolve(url, self);
-        self.navigate(route)
+        self.push(route, route::fragment(url))
     }
 
     /// `history.replaceState` from the chat (its `?session=` writer): the
@@ -407,19 +425,36 @@ impl ShellState {
     /// The same, replacing the current entry (`router.replace`).
     fn replace_url(&mut self, url: &str) -> Vec<Effect> {
         let route = route::resolve(url, self);
-        self.history[self.index] = route;
+        self.history[self.index] = Entry {
+            route,
+            hash: route::fragment(url),
+        };
         self.arrive()
     }
 
     /// A new history entry for a page (a link, a tile, a shortcut). The
     /// same page again adds none.
     pub fn navigate(&mut self, route: Route) -> Vec<Effect> {
-        if *self.route() == route {
+        self.push(route, None)
+    }
+
+    /// A new entry (`pushState`), unless it is the current one: the same
+    /// URL again adds none. One that only changes the `#fragment` keeps the
+    /// page where it is (Next's hash-only navigation,
+    /// `app-router-state.js:362-364`): nothing arrives, and the page reads
+    /// the new [`Self::hash`].
+    fn push(&mut self, route: Route, hash: Option<String>) -> Vec<Effect> {
+        let current = &self.history[self.index];
+        if current.route == route && current.hash == hash {
             return Vec::new();
         }
+        let same_page = current.route == route;
         self.history.truncate(self.index + 1);
-        self.history.push(route);
+        self.history.push(Entry { route, hash });
         self.index = self.history.len() - 1;
+        if same_page {
+            return Vec::new();
+        }
         self.arrive()
     }
 

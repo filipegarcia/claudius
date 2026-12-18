@@ -35,6 +35,9 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
+// The thresholds the offer itself uses, as ResumeFromSummarySection.tsx imports
+// resume-from-summary.ts's (U09s).
+use crate::chat_banners::{RESUME_SUMMARY_MIN_IDLE_MINUTES, RESUME_SUMMARY_MIN_TOKENS};
 use crate::ui::Colors;
 
 mod backup_view;
@@ -139,10 +142,6 @@ const CONTEXT_DEFAULT_PCT: u8 = 90;
 pub fn clamp_context_pct(n: i64) -> u8 {
     n.clamp(0, 100) as u8
 }
-
-/// The React `RESUME_SUMMARY_MIN_IDLE_MINUTES` and `RESUME_SUMMARY_MIN_TOKENS`.
-const RESUME_SUMMARY_MIN_IDLE_MINUTES: f64 = 70.0;
-const RESUME_SUMMARY_MIN_TOKENS: f64 = 100_000.0;
 
 /// `formatSessionAge`: "45m", "2h", "2h 5m", "3d", "3d 4h".
 pub fn format_session_age(minutes: f64) -> String {

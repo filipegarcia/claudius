@@ -32,7 +32,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role as A11yRole};
+use claudius_a11y::{A11yExt as _, Live, PaneExt as _, Pressable as _, Role as A11yRole};
 use claudius_agent::js::{parse_int, prop, truthy};
 use claudius_client::ClientEnv;
 use claudius_client::effect::Effect;
@@ -1163,6 +1163,7 @@ fn panel_el(
         )
         .children(warning)
         .a11y_live(Live::Polite)
+        .pane(pane)
         .into_any_element()
 }
 

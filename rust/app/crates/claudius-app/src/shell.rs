@@ -274,6 +274,8 @@ pub struct Shell {
     pub(crate) agents: crate::agents::AgentsSlot,
     /// The open overlay (U10a): the palette, the cheatsheet or the help.
     pub(crate) overlay: crate::overlays::OverlaySlot,
+    /// The pane-name overlay (U32).
+    pub(crate) pane_labels: crate::pane_labels::PaneLabels,
     /// A rail shell row's output viewer (U28a).
     pub(crate) bash_viewer: crate::rail_links::BashViewerSlot,
     /// The tab drags, the nav glyph and the workspaces drawer (U04c).
@@ -523,6 +525,7 @@ impl Shell {
             memory: Default::default(),
             agents: Default::default(),
             overlay: Default::default(),
+            pane_labels: Default::default(),
             bash_viewer: Default::default(),
             chrome: Default::default(),
             slash: Default::default(),
@@ -545,6 +548,8 @@ impl Shell {
                 visibility,
                 // Shift+Tab cycles the permission mode (U09d).
                 shortcuts::intercept_shift_tab(cx),
+                // ⌘. and Esc for the pane-name overlay (U32).
+                crate::pane_labels::observe_keys(window, cx),
             ],
         };
         shell.load_workspaces(cx);
@@ -1363,7 +1368,7 @@ impl Shell {
                 }
                 crate::settings::SettingsEvent::ResumeSummary(shown) => {
                     this.store.set(
-                        "claudius.resumeFromSummaryEnabled",
+                        crate::chat_banners::RESUME_SUMMARY_KEY,
                         if *shown { "true" } else { "false" },
                     );
                     this.sync_settings(cx);
@@ -1462,8 +1467,9 @@ impl Shell {
             .get("claudius.contextWarningPct")
             .and_then(|raw| raw.trim().parse::<i64>().ok())
             .map_or(90, crate::settings::clamp_context_pct);
-        let resume_summary_shown =
-            self.store.get("claudius.resumeFromSummaryEnabled") != Some("false");
+        let resume_summary_shown = crate::chat_banners::resume_summary_enabled(
+            self.store.get(crate::chat_banners::RESUME_SUMMARY_KEY),
+        );
         let link_target = crate::link_target::LinkTarget::from_stored(
             self.store.get(crate::link_target::STORAGE_KEY),
         )
@@ -2025,6 +2031,8 @@ pub(crate) fn on_actions(
     let el = el.on_action(
         cx.listener(|this: &mut Shell, _: &ToggleCheatsheet, w, cx| this.toggle_cheatsheet(w, cx)),
     );
+    // `claudius:open-pane-labels` (U32).
+    let el = el.on_action(cx.listener(crate::pane_labels::on_open));
     // The right-click menu's chat moves (U18c2).
     let el = el.on_action(cx.listener(
         |this: &mut Shell, a: &claudius_context_menu::native::StartNewChatWithText, _, cx| {

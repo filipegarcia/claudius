@@ -5,6 +5,8 @@
 
 #![cfg(target_os = "macos")]
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -453,6 +455,249 @@ fn find_in_file_takes_regex_characters_literally() {
     s.keys("cmd-a");
     s.typed("a.b");
     assert_eq!(s.page(|p| p.find_matches().len()), 1);
+}
+
+// ---- U12e: the active match while the editor is unfocused -------------------
+
+/// The editor's selection, in bytes.
+fn selection(s: &mut Screen) -> Option<std::ops::Range<usize>> {
+    s.cx.update(|_, cx| {
+        s.view
+            .read(cx)
+            .editor()
+            .map(|e| e.read(cx).selected_range())
+    })
+}
+
+/// Whether the editor has the focus, and whether gpui-kit paints its
+/// selection (`has_selection_focus`: the editor's focus, or the focus of
+/// the handle linked with `set_selection_focus`).
+fn editor_focus(s: &mut Screen) -> (bool, bool) {
+    s.cx.update(|window, cx| {
+        let e = s.view.read(cx).editor().expect("an editor").read(cx);
+        (
+            e.focus_handle(cx).is_focused(window),
+            e.has_selection_focus(window, cx),
+        )
+    })
+}
+
+/// Puts the focus on the page itself (as a click on its background does).
+fn focus_page(s: &mut Screen) {
+    s.cx.update(|window, cx| {
+        let h = s.view.read(cx).focus_handle(cx);
+        window.focus(&h, cx);
+    });
+    s.settle();
+}
+
+fn find_counter(s: &mut Screen) -> String {
+    s.page(|p| {
+        let f = p.find.as_ref().expect("find in file is open");
+        claudius_files::rules::find_counter(&f.query, p.find_matches().len(), f.active)
+    })
+}
+
+#[test]
+fn find_in_file_paints_the_active_match_while_the_editor_is_unfocused_find_in_file_tsx_81() {
+    // FindInFile.tsx:81-88: the box keeps the focus, and the textarea's
+    // selection (the active match) stays painted.
+    let mut app = app();
+    let mut s = open(&mut app, demo());
+    s.open_file("notes.txt");
+    s.focus_editor();
+    assert_eq!(editor_focus(&mut s), (true, true));
+    s.keys("cmd-f");
+    s.typed("hello");
+    assert_eq!(selection(&mut s), Some(0..5));
+    assert_eq!(editor_focus(&mut s), (false, true), "the box has the focus");
+    s.keys("enter");
+    assert_eq!(selection(&mut s), Some(6..11));
+    assert_eq!(editor_focus(&mut s), (false, true));
+    // The arrows leave the focus on the page, not in the box.
+    s.click("files-find-next");
+    assert_eq!(selection(&mut s), Some(12..17));
+    assert_eq!(editor_focus(&mut s), (false, true), "after the arrow");
+    s.click("files-find-prev");
+    assert_eq!(selection(&mut s), Some(6..11));
+    // Case-sensitive, the second of the two exact matches.
+    s.click("files-find-case");
+    assert_eq!(find_counter(&mut s), "2 / 2");
+    assert_eq!(selection(&mut s), Some(18..23));
+    assert_eq!(editor_focus(&mut s), (false, true));
+}
+
+#[test]
+fn closing_find_in_file_leaves_the_match_as_the_editor_s_own_selection_find_in_file_tsx_139() {
+    let mut app = app();
+    let mut s = open(&mut app, demo());
+    s.open_file("notes.txt");
+    s.focus_editor();
+    s.keys("cmd-f");
+    s.typed("hello");
+    // The arrow leaves the focus (and the link) on the page; Escape there.
+    s.click("files-find-next");
+    assert_eq!(editor_focus(&mut s), (false, true));
+    s.keys("escape");
+    assert!(!s.drawn("files-find-in-file"));
+    assert_eq!(
+        editor_focus(&mut s),
+        (true, true),
+        "the editor has the focus back"
+    );
+    assert_eq!(selection(&mut s), Some(6..11), "the match stays selected");
+    // Unlinked: with the focus on the page again it no longer paints.
+    focus_page(&mut s);
+    assert_eq!(editor_focus(&mut s), (false, false));
+    // The close button does the same.
+    s.keys("cmd-f");
+    s.typed("again");
+    assert_eq!(selection(&mut s), Some(24..29));
+    assert_eq!(editor_focus(&mut s), (false, true));
+    s.click("files-find-close");
+    assert!(!s.drawn("files-find-in-file"));
+    assert_eq!(editor_focus(&mut s), (true, true));
+    assert_eq!(selection(&mut s), Some(24..29));
+    focus_page(&mut s);
+    assert_eq!(editor_focus(&mut s), (false, false));
+}
+
+#[test]
+fn the_match_stays_painted_while_a_dialog_has_the_focus() {
+    // The link follows whatever holds the focus while find in file is open:
+    // the rename dialog's field (U35) keeps the textarea's selection
+    // painted, as the unfocused textarea's selection stays in the TS, and
+    // cancelling the dialog links it again. (Tab: `a11y.rs`, whose window
+    // binds it.)
+    let mut app = app();
+    let mut s = open(&mut app, demo());
+    s.open_file("notes.txt");
+    s.focus_editor();
+    s.keys("cmd-f");
+    s.typed("hello");
+    s.keys("enter");
+    assert_eq!(selection(&mut s), Some(6..11));
+    assert_eq!(editor_focus(&mut s), (false, true), "the box");
+    s.click("files-rename");
+    assert!(s.drawn("files-dialog-input"));
+    // The field has the focus: what is typed goes there, not into find.
+    s.typed("x");
+    assert_eq!(
+        s.page(|p| p.find.as_ref().map(|f| f.query.clone())),
+        Some("hello".into())
+    );
+    assert_eq!(editor_focus(&mut s), (false, true), "the dialog's field");
+    assert_eq!(selection(&mut s), Some(6..11));
+    s.keys("escape");
+    assert!(!s.drawn("files-dialog"));
+    assert_eq!(editor_focus(&mut s), (false, true), "after the dialog");
+    assert_eq!(selection(&mut s), Some(6..11));
+    assert_eq!(find_counter(&mut s), "2 / 4");
+}
+
+#[test]
+fn the_link_is_set_when_the_focus_moves_not_on_every_frame() {
+    let mut app = app();
+    let mut s = open(&mut app, demo());
+    s.open_file("notes.txt");
+    s.focus_editor();
+    s.keys("cmd-f");
+    s.typed("hello");
+    let notified = Rc::new(Cell::new(0usize));
+    let n = notified.clone();
+    s.cx.update(|_, cx| {
+        let e = s.view.read(cx).editor().expect("an editor").clone();
+        cx.observe(&e, move |_, _| n.set(n.get() + 1)).detach();
+    });
+    s.settle();
+    assert_eq!(notified.get(), 0, "the box has the focus");
+    focus_page(&mut s);
+    assert_eq!(editor_focus(&mut s), (false, true));
+    notified.set(0);
+    s.settle();
+    assert_eq!(notified.get(), 0, "the page has the focus");
+    s.keys("escape");
+    focus_page(&mut s);
+    notified.set(0);
+    s.settle();
+    assert_eq!(notified.get(), 0, "closed");
+    assert_eq!(editor_focus(&mut s), (false, false));
+}
+
+#[test]
+fn refocusing_the_editor_keeps_the_match_selected() {
+    let mut app = app();
+    let mut s = open(&mut app, demo());
+    s.open_file("notes.txt");
+    s.click("files-find-button");
+    s.typed("hello");
+    s.keys("enter");
+    assert_eq!(selection(&mut s), Some(6..11));
+    // Back in the editor without a click (a click would move the caret).
+    s.cx.update(|window, cx| {
+        let e = s.view.read(cx).editor().expect("an editor").clone();
+        e.update(cx, |e, cx| e.focus(window, cx));
+    });
+    s.settle();
+    assert_eq!(editor_focus(&mut s), (true, true));
+    assert_eq!(selection(&mut s), Some(6..11));
+    assert!(s.drawn("files-find-in-file"));
+    // And into the box again: still painted, still there.
+    s.click("files-find-input");
+    assert_eq!(editor_focus(&mut s), (false, true));
+    assert_eq!(selection(&mut s), Some(6..11));
+}
+
+#[test]
+fn a_query_with_no_results_leaves_the_last_match_painted_find_in_file_tsx_110() {
+    let mut app = app();
+    let mut s = open(&mut app, demo());
+    s.open_file("notes.txt");
+    s.focus_editor();
+    s.keys("cmd-f");
+    s.typed("hello");
+    s.keys("enter");
+    s.keys("cmd-a");
+    s.typed("zzz");
+    assert_eq!(find_counter(&mut s), "No results");
+    assert_eq!(selection(&mut s), Some(6..11));
+    assert_eq!(editor_focus(&mut s), (false, true));
+}
+
+#[test]
+fn a_dropped_selection_link_comes_back_on_the_next_frame() {
+    // gpui-kit's editor resets the link when its context menu opens; the
+    // page links it again while the toolbar is open.
+    let mut app = app();
+    let mut s = open(&mut app, demo());
+    s.open_file("notes.txt");
+    s.focus_editor();
+    s.keys("cmd-f");
+    s.typed("hello");
+    s.cx.update(|_, cx| {
+        let e = s.view.read(cx).editor().expect("an editor").clone();
+        e.update(cx, |e, cx| e.set_selection_focus(None, cx));
+    });
+    s.settle();
+    assert_eq!(editor_focus(&mut s), (false, true));
+    assert_eq!(selection(&mut s), Some(0..5));
+}
+
+#[test]
+fn a_file_opened_under_find_in_file_gets_its_match_painted_find_in_file_tsx_69_110() {
+    let mut app = app();
+    let mut s = open(&mut app, demo());
+    s.open_file("notes.txt");
+    s.focus_editor();
+    s.keys("cmd-f");
+    s.typed("hello");
+    s.keys("shift-enter");
+    assert_eq!(selection(&mut s), Some(18..23));
+    s.open_file("README.md");
+    assert!(s.drawn("files-find-in-file"));
+    assert_eq!(find_counter(&mut s), "1 / 1", "clamped to its one match");
+    assert_eq!(selection(&mut s), Some(7..12));
+    assert_eq!(editor_focus(&mut s), (false, true));
 }
 
 #[test]

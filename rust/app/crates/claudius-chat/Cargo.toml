@@ -66,6 +66,9 @@ serde_json.workspace = true
 unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
 
 [dev-dependencies]
+# The toolkit's `test-support` feature, for the drawn-text reads
+# (`gpui_kit::base::test_support::texts`, U21p3): tests only.
+claudius-a11y = { workspace = true, features = ["test-support"] }
 anyhow = "1"
 # The bench's per-thread CPU clock (`CLOCK_THREAD_CPUTIME_ID`), as U00a's.
 libc = "0.2"

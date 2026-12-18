@@ -701,3 +701,41 @@ fn an_image_chips_buttons_are_named_by_their_titles() {
     click(cx, "composer-image-remove-0");
     assert_eq!(images(&view, cx).len(), 1);
 }
+
+/// cc-parity-2.1.280-invisible-unicode-paste :51-97: the spec's paste (a
+/// zero-width space and an RTL override in visible text) lands cleaned,
+/// the footer notice counts both, and it clears on its own.
+#[test]
+fn cc_2_1_280_the_spec_s_paste_lands_cleaned_with_a_transient_notice() {
+    let dir = Scratch::new("hidden-2-1-280");
+    let t = Target::new(&dir.0);
+    let mut app = app();
+    let (view, cx) = open(&mut app, &t);
+    let notice = |view: &Entity<ComposerView>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| view.read(cx).model().invisible_notice().map(str::to_owned))
+    };
+    assert!(cx.debug_bounds("composer-invisible-notice").is_none());
+    paste(
+        cx,
+        ClipboardItem::new_string("hidden\u{200b}message\u{202e}test".into()),
+    );
+    // :84-87.
+    assert!(cx.debug_bounds("composer-invisible-notice").is_some());
+    assert_eq!(
+        notice(&view, cx).as_deref(),
+        Some("Removed 2 hidden characters")
+    );
+    assert_eq!(editor_text(&view, cx), "hiddenmessagetest");
+    assert_eq!(box_text(&view, cx), "hiddenmessagetest");
+    // :95-97: transient (`NOTICE_MS`), then gone.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(3_900));
+    settle(cx);
+    assert!(cx.debug_bounds("composer-invisible-notice").is_some());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(200));
+    settle(cx);
+    assert!(cx.debug_bounds("composer-invisible-notice").is_none());
+    assert_eq!(notice(&view, cx), None);
+    assert_eq!(editor_text(&view, cx), "hiddenmessagetest");
+}

@@ -4,7 +4,9 @@
 //! first frame and told each frame whether the route shows it (leaving the
 //! route unmounts the page, coming back fetches everything again); its
 //! links run here: app routes through the shell's history, the sign-in page
-//! and the Anthropic dashboard in the browser.
+//! and the Anthropic dashboard in the browser. The URL's `#fragment` goes
+//! with the route (`/usage#accounts` scrolls to the Accounts section,
+//! U21p4).
 
 use std::sync::Arc;
 
@@ -60,9 +62,16 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
             screen
         }
     };
-    let shown = matches!(shell.state().route(), Route::Usage);
+    let state = shell.state();
+    let shown = matches!(state.route(), Route::Usage);
+    // The URL's `#fragment` while the route shows the page: `#accounts`
+    // (the auth and token panels' "Open accounts") scrolls to Accounts.
+    let hash = state.hash().filter(|_| shown).map(str::to_owned);
     let theme = shell.theme;
-    screen.update(cx, |s, cx| s.sync(shown, theme, cx));
+    screen.update(cx, |s, cx| {
+        s.sync(shown, theme, cx);
+        s.sync_hash(hash.as_deref(), cx);
+    });
 }
 
 /// The content area on the Account route, when the shell has the screen.

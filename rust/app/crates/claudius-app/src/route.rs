@@ -6,6 +6,9 @@
 //! `/git` (R2), an unknown workspace id (R4) and `/welcome` once a workspace
 //! exists (R5), as `claudius_server::pages` and
 //! `components/nav/WorkspaceRedirects.tsx` decide them.
+//!
+//! A URL's `#fragment` chooses no page: [`fragment`] reads it, and the
+//! shell's history keeps it beside the route.
 
 use std::fmt::Write as _;
 
@@ -600,6 +603,18 @@ pub fn resolve_step(url: &str, ws: &dyn Workspaces) -> Resolution {
     }
 }
 
+/// A URL's `#fragment` without its `#`, decoded as Next decodes it for the
+/// hash scroll (`decodeURIComponent(url.hash.slice(1))`,
+/// `next/dist/client/components/app-router-state.js:450`); `None` without
+/// one, or with an empty one (`url.hash` is `""` then). No page is chosen
+/// by it, so [`resolve`] drops it: the shell's history keeps it beside the
+/// route ([`crate::state::ShellState::hash`]), and the page it opens
+/// scrolls its target into view (`/usage#accounts`, U21p4).
+pub fn fragment(url: &str) -> Option<String> {
+    let (_, hash) = url.split_once('#')?;
+    (!hash.is_empty()).then(|| decode(hash))
+}
+
 /// Follows the redirects to a page (at most 8 hops; a loop is a 404).
 pub fn resolve(url: &str, ws: &dyn Workspaces) -> Route {
     let mut url = url.to_owned();
@@ -612,7 +627,8 @@ pub fn resolve(url: &str, ws: &dyn Workspaces) -> Route {
     Route::NotFound { path: url }
 }
 
-/// `(path, decoded query pairs)`; a `#fragment` is dropped.
+/// `(path, decoded query pairs)`; a `#fragment` is dropped ([`fragment`]
+/// reads it).
 fn split_url(url: &str) -> (&str, Vec<(String, String)>) {
     let url = url.split('#').next().unwrap_or("");
     let (path, query) = match url.find('?') {

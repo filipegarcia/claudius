@@ -34,6 +34,8 @@ use claudius_client::state::{ChatState, RecapStatus, SessionRecap};
 use claudius_client::{AgentTodo, FixedEnv};
 use claudius_gpui_theme::ThemeName;
 use claudius_ui_driver::Drive as _;
+use claudius_usage::UsageData;
+use claudius_usage::fixture::FixtureUsageData;
 use futures::channel::mpsc;
 use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px, size};
 use serde_json::{Value, json};
@@ -867,8 +869,11 @@ fn cc_2_1_311_an_ordinary_error_shows_no_restart_hint() {
 }
 
 /// The token panel's "Open accounts": a link named by its text, whose
-/// click dismisses the panel and opens `/usage#accounts` (the Usage page;
-/// `route::resolve` drops the fragment).
+/// click dismisses the panel and opens `/usage#accounts`: the Usage page,
+/// its body scrolled to the Accounts section (U21p4; `scrollIntoView()`
+/// under the section's `scroll-mt-12`: the section is the body's first,
+/// so the body's top). The Account page was left scrolled down first, so
+/// the landing is the hash scroll's.
 fn open_accounts_from_the_token_panel(
     shell: &Entity<Shell>,
     cx: &mut VisualTestContext,
@@ -878,12 +883,32 @@ fn open_accounts_from_the_token_panel(
     assert_eq!(link.role(), Some(Role::Link));
     assert_eq!(link.name(), Some("Open accounts"));
     assert_eq!(ACCOUNTS_URL, "/usage#accounts");
+    let usage: Arc<dyn UsageData> = Arc::new(FixtureUsageData::demo());
+    shell.update(cx, |s, cx| {
+        s.set_usage_data(usage, cx);
+        s.navigate(Route::Usage, cx);
+    });
+    settle(cx);
+    let at_top = bounds(cx, "accounts-section").unwrap().origin.y;
+    let screen = shell.read_with(cx, |s, _| s.usage_screen().unwrap());
+    screen.update(cx, |s, _| s.scroll_to(300.));
+    settle(cx);
+    assert_eq!(
+        bounds(cx, "accounts-section").unwrap().origin.y,
+        at_top - px(300.)
+    );
+    shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
+    settle(cx);
     click(cx, "token-expiring-open-accounts");
     assert_eq!(
-        shell.read_with(cx, |s, _| s.state().route().clone()),
-        Route::Usage
+        shell.read_with(cx, |s, _| (
+            s.state().route().clone(),
+            s.state().hash().map(str::to_owned)
+        )),
+        (Route::Usage, Some("accounts".to_owned()))
     );
     assert!(tr.state().token_expiring_nudge.is_none());
+    assert_eq!(bounds(cx, "accounts-section").unwrap().origin.y, at_top);
 }
 
 /// cc-parity-2.1.204-token-expiring-notice, "token_expiring_required SSE
@@ -1126,4 +1151,292 @@ fn session_rename_shortcut_the_chip_follows_a_rebound_or_disabled_binding() {
     assert!(bounds(cx, "recap-banner").is_some());
     assert!(bounds(cx, "recap-rename-shortcut").is_none());
     assert!(bounds(cx, "recap-rename-button").is_some());
+}
+
+// ---- U21p2 / U21p3: the RecapBanner row's reveal and its text as drawn ------
+
+/// The chord chip's drawn opacity: the alpha of the box GPUI paints at the
+/// chip's bounds (its `bg-[var(--panel-2)]`) over the palette's own. 0
+/// when no box is painted there (at opacity 0 GPUI paints no fill).
+fn recap_chip_opacity(cx: &mut VisualTestContext) -> f32 {
+    let chip = cx.bounds("recap-rename-shortcut");
+    let panel_2 =
+        claudius_gpui_theme::hsla(claudius_theme::Theme::of(ThemeName::Dark).palette.panel_2);
+    cx.update(|window, _| {
+        let want = chip.scale(window.scale_factor());
+        let near =
+            |a: gpui::ScaledPixels, b: gpui::ScaledPixels| (a.as_f32() - b.as_f32()).abs() <= 1.;
+        window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| {
+                near(q.bounds.origin.x, want.origin.x)
+                    && near(q.bounds.origin.y, want.origin.y)
+                    && near(q.bounds.size.width, want.size.width)
+                    && near(q.bounds.size.height, want.size.height)
+            })
+            .filter_map(|q| q.background.as_solid())
+            .map(|c| c.a / panel_2.a)
+            .fold(0., f32::max)
+    })
+}
+
+/// Whether the button named `name` is drawn above opacity 0: gpui-base's
+/// test observation reads it from the style the button paints with (its
+/// hover, group-hover and focus styles applied).
+fn recap_button_shown(cx: &mut VisualTestContext, name: &str) -> bool {
+    use claudius_ui_driver::kit::TestQueryExt as _;
+    cx.update(|window, _| window.find_by_label(name).visible())
+}
+
+/// Moves the keyboard on (`Window::focus_next`, what Tab is) until it is
+/// in the RecapBanner row.
+fn tab_into_recap_row(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+    for _ in 0..200 {
+        if cx.update(|window, cx| shell.read(cx).recap_focus_within(window)) {
+            return;
+        }
+        cx.update(|window, cx| window.focus_next(cx));
+        settle(cx);
+    }
+    panic!("Tab never reached the RecapBanner row");
+}
+
+fn focus_next(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| window.focus_next(cx));
+    settle(cx);
+}
+
+/// session-rename-shortcut :50-55 (U21p2): the chip is hidden until the
+/// row is hovered (`opacity-0 group-hover:opacity-100`), and shows while
+/// the keyboard is in the row (`group-focus-within:opacity-100`); the
+/// pencil shows on the hovered row or its own focus, and stays at 70 %
+/// while the session has no title (RecapBanner.tsx:256-261, :272-278;
+/// the 70 % as drawn is in `recap_banner_pixels.rs`); "Set a session
+/// goal" shows as the pencil (:287). Opacities as drawn: the chip's
+/// painted box, the buttons' painted style.
+#[test]
+fn session_rename_shortcut_the_row_reveals_the_chip_and_pencil_on_hover_or_focus() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    let away = gpui::point(px(1400.), px(880.));
+
+    // :50-55: an untitled session (the spec's fresh one).
+    cx.hover(away);
+    assert_eq!(recap_chip_opacity(cx), 0., "the chip at rest");
+    assert!(recap_button_shown(cx, "Name this session"), "70 % at rest");
+    cx.hover("recap-banner-title");
+    assert_eq!(recap_chip_opacity(cx), 1., "the chip on the row's hover");
+    assert!(recap_button_shown(cx, "Name this session"));
+    cx.hover(away);
+    assert_eq!(recap_chip_opacity(cx), 0.);
+
+    // A title: the pencil hides with the chip.
+    tr.edit(|s| s.session_title = json!("Refactor auth flow"));
+    shell.update(cx, |_, cx| cx.notify());
+    settle(cx);
+    assert_eq!(recap_chip_opacity(cx), 0.);
+    assert!(!recap_button_shown(cx, "Rename session"), "hidden at rest");
+    cx.hover("recap-banner-title");
+    assert_eq!(recap_chip_opacity(cx), 1.);
+    assert!(recap_button_shown(cx, "Rename session"));
+    // Anywhere on the row: the icon.
+    cx.hover(away);
+    assert!(!recap_button_shown(cx, "Rename session"));
+    cx.hover("recap-banner-icon");
+    assert_eq!(recap_chip_opacity(cx), 1.);
+    assert!(recap_button_shown(cx, "Rename session"));
+    cx.hover(away);
+
+    // The keyboard in the row, the pointer away: the title button first
+    // (the chip shows, the pencil doesn't: it has no `group-focus-within`),
+    // then the pencil (`focus:opacity-100`), then out of the row.
+    tab_into_recap_row(&shell, cx);
+    assert_eq!(recap_chip_opacity(cx), 1., "focus within the row");
+    assert!(!recap_button_shown(cx, "Rename session"));
+    focus_next(cx);
+    assert!(cx.update(|window, cx| shell.read(cx).recap_focus_within(window)));
+    assert_eq!(recap_chip_opacity(cx), 1.);
+    assert!(
+        recap_button_shown(cx, "Rename session"),
+        "the focused pencil"
+    );
+    focus_next(cx);
+    assert!(!cx.update(|window, cx| shell.read(cx).recap_focus_within(window)));
+    assert_eq!(recap_chip_opacity(cx), 0., "the keyboard left the row");
+    assert!(!recap_button_shown(cx, "Rename session"));
+
+    // "Set a session goal" (the goal banner hidden): as the pencil.
+    shell.update(cx, |s, cx| s.set_goal_banner_hidden(true, cx));
+    settle(cx);
+    cx.hover(away);
+    assert!(!recap_button_shown(cx, "Set a session goal"));
+    cx.hover("recap-banner-title");
+    assert!(recap_button_shown(cx, "Set a session goal"));
+    cx.hover(away);
+    assert!(!recap_button_shown(cx, "Set a session goal"));
+    tab_into_recap_row(&shell, cx);
+    focus_next(cx);
+    focus_next(cx);
+    assert!(cx.update(|window, cx| shell.read(cx).recap_focus_within(window)));
+    assert!(recap_button_shown(cx, "Set a session goal"), "focused");
+    assert!(!recap_button_shown(cx, "Rename session"));
+    assert_eq!(recap_chip_opacity(cx), 1.);
+}
+
+/// The tooltip a hover on `selector` opens (after GPUI's 500 ms delay):
+/// its text as drawn, under the tooltip's `tooltip: <text>` selector.
+fn recap_tooltip(cx: &mut VisualTestContext, selector: &str, want: &str) -> String {
+    cx.hover(gpui::point(px(1400.), px(880.)));
+    cx.advance(Duration::from_millis(600));
+    cx.hover(selector);
+    cx.advance(Duration::from_millis(600));
+    cx.drawn_text(&format!("tooltip: {want}"))
+}
+
+/// session-rename-shortcut (U21p3): the chip's text and the titles naming
+/// the chord, as drawn: the button's and the pencil's end in the chord
+/// (:37-40, :45-48), the icon's is "Rename session (<chord>)" (:41-44), the
+/// chip reads the chord (:52); rebound to ⌘⇧E, the chip and the icon's
+/// title follow (:83-89); disabled, no chip and the icon's title is bare
+/// "Rename session" (:101-102).
+#[test]
+fn session_rename_shortcut_the_titles_and_chip_name_the_chord_as_drawn() {
+    let mut app = app();
+    let (shell, cx, _tr) = open(&mut app);
+    let label = "\u{2318}\u{2325}T";
+    let suffix = format!(" ({label})");
+    let title = recap_tooltip(
+        cx,
+        "recap-banner-button",
+        &format!("Click to name this session{suffix}"),
+    );
+    assert!(title.ends_with(&suffix), "{title}");
+    assert_eq!(
+        recap_tooltip(cx, "recap-banner-icon", &format!("Rename session{suffix}")),
+        format!("Rename session ({label})")
+    );
+    let pencil = recap_tooltip(
+        cx,
+        "recap-rename-button",
+        &format!("Name this session{suffix}"),
+    );
+    assert!(pencil.ends_with(&suffix), "{pencil}");
+    assert_eq!(cx.drawn_text("recap-rename-shortcut"), label);
+
+    let apply = |cx: &mut VisualTestContext, raw: &str| {
+        cx.update(|_, cx| {
+            shortcuts::apply(shortcuts::Overrides::parse(Some(raw)), cx);
+        });
+        shell.update(cx, |_, cx| cx.notify());
+        settle(cx);
+    };
+    apply(
+        cx,
+        r#"{"session.focusTitle":{"mod":true,"shift":true,"code":"KeyE"}}"#,
+    );
+    let rebound = "\u{2318}\u{21e7}E";
+    assert_eq!(cx.drawn_text("recap-rename-shortcut"), rebound);
+    assert_eq!(
+        recap_tooltip(
+            cx,
+            "recap-banner-icon",
+            &format!("Rename session ({rebound})")
+        ),
+        format!("Rename session ({rebound})")
+    );
+
+    apply(cx, r#"{"session.focusTitle":null}"#);
+    assert!(cx.hidden("recap-rename-shortcut"));
+    assert_eq!(
+        recap_tooltip(cx, "recap-banner-icon", "Rename session"),
+        "Rename session"
+    );
+}
+
+/// cc-parity-2.1.309-feedback-refusal (U21p3): the fail banner's copy as
+/// drawn, not only its live region's value: the refusal's prefix and
+/// reason (:120-124), no connectivity copy (:126); the connectivity copy
+/// without a reason (:143-144); a 409's code never drawn (:162-164).
+#[test]
+fn cc_2_1_309_the_fail_banner_s_copy_as_drawn() {
+    refused_feedback(
+        200,
+        json!({"ok": true, "stored": true, "forwarded": false, "reason": REFUSAL}),
+        |cx| {
+            let drawn = cx.drawn_texts("feedback-banner-fail");
+            assert_eq!(
+                drawn[..2],
+                ["Saved locally \u{2014} not sent:", REFUSAL],
+                "{drawn:?}"
+            );
+            assert_eq!(cx.drawn_text("feedback-refusal-reason"), REFUSAL);
+            assert!(cx.contains_text("feedback-banner-fail", "To report a bug:"));
+            assert!(!cx.contains_text("feedback-banner-fail", "couldn't reach Anthropic"));
+        },
+    );
+    refused_feedback(
+        200,
+        json!({"ok": true, "stored": true, "forwarded": false}),
+        |cx| {
+            let drawn = cx.drawn_texts("feedback-banner-fail");
+            assert_eq!(
+                drawn,
+                [
+                    "Saved \u{2014} but couldn't reach Anthropic",
+                    "kept a local copy. You can also share it directly:"
+                ]
+            );
+            assert!(cx.hidden("feedback-refusal-reason"));
+        },
+    );
+    refused_feedback(
+        409,
+        json!({"ok": false, "stored": false, "forwarded": false, "reason": "session-unavailable"}),
+        |cx| {
+            let drawn = cx.drawn_texts("feedback-banner-fail");
+            assert_eq!(
+                drawn,
+                [
+                    "Couldn't submit your feedback",
+                    "you can still share it directly:"
+                ]
+            );
+            assert!(!cx.contains_text("feedback-banner-fail", "session-unavailable"));
+        },
+    );
+}
+
+/// session-rename-shortcut :57-62 (U21p2): the chord opens the inline
+/// editor with the keys going to it (`toBeFocused`: what is typed is what
+/// Enter saves), and Escape closes it without saving.
+#[test]
+fn session_rename_shortcut_the_chord_opens_the_editor_and_escape_closes_it() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    assert!(bounds(cx, "recap-title-input").is_none());
+
+    cx.press("cmd-alt-t");
+    assert!(shell.read_with(cx, |s, _| s.recap_editing()));
+    assert!(bounds(cx, "recap-title-input").is_some());
+    cx.simulate_input("Not saved");
+    settle(cx);
+    cx.press("escape");
+    assert!(!shell.read_with(cx, |s, _| s.recap_editing()));
+    assert!(bounds(cx, "recap-title-input").is_none());
+    assert!(tr.acts().is_empty(), "Escape saves nothing");
+
+    cx.press("cmd-alt-t");
+    assert!(bounds(cx, "recap-title-input").is_some());
+    cx.simulate_input("Typed title");
+    settle(cx);
+    cx.press("enter");
+    assert!(!shell.read_with(cx, |s, _| s.recap_editing()));
+    assert_eq!(
+        tr.acts(),
+        vec![(
+            SSE.into(),
+            SurfaceBannerAct::RenameTitle("Typed title".into())
+        )]
+    );
 }

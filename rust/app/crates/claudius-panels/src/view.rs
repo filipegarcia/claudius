@@ -30,7 +30,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, PaneExt as _, Pressable as _, Role};
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
 use claudius_core::js_string::{from_units, units};
@@ -758,21 +758,43 @@ impl Render for RailPanel {
             .px(px(8.))
             .pt(px(8.))
             .pb(px(8.))
-            .child(session_card(self, &m.card, &c, cx))
-            .child(context_bar(&m.context, &c, cx))
-            .child(token_meter(&m.tokens, &c))
+            // The cards' `data-pane-name`s (BackgroundTasksPanel.tsx:599-1075,
+            // U32).
+            .child(session_card(self, &m.card, &c, cx).pane("session-card"))
+            .child(context_bar(&m.context, &c, cx).pane("context"))
+            .child(token_meter(&m.tokens, &c).pane("token-meter"))
             .child(divider(&c))
             .children(m.permission.as_ref().map(|t| permission_pending(t, &c)))
-            .child(todos_section(self, &m, &c, window, cx))
-            .children(m.tasks.as_ref().map(|s| tasks_section(self, s, &c, cx)))
-            .children(m.system.as_ref().map(|s| system_section(self, s, &c, cx)))
-            .child(tools_section(self, &m.tools, &c, cx))
+            .child(todos_section(self, &m, &c, window, cx).pane("todos"))
+            .children(
+                m.tasks
+                    .as_ref()
+                    .map(|s| tasks_section(self, s, &c, cx).pane("tasks")),
+            )
+            .children(
+                m.system
+                    .as_ref()
+                    .map(|s| system_section(self, s, &c, cx).pane("system-tasks")),
+            )
+            .child(tools_section(self, &m.tools, &c, cx).pane("tools"))
             .children(m.loops.as_ref().map(|s| loops_section(self, s, &c, cx)))
             .children(m.running.as_ref().map(|s| running_section(self, s, &c, cx)))
             .when(m.history, |d| d.child(divider(&c)))
-            .children(m.earlier.as_ref().map(|s| earlier_section(self, s, &c, cx)))
-            .children(m.edits.as_ref().map(|s| edits_section(self, s, &c, cx)))
-            .children(m.recent.as_ref().map(|s| recent_section(self, s, &c, cx)));
+            .children(
+                m.earlier
+                    .as_ref()
+                    .map(|s| earlier_section(self, s, &c, cx).pane("earlier-subagents")),
+            )
+            .children(
+                m.edits
+                    .as_ref()
+                    .map(|s| edits_section(self, s, &c, cx).pane("recent-edits")),
+            )
+            .children(
+                m.recent
+                    .as_ref()
+                    .map(|s| recent_section(self, s, &c, cx).pane("recent")),
+            );
         div()
             .id("right-rail")
             .debug_selector(|| "right-rail".into())
@@ -787,7 +809,11 @@ impl Render for RailPanel {
             .text_color(c.fg())
             .child(header(self, &m.header, &c, cx))
             .children(self.stop_all_overlay(window, cx))
-            .children(m.plan.as_ref().map(|p| plan_card(p, m.has_usage, &c, cx)))
+            .children(
+                m.plan
+                    .as_ref()
+                    .map(|p| plan_card(p, m.has_usage, &c, cx).pane("plan-usage")),
+            )
             // `<div data-pane-name="notifications" className="px-2 pt-2">`.
             .children(self.notifications.clone().map(|v| {
                 div()
@@ -795,6 +821,7 @@ impl Render for RailPanel {
                     .px(px(8.))
                     .pt(px(8.))
                     .child(v)
+                    .pane("notifications")
             }))
             .child(scroll)
             .into_any_element()

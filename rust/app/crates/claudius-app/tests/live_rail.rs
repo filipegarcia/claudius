@@ -250,6 +250,19 @@ fn the_rail_runs_over_the_in_process_engine() {
             .is_some_and(|u| !u.is_empty())
             .then_some(())
     });
+    // U21p (goal.spec.ts :114-130): the banner shows the goal, and the
+    // opening prompt is in the transcript badged "Goal".
+    let shown = cx.read(|cx| goal.read(cx).banner().cloned());
+    assert!(
+        matches!(&shown, Some(claudius_panels::goal::Banner::Goal { text, .. }) if text == "Ship the native rail"),
+        "{shown:?}"
+    );
+    let t0 = Instant::now();
+    while !drawn(cx, "user-message-goal-badge") {
+        assert!(t0.elapsed() < LIMIT, "timed out waiting for the Goal badge");
+        std::thread::sleep(Duration::from_millis(20));
+        settle(cx);
+    }
 
     // ── the focus levels: focus hides the rail, zen the goal row too
     wait(cx, &shell, "idle again", |s, _| {

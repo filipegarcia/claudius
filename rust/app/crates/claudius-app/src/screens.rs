@@ -6,7 +6,7 @@
 //! the stream and its reconnect badge (`StatusLine`'s "Reconnecting"),
 //! "Catching up…", the errors.
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, PaneExt as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::fonts;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -37,6 +37,13 @@ pub(crate) fn screen(
             ..
         }
     );
+    // A page that isn't drawn (no data yet, or not ported) is no
+    // `*-main` region (U32): every arm falls back through this.
+    let fell_back = std::cell::Cell::new(false);
+    let placeholder = |route: &Route, c: &Colors| {
+        fell_back.set(true);
+        self::placeholder(route, c)
+    };
     let content = match route {
         Route::Workspace {
             page: WorkspacePage::Chat { .. },
@@ -138,7 +145,7 @@ pub(crate) fn screen(
         .flex_1()
         .min_h_0()
         .child(content);
-    if scrolls_itself {
+    let screen = if scrolls_itself {
         screen.into_any_element()
     } else {
         // A control or field Tab focuses is scrolled into view (U22k2f),
@@ -148,6 +155,11 @@ pub(crate) fn screen(
             .overflow_y_scroll()
             .scroll_focus_into_view(&scroll)
             .into_any_element()
+    };
+    // The page's `<main data-pane-name="…-main">` (U32).
+    match crate::pane_labels::page_pane(route).filter(|_| !fell_back.get()) {
+        Some(name) => screen.pane(name).into_any_element(),
+        None => screen,
     }
 }
 
@@ -170,7 +182,7 @@ fn with_status_line(this: &Shell, chat: AnyElement) -> AnyElement {
             .flex_1()
             .min_h_0()
             .size_full()
-            .child(status)
+            .child(status.pane("chat-header"))
             .child(chat)
             .into_any_element(),
         None => chat,
@@ -211,12 +223,21 @@ fn with_rail(this: &Shell, chat: AnyElement, cx: &App) -> AnyElement {
                     .child(chat),
             )
             .child(
-                rail.clone().cached(
-                    StyleRefinement::default()
-                        .w(px(rail.read(cx).width()))
-                        .h_full()
-                        .flex_none(),
-                ),
+                // Uncached while the pane-name overlay is open (U32): a
+                // reused prepaint doesn't report the cards' bounds.
+                if this.pane_labels_open() {
+                    rail.clone().into_any_element()
+                } else {
+                    rail.clone()
+                        .cached(
+                            StyleRefinement::default()
+                                .w(px(rail.read(cx).width()))
+                                .h_full()
+                                .flex_none(),
+                        )
+                        .into_any_element()
+                }
+                .pane("right-rail"),
             )
             .into_any_element(),
         None => chat,
@@ -389,7 +410,7 @@ fn chat(this: &Shell, c: &Colors, window: &Window, cx: &mut Context<Shell>) -> A
     if !state.is_live_chat() || this.has_transcript(&tab.id) {
         let transcript = this.chat_view(&tab.id);
         let prompts = this.chat_prompts(&tab.id);
-        return div()
+        let chat = div()
             .debug_selector(|| "chat-session".into())
             .relative()
             .flex()
@@ -413,26 +434,41 @@ fn chat(this: &Shell, c: &Colors, window: &Window, cx: &mut Context<Shell>) -> A
             .children(crate::chat_surface_banners::todos_banner_el(
                 this, &tab.id, cx,
             ))
-            .children(crate::chat_surface_banners::feedback_banner_el(
-                this, window, cx,
-            ))
-            .children(crate::chat_surface_banners::opus_overload_el(
-                this, &tab.id, cx,
-            ))
-            .children(crate::chat_surface_banners::long_context_credits_el(
-                this, &tab.id, cx,
-            ))
-            .children(crate::chat_surface_banners::auth_failed_el(
-                this, &tab.id, cx,
-            ))
-            .children(crate::chat_surface_banners::token_expiring_el(
-                this, &tab.id, cx,
-            ))
+            .children(
+                crate::chat_surface_banners::feedback_banner_el(this, window, cx)
+                    .map(|e| e.pane("feedback-banner")),
+            )
+            .children(
+                crate::chat_surface_banners::opus_overload_el(this, &tab.id, cx)
+                    .map(|e| e.pane("opus-overload-nudge")),
+            )
+            .children(
+                crate::chat_surface_banners::long_context_credits_el(this, &tab.id, cx)
+                    .map(|e| e.pane("long-context-credits")),
+            )
+            .children(
+                crate::chat_surface_banners::auth_failed_el(this, &tab.id, cx)
+                    .map(|e| e.pane("auth-failed")),
+            )
+            .children(
+                crate::chat_surface_banners::token_expiring_el(this, &tab.id, cx)
+                    .map(|e| e.pane("token-expiring")),
+            )
             // The notice panels (U04m), then SkippedSessionNotice and
             // ClearedFromBanner (U04j, U07j).
             .children(crate::chat_banners::notice_panels_el(this, &tab.id, cx))
             .children(crate::chat_banners::skipped_notice_el(this, &tab.id, cx))
-            .children(crate::chat_banners::cleared_banner_el(this, &tab.id, cx))
+            .children(crate::chat_banners::cleared_banner_el(this, &tab.id, cx));
+        // `<div data-pane-name="message-list" className="flex flex-1
+        // flex-col overflow-hidden">` (ChatSurface.tsx:2690-2910): the
+        // search and the transcript over the bottom banners and the
+        // composer (U32). Laid out as before: the transcript takes what
+        // the banners leave.
+        let message_list = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
             .child(
                 div()
                     .flex()
@@ -453,10 +489,14 @@ fn chat(this: &Shell, c: &Colors, window: &Window, cx: &mut Context<Shell>) -> A
             .children(crate::limits::cap_banner_el(this, cx))
             .children(crate::chat_banners::resume_offer_el(this, cx))
             .children(crate::chat_banners::context_banner_el(this, cx))
-            .children(crate::chat_surface_banners::session_recap_el(
-                this, &tab.id, cx,
-            ))
-            .children(this.composer())
+            .children(
+                crate::chat_surface_banners::session_recap_el(this, &tab.id, cx)
+                    .map(|e| e.pane("session-recap")),
+            )
+            .children(this.composer().map(|c| c.pane("composer")))
+            .pane("message-list");
+        return chat
+            .child(message_list)
             .children(prompts.map(|p| p.overlays))
             // The whole chat is the composer's drop zone (U07c4).
             .map(|d| crate::composer_host::drop_zone(this, d, cx))
