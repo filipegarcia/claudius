@@ -182,7 +182,7 @@ export function hookEventGetsDurablePill(event: string, failed: boolean): boolea
  * Absent (the default) keeps the historical fail-open behaviour. CC 2.1.328
  * adds it to `mcp_tool` hooks too (see {@link handlerSupportsOnFailure}).
  */
-export type HookOnFailure = "block";
+export type HookOnFailure = "block" | "continue";
 
 export type HookHandler =
   | { type: "command"; command: string; timeout?: number; async?: boolean; asyncRewake?: boolean; once?: boolean; if?: string; onFailure?: HookOnFailure }
@@ -288,6 +288,17 @@ export function handlerTypeAllowed(type: HandlerType, event: HookEvent): boolean
  */
 export function handlerSupportsOnFailure(type: HandlerType): type is "command" | "http" | "mcp_tool" {
   return type === "command" || type === "http" || type === "mcp_tool";
+}
+
+/**
+ * CC 2.1.353 — "Changed `mcp_tool` hooks to block the action they guard in
+ * some cases when their server's connection or session is lost; set
+ * `"onFailure": "continue"` on the hook to let the action go ahead". For
+ * `mcp_tool`, leaving `onFailure` out no longer means fail-open, so
+ * `"continue"` is a value worth writing explicitly.
+ */
+export function handlerContinuesOnFailure(h: HookHandler): boolean {
+  return handlerSupportsOnFailure(h.type) && "onFailure" in h && h.onFailure === "continue";
 }
 
 /** Whether a saved handler is configured fail-closed (`onFailure: "block"`). */
