@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use claudius_gpui_theme::ThemeName;
 use claudius_schedule::ScheduleData;
-use claudius_schedule::fixture::{Call, DEMO_NOW, FixtureScheduleData, Gate};
+use claudius_schedule::fixture::{Call, DEMO_NOW, DEMO_WORKSPACE, FixtureScheduleData, Gate};
 use claudius_schedule::page::{Confirm, SchedulePage};
 use claudius_schedule::view::{Field, ScheduleEvent, ScheduleScreen};
 use gpui::{
@@ -66,7 +66,9 @@ fn open(app: &mut TestAppContext, data: FixtureScheduleData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| s.sync(true, ThemeName::Dark, cx));
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_WORKSPACE), ThemeName::Dark, cx)
+        });
     });
     let mut ui = Ui {
         screen,
@@ -458,7 +460,7 @@ fn cancelling_a_loop_and_the_polls() {
     // Leaving the route stops the clocks.
     let screen = ui.screen.clone();
     ui.cx.update(|_, cx| {
-        screen.update(cx, |s, cx| s.sync(false, ThemeName::Dark, cx));
+        screen.update(cx, |s, cx| s.sync(None, ThemeName::Dark, cx));
     });
     ui.settle();
     assert!(!ui.drawn("schedule-header"));
@@ -467,7 +469,9 @@ fn cancelling_a_loop_and_the_polls() {
     assert_eq!(ui.data.calls().len(), calls);
     // Coming back reads everything again.
     ui.cx.update(|_, cx| {
-        screen.update(cx, |s, cx| s.sync(true, ThemeName::Dark, cx));
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_WORKSPACE), ThemeName::Dark, cx)
+        });
     });
     ui.settle();
     assert!(ui.data.calls().len() > calls);
@@ -632,8 +636,9 @@ fn coming_back_to_the_page_opens_its_aside_at_the_top() {
     let top = |ui: &mut Ui| ui.cx.debug_bounds("schedule-loops").unwrap().origin.y;
     let screen = ui.screen.clone();
     let shown = |ui: &mut Ui, shown: bool| {
+        let workspace = shown.then_some(DEMO_WORKSPACE);
         ui.cx
-            .update(|_, cx| screen.update(cx, |s, cx| s.sync(shown, ThemeName::Dark, cx)));
+            .update(|_, cx| screen.update(cx, |s, cx| s.sync(workspace, ThemeName::Dark, cx)));
         ui.settle();
     };
     let scroll = ui.screen(|s| s.aside_scroll().clone());
@@ -655,7 +660,7 @@ fn coming_back_to_the_page_opens_its_aside_at_the_top() {
     assert!(!ui.drawn("schedule-loops"));
     let at_mount = ui.cx.update(|_, cx| {
         screen.update(cx, |s, cx| {
-            s.sync(true, ThemeName::Dark, cx);
+            s.sync(Some(DEMO_WORKSPACE), ThemeName::Dark, cx);
             s.aside_scroll().offset().y
         })
     });
@@ -671,6 +676,117 @@ fn coming_back_to_the_page_opens_its_aside_at_the_top() {
     ui.settle();
     assert_eq!(top(&mut ui), at_top - past);
     assert!(ui.drawn("schedule-jobs-header-slot"));
+}
+
+/// Another workspace's `/schedule` is a new page (U21p6d1), as the TS's
+/// switch loads a new document (`select`, useWorkspaces.ts:157-181), though
+/// the page reads nothing per workspace (`/api/schedule` and its loops,
+/// page.tsx:110, :188): the selected job and run, the run's stream and the
+/// runs poll, the form with its effort list, the discard confirm and the
+/// aside's offset start over, and the jobs and loops are read again. The
+/// same workspace's frames keep all of it.
+#[test]
+fn another_workspace_s_page_starts_over() {
+    const OTHER: &str = "wks_7b41e05c92aa";
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    let screen = ui.screen.clone();
+    let on = |ui: &mut Ui, workspace: &'static str| {
+        ui.cx.update(|_, cx| {
+            screen.update(cx, |s, cx| s.sync(Some(workspace), ThemeName::Dark, cx))
+        });
+        ui.settle();
+    };
+    let reads = |ui: &mut Ui| {
+        (
+            ui.count(|c| matches!(c, Call::Jobs)),
+            ui.count(|c| matches!(c, Call::Loops)),
+        )
+    };
+
+    // A job and its live run (streamed, the runs polled), the form with a
+    // name and its effort list open, and the aside scrolled (in a short
+    // window, where it overflows).
+    ui.click("schedule-job-job-deps");
+    ui.click("schedule-run-run-p2");
+    ui.click("schedule-new");
+    ui.fill(Field::Name, "half typed");
+    ui.click("schedule-effort-select");
+    ui.cx.simulate_resize(size(px(1400.), px(200.)));
+    ui.settle();
+    let scroll = ui.screen(|s| s.aside_scroll().clone());
+    let past = px(f32::from(ui.cx.debug_bounds("schedule-loops").unwrap().size.height) + 20.);
+    scroll.set_offset(gpui::point(px(0.), -past));
+    ui.settle();
+    let read = reads(&mut ui);
+    let carried = |ui: &mut Ui| {
+        assert_eq!(
+            ui.page(|p| p.active_id.clone()).as_deref(),
+            Some("job-deps")
+        );
+        assert_eq!(
+            ui.page(|p| p.active_run_id.clone()).as_deref(),
+            Some("run-p2")
+        );
+        assert!(ui.screen(ScheduleScreen::streaming), "the stream");
+        assert!(ui.screen(ScheduleScreen::polling_runs), "the runs poll");
+        assert_eq!(
+            ui.page(|p| p.form.as_ref().map(|f| f.fields.name.clone())),
+            Some("half typed".into())
+        );
+        assert!(ui.screen(ScheduleScreen::effort_open), "the effort list");
+        assert_eq!(scroll.offset().y, -past, "the aside");
+    };
+    carried(&mut ui);
+    // The same workspace's frames: the same page, nothing read again.
+    on(&mut ui, DEMO_WORKSPACE);
+    on(&mut ui, DEMO_WORKSPACE);
+    carried(&mut ui);
+    assert_eq!(reads(&mut ui), read);
+
+    // Another workspace's: a new page, its aside at the top before any
+    // frame (one would clamp the offset by itself).
+    let at_mount = ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.sync(Some(OTHER), ThemeName::Dark, cx);
+            s.aside_scroll().offset().y
+        })
+    });
+    assert_eq!(at_mount, px(0.));
+    ui.settle();
+    assert_eq!(reads(&mut ui), (read.0 + 1, read.1 + 1));
+    assert_eq!(
+        ui.page(|p| p.active_id.clone()).as_deref(),
+        Some("job-digest"),
+        "the first job, as on a new page"
+    );
+    assert_eq!(ui.page(|p| p.active_run_id.clone()), None);
+    assert!(!ui.screen(ScheduleScreen::streaming), "the stream");
+    assert!(!ui.screen(ScheduleScreen::polling_runs), "the runs poll");
+    assert!(ui.page(|p| p.form.is_none()), "the form");
+    assert!(!ui.screen(ScheduleScreen::effort_open), "the effort list");
+    assert_eq!(scroll.offset().y, px(0.), "the aside");
+    ui.cx.simulate_resize(size(px(1400.), px(1200.)));
+    ui.settle();
+    assert!(!ui.drawn("schedule-form"));
+    assert!(!ui.drawn("schedule-effort-select-list"));
+    assert!(ui.drawn("schedule-detail"));
+    assert!(!ui.drawn("schedule-transcript"));
+
+    // The discard confirm over a dirty form: kept by a frame, gone with
+    // the page.
+    ui.click("schedule-new");
+    ui.fill(Field::Name, "x");
+    ui.click("schedule-form-cancel");
+    assert!(ui.drawn("schedule-confirm"));
+    on(&mut ui, OTHER);
+    assert!(ui.drawn("schedule-confirm"));
+    assert_eq!(ui.page(|p| p.confirm.clone()), Some(Confirm::Discard));
+    on(&mut ui, DEMO_WORKSPACE);
+    assert!(!ui.drawn("schedule-confirm"));
+    assert_eq!(ui.page(|p| p.confirm.clone()), None);
+    assert!(!ui.drawn("schedule-form"));
+    assert_eq!(reads(&mut ui), (read.0 + 2, read.1 + 2));
 }
 
 #[test]

@@ -432,6 +432,12 @@ impl WorkspacePage {
         });
     }
 
+    /// The workspace the form was last filled for (`hydratedFor`,
+    /// page.tsx:101-102): the page's own, kept while the list loads.
+    pub fn hydrated_for(&self) -> Option<&str> {
+        self.hydrated_for.as_deref()
+    }
+
     /// Types into a field (`onChange`).
     pub fn set_field(&mut self, field: Field, text: &str) {
         let t = text.to_owned();

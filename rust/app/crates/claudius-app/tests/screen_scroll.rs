@@ -440,6 +440,109 @@ fn every_route_under_screen_scrolls_by_wheel_when_taller_than_viewport() {
     );
 }
 
+/// The fixture's second workspace (`scratch`).
+const W2: &str = "wks_7b41e05c92aa";
+
+/// Returns that still come back scrolled, as `(route, how, task)`: a
+/// ratchet, so a listed return that comes back at the top fails too.
+/// Empty since U21p6d1, U21p6i, U21p6j and U21p6k.
+const STILL_KEPT: &[(&str, &str, &str)] = &[];
+
+fn go(shell: &Entity<Shell>, cx: &mut VisualTestContext, url: &str) {
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.open_url(url, cx)));
+    cx.settle();
+}
+
+/// Wheels `case`'s scroller three times; whether its probe moved.
+fn scroll_away(cx: &mut VisualTestContext, case: &Case, top: Pixels) -> bool {
+    for _ in 0..3 {
+        let over = cx.bounds(case.wheel_over);
+        wheel(cx, over, case.dy);
+    }
+    !cx.drawn(case.probe) || cx.bounds(case.probe).top() != top
+}
+
+/// U21p6h: the browser mounts a new page on a return to a route (a link or
+/// Back) and onto another workspace's page, so its scroll box opens where
+/// a fresh page does: each `#screen` route, scrolled, left for another
+/// route and come back to, draws its probe where it was first drawn (U21p6,
+/// U21p6a-g). Routes that don't scroll here are the test above's failures,
+/// not this one's. Files' aside isn't a `#screen` case (its own test is
+/// `claudius-files`' `coming_back_to_the_page_opens_the_aside_at_the_top`).
+#[test]
+fn every_route_under_screen_comes_back_where_a_new_page_opens() {
+    let mut kept = Vec::new();
+    let mut skipped = Vec::new();
+    for case in cases() {
+        let mut app = app();
+        let (shell, mut cx, _tmp) = open(&mut app, case.mode, case.viewport);
+        let cx = &mut cx;
+        // The page left for, and its probe where its fresh page draws it.
+        let (leave, leave_probe) = if case.url == "/settings" {
+            ("/usage", "usage-account")
+        } else {
+            ("/settings", "settings-search")
+        };
+        go(&shell, cx, leave);
+        let leave_top = cx.bounds(leave_probe).top();
+        let name = case.name;
+        let probe = case.probe;
+        let check = |cx: &mut VisualTestContext, how: &'static str, top: Pixels| {
+            let now = cx.drawn(probe).then(|| cx.bounds(probe).top());
+            now.is_none_or(|now| (f32::from(now) - f32::from(top)).abs() > 0.5)
+                .then(|| (name, how, format!("{now:?}, fresh {top:?}")))
+        };
+        go(&shell, cx, &case.url);
+        if !cx.drawn(case.probe) {
+            skipped.push(format!("{}: probe not drawn", case.name));
+            continue;
+        }
+        let top = cx.bounds(case.probe).top();
+        if !scroll_away(cx, &case, top) {
+            skipped.push(format!("{}: didn't scroll", case.name));
+            continue;
+        }
+        // Away by a link, which opens where its fresh page does, and back
+        // by a link.
+        go(&shell, cx, leave);
+        let now = cx.drawn(leave_probe).then(|| cx.bounds(leave_probe).top());
+        if now != Some(leave_top) {
+            let seen = format!("{leave}: {now:?}, fresh {leave_top:?}");
+            kept.push((case.name, "carried", seen));
+        }
+        go(&shell, cx, &case.url);
+        kept.extend(check(cx, "link", top));
+        // Away by a link, and back by Back.
+        scroll_away(cx, &case, top);
+        go(&shell, cx, leave);
+        cx.update(|_, cx| shell.update(cx, |s, cx| s.update_state(cx, |st| st.back())));
+        cx.settle();
+        kept.extend(check(cx, "back", top));
+        // Onto another workspace's page, measured against its fresh page.
+        let prefix = format!("/{W1}/");
+        if let Some(rest) = case.url.strip_prefix(&prefix) {
+            let other = format!("/{W2}/{rest}");
+            go(&shell, cx, &other);
+            if !cx.drawn(case.probe) {
+                skipped.push(format!("{}: probe not drawn on {W2}", case.name));
+                continue;
+            }
+            let other_top = cx.bounds(case.probe).top();
+            go(&shell, cx, &case.url);
+            scroll_away(cx, &case, top);
+            go(&shell, cx, &other);
+            kept.extend(check(cx, "switch", other_top));
+        }
+    }
+    eprintln!("skipped: {skipped:#?}");
+    let got: Vec<(&str, &str)> = kept.iter().map(|(n, h, _)| (*n, *h)).collect();
+    let want: Vec<(&str, &str)> = STILL_KEPT.iter().map(|(n, h, _)| (*n, *h)).collect();
+    assert_eq!(
+        got, want,
+        "returns that came back scrolled (route, how, drawn top): {kept:#?}"
+    );
+}
+
 /// Tabbing to an off-screen pressable control inside `#screen` scrolls
 /// `#screen` to bring it into view (U22k2f).
 #[test]

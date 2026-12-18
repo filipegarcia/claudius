@@ -21,6 +21,11 @@ use crate::types::{Job, LoopItem, Run};
 /// The demo's "now": 2026-12-06 14:30:00 UTC.
 pub const DEMO_NOW: f64 = 1_796_567_400_000.0;
 
+/// The workspace the tests and the screenshots show the page on
+/// ([`crate::ScheduleScreen::sync`]): the shell fixture's first one. The
+/// page reads nothing per workspace.
+pub const DEMO_WORKSPACE: &str = "wks_3f2a9c81d0e4";
+
 /// A request the page made.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {

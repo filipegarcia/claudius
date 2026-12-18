@@ -2,8 +2,9 @@
 //! [`PermissionsData`]. The host keeps one and tells it the workspace
 //! whenever the route shows the page ([`PermissionsScreen::sync`]: `None`
 //! unmounts it, as leaving the route does, so coming back reads everything
-//! again); the page's rules are [`PermissionsPage`]'s, and this carries
-//! out its [`Out`]s and draws its state.
+//! again, and another workspace's root mounts a new page: either opens its
+//! body at the top, U21p6i); the page's rules are [`PermissionsPage`]'s,
+//! and this carries out its [`Out`]s and draws its state.
 //!
 //! Where GPUI draws differently from the browser:
 //! - the checkboxes are drawn boxes (the accent when on, faded while
@@ -153,6 +154,12 @@ impl PermissionsScreen {
     /// The route's workspace root (`None` off the page): mounts the page
     /// over a new cwd, unmounts it off the route; the same cwd again
     /// changes nothing.
+    ///
+    /// A mount is a new page, as the browser's: another workspace's page
+    /// is a new document in the TS (`select`, useWorkspaces.ts:157-181),
+    /// and coming back to the route a new React page. So its body opens at
+    /// the top (the body's scroll handle is the mount's, see `render`) and
+    /// its Auto mode textareas at their `rows={4}` (U21p6i).
     pub fn sync(&mut self, cwd: Option<String>, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
@@ -176,6 +183,9 @@ impl PermissionsScreen {
                     generation: self.generation,
                 });
                 self.inputs = None;
+                // The new page's Auto mode tab counts its mounts from 1
+                // again: a drag of the last page's would match it.
+                self.auto_heights = (0, Heights::default());
                 self.run(outs, cx);
                 cx.notify();
             }
@@ -605,6 +615,7 @@ impl Render for PermissionsScreen {
             return root;
         };
         let p = m.page.clone();
+        let generation = m.generation;
         let width = window.viewport_size().width;
         let lg = width >= px(1024.);
         let sm = width >= px(640.);
@@ -629,8 +640,12 @@ impl Render for PermissionsScreen {
         let dialog = self.dialog(cx);
         // A control or field Tab focuses is scrolled into view (U22k2d1),
         // as a browser does in the TS's `overflow-y-auto` body
-        // (page.tsx:142).
-        let body_scroll = scroll::area_handle("permissions-scroll-handle", window, cx);
+        // (page.tsx:142). The handle is the mount's (U21p6i): another
+        // workspace's page (a new cwd) is drawn in the next frame with no
+        // frame off the route between, so a handle kept by name would
+        // keep the last page's offset; the frames of one page keep it.
+        let body_scroll =
+            scroll::area_handle(("permissions-scroll-handle", generation), window, cx);
         root.child(self.header(&p, &c, cx))
             .children(p.save_error.clone().map(save_banner))
             .child(

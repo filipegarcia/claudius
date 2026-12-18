@@ -27,7 +27,7 @@ mod shots {
 
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use claudius_schedule::ScheduleData;
-    use claudius_schedule::fixture::{DEMO_NOW, FixtureScheduleData, Gate};
+    use claudius_schedule::fixture::{DEMO_NOW, DEMO_WORKSPACE, FixtureScheduleData, Gate};
     use claudius_schedule::page::{FieldId, SchedulePage};
     use claudius_schedule::view::{Field, ScheduleScreen};
     use claudius_select::Answer;
@@ -317,7 +317,7 @@ mod shots {
                 },
             )
         })?;
-        cx.update(|cx| screen.update(cx, |s, cx| s.sync(true, theme, cx)));
+        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(DEMO_WORKSPACE), theme, cx)));
         draw(&mut cx, handle)?;
         for f in &scene.steps {
             cx.update_window(handle, |_, window, cx| {

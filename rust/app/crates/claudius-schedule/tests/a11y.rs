@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use claudius_a11y::{Live, Role, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_schedule::ScheduleData;
-use claudius_schedule::fixture::{Call, DEMO_NOW, FixtureScheduleData};
+use claudius_schedule::fixture::{Call, DEMO_NOW, DEMO_WORKSPACE, FixtureScheduleData};
 use claudius_schedule::page::{Confirm, SchedulePage};
 use claudius_schedule::view::{Field, ScheduleEvent, ScheduleScreen};
 use gpui::{
@@ -95,7 +95,9 @@ fn open(app: &mut TestAppContext, data: FixtureScheduleData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| s.sync(true, ThemeName::Dark, cx));
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_WORKSPACE), ThemeName::Dark, cx)
+        });
         screen
     });
     let mut ui = Ui {

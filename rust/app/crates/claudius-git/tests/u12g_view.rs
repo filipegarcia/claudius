@@ -1,8 +1,8 @@
 //! U12g / U12i on the Git page in a headless window (`TestAppContext`,
 //! CoreText) over the fixture, under GPUI Kit's `Root` as the app's windows
 //! are (the window's text selection and ⌘C live there): the three drag
-//! handles resize and store their sizes when the TS does and are named
-//! separators, the busy icons spin (asking for frames only while shown),
+//! handles resize and store their sizes when the TS does, until the
+//! pointer's last button is up (U12g2), and are named separators, the busy icons spin (asking for frames only while shown),
 //! the `/git/file` page's Refresh too, a drag over the console's output or
 //! the read-only diff selects text that ⌘C copies, and Tab in the editor
 //! types two spaces over the selection while the commit box's Tab leaves
@@ -25,9 +25,9 @@ use claudius_git::page::{GitPage, Scope};
 use claudius_git::view::{GitEvent, GitScreen, Prefs};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
-    AppContext as _, Bounds, CursorStyle, Entity, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke,
-    Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, TestAppContext,
-    TestDispatcher, VisualTestContext, WindowOptions, point, px, size,
+    AppContext as _, Bounds, CursorStyle, Entity, FocusHandle, InputEvent as _, KeyDownEvent,
+    KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
+    TestAppContext, TestDispatcher, VisualTestContext, WindowOptions, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use gpui_kit::accesskit::Orientation;
@@ -562,27 +562,414 @@ fn the_handles_redraw_the_page_as_they_are_held_and_let_go() {
     assert!(!ui.drawn("commit-box-resizer-held"));
 }
 
+// ---- U12g2: the pointer's last button ends a drag --------------------------
+//
+// Each handle captures the pointer (`onPointerDown` + `setPointerCapture`,
+// page.tsx:190-194, CommitBox.tsx:137-146, GitConsole.tsx:110-114) and ends
+// at `onPointerUp` / `onPointerCancel` (page.tsx:204-211, CommitBox.tsx
+// :154-160, GitConsole.tsx:122-126), with no `e.button` test. Under the
+// capture a second button's press and release are chorded `pointermove`s;
+// `pointerup` comes with the last button up.
+
+/// The three handles, as the tests below walk them.
+#[derive(Clone, Copy, Debug)]
+enum Handle {
+    Panel,
+    CommitBox,
+    Console,
+}
+
+const HANDLES: [Handle; 3] = [Handle::Panel, Handle::CommitBox, Handle::Console];
+
+impl Handle {
+    fn id(self) -> &'static str {
+        match self {
+            Handle::Panel => "git-panel-resizer",
+            Handle::CommitBox => "commit-box-resizer",
+            Handle::Console => "git-console-resizer",
+        }
+    }
+
+    fn held(self) -> String {
+        format!("{}-held", self.id())
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Handle::Panel => "claudius.git.changesPanelWidth",
+            Handle::CommitBox => "claudius.git.commitBoxHeight",
+            Handle::Console => "claudius.git.consoleHeight",
+        }
+    }
+
+    /// `d` px from `from` the way that grows it: right for the seam, up
+    /// for the strips.
+    fn along(self, from: Point<Pixels>, d: f32) -> Point<Pixels> {
+        match self {
+            Handle::Panel => point(from.x + px(d), from.y),
+            _ => point(from.x, from.y - px(d)),
+        }
+    }
+
+    /// The size a drag from `start` reaches `d` px along, clamped.
+    fn grown(self, start: f64, d: f64) -> f64 {
+        use claudius_git::resize::{commit_box_drag, console_drag, panel_drag};
+        match self {
+            Handle::Panel => panel_drag(start, 0., d),
+            Handle::CommitBox => commit_box_drag(start, 0., -d),
+            Handle::Console => console_drag(start, 0., -d),
+        }
+    }
+
+    /// Whether it's stored on the release (the console: on every change).
+    fn stored_on_release(self) -> bool {
+        !matches!(self, Handle::Console)
+    }
+}
+
+/// The page with `h` on screen (the console opened for its strip) and the
+/// size its drag starts from.
+fn open_for(app: &mut TestAppContext, h: Handle) -> (Ui, f64) {
+    let mut ui = open(app);
+    let start = match h {
+        Handle::Panel => ui.page(|p| p.panel_width),
+        Handle::CommitBox => f64::from(self::h(ui.bounds("commit-message"))),
+        Handle::Console => {
+            ui.click("git-console-toggle");
+            ui.page(|p| p.console.height)
+        }
+    };
+    (ui, start)
+}
+
+impl Ui {
+    fn down_with(&mut self, at: Point<Pixels>, button: MouseButton) {
+        self.cx.simulate_mouse_down(at, button, Modifiers::none());
+        self.settle();
+    }
+
+    fn up_with(&mut self, at: Point<Pixels>, button: MouseButton) {
+        self.cx.simulate_mouse_up(at, button, Modifiers::none());
+        self.settle();
+    }
+
+    fn move_with(&mut self, at: Point<Pixels>, button: Option<MouseButton>) {
+        self.cx.simulate_mouse_move(at, button, Modifiers::none());
+        self.settle();
+    }
+
+    /// `h`'s size now (the commit box's is `None` until a drag sets it).
+    fn size_of(&mut self, h: Handle) -> Option<f64> {
+        self.page(|p| match h {
+            Handle::Panel => Some(p.panel_width),
+            Handle::CommitBox => p.commit_box_height,
+            Handle::Console => Some(p.console.height),
+        })
+    }
+
+    /// How many times `key` has been stored since the page opened.
+    fn stores(&self, key: &str) -> usize {
+        self.events()
+            .iter()
+            .filter(|e| matches!(e, GitEvent::Store { key: k, .. } if k == key))
+            .count()
+    }
+}
+
 #[test]
-fn any_buttons_release_ends_the_drag_as_it_ends_gpuis() {
-    // GPUI cancels its drag on any button's release, so the handle lets go
-    // there too, rather than stay lit with no move reaching it (Chromium
-    // keeps the capture until the last button is up: a deviation).
+fn a_second_buttons_press_and_release_keep_the_drag_until_the_first_is_up() {
+    // Replaces U12g's `any_buttons_release_ends_the_drag_as_it_ends_gpuis`,
+    // which asserted the old rule. A right or middle press and release
+    // while the left is held are `pointermove`s: the drag goes on, nothing
+    // is stored, and the left button's release is the `pointerup`.
+    for h in HANDLES {
+        for chord in [MouseButton::Right, MouseButton::Middle] {
+            let mut app = app();
+            let (mut ui, start) = open_for(&mut app, h);
+            let what = format!("{h:?}, {chord:?}");
+            let from = ui.bounds(h.id()).center();
+            let stores = ui.stores(h.key());
+            ui.down_with(from, MouseButton::Left);
+            // Followed from the first move (`onPointerMove`), under GPUI's
+            // 2 px drag threshold; no shield yet.
+            ui.move_with(h.along(from, 1.), Some(MouseButton::Left));
+            assert_eq!(ui.size_of(h), Some(h.grown(start, 1.)), "{what}");
+            assert!(!ui.drawn("git-strip-shield"), "{what}");
+            ui.move_with(h.along(from, 30.), Some(MouseButton::Left));
+            assert_eq!(ui.size_of(h), Some(h.grown(start, 30.)), "{what}");
+            assert!(ui.drawn("git-strip-shield"), "{what}");
+            ui.down_with(h.along(from, 30.), chord);
+            assert!(ui.drawn(&h.held()), "{what}: the chord's press");
+            ui.up_with(h.along(from, 30.), chord);
+            assert_eq!(ui.drag_cursor(), None, "{what}: GPUI cancelled its drag");
+            assert!(ui.drawn(&h.held()), "{what}: still held");
+            assert!(ui.drawn("git-strip-shield"), "{what}: the shield stays");
+            let changes = if h.stored_on_release() { 0 } else { 2 };
+            assert_eq!(ui.stores(h.key()) - stores, changes, "{what}: no store");
+            ui.move_with(h.along(from, 70.), Some(MouseButton::Left));
+            assert_eq!(
+                ui.size_of(h),
+                Some(h.grown(start, 70.)),
+                "{what}: still followed"
+            );
+            ui.up_with(h.along(from, 70.), MouseButton::Left);
+            assert!(!ui.drawn(&h.held()), "{what}: let go");
+            assert!(!ui.drawn("git-strip-shield"), "{what}");
+            assert_eq!(
+                ui.stored(h.key()),
+                Some(claudius_git::types::js_number(h.grown(start, 70.))),
+                "{what}"
+            );
+            assert_eq!(
+                ui.stores(h.key()) - stores,
+                if h.stored_on_release() { 1 } else { 3 },
+                "{what}: stored once, at the release (the console at each change)"
+            );
+            ui.move_with(h.along(from, 100.), Some(MouseButton::Left));
+            assert_eq!(ui.size_of(h), Some(h.grown(start, 70.)), "{what}");
+        }
+    }
+}
+
+#[test]
+fn the_last_button_up_ends_the_drag_whichever_it_is() {
+    // Left down, right down, left up: the pointer still has a button down
+    // (`buttons` 2), so that's a `pointermove`; the right's release is the
+    // `pointerup`.
+    for h in HANDLES {
+        let mut app = app();
+        let (mut ui, start) = open_for(&mut app, h);
+        let from = ui.bounds(h.id()).center();
+        let stores = ui.stores(h.key());
+        ui.down_with(from, MouseButton::Left);
+        ui.move_with(h.along(from, 30.), Some(MouseButton::Left));
+        ui.down_with(h.along(from, 30.), MouseButton::Right);
+        ui.up_with(h.along(from, 30.), MouseButton::Left);
+        assert!(ui.drawn(&h.held()), "{h:?}: the right button is down");
+        if h.stored_on_release() {
+            assert_eq!(ui.stores(h.key()), stores, "{h:?}");
+        }
+        ui.move_with(h.along(from, 60.), Some(MouseButton::Right));
+        assert_eq!(ui.size_of(h), Some(h.grown(start, 60.)), "{h:?}");
+        ui.up_with(h.along(from, 60.), MouseButton::Right);
+        assert!(!ui.drawn(&h.held()), "{h:?}");
+        assert_eq!(
+            ui.stored(h.key()),
+            Some(claudius_git::types::js_number(h.grown(start, 60.))),
+            "{h:?}"
+        );
+        if h.stored_on_release() {
+            assert_eq!(ui.stores(h.key()) - stores, 1, "{h:?}");
+        }
+        // A chord pressed on the handle itself, before any move, is no new
+        // drag: the middle button's release goes on to the left's.
+        let from = ui.bounds(h.id()).center();
+        let start = ui.size_of(h).expect("dragged above");
+        ui.down_with(from, MouseButton::Left);
+        ui.down_with(from, MouseButton::Middle);
+        ui.up_with(from, MouseButton::Middle);
+        assert!(ui.drawn(&h.held()), "{h:?}: the left button is down");
+        ui.move_with(h.along(from, 20.), Some(MouseButton::Left));
+        assert_eq!(ui.size_of(h), Some(h.grown(start, 20.)), "{h:?}");
+        ui.up_with(h.along(from, 20.), MouseButton::Left);
+        assert!(!ui.drawn(&h.held()), "{h:?}");
+    }
+}
+
+#[test]
+fn a_middle_press_drags_a_handle_and_a_right_press_starts_none() {
+    // No `e.button` test in the TS: a middle press captures the pointer
+    // and drags. A right press opens the window's context menu there
+    // (Electron, context-menu.ts:281-339), which takes the gesture; the
+    // native handles have none, and the press starts nothing.
+    for h in HANDLES {
+        let mut app = app();
+        let (mut ui, start) = open_for(&mut app, h);
+        let from = ui.bounds(h.id()).center();
+        let stores = ui.stores(h.key());
+        let notes = ui.notes();
+        ui.down_with(from, MouseButton::Middle);
+        assert!(ui.drawn(&h.held()), "{h:?}");
+        // GPUI's drag takes the left button only: the shield from the press.
+        assert!(ui.drawn("git-strip-shield"), "{h:?}");
+        let seen = notes.get();
+        ui.move_with(h.along(from, 1.), Some(MouseButton::Middle));
+        assert_eq!(ui.size_of(h), Some(h.grown(start, 1.)), "{h:?}");
+        // With no GPUI drag on, GPUI draws a move only when the page asks.
+        assert!(notes.get() > seen, "{h:?}: drawn");
+        ui.move_with(h.along(from, 40.), Some(MouseButton::Middle));
+        assert_eq!(ui.size_of(h), Some(h.grown(start, 40.)), "{h:?}");
+        ui.up_with(h.along(from, 40.), MouseButton::Middle);
+        assert!(!ui.drawn(&h.held()), "{h:?}");
+        assert!(!ui.drawn("git-strip-shield"), "{h:?}");
+        assert_eq!(
+            ui.stored(h.key()),
+            Some(claudius_git::types::js_number(h.grown(start, 40.))),
+            "{h:?}"
+        );
+        if h.stored_on_release() {
+            assert_eq!(ui.stores(h.key()) - stores, 1, "{h:?}");
+        }
+        // A right press on the handle: no hold, no resize, no store.
+        let from = ui.bounds(h.id()).center();
+        let (size, stores) = (ui.size_of(h), ui.stores(h.key()));
+        ui.down_with(from, MouseButton::Right);
+        assert!(!ui.drawn(&h.held()), "{h:?}");
+        ui.move_with(h.along(from, 30.), Some(MouseButton::Right));
+        assert_eq!(ui.size_of(h), size, "{h:?}");
+        ui.up_with(h.along(from, 30.), MouseButton::Right);
+        assert_eq!(ui.stores(h.key()), stores, "{h:?}");
+    }
+}
+
+#[test]
+fn a_move_with_no_button_down_ends_a_hold_whose_release_never_came() {
+    // A native menu's tracking can take the release (gpui-macos
+    // `synthetic_drag`): the next move with no button down is where the
+    // `pointerup` would have been. It resizes nothing itself.
+    for h in HANDLES {
+        let mut app = app();
+        let (mut ui, start) = open_for(&mut app, h);
+        let from = ui.bounds(h.id()).center();
+        ui.down_with(from, MouseButton::Left);
+        ui.move_with(h.along(from, 30.), Some(MouseButton::Left));
+        ui.move_with(h.along(from, 50.), None);
+        assert!(!ui.drawn(&h.held()), "{h:?}");
+        assert!(!ui.drawn("git-strip-shield"), "{h:?}");
+        assert_eq!(ui.size_of(h), Some(h.grown(start, 30.)), "{h:?}");
+        assert_eq!(
+            ui.stored(h.key()),
+            Some(claudius_git::types::js_number(h.grown(start, 30.))),
+            "{h:?}"
+        );
+    }
+}
+
+#[test]
+fn the_held_handle_takes_every_press_in_the_window() {
+    // Chromium sends the captured pointer's button changes to the handle,
+    // so nothing under the pointer reacts to them; the shield, over the
+    // whole window, does that here.
     let mut app = app();
     let mut ui = open(&mut app);
-    let natural = f64::from(h(ui.bounds("commit-message")));
-    let from = ui.bounds("commit-box-resizer").center();
-    ui.drag_to(from, point(from.x, from.y - px(30.)));
-    assert!(ui.drawn("commit-box-resizer-held"));
-    ui.cx
-        .simulate_mouse_up(from, MouseButton::Right, Modifiers::none());
+    let list = row("worktree", LIST);
+    // Over the row's path, clear of its actions at the panel's 200 px.
+    let target = point(px(80.), ui.bounds(&list).center().y);
+    assert_ne!(
+        ui.page(|p| p.selected.as_ref().map(|s| s.path.clone())),
+        Some(LIST.to_owned())
+    );
+    let selected = ui.page(|p| p.selected.clone());
+    // The seam held and dragged to x = 80 (the panel at its 200 px).
+    let seam = ui.bounds("git-panel-resizer").center();
+    ui.down_with(seam, MouseButton::Left);
+    ui.move_with(point(seam.x - px(3.), seam.y), Some(MouseButton::Left));
+    ui.move_with(target, Some(MouseButton::Left));
+    assert_eq!(ui.page(|p| p.panel_width), 200.);
+    assert!(ui.bounds(&list).contains(&target));
+    assert_eq!(
+        ui.bounds("git-strip-shield"),
+        Bounds::new(point(px(0.), px(0.)), size(px(1440.), px(900.)))
+    );
+    // A right press over a row opens no row menu (ChangesList's
+    // `onContextMenu`), with GPUI's drag on and after that release ended it.
+    for _ in 0..2 {
+        ui.down_with(target, MouseButton::Right);
+        assert!(ui.page(|p| p.menu.is_none()));
+        ui.up_with(target, MouseButton::Right);
+        assert!(ui.drawn("git-panel-resizer-held"));
+    }
+    ui.up_with(target, MouseButton::Left);
+    assert!(!ui.drawn("git-panel-resizer-held"));
+    // A middle hold: a left click over the row is a chord, not a click.
+    let seam = ui.bounds("git-panel-resizer").center();
+    ui.down_with(seam, MouseButton::Middle);
+    ui.move_with(target, Some(MouseButton::Middle));
+    ui.down_with(target, MouseButton::Left);
+    ui.up_with(target, MouseButton::Left);
+    assert_eq!(ui.page(|p| p.selected.clone()), selected);
+    assert!(ui.drawn("git-panel-resizer-held"));
+    ui.up_with(target, MouseButton::Middle);
+    assert!(!ui.drawn("git-panel-resizer-held"));
+    assert!(!ui.drawn("git-strip-shield"));
+    // Nothing held: the same presses reach the row.
+    ui.down_with(target, MouseButton::Left);
+    ui.up_with(target, MouseButton::Left);
+    assert_eq!(
+        ui.page(|p| p.selected.as_ref().map(|s| s.path.clone())),
+        Some(LIST.to_owned())
+    );
+    ui.down_with(target, MouseButton::Right);
+    assert!(ui.page(|p| p.menu.is_some()));
+}
+
+#[test]
+fn a_click_on_a_handle_ends_with_its_release_frames_or_none_between() {
+    // The window's listeners are there on every frame: a press and its
+    // release with no frame between (a trackpad's tap sends both at once;
+    // the harness draws after each update, so both go in one) end the hold.
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let at = ui.bounds("commit-box-resizer").center();
+    ui.cx.update(|window, cx| {
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::none(),
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
+    });
     ui.settle();
     assert!(!ui.drawn("commit-box-resizer-held"));
+    // The seam's double click with a frame after each event, as the app
+    // draws them: no shield over a press that hasn't moved, so the second
+    // release lands on the seam (`onDoubleClick`, page.tsx:212-217).
+    let from = ui.bounds("git-panel-resizer").center();
+    ui.down_with(from, MouseButton::Left);
+    ui.move_with(point(from.x + px(80.), from.y), Some(MouseButton::Left));
+    ui.up_with(point(from.x + px(80.), from.y), MouseButton::Left);
+    assert_eq!(ui.page(|p| p.panel_width), 400.);
+    let at = ui.bounds("git-panel-resizer").center();
+    for count in 1..=2 {
+        ui.cx.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: count,
+            first_mouse: false,
+        });
+        ui.settle();
+        assert!(ui.drawn("git-panel-resizer-held"));
+        assert!(!ui.drawn("git-strip-shield"));
+        ui.cx.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: count,
+        });
+        ui.settle();
+    }
+    assert!(!ui.drawn("git-panel-resizer-held"));
+    assert_eq!(ui.page(|p| p.panel_width), 320.);
     assert_eq!(
-        ui.stored("claudius.git.commitBoxHeight"),
-        Some(claudius_git::types::js_number(natural + 30.))
+        ui.stored("claudius.git.changesPanelWidth"),
+        Some("320".into())
     );
-    ui.move_held(point(from.x, from.y - px(80.)));
-    assert_eq!(ui.page(|p| p.commit_box_height), Some(natural + 30.));
 }
 
 #[test]

@@ -1,8 +1,9 @@
 //! [`ScheduleScreen`]: the Schedule page on screen over a [`ScheduleData`].
-//! The host keeps one and tells it whether the route shows the page
-//! ([`ScheduleScreen::sync`]: `false` unmounts it, as leaving the route
-//! does, so coming back reads everything again, with the aside at the
-//! top); the page's rules are
+//! The host keeps one and tells it the route's workspace while the route
+//! shows the page ([`ScheduleScreen::sync`]: `None` unmounts it, as leaving
+//! the route does, so coming back reads everything again, with the aside
+//! at the top; another workspace's page is a new page too); the page's
+//! rules are
 //! [`SchedulePage`]'s, and this carries out its [`Out`]s, runs its clocks
 //! (the 30 s "now", the loops' 1 s tick, the 5 s loops poll and the 2 s
 //! runs poll while a run is live) and draws its state.
@@ -104,6 +105,8 @@ struct Inputs {
 pub const PROMPT_AREA_PX: f32 = 5. * 16. + 2. * 6. + 2.;
 
 struct Mounted {
+    /// The route's workspace: another one's page is a new page.
+    workspace: String,
     page: SchedulePage,
     /// Bumped on each mount: a reply or timer of an earlier mount is
     /// dropped (React's unmount).
@@ -174,22 +177,32 @@ impl ScheduleScreen {
         (self.clock)()
     }
 
-    /// Whether the route shows the page: mounts it (the aside at the top),
-    /// or unmounts it off the route; shown again while mounted changes
-    /// nothing.
-    pub fn sync(&mut self, shown: bool, theme: ThemeName, cx: &mut Context<Self>) {
+    /// The route's workspace while it shows the page (`None` off it):
+    /// mounts the page (the aside at the top), or unmounts it off the
+    /// route. The same workspace again changes nothing; another
+    /// workspace's mounts a new page (U21p6d1), as the TS's switch loads a
+    /// new document (`select`, useWorkspaces.ts:157-181), though the page
+    /// reads nothing per workspace (`/api/schedule` and its loops are the
+    /// server's, page.tsx:110, :188): the selected job, the form, the
+    /// confirm, the effort list and the aside's offset start over, and
+    /// everything is read again.
+    pub fn sync(&mut self, workspace: Option<&str>, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
             cx.notify();
         }
-        if !shown {
+        let Some(workspace) = workspace else {
             if self.mounted.take().is_some() {
                 self.inputs = None;
                 cx.notify();
             }
             return;
-        }
-        if self.mounted.is_some() {
+        };
+        if self
+            .mounted
+            .as_ref()
+            .is_some_and(|m| m.workspace == workspace)
+        {
             return;
         }
         // A new page's aside opens at the top, as the browser mounts a
@@ -214,6 +227,7 @@ impl ScheduleScreen {
             self.every(generation, 5_000, cx, |p, _| p.poll_loops()),
         ];
         self.mounted = Some(Mounted {
+            workspace: workspace.to_owned(),
             page,
             generation,
             _clocks: clocks,

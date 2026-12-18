@@ -1605,20 +1605,15 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
     fn side(st: &Computed, i: usize, origin: u8, position: u8) -> Side {
         Side {
             width: st.border_width[i],
-            line: st.border_line,
-            color: st.border_color,
+            line: st.border_lines[i],
+            color: st.border_colors[i],
             origin,
             position,
         }
     }
     fn wins(a: Side, b: Side) -> bool {
-        let rank = |l: Line| match l {
-            Line::Solid => 2,
-            Line::Dashed => 1,
-            Line::None => 0,
-        };
-        (a.width, rank(a.line), a.origin, a.position)
-            > (b.width, rank(b.line), b.origin, b.position)
+        (a.width, line_rank(a.line), a.origin, a.position)
+            > (b.width, line_rank(b.line), b.origin, b.position)
     }
     fn best(sides: impl IntoIterator<Item = Side>) -> Option<Side> {
         sides
@@ -1700,18 +1695,12 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
             });
             let mut cell = raw.cell.clone();
             let s = &mut cell.style;
+            // Each side is its collapsed edge's (drawn as the cell's own
+            // border when the edges agree, else as strips: see `edges`).
             for (k, e) in edges.iter().enumerate() {
                 s.border_width[k] = e.map_or(0.0, |e| e.width);
-            }
-            // The box's own colour (drawn when the edges agree, see
-            // `edges`): the widest drawn edge's, the bottom first.
-            if let Some(e) = [2, 1, 0, 3]
-                .into_iter()
-                .filter_map(|k| edges[k])
-                .reduce(|a, b| if b.width > a.width { b } else { a })
-            {
-                s.border_color = e.color;
-                s.border_line = e.line;
+                s.border_lines[k] = lines[k].line;
+                s.border_colors[k] = lines[k].color;
             }
             s.radius = [Px::Px(0.0); 4];
             if s.background.is_none() {
@@ -1763,6 +1752,19 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
         style: st,
         columns,
         rows: out_rows,
+    }
+}
+
+/// A collapsed border's style rank (CSS 2.1 §17.6.2.1: "double, solid,
+/// dashed, dotted, ridge, outset, groove, and the lowest: inset"): among
+/// equally wide edges the higher rank wins. Our `Solid` stands for every
+/// style drawn solid, `double` and `ridge` .. `inset` included.
+pub(crate) fn line_rank(l: Line) -> u8 {
+    match l {
+        Line::Solid => 3,
+        Line::Dashed => 2,
+        Line::Dotted => 1,
+        Line::None => 0,
     }
 }
 
@@ -1934,7 +1936,10 @@ mod tests {
         ]) {
             let Node::Box(card) = card else { panic!() };
             assert_eq!(card.style.border_width, [1.0; 4]);
-            assert_eq!(card.style.border_color, Some([0xdd, 0xdd, 0xdd, 255]));
+            assert_eq!(
+                card.style.uniform_border(),
+                Some((Line::Solid, Some([0xdd, 0xdd, 0xdd, 255])))
+            );
             assert_eq!(card.style.radius, [Px::Px(8.0); 4]);
             assert_eq!(card.style.padding, [Px::Px(8.0); 4]);
             assert_eq!(card.style.width, PxSize::Px(120.0));
@@ -2375,9 +2380,16 @@ mod tests {
         // (b has none); bottom: c's dashed 4 beats the row's 2 and a's 1.
         assert_eq!(w(0, 0), [3.0, 1.0, 4.0, 3.0]);
         let a = &tb.rows[0].cells[0].cell.style;
+        // Each side of the cell's own style is its collapsed edge's (U08k).
+        let (k, r, b) = (
+            Some([0, 0, 0, 255]),
+            Some([255, 0, 0, 255]),
+            Some([0, 0, 255, 255]),
+        );
+        assert_eq!(a.border_colors, [k, r, b, k]);
         assert_eq!(
-            (a.border_color, a.border_line),
-            (Some([0, 0, 255, 255]), Line::Dashed)
+            a.border_lines,
+            [Line::Solid, Line::Solid, Line::Dashed, Line::Solid]
         );
         assert_eq!(a.radius, [Px::Px(0.0); 4]);
         // b: top the table's, right the table's, bottom the row's 2 over d's 1.
@@ -2417,6 +2429,58 @@ mod tests {
              <tr><td style=\"border:2px solid #f00\">b</td></tr></table>",
         );
         assert_eq!(table_of(&t).rows[0].cells[0].edges[2], red);
+    }
+
+    /// U08k: among equally wide collapsed edges `dotted` ranks below
+    /// `dashed` and `solid` (CSS 2.1 §17.6.2.1 rule 3), whichever cell
+    /// sits where; a wider dotted edge still beats a narrower solid one.
+    #[test]
+    fn dotted_collapses_below_dashed_and_solid() {
+        assert!(line_rank(Line::Solid) > line_rank(Line::Dashed));
+        assert!(line_rank(Line::Dashed) > line_rank(Line::Dotted));
+        assert!(line_rank(Line::Dotted) > line_rank(Line::None));
+        let pair = |a: &str, b: &str| {
+            let t = tree(&format!(
+                "<table><tr><td style=\"border-right:{a}\">a</td><td style=\"border-left:{b}\">b</td></tr></table>"
+            ));
+            table_of(&t).rows[0].cells[0].edges[1]
+        };
+        let edge = |line, c: [u8; 3]| Edge {
+            line,
+            color: Some([c[0], c[1], c[2], 255]),
+        };
+        let (red, blue) = ([255, 0, 0], [0, 0, 255]);
+        // The left cell would win a tie by position (rule 4): its dotted
+        // edge loses to the right cell's dashed one all the same.
+        assert_eq!(
+            pair("3px dotted red", "3px dashed blue"),
+            edge(Line::Dashed, blue)
+        );
+        assert_eq!(
+            pair("3px dashed red", "3px dotted blue"),
+            edge(Line::Dashed, red)
+        );
+        assert_eq!(
+            pair("2px dotted red", "2px solid blue"),
+            edge(Line::Solid, blue)
+        );
+        // Two dotted edges: the tie goes to the left cell.
+        assert_eq!(
+            pair("2px dotted red", "2px dotted blue"),
+            edge(Line::Dotted, red)
+        );
+        // Width first: a 3 px dotted edge beats a 2 px solid one.
+        assert_eq!(
+            pair("3px dotted red", "2px solid blue"),
+            edge(Line::Dotted, red)
+        );
+        // The cell's own style takes its collapsed edge's line.
+        let t = tree(
+            "<table><tr><td style=\"border-right:3px dotted red\">a</td><td>b</td></tr></table>",
+        );
+        let a = &table_of(&t).rows[0].cells[0].cell.style;
+        assert_eq!(a.border_lines[1], Line::Dotted);
+        assert_eq!(a.border_colors[1], Some([255, 0, 0, 255]));
     }
 
     #[test]
@@ -3356,7 +3420,7 @@ mod tests {
             r#"<div style="border-color:#ff0000"><table style="border-width:2px"><tr><td style="border-width:1px">a</td><td>b</td></tr></table></div>"#,
         );
         let tb = table_of(&t);
-        assert_eq!(tb.style.border_color, Some([255, 0, 0, 255]));
+        assert_eq!(tb.style.border_colors, [Some([255, 0, 0, 255]); 4]);
         // Outer edges come from the table (width 2 > td's 1) -> inherited #ff0000.
         let a = &tb.rows[0].cells[0];
         assert_eq!(a.edges[0].color, Some([255, 0, 0, 255]));
@@ -3371,10 +3435,10 @@ mod tests {
             r#"<div style="color:#ff0000;border-color:currentColor"><table style="color:#0000ff;border-width:1px"><tr><td>a</td></tr></table></div>"#,
         );
         let tb = table_of(&t);
-        assert_eq!(tb.style.border_color, Some([0, 0, 255, 255]));
+        assert_eq!(tb.style.border_colors, [Some([0, 0, 255, 255]); 4]);
         assert_eq!(
-            tb.rows[0].cells[0].cell.style.border_color,
-            Some([0, 0, 255, 255])
+            tb.rows[0].cells[0].cell.style.border_colors,
+            [Some([0, 0, 255, 255]); 4]
         );
 
         // Table with its own border colour keeps it instead of inheriting.
@@ -3382,10 +3446,10 @@ mod tests {
             r#"<div style="border-color:#ff0000"><table style="border:1px solid #00ff00"><tr><td>a</td></tr></table></div>"#,
         );
         let tb = table_of(&t);
-        assert_eq!(tb.style.border_color, Some([0, 255, 0, 255]));
+        assert_eq!(tb.style.border_colors, [Some([0, 255, 0, 255]); 4]);
         assert_eq!(
-            tb.rows[0].cells[0].cell.style.border_color,
-            Some([0, 255, 0, 255])
+            tb.rows[0].cells[0].cell.style.border_colors,
+            [Some([0, 255, 0, 255]); 4]
         );
     }
 }

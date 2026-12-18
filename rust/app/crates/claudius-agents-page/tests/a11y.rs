@@ -274,6 +274,16 @@ fn the_list_s_buttons_are_named_by_their_title_and_their_agent() {
         Some("Run the test suite and triage failures.")
     );
     assert_eq!(row.toggled(), None);
+    // A description cut at two lines is still read whole (U36c2): the
+    // drawn clamp has no node, the row carries the data's text.
+    let long = ui.find("agent-row-project-code-reviewer");
+    assert_eq!(
+        long.description(),
+        Some(
+            "Independent code review on the current branch: reads the diff, \
+             surfaces correctness, performance and API-contract risks."
+        )
+    );
     // An agent without a description has none.
     let mut files = ui.data.files();
     files[0].frontmatter = serde_json::json!({"name": "code-reviewer"});

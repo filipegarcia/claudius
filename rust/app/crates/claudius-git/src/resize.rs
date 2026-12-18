@@ -5,7 +5,8 @@
 //! from where it went down (`setPointerCapture`, so anywhere in the window)
 //! clamped to its limits, and is stored at its own moment: the panel and
 //! the commit box when the pointer comes up, the console on every change
-//! (the page's `useEffect` on `consoleHeight`).
+//! (the page's `useEffect` on `consoleHeight`). The pointer comes up when
+//! its last button does ([`Buttons`], U12g2).
 
 use crate::console::{CONSOLE_MAX, CONSOLE_MIN};
 use crate::types::js_number_of;
@@ -112,6 +113,74 @@ impl Drag {
             Strip::CommitBox => commit_box_drag(self.start_size, self.start, at),
             Strip::Console => console_drag(self.start_size, self.start, at),
         }
+    }
+}
+
+/// A mouse button, as a held handle counts it (U12g2). The back and
+/// forward buttons aren't counted: GPUI also reports a trackpad's swipe as
+/// their press, with no release (gpui-macos `events.rs`, `Swipe`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Left,
+    Middle,
+    Right,
+}
+
+impl Button {
+    /// Its bit in a `PointerEvent`'s `buttons`.
+    fn bit(self) -> u8 {
+        match self {
+            Button::Left => 1,
+            Button::Right => 2,
+            Button::Middle => 4,
+        }
+    }
+
+    /// Whether its press on a handle starts a drag. The TS's `onPointerDown`
+    /// takes any button (no `e.button` test, page.tsx:190-194,
+    /// CommitBox.tsx:137-146, GitConsole.tsx:110-114), so a middle press
+    /// drags too. The right press is the exception in effect: the same
+    /// press opens the window's context menu (Electron's `context-menu`,
+    /// context-menu.ts:281-339; over a handle, Reload / Inspect Element,
+    /// :242-258), whose native menu takes the gesture, so no resize follows
+    /// it. The native app dropped that menu (U18c), and a right press on a
+    /// handle starts nothing.
+    pub fn starts_drag(self) -> bool {
+        self != Button::Right
+    }
+}
+
+/// The buttons down while a handle is held (U12g2): its pointer's
+/// `buttons`. Under `setPointerCapture` a second button's press and
+/// release are chorded-button `pointermove`s to the handle, not
+/// `pointerdown` / `pointerup` (Pointer Events, "chorded button
+/// interactions"), and `pointerup`, which ends the drag (`onPointerUp`),
+/// fires when the last button comes up, whichever it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Buttons(u8);
+
+impl Buttons {
+    /// The press that started the drag.
+    pub fn of(b: Button) -> Self {
+        Buttons(b.bit())
+    }
+
+    /// Another button went down while the handle is held.
+    pub fn down(&mut self, b: Button) {
+        self.0 |= b.bit();
+    }
+
+    /// `b` came up: whether that was the last one down (the `pointerup`).
+    /// A button that was already down before the press (so not counted)
+    /// coming up ends nothing.
+    pub fn up(&mut self, b: Button) -> bool {
+        self.0 &= !b.bit();
+        self.0 == 0
+    }
+
+    /// Whether `b` is down.
+    pub fn has(self, b: Button) -> bool {
+        self.0 & b.bit() != 0
     }
 }
 

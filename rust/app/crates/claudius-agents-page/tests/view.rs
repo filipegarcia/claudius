@@ -226,7 +226,9 @@ fn the_list_shows_the_project_scope_with_models_tools_and_badges() {
 
 /// `line-clamp-2` (page.tsx:440, U36c): a description longer than two
 /// lines in the 288 px list ends its second in "…", after the start of the
-/// text; one that fits is drawn whole, with no "…".
+/// text; one that fits is drawn whole, with no "…". The second line keeps
+/// its own words before the "…", as Chromium draws the TS markup at the
+/// list's 264 px (U36c2; GPUI's own clamp drew "…and API-co…").
 #[test]
 fn a_long_description_ends_its_second_line_in_an_ellipsis() {
     let mut app = app();
@@ -254,6 +256,11 @@ fn a_long_description_ends_its_second_line_in_an_ellipsis() {
     };
 
     let cut = drawn(&mut ui, "code-reviewer");
+    assert_eq!(
+        cut,
+        "Independent code review on the current branch: reads \n\
+         the diff, surfaces correctness, performance and API-\u{2026}"
+    );
     assert_eq!(cut.lines().count(), 2, "{cut:?}");
     let kept = cut
         .strip_suffix('\u{2026}')

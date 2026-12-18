@@ -1,8 +1,11 @@
 //! [`WorkspaceScreen`]: the Workspace settings page on screen over a
 //! [`WorkspacePageData`]. The host keeps one, tells it the route's
 //! workspace each frame ([`WorkspaceScreen::sync`]: `None` unmounts it, as
-//! leaving the route does; coming back, or another workspace's page, opens
-//! the body at the top), draws it as the content area, and handles its
+//! leaving the route does, and another workspace's page starts over, as the
+//! TS's switch loads a new document; a new page opens its body at the top;
+//! a page left with a save or a delete in flight runs it on off screen, as
+//! the TS's unmounted `onSave` / `onDelete` do, U21p6b2), draws it as the
+//! content area, and handles its
 //! [`PageEvent`]s (the Chat link, the list re-read after a save, the
 //! deleted workspace, the TCC acknowledgments to persist). The rules are
 //! [`WorkspacePage`]'s; this sends its [`Out`]s and draws (page.tsx:383):
@@ -68,8 +71,8 @@ use claudius_dialog::{Ids, Look, PageDialog, Spec};
 
 use crate::data::WorkspacePageData;
 use crate::page::{
-    ActiveWorkspace, Field, MODE_UNSET_DESCRIPTION, MODE_UNSET_LABEL, Out, PrefixPreview,
-    WorkspacePage, default_kinds, kind_label, opt_in_kinds,
+    ActiveWorkspace, Field, MODE_UNSET_DESCRIPTION, MODE_UNSET_LABEL, MoveReply, Out,
+    PrefixPreview, WorkspacePage, default_kinds, kind_label, opt_in_kinds,
 };
 
 /// What the page asks its host for.
@@ -111,7 +114,31 @@ pub struct WorkspaceScreen {
     on_route: bool,
     /// The open delete `confirm()`.
     dialog: Option<PageDialog>,
+    /// Bumped when another workspace's page replaces this one, or when the
+    /// route leaves a page with requests out: the requests' replies land on
+    /// the page that asked ([`Self::settle`]).
+    generation: u64,
+    /// The shown page's requests still out.
+    out: usize,
+    /// The pages the route left with requests out, by generation: each runs
+    /// on off screen until its last reply (U21p6b2).
+    left: HashMap<u64, Left>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// A page the route left while a request was out (U21p6b2). The TS's leave
+/// is a client-side unmount (a `<Link>`, page.tsx:388, or Back), and an
+/// `onSave` (page.tsx:168) or `onDelete` (:313) awaiting a reply runs on
+/// after it: its `setState`s are no-ops, but its next requests (the PATCH
+/// after a preview with no sessions or a move, :277; the mark-read calls,
+/// :286-293; the icon upload, :298), the store's own refreshes
+/// (useWorkspaces.ts:213, :222, :257) and `router.push("/")` (:331, the
+/// app router's module-level instance) all still run.
+struct Left {
+    /// The page as it was left: its save run and the form that run sends.
+    page: WorkspacePage,
+    /// Its requests still out.
+    out: usize,
 }
 
 impl EventEmitter<PageEvent> for WorkspaceScreen {}
@@ -132,6 +159,9 @@ impl WorkspaceScreen {
             scroll: ScrollHandle::new(),
             on_route: false,
             dialog: None,
+            generation: 0,
+            out: 0,
+            left: HashMap::new(),
             _subscriptions: Vec::new(),
         }
     }
@@ -139,6 +169,11 @@ impl WorkspaceScreen {
     /// The model (tests).
     pub fn page(&self) -> &WorkspacePage {
         &self.page
+    }
+
+    /// How many pages the route left still have a request out (tests).
+    pub fn pages_running_off_screen(&self) -> usize {
+        self.left.len()
     }
 
     /// The open directory picker.
@@ -158,8 +193,10 @@ impl WorkspaceScreen {
         self.scroll.set_offset(point(px(0.), px(-y)));
     }
 
-    /// The route showed (`Some`) or left (`None`) the page. A new page
-    /// (coming back, or another workspace's) opens its body at the top.
+    /// The route showed (`Some`) or left (`None`) the page. Another
+    /// workspace's page starts over, as leaving does (U21p6b1); a new page
+    /// (coming back, or another workspace's) opens its body at the top. A
+    /// page left with a request out runs on off screen (U21p6b2).
     pub fn sync(&mut self, route: Option<RouteInfo>, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
@@ -171,31 +208,38 @@ impl WorkspaceScreen {
         let Some(route) = route else {
             self.on_route = false;
             // Unmounted: the next visit starts over.
-            if self.page != WorkspacePage::new() || !self.inputs.is_empty() {
-                self.page = WorkspacePage::new();
-                self.inputs.clear();
-                self._subscriptions.clear();
-                self.picker = None;
-                self.pending_image = None;
-                self.current_image = None;
-                cx.notify();
-            }
+            let page = self.start_over(cx);
+            self.leave(page);
             return;
         };
         let active = route
             .workspace
             .as_ref()
             .and_then(ActiveWorkspace::from_json);
-        // A new page's body opens at the top (U21p6b): coming back to the
-        // route, as the browser mounts a fresh page (its `overflow-y-auto`
-        // body, page.tsx:423, is new DOM), or another workspace's page,
-        // which the TS's switch loads as a new document (`select`,
-        // useWorkspaces.ts:157-181). The handle outlives the page it
-        // scrolled.
-        let other = match (&active, &self.page.active) {
-            (Some(now), Some(was)) => now.id() != was.id(),
+        // Another workspace's page starts over (U21p6b1), as `sync(None)`
+        // and a new mount would: the TS's switch loads a new document
+        // (`select`, useWorkspaces.ts:157-181), so the search, "Saved.",
+        // the error, the move prompt, the sample branch, the picker, the
+        // delete confirm and a save in flight are all gone, and the form
+        // hydrates afresh. The page is the workspace it was filled for
+        // (`hydratedFor`), which a frame while the list loads keeps; the
+        // same workspace's re-reads (a save's) keep the page. The new
+        // document runs none of the old one's code, so the pages the route
+        // left stop too (U21p6b2).
+        let other = match (&active, self.page.hydrated_for()) {
+            (Some(now), Some(was)) => now.id() != was,
             _ => false,
         };
+        if other {
+            self.generation += 1;
+            self.out = 0;
+            self.left.clear();
+            self.start_over(cx);
+        }
+        // A new page's body opens at the top (U21p6b): coming back to the
+        // route, as the browser mounts a fresh page (its `overflow-y-auto`
+        // body, page.tsx:423, is new DOM), or another workspace's page.
+        // The handle outlives the page it scrolled.
         if !self.on_route || other {
             self.scroll.set_offset(point(px(0.), px(0.)));
         }
@@ -222,22 +266,99 @@ impl WorkspaceScreen {
         }
     }
 
+    /// The page as a new mount has it: the model, its fields, the picker
+    /// and the images. The delete confirm closes on the next frame (it
+    /// follows the model). Returns the model it replaced.
+    fn start_over(&mut self, cx: &mut Context<Self>) -> WorkspacePage {
+        let was = std::mem::take(&mut self.page);
+        if was != WorkspacePage::new() || !self.inputs.is_empty() {
+            self.inputs.clear();
+            self._subscriptions.clear();
+            self.picker = None;
+            self.pending_image = None;
+            self.current_image = None;
+            cx.notify();
+        }
+        was
+    }
+
+    /// The route left `page` (U21p6b2). With a request out, it runs on off
+    /// screen ([`Left`]) and the next page gets a generation of its own, so
+    /// none of its replies land there.
+    fn leave(&mut self, page: WorkspacePage) {
+        if self.out == 0 {
+            return;
+        }
+        let out = std::mem::take(&mut self.out);
+        self.left.insert(self.generation, Left { page, out });
+        self.generation += 1;
+    }
+
+    /// A reply to a request the page `generation` made lands on that page
+    /// only; returns whether that is the shown page.
+    ///
+    /// - The shown page takes it, and carries out what it asks for.
+    /// - A page the route left (U21p6b2) takes it off screen and goes on
+    ///   with its next request, its list re-read or its `Deleted` (the TS's
+    ///   `router.push("/")` after a delete): nothing it sets is drawn.
+    /// - Once another workspace's page has replaced it (a new document in
+    ///   the TS, `select`, where none of the old page's code runs) the reply
+    ///   is dropped, but a write that went through still has the list
+    ///   re-read, as the new document reads it afresh (and as `update`,
+    ///   `remove` and `uploadIcon` refresh it themselves,
+    ///   useWorkspaces.ts:213, :222, :257).
+    fn settle(
+        &mut self,
+        generation: u64,
+        wrote: bool,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut WorkspacePage) -> Vec<Out>,
+    ) -> bool {
+        if self.generation == generation {
+            self.out = self.out.saturating_sub(1);
+            self.act(f, cx);
+            return true;
+        }
+        if let Some(left) = self.left.get_mut(&generation) {
+            left.out = left.out.saturating_sub(1);
+            let outs = f(&mut left.page);
+            self.run(generation, outs, cx);
+            if self.left.get(&generation).is_some_and(|l| l.out == 0) {
+                self.left.remove(&generation);
+            }
+        } else if wrote {
+            cx.emit(PageEvent::Refresh);
+        }
+        false
+    }
+
     /// Runs `f` on the model and carries out what it asks for.
     pub fn act(&mut self, f: impl FnOnce(&mut WorkspacePage) -> Vec<Out>, cx: &mut Context<Self>) {
         let outs = f(&mut self.page);
-        self.run(outs, cx);
+        self.run(self.generation, outs, cx);
         cx.notify();
     }
 
-    fn run(&mut self, outs: Vec<Out>, cx: &mut Context<Self>) {
+    /// Carries out the page `g`'s [`Out`]s: the shown page's, or one the
+    /// route left. Each request is counted out until its reply settles.
+    fn run(&mut self, g: u64, outs: Vec<Out>, cx: &mut Context<Self>) {
         for out in outs {
+            if !matches!(out, Out::Refresh | Out::Deleted) {
+                if g == self.generation {
+                    self.out += 1;
+                } else if let Some(left) = self.left.get_mut(&g) {
+                    left.out += 1;
+                }
+            }
             match out {
                 Out::Preview { id } => {
                     let fut = self.ws.move_preview(&id);
                     cx.spawn(async move |this, cx| {
                         let r = fut.await;
-                        this.update(cx, |this, cx| this.act(|p| p.preview_settled(r), cx))
-                            .ok();
+                        this.update(cx, |this, cx| {
+                            this.settle(g, false, cx, |p| p.preview_settled(r));
+                        })
+                        .ok();
                     })
                     .detach();
                 }
@@ -245,8 +366,12 @@ impl WorkspaceScreen {
                     let fut = self.data.move_sessions(&id, &to);
                     cx.spawn(async move |this, cx| {
                         let r = fut.await;
-                        this.update(cx, |this, cx| this.act(|p| p.move_settled(r), cx))
-                            .ok();
+                        // The move re-points the root on the server.
+                        let wrote = matches!(r, MoveReply::Answered { ok: true, .. });
+                        this.update(cx, |this, cx| {
+                            this.settle(g, wrote, cx, |p| p.move_settled(r));
+                        })
+                        .ok();
                     })
                     .detach();
                 }
@@ -254,8 +379,10 @@ impl WorkspaceScreen {
                     let fut = self.ws.update(&id, patch);
                     cx.spawn(async move |this, cx| {
                         let ok = fut.await;
-                        this.update(cx, |this, cx| this.act(|p| p.update_settled(ok), cx))
-                            .ok();
+                        this.update(cx, |this, cx| {
+                            this.settle(g, ok, cx, |p| p.update_settled(ok));
+                        })
+                        .ok();
                     })
                     .detach();
                 }
@@ -269,8 +396,10 @@ impl WorkspaceScreen {
                         for k in kinds {
                             data.read_by_kind(&workspace_id, &k).await;
                         }
-                        this.update(cx, |this, cx| this.act(|p| p.reads_settled(), cx))
-                            .ok();
+                        this.update(cx, |this, cx| {
+                            this.settle(g, false, cx, |p| p.reads_settled());
+                        })
+                        .ok();
                     })
                     .detach();
                 }
@@ -279,10 +408,9 @@ impl WorkspaceScreen {
                     cx.spawn(async move |this, cx| {
                         let ok = fut.await;
                         this.update(cx, |this, cx| {
-                            if ok {
+                            if this.settle(g, ok, cx, |p| p.upload_settled(ok)) && ok {
                                 this.pending_image = None;
                             }
-                            this.act(|p| p.upload_settled(ok), cx)
                         })
                         .ok();
                     })
@@ -292,8 +420,10 @@ impl WorkspaceScreen {
                     let fut = self.ws.remove(&id);
                     cx.spawn(async move |this, cx| {
                         let ok = fut.await;
-                        this.update(cx, |this, cx| this.act(|p| p.remove_settled(ok), cx))
-                            .ok();
+                        this.update(cx, |this, cx| {
+                            this.settle(g, ok, cx, |p| p.remove_settled(ok));
+                        })
+                        .ok();
                     })
                     .detach();
                 }

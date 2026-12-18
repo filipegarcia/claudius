@@ -17,6 +17,7 @@ use std::time::Duration;
 use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
 use claudius_chat::markdown::MarkdownBlocks;
 use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec};
+use claudius_gpui_theme::clamp::clamped_text;
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_notifications::NotificationCenter;
 use claudius_theme::{color, tailwind};
@@ -97,6 +98,8 @@ pub struct SessionsScreen {
     shell_focus: FocusHandle,
     focus: FocusHandle,
     page: Page,
+    /// The route's workspace when [`Page::Detail`] opened (U21p6k).
+    detail_workspace: String,
     /// Bumped with each new page: an answer for an older one is dropped.
     generation: u64,
     scope: Option<Scope>,
@@ -200,6 +203,7 @@ impl SessionsScreen {
             shell_focus,
             focus: cx.focus_handle(),
             page: Page::None,
+            detail_workspace: String::new(),
             generation: 0,
             scope: None,
             search,
@@ -290,6 +294,11 @@ impl SessionsScreen {
     // ---- the route --------------------------------------------------------
 
     /// The shell's route changed (or its workspaces did).
+    ///
+    /// A session's page under another workspace (`/<a>/sessions/<id>` to
+    /// `/<b>/sessions/<id>`) is a new page: the TS's switch loads a new
+    /// document (`select`, useWorkspaces.ts:157-181), so the transcript
+    /// opens at its top and the open blocks close (U21p6k).
     fn sync_route(&mut self, route: &Route, scope: Option<Scope>, cx: &mut Context<Self>) {
         let root = scope.as_ref().map(|s| s.root.clone());
         self.scope = scope;
@@ -316,10 +325,11 @@ impl SessionsScreen {
                 self.run_list(effects, cx);
             }
             Route::Workspace {
+                id: workspace,
                 page: WorkspacePage::Session { id, dir },
-                ..
             } => {
                 if let Page::Detail(d) = &self.page
+                    && self.detail_workspace == *workspace
                     && d.id() == id
                     && d.dir() == dir.as_deref()
                 {
@@ -327,6 +337,7 @@ impl SessionsScreen {
                 }
                 let mut detail = SessionDetail::new(id, dir.as_deref());
                 let effects = detail.load();
+                self.detail_workspace.clone_from(workspace);
                 self.arrive(Page::Detail(Box::new(detail)), cx);
                 self.run_detail(effects, cx);
             }
@@ -1468,14 +1479,14 @@ impl SessionsScreen {
             .child(title_line)
             .child(meta)
             .when_some(r.first_prompt.clone(), |d, p| {
+                // `line-clamp-2` (sessions/page.tsx:517), Chromium's last
+                // line.
                 d.child(
                     div()
                         .mt(px(4.))
-                        .line_clamp(2)
-                        .text_ellipsis()
                         .map(text_px(12., 16.))
                         .text_color(c.muted)
-                        .child(p),
+                        .child(clamped_text(p, 2)),
                 )
             })
             .when_some(r.snippet.clone(), |d, s| {

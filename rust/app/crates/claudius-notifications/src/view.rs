@@ -29,6 +29,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_gpui_theme::clamp::clamped_text;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use futures::StreamExt as _;
@@ -802,12 +803,10 @@ fn row(r: RowModel, last: bool, c: &Colors, cx: &mut Context<NotificationCenter>
     });
     let second = r.secondary.clone().map(|s| {
         text(div(), 10.)
-            // `line-clamp-2` (NotificationsDrawer.tsx): "…" ends the
-            // second line when there is more.
-            .line_clamp(2)
-            .text_ellipsis()
+            // `line-clamp-2` (NotificationsDrawer.tsx:294/296): "…" ends
+            // the second line when there is more (Chromium's last line).
             .text_color(h(c.muted))
-            .child(s)
+            .child(clamped_text(s, 2))
     });
     let label = r.workspace_label.clone().map(|l| {
         div()

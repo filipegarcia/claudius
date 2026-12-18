@@ -1,9 +1,10 @@
 //! The Schedule route (U14c): claudius-schedule's [`ScheduleScreen`] as the
 //! content area on `/<ws>/schedule`, once [`Shell::set_schedule_data`] gave
 //! it data (the route draws its placeholder without). The screen is made
-//! on the first frame and told each frame whether the route shows it
-//! (leaving the route unmounts the page); its "Chat" link goes through the
-//! shell's history.
+//! on the first frame and told each frame the route's workspace while the
+//! route shows it (leaving the route unmounts the page, and another
+//! workspace's `/schedule` mounts a new one); its "Chat" link goes through
+//! the shell's history.
 
 use std::sync::Arc;
 
@@ -56,15 +57,17 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
             screen
         }
     };
-    let shown = matches!(
-        shell.state().route(),
+    // The route's workspace: another workspace's `/schedule` is a new page
+    // (U21p6d1).
+    let workspace = match shell.state().route() {
         Route::Workspace {
+            id,
             page: WorkspacePage::Schedule,
-            ..
-        }
-    );
+        } => Some(id.clone()),
+        _ => None,
+    };
     let theme = shell.theme;
-    screen.update(cx, |s, cx| s.sync(shown, theme, cx));
+    screen.update(cx, |s, cx| s.sync(workspace.as_deref(), theme, cx));
 }
 
 /// The content area on the Schedule route, when the shell has the screen.

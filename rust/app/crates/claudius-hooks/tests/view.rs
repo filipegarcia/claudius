@@ -21,8 +21,8 @@ use claudius_hooks::page::HooksPage;
 use claudius_hooks::types::{HOOK_EVENTS, HandlerType, SettingsScope};
 use claudius_hooks::view::{Field, HooksEvent, HooksScreen};
 use gpui::{
-    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
-    WindowOptions, px, size,
+    AppContext as _, Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
+    TestDispatcher, TouchPhase, VisualTestContext, WindowOptions, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -645,6 +645,93 @@ fn the_chat_link_navigates_and_leaving_unmounts() {
     // The same cwd again doesn't re-read.
     ui.screen(|s, _, cx| s.sync(Some(DEMO_CWD.into()), ThemeName::Light, cx));
     assert_eq!(ui.lists(), 2);
+}
+
+impl Ui {
+    /// A pointer wheel of `dy` over the page's body.
+    fn wheel(&mut self, dy: f32) {
+        let at = self.cx.debug_bounds("hooks-body").unwrap().center();
+        self.cx.simulate_event(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        self.settle();
+    }
+
+    fn sync(&mut self, cwd: Option<&str>) {
+        let cwd = cwd.map(str::to_owned);
+        self.screen(move |s, _, cx| s.sync(cwd, ThemeName::Dark, cx));
+    }
+}
+
+/// Another workspace's root (the app's second workspace, `scratch`).
+const OTHER_CWD: &str = "/Users/demo/src/scratch";
+
+/// Another workspace's page opens its body at the top, as the TS's switch
+/// loads a new document (`select`, useWorkspaces.ts:157-181; the body is
+/// page.tsx:179's `overflow-y-auto` div), and so does a return made in one
+/// update; the frames of one page, and the same root again, keep the
+/// reader's offset (U21p6j). The new page's search, rows and form start
+/// over too, as the new document's.
+#[test]
+fn another_workspace_s_page_opens_its_body_at_the_top() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.cx.simulate_resize(size(px(1280.), px(300.)));
+    ui.settle();
+    let top = |ui: &mut Ui| ui.cx.debug_bounds("hooks-category-tool").unwrap().origin.y;
+    let fresh = top(&mut ui);
+
+    // The shown page, scrolled: its frames and the same root keep it.
+    ui.wheel(-120.);
+    ui.wheel(-120.);
+    let scrolled = top(&mut ui);
+    assert!(scrolled < fresh - px(100.), "{scrolled:?} from {fresh:?}");
+    ui.settle();
+    ui.sync(Some(DEMO_CWD));
+    assert_eq!(top(&mut ui), scrolled);
+
+    // Onto another workspace's page: a new page, at the top.
+    ui.sync(Some(OTHER_CWD));
+    assert_eq!(ui.page(|p| p.cwd().to_owned()), OTHER_CWD);
+    assert_eq!(top(&mut ui), fresh);
+
+    // It scrolls, and its frames and its root again keep the offset.
+    ui.wheel(-120.);
+    let scrolled = top(&mut ui);
+    assert!(scrolled < fresh, "{scrolled:?} from {fresh:?}");
+    ui.sync(Some(OTHER_CWD));
+    assert_eq!(top(&mut ui), scrolled);
+
+    // Leaving and coming back in one update (no frame off the route
+    // between): a new page, at the top.
+    ui.screen(|s, _, cx| {
+        s.sync(None, ThemeName::Dark, cx);
+        s.sync(Some(OTHER_CWD.into()), ThemeName::Dark, cx);
+    });
+    assert_eq!(top(&mut ui), fresh);
+
+    // A search, an open row and the add form don't carry over either.
+    ui.screen(|s, w, cx| {
+        s.act(
+            |p| {
+                p.toggle_row("SessionStart");
+                p.toggle_add();
+                Vec::new()
+            },
+            cx,
+        );
+        s.search("session", w, cx);
+    });
+    assert!(ui.drawn("hook-form") && ui.drawn("hooks-search-clear"));
+    assert!(ui.page(|p| p.is_open("SessionStart")));
+    ui.sync(Some(DEMO_CWD));
+    assert!(ui.page(|p| p.query.is_empty() && p.form.is_none() && !p.is_open("SessionStart")));
+    assert!(!ui.drawn("hook-form") && !ui.drawn("hooks-search-clear"));
+    assert_eq!(top(&mut ui), fresh);
 }
 
 /// `sdk-update-0.3.251-model-switch-hooks`: a "ModelSwitch" search leaves

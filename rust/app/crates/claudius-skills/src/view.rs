@@ -21,6 +21,7 @@ use std::sync::Arc;
 use claudius_a11y::{
     A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves,
 };
+use claudius_gpui_theme::clamp::clamped_text;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -899,10 +900,9 @@ impl SkillsScreen {
                         .line_height(px(14.))
                         .text_color(muted)
                         // `line-clamp-2` (skills/page.tsx:342): two lines,
-                        // the second ending in "…" when there is more.
-                        .line_clamp(2)
-                        .text_ellipsis()
-                        .child(desc),
+                        // the second ending in "…" when there is more
+                        // (Chromium's last line).
+                        .child(clamped_text(desc, 2)),
                 )
             })
             .when(!tools.is_empty(), |d| {

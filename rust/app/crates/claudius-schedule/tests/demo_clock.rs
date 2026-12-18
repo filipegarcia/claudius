@@ -15,7 +15,7 @@ use std::time::Duration;
 use claudius_gpui_theme::ThemeName;
 use claudius_schedule::ScheduleData;
 use claudius_schedule::data::{Created, NewJob};
-use claudius_schedule::fixture::{DEMO_NOW, FixtureScheduleData};
+use claudius_schedule::fixture::{DEMO_NOW, DEMO_WORKSPACE, FixtureScheduleData};
 use claudius_schedule::types::{self, Job, LoopItem, Run};
 use claudius_schedule::view::ScheduleScreen;
 use futures::future::BoxFuture;
@@ -95,7 +95,11 @@ fn open(
         .unwrap();
     let mut cx = VisualTestContext::from_window(handle, app);
     cx.simulate_resize(size(px(1400.), px(1200.)));
-    cx.update(|_, cx| screen.update(cx, |s, cx| s.sync(true, ThemeName::Dark, cx)));
+    cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_WORKSPACE), ThemeName::Dark, cx)
+        })
+    });
     settle(&mut cx);
     (cx, screen)
 }
@@ -188,9 +192,13 @@ fn over_the_fixture_the_page_reads_the_same_at_any_hour() {
     assert_eq!(seen(&mut cx, &screen), at_mount);
 
     // Left and opened again: a new mount, the same "now".
-    cx.update(|_, cx| screen.update(cx, |s, cx| s.sync(false, ThemeName::Dark, cx)));
+    cx.update(|_, cx| screen.update(cx, |s, cx| s.sync(None, ThemeName::Dark, cx)));
     settle(&mut cx);
-    cx.update(|_, cx| screen.update(cx, |s, cx| s.sync(true, ThemeName::Dark, cx)));
+    cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_WORKSPACE), ThemeName::Dark, cx)
+        })
+    });
     settle(&mut cx);
     assert_eq!(seen(&mut cx, &screen), at_mount);
 }
@@ -232,7 +240,11 @@ fn set_clock_still_pins_the_page() {
         .unwrap();
     let mut cx = VisualTestContext::from_window(handle, &app);
     cx.simulate_resize(size(px(1400.), px(1200.)));
-    cx.update(|_, cx| screen.update(cx, |s, cx| s.sync(true, ThemeName::Dark, cx)));
+    cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.sync(Some(DEMO_WORKSPACE), ThemeName::Dark, cx)
+        })
+    });
     settle(&mut cx);
     let s = seen(&mut cx, &screen);
     // An hour on, both wake-ups are stale: the row is the cron loop's

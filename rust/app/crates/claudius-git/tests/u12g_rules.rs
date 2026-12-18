@@ -11,8 +11,8 @@ use claudius_git::editor::{FileEditor, TAB_TEXT};
 use claudius_git::motion::{SPIN, Spinners, spinners};
 use claudius_git::page::{GitPage, Scope};
 use claudius_git::resize::{
-    COMMIT_BOX_HEIGHT_KEY, COMMIT_BOX_MAX, COMMIT_BOX_MIN, Drag, PANEL_DEFAULT, PANEL_MAX,
-    PANEL_MIN, PANEL_WIDTH_KEY, Strip, commit_box_drag, commit_box_height, console_drag,
+    Button, Buttons, COMMIT_BOX_HEIGHT_KEY, COMMIT_BOX_MAX, COMMIT_BOX_MIN, Drag, PANEL_DEFAULT,
+    PANEL_MAX, PANEL_MIN, PANEL_WIDTH_KEY, Strip, commit_box_drag, commit_box_height, console_drag,
     panel_drag, panel_width, stored_on_release,
 };
 use claudius_git::view::Prefs;
@@ -123,6 +123,42 @@ fn the_release_stores_the_panel_and_the_commit_box_not_the_console() {
     );
     assert_eq!(stored_on_release(Strip::CommitBox, None), None);
     assert_eq!(stored_on_release(Strip::Console, Some(250.)), None);
+}
+
+#[test]
+fn the_pointer_comes_up_with_its_last_button() {
+    // U12g2. Under `setPointerCapture` (page.tsx:193, CommitBox.tsx:145,
+    // GitConsole.tsx:113) a second button's press and release are chorded
+    // `pointermove`s; `pointerup`, which ends each drag (`onPointerUp`),
+    // fires when no button is left down, whichever came up last.
+    let mut b = Buttons::of(Button::Left);
+    b.down(Button::Right);
+    assert!(!b.up(Button::Right), "a second button's release");
+    assert!(b.has(Button::Left));
+    assert!(b.up(Button::Left), "the last one");
+    let mut b = Buttons::of(Button::Left);
+    b.down(Button::Middle);
+    b.down(Button::Right);
+    assert!(!b.up(Button::Left), "the first button isn't the last");
+    assert!(!b.up(Button::Middle));
+    assert!(b.has(Button::Right) && !b.has(Button::Left));
+    assert!(b.up(Button::Right));
+    // A press counts once; a button that went down before the handle's
+    // press wasn't counted, and its release ends nothing.
+    let mut b = Buttons::of(Button::Middle);
+    b.down(Button::Middle);
+    assert!(!b.up(Button::Right));
+    assert!(!b.up(Button::Left));
+    assert!(b.up(Button::Middle));
+}
+
+#[test]
+fn a_left_or_middle_press_starts_a_drag_a_right_one_none() {
+    // The handlers take any button (no `e.button` test); a right press
+    // opens the window's context menu instead (context-menu.ts:281-339).
+    assert!(Button::Left.starts_drag());
+    assert!(Button::Middle.starts_drag());
+    assert!(!Button::Right.starts_drag());
 }
 
 #[test]

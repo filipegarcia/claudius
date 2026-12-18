@@ -8,8 +8,9 @@
 //! - the move-sessions preview and the move answer from the fixture's
 //!   sessions, as the route does (its 400, its 409, the sessions moved);
 //! - in the headless shell: Save on the Workspace page succeeds and the
-//!   rail follows, a new root moves the sessions, and create, rename,
-//!   reorder and delete through the dialogs update the rail.
+//!   rail follows, a new root moves the sessions, a delete the page's route
+//!   left in flight still lands on the chat, and create, rename, reorder
+//!   and delete through the dialogs update the rail.
 //!
 //! macOS (the CoreText text system) for the shell half.
 
@@ -518,10 +519,20 @@ mod shell {
             Some("/Users/demo/projects/notes".into())
         );
 
-        // ── claudius has busy sessions: the route's 409 on the page
+        // ── claudius's page is a new one (U21p6b1): docs-site's "Saved."
+        // and its search aren't on it
+        page_type(cx, &shell, PageField::Search, "root");
+        assert!(drawn(cx, "ws-page-saved"));
         let r = Route::page(W1, WorkspacePage::Workspace);
         shell.update(cx, |s, cx| s.navigate(r, cx));
         settle(cx);
+        assert!(!drawn(cx, "ws-page-saved"));
+        assert_eq!(
+            cx.read(|cx| s.read(cx).field_value(PageField::Search, cx)),
+            Some(String::new())
+        );
+
+        // ── claudius has busy sessions: the route's 409 on the page
         page_type(cx, &shell, PageField::Root, "/Users/demo/projects/website");
         click(cx, "workspace-save");
         click(cx, "move-sessions-confirm");
@@ -537,6 +548,40 @@ mod shell {
         assert_eq!(rail(cx, &shell), ["rust-port", "Docs"]);
         assert_eq!(shell_names(&fixture), ["rust-port", "Docs"]);
         assert!(!matches!(route(cx, &shell), Route::Workspace { id, .. } if id == W1));
+    }
+
+    /// A delete the Workspace page's route left in flight still lands on
+    /// the chat (U21p6b2): the TS's `onDelete` runs on after the
+    /// client-side leave, and its `router.push("/")` (page.tsx:331, the app
+    /// router's module-level instance) navigates from wherever the user
+    /// went. Here that is Settings, a page no list re-read moves.
+    #[test]
+    fn a_delete_the_page_left_still_goes_to_the_chat() {
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        let r = Route::page(W3, WorkspacePage::Workspace);
+        shell.update(cx, |s, cx| s.navigate(r, cx));
+        settle(cx);
+        let s = screen(cx, &shell);
+
+        // Delete confirmed, then Settings, and the shell's frame (it tells
+        // the page the route left) before the reply.
+        cx.update(|window, cx| {
+            s.update(cx, |s, cx| {
+                s.delete(cx);
+                s.delete_answered(true, cx);
+            });
+            shell.update(cx, |sh, cx| sh.navigate(Route::Settings, cx));
+            window.refresh();
+            window.draw(cx).clear(cx);
+            assert_eq!(s.read(cx).pages_running_off_screen(), 1);
+        });
+        assert_eq!(route(cx, &shell), Route::Settings);
+        settle(cx);
+        assert_eq!(rail(cx, &shell), ["claudius", "rust-port"]);
+        assert_eq!(shell_names(&fixture), ["claudius", "rust-port"]);
+        assert_eq!(route(cx, &shell).pathname(), format!("/{W1}"));
+        assert!(cx.read(|cx| s.read(cx).page().error.is_none()));
     }
 
     #[test]

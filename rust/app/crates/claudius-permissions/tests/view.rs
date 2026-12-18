@@ -21,8 +21,8 @@ use claudius_permissions::page::PermissionsPage;
 use claudius_permissions::types::{Flag, IaScope, RuleKind, Scope, Section, Tab};
 use claudius_permissions::view::{PermissionsEvent, PermissionsScreen};
 use gpui::{
-    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
-    WindowOptions, px, size,
+    AppContext as _, Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
+    TestDispatcher, TouchPhase, VisualTestContext, WindowOptions, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -661,6 +661,80 @@ fn leaving_the_route_unmounts_and_coming_back_reads_again() {
     assert!(ui.page(|p| !p.loading && p.list(RuleKind::Allow).len() == 4));
 }
 
+impl Ui {
+    /// A pointer wheel of `dy` over the page's body.
+    fn wheel(&mut self, dy: f32) {
+        let at = self.cx.debug_bounds("permissions-scroll").unwrap().center();
+        self.cx.simulate_event(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        self.settle();
+    }
+
+    fn sync(&mut self, cwd: Option<&str>) {
+        let screen = self.screen.clone();
+        let cwd = cwd.map(str::to_owned);
+        self.cx
+            .update(|_, cx| screen.update(cx, |s, cx| s.sync(cwd, ThemeName::Dark, cx)));
+        self.settle();
+    }
+}
+
+/// Another workspace's root (the app's second workspace, `scratch`).
+const OTHER_CWD: &str = "/Users/demo/src/scratch";
+
+/// Another workspace's page opens its body at the top, as the TS's switch
+/// loads a new document (`select`, useWorkspaces.ts:157-181; the body is
+/// page.tsx:142's `overflow-y-auto` div), and so does a return made in one
+/// update; the frames of one page, and the same root again, keep the
+/// reader's offset (U21p6i).
+#[test]
+fn another_workspace_s_page_opens_its_body_at_the_top() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.cx.simulate_resize(size(px(1280.), px(300.)));
+    ui.settle();
+    let top = |ui: &mut Ui| ui.cx.debug_bounds("permissions-syntax").unwrap().origin.y;
+    let fresh = top(&mut ui);
+
+    // The shown page, scrolled: its frames and the same root keep it.
+    ui.wheel(-120.);
+    ui.wheel(-120.);
+    let scrolled = top(&mut ui);
+    assert!(scrolled < fresh - px(100.), "{scrolled:?} from {fresh:?}");
+    ui.settle();
+    ui.sync(Some(DEMO_CWD));
+    assert_eq!(top(&mut ui), scrolled);
+
+    // Onto another workspace's page: a new page, at the top.
+    ui.sync(Some(OTHER_CWD));
+    assert_eq!(ui.page(|p| p.cwd().to_owned()), OTHER_CWD);
+    assert_eq!(top(&mut ui), fresh);
+
+    // It scrolls, and its frames and its root again keep the offset.
+    ui.wheel(-120.);
+    let scrolled = top(&mut ui);
+    assert!(scrolled < fresh, "{scrolled:?} from {fresh:?}");
+    ui.sync(Some(OTHER_CWD));
+    assert_eq!(top(&mut ui), scrolled);
+
+    // Leaving and coming back in one update (no frame off the route
+    // between): a new page, at the top.
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.sync(None, ThemeName::Dark, cx);
+            s.sync(Some(OTHER_CWD.into()), ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+    assert_eq!(top(&mut ui), fresh);
+}
+
 #[test]
 fn a_narrow_window_stacks_the_columns() {
     let mut app = app();
@@ -755,6 +829,41 @@ fn an_auto_mode_textarea_s_corner_drags_its_height() {
     // And a drag there starts from them.
     ui.drag_by("auto-mode-environment-resize", 10.);
     assert_eq!(ui.height("auto-mode-environment"), 90.);
+}
+
+/// A new page's Auto mode textareas open at `rows={4}`, whatever the last
+/// page's were dragged to: another workspace's page is a new document in
+/// the TS (`select`, useWorkspaces.ts:157-181), and a return a new React
+/// page (U21p6i). The new page's tab counts its mounts from 1 again, as
+/// the dragged one did.
+#[test]
+fn a_new_page_s_auto_mode_textareas_open_at_four_rows() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    let auto_tab = |ui: &mut Ui| {
+        ui.click("permissions-scope-account");
+        ui.click("permissions-tab-auto-mode");
+    };
+    auto_tab(&mut ui);
+    ui.drag_by("auto-mode-environment-resize", 40.);
+    assert_eq!(ui.height("auto-mode-environment"), 120.);
+    // The host's frames (the same root) keep the drag.
+    ui.sync(Some(DEMO_CWD));
+    assert_eq!(ui.height("auto-mode-environment"), 120.);
+
+    // Another workspace's page.
+    ui.sync(Some(OTHER_CWD));
+    auto_tab(&mut ui);
+    assert_eq!(ui.page(|p| p.auto.as_ref().map(|a| a.generation)), Some(1));
+    assert_eq!(ui.height("auto-mode-environment"), 80.);
+
+    // Off the route and back.
+    ui.drag_by("auto-mode-allow-resize", 30.);
+    assert_eq!(ui.height("auto-mode-allow"), 110.);
+    ui.sync(None);
+    ui.sync(Some(OTHER_CWD));
+    auto_tab(&mut ui);
+    assert_eq!(ui.height("auto-mode-allow"), 80.);
 }
 
 #[test]

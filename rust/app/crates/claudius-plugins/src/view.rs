@@ -48,6 +48,7 @@ use std::time::Duration;
 use claudius_a11y::{
     A11yExt as _, A11yExtra, FocusScroll as _, Invalid, Live, Pressable as _, Role, scroll,
 };
+use claudius_gpui_theme::clamp::clamped_text;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_select::{self as select, Answer, Ids, Look, PageSelect, Spec};
@@ -2094,10 +2095,9 @@ impl PluginsScreen {
                             .line_height(px(18.))
                             .text_color(muted)
                             // `line-clamp-2` (plugins/page.tsx:606): "…" ends
-                            // the second line when there is more.
-                            .line_clamp(2)
-                            .text_ellipsis()
-                            .child(desc),
+                            // the second line when there is more (Chromium's
+                            // last line).
+                            .child(clamped_text(desc, 2)),
                     )
                 },
             )

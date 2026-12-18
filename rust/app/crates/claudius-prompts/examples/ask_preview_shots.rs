@@ -124,9 +124,58 @@ mod shots {
         },
     ];
 
-    /// Fragments shot as the preview box alone (U08l, U08m, U08o):
+    /// Fragments shot as the preview box alone (U08l, U08m, U08o, U08k):
     /// `(name, html)`.
-    const CANVAS_SCENES: [(&str, &str); 7] = [
+    const CANVAS_SCENES: [(&str, &str); 11] = [
+        (
+            "ask-preview-border-sides",
+            concat!(
+                r#"<div style="border-width:6px;border-style:solid;border-color:#d33 #2a2 #33d #e90;padding:8px">four colours, 6px</div>"#,
+                r#"<div style="margin-top:8px;border:1px solid #ccc;border-top-color:#c96442;border-left:4px solid #2563eb;padding:6px">longhand top colour, a wider left side</div>"#,
+                r#"<p style="margin-top:8px;border-top:3px solid #c33;border-bottom:3px solid #0a7f3f;padding:4px">a paragraph, top and bottom</p>"#,
+                r#"<div style="margin-top:8px;border:4px solid;border-color:#d33 #2a2;border-radius:10px;padding:8px">rounded, two colours</div>"#,
+                r#"<ul style="margin-top:8px;border-left:4px solid #c96442;border-right:4px solid #2563eb;padding:4px 8px"><li>a list, two side colours</li></ul>"#,
+                r#"<div style="margin-top:8px;border-style:solid;border-width:2px 8px;border-color:#111 #e90 #111 #e90;padding:6px">2px top and bottom, 8px sides</div>"#,
+                r#"<div style="margin-top:8px;border:2px solid #2563eb;border-bottom-color:transparent;padding:6px">bottom transparent</div>"#,
+            ),
+        ),
+        (
+            "ask-preview-dotted",
+            concat!(
+                r#"<div style="border:1px dotted #1a1a1a;padding:6px">1px dotted</div>"#,
+                r#"<div style="margin-top:8px;border:2px dotted #1a1a1a;padding:6px">2px dotted</div>"#,
+                r#"<div style="margin-top:8px;border:3px dotted #c96442;padding:6px">3px dotted</div>"#,
+                r#"<div style="margin-top:8px;border:4px dotted #2563eb;padding:6px">4px dotted</div>"#,
+                r#"<div style="margin-top:8px;border:6px dotted #0a7f3f;padding:6px">6px dotted</div>"#,
+                r#"<div style="margin-top:8px;border:3px dotted #c96442;border-radius:12px;padding:8px">3px dotted, radius 12px</div>"#,
+                r#"<div style="margin-top:8px;border-top:2px dotted #c33;border-bottom:2px solid #2563eb;border-left:2px dashed #0a7f3f;padding:6px">dotted top, solid bottom, dashed left</div>"#,
+                r#"<div style="margin-top:8px;width:101px;height:37px;border:5px dotted #1a1a1a"></div>"#,
+            ),
+        ),
+        (
+            "ask-preview-dotted-table",
+            concat!(
+                r#"<table style="border:1px solid #999"><tr><td style="padding:6px;border-right:2px dotted #c33">dotted right</td><td style="padding:6px">b</td></tr>"#,
+                r#"<tr><td style="padding:6px;border-top:3px dotted #2563eb">dotted top</td><td style="padding:6px;border:1px dashed #0a7f3f">dashed cell</td></tr></table>"#,
+                r#"<table style="margin-top:12px;border-collapse:collapse"><tr><td style="padding:6px;border-right:3px dotted #c33">dotted</td>"#,
+                r#"<td style="padding:6px;border-left:3px dashed #2563eb">dashed wins</td></tr></table>"#,
+            ),
+        ),
+        (
+            "ask-preview-dashed",
+            concat!(
+                r#"<div style="border:1px dashed #1a1a1a;padding:6px">1px dashed</div>"#,
+                r#"<div style="margin-top:8px;border:2px dashed #1a1a1a;padding:6px">2px dashed</div>"#,
+                r#"<div style="margin-top:8px;border:3px dashed #c96442;padding:6px">3px dashed</div>"#,
+                r#"<div style="margin-top:8px;border:4px dashed #2563eb;padding:6px">4px dashed</div>"#,
+                r#"<div style="margin-top:8px;border:6px dashed #0a7f3f;padding:6px">6px dashed</div>"#,
+                r#"<div style="margin-top:8px;border:3px dashed #c96442;border-radius:12px;padding:8px">3px dashed, radius 12px</div>"#,
+                r#"<div style="margin-top:8px;border-top:3px dashed #c33;padding:6px">3px dashed top only</div>"#,
+                r#"<div style="margin-top:8px;width:101px;height:37px;border:5px dashed #1a1a1a"></div>"#,
+                r#"<table style="margin-top:12px;border-collapse:collapse"><tr><td style="padding:6px;border-right:2px dashed #c33">dashed strip</td>"#,
+                r#"<td style="padding:6px">b</td></tr></table>"#,
+            ),
+        ),
         (
             "ask-preview-italic",
             concat!(

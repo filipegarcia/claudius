@@ -8,12 +8,11 @@
 //! - `prompt()`, `alert()` and `confirm()` are `claudius-dialog`'s dialog
 //!   over the page (the browser's keys: Escape, Enter, Tab, `my-agent`
 //!   starts selected);
-//! - the row's description is cut at two lines (`line-clamp-2`) by GPUI's
-//!   own clamp with an ellipsis (`line_clamp(2)` + `text_ellipsis()`): the
-//!   second line ends in "…" as the browser's does, but GPUI fills it with
-//!   as many characters as fit before the "…" (mid-word, the next words
-//!   pulled up), where Chromium keeps the line's own words and drops only
-//!   the characters the "…" needs;
+//! - the row's description is cut at two lines (`line-clamp-2`) by
+//!   `claudius_gpui_theme::clamp::clamped_text` (U36c2), which ends the
+//!   second line as Chromium does (its own words, then the "…", trimmed by
+//!   graphemes only as far as the "…" needs); the lines themselves are
+//!   GPUI's wrap, which doesn't hang a line's trailing space;
 //! - the textarea is gpui-kit's plain `Textarea` (no spell check either
 //!   way); the isolation toggle puts its new draft in with the caret at the
 //!   start, where the browser's controlled textarea moves it to the end;
@@ -37,6 +36,7 @@ use std::sync::Arc;
 use claudius_a11y::{
     A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves,
 };
+use claudius_gpui_theme::clamp::{Drawn, clamped_text};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -46,7 +46,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful,
-    StatefulInteractiveElement as _, Styled, StyledText, Subscription, TextLayout, Window, div, px,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
 
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
@@ -89,9 +89,9 @@ pub struct AgentsScreen {
     mounted: Option<Mounted>,
     generation: u64,
     inputs: Option<Inputs>,
-    /// The rows' descriptions as the last frame laid them out, by row key
+    /// The rows' descriptions as the last frame drew them, by row key
     /// (what [`AgentsScreen::drawn_description`] reads).
-    descriptions: RefCell<HashMap<String, TextLayout>>,
+    descriptions: RefCell<HashMap<String, Drawn>>,
 }
 
 impl EventEmitter<AgentsEvent> for AgentsScreen {}
@@ -149,9 +149,7 @@ impl AgentsScreen {
     /// soft wrap a `\n`), ending in "…" when the clamp cut it. `None` for a
     /// row without one, or not drawn.
     pub fn drawn_description(&self, scope: AgentScope, name: &str) -> Option<String> {
-        let layouts = self.descriptions.borrow();
-        let layout = layouts.get(&key(scope, name))?;
-        Some(layout.wrapped_text())
+        self.descriptions.borrow().get(&key(scope, name))?.text()
     }
 
     /// Runs `f` on the page and carries out what it asks for.
@@ -990,20 +988,18 @@ impl AgentsScreen {
             .when(active, |d| d.bg(panel_2))
             .child(top)
             .when_some(f.description(), |d, desc| {
-                let text = StyledText::new(desc);
+                // `line-clamp-2` (page.tsx:440): two lines, the second
+                // ending in "…" after its own words when there is more.
+                let text = clamped_text(desc, 2);
                 self.descriptions
                     .borrow_mut()
-                    .insert(k.clone(), text.layout().clone());
+                    .insert(k.clone(), text.drawn().clone());
                 d.child(
                     div()
                         .mt(px(2.))
                         .text_size(px(10.))
                         .line_height(px(14.))
                         .text_color(muted)
-                        // `line-clamp-2`: two lines, the second ending in
-                        // "…" when there is more.
-                        .line_clamp(2)
-                        .text_ellipsis()
                         .child(text),
                 )
             })

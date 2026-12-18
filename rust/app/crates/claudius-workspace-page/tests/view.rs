@@ -3,8 +3,10 @@
 //! search and its Clear, Save disabled / enabled / "Saved." / an error,
 //! the move-sessions prompt's three answers, Browse…, the mode radios,
 //! the notification kinds and their mark-read calls, the image upload, the
-//! pattern error and preview, Delete with its confirm, the Chat link, and
-//! leaving the route. macOS (the CoreText text system).
+//! pattern error and preview, Delete with its confirm, the Chat link,
+//! leaving the route, another workspace's page starting over (U21p6b1), and
+//! a page the route left running its save or delete on off screen
+//! (U21p6b2). macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -16,6 +18,8 @@ use claudius_workspace_page::fixture::{DEMO_ID, FixtureWorkspacePageData, demo_w
 use claudius_workspace_page::page::{Field, MoveReply};
 use claudius_workspace_page::{PageEvent, RouteInfo, WorkspacePageData, WorkspaceScreen};
 use claudius_workspaces_ui::form::IconKind;
+use claudius_workspaces_ui::move_sessions::PreviewCounts;
+use claudius_workspaces_ui::view::move_sessions::MoveAnswer;
 use gpui::{
     AppContext as _, Context, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
     Window, WindowOptions, px, size,
@@ -627,6 +631,606 @@ fn coming_back_to_the_page_opens_its_body_at_the_top() {
     scroll(&mut ui, 300.);
     ui.sync(other());
     assert_eq!(top(&mut ui), at_top - px(300.));
+}
+
+/// A second workspace in the demo store: "Other", on a folder of its own.
+const OTHER_ID: &str = "wks_00000000d2b1";
+const OTHER_ROOT: &str = "/Users/demo/projects/other";
+
+fn add_other(ui: &mut Ui) {
+    let mut w = demo_workspace();
+    w["id"] = json!(OTHER_ID);
+    w["name"] = json!("Other");
+    w["rootPath"] = json!(OTHER_ROOT);
+    ui.data.ws.add_workspace(w);
+    ui.data.ws.add_dir(OTHER_ROOT);
+}
+
+/// The host's frame on `/<id>/workspace`: the workspace as the store holds
+/// it now.
+fn route(ui: &Ui, id: &str) -> Option<RouteInfo> {
+    Some(RouteInfo {
+        workspace: ui.data.workspace(id),
+        ..Default::default()
+    })
+}
+
+/// Another workspace's page starts over (U21p6b1), as leaving the route and
+/// a new mount would: the TS's switch loads a new document (`select`,
+/// useWorkspaces.ts:157-181), whose page has none of the old one's state
+/// (page.tsx:68-91). The search, "Saved.", the error, the sample branch
+/// and the delete confirm go; then the move prompt, the picker and a
+/// picked image; the form hydrates from the new workspace. The same
+/// workspace's re-reads (a save's) keep every one, and so does a frame
+/// while the list loads; one between two workspaces doesn't hide the
+/// switch.
+#[test]
+fn another_workspace_s_page_starts_over() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = demo(app);
+    add_other(&mut ui);
+    let claudius = "/Users/demo/projects/claudius";
+
+    // On claudius: "Saved." (a save the list holds), an error (a refused
+    // move, the root then typed back), the sample branch, the search, and
+    // the delete confirm (its button is under the search: pressed as it
+    // would be).
+    ui.type_into(Field::Model, "claude-sonnet-4-6");
+    ui.click("workspace-save");
+    ui.resync();
+    assert!(ui.drawn("ws-page-saved"));
+    ui.data.set_move_answer(Some(MoveReply::Answered {
+        ok: false,
+        status: 409,
+        body: json!({"error": "1 chat is still working in this workspace."}),
+    }));
+    ui.type_into(Field::Root, "/Users/demo/projects/website");
+    ui.click("workspace-save");
+    ui.click("move-sessions-confirm");
+    ui.type_into(Field::Root, claudius);
+    ui.type_into(Field::Sample, "fix/12-crash");
+    ui.type_into(Field::Search, "commit");
+    ui.with(|v, _, cx| v.delete(cx));
+    let carried = |ui: &mut Ui| {
+        assert!(ui.drawn("ws-page-saved"), "Saved.");
+        assert!(ui.drawn("ws-page-error"), "the error");
+        assert_eq!(
+            ui.read(|v| v.page().error.clone()).as_deref(),
+            Some("1 chat is still working in this workspace.")
+        );
+        assert_eq!(ui.shown(Field::Sample), "fix/12-crash");
+        assert_eq!(ui.shown(Field::Search), "commit");
+        assert!(!ui.drawn("ws-page-section-identity"), "the search");
+        assert!(ui.drawn("ws-page-confirm"), "the confirm");
+    };
+    carried(&mut ui);
+    // The same workspace again, and a frame while the list loads: the
+    // same page.
+    ui.resync();
+    carried(&mut ui);
+    ui.sync(Some(RouteInfo::default()));
+    ui.resync();
+    carried(&mut ui);
+
+    // Another workspace's page: nothing of claudius's.
+    ui.sync(route(&ui, OTHER_ID));
+    assert_eq!(ui.shown(Field::Name), "Other");
+    assert_eq!(ui.shown(Field::Root), OTHER_ROOT);
+    assert!(!ui.drawn("ws-page-saved"), "Saved.");
+    assert_eq!(ui.read(|v| v.page().saved_tick), 0);
+    assert!(!ui.drawn("ws-page-error"), "the error");
+    assert_eq!(ui.read(|v| v.page().error.clone()), None);
+    assert_eq!(ui.shown(Field::Sample), "");
+    assert_eq!(
+        ui.read(|v| v.page().prefix_preview()),
+        claudius_workspace_page::page::PrefixPreview::Empty
+    );
+    assert_eq!(ui.shown(Field::Search), "");
+    assert_eq!(ui.read(|v| v.page().query.clone()), "");
+    assert!(ui.drawn("ws-page-section-identity"), "the search");
+    assert!(!ui.drawn("ws-page-confirm"), "the confirm");
+    assert!(!ui.read(|v| v.page().confirm_delete));
+    assert!(ui.read(|v| v.page().save_disabled()));
+
+    // On Other: a picked image, the move prompt and the picker.
+    ui.with(|v, _, cx| v.pick_image(png(), "logo.png", cx));
+    ui.type_into(Field::Root, "/Users/demo/projects/website");
+    ui.click("workspace-save");
+    ui.with(|v, _, cx| v.open_picker(cx));
+    let carried = |ui: &mut Ui| {
+        assert!(ui.drawn("icon-pending"), "the image");
+        assert!(ui.drawn("move-sessions-prompt"), "the prompt");
+        assert!(ui.read(|v| v.picker().is_some()), "the picker");
+        assert!(ui.drawn("dir-picker-pick"), "the picker");
+    };
+    carried(&mut ui);
+    ui.sync(route(&ui, OTHER_ID));
+    carried(&mut ui);
+
+    // Back on claudius's page, through a frame while the list loads (the
+    // page is still Other's then): a new one again.
+    ui.sync(Some(RouteInfo::default()));
+    assert!(ui.drawn("ws-page-empty"));
+    ui.sync(route(&ui, DEMO_ID));
+    assert_eq!(ui.shown(Field::Root), claudius);
+    assert_eq!(ui.shown(Field::Model), "claude-sonnet-4-6");
+    assert!(!ui.drawn("move-sessions-prompt"), "the prompt");
+    assert_eq!(ui.read(|v| v.page().move_prompt.clone()), None);
+    assert!(ui.read(|v| v.picker().is_none()), "the picker");
+    assert!(!ui.read(|v| v.page().show_picker));
+    assert!(!ui.drawn("dir-picker-pick"), "the picker");
+    assert!(ui.read(|v| v.page().icon.pending.is_none()), "the image");
+    assert!(!ui.drawn("icon-pending"), "the image");
+    assert!(ui.read(|v| v.page().save_disabled()));
+
+    // A focused field keeps the keyboard through the same workspace's
+    // frames, and isn't on the new page: the new document focuses nothing
+    // (the page has no `autoFocus`), so typing reaches no field.
+    ui.click("ws-page-search");
+    ui.resync();
+    ui.cx.simulate_input("a");
+    ui.settle();
+    assert_eq!(ui.read(|v| v.page().query.clone()), "a", "the same page");
+    ui.sync(route(&ui, OTHER_ID));
+    ui.cx.simulate_input("b");
+    ui.settle();
+    assert_eq!(ui.read(|v| v.page().query.clone()), "", "the new page");
+    assert_eq!(ui.shown(Field::Search), "");
+}
+
+/// A reply to a request of a workspace's page doesn't land on the page
+/// that replaced it (U21p6b1): the TS's new document runs none of the old
+/// page's code. A write that went through has the list re-read (as the new
+/// document reads it, and as `update`, `remove` and `uploadIcon` refresh
+/// it themselves); a read, and a write that failed, ask for nothing. The
+/// requests are made and the route moves in one update, so the replies
+/// come after.
+#[test]
+fn another_workspace_s_page_drops_the_old_page_s_replies() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = demo(app);
+    add_other(&mut ui);
+    let view = ui.view.clone();
+    let untouched = |ui: &mut Ui, name: &str| {
+        assert_eq!(ui.shown(Field::Name), name);
+        assert!(!ui.read(|v| v.page().saving));
+        assert_eq!(ui.read(|v| v.page().saved_tick), 0);
+        assert_eq!(ui.read(|v| v.page().error.clone()), None);
+        assert_eq!(ui.read(|v| v.page().move_prompt.clone()), None);
+        assert!(!ui.drawn("ws-page-saved"));
+    };
+
+    // claudius's save (its PATCH, then the image's upload, the save's next
+    // step) in flight; Other's page picks an image of its own.
+    ui.type_into(Field::Name, "Claudius 2");
+    ui.with(|v, _, cx| v.pick_image(png(), "a.png", cx));
+    ui.take_events();
+    let other = route(&ui, OTHER_ID);
+    ui.cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.save(cx);
+            v.act(|p| p.reads_settled(), cx);
+            v.sync(other, ThemeName::Dark, cx);
+            v.pick_image(png(), "b.png", cx);
+        })
+    });
+    ui.settle();
+    assert_eq!(ui.data.workspace(DEMO_ID).unwrap()["name"], "Claudius 2");
+    assert!(
+        ui.ws_requests()
+            .contains(&format!("POST /api/workspaces/{DEMO_ID}/icon"))
+    );
+    assert_eq!(
+        ui.take_events(),
+        vec![PageEvent::Refresh, PageEvent::Refresh]
+    );
+    untouched(&mut ui, "Other");
+    assert!(ui.drawn("icon-pending"), "Other's image");
+
+    // Other's move preview (a read) in flight: nothing asked.
+    ui.type_into(Field::Root, "/Users/demo/projects/website");
+    let claudius = route(&ui, DEMO_ID);
+    ui.cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.save(cx);
+            v.sync(claudius, ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+    assert!(
+        ui.ws_requests()
+            .contains(&format!("GET /api/workspaces/{OTHER_ID}/move-sessions"))
+    );
+    assert_eq!(ui.take_events(), vec![]);
+    untouched(&mut ui, "Claudius 2");
+    assert!(!ui.drawn("move-sessions-prompt"));
+
+    // claudius's move (it re-points the root) in flight: the list re-read.
+    ui.type_into(Field::Root, "/Users/demo/projects/website");
+    ui.click("workspace-save");
+    assert!(ui.drawn("move-sessions-prompt"));
+    let other = route(&ui, OTHER_ID);
+    ui.cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.move_answer(MoveAnswer::Move, cx);
+            v.sync(other, ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+    assert_eq!(
+        ui.data.workspace(DEMO_ID).unwrap()["rootPath"],
+        "/Users/demo/projects/website"
+    );
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+    untouched(&mut ui, "Other");
+    assert!(!ui.drawn("move-sessions-prompt"));
+
+    // A refused move asks for nothing.
+    ui.data.set_move_answer(Some(MoveReply::Answered {
+        ok: false,
+        status: 409,
+        body: json!({"error": "busy"}),
+    }));
+    ui.type_into(Field::Root, "/Users/demo/projects/website");
+    ui.click("workspace-save");
+    let claudius = route(&ui, DEMO_ID);
+    ui.cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.move_answer(MoveAnswer::Move, cx);
+            v.sync(claudius, ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+    assert_eq!(ui.take_events(), vec![]);
+    untouched(&mut ui, "Claudius 2");
+
+    // claudius's delete in flight: the list re-read, and Other's page
+    // isn't left for `/`.
+    let other = route(&ui, OTHER_ID);
+    ui.cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.delete(cx);
+            v.delete_answered(true, cx);
+            v.sync(other, ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+    assert!(
+        ui.ws_requests()
+            .contains(&format!("DELETE /api/workspaces/{DEMO_ID}"))
+    );
+    assert_eq!(ui.data.workspace(DEMO_ID), None);
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+    untouched(&mut ui, "Other");
+    assert!(!ui.drawn("ws-page-confirm"));
+}
+
+type Step = Box<dyn FnOnce(&mut WorkspaceScreen, &mut Window, &mut Context<WorkspaceScreen>)>;
+
+/// In one update: `ask` makes a request, the route leaves the page (the
+/// "← Chat" link, page.tsx:388: a client-side unmount) and comes back to
+/// `back`, a new page, then `then` runs on that page. The replies come
+/// after, while the new page is shown. `back` is the host's list from
+/// before the request (it re-reads on `Refresh`).
+fn leave_mid_request(ui: &mut Ui, back: Option<RouteInfo>, ask: Step, then: Step) {
+    let view = ui.view.clone();
+    ui.cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            ask(v, window, cx);
+            v.sync(None, ThemeName::Dark, cx);
+            assert_eq!(v.pages_running_off_screen(), 1);
+            v.sync(back, ThemeName::Dark, cx);
+            then(v, window, cx);
+        })
+    });
+    ui.settle();
+    assert_eq!(ui.read(|v| v.pages_running_off_screen()), 0, "none left");
+}
+
+fn nothing() -> Step {
+    Box::new(|_, _, _| {})
+}
+
+fn save() -> Step {
+    Box::new(|v, _, cx| v.save(cx))
+}
+
+fn move_them() -> Step {
+    Box::new(|v, _, cx| v.move_answer(MoveAnswer::Move, cx))
+}
+
+/// The new page shows `name` and none of the left page's run: not saving,
+/// no "Saved.", no error, no move prompt.
+fn untouched(ui: &mut Ui, name: &str) {
+    assert_eq!(ui.shown(Field::Name), name);
+    assert!(!ui.read(|v| v.page().saving));
+    assert_eq!(ui.read(|v| v.page().saved_tick), 0);
+    assert_eq!(ui.read(|v| v.page().error.clone()), None);
+    assert_eq!(ui.read(|v| v.page().move_prompt.clone()), None);
+    assert!(!ui.drawn("ws-page-saved"));
+    assert!(!ui.drawn("ws-page-error"));
+    assert!(!ui.drawn("move-sessions-prompt"));
+}
+
+fn patches(ui: &Ui) -> usize {
+    let url = format!("PATCH /api/workspaces/{DEMO_ID}");
+    ui.ws_requests().iter().filter(|r| **r == url).count()
+}
+
+/// A save the route left mid-request runs on off screen (U21p6b2). The
+/// TS's leave is a client-side unmount, and `onSave` (page.tsx:168) runs
+/// on: its `setState`s are no-ops, but its next requests and the store's
+/// refreshes aren't. A PATCH that went through goes on to the mark-read
+/// calls and the icon upload (:286-304), each `update` re-reading the list
+/// (useWorkspaces.ts:213, :257); a preview with no sessions goes on to the
+/// PATCH (:189-201, :277), and so does a move that went through
+/// (:203-228); a preview that would ask, a refused move and a rejected one
+/// end it (:193-200, :216-219). None of it lands on the page shown after.
+#[test]
+fn a_page_the_route_left_runs_its_save_on_off_screen() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = demo(app);
+    let website = "/Users/demo/projects/website";
+    let fresh = |ui: &mut Ui| {
+        ui.sync(None);
+        ui.resync();
+        ui.take_events();
+    };
+
+    // The PATCH in flight (a kind turned off, an image picked); the new
+    // page picks an image of its own.
+    ui.type_into(Field::Name, "Claudius 2");
+    ui.with(|v, _, cx| v.toggle_kind("session_idle", cx));
+    ui.with(|v, _, cx| v.pick_image(png(), "a.png", cx));
+    ui.take_events();
+    let back = route(&ui, DEMO_ID);
+    leave_mid_request(
+        &mut ui,
+        back,
+        save(),
+        Box::new(|v, _, cx| v.pick_image(png(), "b.png", cx)),
+    );
+    assert_eq!(ui.data.workspace(DEMO_ID).unwrap()["name"], "Claudius 2");
+    assert!(ui.page_requests().contains(&(
+        "POST /api/notifications/read-by-kind".into(),
+        json!({"workspaceId": DEMO_ID, "kind": "session_idle"}),
+    )));
+    assert!(
+        ui.ws_requests()
+            .contains(&format!("POST /api/workspaces/{DEMO_ID}/icon"))
+    );
+    assert_eq!(ui.data.workspace(DEMO_ID).unwrap()["icon"]["kind"], "image");
+    assert_eq!(
+        ui.take_events(),
+        vec![PageEvent::Refresh, PageEvent::Refresh],
+        "the PATCH's and the upload's re-reads"
+    );
+    untouched(&mut ui, "Claudius");
+    assert!(ui.drawn("icon-pending"), "the new page's image");
+    // The host's re-read: the form, filled once per workspace
+    // (`hydratedFor`, page.tsx:101-102), keeps what it showed.
+    ui.resync();
+    assert_eq!(ui.shown(Field::Name), "Claudius");
+
+    // The preview in flight, the old root with sessions: the left page
+    // would ask, so its save ends there.
+    fresh(&mut ui);
+    let before = patches(&ui);
+    ui.type_into(Field::Root, website);
+    let back = route(&ui, DEMO_ID);
+    leave_mid_request(&mut ui, back, save(), nothing());
+    assert!(
+        ui.ws_requests()
+            .contains(&format!("GET /api/workspaces/{DEMO_ID}/move-sessions"))
+    );
+    assert_eq!(patches(&ui), before, "no PATCH");
+    assert_eq!(ui.take_events(), vec![]);
+    untouched(&mut ui, "Claudius 2");
+
+    // The preview in flight, no sessions under the old root: the save goes
+    // on to its PATCH.
+    fresh(&mut ui);
+    ui.data.ws.set_preview(Some(PreviewCounts {
+        count: Some(0),
+        busy: 0,
+        shared_with: Vec::new(),
+    }));
+    ui.type_into(Field::Name, "Claudius 3");
+    ui.type_into(Field::Root, website);
+    let back = route(&ui, DEMO_ID);
+    leave_mid_request(&mut ui, back, save(), nothing());
+    let stored = ui.data.workspace(DEMO_ID).unwrap();
+    assert_eq!(stored["name"], "Claudius 3");
+    assert_eq!(stored["rootPath"], website);
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+    untouched(&mut ui, "Claudius 2");
+    ui.data.ws.set_preview(Some(PreviewCounts {
+        count: Some(3),
+        busy: 0,
+        shared_with: Vec::new(),
+    }));
+
+    // The move in flight: it went through, so the save goes on to its
+    // PATCH (the name typed with it).
+    fresh(&mut ui);
+    ui.type_into(Field::Name, "Claudius 4");
+    ui.type_into(Field::Root, "/Users/demo/projects/claudius");
+    ui.click("workspace-save");
+    assert!(ui.drawn("move-sessions-prompt"));
+    let back = route(&ui, DEMO_ID);
+    leave_mid_request(&mut ui, back, move_them(), nothing());
+    let stored = ui.data.workspace(DEMO_ID).unwrap();
+    assert_eq!(stored["rootPath"], "/Users/demo/projects/claudius");
+    assert_eq!(stored["name"], "Claudius 4");
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+    untouched(&mut ui, "Claudius 3");
+
+    // A refused move: its error isn't on the new page, and nothing more.
+    fresh(&mut ui);
+    ui.data.set_move_answer(Some(MoveReply::Answered {
+        ok: false,
+        status: 409,
+        body: json!({"error": "busy"}),
+    }));
+    ui.type_into(Field::Root, website);
+    ui.click("workspace-save");
+    let before = patches(&ui);
+    let back = route(&ui, DEMO_ID);
+    leave_mid_request(&mut ui, back, move_them(), nothing());
+    assert_eq!(patches(&ui), before, "no PATCH");
+    assert_eq!(ui.take_events(), vec![]);
+    untouched(&mut ui, "Claudius 4");
+
+    // A rejected move doesn't end the new page's own save: that one asks
+    // its own move question.
+    fresh(&mut ui);
+    ui.data.set_move_answer(Some(MoveReply::Rejected));
+    ui.type_into(Field::Root, website);
+    ui.click("workspace-save");
+    let back = route(&ui, DEMO_ID);
+    leave_mid_request(
+        &mut ui,
+        back,
+        move_them(),
+        Box::new(move |v, window, cx| {
+            v.type_into(Field::Root, website, window, cx);
+            v.save(cx);
+        }),
+    );
+    assert!(ui.drawn("move-sessions-prompt"), "the new page's question");
+    assert_eq!(ui.read(|v| v.page().error.clone()), None);
+    assert_eq!(ui.take_events(), vec![]);
+}
+
+/// A delete the route left mid-request runs on off screen (U21p6b2): the
+/// TS's `onDelete` (page.tsx:313) runs on after the client-side unmount.
+/// One that went through still has the list re-read (`remove`,
+/// useWorkspaces.ts:221-224) and still goes to `/` (`router.push("/")`,
+/// page.tsx:331, the app router's module-level instance): `Deleted`, from
+/// wherever the user is. One that failed sets "Delete failed." (:324) on a
+/// page no longer shown.
+#[test]
+fn a_delete_the_route_left_still_goes_to_the_chat() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = demo(app);
+    add_other(&mut ui);
+
+    // Other's delete in flight, the route gone elsewhere.
+    ui.sync(route(&ui, OTHER_ID));
+    ui.take_events();
+    let view = ui.view.clone();
+    ui.cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.delete(cx);
+            v.delete_answered(true, cx);
+            v.sync(None, ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+    assert_eq!(ui.data.workspace(OTHER_ID), None);
+    assert_eq!(ui.take_events(), vec![PageEvent::Deleted]);
+    assert_eq!(ui.read(|v| v.pages_running_off_screen()), 0);
+
+    // claudius's, then its page again (the host's list from before).
+    ui.resync();
+    ui.take_events();
+    let back = route(&ui, DEMO_ID);
+    leave_mid_request(
+        &mut ui,
+        back,
+        Box::new(|v, _, cx| {
+            v.delete(cx);
+            v.delete_answered(true, cx);
+        }),
+        nothing(),
+    );
+    assert_eq!(ui.data.workspace(DEMO_ID), None);
+    assert_eq!(ui.take_events(), vec![PageEvent::Deleted]);
+    untouched(&mut ui, "Claudius");
+    assert!(!ui.drawn("ws-page-confirm"));
+
+    // On that page, deleting it again fails: "Delete failed." isn't on the
+    // page shown after.
+    let back = Some(RouteInfo {
+        workspace: Some(demo_workspace()),
+        ..Default::default()
+    });
+    leave_mid_request(
+        &mut ui,
+        back,
+        Box::new(|v, _, cx| {
+            v.delete(cx);
+            v.delete_answered(true, cx);
+        }),
+        nothing(),
+    );
+    assert_eq!(
+        ui.ws_requests()
+            .iter()
+            .filter(|r| **r == format!("DELETE /api/workspaces/{DEMO_ID}"))
+            .count(),
+        2
+    );
+    assert_eq!(ui.take_events(), vec![]);
+    untouched(&mut ui, "Claudius");
+}
+
+/// A switch stops the pages the route left (U21p6b2 over U21p6b1): the
+/// TS's `select` loads a new document, where the left `onSave` doesn't run
+/// on. A move of the left page that went through has the list re-read, as
+/// the new document reads it, but its save sends no PATCH.
+#[test]
+fn a_switch_stops_the_pages_the_route_left() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = demo(app);
+    add_other(&mut ui);
+    ui.type_into(Field::Name, "Claudius 2");
+    ui.type_into(Field::Root, "/Users/demo/projects/website");
+    ui.click("workspace-save");
+    assert!(ui.drawn("move-sessions-prompt"));
+    ui.take_events();
+    let before = patches(&ui);
+    let back = route(&ui, DEMO_ID);
+    let other = route(&ui, OTHER_ID);
+    let view = ui.view.clone();
+    ui.cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.move_answer(MoveAnswer::Move, cx);
+            v.sync(None, ThemeName::Dark, cx);
+            v.sync(back, ThemeName::Dark, cx);
+            v.sync(other, ThemeName::Dark, cx);
+            assert_eq!(v.pages_running_off_screen(), 0);
+        })
+    });
+    ui.settle();
+    let stored = ui.data.workspace(DEMO_ID).unwrap();
+    assert_eq!(stored["rootPath"], "/Users/demo/projects/website");
+    assert_eq!(stored["name"], "Claudius", "the save's PATCH not sent");
+    assert_eq!(patches(&ui), before + 1, "the move's own root write only");
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+    untouched(&mut ui, "Other");
+
+    // Other's own save in flight across a switch back to claudius: the
+    // reply of a page a switch replaced counts for no page, so leaving
+    // claudius's page after leaves nothing running.
+    ui.type_into(Field::Name, "Other 2");
+    let claudius = route(&ui, DEMO_ID);
+    ui.cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.save(cx);
+            v.sync(claudius, ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+    assert_eq!(ui.data.workspace(OTHER_ID).unwrap()["name"], "Other 2");
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+    ui.sync(None);
+    assert_eq!(ui.read(|v| v.pages_running_off_screen()), 0);
 }
 
 #[test]

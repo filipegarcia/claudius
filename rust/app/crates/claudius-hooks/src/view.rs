@@ -1,8 +1,10 @@
 //! [`HooksScreen`]: the Hooks page on screen over a [`HooksData`]. The host
 //! keeps one and tells it the workspace whenever the route shows the page
 //! ([`HooksScreen::sync`]: `None` unmounts it, as leaving the route does, so
-//! coming back reads everything again); the page's rules are
-//! [`HooksPage`]'s, and this carries out its [`Out`]s and draws its state.
+//! coming back reads everything again, and another workspace's root mounts
+//! a new page: either opens its body at the top, U21p6j); the page's rules
+//! are [`HooksPage`]'s, and this carries out its [`Out`]s and draws its
+//! state.
 //!
 //! Where GPUI draws differently from the browser:
 //! - the form's three `<select>`s are `claudius-select`'s drop-down (U37:
@@ -157,6 +159,13 @@ impl HooksScreen {
     /// The route's workspace root (`None` off the page): mounts the page
     /// over a new cwd, unmounts it off the route; the same cwd again
     /// changes nothing.
+    ///
+    /// A mount is a new page, as the browser's: another workspace's page
+    /// is a new document in the TS (`select`, useWorkspaces.ts:157-181),
+    /// and coming back to the route a new React page. So its body opens at
+    /// the top: the body's scroll handle is the mount's, see `render`
+    /// (U21p6j). The search, the open rows, the form and its fields, and
+    /// the confirm are the page's and its inputs', made anew here.
     pub fn sync(&mut self, cwd: Option<String>, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
@@ -886,6 +895,7 @@ impl Render for HooksScreen {
             return root;
         };
         let p = &m.page;
+        let generation = m.generation;
         let header = self.header(p, &c, cx);
         let bar = self.scope_bar(p, &c, cx);
         let mut inner = div()
@@ -932,8 +942,12 @@ impl Render for HooksScreen {
             );
         }
         // A control or field Tab focuses is scrolled into view (U22k2d),
-        // as a browser does in the TS's `overflow-auto` body.
-        let body_scroll = scroll::area_handle("hooks-body-scroll", window, cx);
+        // as a browser does in the TS's `overflow-y-auto` body
+        // (page.tsx:179). The handle is the mount's (U21p6j): another
+        // workspace's page (a new cwd) is drawn in the next frame with no
+        // frame off the route between, so a handle kept by name would
+        // keep the last page's offset; the frames of one page keep it.
+        let body_scroll = scroll::area_handle(("hooks-body-scroll", generation), window, cx);
         let body = div()
             .id("hooks-body")
             .debug_selector(|| "hooks-body".into())

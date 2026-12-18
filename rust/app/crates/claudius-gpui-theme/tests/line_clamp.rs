@@ -1,27 +1,40 @@
-//! Every port of Tailwind's `line-clamp-N` is `.line_clamp(N)` with
-//! `.text_ellipsis()` (U36c, U36c1).
+//! Every port of Tailwind's `line-clamp-N` draws Chromium's last line:
+//! `claudius_gpui_theme::clamp::clamped_text` (U36c2), not GPUI's own
+//! clamp.
 //!
-//! The browser's `line-clamp` cuts the text to N lines and ends the last one
-//! in "…". GPUI's bare `line_clamp` does neither on its own: it draws no
-//! "…", it counts only soft wraps (text with its own line breaks stays as
-//! tall as it is), and its wrapped-line cache doesn't key on the clamp
-//! (`claudius-chat/tests/gpui_line_clamp.rs` pins all three). With
-//! `text_ellipsis` the text is cut first and ends in "…"
-//! (`LineWrapper::truncate_wrapped_line`).
+//! GPUI's `line_clamp(n)` is not the browser's: bare, it draws no "…", it
+//! counts only soft wraps and its wrapped-line cache doesn't key on the
+//! clamp (`claudius-chat/tests/gpui_line_clamp.rs` pins all three); with
+//! `text_ellipsis()` (U36c, U36c1) it ends in "…" but fills the last line
+//! with the next line's words (`LineWrapper::truncate_wrapped_line`,
+//! "…and API-co…" where Chromium draws "…and API-…").
 //!
 //! **The matcher** is a source scan, as `claudius-a11y/tests/ratchet.rs`'s:
 //! each crate's `src/**/*.rs` under `rust/app/crates`, lines whose first
-//! non-blank characters are `//` skipped. A `.line_clamp(` is ported when
-//! `.text_ellipsis()` comes before the chain's next `.child(`,
-//! `.children(` or `;`. [`PENDING`] lists the files whose sites may still
-//! be bare, each with its task; an entry whose file has no bare site left
-//! fails, so the list only shrinks.
+//! non-blank characters are `//` skipped. A `.line_clamp(` is a GPUI clamp
+//! still to port: only the files in [`PENDING`] may have one, each with
+//! its task, and those must still end in the ellipsis (`.text_ellipsis()`
+//! before the chain's next `.child(`, `.children(` or `;`). An entry whose
+//! file has no `.line_clamp(` left fails, so the list only shrinks. The
+//! ported sites call `clamped_text(`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Files whose clamps may still lack the ellipsis, and the task that adds it.
-const PENDING: &[(&str, &str)] = &[];
+/// Files that still clamp with GPUI's `line_clamp`, and the task that
+/// ports them to `clamped_text`.
+const PENDING: &[(&str, &str)] = &[
+    // The loop prompt (schedule/page.tsx:1002), another agent's file.
+    ("claudius-schedule/src/view.rs", "U36c2a"),
+    // The failed hook's reason (SystemPill.tsx:330, `line-clamp-3` in a
+    // `whitespace-pre-wrap` box; opened, it is not clamped).
+    ("claudius-chat/src/view.rs", "U36c2b"),
+];
+
+/// The ports of `line-clamp-2` that draw Chromium's last line: Agents,
+/// Skills, Plugins, the notifications drawer, the four panel lines and
+/// the Sessions page.
+const PORTED: usize = 9;
 
 fn crates_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -53,9 +66,9 @@ struct Site {
     ellipsis: bool,
 }
 
-/// The `.line_clamp(` sites in `src` (one file's text), comments skipped.
-fn sites_in(file: &str, src: &str) -> Vec<Site> {
-    // The code lines, joined, with each byte's source line.
+/// A file's code lines (comments skipped), joined, with each byte's
+/// source line.
+fn code_of(src: &str) -> (String, Vec<usize>) {
     let mut code = String::new();
     let mut line_of = Vec::new();
     for (i, l) in src.lines().enumerate() {
@@ -66,6 +79,12 @@ fn sites_in(file: &str, src: &str) -> Vec<Site> {
         code.push('\n');
         line_of.resize(code.len(), i + 1);
     }
+    (code, line_of)
+}
+
+/// The `.line_clamp(` sites in `src` (one file's text), comments skipped.
+fn sites_in(file: &str, src: &str) -> Vec<Site> {
+    let (code, line_of) = code_of(src);
     let mut out = Vec::new();
     for (at, _) in code.match_indices(".line_clamp(") {
         let rest = &code[at..];
@@ -83,7 +102,17 @@ fn sites_in(file: &str, src: &str) -> Vec<Site> {
     out
 }
 
-fn all_sites() -> Vec<Site> {
+/// The `clamped_text(` calls in `src`, comments skipped (its definition,
+/// `fn clamped_text(`, aside).
+fn ports_in(src: &str) -> usize {
+    let (code, _) = code_of(src);
+    code.match_indices("clamped_text(")
+        .filter(|(at, _)| !code[..*at].ends_with("fn "))
+        .count()
+}
+
+/// Every crate's `src` files: (path relative to `rust/app/crates`, text).
+fn sources() -> Vec<(String, String)> {
     let root = crates_dir();
     let mut crates: Vec<PathBuf> = fs::read_dir(&root)
         .expect("rust/app/crates")
@@ -92,7 +121,7 @@ fn all_sites() -> Vec<Site> {
         .filter(|p| p.join("src").is_dir())
         .collect();
     crates.sort();
-    let mut sites = Vec::new();
+    let mut out = Vec::new();
     for c in crates {
         let mut files = Vec::new();
         rs_files(&c.join("src"), &mut files);
@@ -103,23 +132,40 @@ fn all_sites() -> Vec<Site> {
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            let src = fs::read_to_string(&f).unwrap();
-            sites.extend(sites_in(&rel, &src));
+            out.push((rel, fs::read_to_string(&f).unwrap()));
         }
     }
-    sites
+    out
+}
+
+fn all_sites() -> Vec<Site> {
+    sources()
+        .iter()
+        .flat_map(|(rel, src)| sites_in(rel, src))
+        .collect()
 }
 
 #[test]
-fn every_line_clamp_ends_in_an_ellipsis() {
+fn every_line_clamp_draws_chromium_s_last_line() {
     let sites = all_sites();
-    // The scan sees the ports (agents, chat, skills, schedule,
-    // notifications, the four panels and the pending files').
-    assert!(sites.len() >= 10, "{sites:#?}");
-    let bare: Vec<&Site> = sites
+    let gpui: Vec<&Site> = sites
         .iter()
-        .filter(|s| !s.ellipsis && !PENDING.iter().any(|(f, _)| *f == s.file))
+        .filter(|s| !PENDING.iter().any(|(f, _)| *f == s.file))
         .collect();
+    assert!(
+        gpui.is_empty(),
+        "GPUI's `.line_clamp(..)` fills the last line with the next line's \
+         words; port it with `claudius_gpui_theme::clamp::clamped_text`: \
+         {gpui:#?}"
+    );
+    let ports: usize = sources().iter().map(|(_, src)| ports_in(src)).sum();
+    assert!(ports >= PORTED, "{ports} `clamped_text(` calls");
+}
+
+#[test]
+fn a_pending_clamp_still_ends_in_an_ellipsis() {
+    let sites = all_sites();
+    let bare: Vec<&Site> = sites.iter().filter(|s| !s.ellipsis).collect();
     assert!(
         bare.is_empty(),
         "`.line_clamp(..)` without `.text_ellipsis()` (the browser's \
@@ -128,12 +174,12 @@ fn every_line_clamp_ends_in_an_ellipsis() {
 }
 
 #[test]
-fn a_pending_entry_still_has_a_bare_clamp() {
+fn a_pending_entry_still_has_a_gpui_clamp() {
     let sites = all_sites();
     for (file, why) in PENDING {
         assert!(
-            sites.iter().any(|s| s.file == *file && !s.ellipsis),
-            "{file} ({why}) has no bare `.line_clamp(` left: drop its PENDING entry"
+            sites.iter().any(|s| s.file == *file),
+            "{file} ({why}) has no `.line_clamp(` left: drop its PENDING entry"
         );
     }
 }
@@ -176,4 +222,15 @@ d.line_clamp(2).children(g).text_ellipsis();
             (18, false)
         ]
     );
+}
+
+#[test]
+fn the_matcher_counts_the_ports_not_the_definition_or_comments() {
+    let src = "\
+pub fn clamped_text(text: T, lines: usize) -> ClampedText {
+div().child(clamped_text(desc, 2));
+    // clamped_text(in, a_comment)
+let t = clamp::clamped_text(p, 2);
+";
+    assert_eq!(ports_in(src), 2);
 }

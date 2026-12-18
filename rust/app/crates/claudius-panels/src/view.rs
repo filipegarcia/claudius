@@ -35,6 +35,7 @@ use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
 use claudius_core::js_string::{from_units, units};
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
+use claudius_gpui_theme::clamp::clamped_text;
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_status::StatusLineView;
 use claudius_status::view::{PickerAnchor, Popup};
@@ -2195,22 +2196,20 @@ fn task_row(t: &TaskRow, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement 
                     ))
                 }),
         )
+        // `line-clamp-2` (BackgroundTasksPanel.tsx:754/762), Chromium's
+        // last line.
         .children(t.description.as_ref().map(|d| {
             text(10.)
                 .mt(px(2.))
-                .line_clamp(2)
-                .text_ellipsis()
                 .opacity(0.8)
-                .child(d.clone())
+                .child(clamped_text(d.clone(), 2))
         }))
         .children(t.summary.as_ref().map(|d| {
             text(10.)
                 .mt(px(2.))
-                .line_clamp(2)
-                .text_ellipsis()
                 .italic()
                 .opacity(0.7)
-                .child(d.clone())
+                .child(clamped_text(d.clone(), 2))
         }))
         .children(t.output_file.as_ref().map(|f| {
             mono(10.)
@@ -2457,13 +2456,12 @@ fn loop_row(l: &LoopRow, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement 
                         .child(upper(s))
                 })),
         )
+        // `line-clamp-2` (ScheduledLoops.tsx:180), Chromium's last line.
         .children(l.prompt_preview.as_ref().map(|p| {
             text(10.)
                 .mt(px(2.))
-                .line_clamp(2)
-                .text_ellipsis()
                 .opacity(0.8)
-                .child(p.clone())
+                .child(clamped_text(p.clone(), 2))
         }))
         .child(
             text(9.)
@@ -2628,13 +2626,13 @@ fn process_row(t: &ProcessRow, c: &Colors, cx: &mut Context<RailPanel>) -> AnyEl
                     ))
                 }),
         )
+        // `line-clamp-2` (BackgroundTasksPanel.tsx:994), Chromium's last
+        // line.
         .children(t.description.as_ref().map(|d| {
             text(10.)
                 .mt(px(2.))
-                .line_clamp(2)
-                .text_ellipsis()
                 .opacity(0.8)
-                .child(d.clone())
+                .child(clamped_text(d.clone(), 2))
         }))
         .into_any_element()
 }

@@ -42,6 +42,7 @@ use super::preview_scroll::ExtentProbe;
 use super::preview_select::{Group, SelectDoc};
 use super::preview_table::{TableLayout, cell_flex, measure_table, table_width};
 use super::style::{Colors, h};
+use crate::preview_border::{BoxBorder, Mark, Shape, Side, marks};
 use crate::preview_css::{
     Align, Computed, Direction, Display, Justify, Line, Px, PxSize, ResolvedLineHeight, Rgba, Text,
     TextAlign as CssAlign,
@@ -623,6 +624,10 @@ impl HtmlPreview {
         let drawn: Vec<usize> = (0..4).filter(|i| w[*i] > 0.0).collect();
         let uniform = drawn.windows(2).all(|p| c.edges[p[0]] == c.edges[p[1]]);
         let mut strips = Vec::new();
+        // Alike edges are the cell's own border (dotted: drawn, U08k).
+        let edge = uniform
+            .then(|| border_canvas(st, border, format!("ask-preview-cell-{k}-border")))
+            .flatten();
         if !uniform {
             el.style().border_color = Some(gpui_kit::transparent_black());
             for i in drawn {
@@ -643,18 +648,8 @@ impl HtmlPreview {
                     1 => strip.top_0().bottom_0().right(px(-w[1])).w(px(w[1])),
                     _ => strip.top_0().bottom_0().left(px(-w[3])).w(px(w[3])),
                 };
-                strip = if e.line == Line::Dashed {
-                    let mut s = strip.border_color(paint);
-                    let bw = Some(AbsoluteLength::Pixels(px(w[i])));
-                    let st = s.style();
-                    st.border_style = Some(gpui_kit::BorderStyle::Dashed);
-                    match i {
-                        0 => st.border_widths.top = bw,
-                        1 => st.border_widths.right = bw,
-                        2 => st.border_widths.bottom = bw,
-                        _ => st.border_widths.left = bw,
-                    }
-                    s
+                strip = if matches!(e.line, Line::Dotted | Line::Dashed) {
+                    strip.child(styled_edge(i, w[i], paint, e.line))
                 } else {
                     strip.bg(paint)
                 };
@@ -664,6 +659,7 @@ impl HtmlPreview {
         el.debug_selector(move || format!("ask-preview-cell-{k}"))
             .children(children)
             .children(strips)
+            .children(edge)
             .into_any_element()
     }
 
@@ -694,10 +690,12 @@ impl HtmlPreview {
             el = el.w_full();
         }
         let marker = b.marker.as_ref().map(|m| self.outside_marker(b, m, n));
+        let edge = border_canvas(&b.style, border, format!("ask-preview-box-{n}-border"));
         let el = el
             .debug_selector(move || format!("ask-preview-box-{n}"))
             .children(children)
-            .children(marker);
+            .children(marker)
+            .children(edge);
         match &b.link {
             Some(url) => {
                 cur.id += 1;
@@ -1564,6 +1562,135 @@ fn length(s: PxSize) -> Option<Length> {
     }
 }
 
+/// A corner radius in px: a percent is of the box's px width when known,
+/// else a pill (gpui clamps the radius to the box).
+fn corner_px(st: &Computed, r: Px) -> f32 {
+    match r {
+        Px::Px(v) => v,
+        Px::Pct(p) => match st.width {
+            PxSize::Px(w) => w * p / 100.0,
+            _ if p >= 50.0 => 9_999.0,
+            _ => 0.0,
+        },
+    }
+}
+
+/// Whether `st`'s border is drawn by [`border_canvas`] rather than by
+/// GPUI (U08k): its drawn sides differ in line or colour, or they are
+/// dotted or dashed (U08k1: GPUI's dash pattern isn't Chromium's).
+pub(crate) fn painted_border(st: &Computed) -> bool {
+    st.border_width.iter().any(|w| *w > 0.0)
+        && !matches!(st.uniform_border(), Some((Line::Solid, _)))
+}
+
+/// `st`'s sides with their colours resolved (`None`: the page's border).
+fn border_sides(st: &Computed, page_border: Hsla) -> [Side<Hsla>; 4] {
+    std::array::from_fn(|i| {
+        let c = st.border_colors[i].map(color).unwrap_or(page_border);
+        Side {
+            width: st.border_width[i],
+            line: st.border_lines[i],
+            color: c,
+            alpha: c.a,
+        }
+    })
+}
+
+/// The border of a box whose sides differ or that is dotted (U08k), drawn
+/// as Chromium draws it ([`crate::preview_border`]): an absolutely placed
+/// layer over the box's border box (absolute children start at the
+/// padding box, so its insets are the border widths), painted after the
+/// box's children as GPUI paints its own border. `None` when GPUI's border
+/// draws it ([`painted_border`]).
+fn border_canvas(st: &Computed, page_border: Hsla, name: String) -> Option<AnyElement> {
+    if !painted_border(st) {
+        return None;
+    }
+    let sides = border_sides(st, page_border);
+    let radii = st.radius.map(|r| corner_px(st, r));
+    let w = st.border_width;
+    Some(
+        div()
+            .absolute()
+            .top(px(-w[0]))
+            .right(px(-w[1]))
+            .bottom(px(-w[2]))
+            .left(px(-w[3]))
+            .debug_selector(move || name)
+            .child(border_marks(sides, radii))
+            .into_any_element(),
+    )
+}
+
+/// A canvas filling its parent that paints the border of `sides` and
+/// `radii` at its size.
+fn border_marks(sides: [Side<Hsla>; 4], radii: [f32; 4]) -> impl IntoElement {
+    gpui_kit::canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let b = BoxBorder {
+                size: [f32::from(bounds.size.width), f32::from(bounds.size.height)],
+                sides,
+                radii,
+            };
+            paint_marks(&marks(&b), bounds.origin, window);
+        },
+    )
+    .size_full()
+}
+
+/// One collapsed table edge drawn dotted (U08k) or dashed (U08k1): its
+/// strip painted as a box with that one side.
+fn styled_edge(side: usize, width: f32, paint: Hsla, line: Line) -> impl IntoElement {
+    let none = Side {
+        width: 0.0,
+        line: Line::None,
+        color: paint,
+        alpha: paint.a,
+    };
+    let mut sides = [none; 4];
+    sides[side] = Side {
+        width,
+        line,
+        ..none
+    };
+    border_marks(sides, [0.0; 4])
+}
+
+fn paint_marks(ms: &[Mark<Hsla>], origin: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window) {
+    let at = |p: [f32; 2]| gpui_kit::point(origin.x + px(p[0]), origin.y + px(p[1]));
+    let solid = gpui_kit::point(0.0f32, 1.0f32);
+    for m in ms {
+        match &m.shape {
+            Shape::Rect(o, s) => window.paint_quad(gpui_kit::fill(
+                gpui_kit::Bounds {
+                    origin: at(*o),
+                    size: gpui_kit::size(px(s[0]), px(s[1])),
+                },
+                m.color,
+            )),
+            Shape::Dot(c, d) => window.paint_quad(
+                gpui_kit::fill(
+                    gpui_kit::Bounds {
+                        origin: at([c[0] - d / 2.0, c[1] - d / 2.0]),
+                        size: gpui_kit::size(px(*d), px(*d)),
+                    },
+                    m.color,
+                )
+                .corner_radii(px(d / 2.0)),
+            ),
+            Shape::Tris(tris) => {
+                let Some(first) = tris.first() else { continue };
+                let mut path = gpui_kit::Path::new(at(first[0]));
+                for t in tris {
+                    path.push_triangle((at(t[0]), at(t[1]), at(t[2])), (solid, solid, solid));
+                }
+                window.paint_path(path, m.color);
+            }
+        }
+    }
+}
+
 /// `el` with the box, flex and text properties of `st`.
 fn apply_box(el: Div, st: &Computed, page_border: Hsla) -> Div {
     let mut el = el.flex();
@@ -1633,23 +1760,18 @@ fn apply_box(el: Div, st: &Computed, page_border: Hsla) -> Div {
         s.border_widths.bottom = Some(bw(st.border_width[2]));
         s.border_widths.left = Some(bw(st.border_width[3]));
         if st.border_width.iter().any(|w| *w > 0.0) {
-            s.border_color = Some(st.border_color.map(color).unwrap_or(page_border));
-            if st.border_line == Line::Dashed {
-                s.border_style = Some(gpui_kit::BorderStyle::Dashed);
+            match st.uniform_border() {
+                // Every drawn side solid and alike: GPUI's own border.
+                Some((Line::Solid, c)) => {
+                    s.border_color = Some(c.map(color).unwrap_or(page_border));
+                }
+                // Sides that differ, dotted or dashed: [`border_canvas`]
+                // draws them over a transparent border of the same widths
+                // (U08k, U08k1).
+                _ => s.border_color = Some(gpui_kit::transparent_black()),
             }
         }
-        let radius = |r: Px| -> AbsoluteLength {
-            AbsoluteLength::Pixels(px(match r {
-                Px::Px(v) => v,
-                // A percent of the box: of its px width when known, else a
-                // pill (gpui clamps the radius to the box).
-                Px::Pct(p) => match st.width {
-                    PxSize::Px(w) => w * p / 100.0,
-                    _ if p >= 50.0 => 9_999.0,
-                    _ => 0.0,
-                },
-            }))
-        };
+        let radius = |r: Px| -> AbsoluteLength { AbsoluteLength::Pixels(px(corner_px(st, r))) };
         s.corner_radii.top_left = Some(radius(st.radius[0]));
         s.corner_radii.top_right = Some(radius(st.radius[1]));
         s.corner_radii.bottom_right = Some(radius(st.radius[2]));
@@ -1929,7 +2051,7 @@ mod tests {
         let s = boxed(
             "width:100px; height:50%; min-width:10px; min-height:5%; max-width:200px; \
              max-height:30%; padding:1px 2px 3px 4px; margin:5px auto 7px 8px; \
-             border:2px dashed #ff0000; border-left-width:0; border-radius:3px 50% 1px 2px; \
+             border:2px solid #ff0000; border-left-width:0; border-radius:3px 50% 1px 2px; \
              background:#00ff00; opacity:0.5; overflow:hidden",
         );
         assert_eq!(s.size.width, Some(Length::Definite(px(100.0).into())));
@@ -1955,7 +2077,7 @@ mod tests {
             (abs(2.0), abs(2.0), abs(2.0), abs(0.0))
         );
         assert_eq!(s.border_color, Some(Hsla::from(rgb(0xff0000))));
-        assert_eq!(s.border_style, Some(gpui_kit::BorderStyle::Dashed));
+        assert_eq!(s.border_style, None);
         // 50% of a 100px-wide box.
         let r = &s.corner_radii;
         assert_eq!(
@@ -1990,6 +2112,27 @@ mod tests {
 
         // A border colour without a width is kept on `Computed` for child
         // tables, but does not paint a border on this box itself.
+        // Sides that differ, dotted or dashed: GPUI's own border stays
+        // transparent (the border layer draws it, U08k, U08k1), and only
+        // alike solid sides are GPUI's.
+        for css in [
+            "border:2px solid #000;border-top-color:#f00",
+            "border:2px dotted #000",
+            "border:2px dashed #000",
+            "border-top:3px dashed #f00",
+        ] {
+            let s = boxed(css);
+            assert_eq!(s.border_color, Some(gpui_kit::transparent_black()), "{css}");
+            assert_eq!(s.border_style, None, "{css}");
+            assert!(painted_border(&computed(css)), "{css}");
+        }
+        for css in [
+            "border:2px solid #000",
+            "border-top-width:1px",
+            "border:0 dashed #000",
+        ] {
+            assert!(!painted_border(&computed(css)), "{css}");
+        }
         let color_only = boxed("border-color:#ff0000");
         assert_eq!(color_only.border_color, None);
 

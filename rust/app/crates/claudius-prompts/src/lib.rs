@@ -12,7 +12,8 @@
 //! - [`preview_html`]: the HTML preview (U08b), sanitized (no WebView: the
 //!   TS never runs its scripts either); [`preview_css`] its inline-style
 //!   subset, [`preview_layout`] the tree the native renderer draws (U08g),
-//!   [`preview_svg`] its inline SVG (U08h).
+//!   [`preview_svg`] its inline SVG (U08h), [`preview_border`] its boxes'
+//!   per-side and dotted borders (U08k).
 //! - [`unicode`], [`arm`]: the shared guards (hidden characters, the arm
 //!   window, typing focus).
 //! - [`target`]: [`target::PromptTarget`], what the cards read and call.
@@ -24,6 +25,7 @@ pub mod elicitation;
 pub mod oblique;
 pub mod permission;
 pub mod plan;
+pub mod preview_border;
 pub mod preview_css;
 pub mod preview_html;
 pub mod preview_layout;

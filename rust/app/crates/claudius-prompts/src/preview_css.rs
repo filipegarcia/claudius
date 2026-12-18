@@ -139,8 +139,11 @@ pub enum Line {
     None,
     /// `solid` and the styles drawn as solid (`double`, `groove`, ...).
     Solid,
-    /// `dashed` and `dotted`.
+    /// `dashed`.
     Dashed,
+    /// `dotted` (U08k): square dots up to 3 px wide, round ones above, as
+    /// Chromium draws them (`view::preview_border`).
+    Dotted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -527,7 +530,8 @@ fn line(s: &str) -> Option<Line> {
     Some(match s.to_ascii_lowercase().as_str() {
         "none" | "hidden" => Line::None,
         "solid" | "double" | "groove" | "ridge" | "inset" | "outset" => Line::Solid,
-        "dashed" | "dotted" => Line::Dashed,
+        "dashed" => Line::Dashed,
+        "dotted" => Line::Dotted,
         _ => return None,
     })
 }
@@ -1313,15 +1317,17 @@ pub struct Computed {
     pub margin: [PxSize; 4],
     /// px; 0 where the side's style is `none`.
     pub border_width: [f32; 4],
-    pub border_line: Line,
-    /// The computed border colour, kept even when `border_width` is 0 so a
-    /// child `<table>` can inherit it (preflight's `table { border-color:
-    /// inherit }`). `None`: the page's border colour (`* { border-color:
-    /// var(--border) }`).
-    pub border_color: Option<Rgba>,
-    /// Unresolved form of [`Self::border_color`] so an inherited
+    /// Each side's line (top, right, bottom, left): [`Line::None`] where
+    /// the side draws nothing (U08k: the sides may differ).
+    pub border_lines: [Line; 4],
+    /// Each side's computed border colour (`border-*-color`, U08k), kept
+    /// even when its width is 0 so a child `<table>` can inherit it
+    /// (preflight's `table { border-color: inherit }`). `None`: the page's
+    /// border colour (`* { border-color: var(--border) }`).
+    pub border_colors: [Option<Rgba>; 4],
+    /// Unresolved form of [`Self::border_colors`] so an inherited
     /// `currentColor` resolves against the inheriting `<table>`'s own `color`.
-    pub border_paint: Option<Paint>,
+    pub border_paints: [Option<Paint>; 4],
     pub radius: [Px; 4],
     pub background: Option<Rgba>,
     /// Drawn on this element's text and its inline descendants' (CSS
@@ -1455,21 +1461,33 @@ impl Computed {
 
     /// The style of a child element `tag` with declarations `d` under `self`,
     /// carrying `text`, propagated `decoration`, and (for `<table>`,
-    /// preflight's `table { border-color: inherit }`) `border_paint`.
+    /// preflight's `table { border-color: inherit }`) `border_paints`.
     pub fn child(&self, tag: &str, d: &Decls) -> Computed {
-        Self::of_with(&self.text, self.decoration, self.border_paint, tag, d)
+        Self::of_with(&self.text, self.decoration, self.border_paints, tag, d)
     }
 
     /// The style of an element `tag` with declarations `d` under a parent
     /// whose text is `parent` and whose propagated decoration is `deco`.
     pub fn of(parent: &Text, deco: Decoration, tag: &str, d: &Decls) -> Computed {
-        Self::of_with(parent, deco, None, tag, d)
+        Self::of_with(parent, deco, [None; 4], tag, d)
+    }
+
+    /// The line and colour every drawn side shares, when they all agree
+    /// (and at least one side is drawn): what one GPUI border can draw.
+    /// `None` when the drawn sides differ in line or colour (U08k).
+    pub fn uniform_border(&self) -> Option<(Line, Option<Rgba>)> {
+        let mut drawn = (0..4).filter(|i| self.border_width[*i] > 0.0);
+        let first = drawn.next()?;
+        let edge = (self.border_lines[first], self.border_colors[first]);
+        drawn
+            .all(|i| (self.border_lines[i], self.border_colors[i]) == edge)
+            .then_some(edge)
     }
 
     fn of_with(
         parent: &Text,
         deco: Decoration,
-        parent_border: Option<Paint>,
+        parent_border: [Option<Paint>; 4],
         tag: &str,
         d: &Decls,
     ) -> Computed {
@@ -1589,46 +1607,33 @@ impl Computed {
         }
         // Preflight: `border: 0 solid`, so a width alone draws a solid line.
         let mut border_width = [0.0; 4];
-        let mut line = Line::Solid;
-        let mut drawn_line = None;
-        for ((out, width), style) in border_width
-            .iter_mut()
-            .zip(d.border_width)
-            .zip(d.border_style)
-        {
-            let style = style.unwrap_or(Line::Solid);
-            let w = match width.map(px) {
+        let mut border_lines = [Line::None; 4];
+        for i in 0..4 {
+            let style = d.border_style[i].unwrap_or(Line::Solid);
+            let w = match d.border_width[i].map(px) {
                 Some(Px::Px(v)) => v,
                 _ => 0.0,
             };
             if style == Line::None || w <= 0.0 {
                 continue;
             }
-            *out = w;
-            drawn_line.get_or_insert(style);
+            border_width[i] = w;
+            border_lines[i] = style;
         }
-        if let Some(l) = drawn_line {
-            line = l;
-        }
-        // Preflight's `table { border-color: inherit }`: a `<table>` without
-        // its own border colour takes its parent's computed border paint (so
-        // an inherited `currentColor` resolves against the table's own `color`).
-        let inherited_border = (tag == "table").then_some(parent_border).flatten();
-        // One colour for the box (the renderer draws one): the first drawn
-        // side's, or when no side has a width, the first declared side's, kept
-        // on every element so a child `<table>` can inherit it.
-        let border_paint = match (0..4).find(|i| border_width[*i] > 0.0) {
-            Some(i) => d.border_color[i].or(inherited_border),
-            None => d
-                .border_color
-                .into_iter()
-                .flatten()
-                .next()
-                .or(inherited_border),
-        };
-        let border_color = border_paint.map(|p| match p {
-            Paint::Rgba(c) => c,
-            Paint::Current => text.color,
+        // Each side keeps its own colour (U08k), declared or not drawn, so a
+        // child `<table>` can inherit it. Preflight's `table { border-color:
+        // inherit }`: a `<table>` side without its own colour takes its
+        // parent's computed paint (so an inherited `currentColor` resolves
+        // against the table's own `color`).
+        let table = tag == "table";
+        let border_paints: [Option<Paint>; 4] = std::array::from_fn(|i| {
+            d.border_color[i].or(if table { parent_border[i] } else { None })
+        });
+        let border_colors = border_paints.map(|p| {
+            p.map(|p| match p {
+                Paint::Rgba(c) => c,
+                Paint::Current => text.color,
+            })
         });
         let background = match d.background {
             Some(Paint::Rgba(c)) => Some(c),
@@ -1652,9 +1657,9 @@ impl Computed {
             padding: d.padding.map(|p| p.map(px).unwrap_or(zero)),
             margin: d.margin.map(px_size),
             border_width,
-            border_line: line,
-            border_color,
-            border_paint,
+            border_lines,
+            border_colors,
+            border_paints,
             radius: d.radius.map(|r| r.map(px).unwrap_or(zero)),
             background,
             decoration: deco,
@@ -1985,7 +1990,7 @@ mod tests {
         assert_eq!(p("border: 1px 2px").border_width, [None; 4]);
         let d = p("border-left: 3px dotted rgb(1,2,3)");
         assert_eq!(d.border_width[3], Some(Len::Px(3.0)));
-        assert_eq!(d.border_style[3], Some(Line::Dashed));
+        assert_eq!(d.border_style[3], Some(Line::Dotted));
         assert_eq!(d.border_color[3], Some(Paint::Rgba([1, 2, 3, 255])));
         assert_eq!(d.border_width[0], None);
         let d = p("border-width: 1px 2px; border-style: none solid; border-color: red blue");
@@ -2023,6 +2028,56 @@ mod tests {
         assert_eq!(
             p("border-bottom-left-radius: 4px 9px").radius[3],
             Some(Len::Px(4.0))
+        );
+    }
+
+    /// U08k: `dotted` is its own line (not dashed), and each side keeps its
+    /// own line and colour through the cascade (`border-color`'s 1-4 value
+    /// shorthand, CSS Backgrounds 3 §3.1, and the `border-*-color` /
+    /// `border-*-style` longhands).
+    #[test]
+    fn dotted_is_its_own_line_and_sides_keep_their_colours() {
+        let c = |css: &str| Computed::of(&ROOT_TEXT, Decoration::default(), "div", &p(css));
+        assert_eq!(line("DOTTED"), Some(Line::Dotted));
+        assert_eq!(line("dashed"), Some(Line::Dashed));
+        assert_eq!(
+            p("border: 2px dotted red").border_style,
+            [Some(Line::Dotted); 4]
+        );
+        let d = c("border-width: 1px; border-style: dotted dashed");
+        assert_eq!(
+            d.border_lines,
+            [Line::Dotted, Line::Dashed, Line::Dotted, Line::Dashed]
+        );
+        let (r, g, b, o) = (
+            Some([255, 0, 0, 255]),
+            Some([0, 128, 0, 255]),
+            Some([0, 0, 255, 255]),
+            Some([255, 165, 0, 255]),
+        );
+        let colors = |css: &str| c(&format!("border: 1px solid; {css}")).border_colors;
+        assert_eq!(colors("border-color: red"), [r; 4]);
+        assert_eq!(colors("border-color: red blue"), [r, b, r, b]);
+        assert_eq!(colors("border-color: red blue green"), [r, b, g, b]);
+        assert_eq!(colors("border-color: red blue green orange"), [r, b, g, o]);
+        assert_eq!(
+            colors("border-color: red; border-top-color: blue; border-left-color: green"),
+            [b, r, r, g]
+        );
+        // A longhand side colour is only that side's; the others stay the
+        // page's border colour.
+        let one = c("border-width: 2px; border-right-color: orange");
+        assert_eq!(one.border_colors, [None, o, None, None]);
+        assert_eq!(one.uniform_border(), None);
+        // A side with style `none` draws nothing and doesn't break the
+        // others' agreement.
+        let three = c("border: 2px dotted blue; border-top-style: none");
+        assert_eq!(three.border_width, [0.0, 2.0, 2.0, 2.0]);
+        assert_eq!(three.border_lines[0], Line::None);
+        assert_eq!(three.uniform_border(), Some((Line::Dotted, b)));
+        assert_eq!(
+            c("border: 2px solid red; border-left-style: dotted").uniform_border(),
+            None
         );
     }
 
@@ -2301,18 +2356,28 @@ mod tests {
         // A width alone draws a solid line in the page's border color.
         let w = c("border-width: 2px");
         assert_eq!(w.border_width, [2.0; 4]);
-        assert_eq!(w.border_line, Line::Solid);
-        assert_eq!(w.border_color, None);
+        assert_eq!(w.border_lines, [Line::Solid; 4]);
+        assert_eq!(w.border_colors, [None; 4]);
+        assert_eq!(w.uniform_border(), Some((Line::Solid, None)));
         // The shorthand without a color is the text color.
         let s = c("color: #123456; border: 1px solid");
-        assert_eq!(s.border_color, Some([0x12, 0x34, 0x56, 255]));
+        assert_eq!(s.border_colors, [Some([0x12, 0x34, 0x56, 255]); 4]);
         // `none` (or a missing style in the shorthand) draws nothing.
         assert_eq!(c("border: 1px #ddd").border_width, [0.0; 4]);
         assert_eq!(c("border: 1px none red").border_width, [0.0; 4]);
         let one = c("border-bottom: 1px dashed #eee");
         assert_eq!(one.border_width, [0.0, 0.0, 1.0, 0.0]);
-        assert_eq!(one.border_line, Line::Dashed);
-        assert_eq!(one.border_color, Some([0xee, 0xee, 0xee, 255]));
+        assert_eq!(
+            one.border_lines,
+            [Line::None, Line::None, Line::Dashed, Line::None]
+        );
+        assert_eq!(one.border_colors[2], Some([0xee, 0xee, 0xee, 255]));
+        // The undrawn sides don't count: one drawn side is uniform.
+        assert_eq!(
+            one.uniform_border(),
+            Some((Line::Dashed, Some([0xee, 0xee, 0xee, 255])))
+        );
+        assert_eq!(c("border-color: red").uniform_border(), None);
         assert!(one.has_box());
         assert!(!c("color: red; font-weight: 700").has_box());
         assert!(c("padding: 2px").has_box());
@@ -2329,52 +2394,66 @@ mod tests {
         // Computed border colour is kept even without a border width.
         let red_div = root.child("div", &p("border-color: #ff0000"));
         assert_eq!(red_div.border_width, [0.0; 4]);
-        assert_eq!(red_div.border_color, Some([255, 0, 0, 255]));
-        assert_eq!(red_div.border_paint, Some(Paint::Rgba([255, 0, 0, 255])));
+        assert_eq!(red_div.border_colors, [Some([255, 0, 0, 255]); 4]);
+        assert_eq!(
+            red_div.border_paints,
+            [Some(Paint::Rgba([255, 0, 0, 255])); 4]
+        );
         assert!(!red_div.has_box());
 
         // Single-side colour without width and `border: 1px none <color>` are kept too.
         let left_only = root.child("div", &p("border-left-color: #00ff00"));
-        assert_eq!(left_only.border_color, Some([0, 255, 0, 255]));
+        assert_eq!(
+            left_only.border_colors,
+            [None, None, None, Some([0, 255, 0, 255])]
+        );
         let none_red = root.child("div", &p("border: 1px none #123456"));
         assert_eq!(none_red.border_width, [0.0; 4]);
-        assert_eq!(none_red.border_color, Some([0x12, 0x34, 0x56, 255]));
+        assert_eq!(none_red.border_colors, [Some([0x12, 0x34, 0x56, 255]); 4]);
 
         // Preflight's `table { border-color: inherit }`: a `<table>` with no
         // border colour of its own inherits its parent's computed border colour.
         let tbl = red_div.child("table", &p("border-width: 1px"));
-        assert_eq!(tbl.border_color, Some([255, 0, 0, 255]));
-        assert_eq!(tbl.border_paint, Some(Paint::Rgba([255, 0, 0, 255])));
+        assert_eq!(tbl.border_colors, [Some([255, 0, 0, 255]); 4]);
+        assert_eq!(tbl.border_paints, [Some(Paint::Rgba([255, 0, 0, 255])); 4]);
 
         // Non-table children do NOT inherit border colour (they use page border).
         let child_div = red_div.child("div", &p("border-width: 1px"));
-        assert_eq!(child_div.border_color, None);
-        assert_eq!(child_div.border_paint, None);
+        assert_eq!(child_div.border_colors, [None; 4]);
+        assert_eq!(child_div.border_paints, [None; 4]);
         let td = tbl.child("td", &p("border-width: 1px"));
-        assert_eq!(td.border_color, None);
+        assert_eq!(td.border_colors, [None; 4]);
 
         // A `<table>` with its own border colour overrides the parent's.
         let own = red_div.child("table", &p("border: 1px solid #00ff00"));
-        assert_eq!(own.border_color, Some([0, 255, 0, 255]));
+        assert_eq!(own.border_colors, [Some([0, 255, 0, 255]); 4]);
 
         // Inherited `currentColor` resolves against the table's OWN `color`.
         let cur_div = root.child("div", &p("color: #ff0000; border-color: currentColor"));
-        assert_eq!(cur_div.border_color, Some([255, 0, 0, 255]));
-        assert_eq!(cur_div.border_paint, Some(Paint::Current));
+        assert_eq!(cur_div.border_colors, [Some([255, 0, 0, 255]); 4]);
+        assert_eq!(cur_div.border_paints, [Some(Paint::Current); 4]);
         let blue_tbl = cur_div.child("table", &p("color: #0000ff; border-width: 1px"));
-        assert_eq!(blue_tbl.border_paint, Some(Paint::Current));
-        assert_eq!(blue_tbl.border_color, Some([0, 0, 255, 255]));
+        assert_eq!(blue_tbl.border_paints, [Some(Paint::Current); 4]);
+        assert_eq!(blue_tbl.border_colors, [Some([0, 0, 255, 255]); 4]);
 
         // Same when parent got `currentColor` via the `border` shorthand without a colour.
         let shorthand_div = root.child("div", &p("color: #ff0000; border: 1px solid"));
         let green_tbl = shorthand_div.child("table", &p("color: #00ff00; border-width: 2px"));
-        assert_eq!(green_tbl.border_color, Some([0, 255, 0, 255]));
+        assert_eq!(green_tbl.border_colors, [Some([0, 255, 0, 255]); 4]);
+
+        // Each side inherits its own side's colour (U08k): a parent's left
+        // colour alone reaches only the table's left side.
+        let left_tbl = left_only.child("table", &p("border-width: 1px"));
+        assert_eq!(
+            left_tbl.border_colors,
+            [None, None, None, Some([0, 255, 0, 255])]
+        );
 
         // Parent with no border colour (`None` = page border) -> table gets `None`.
         let plain_div = root.child("div", &p(""));
         let plain_tbl = plain_div.child("table", &p("border-width: 1px"));
-        assert_eq!(plain_tbl.border_color, None);
-        assert_eq!(plain_tbl.border_paint, None);
+        assert_eq!(plain_tbl.border_colors, [None; 4]);
+        assert_eq!(plain_tbl.border_paints, [None; 4]);
     }
 
     #[test]

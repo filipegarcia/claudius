@@ -28,9 +28,10 @@
 //! selected).
 //!
 //! U12g: the changes panel's seam, the commit box's and the console's top
-//! strips drag ([`crate::resize`]: GPUI's `on_drag` stands in for
-//! `setPointerCapture`, the page root hears every move and the release),
-//! each a named separator; the busy icons turn or pulse
+//! strips drag ([`crate::resize`]: window listeners stand in for
+//! `setPointerCapture`, hearing every move and button until the pointer's
+//! last button is up, U12g2; GPUI's `on_drag` and a shield over the window
+//! hold the hover off), each a named separator; the busy icons turn or pulse
 //! ([`crate::motion`]). U12i: the console's entries and the read-only
 //! diff's lines are gpui-kit `SelectableText`s in the window's text
 //! selection (a drag across them, a double click on a word, ⌘C under the
@@ -64,12 +65,12 @@ use gpui_kit::component::{Icon, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds,
-    ClickEvent, ClipboardItem, Context, CursorStyle, Div, DragMoveEvent, ElementId, Empty, Entity,
+    ClickEvent, ClipboardItem, Context, CursorStyle, DispatchPhase, Div, ElementId, Empty, Entity,
     EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement,
-    KeyBinding, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _, Pixels, Point,
-    Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
-    Subscription, Task, Transformation, Window, WindowBounds, WindowOptions, WindowVisibility,
-    anchored, canvas, deferred, div, percentage, point, px, relative, size,
+    KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
+    Pixels, Point, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled, Subscription, Task, Transformation, WeakEntity, Window, WindowBounds, WindowOptions,
+    WindowVisibility, anchored, canvas, deferred, div, percentage, point, px, relative, size,
 };
 
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
@@ -85,7 +86,7 @@ use crate::menu::{self as change_menu, MenuItem};
 use crate::motion;
 use crate::page::{self, GitPage, MenuKey, Out, Reply, Req, Scope};
 use crate::pr_badge::{self, BadgeTone};
-use crate::resize::{self, Drag, Strip};
+use crate::resize::{self, Button, Buttons, Drag, Strip};
 use crate::types::{BranchInfo, GitFileChange, js_number, plural};
 
 gpui_kit::actions!(
@@ -636,8 +637,9 @@ pub struct GitScreen {
     /// outside-click `ref` wraps the chip too, BranchSwitcher.tsx:447).
     popover_closed_at: Option<Point<Pixels>>,
     poll_timer: Option<Task<()>>,
-    /// The handle held (U12g; the TS's `dragRef`s).
-    drag: Option<Drag>,
+    /// The handle held (U12g; the TS's `dragRef`s), until its pointer's
+    /// last button is up (U12g2).
+    drag: Option<Hold>,
     /// The commit message box's drawn height, for a drag that starts
     /// before it has one of its own (`ta.getBoundingClientRect().height`).
     commit_area: Rc<Cell<f32>>,
@@ -646,10 +648,40 @@ pub struct GitScreen {
 
 impl EventEmitter<GitEvent> for GitScreen {}
 
-/// A handle's drag payload: GPUI's drag carries it, and the page root's
-/// `on_drag_move` follows it (drawn as nothing).
+/// A handle's GPUI drag payload (drawn as nothing). GPUI's drag gives the
+/// hold its cursor and holds every other element's hover off, as
+/// Chromium's `:hover` follows the pointer capture; the page follows the
+/// pointer itself ([`GitScreen::strip_listeners`]).
 #[derive(Clone)]
 struct StripDrag;
+
+/// A held handle (U12g2). GPUI cancels its own drag at any button's
+/// release, where Chromium's capture lasts until the last button is up, so
+/// the page tracks the hold itself: from the press to that release.
+#[derive(Clone, Copy)]
+struct Hold {
+    drag: Drag,
+    /// The buttons down since the press.
+    buttons: Buttons,
+    /// GPUI's drag is off for the rest of the hold: a middle press never
+    /// starts one (`on_drag` takes the left button), and a release before
+    /// the last one cancelled it. The page's shield stands in for it.
+    shield: bool,
+}
+
+/// The held handle's shield over the window ([`GitScreen::strip_shield`]),
+/// over the page's own overlays.
+const SHIELD_PRIORITY: usize = 100;
+
+/// A GPUI button as a held handle counts it ([`Button`]).
+fn strip_button(b: MouseButton) -> Option<Button> {
+    match b {
+        MouseButton::Left => Some(Button::Left),
+        MouseButton::Middle => Some(Button::Middle),
+        MouseButton::Right => Some(Button::Right),
+        MouseButton::Navigate(_) => None,
+    }
+}
 
 impl Render for StripDrag {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -919,8 +951,20 @@ impl GitScreen {
 
     /// A handle's press (`onPointerDown`): the drag starts from the pointer
     /// and the size now (the commit box's drawn height when it has none of
-    /// its own, CommitBox.tsx:139-145).
-    fn press_strip(&mut self, strip: Strip, at: Point<Pixels>, cx: &mut Context<Self>) {
+    /// its own, CommitBox.tsx:139-145). Not the right button
+    /// ([`Button::starts_drag`]), and not while a handle is held: that
+    /// press is another button of the held pointer
+    /// ([`Self::strip_button_down`] counted it).
+    fn press_strip(
+        &mut self,
+        strip: Strip,
+        button: Button,
+        at: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.drag.is_some() || !button.starts_drag() {
+            return;
+        }
         let Some(m) = self.mounted.as_ref() else {
             return;
         };
@@ -932,10 +976,14 @@ impl GitScreen {
                 .unwrap_or_else(|| f64::from(self.commit_area.get())),
             Strip::Console => p.console.height,
         };
-        self.drag = Some(Drag {
-            strip,
-            start: coordinate(strip, at),
-            start_size,
+        self.drag = Some(Hold {
+            drag: Drag {
+                strip,
+                start: coordinate(strip, at),
+                start_size,
+            },
+            buttons: Buttons::of(button),
+            shield: button != Button::Left,
         });
         cx.notify();
     }
@@ -944,19 +992,19 @@ impl GitScreen {
     /// the pointer is captured (Chromium's `:hover` follows
     /// `setPointerCapture`; GPUI draws no hover during a drag).
     fn strip_held(&self, strip: Strip) -> bool {
-        self.drag.is_some_and(|d| d.strip == strip)
+        self.drag.is_some_and(|h| h.drag.strip == strip)
     }
 
     /// The pointer moved with a handle held (`onPointerMove` under
-    /// `setPointerCapture`, so anywhere in the window): the size follows
-    /// it; the console's is stored on each change (page.tsx:247-250), and
-    /// only on a change, as the page's effect runs. GPUI draws the window
-    /// again after every move of a drag, and keeps the handle's own
-    /// `cursor` on off the handle, so neither is asked for here.
+    /// `setPointerCapture`, so anywhere in the window, and with any of its
+    /// buttons down): the size follows it from the first move, and is drawn;
+    /// the console's is stored on each change (page.tsx:247-250), and only
+    /// on a change, as the page's effect runs.
     fn drag_to(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let Some(d) = self.drag else {
+        let Some(h) = self.drag else {
             return;
         };
+        let d = h.drag;
         let size = d.size_at(coordinate(d.strip, at));
         let Some(m) = self.mounted.as_mut() else {
             return;
@@ -970,9 +1018,51 @@ impl GitScreen {
         if was == Some(size) {
             return;
         }
+        // GPUI draws the window after a move only while its own drag is on.
+        cx.notify();
         if d.strip == Strip::Console {
             self.prefs.console_height = size;
             self.store(CONSOLE_HEIGHT_KEY, js_number(size), cx);
+        }
+    }
+
+    /// A move in the window with a handle held: with no button down, the
+    /// last release never reached the window (a native menu's tracking
+    /// takes it, gpui-macos `synthetic_drag`), so the hold ends there, as
+    /// that `pointerup` would have; else the size follows.
+    fn strip_moved(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if self.drag.is_none() {
+            return;
+        }
+        if e.pressed_button.is_none() {
+            self.release_strip(cx);
+        } else {
+            self.drag_to(e.position, cx);
+        }
+    }
+
+    /// A button went down in the window with a handle held: a chorded
+    /// press, a `pointermove` to the handle (the size is where the pointer
+    /// is already), counted until it comes up.
+    fn strip_button_down(&mut self, button: MouseButton) {
+        if let (Some(h), Some(b)) = (self.drag.as_mut(), strip_button(button)) {
+            h.buttons.down(b);
+        }
+    }
+
+    /// A button came up in the window, or past its edge, with a handle
+    /// held: the last one down is the `pointerup` (`onPointerUp`), which
+    /// ends the drag; an earlier one is a `pointermove`, and the drag goes
+    /// on. GPUI has cancelled its own drag at it either way.
+    fn strip_button_up(&mut self, button: MouseButton, cx: &mut Context<Self>) {
+        let Some(h) = self.drag.as_mut() else {
+            return;
+        };
+        if strip_button(button).is_some_and(|b| h.buttons.up(b)) {
+            self.release_strip(cx);
+        } else if !h.shield {
+            h.shield = true;
+            cx.notify();
         }
     }
 
@@ -980,9 +1070,10 @@ impl GitScreen {
     /// width and the commit box's height are stored now (page.tsx:205-211,
     /// CommitBox.tsx:154-160).
     fn release_strip(&mut self, cx: &mut Context<Self>) {
-        let Some(d) = self.drag.take() else {
+        let Some(h) = self.drag.take() else {
             return;
         };
+        let d = h.drag;
         cx.notify();
         let Some(m) = self.mounted.as_ref() else {
             return;
@@ -1001,9 +1092,81 @@ impl GitScreen {
         }
     }
 
+    /// The held handle's window listeners (U12g2): its pointer is captured
+    /// (`setPointerCapture`), so every move, press and release in the
+    /// window, or past its edge, reaches it, in the capture phase (before
+    /// a handle's own press). Registered on every frame and idle with no
+    /// handle held: a press and its release can come with no frame drawn
+    /// between them.
+    fn strip_listeners(cx: &mut Context<Self>) -> AnyElement {
+        fn held(view: &WeakEntity<GitScreen>, cx: &App) -> Option<Entity<GitScreen>> {
+            view.upgrade().filter(|v| v.read(cx).drag.is_some())
+        }
+        let view = cx.entity().downgrade();
+        canvas(
+            |_, _, _| (),
+            move |_, _, window, _| {
+                let on_move = view.clone();
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Capture
+                        && let Some(v) = held(&on_move, cx)
+                    {
+                        v.update(cx, |this, cx| this.strip_moved(e, cx));
+                    }
+                });
+                let on_down = view.clone();
+                window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Capture
+                        && let Some(v) = held(&on_down, cx)
+                    {
+                        v.update(cx, |this, _| this.strip_button_down(e.button));
+                    }
+                });
+                let on_up = view.clone();
+                window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Capture
+                        && let Some(v) = held(&on_up, cx)
+                    {
+                        v.update(cx, |this, cx| this.strip_button_up(e.button, cx));
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+        .into_any_element()
+    }
+
+    /// A clear layer over the whole window while a handle is held past a
+    /// press (GPUI's drag on, or [`Hold::shield`]): the capture's stand-in.
+    /// Nothing under the pointer hovers or takes a press (a chorded
+    /// button's press goes to the captured handle in Chromium), and the
+    /// handle's cursor shows everywhere. Not over a press that hasn't moved
+    /// yet: the seam's double click ends over the seam. The wheel still
+    /// scrolls what's under it (`wheel` isn't captured).
+    fn strip_shield(&self, window: &Window, cx: &App) -> Option<AnyElement> {
+        let h = self.drag.filter(|h| h.shield || cx.has_active_drag())?;
+        let vp = window.viewport_size();
+        Some(
+            deferred(
+                anchored().position(point(px(0.), px(0.))).child(
+                    div()
+                        .id("git-strip-shield")
+                        .debug_selector(|| "git-strip-shield".into())
+                        .w(vp.width)
+                        .h(vp.height)
+                        .block_mouse_except_scroll()
+                        .cursor(strip_cursor(h.drag.strip)),
+                ),
+            )
+            .with_priority(SHIELD_PRIORITY)
+            .into_any_element(),
+        )
+    }
+
     /// A double click on the panel's seam (`onPanelDragDoubleClick`,
     /// page.tsx:212-217): back to 320, stored. Its second press held the
-    /// seam, so the same release's [`Self::release_strip`] (the root's
+    /// seam, so the same release's [`Self::release_strip`] (the window's
     /// capture phase, before this) already asks for the redraw.
     fn reset_panel(&mut self, cx: &mut Context<Self>) {
         let Some(m) = self.mounted.as_mut() else {
@@ -1053,12 +1216,11 @@ impl GitScreen {
                     .group_hover(id, move |d| d.bg(accent))
                     .when(held, |d| d.debug_selector(move || format!("{id}-held"))),
             )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    this.press_strip(strip, e.position, cx);
-                }),
-            )
+            .on_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                if let Some(b) = strip_button(e.button) {
+                    this.press_strip(strip, b, e.position, cx);
+                }
+            }))
             .on_drag(StripDrag, |d, _, _, cx| cx.new(|_| d.clone()))
             .a11y()
             .into_any_element()
@@ -1098,12 +1260,11 @@ impl GitScreen {
                     .group_hover(ID, move |d| d.bg(lit))
                     .when(held, |d| d.bg(lit).debug_selector(|| format!("{ID}-held"))),
             )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                    this.press_strip(Strip::Panel, e.position, cx);
-                }),
-            )
+            .on_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                if let Some(b) = strip_button(e.button) {
+                    this.press_strip(Strip::Panel, b, e.position, cx);
+                }
+            }))
             // `onDoubleClick`: the second release over the seam.
             .on_mouse_up(
                 MouseButton::Left,
@@ -3648,19 +3809,10 @@ impl Render for GitScreen {
             .text_color(h(c.foreground))
             .font_family(fonts::SANS)
             // U12g: a held handle follows the pointer anywhere in the window
-            // and ends wherever the button comes up (`setPointerCapture`).
-            // Any button's release ends it, as it ends GPUI's drag (Chromium
-            // keeps the capture until the last button is up).
-            .on_drag_move::<StripDrag>(cx.listener(|this, e: &DragMoveEvent<StripDrag>, _, cx| {
-                this.drag_to(e.event.position, cx);
-            }))
-            .capture_any_mouse_up(cx.listener(|this, _: &MouseUpEvent, _, cx| {
-                this.release_strip(cx);
-            }))
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, cx| this.release_strip(cx)),
-            )
+            // and ends wherever its last button comes up (`setPointerCapture`,
+            // U12g2).
+            .child(Self::strip_listeners(cx))
+            .children(self.strip_shield(window, cx))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
                 this.act(|p| p.step(true), cx);
                 this.reveal_selected();

@@ -278,6 +278,7 @@ mod screen {
     use serde_json::{Value, json};
 
     const W1: &str = "wks_3f2a9c81d0e4";
+    const W2: &str = "wks_7b41e05c92aa";
     const ROOT: &str = "/Users/demo/src/claudius";
     const RICH: &str = "3e9a7c41-0b2d-4e8f-8c6a-1d2e3f405162";
     /// The fixture's id for its first fork.
@@ -960,6 +961,34 @@ mod screen {
         ui.open_url(&format!("/{W1}/sessions"));
         assert!(!ui.drawn("session-transcript"));
         ui.open_url(&url);
+        assert_eq!(top(&mut ui), 0);
+        assert!(ui.drawn("transcript-user-0"));
+    }
+
+    /// U21p6k: the same session under another workspace is a new page (the
+    /// TS's switch loads a new document): its transcript opens at its top.
+    /// The same workspace's URL again keeps the offset.
+    #[test]
+    fn the_same_session_under_another_workspace_opens_at_the_top() {
+        let mut app = app(ThemeName::Dark);
+        let mut f = FixtureSessionsData::builtin().snapshot();
+        f.transcripts
+            .insert(RICH.into(), turns(30, |i| format!("Answer {i}.")));
+        let data = Arc::new(FixtureSessionsData::new(f));
+        let mut ui = open(&mut app, ThemeName::Dark, data);
+        let dir = "?dir=%2FUsers%2Fdemo%2Fsrc%2Fclaudius";
+        let top = |ui: &mut Ui| ui.screen(|s| s.transcript_list().logical_scroll_top().item_ix);
+        scroll_top(&mut ui, 40);
+        ui.open_url(&format!("/{W1}/sessions/{RICH}{dir}"));
+        assert_eq!(top(&mut ui), 40);
+        ui.open_url(&format!("/{W2}/sessions/{RICH}{dir}"));
+        assert!(ui.drawn("session-transcript"));
+        assert_eq!(top(&mut ui), 0);
+        assert!(ui.drawn("transcript-user-0"));
+        assert!(!ui.drawn("transcript-user-40"));
+        // Back under the first workspace: a new page again.
+        scroll_top(&mut ui, 40);
+        ui.open_url(&format!("/{W1}/sessions/{RICH}{dir}"));
         assert_eq!(top(&mut ui), 0);
         assert!(ui.drawn("transcript-user-0"));
     }
