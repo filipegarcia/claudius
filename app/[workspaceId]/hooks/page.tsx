@@ -23,6 +23,7 @@ import {
   CATEGORY_LABELS,
   CATEGORY_ORDER,
   handlerBlocksOnFailure,
+  handlerContinuesOnFailure,
   handlerTypeAllowed,
   HOOK_EVENTS,
   isLegacyAgentHook,
@@ -33,6 +34,7 @@ import {
   type HookEventSpec,
   type HookGroup,
   type HookHandler,
+  type HookOnFailure,
   onFailureBlockIgnoredReason,
   promptHandlerAllowed,
 } from "@/lib/shared/hook-events";
@@ -391,6 +393,21 @@ function EventRow({
                         </span>
                       );
                     })()}
+                    {/* CC 2.1.353 — explicit fail-open; matters for mcp_tool,
+                        whose unset default can now block. */}
+                    {handlerContinuesOnFailure(h) && (
+                      <span
+                        data-testid="hook-onfailure-continue-badge"
+                        title={
+                          h.type === "mcp_tool"
+                            ? "If the call fails — including when the server's connection or session is lost — the failure is reported and the action goes ahead"
+                            : "Set explicitly to fail-open: if this hook fails, the failure is reported and the action goes ahead (also what happens when it's unset)"
+                        }
+                        className="ml-2 text-[var(--muted)]"
+                      >
+                        onFailure=continue
+                      </span>
+                    )}
                     {"continueOnBlock" in h && h.continueOnBlock && <span className="ml-2 text-[var(--muted)]">continueOnBlock</span>}
                     {"if" in h && h.if && <span className="ml-2 text-[var(--muted)]">if={h.if}</span>}
                   </li>
@@ -438,10 +455,16 @@ function AddHookForm({
   const [once, setOnce] = useState(false);
   // CC 2.1.295 parity — fail-closed (`onFailure: "block"`); unchecked = key absent.
   const [blockOnFailure, setBlockOnFailure] = useState(false);
+  // CC 2.1.353 — an mcp_tool hook left without `onFailure` now blocks in some
+  // cases when its server's connection or session is lost, so the editor
+  // offers all three: unset (engine default), "continue" and "block".
+  const [mcpOnFailure, setMcpOnFailure] = useState<"" | HookOnFailure>("");
+  const effectiveOnFailure: HookOnFailure | undefined =
+    type === "mcp_tool" ? mcpOnFailure || undefined : blockOnFailure ? "block" : undefined;
   const onFailureIgnored = onFailureBlockIgnoredReason({
     type,
     event,
-    onFailure: blockOnFailure ? "block" : undefined,
+    onFailure: effectiveOnFailure,
     async,
     asyncRewake,
   });
@@ -553,7 +576,7 @@ function AddHookForm({
         ...(Object.keys(input.value).length ? { input: input.value } : {}),
         ...(timeout !== "" ? { timeout: Number(timeout) } : {}),
         ...(once ? { once: true } : {}),
-        ...(blockOnFailure ? { onFailure: "block" as const } : {}),
+        ...(mcpOnFailure ? { onFailure: mcpOnFailure } : {}),
         ...(ifRule.trim() ? { if: ifRule.trim() } : {}),
       };
     }
@@ -830,15 +853,29 @@ function AddHookForm({
               as for command and HTTP hooks: a hook whose call fails blocks
               the action". No async here: mcp_tool hooks don't have it. */}
           {type === "mcp_tool" && (
-            <ToggleField
-              label="onFailure: block"
-              checked={blockOnFailure}
-              onChange={setBlockOnFailure}
-              testId="hook-onfailure-block-toggle"
-              title="If the server isn't connected or signed in, or the call times out, errors or answers with invalid JSON, block the action. Needs Claude Code 2.1.328 or later; older engines ignore it."
-            />
+            <Field label="On failure">
+              <select
+                value={mcpOnFailure}
+                onChange={(e) => setMcpOnFailure(e.target.value as "" | HookOnFailure)}
+                data-testid="hook-mcp-onfailure-select"
+                title="What happens when the call fails: the server isn't connected or signed in, or the call times out, errors or answers with invalid JSON."
+                className="w-full rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1.5 text-xs focus:outline-none"
+              >
+                <option value="">default (unset)</option>
+                <option value="continue">continue — let the action go ahead</option>
+                <option value="block">block — stop the action</option>
+              </select>
+            </Field>
           )}
-          {type === "mcp_tool" && blockOnFailure && (
+          {/* CC 2.1.353 — unset no longer means "continue" for mcp_tool. */}
+          {type === "mcp_tool" && !mcpOnFailure && (
+            <p data-testid="hook-mcp-onfailure-default-note" className="text-[11px] text-[var(--muted)] sm:col-span-3">
+              Left unset, Claude Code blocks the action in some cases when this server&apos;s connection or
+              session is lost. Choose <code className="font-mono">continue</code> to let the action go ahead
+              whenever the call fails.
+            </p>
+          )}
+          {type === "mcp_tool" && mcpOnFailure === "block" && (
             <p
               data-testid={onFailureIgnored === "event" ? "hook-onfailure-event-hint" : "hook-mcp-onfailure-note"}
               className={cn(

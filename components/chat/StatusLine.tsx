@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils/cn";
 import { worktreeBadge } from "@/lib/client/worktree";
 import type { SessionInfo, StreamStatus } from "@/lib/client/types";
 import type { Workspace } from "@/lib/server/workspaces-store";
-import { modelDeprecationDate } from "@/lib/shared/model-deprecations";
+import { modelRetirementNotice } from "@/lib/shared/model-deprecations";
 import { prettyModelName } from "@/lib/shared/advisor";
 import { fastModeDisabledReasonLabel } from "@/lib/shared/fast-mode";
 import {
@@ -440,13 +440,19 @@ export function StatusLine({
               Title carries the EOL date so the user can plan a migration
               before requests start fallback-swapping. */}
           {(() => {
-            const eol = modelDeprecationDate(model);
-            if (eol) {
+            // CC 2.1.353 — provider-scoped retirements (Opus 4.1 on
+            // Bedrock/Vertex) name the provider and switch to past tense
+            // once the date has gone by.
+            const notice = modelRetirementNotice(model);
+            if (notice) {
               return (
                 <span
                   data-testid="status-line-model-deprecated"
                   data-model={model}
-                  title={`Model ${model} reaches end-of-life on ${eol}. Switch to a current model to avoid an automatic fallback.`}
+                  data-retired={notice.retired ? "true" : "false"}
+                  data-provider={notice.provider}
+                  title={notice.message}
+                  aria-label={notice.provider ? notice.message : `${prettyModelName(model)} — ${notice.message}`}
                   className="flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-200"
                 >
                   <AlertTriangle className="h-3 w-3" />
