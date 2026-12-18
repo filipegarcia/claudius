@@ -199,6 +199,18 @@ export function PermissionPrompt({ request, onResolve, autoModeAvailable, onSwit
   if (nonBlocking) {
     const command = typeof request.input.command === "string" ? request.input.command : null;
     const commandVis = command ? visualizeInvisibleUnicode(command) : null;
+    // CC 2.1.353 — "Improved the prompt after auto mode blocks a command: it
+    // shows Claude's description of the command". That's the tool input's own
+    // `description` (model-written, so it gets the invisible-character
+    // treatment); skipped when it only repeats the bridge's subtitle.
+    const claudeDescription =
+      command && typeof request.input.description === "string" && request.input.description.trim()
+        ? request.input.description.trim()
+        : null;
+    const claudeDescriptionVis =
+      claudeDescription && claudeDescription !== request.description?.trim()
+        ? visualizeInvisibleUnicode(claudeDescription)
+        : null;
     // The whole input is what an allow authorises, so the CC 2.1.211 hidden
     // character count covers all of it (plus every untrusted row shown here),
     // same as the modal's — not just the command. When there's no command
@@ -249,6 +261,15 @@ export function PermissionPrompt({ request, onResolve, autoModeAvailable, onSwit
             {descriptionVis && (
               <div className="mt-0.5 max-h-16 overflow-y-auto text-xs text-[var(--muted)] [overflow-wrap:anywhere] scroll-thin">
                 {descriptionVis.visualized}
+              </div>
+            )}
+            {claudeDescriptionVis && (
+              <div
+                data-testid="permission-nonblocking-claude-description"
+                className="mt-1 text-xs [overflow-wrap:anywhere]"
+              >
+                <span className="text-[var(--muted)]">Claude: </span>
+                {claudeDescriptionVis.visualized}
               </div>
             )}
             {commandVis && (
