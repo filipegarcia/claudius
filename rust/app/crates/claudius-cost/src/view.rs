@@ -42,6 +42,7 @@ use std::time::Duration;
 
 use claudius_a11y::table::{SortDirection, TableExt as _};
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
@@ -515,7 +516,7 @@ fn heading(id: &'static str, text: &str, c: &Colors) -> A11yExtra<Stateful<Div>>
         .map(text_px(11., 16.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(h(c.muted))
-        .child(text.to_uppercase())
+        .child(tracked(text.to_uppercase(), TRACKING_WIDE))
         .a11y()
 }
 
@@ -1296,7 +1297,7 @@ impl CostScreen {
                                 .map(text_px(11., 16.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(muted)
-                                .child("AUDIT LOG")
+                                .child(tracked("AUDIT LOG", TRACKING_WIDE))
                                 .a11y(),
                         )
                         .child(audit_list),
@@ -1324,7 +1325,7 @@ fn tile(label: &str, value: String, accent: bool, c: &Colors) -> Div {
             div()
                 .map(text_px(10., 14.))
                 .text_color(h(c.muted))
-                .child(label.to_uppercase()),
+                .child(tracked(label.to_uppercase(), TRACKING_WIDE)),
         )
         .child(
             div()
@@ -1449,7 +1450,7 @@ fn session_table(
     let muted = h(c.muted);
     let th = |d: Div, key: &str, label: &str, col: usize| {
         part(
-            d.child(label.to_uppercase()),
+            d.child(tracked(label.to_uppercase(), TRACKING_WIDE)),
             Role::ColumnHeader,
             format!("cost-sessions-th-{key}"),
             Some(label.to_owned()),
@@ -1500,7 +1501,7 @@ fn session_table(
                         .flex()
                         .items_center()
                         .gap(px(4.))
-                        .child(label.to_uppercase())
+                        .child(tracked(label.to_uppercase(), TRACKING_WIDE))
                         .children(arrow),
                 )
                 // SessionCostTable.tsx:79-91: a `<th onClick>` named by
@@ -1810,7 +1811,7 @@ fn loops_table(
     const COLUMNS: usize = 5;
     let th = |d: Div, key: &str, label: &str, col: usize| {
         part(
-            d.child(label.to_uppercase()),
+            d.child(tracked(label.to_uppercase(), TRACKING_WIDE)),
             Role::ColumnHeader,
             format!("loops-th-{key}"),
             Some(label.to_owned()),

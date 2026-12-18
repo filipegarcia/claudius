@@ -18,8 +18,8 @@
 //! Where GPUI draws differently from the browser: the checkbox is drawn;
 //! a paragraph's inline link is a wrapping row of runs (text, link, text);
 //! an entry's scope pill sits beside its text, which wraps in its own
-//! column rather than under the pill; `tracking-*` letter spacing is not
-//! drawn.
+//! column rather than under the pill; upper-cased `tracking-wide` labels
+//! use `tracking::tracked`.
 //!
 //! Links ask the host ([`ReleaseNotesEvent`]): app routes (`/`,
 //! `/doctor`), new browser tabs (GitHub, the Claude Code changelog), and
@@ -35,6 +35,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role};
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use gpui_kit::AnimationExt as _;
@@ -273,7 +274,7 @@ fn h2(id: &'static str, title: &str, mb: f32, c: &Colors) -> A11yExtra<Stateful<
         .map(text_px(14., 20.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(h(c.muted))
-        .child(title.to_uppercase())
+        .child(tracked(title.to_uppercase(), TRACKING_WIDE))
         .a11y()
 }
 
@@ -359,7 +360,7 @@ fn changelog_groups(groups: &[ChangelogGroup], c: &Colors) -> Div {
                         .map(text_px(11., 16.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(h(c.muted))
-                        .child(g.title.to_uppercase()),
+                        .child(tracked(g.title.to_uppercase(), TRACKING_WIDE)),
                 )
                 .child(list),
         );

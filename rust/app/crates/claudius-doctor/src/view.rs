@@ -31,6 +31,7 @@
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role};
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
@@ -308,7 +309,7 @@ fn heading(id: &'static str, text: &str, c: &Colors) -> A11yExtra<Stateful<Div>>
         .map(text_px(11., 16.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(h(c.muted))
-        .child(text.to_uppercase())
+        .child(tracked(text.to_uppercase(), TRACKING_WIDE))
         .a11y()
 }
 
@@ -329,7 +330,7 @@ fn stat(label: &str, value: &str, c: &Colors) -> Div {
         div()
             .map(text_px(10., 13.5))
             .text_color(h(c.muted))
-            .child(label.to_uppercase()),
+            .child(tracked(label.to_uppercase(), TRACKING_WIDE)),
     )
     .child(
         div()

@@ -254,42 +254,14 @@ pub enum ChipMark {
     Alert,
 }
 
-/// `animate-pulse`'s cycle (`pulse 2s …`).
-pub const PULSE_SECS: f32 = 2.;
+/// `animate-pulse`'s cycle (`pulse 2s …`, shared in
+/// `claudius_gpui_theme::motion`).
+pub const PULSE_SECS: f32 = claudius_gpui_theme::motion::PULSE.as_secs() as f32;
 
 /// Tailwind's `animate-pulse` (`pulse 2s cubic-bezier(0.4, 0, 0.6, 1)
 /// infinite`, `@keyframes pulse { 50% { opacity: .5 } }`): the opacity at
-/// `phase` (0..1) of the 2 s cycle. CSS runs the timing function per
-/// keyframe interval, so each half eases on its own.
-pub fn pulse_opacity(phase: f32) -> f32 {
-    let phase = phase.rem_euclid(1.);
-    if phase < 0.5 {
-        1. - 0.5 * pulse_ease(phase * 2.)
-    } else {
-        0.5 + 0.5 * pulse_ease((phase - 0.5) * 2.)
-    }
-}
-
-/// `cubic-bezier(0.4, 0, 0.6, 1)` at progress `x`: solve the curve's x for
-/// its parameter (bisection; x is monotonic), then read its y.
-fn pulse_ease(x: f32) -> f32 {
-    let (x1, y1, x2, y2) = (0.4_f32, 0., 0.6_f32, 1.);
-    let bez = |a: f32, b: f32, t: f32| {
-        let u = 1. - t;
-        3. * u * u * t * a + 3. * u * t * t * b + t * t * t
-    };
-    let x = x.clamp(0., 1.);
-    let (mut lo, mut hi) = (0_f32, 1_f32);
-    for _ in 0..30 {
-        let mid = (lo + hi) / 2.;
-        if bez(x1, x2, mid) < x {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    bez(y1, y2, (lo + hi) / 2.)
-}
+/// `phase` (0..1) of the 2 s cycle.
+pub use claudius_gpui_theme::motion::pulse_opacity;
 
 /// A status chip (`TaskBlock` / `WorkflowBlock`).
 #[derive(Clone, Debug, PartialEq)]

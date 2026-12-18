@@ -49,6 +49,7 @@
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
@@ -868,8 +869,8 @@ fn label(text: &str, suffix: Option<&str>, c: &Colors) -> Div {
         .gap(px(4.))
         .map(text_px(10., 14.))
         .text_color(h(c.muted))
-        .child(text.to_uppercase())
-        .when_some(suffix, |d, s| d.child(s.to_owned()))
+        .child(tracked(text.to_uppercase(), TRACKING_WIDE))
+        .when_some(suffix, |d, s| d.child(tracked(s.to_owned(), TRACKING_WIDE)))
 }
 
 /// A form hint (`mt-1 text-[10.5px] text-muted`).
@@ -1819,16 +1820,18 @@ impl UsageScreen {
                                 .child(
                                     div()
                                         .mb(px(4.))
+                                        .flex()
+                                        .items_center()
                                         .map(text_px(10., 14.))
-                                        .child(rich(
-                                            &[
-                                                Part::Plain("PASTE THE CODE (FORMAT: "),
-                                                Part::Code("code#state"),
-                                                Part::Plain(")"),
-                                            ],
-                                            muted,
-                                            h(c.panel),
-                                        )),
+                                        .text_color(muted)
+                                        .child(tracked("PASTE THE CODE (FORMAT: ", TRACKING_WIDE))
+                                        .child(
+                                            div()
+                                                .font_family(fonts::MONO)
+                                                .bg(h(c.panel))
+                                                .child(tracked("code#state", TRACKING_WIDE)),
+                                        )
+                                        .child(tracked(")", TRACKING_WIDE)),
                                 )
                                 .child(self.input(Slot::Code, c, window, cx)),
                         )
@@ -2424,7 +2427,7 @@ impl UsageScreen {
                         .map(text_px(11., 16.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(muted)
-                        .child(chart_title.to_uppercase())
+                        .child(tracked(chart_title.to_uppercase(), TRACKING_WIDE))
                         .a11y(),
                 )
                 .child(
@@ -2568,21 +2571,21 @@ impl UsageScreen {
             .font_weight(FontWeight::MEDIUM)
             .text_color(muted)
             .child(part(
-                cell(None, false).child("NAME"),
+                cell(None, false).child(tracked("NAME", TRACKING_WIDE)),
                 Role::ColumnHeader,
                 format!("{test_id}-th-name"),
                 Some("Name".into()),
                 0,
             ))
             .child(part(
-                cell(Some(W_USD), true).child(range_head.to_uppercase()),
+                cell(Some(W_USD), true).child(tracked(range_head.to_uppercase(), TRACKING_WIDE)),
                 Role::ColumnHeader,
                 format!("{test_id}-th-range"),
                 Some(range_head),
                 1,
             ))
             .child(part(
-                cell(Some(W_USD), true).child("ALL TIME"),
+                cell(Some(W_USD), true).child(tracked("ALL TIME", TRACKING_WIDE)),
                 Role::ColumnHeader,
                 format!("{test_id}-th-all"),
                 Some("All time".into()),
@@ -2596,7 +2599,7 @@ impl UsageScreen {
                         div()
                             .id("sess-head")
                             .tooltip(tooltip("Sessions".into()))
-                            .child("SESS."),
+                            .child(tracked("SESS.", TRACKING_WIDE)),
                     ),
                     Role::ColumnHeader,
                     format!("{test_id}-th-sessions"),
@@ -2736,7 +2739,7 @@ impl UsageScreen {
                     .map(text_px(11., 16.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(muted)
-                    .child(title.to_uppercase())
+                    .child(tracked(title.to_uppercase(), TRACKING_WIDE))
                     .a11y(),
             )
             .child(
@@ -2809,7 +2812,7 @@ impl UsageScreen {
                             .px(px(4.))
                             .map(text_px(9., 12.))
                             .text_color(h(c.muted))
-                            .child("REMOVED"),
+                            .child(tracked("REMOVED", TRACKING_WIDE)),
                     )
                 })
                 .into_any_element(),
@@ -2917,7 +2920,7 @@ impl UsageScreen {
                                 div()
                                     .map(text_px(10., 14.))
                                     .text_color(muted)
-                                    .child(label_text.to_uppercase()),
+                                    .child(tracked(label_text.to_uppercase(), TRACKING_WIDE)),
                             )
                             .child(
                                 div()
@@ -3080,7 +3083,7 @@ fn tile(label_text: &str, value: String, accent: bool, c: &Colors) -> Div {
         div()
             .map(text_px(10., 14.))
             .text_color(h(c.muted))
-            .child(label_text.to_uppercase()),
+            .child(tracked(label_text.to_uppercase(), TRACKING_WIDE)),
     )
     .child(
         div()

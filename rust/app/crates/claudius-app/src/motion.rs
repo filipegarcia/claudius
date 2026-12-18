@@ -24,8 +24,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 /// Tailwind's `--animate-pulse`: `pulse 2s cubic-bezier(0.4, 0, 0.6, 1)
-/// infinite`, `50% { opacity: .5 }`.
-pub const PULSE: Duration = Duration::from_secs(2);
+/// infinite`, `50% { opacity: .5 }` (shared in `claudius_gpui_theme::motion`).
+pub use claudius_gpui_theme::motion::{PULSE, cubic_bezier, pulse_opacity};
 
 /// `AnimatedGlyph`'s step (`setInterval(…, 350)`) and `animate-glyph-fade`'s
 /// length (`glyph-fade 350ms ease-out`).
@@ -64,40 +64,6 @@ pub const OLD_ITALIC: [&str; 27] = [
 
 /// `C_INDEX`: 𐌂 (U+10302), the glyph at rest.
 pub const C_INDEX: usize = 2;
-
-/// CSS `cubic-bezier(x1, y1, x2, y2)` at progress `t` (0..=1): the curve's
-/// y where its x is `t` (x is monotonic for `x1, x2` in 0..=1, so a
-/// bisection finds it; 30 halvings are below a millionth).
-pub fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
-    let t = t.clamp(0., 1.);
-    let bez = |a: f32, b: f32, s: f32| {
-        let u = 1. - s;
-        3. * u * u * s * a + 3. * u * s * s * b + s * s * s
-    };
-    let (mut lo, mut hi) = (0f32, 1f32);
-    for _ in 0..30 {
-        let mid = (lo + hi) / 2.;
-        if bez(x1, x2, mid) < t {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    bez(y1, y2, (lo + hi) / 2.)
-}
-
-/// The pulsing dot's opacity at `t` (0..=1) of a [`PULSE`] cycle: 1 → 0.5 at
-/// the half → 1, each half eased by `cubic-bezier(0.4, 0, 0.6, 1)` (CSS
-/// applies the timing function between keyframes).
-pub fn pulse_opacity(t: f32) -> f32 {
-    let t = t.clamp(0., 1.);
-    let ease = |p: f32| cubic_bezier(0.4, 0., 0.6, 1., p);
-    if t < 0.5 {
-        1. - 0.5 * ease(t / 0.5)
-    } else {
-        0.5 + 0.5 * ease((t - 0.5) / 0.5)
-    }
-}
 
 /// `glyph-fade` at `t` (0..=1): `(opacity, translateY px, scale)`. From
 /// `0% { opacity: 0; translateY(2px) scale(.92) }` to `40% { opacity: 1;

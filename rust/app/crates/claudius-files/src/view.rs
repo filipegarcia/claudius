@@ -25,6 +25,7 @@ use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Role, area_handle};
 use claudius_context_menu::MenuKeys as _;
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -959,7 +960,7 @@ impl FilesScreen {
                                             .px(px(4.))
                                             .text_size(px(9.))
                                             .text_color(c.muted)
-                                            .child(b.to_uppercase()),
+                                            .child(tracked(b.to_uppercase(), TRACKING_WIDE)),
                                     )
                                 })
                                 .a11y(),
@@ -1407,7 +1408,7 @@ impl FilesScreen {
                         .px(px(4.))
                         .text_size(px(9.))
                         .text_color(c.muted)
-                        .child("EXTRA")
+                        .child(tracked("EXTRA", TRACKING_WIDE))
                         .tooltip(tooltip(extra_title)),
                 )
             })
@@ -1438,7 +1439,7 @@ impl FilesScreen {
                         .font_family(fonts::MONO)
                         .text_size(px(9.))
                         .text_color(c.muted)
-                        .child(b.to_uppercase())
+                        .child(tracked(b.to_uppercase(), TRACKING_WIDE))
                         .tooltip(tooltip("Saved back in this encoding".into())),
                 )
             })
@@ -1801,7 +1802,7 @@ impl FilesScreen {
                     .text_size(px(10.))
                     .text_color(if case_on { c.foreground } else { c.muted })
                     .when(case_on, |d| d.bg(c.panel_2))
-                    .child("Aa")
+                    .child(tracked("Aa", TRACKING_WIDE))
                     .tooltip(tooltip(rules::case_title(case_on).into()))
                     .a11y(),
             )
