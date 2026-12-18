@@ -191,8 +191,8 @@ fn long_line() -> String {
     s
 }
 
-/// The width of `text` in 14 px Geist Mono.
-fn mono_width(cx: &mut VisualTestContext, text: &str) -> f32 {
+/// The width of `text` in `size_px` Geist Mono.
+fn mono_width_at(cx: &mut VisualTestContext, text: &str, size_px: f32) -> f32 {
     let font = Font {
         family: SharedString::from(claudius_gpui_theme::fonts::MONO),
         features: FontFeatures::default(),
@@ -213,10 +213,15 @@ fn mono_width(cx: &mut VisualTestContext, text: &str) -> f32 {
         f32::from(
             window
                 .text_system()
-                .shape_line(text, px(14.), &[run], None)
+                .shape_line(text, px(size_px), &[run], None)
                 .width,
         )
     })
+}
+
+/// The width of `text` in 14 px Geist Mono.
+fn mono_width(cx: &mut VisualTestContext, text: &str) -> f32 {
+    mono_width_at(cx, text, 14.)
 }
 
 #[test]
@@ -372,4 +377,86 @@ fn a_wide_box_or_table_scrolls_and_a_fitting_preview_doesnt() {
     assert!(max.x <= px(0.01), "{max:?}");
     assert!(cx.debug_bounds("ask-preview-scrollbar").is_none());
     assert!(cx.debug_bounds("ask-preview-scrollbar-x").is_none());
+}
+
+#[test]
+fn a_wide_plain_text_preview_scrolls_inside_its_box_not_the_pane() {
+    let line = long_line();
+    let plain = format!("{line}\nsecond short line");
+    let mut app = app();
+    let (view, cx) = open(&mut app, &[&plain, "short plain text"]);
+    let pane = bounds(cx, "ask-preview");
+    let box_b = bounds(cx, "ask-preview-text");
+    let line_b = bounds(cx, "ask-preview-text-line-0");
+    let w = mono_width_at(cx, &line, 12.);
+
+    // The bordered `<pre>` box stays inside the pane's content width (16 px
+    // padding on each side) rather than stretching to the long line.
+    assert!(
+        box_b.origin.x >= pane.origin.x
+            && box_b.origin.x + box_b.size.width <= pane.origin.x + pane.size.width + px(0.5),
+        "box {box_b:?} overflowed pane {pane:?}"
+    );
+    assert!(
+        (f32::from(box_b.size.width) - (f32::from(pane.size.width) - 32.)).abs() < 1.0,
+        "box {box_b:?} vs pane {pane:?}"
+    );
+    assert!(
+        w > f32::from(box_b.size.width),
+        "line width {w} should exceed box {box_b:?}"
+    );
+
+    // The outer preview pane does not overflow or scroll sideways.
+    let pane_max = cx.read(|cx| view.read(cx).preview_scroll().max_offset());
+    assert!(
+        pane_max.x <= px(0.01),
+        "outer pane overflowed: {pane_max:?}"
+    );
+    assert!(cx.debug_bounds("ask-preview-scrollbar-x").is_none());
+
+    // The plain-text `<pre>` box itself overflows sideways by the line's width
+    // plus its 24 px horizontal padding minus the inner box width (box minus
+    // 2 px border).
+    let text_max = cx.read(|cx| view.read(cx).preview_text_scroll().max_offset());
+    let want = w + 24. - (f32::from(box_b.size.width) - 2.);
+    assert!(
+        (f32::from(text_max.x) - want).abs() < 1.0,
+        "plain-text overflow {text_max:?} vs {want}"
+    );
+
+    // A horizontal wheel turn scrolls inside `ask-preview-text` while the
+    // bordered box and outer pane stay put.
+    wheel(cx, box_b.center(), -120.);
+    let text_off = cx.read(|cx| view.read(cx).preview_text_scroll().offset());
+    let pane_off = cx.read(|cx| view.read(cx).preview_scroll().offset());
+    assert!((f32::from(text_off.x) + 120.).abs() < 0.5, "{text_off:?}");
+    assert!(
+        pane_off.x.abs() < px(0.01),
+        "outer pane moved: {pane_off:?}"
+    );
+
+    let box_after = bounds(cx, "ask-preview-text");
+    let line_after = bounds(cx, "ask-preview-text-line-0");
+    assert!(
+        (f32::from(box_after.origin.x) - f32::from(box_b.origin.x)).abs() < 0.01,
+        "bordered box moved: {box_b:?} -> {box_after:?}"
+    );
+    assert!(
+        (f32::from(line_b.origin.x - line_after.origin.x) - 120.).abs() < 0.5,
+        "line did not scroll: {line_b:?} -> {line_after:?}"
+    );
+
+    // Switching to another option resets the plain-text scroll offset, and a
+    // short preview does not overflow.
+    pick(cx, &view, 1);
+    let text_off = cx.read(|cx| view.read(cx).preview_text_scroll().offset());
+    let text_max = cx.read(|cx| view.read(cx).preview_text_scroll().max_offset());
+    assert!(
+        text_off.x.abs() < px(0.01),
+        "scroll not reset: {text_off:?}"
+    );
+    assert!(
+        text_max.x <= px(0.01),
+        "short text overflowed: {text_max:?}"
+    );
 }

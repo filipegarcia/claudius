@@ -25,7 +25,8 @@
 //!   survives. A `style` survives as the declarations of the native
 //!   renderer's subset that parse ([`crate::preview_css::sanitize_style`],
 //!   U08g); an element this pass would unwrap (`<span>`, an unknown tag)
-//!   becomes a `<span>` when such a style survives on it.
+//!   becomes a `<span>` when such a style survives on it, or when it is a
+//!   direct child of a flex container (U08r) so it stays its own flex item.
 //! - Links keep only an absolute http, https or mailto URL ([`safe_link`]);
 //!   any other `<a>` is plain text. The card opens a kept link outside the
 //!   app, so a preview never navigates it.
@@ -77,7 +78,7 @@ pub fn sanitize(raw: &str) -> String {
     let mut out = String::new();
     // The fragment's nodes sit under the parser's `<html>` root.
     for root in dom.document.children.borrow().iter() {
-        children(root, 0, &mut out);
+        children(root, 0, false, &mut out);
     }
     out
 }
@@ -250,6 +251,12 @@ fn is_hidden(attrs: &[Attribute]) -> bool {
     attr(attrs, "style").is_some_and(|css| parse_style(css).display == Some(Display::None))
 }
 
+/// Whether the element's inline `style` makes it a flex container (`display:
+/// flex` or `inline-flex`; the last valid `display` wins, as in a browser).
+fn is_flex(attrs: &[Attribute]) -> bool {
+    attr(attrs, "style").is_some_and(|css| parse_style(css).display.is_some_and(Display::is_flex))
+}
+
 /// The element's `style`, reduced to the renderer's subset (may be empty).
 fn style_of(attrs: &[Attribute]) -> String {
     attr(attrs, "style").map(sanitize_style).unwrap_or_default()
@@ -368,13 +375,13 @@ fn chip(text: &str, attrs: &[Attribute], out: &mut String) {
     }
 }
 
-fn children(node: &Handle, depth: usize, out: &mut String) {
+fn children(node: &Handle, depth: usize, in_flex: bool, out: &mut String) {
     for c in node.children.borrow().iter() {
-        write_node(c, depth, out);
+        write_node(c, depth, in_flex, out);
     }
 }
 
-fn write_node(node: &Handle, depth: usize, out: &mut String) {
+fn write_node(node: &Handle, depth: usize, in_flex: bool, out: &mut String) {
     if depth >= MAX_DEPTH
         && let NodeData::Element { name, attrs, .. } = &node.data
     {
@@ -401,20 +408,26 @@ fn write_node(node: &Handle, depth: usize, out: &mut String) {
         return if &*name.local == "svg" {
             svg(node, depth, out)
         } else {
-            children(node, depth + 1, out)
+            children(node, depth + 1, false, out)
         };
     }
     let local = &*name.local;
     match kind(local) {
         Kind::Drop => {}
         Kind::Unwrap => {
-            // A styled span (or unknown element) keeps its style.
+            // A styled span (or unknown element) keeps its style; an unstyled
+            // direct child of a flex container stays a `<span>` so it remains
+            // its own flex item (U08r) instead of merging with siblings.
             let style = style_of(&attrs);
-            if style.is_empty() {
-                children(node, depth + 1, out)
+            if style.is_empty() && !in_flex {
+                children(node, depth + 1, false, out)
             } else {
-                open("span", &[("style", style)], out);
-                children(node, depth + 1, out);
+                if style.is_empty() {
+                    out.push_str("<span>");
+                } else {
+                    open("span", &[("style", style)], out);
+                }
+                children(node, depth + 1, is_flex(&attrs), out);
                 close("span", out);
             }
         }
@@ -425,7 +438,7 @@ fn write_node(node: &Handle, depth: usize, out: &mut String) {
                 for c in node.children.borrow().iter() {
                     if is_element(c, "caption") {
                         out.push_str("<p><b>");
-                        children(c, depth + 1, out);
+                        children(c, depth + 1, false, out);
                         out.push_str("</b></p>");
                     }
                 }
@@ -444,7 +457,7 @@ fn write_node(node: &Handle, depth: usize, out: &mut String) {
             {
                 out.push('\n');
             }
-            children(node, depth + 1, out);
+            children(node, depth + 1, is_flex(&attrs), out);
             close(tag, out);
         }
         Kind::Special => special(local, node, &attrs, depth, out),
@@ -474,10 +487,10 @@ fn special(local: &str, node: &Handle, attrs: &[Attribute], depth: usize, out: &
                     kept.push(("title", title));
                 }
                 open("a", &kept, out);
-                children(node, depth, out);
+                children(node, depth, false, out);
                 close("a", out);
             }
-            None => children(node, depth, out),
+            None => children(node, depth, false, out),
         },
         "img" => match attr(attrs, "src").and_then(|s| {
             if image_data(s).is_some() {
@@ -564,13 +577,13 @@ fn special(local: &str, node: &Handle, attrs: &[Attribute], depth: usize, out: &
             out.push(if open_ { '\u{25be}' } else { '\u{25b8}' });
             out.push(' ');
             match summary {
-                Some(s) => children(s, depth, out),
+                Some(s) => children(s, depth, false, out),
                 None => out.push_str("Details"),
             }
             out.push_str("</p>");
             if open_ {
                 for c in kids.iter().filter(|c| !is_element(c, "summary")) {
-                    write_node(c, depth, out);
+                    write_node(c, depth, false, out);
                 }
             }
             out.push_str("</div>");
@@ -578,28 +591,28 @@ fn special(local: &str, node: &Handle, attrs: &[Attribute], depth: usize, out: &
         // A summary outside its `<details>`: a plain block.
         "summary" => {
             out.push_str("<div>");
-            children(node, depth, out);
+            children(node, depth, false, out);
             out.push_str("</div>");
         }
         // Moved above its table (the text view draws rows only).
         "caption" => {}
         "dt" => {
             out.push_str("<div><b>");
-            children(node, depth, out);
+            children(node, depth, false, out);
             out.push_str("</b></div>");
         }
         "dd" => {
             out.push_str("<div>");
-            children(node, depth, out);
+            children(node, depth, false, out);
             out.push_str("</div>");
         }
         "q" => {
             out.push('\u{201c}');
-            children(node, depth, out);
+            children(node, depth, false, out);
             out.push('\u{201d}');
         }
         "svg" => svg(node, depth - 1, out),
-        _ => children(node, depth, out),
+        _ => children(node, depth, false, out),
     }
 }
 
@@ -687,6 +700,41 @@ mod tests {
             "<span style=\"color:red\" class=\"c\">a</span><my-card style=\"padding:2px; position:fixed\">c</my-card><small style=\"bogus:1\">d</small>",
             "<span style=\"color:red\">a</span><span style=\"padding:2px\">c</span>d",
         );
+    }
+
+    #[test]
+    fn unstyled_spans_in_flex_containers_are_kept() {
+        // Direct children of a flex / inline-flex container stay `<span>`s so
+        // they remain distinct flex items (U08r) with gap and alignment.
+        same(
+            "<div style=\"display:flex; gap:12px\"><span>A</span><span>B</span></div>",
+            "<div style=\"display:flex;gap:12px\"><span>A</span><span>B</span></div>",
+        );
+        same(
+            "<div style=\"display:inline-flex\"><span>A</span><span>B</span></div>",
+            "<div style=\"display:inline-flex\"><span>A</span><span>B</span></div>",
+        );
+        same(
+            "<span style=\"display:flex\"><span>A</span><span>B</span></span>",
+            "<span style=\"display:flex\"><span>A</span><span>B</span></span>",
+        );
+        same(
+            "<div style=\"display:flex\"><small>A</small><my-tag>B</my-tag></div>",
+            "<div style=\"display:flex\"><span>A</span><span>B</span></div>",
+        );
+        // Nested unstyled spans inside a flex item are in normal flow and
+        // still unwrap; a hidden child is still dropped.
+        same(
+            "<div style=\"display:flex\"><span><span>A</span></span><span hidden>H</span></div>",
+            "<div style=\"display:flex\"><span>A</span></div>",
+        );
+        // The last valid `display` decides whether the container is flex.
+        same(
+            "<div style=\"display:flex; display:block\"><span>A</span><span>B</span></div>",
+            "<div style=\"display:flex;display:block\">AB</div>",
+        );
+        // Normal block flow still unwraps unstyled spans.
+        same("<p><span>A</span> <span>B</span></p>", "<p>A B</p>");
     }
 
     #[test]

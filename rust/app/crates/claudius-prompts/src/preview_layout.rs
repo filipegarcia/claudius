@@ -1997,8 +1997,88 @@ mod tests {
         assert_eq!(b.style.display, Display::Block);
         assert_eq!(b.tag, "b");
         assert!(b.flex_item);
+        let Node::Box(span) = &row.children[2] else {
+            panic!("{:?}", row.children[2])
+        };
+        assert_eq!(span.style.display, Display::Block);
+        assert_eq!(span.tag, "span");
+        assert!(span.flex_item);
         assert!(!row.flex_item);
         assert_eq!(runs(&row.children[0])[0].text, "Total:");
+    }
+
+    #[test]
+    fn unstyled_spans_in_flex_container_are_distinct_flex_items() {
+        // U08r: unstyled `<span>`s inside a flex container stay distinct flex
+        // items (preserving gap and per-item alignment) rather than merging
+        // into one anonymous flex item.
+        let t = tree(
+            "<div style=\"display:flex; gap:12px; align-items:center\"><span>A</span><span>B</span></div>",
+        );
+        let Node::Box(row) = &t.children[0] else {
+            panic!("{t:?}")
+        };
+        assert_eq!(row.style.display, Display::Flex);
+        assert_eq!(row.style.column_gap, Px::Px(12.0));
+        assert_eq!(row.style.row_gap, Px::Px(12.0));
+        assert_eq!(
+            row.style.align_items,
+            Some(crate::preview_css::Align::Center)
+        );
+        assert_eq!(row.children.len(), 2);
+        for (child, want) in row.children.iter().zip(["A", "B"]) {
+            let Node::Box(item) = child else {
+                panic!("expected flex item box, got {child:?}")
+            };
+            assert_eq!(item.tag, "span");
+            assert!(item.flex_item);
+            assert_eq!(item.style.display, Display::Block);
+            assert_eq!(item.plain_text(), want);
+        }
+
+        // Whitespace between unstyled spans in a flex container is dropped,
+        // leaving the two spans as distinct flex items.
+        let t = tree("<div style=\"display:flex; gap:12px\"><span>A</span> <span>B</span></div>");
+        let Node::Box(row) = &t.children[0] else {
+            panic!("{t:?}")
+        };
+        assert_eq!(row.children.len(), 2);
+        assert!(matches!(&row.children[0], Node::Box(b) if b.tag == "span" && b.flex_item));
+        assert!(matches!(&row.children[1], Node::Box(b) if b.tag == "span" && b.flex_item));
+
+        // `display: inline-flex` also keeps unstyled spans as distinct items.
+        let t = tree(
+            "<p><span style=\"display:inline-flex; gap:8px\"><span>A</span><span>B</span></span></p>",
+        );
+        let Node::Box(p) = &t.children[0] else {
+            panic!("{t:?}")
+        };
+        let Node::Para(para) = &p.children[0] else {
+            panic!("{p:?}")
+        };
+        let Inline::Atom(atom) = &para.items[0] else {
+            panic!("{para:?}")
+        };
+        let Node::Box(inline_row) = atom.as_ref() else {
+            panic!("{atom:?}")
+        };
+        assert_eq!(inline_row.style.display, Display::InlineFlex);
+        assert_eq!(inline_row.style.column_gap, Px::Px(8.0));
+        assert_eq!(inline_row.children.len(), 2);
+        assert!(matches!(&inline_row.children[0], Node::Box(b) if b.tag == "span" && b.flex_item));
+        assert!(matches!(&inline_row.children[1], Node::Box(b) if b.tag == "span" && b.flex_item));
+    }
+
+    #[test]
+    fn unstyled_spans_in_block_flow_stay_inline() {
+        let t = tree("<p><span>A</span> <span>B</span></p>");
+        let Node::Box(p) = &t.children[0] else {
+            panic!("{t:?}")
+        };
+        assert_eq!(p.children.len(), 1);
+        let r = runs(&p.children[0]);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].text, "A B");
     }
 
     #[test]

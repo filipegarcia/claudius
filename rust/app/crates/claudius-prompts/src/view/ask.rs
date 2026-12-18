@@ -6,8 +6,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClipboardEntry, ClipboardItem, Context, Div, Entity,
     EventEmitter, ExternalPaths, FocusHandle, Focusable, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, Modifiers, MouseMoveEvent, ParentElement as _, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    IntoElement, KeyDownEvent, Modifiers, MouseMoveEvent, ParentElement as _, Render, ScrollEvent,
+    ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, point,
+    px,
 };
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
@@ -56,6 +57,11 @@ pub struct AskView {
     html_preview: Option<HtmlPreview>,
     /// The preview pane's scroll, both axes (U08p).
     preview_scroll: ScrollHandle,
+    /// The plain-text preview's sideways scroll (U08t).
+    preview_text_scroll: ScrollHandle,
+    /// The `(active question, focused option)` last shown in the preview pane,
+    /// so switching options or questions resets `preview_text_scroll`.
+    preview_for: Option<(usize, usize)>,
     /// The card's focus (U08e): a press on the card background takes it,
     /// while a press on a pressable option focuses that option (inside the
     /// card, since U22l — matching Chromium focusing a clicked button), and
@@ -98,6 +104,8 @@ impl AskView {
             focused_gen: 0,
             html_preview: None,
             preview_scroll: ScrollHandle::new(),
+            preview_text_scroll: ScrollHandle::new(),
+            preview_for: None,
             focus: cx.focus_handle(),
             _subs: Vec::new(),
         }
@@ -141,6 +149,11 @@ impl AskView {
     /// The preview pane's scroll (U08p).
     pub fn preview_scroll(&self) -> &ScrollHandle {
         &self.preview_scroll
+    }
+
+    /// The plain-text preview's sideways scroll (U08t).
+    pub fn preview_text_scroll(&self) -> &ScrollHandle {
+        &self.preview_text_scroll
     }
 
     pub fn other_focused(&self, window: &Window, cx: &App) -> bool {
@@ -336,10 +349,16 @@ impl AskView {
         }
     }
 
-    /// Builds the focused option's HTML preview when it changed.
+    /// Builds the focused option's HTML preview when it changed, and resets
+    /// the plain-text preview's scroll when switching options or questions.
     fn sync_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.form.right_pane() != RightPane::Preview {
             return;
+        }
+        let key = (self.form.active, self.form.focused_option);
+        if self.preview_for != Some(key) {
+            self.preview_for = Some(key);
+            self.preview_text_scroll.set_offset(point(px(0.), px(0.)));
         }
         if let (PreviewContent::Html(raw), _) = self.form.preview() {
             HtmlPreview::sync(&mut self.html_preview, &raw, window, cx);
@@ -745,22 +764,70 @@ impl AskView {
                         Some(p) => p.element(&c),
                         None => div().into_any_element(),
                     },
-                    PreviewContent::Text(text) => div()
-                        .debug_selector(|| "ask-preview-text".into())
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(h(c.border))
-                        .bg(a(c.panel_2, 40.))
-                        .p(px(12.))
-                        .font_family(claudius_gpui_theme::fonts::MONO)
-                        .text_size(px(12.))
-                        .whitespace_nowrap()
-                        .children(
-                            text.split('\n')
-                                .map(|l| div().child(l.to_owned()))
-                                .collect::<Vec<_>>(),
-                        )
-                        .into_any_element(),
+                    // Plain text (`<pre class="whitespace-pre overflow-x-auto ...">`,
+                    // AskUserQuestionPrompt.tsx:789): scrolls sideways inside the
+                    // bordered box rather than scrolling the outer pane (U08t).
+                    PreviewContent::Text(text) => {
+                        let handle = self.preview_text_scroll.clone();
+                        div()
+                            .debug_selector(|| "ask-preview-text".into())
+                            .flex_none()
+                            .w_full()
+                            .min_w_0()
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(h(c.border))
+                            .bg(a(c.panel_2, 40.))
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .id("ask-preview-text-scroll")
+                                    .w_full()
+                                    .flex()
+                                    .overflow_x_scroll()
+                                    .track_scroll(&handle)
+                                    .on_scroll(move |event: &ScrollEvent, window, cx| {
+                                        let delta = event.delta.pixel_delta(window.line_height());
+                                        let dx = delta.x;
+                                        let max_x = handle.max_offset().x;
+                                        if max_x > px(0.)
+                                            && dx != px(0.)
+                                            && dx.abs() >= delta.y.abs()
+                                        {
+                                            let before = handle.offset().x - dx;
+                                            if (dx < px(0.) && before > -max_x)
+                                                || (dx > px(0.) && before < px(0.))
+                                            {
+                                                cx.stop_propagation();
+                                            }
+                                        }
+                                    })
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .min_w_full()
+                                            .flex()
+                                            .flex_col()
+                                            .p(px(12.))
+                                            .font_family(claudius_gpui_theme::fonts::MONO)
+                                            .text_size(px(12.))
+                                            .whitespace_nowrap()
+                                            .children(
+                                                text.split('\n')
+                                                    .enumerate()
+                                                    .map(|(i, l)| {
+                                                        div()
+                                                            .debug_selector(move || {
+                                                                format!("ask-preview-text-line-{i}")
+                                                            })
+                                                            .child(l.to_owned())
+                                                    })
+                                                    .collect::<Vec<_>>(),
+                                            ),
+                                    ),
+                            )
+                            .into_any_element()
+                    }
                 });
                 if let Some(e) = &html {
                     pane = pane.child(div().flex_none().h(px(0.)).w(px(e.spacer(PANE_PX))));
