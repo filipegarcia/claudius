@@ -8,6 +8,7 @@
 
 use std::rc::Rc;
 
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_settings::import::{
     ImportDecision, ImportPause, ImportProgress, ImportWorkspace, counts_line, log_line,
 };
@@ -824,7 +825,7 @@ fn summary(label: &str, w: &ImportWorkspace, c: &Colors) -> Div {
         .child(
             div()
                 .text_color(c.muted)
-                .child(SharedString::from(label.to_uppercase())),
+                .child(tracked(label.to_uppercase(), TRACKING_WIDE)),
         )
         .child(
             div()
@@ -883,7 +884,7 @@ fn log_list(log: &[claudius_settings::import::ImportLogEntry], c: &Colors) -> Di
                         } else {
                             Colors::step("emerald-300")
                         })
-                        .child(SharedString::from(e.action.to_uppercase())),
+                        .child(tracked(e.action.to_uppercase(), TRACKING_WIDE)),
                 )
                 .child(div().flex_1().child(SharedString::from(log_line(e)))),
         );
@@ -897,7 +898,7 @@ fn log_list(log: &[claudius_settings::import::ImportLogEntry], c: &Colors) -> Di
             div()
                 .text_size(px(10.))
                 .text_color(c.muted)
-                .child("AUDIT TRAIL"),
+                .child(tracked("AUDIT TRAIL", TRACKING_WIDE)),
         )
         .child(list)
 }

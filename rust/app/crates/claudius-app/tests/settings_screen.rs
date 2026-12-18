@@ -1920,3 +1920,62 @@ fn tab_scrolls_the_focused_textarea_into_settings() {
     let steps = tab_until_shown(&mut ui, area, frame);
     assert!(steps > 0);
 }
+
+fn drag_by(ui: &mut Ui, selector: &'static str, dy: f32) {
+    ui.reveal(selector);
+    let from = ui.cx.debug_bounds(selector).unwrap().center();
+    ui.cx
+        .simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
+    for step in 1..=4 {
+        let at = from + gpui::point(px(0.), px(dy * step as f32 / 4.));
+        ui.cx
+            .simulate_mouse_move(at, Some(gpui::MouseButton::Left), Modifiers::none());
+        ui.settle();
+    }
+    let to = from + gpui::point(px(0.), px(dy));
+    ui.cx
+        .simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::none());
+    ui.settle();
+}
+
+/// Settings' "Other" JSON `<textarea>` (`resize-y`, page.tsx:1651, U14c5d):
+/// its 15 px bottom-right corner drags its height down, up to the 15 px floor,
+/// without dirtying the draft.
+#[test]
+fn other_json_textarea_corner_drags_its_height() {
+    let mut app = app();
+    let data = fixture(other_file());
+    let mut ui = open(&mut app, data);
+    ui.query("other");
+
+    let height = |ui: &mut Ui| {
+        f32::from(
+            ui.cx
+                .debug_bounds("other-json-customObj")
+                .unwrap()
+                .size
+                .height,
+        )
+    };
+    let initial = height(&mut ui);
+    let area = ui.cx.debug_bounds("other-json-customObj").unwrap();
+    let corner = ui.cx.debug_bounds("other-json-customObj-resize").unwrap();
+    assert_eq!(f32::from(corner.size.width), 15.);
+    assert_eq!(f32::from(corner.size.height), 15.);
+    assert_eq!(
+        corner.bottom_right(),
+        area.bottom_right() - gpui::point(px(1.), px(1.))
+    );
+
+    drag_by(&mut ui, "other-json-customObj-resize", 40.);
+    assert_eq!(height(&mut ui), initial + 40.);
+
+    drag_by(&mut ui, "other-json-customObj-resize", -500.);
+    assert_eq!(height(&mut ui), 15.);
+
+    drag_by(&mut ui, "other-json-customObj-resize", 20.);
+    assert_eq!(height(&mut ui), 35.);
+
+    // Dragging the corner does not dirty the draft.
+    assert!(!ui.read(|s| s.is_dirty(Scope::User)));
+}

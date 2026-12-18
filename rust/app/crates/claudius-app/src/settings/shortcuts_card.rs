@@ -33,13 +33,14 @@
 
 use std::ops::Range;
 
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     ClickEvent, Context, Div, FocusHandle, FontWeight, HighlightStyle, Hsla,
-    InteractiveElement as _, InteractiveText, Keystroke, ModifiersChangedEvent, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription,
-    UnderlineStyle, Window, div, px,
+    InteractiveElement as _, InteractiveText, IntoElement, Keystroke, ModifiersChangedEvent,
+    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    StyledText, Subscription, UnderlineStyle, Window, div, px,
 };
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
@@ -425,7 +426,7 @@ impl SettingsScreen {
                         div()
                             .text_size(px(10.))
                             .text_color(c.muted)
-                            .child(SharedString::from(label.to_uppercase())),
+                            .child(tracked(label.to_uppercase(), TRACKING_WIDE)),
                     )
                     .child(list),
             );
@@ -472,7 +473,7 @@ impl SettingsScreen {
         }
         if marks.badge {
             let selector = format!("shortcut-menu-badge-{id}");
-            let badge = pill(badge_label(), c.muted, c.panel)
+            let badge = pill(tracked(badge_label(), TRACKING_WIDE), c.muted, c.panel)
                 .id(SharedString::from(selector.clone()))
                 .debug_selector(move || selector.clone());
             title = title.child(match marks.badge_title {
@@ -700,14 +701,14 @@ impl SettingsScreen {
 }
 
 /// A small marker beside the label (`+ 1–9`, `customised`, `APP MENU`).
-fn pill(text: impl Into<SharedString>, fg: Hsla, bg: Hsla) -> Div {
+fn pill(child: impl IntoElement, fg: Hsla, bg: Hsla) -> Div {
     div()
         .px(px(6.))
         .rounded(px(4.))
         .bg(bg)
         .text_size(px(9.))
         .text_color(fg)
-        .child(text.into())
+        .child(child)
 }
 
 /// `BindingChip`: the chord; "Press keys…" while listening with nothing

@@ -17,6 +17,8 @@ use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_chat::view::{PROMPT_LEADING, PROMPT_LEADING_2XL, REPLY_LEADING, REPLY_LEADING_2XL};
+use claudius_gpui_theme::resize::ResizeY;
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, density};
 use claudius_settings::catalog;
 use claudius_settings::other::NewKeyType;
@@ -27,9 +29,9 @@ use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::{
-    App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, point, px,
+    App, AppContext as _, Context, Div, DragMoveEvent, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, point, px,
 };
 use serde_json::Value;
 
@@ -1282,13 +1284,23 @@ impl Render for SettingsScreen {
         // still lands on this full-size scroller.
         let page_scroll = scroll::area_handle("settings-scroll", window, cx);
         self.scroll = Some(page_scroll.clone());
-        let wrap = |page: Div| {
+        let wrap = |page: Div, cx: &mut Context<Self>| {
             div()
                 .id("settings-scroll")
                 .debug_selector(|| "settings-scroll".into())
                 .size_full()
                 .overflow_y_scroll()
                 .scroll_focus_into_view(&page_scroll)
+                // "Other" JSON rows' `resize-y` drag, wherever the pointer goes.
+                .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizeY>, _, cx| {
+                    let y = f32::from(e.event.position.y);
+                    if this.drag_other_json_resizer(y) {
+                        cx.notify();
+                    }
+                }))
+                .capture_any_mouse_up(cx.listener(|this, _, _, _| {
+                    this.release_other_json_resizer();
+                }))
                 .child(page)
         };
         let mut page = div()
@@ -1318,7 +1330,7 @@ impl Render for SettingsScreen {
         let Some(draft) = self.draft_of(scope) else {
             self.advisor_mounted = false;
             page = page.child(card_plain(&c).child("Loading…"));
-            return wrap(page);
+            return wrap(page, cx);
         };
         // U29c: the advisor field probes `/api/models` each time it
         // appears: the page shown, the form showing (not Raw JSON) and the
@@ -1524,7 +1536,7 @@ impl Render for SettingsScreen {
         // Raw JSON mode: the active scope's file as text, in place of the
         // form's sections (page.tsx:550).
         if self.show_raw {
-            return wrap(page.child(self.raw_section(&c)));
+            return wrap(page.child(self.raw_section(&c)), cx);
         }
         if vis.model_ui.any() {
             page = page.child(self.model_ui_section(scope, &draft, vis.model_ui, &c, cx));
@@ -1567,7 +1579,7 @@ impl Render for SettingsScreen {
                     ))),
             );
         }
-        wrap(page)
+        wrap(page, cx)
     }
 }
 
@@ -1644,7 +1656,7 @@ fn chat_slider_field(
                     div()
                         .text_size(px(11.))
                         .text_color(c.muted)
-                        .child(SharedString::from(label.to_uppercase())),
+                        .child(tracked(label.to_uppercase(), TRACKING_WIDE)),
                 )
                 .child(
                     div()
@@ -1766,7 +1778,7 @@ fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
             div()
                 .text_size(px(10.))
                 .text_color(c.muted)
-                .child(SharedString::from(label.to_uppercase())),
+                .child(tracked(label.to_uppercase(), TRACKING_WIDE)),
         )
         .child(control)
 }
@@ -2608,7 +2620,7 @@ impl SettingsScreen {
                 div()
                     .text_size(px(10.))
                     .text_color(c.muted)
-                    .child("LIVE PREVIEW"),
+                    .child(tracked("LIVE PREVIEW", TRACKING_WIDE)),
             )
             .child(preview)
     }

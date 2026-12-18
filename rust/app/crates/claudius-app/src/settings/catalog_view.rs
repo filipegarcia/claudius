@@ -7,6 +7,7 @@
 //! `autoCompactWindow`, `modelPicker` and `modelPricing` have their own
 //! controls, as in the TS.
 
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_settings::Scope;
 use claudius_settings::advisor::{self, AdvisorOption};
 use claudius_settings::auto_compact::{self, Parsed};
@@ -119,7 +120,7 @@ fn field_head(key: &str, tag: Option<&'static str>, set: bool, c: &Colors) -> Di
                 .py(px(2.))
                 .text_size(px(9.))
                 .text_color(Colors::step("amber-400"))
-                .child(tag),
+                .child(tracked(tag, TRACKING_WIDE)),
         );
     }
     let badge = if set { "OVERRIDDEN" } else { "DEFAULT" };
@@ -131,7 +132,7 @@ fn field_head(key: &str, tag: Option<&'static str>, set: bool, c: &Colors) -> Di
             .text_size(px(9.))
             .text_color(if set { c.accent } else { c.muted })
             .test_text(badge)
-            .child(badge),
+            .child(tracked(badge, TRACKING_WIDE)),
     )
 }
 

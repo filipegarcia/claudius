@@ -17,6 +17,7 @@
 use std::collections::HashSet;
 use std::collections::hash_map::Entry;
 
+use claudius_gpui_theme::resize::{self, Heights};
 use claudius_settings::Scope;
 use claudius_settings::catalog::{self, update_key};
 use claudius_settings::other::{self, NewKey, NewKeyType, RowKind};
@@ -24,9 +25,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::{
-    AppContext as _, Context, Div, Entity, InteractiveElement as _, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
-    div, px,
+    AppContext as _, Context, Div, Entity, InteractiveElement as _, MouseButton, MouseDownEvent,
+    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px,
 };
 use serde_json::Value;
 
@@ -50,6 +51,7 @@ fn row_key(key: &str) -> String {
 pub(crate) struct JsonRow {
     state: Entity<TextareaState>,
     error: Option<String>,
+    height: Heights,
     _subscription: Subscription,
 }
 
@@ -158,9 +160,37 @@ impl SettingsScreen {
             JsonRow {
                 state,
                 error: None,
+                height: Heights::default(),
                 _subscription: sub,
             },
         );
+    }
+
+    /// A press on a JSON row's resizer at `y`: a drag starts there.
+    fn press_other_json_resizer(&mut self, scope: Scope, key: &str, y: f32, default: f32) {
+        self.release_other_json_resizer();
+        if let Some(row) = self.json_rows.get_mut(&(scope, key.to_owned())) {
+            row.height.press(0, y, default);
+        }
+    }
+
+    /// Follows a `ResizeY` drag on any open JSON row; returns whether its
+    /// height changed.
+    pub(super) fn drag_other_json_resizer(&mut self, y: f32) -> bool {
+        let mut changed = false;
+        for row in self.json_rows.values_mut() {
+            if row.height.drag(y) {
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Ends any JSON-row resize drag in flight.
+    pub(super) fn release_other_json_resizer(&mut self) {
+        for row in self.json_rows.values_mut() {
+            row.height.release();
+        }
     }
 
     /// Types `text` into the add row's name box (the shots' way in).
@@ -424,6 +454,7 @@ impl SettingsScreen {
             }
             RowKind::Json => {
                 let selector = format!("other-json-{key}");
+                let resize_selector = format!("other-json-{key}-resize");
                 let error_selector = format!("other-json-error-{key}");
                 let row = self.json_rows.get(&(scope, key.clone()));
                 let state = row.map(|r| r.state.clone());
@@ -433,7 +464,9 @@ impl SettingsScreen {
                 let lines = state
                     .as_ref()
                     .map_or(2, |s| other::json_row_lines(&s.read(cx).value()));
-                let height = lines as f32 * 20. + 16. + 2.;
+                let default_height = lines as f32 * 20. + 16. + 2.;
+                let height = row.map_or(default_height, |r| r.height.height(0, default_height));
+                let resize_key = key.clone();
                 let control = div()
                     .flex()
                     .items_start()
@@ -448,8 +481,11 @@ impl SettingsScreen {
                             .child(scroll::field(
                                 // Tab and Shift-Tab leave the field, as the
                                 // `<textarea>` (page.tsx:1646, U22i1).
+                                // `resize-y` (page.tsx:1651, U14c5d): the
+                                // browser's corner drags the box's height.
                                 tab_leaves(div())
                                     .debug_selector(move || selector.clone())
+                                    .relative()
                                     .flex()
                                     .flex_col()
                                     .w_full()
@@ -470,7 +506,18 @@ impl SettingsScreen {
                                             .h_full()
                                             .text_size(px(11.))
                                             .line_height(px(20.))
-                                    })),
+                                    }))
+                                    .child(resize::resizer(resize_selector).on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, e: &MouseDownEvent, _, _| {
+                                            this.press_other_json_resizer(
+                                                scope,
+                                                &resize_key,
+                                                f32::from(e.position.y),
+                                                default_height,
+                                            );
+                                        }),
+                                    )),
                             ))
                             .children(error.map(|e| {
                                 div()
