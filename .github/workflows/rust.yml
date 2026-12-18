@@ -14,6 +14,12 @@
 #                                    tailwindcss build the lockfile pins, so a
 #                                    stylesheet or tailwind bump alone must
 #                                    re-run it
+#   - tests/e2e/**, tests/helpers/** claudius-client's e2e_streams_golden
+#                                    replays the specs' canned chat streams,
+#                                    and its coverage test fails when a spec
+#                                    that calls mockChatBackend isn't in the
+#                                    fixture (re-record with
+#                                    rust/scripts/e2e-streams-golden.mjs)
 #
 # No system packages are needed: rusqlite is built with `bundled` SQLite, and
 # the tests only shell out to git, bash and python3, which both runner images
@@ -29,6 +35,8 @@ on:
       - "app/api/**"
       - "app/globals.css"
       - "bun.lock"
+      - "tests/e2e/**"
+      - "tests/helpers/**"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
@@ -37,6 +45,8 @@ on:
       - "app/api/**"
       - "app/globals.css"
       - "bun.lock"
+      - "tests/e2e/**"
+      - "tests/helpers/**"
       - ".github/workflows/rust.yml"
 
 # Cancel stale runs when a new commit lands on the same ref.
