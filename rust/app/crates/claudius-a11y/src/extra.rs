@@ -30,7 +30,7 @@
 use gpui_kit::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
     InteractiveElement, Interactivity, IntoElement, LayoutId, ParentElement, Pixels, ScrollHandle,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window,
+    SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window,
     accesskit::{self, Invalid, Live},
     px,
 };
@@ -176,6 +176,8 @@ struct ScrollArea {
 pub struct A11yExtra<E> {
     inner: Inner<E>,
     extra: Extra,
+    /// The URL a `Role::Link` opens (`set_url`).
+    url: Option<SharedString>,
     /// [`crate::probe::Probe`] records whether or not the probe is enabled.
     always_record: bool,
     /// The scroll area this element is, the ways it scrolls, and who
@@ -189,6 +191,7 @@ impl<E> A11yExtra<E> {
         Self {
             inner: Inner::Plain(inner),
             extra: Extra::default(),
+            url: None,
             always_record: false,
             area: None,
         }
@@ -241,6 +244,12 @@ impl<E> A11yExtra<E> {
     /// A field the form needs filled.
     pub fn a11y_required(mut self, required: bool) -> Self {
         self.extra.required = required;
+        self
+    }
+
+    /// The URL a `Role::Link` control opens (`<a href=…>`).
+    pub fn a11y_url(mut self, url: impl Into<SharedString>) -> Self {
+        self.url = Some(url.into());
         self
     }
 
@@ -342,6 +351,11 @@ pub trait A11yExt: Element + Sized {
     /// See [`A11yExtra::a11y_required`].
     fn a11y_required(self, required: bool) -> A11yExtra<Self> {
         A11yExtra::new(self).a11y_required(required)
+    }
+
+    /// See [`A11yExtra::a11y_url`].
+    fn a11y_url(self, url: impl Into<SharedString>) -> A11yExtra<Self> {
+        A11yExtra::new(self).a11y_url(url)
     }
 }
 
@@ -493,6 +507,9 @@ impl<E: Element> Element for A11yExtra<E> {
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
         inner!(&self.inner, e => e.write_a11y_info(node));
         self.extra.write(node);
+        if let Some(url) = &self.url {
+            node.set_url(url.to_string());
+        }
     }
 
     fn a11y_synthetic_children(

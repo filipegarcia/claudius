@@ -34,6 +34,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_client::effect::{FetchId, FetchOutcome, FetchRequest};
 use claudius_gpui_theme::fonts;
 use gpui_kit::assets::IconName;
@@ -532,6 +533,7 @@ pub(crate) fn cap_banner_el(this: &Shell, cx: &mut Context<Shell>) -> Option<Any
                     .child(
                         div()
                             .id("cap-breach-override")
+                            .pressable(Role::Button, OVERRIDE_LABEL, this.theme())
                             .debug_selector(|| "cap-breach-override".into())
                             .flex_none()
                             .rounded(px(6.))
@@ -546,7 +548,8 @@ pub(crate) fn cap_banner_el(this: &Shell, cx: &mut Context<Shell>) -> Option<Any
                             .cursor_pointer()
                             .child(OVERRIDE_LABEL)
                             .tooltip(tooltip(OVERRIDE_TITLE.into()))
-                            .on_click(cx.listener(|this, _, _, cx| this.override_cap(cx))),
+                            .on_click(cx.listener(|this, _, _, cx| this.override_cap(cx)))
+                            .a11y(),
                     ),
             )
             .into_any_element(),

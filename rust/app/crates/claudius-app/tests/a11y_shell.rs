@@ -738,9 +738,10 @@ fn tab_walks_rail_then_side_nav_then_tabs_then_page_then_composer() {
     // prompt's footer buttons (Copy, Rewind here: tab stops also while
     // hidden, as the web's `opacity-0` buttons are) and the working
     // row's tip: its "x", and its command when the tip the app rolled
-    // names one. Nine footer buttons here (five prompts, one
-    // with no text to copy), so 13 or 14.
-    assert!(matches!(count("page"), 13 | 14), "{runs:?}");
+    // names one (13 or 14), plus since U22l the 11 focusable controls
+    // in the right-rail panels (section toggles, plan usage, etc.),
+    // so 24 or 25.
+    assert!(matches!(count("page"), 24 | 25), "{runs:?}");
     // The resize handle over the frame (U21c2l: `tabIndex={0}`,
     // PromptInput.tsx:2028), the paperclip, the box, and Stop: this tab's
     // turn is running (U22g).
@@ -1278,5 +1279,49 @@ fn overflow_number_hint_hides_when_select_by_number_is_unbound() {
         node(cx, &format!("overflow-{id}"))
             .keyboard_shortcut()
             .is_some()
+    );
+}
+
+#[test]
+fn empty_chat_new_session_button_is_pressable_and_keyboard_activatable() {
+    let mut app = app();
+    let (shell, mut cx) = open(&mut app, 1200., false);
+    let cx = &mut cx;
+
+    // Close every open tab so the empty chat screen renders `+ New session`.
+    cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            let ids: Vec<String> = s
+                .state()
+                .active_workspace()
+                .and_then(|w| s.state().strip(&w.id))
+                .map(|st| st.tabs().to_vec())
+                .unwrap_or_default();
+            for id in ids {
+                s.update_state(cx, |st| st.close_tab(&id));
+            }
+        });
+    });
+    settle(cx);
+    assert!(active_tab(&shell, cx).is_none());
+
+    let btn = node(cx, "chat-new-session");
+    control(&btn, Role::Button, "+ New session");
+
+    // Tab until focus lands in the page landmark on `+ New session`, then
+    // press Enter to open a new session tab.
+    let mut reached = false;
+    for _ in 0..60 {
+        keys(cx, "tab");
+        if region(&shell, cx) == "page" {
+            reached = true;
+            break;
+        }
+    }
+    assert!(reached, "Tab reaches + New session inside page");
+    press(cx, "enter");
+    assert!(
+        active_tab(&shell, cx).is_some(),
+        "Enter on + New session opens a new tab"
     );
 }

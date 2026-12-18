@@ -32,7 +32,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use claudius_a11y::{A11yExt as _, Live, Role as A11yRole};
+use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role as A11yRole};
 use claudius_agent::js::{parse_int, prop, truthy};
 use claudius_client::ClientEnv;
 use claudius_client::effect::Effect;
@@ -42,7 +42,7 @@ use claudius_gpui_theme::{density, fonts};
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, FontWeight, HighlightStyle, Hsla, InteractiveElement as _,
+    AnyElement, ClickEvent, Context, FontWeight, HighlightStyle, Hsla, InteractiveElement as _,
     InteractiveText, IntoElement, ParentElement as _, Pixels, PromptLevel,
     StatefulInteractiveElement as _, Styled as _, StyledText, Task, TextRun, UnderlineStyle,
     Window, div, font, px,
@@ -286,14 +286,18 @@ pub(crate) fn skipped_notice_el(
             )))
             .child(
                 button("skipped-session-open-anyway", &amber)
+                    .pressable(A11yRole::Button, "Open anyway", this.theme())
                     .ml_auto()
                     .child("Open anyway")
                     .tooltip(tooltip(OPEN_ANYWAY_TITLE.into()))
-                    .on_click(cx.listener(|this, _, _, cx| this.open_skipped_boot_session(cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.open_skipped_boot_session(cx)))
+                    .a11y(),
             )
             .child(
                 dismiss("skipped-session-dismiss", &amber)
-                    .on_click(cx.listener(|this, _, _, cx| this.dismiss_skipped_boot_session(cx))),
+                    .pressable(A11yRole::Button, SKIPPED_DISMISS_LABEL, this.theme())
+                    .on_click(cx.listener(|this, _, _, cx| this.dismiss_skipped_boot_session(cx)))
+                    .a11y(),
             )
             .a11y_live(Live::Polite)
             .into_any_element(),
@@ -332,16 +336,20 @@ pub(crate) fn cleared_banner_el(
             )
             .child(
                 button("cleared-from-banner-rewind", &amber)
+                    .pressable(A11yRole::Button, "Rewind", this.theme())
                     .ml_auto()
                     .gap(px(4.))
                     .child(icon(IconName::RotateCcw, 12., amber.text))
                     .child("Rewind")
                     .tooltip(tooltip(REWIND_TITLE.into()))
-                    .on_click(cx.listener(|this, _, window, cx| this.rewind_cleared(window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.rewind_cleared(window, cx)))
+                    .a11y(),
             )
             .child(
                 dismiss("cleared-from-banner-dismiss", &amber)
-                    .on_click(cx.listener(|this, _, _, cx| this.dismiss_cleared(cx))),
+                    .pressable(A11yRole::Button, CLEARED_DISMISS_LABEL, this.theme())
+                    .on_click(cx.listener(|this, _, _, cx| this.dismiss_cleared(cx)))
+                    .a11y(),
             )
             .into_any_element(),
     )
@@ -515,6 +523,15 @@ impl NoticeKind {
             NoticeKind::AdvisorDisabled => "advisor-disabled-notice-dismiss",
             NoticeKind::AutoModeOff => "auto-mode-off-notice-dismiss",
             NoticeKind::ModeChangeRefused => "mode-change-refused-notice-dismiss",
+        }
+    }
+
+    /// The panel's × `aria-label` (each panel's button: `"Dismiss"`, except
+    /// `ModelChatCommandNoticePanel.tsx:84`'s `"Dismiss model switch notice"`).
+    pub fn dismiss_label(self) -> &'static str {
+        match self {
+            NoticeKind::ModelChatCommand => "Dismiss model switch notice",
+            _ => "Dismiss",
         }
     }
 
@@ -1012,6 +1029,7 @@ fn panel_el(
     let re_enable = p.re_enable.clone().map(|model| {
         div()
             .id("advisor-disabled-notice-re-enable")
+            .pressable(A11yRole::Button, "Re-enable", c.accent)
             .debug_selector(|| "advisor-disabled-notice-re-enable".into())
             .ml_auto()
             .flex_none()
@@ -1027,11 +1045,13 @@ fn panel_el(
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.notice_act(NoticeAct::ReEnableAdvisor(model.clone()), cx)
             }))
+            .a11y()
     });
     let has_button = re_enable.is_some();
     let dismiss_name = kind.dismiss_selector();
     let x = div()
         .id(dismiss_name)
+        .pressable(A11yRole::Button, kind.dismiss_label(), c.accent)
         .debug_selector(move || dismiss_name.into())
         .when(!has_button, |d| d.ml_auto())
         .flex_none()
@@ -1043,10 +1063,12 @@ fn panel_el(
         })
         .cursor_pointer()
         .child(icon(IconName::X, 14., c.muted))
-        .on_click(cx.listener(move |this, _, _, cx| this.notice_act(NoticeAct::Dismiss(kind), cx)));
+        .on_click(cx.listener(move |this, _, _, cx| this.notice_act(NoticeAct::Dismiss(kind), cx)))
+        .a11y();
     let warning = p.warning.clone().map(|w| {
         let amber = Colors::step("amber-200");
         let link = w.link.clone();
+        let link_label = w.text[link.clone()].to_owned();
         let underline = HighlightStyle {
             underline: Some(UnderlineStyle {
                 thickness: px(1.),
@@ -1078,7 +1100,14 @@ fn panel_el(
             )))
             .child(
                 div()
+                    .id("model-unrecognized-warning-link")
+                    .pressable(A11yRole::Link, link_label, c.accent)
                     .debug_selector(|| "model-unrecognized-warning-text".into())
+                    .on_click(|ev: &ClickEvent, _, cx| {
+                        if matches!(ev, ClickEvent::Keyboard(_)) {
+                            crate::link_target::open(UNKNOWN_MODEL_WINDOW_DOCS_URL, cx);
+                        }
+                    })
                     .min_w_0()
                     .child(
                         InteractiveText::new(
@@ -1088,7 +1117,8 @@ fn panel_el(
                         .on_click(vec![link], |_, _, cx| {
                             crate::link_target::open(UNKNOWN_MODEL_WINDOW_DOCS_URL, cx);
                         }),
-                    ),
+                    )
+                    .a11y(),
             )
     });
     let pane = kind.pane();
@@ -1472,6 +1502,7 @@ pub(crate) fn context_banner_el(this: &Shell, cx: &Context<Shell>) -> Option<Any
     let disabled = b.disabled;
     let button = div()
         .id("context-warning-compact")
+        .pressable(A11yRole::Button, b.button, this.theme())
         .debug_selector(move || {
             if disabled {
                 "context-warning-compact-disabled".into()
@@ -1519,7 +1550,8 @@ pub(crate) fn context_banner_el(this: &Shell, cx: &Context<Shell>) -> Option<Any
                         }
                     })
             }
-        });
+        })
+        .a11y_disabled(disabled);
     let bar = b.marquee.clone().map(|m| {
         div()
             .debug_selector(|| "context-warning-progress".into())
@@ -1819,6 +1851,7 @@ pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<A
         let status = this.status_view();
         div()
             .id("resume-summary-compact")
+            .pressable(A11yRole::Button, RESUME_SUMMARIZE_LABEL, this.theme())
             .debug_selector(|| "resume-summary-compact".into())
             .flex()
             .flex_none()
@@ -1845,6 +1878,7 @@ pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<A
                     v.update(cx, |v, cx| v.start_compaction(window, cx));
                 }
             })
+            .a11y()
     };
     // `rounded-md border border-current/25 px-2 py-0.5 hover:bg-current/10`.
     let full = {
@@ -1852,6 +1886,7 @@ pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<A
         let hover = current(0.1);
         div()
             .id("resume-summary-continue")
+            .pressable(A11yRole::Button, RESUME_CONTINUE_LABEL, this.theme())
             .debug_selector(|| "resume-summary-continue".into())
             .flex_none()
             .rounded(px(6.))
@@ -1864,11 +1899,13 @@ pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<A
             .child(RESUME_CONTINUE_LABEL)
             .tooltip(tooltip(RESUME_CONTINUE_TITLE.into()))
             .on_click(cx.listener(move |this, _, _, cx| this.answer_resume_offer(&key, cx)))
+            .a11y()
     };
     // `ml-auto rounded px-1 py-0.5 opacity-70 hover:underline
     // hover:opacity-100`.
     let never = div()
         .id("resume-summary-never")
+        .pressable(A11yRole::Button, RESUME_NEVER_LABEL, this.theme())
         .debug_selector(|| "resume-summary-never".into())
         .flex_none()
         .ml_auto()
@@ -1880,7 +1917,8 @@ pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<A
         .hover(|d| d.opacity(1.).underline())
         .child(RESUME_NEVER_LABEL)
         .tooltip(tooltip(RESUME_NEVER_TITLE.into()))
-        .on_click(cx.listener(move |this, _, _, cx| this.never_resume_from_summary(&key, cx)));
+        .on_click(cx.listener(move |this, _, _, cx| this.never_resume_from_summary(&key, cx)))
+        .a11y();
     Some(
         div()
             .debug_selector(|| "resume-summary-offer".into())

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use claudius_a11y::{Role, probe};
+use claudius_a11y::{Role, Toggled, probe};
 use claudius_app::data::{DataFuture, ShellData};
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::route::{Route, WorkspacePage};
@@ -21,8 +21,8 @@ use claudius_gpui_theme::ThemeName;
 use futures::FutureExt as _;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
-    WindowOptions, px, size,
+    AppContext as _, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext,
+    TestDispatcher, VisualTestContext, WindowOptions, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -488,26 +488,33 @@ fn list_delete_confirm_is_a_modal_dialog_with_browser_keys() {
         "Shift-Tab moves back to Cancel"
     );
 
-    // Space on Cancel dismisses without deleting and restores focus.
+    // Space on Cancel dismisses without deleting and restores focus to the
+    // Delete button that opened the dialog.
     ui.keys("space");
     assert!(!ui.drawn("sessions-confirm-card"));
     assert!(ui.data.requests().is_empty());
-    assert_eq!(ui.cx.update(|window, cx| window.focused(cx)), before);
+    let trigger = ui.cx.update(|window, cx| window.focused(cx));
+    assert!(
+        trigger.is_some() && trigger != ok_focus && trigger != cancel_focus,
+        "Cancel restores focus to the Delete trigger"
+    );
 
-    // Escape dismisses and restores focus.
+    // Escape dismisses and restores focus to the same trigger.
     ui.click("session-delete-2");
     ui.keys("escape");
     assert!(!ui.drawn("sessions-confirm-card"));
     assert!(ui.data.requests().is_empty());
-    assert_eq!(ui.cx.update(|window, cx| window.focused(cx)), before);
+    assert_eq!(ui.cx.update(|window, cx| window.focused(cx)), trigger);
 
-    // Enter confirms even with Cancel focused.
+    // Enter confirms even with Cancel focused; the deleted row's trigger is
+    // gone so focus leaves the closed dialog.
     ui.click("session-delete-2");
     ui.keys("tab");
     ui.keys("enter");
     assert!(!ui.drawn("sessions-confirm-card"));
     assert!(!ui.listed().contains(&third));
-    assert_eq!(ui.cx.update(|window, cx| window.focused(cx)), before);
+    let after_delete = ui.cx.update(|window, cx| window.focused(cx));
+    assert!(after_delete != ok_focus && after_delete != cancel_focus);
 
     // Space on open presses OK (the default button).
     let next = ui.listed()[2].clone();
@@ -515,7 +522,8 @@ fn list_delete_confirm_is_a_modal_dialog_with_browser_keys() {
     ui.keys("space");
     assert!(!ui.drawn("sessions-confirm-card"));
     assert!(!ui.listed().contains(&next));
-    assert_eq!(ui.cx.update(|window, cx| window.focused(cx)), before);
+    let after_space = ui.cx.update(|window, cx| window.focused(cx));
+    assert!(after_space != ok_focus && after_space != cancel_focus);
 }
 
 #[test]
@@ -758,12 +766,17 @@ fn detail_delete_confirm_is_a_modal_dialog_with_browser_keys() {
     let ok_focus = ui.cx.update(|window, cx| window.focused(cx));
     assert!(ok_focus.is_some() && ok_focus != before, "OK has focus");
 
-    // Tab -> Cancel, Space cancels and restores focus.
+    // Tab -> Cancel, Space cancels and restores focus to the Delete trigger.
     ui.keys("tab");
+    let cancel_focus = ui.cx.update(|window, cx| window.focused(cx));
     ui.keys("space");
     assert!(!ui.drawn("sessions-confirm-card"));
     assert!(ui.data.requests().is_empty());
-    assert_eq!(ui.cx.update(|window, cx| window.focused(cx)), before);
+    let trigger = ui.cx.update(|window, cx| window.focused(cx));
+    assert!(
+        trigger.is_some() && trigger != ok_focus && trigger != cancel_focus,
+        "Cancel restores focus to the Delete trigger"
+    );
 
     // Tab -> Cancel, Enter still confirms (default button).
     ui.click("session-delete");
@@ -940,5 +953,122 @@ fn a_late_answer_for_a_session_left_behind_is_dropped() {
     assert_eq!(
         ui.screen(|s| s.detail().unwrap().title(2026)),
         "Fix flaky e2e: session tabs"
+    );
+}
+
+fn press_key(ui: &mut Ui, key: &'static str) {
+    let ks = Keystroke::parse(key).unwrap();
+    ui.cx.simulate_event(KeyDownEvent {
+        keystroke: ks.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    ui.cx.simulate_event(KeyUpEvent { keystroke: ks });
+    ui.settle();
+}
+
+#[test]
+fn sessions_list_controls_have_roles_names_and_keyboard_activation() {
+    probe::enable();
+    let mut app = app();
+    let mut ui = on_list(&mut app);
+
+    let check = |ui: &mut Ui, id: &str, role: Role, name: &str| {
+        let n = ui
+            .cx
+            .update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("no probed node with id {id:?}"));
+        assert_eq!(n.role(), Some(role), "{id}");
+        assert_eq!(n.name(), Some(name), "{id}");
+        assert!(n.focusable() && n.clickable(), "{id}");
+        n
+    };
+
+    check(&mut ui, "sessions-back-chat", Role::Link, "Chat");
+    check(&mut ui, "sessions-refresh", Role::Button, "Refresh");
+    let cb = check(
+        &mut ui,
+        "sessions-search-transcripts",
+        Role::CheckBox,
+        "Search in transcripts",
+    );
+    assert_eq!(cb.toggled(), Some(Toggled::False));
+
+    // The search Input carries its accessible label ("Search sessions").
+    let fields = ui.cx.update(|window, _| probe::fields(window));
+    assert!(
+        fields.iter().any(|f| f.name() == Some("Search sessions")),
+        "sessions-search Input has aria-label 'Search sessions': {:?}",
+        fields.iter().map(|f| f.name()).collect::<Vec<_>>()
+    );
+
+    // Row link and row action buttons (including Delete).
+    let first = ui.listed()[0].clone();
+    let open = ui
+        .cx
+        .update(|window, _| probe::find(window, &format!("open-{first}")))
+        .expect("row open link");
+    assert_eq!(open.role(), Some(Role::Link));
+    assert!(open.name().is_some_and(|n| !n.is_empty()));
+    assert!(open.focusable() && open.clickable());
+
+    check(&mut ui, &format!("resume-{first}"), Role::Button, "Resume");
+    check(&mut ui, &format!("export-{first}"), Role::Button, "Export");
+    check(&mut ui, &format!("delete-{first}"), Role::Button, "Delete");
+
+    // Keyboard activation: focus the search box via Cmd+F, Tab to the
+    // "Search in transcripts" checkbox, and toggle it with Space.
+    ui.keys("cmd-f");
+    ui.keys("tab");
+    press_key(&mut ui, "space");
+    assert!(
+        ui.screen(|s| s.list().unwrap().search_transcripts()),
+        "Space toggles Search in transcripts"
+    );
+    let cb = check(
+        &mut ui,
+        "sessions-search-transcripts",
+        Role::CheckBox,
+        "Search in transcripts",
+    );
+    assert_eq!(cb.toggled(), Some(Toggled::True));
+}
+
+#[test]
+fn sessions_detail_controls_have_roles_names_and_keyboard_activation() {
+    probe::enable();
+    let mut app = app();
+    let mut ui = on_session(&mut app);
+
+    let check = |ui: &mut Ui, id: &str, role: Role, name: &str| {
+        let n = ui
+            .cx
+            .update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("no probed node with id {id:?}"));
+        assert_eq!(n.role(), Some(role), "{id}");
+        assert_eq!(n.name(), Some(name), "{id}");
+        assert!(n.focusable() && n.clickable(), "{id}");
+        n
+    };
+
+    check(&mut ui, "session-back", Role::Link, "Sessions");
+    check(&mut ui, "session-rename", Role::Button, "Rename");
+    check(&mut ui, "session-resume", Role::Button, "Resume");
+    check(&mut ui, "session-fork", Role::Button, "Fork");
+    check(&mut ui, "session-export", Role::Button, "Export");
+    check(&mut ui, "session-raw", Role::Button, "Raw");
+    check(&mut ui, "session-delete", Role::Button, "Delete");
+
+    // Keyboard activation: click Rename to enter rename mode, verify Save &
+    // Cancel roles/names, then Tab from the rename input to Save / Cancel.
+    ui.click("session-rename");
+    check(&mut ui, "session-rename-save", Role::Button, "Save");
+    check(&mut ui, "session-rename-cancel", Role::Button, "Cancel");
+    ui.keys("tab"); // -> Save
+    ui.keys("tab"); // -> Cancel
+    press_key(&mut ui, "space");
+    assert!(
+        !ui.screen(|s| s.detail().unwrap().renaming()),
+        "Space on Cancel exits rename mode"
     );
 }

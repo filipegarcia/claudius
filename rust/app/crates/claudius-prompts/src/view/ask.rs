@@ -10,7 +10,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
-use claudius_a11y::tab_leaves;
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
 use claudius_gpui_theme::density;
 use claudius_gpui_theme::thin_scroll::thin_scroll;
 use claudius_theme::chat::ChatSize;
@@ -468,9 +468,12 @@ impl AskView {
                         .py(px(2.))
                         .text_size(px(10.))
                         .text_color(fg)
+                        .pressable(Role::Tab, chip.clone(), c.accent)
+                        .aria_selected(active)
                         .children(ready.then(|| icon("Check", 12., fg)).flatten())
                         .child(chip)
-                        .on_click(cx.listener(move |this, _, _, cx| this.set_active(i, cx))),
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_active(i, cx)))
+                        .a11y(),
                 );
             }
             row = row.child(strip);
@@ -483,8 +486,10 @@ impl AskView {
                     .ml_auto()
                     .rounded(px(4.))
                     .p(px(4.))
+                    .pressable(Role::Button, "Minimize", c.accent)
                     .children(icon("Minus", 16., h(c.muted)))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(AskEvent::Dismiss))),
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(AskEvent::Dismiss)))
+                    .a11y(),
             );
         }
         row.child(
@@ -492,8 +497,10 @@ impl AskView {
                 .when(first_right, |d| d.ml_auto())
                 .rounded(px(4.))
                 .p(px(4.))
+                .pressable(Role::Button, "Cancel", c.accent)
                 .children(icon("X", 16., h(c.muted)))
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(AskEvent::Cancel))),
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(AskEvent::Cancel)))
+                .a11y(),
         )
     }
 
@@ -544,6 +551,11 @@ impl AskView {
                 (h(c.border), h(c.panel_2))
             } else {
                 (gpui_kit::transparent_black(), gpui_kit::transparent_black())
+            };
+            let role = if q.multi_select {
+                Role::CheckBox
+            } else {
+                Role::RadioButton
             };
             list = list.child(
                 clickable(format!("ask-option-{i}"))
@@ -599,13 +611,21 @@ impl AskView {
                             cx.notify();
                         }
                     }))
-                    .on_click(cx.listener(move |this, _, _, cx| this.pick(i, cx))),
+                    .pressable(role, opt.label.clone(), c.accent)
+                    .toggle(selected)
+                    .on_click(cx.listener(move |this, _, _, cx| this.pick(i, cx)))
+                    .a11y(),
             );
         }
         let (border, bg) = if w.show_other {
             (h(c.accent), a(c.accent, 10.))
         } else {
             (gpui_kit::transparent_black(), gpui_kit::transparent_black())
+        };
+        let other_role = if q.multi_select {
+            Role::CheckBox
+        } else {
+            Role::RadioButton
         };
         list = list.child(
             clickable("ask-option-other")
@@ -633,7 +653,10 @@ impl AskView {
                                 .child("Provide your own answer"),
                         ),
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.pick_other(cx))),
+                .pressable(other_role, "Other", c.accent)
+                .toggle(w.show_other)
+                .on_click(cx.listener(|this, _, _, cx| this.pick_other(cx)))
+                .a11y(),
         );
         // The field under "Other" when the right pane holds a preview.
         if w.show_other && pane != RightPane::Other {

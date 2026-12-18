@@ -2,7 +2,7 @@
 //! request (ChatSurface keys it by `requestId`), reporting the user's
 //! choice as a [`PermissionEvent`].
 
-use claudius_a11y::tab_leaves;
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -45,7 +45,7 @@ impl PermissionView {
             form,
             colors,
             feedback: None,
-            decline: cx.focus_handle(),
+            decline: cx.focus_handle().tab_stop(true),
             _subs: Vec::new(),
         }
     }
@@ -259,6 +259,8 @@ impl Render for PermissionView {
                 .gap(px(6.))
                 .text_size(px(10.))
                 .text_color(h(c.muted))
+                .pressable(Role::Button, card.input_toggle_label(), c.accent)
+                .disclosure(self.form.show_input)
                 .children(icon(
                     if self.form.show_input {
                         "ChevronDown"
@@ -272,7 +274,8 @@ impl Render for PermissionView {
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.form.toggle_input();
                     cx.notify();
-                })),
+                }))
+                .a11y(),
         );
         if card.hidden_char_count > 0 {
             input = input.child(
@@ -476,6 +479,7 @@ impl Render for PermissionView {
                     false,
                     &c,
                 )
+                .disclosure(show_deny)
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_deny(window, cx))),
             ),
         );

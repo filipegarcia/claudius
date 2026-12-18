@@ -13,6 +13,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use claudius_a11y::{Role, probe};
 use claudius_app::chat_banners::{NoticeAct, NoticeKind, UNKNOWN_MODEL_WINDOW_DOCS_URL};
 use claudius_app::data::ShellData;
 use claudius_app::fixture::FixtureShellData;
@@ -29,7 +30,8 @@ use claudius_gpui_theme::ThemeName;
 use claudius_ui_driver::Drive as _;
 use futures::channel::{mpsc, oneshot};
 use gpui::{
-    Bounds, Entity, Focusable as _, Pixels, TestAppContext, VisualTestContext, point, px, size,
+    Bounds, Entity, Focusable as _, KeyDownEvent, KeyUpEvent, Keystroke, Pixels, TestAppContext,
+    VisualTestContext, point, px, size,
 };
 use serde_json::{Value, json};
 
@@ -863,4 +865,115 @@ fn a_failed_get_keeps_no_cap() {
     // `setState(d); setError(null)`.
     let error = cx.read(|cx| shell.read(cx).limits_state().1.map(str::to_owned));
     assert_eq!(error, None);
+}
+
+#[test]
+fn notice_and_cap_controls_have_roles_names_and_keyboard_activation() {
+    probe::enable();
+    let mut app = app();
+    let (shell, notes, limits, _today, cx) = open_capped(&mut app, json!(1), json!(1.5));
+    notes.set(
+        NoticeKind::AdvisorDisabled,
+        sample(NoticeKind::AdvisorDisabled, "u-adv"),
+    );
+    notes.set(
+        NoticeKind::ModelChatCommand,
+        json!({
+            "uuid": "u-cmd",
+            "model": "claude-custom-9",
+            "reason": "chat_command",
+            "unrecognizedModelWarning": "Unknown model."
+        }),
+    );
+    cx.settle();
+
+    let check = |cx: &mut VisualTestContext, id: &str, role: Role, name: &str| {
+        let n = cx
+            .update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("no probed node with id {id:?}"));
+        assert_eq!(n.role(), Some(role), "{id}");
+        assert_eq!(n.name(), Some(name), "{id}");
+        assert!(n.focusable() && n.clickable(), "{id}");
+    };
+    check(
+        cx,
+        "advisor-disabled-notice-re-enable",
+        Role::Button,
+        "Re-enable",
+    );
+    check(
+        cx,
+        "advisor-disabled-notice-dismiss",
+        Role::Button,
+        "Dismiss",
+    );
+    check(
+        cx,
+        "model-chat-command-notice-dismiss",
+        Role::Button,
+        "Dismiss model switch notice",
+    );
+    let warn_link = cx
+        .update(|window, _| probe::find(window, "model-unrecognized-warning-link"))
+        .expect("model-unrecognized-warning-link");
+    assert_eq!(warn_link.role(), Some(Role::Link));
+    assert!(warn_link.name().is_some_and(|n| !n.is_empty()));
+    assert!(warn_link.focusable() && warn_link.clickable());
+
+    check(
+        cx,
+        "cap-breach-override",
+        Role::Button,
+        "Continue (override)",
+    );
+    assert!(send_disabled(&shell, cx));
+
+    // Focus the composer editor, then step focus backward out of the composer
+    // onto `cap-breach-override` (mounted directly above the composer) and
+    // activate it with Enter.
+    let editor_focus = cx.read(|cx| {
+        shell
+            .read(cx)
+            .composer()
+            .expect("composer")
+            .read(cx)
+            .editor()
+            .read(cx)
+            .focus_handle(cx)
+    });
+    cx.update(|window, cx| window.focus(&editor_focus, cx));
+    cx.settle();
+    for _ in 0..10 {
+        cx.update(|window, cx| window.focus_prev(cx));
+        cx.settle();
+        let in_composer = cx.update(|window, _| {
+            window
+                .context_stack()
+                .iter()
+                .any(|c| c.contains(claudius_composer::view::KEY_CONTEXT))
+        });
+        if !in_composer {
+            break;
+        }
+    }
+    let ks = Keystroke::parse("enter").unwrap();
+    cx.simulate_event(KeyDownEvent {
+        keystroke: ks.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(KeyUpEvent { keystroke: ks });
+    cx.settle();
+
+    assert!(
+        cx.try_bounds("cap-breach-banner").is_none(),
+        "Enter on cap-breach-override lifts the cap"
+    );
+    assert!(!send_disabled(&shell, cx));
+    assert!(
+        limits
+            .requests()
+            .iter()
+            .any(|(_, _, body)| body.as_ref().is_some_and(|b| b["action"] == "override"))
+    );
 }

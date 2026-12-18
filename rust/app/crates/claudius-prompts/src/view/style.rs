@@ -1,6 +1,7 @@
 //! The cards' colors and the few controls they share (buttons, badges,
 //! the modal backdrop), after the React cards' Tailwind classes.
 
+use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -116,13 +117,17 @@ pub fn button(
     small: bool,
     disabled: bool,
     c: &Colors,
-) -> Stateful<Div> {
-    let base = button_base(id, look, small, c).child(label.into());
-    if disabled {
+) -> A11yExtra<Stateful<Div>> {
+    let label: SharedString = label.into();
+    let base = button_base(id, look, small, c)
+        .pressable(Role::Button, label.clone(), c.accent)
+        .child(label);
+    let base = if disabled {
         base.opacity(0.4).cursor_default()
     } else {
         base
-    }
+    };
+    base.a11y_disabled(disabled)
 }
 
 fn button_base(id: impl Into<SharedString>, look: Look, small: bool, c: &Colors) -> Stateful<Div> {
@@ -165,7 +170,8 @@ pub fn icon_button(
     label: impl Into<SharedString>,
     look: Look,
     c: &Colors,
-) -> Stateful<Div> {
+) -> A11yExtra<Stateful<Div>> {
+    let label: SharedString = label.into();
     let fg = match look {
         Look::Primary | Look::DangerSolid => white(),
         Look::Secondary => h(c.foreground),
@@ -173,8 +179,10 @@ pub fn icon_button(
         Look::AccentSoft => h(c.accent),
     };
     button_base(id, look, false, c)
+        .pressable(Role::Button, label.clone(), c.accent)
         .children(icon(icon_name, 14., fg))
-        .child(label.into())
+        .child(label)
+        .a11y()
 }
 
 /// A rounded pill (`rounded-full border px-1.5 py-0.5 font-mono text-[9px]`).

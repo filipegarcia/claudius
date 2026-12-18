@@ -1,27 +1,6 @@
-//! A text block's accessibility nodes on screen (U22f): an element around
-//! the block's `TextView` that adds no layout node and draws nothing, and,
-//! while an assistive technology is connected, pushes the block's [`Plan`]
-//! as GPUI synthetic children.
-//!
-//! What gpui-pre 0.3.12 gives (`window/a11y.rs`, `element.rs:123-136`), and
-//! how this uses it:
-//!
-//! - `Element::a11y_synthetic_children` runs after the element's prepaint,
-//!   only in a frame with accessibility active and only for an element with
-//!   an id and a role. The element here has the `GenericContainer` role:
-//!   AccessKit's adapters leave such a node out and give its children to
-//!   the nearest ancestor they keep (`accesskit_consumer::common_filter`),
-//!   which is the message's Article (U22e). So the blocks' nodes sit among
-//!   the row's cards and controls in drawing order, and the row's own role
-//!   and name are untouched.
-//! - `A11ySubtreeBuilder::push_child` takes a raw `accesskit::Node` (any
-//!   role, value or state) but only as a leaf of the element's node. A
-//!   nested node (a list's items, a paragraph's links) is pushed the same
-//!   way with its parent's child list naming it, and the block's own list
-//!   is then written back through `parent_node()` ([`Plan::block_children`]).
-//! - The builder has no actions. `Window::on_a11y_action` takes any node
-//!   id, and GPUI clears its listeners every frame, so each link's `Click`
-//!   is registered in this element's paint ([`link_click`]).
+//! A text block's accessibility nodes on screen (U22f): wraps
+//! [`claudius_a11y::BlockA11y`] with the transcript's link click and context
+//! menu handlers (`claudius-context-menu`).
 //!
 //! None of this runs in a headless test: GPUI's test window never turns
 //! accessibility on. The tests cover the plan ([`crate::markdown_a11y`]),
@@ -29,11 +8,8 @@
 
 use std::sync::Arc;
 
-use gpui_kit::accesskit::{self, Action, NodeId};
-use gpui_kit::{
-    A11ySubtreeBuilder, AnyElement, App, Bounds, ClickEvent, Element, ElementId, GlobalElementId,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Role, SharedString, Window,
-};
+use claudius_a11y::BlockA11y;
+use gpui_kit::{AnyElement, App, ClickEvent, SharedString, Window};
 
 use crate::markdown_a11y::Plan;
 
@@ -56,116 +32,18 @@ pub fn link_menu(url: &SharedString, window: &mut Window, cx: &mut App) {
     );
 }
 
-/// `child`, with `plan`'s nodes under it for a screen reader.
-pub(super) struct BlockA11y {
-    id: ElementId,
-    child: AnyElement,
-    plan: Option<Arc<Plan>>,
-    /// This frame's link nodes, from the push to the paint.
-    clicks: Vec<(NodeId, SharedString)>,
-}
-
 /// `child` under the id `a11y-<key>`; `plan` is `None` while no assistive
 /// technology is connected, and the element is then only its child.
 pub(super) fn block_a11y(key: &str, child: AnyElement, plan: Option<Arc<Plan>>) -> BlockA11y {
-    BlockA11y {
-        id: ElementId::Name(SharedString::from(format!("a11y-{key}"))),
-        child,
-        plan: plan.filter(|p| !p.is_empty()),
-        clicks: Vec::new(),
-    }
-}
-
-impl IntoElement for BlockA11y {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
-impl Element for BlockA11y {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        Some(self.id.clone())
-    }
-
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        (self.child.request_layout(window, cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.child.prepaint(window, cx);
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.child.paint(window, cx);
-        for (id, url) in self.clicks.drain(..) {
-            let menu_url = url.clone();
-            window.on_a11y_action(id, Action::Click, move |_, window, cx| {
-                link_click(&url, window, cx)
-            });
-            window.on_a11y_action(id, Action::ShowContextMenu, move |_, window, cx| {
-                link_menu(&menu_url, window, cx)
-            });
-        }
-    }
-
-    fn a11y_role(&self) -> Option<Role> {
-        self.plan.as_ref().map(|_| Role::GenericContainer)
-    }
-
-    fn write_a11y_info(&self, _: &mut accesskit::Node) {}
-
-    fn a11y_synthetic_children(&mut self, _: &mut (), builder: &mut A11ySubtreeBuilder) {
-        let Some(plan) = &self.plan else { return };
-        let ids: Vec<NodeId> = (0..plan.len())
-            .map(|i| builder.synthetic_node_id(i))
-            .collect();
-        let block = builder.parent_node();
-        let (bounds, drawn) = (block.bounds(), block.children().to_vec());
-        for (id, node) in plan.realize(&ids, &drawn, bounds) {
-            builder.push_child(id, node);
-        }
-        builder
-            .parent_node()
-            .set_children(plan.block_children(&drawn, &ids));
-        self.clicks = plan.clicks(&ids);
-    }
+    claudius_a11y::block_a11y(key, child, plan)
+        .on_link_click(link_click)
+        .on_link_menu(link_menu)
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::div;
+    use gpui_kit::accesskit;
+    use gpui_kit::{Element as _, ElementId, IntoElement as _, Role, div};
 
     use super::*;
     use crate::markdown_a11y::{blocks, encode};

@@ -2444,8 +2444,11 @@ pub(super) fn older_label(loading: bool) -> &'static str {
 
 /// `MessageBody`: the text with its `http(s)://` URLs as links, whitespace
 /// kept (`whitespace-pre-wrap break-words text-sm leading-6`). Each URL is a
-/// pressable `Role::Link` control (U22k1) so VoiceOver and Tab reach it in
-/// DOM order and Enter, Space or a click emits [`CommunityEvent::External`].
+/// real pressable `Role::Link` control with AccessKit's `url` property
+/// (U22k1 / U22f5) rather than a synthetic `claudius_a11y::BlockA11y` node:
+/// Community messages are plain text + URLs (not opaque `TextView` markdown),
+/// so real controls give VoiceOver and Tab DOM-order stops with focus rings
+/// and Enter/Space/click activation emitting [`CommunityEvent::External`].
 fn message_body(id: &str, body: &str, c: &Colors, cx: &mut Context<CommunityScreen>) -> AnyElement {
     let segments = types::linkify_urls(body);
     let root = tag(
@@ -2510,6 +2513,7 @@ fn message_body(id: &str, body: &str, c: &Colors, cx: &mut Context<CommunityScre
                     let link_id = format!("community-message-link-{id}-{link_index}");
                     link_index += 1;
                     let url = u.clone();
+                    let href = u.clone();
                     row = row.child(
                         hit(link_id)
                             .max_w_full()
@@ -2523,7 +2527,8 @@ fn message_body(id: &str, body: &str, c: &Colors, cx: &mut Context<CommunityScre
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.emit(CommunityEvent::External(url.clone()));
                             }))
-                            .control(false),
+                            .control(false)
+                            .a11y_url(href),
                     );
                 }
             }

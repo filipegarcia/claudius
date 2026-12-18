@@ -337,7 +337,7 @@ impl RailPanel {
 
     fn picker_clicked(&mut self, cx: &mut Context<Self>) {
         // An open popover closed itself on the press (a press outside it).
-        if self.picker_down_open {
+        if std::mem::take(&mut self.picker_down_open) {
             if let Some(s) = &self.status {
                 s.update(cx, |s, cx| s.close(cx));
             }
@@ -901,6 +901,7 @@ fn header(this: &RailPanel, h: &Header, c: &Colors, cx: &mut Context<RailPanel>)
                 .text_color(c.accent())
                 .cursor_pointer()
                 .hover(|d| d.bg(c.at(Paint::Panel2, 100.)))
+                .pressable(Role::Button, format!("{} running", r.count), c.accent)
                 .children(icon(
                     if r.agents { "Bot" } else { "Terminal" },
                     12.,
@@ -908,7 +909,8 @@ fn header(this: &RailPanel, h: &Header, c: &Colors, cx: &mut Context<RailPanel>)
                 ))
                 .child(format!("{} running", r.count))
                 .tooltip(tip(r.title))
-                .on_click(cx.listener(|this, _, _, cx| this.reveal_background(cx))),
+                .on_click(cx.listener(|this, _, _, cx| this.reveal_background(cx)))
+                .a11y(),
         );
     }
     if h.stop_all.is_some() {
@@ -920,7 +922,9 @@ fn header(this: &RailPanel, h: &Header, c: &Colors, cx: &mut Context<RailPanel>)
                 c,
                 step("red-400"),
             )
-            .on_click(cx.listener(|this, _, _, cx| this.ask_stop_all(cx))),
+            .pressable(Role::Button, "Stop all running tasks", c.accent)
+            .on_click(cx.listener(|this, _, _, cx| this.ask_stop_all(cx)))
+            .a11y(),
         );
     }
     let _ = this;
@@ -1075,7 +1079,10 @@ fn plan_card(p: &PlanCard, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElemen
                     )
                     .children(icon("ChevronDown", 12., with_alpha(fg, 0.6)))
                     .tooltip(tip(title.clone()))
-                    .on_click(cx.listener(|this, _, _, cx| this.set_plan_collapsed(false, cx))),
+                    .pressable(Role::Button, "Usage", c.accent)
+                    .disclosure(false)
+                    .on_click(cx.listener(|this, _, _, cx| this.set_plan_collapsed(false, cx)))
+                    .a11y(),
             )
             .into_any_element()
         }
@@ -1122,15 +1129,19 @@ fn plan_card(p: &PlanCard, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElemen
                     .when(*sonnet, |d| {
                         d.child(
                             lever("plan-usage-sonnet", "/model sonnet")
+                                .pressable(Role::Button, "/model sonnet", c.accent)
                                 .tooltip(tip(format!("Switch this session to {SONNET_TARGET}")))
-                                .on_click(cx.listener(|this, _, _, _| this.pick_sonnet())),
+                                .on_click(cx.listener(|this, _, _, _| this.pick_sonnet()))
+                                .a11y(),
                         )
                     })
                     .when(*effort, |d| {
                         d.child(
                             lever("plan-usage-effort", "/effort medium")
+                                .pressable(Role::Button, "/effort medium", c.accent)
                                 .tooltip(tip("Step reasoning effort down to medium"))
-                                .on_click(cx.listener(|this, _, _, _| this.pick_effort_medium())),
+                                .on_click(cx.listener(|this, _, _, _| this.pick_effort_medium()))
+                                .a11y(),
                         )
                     })
                     .when(*threshold, |d| {
@@ -1193,11 +1204,18 @@ fn plan_card(p: &PlanCard, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElemen
                                             .p(px(2.))
                                             .opacity(0.7)
                                             .cursor_pointer()
+                                            .pressable(
+                                                Role::Button,
+                                                "Minimize to one line",
+                                                c.accent,
+                                            )
+                                            .disclosure(true)
                                             .children(icon("Minus", 12., fg))
                                             .tooltip(tip("Minimize to one line"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.set_plan_collapsed(true, cx)
-                                            })),
+                                            }))
+                                            .a11y(),
                                     ),
                             ),
                     )
@@ -1430,6 +1448,8 @@ fn session_card(this: &RailPanel, k: &Card, c: &Colors, cx: &mut Context<RailPan
             .cursor_pointer()
             .when(open, |d| d.bg(c.at(Paint::Panel2, 80.)))
             .hover(|d| d.bg(c.at(Paint::Panel2, 80.)))
+            .pressable(Role::Button, format!("Model: {}", k.model), c.accent)
+            .disclosure(open)
             .relative()
             .child(head)
             // The picker it opened (U09p), under it.
@@ -1443,6 +1463,7 @@ fn session_card(this: &RailPanel, k: &Card, c: &Colors, cx: &mut Context<RailPan
                 cx.listener(|this, _, _, _| this.picker_pressed()),
             )
             .on_click(cx.listener(|this, _, _, cx| this.picker_clicked(cx)))
+            .a11y()
             .into_any_element()
     } else {
         div()
@@ -1554,7 +1575,9 @@ fn context_bar(k: &ContextBar, c: &Colors, cx: &mut Context<RailPanel>) -> AnyEl
                 ),
         )
         .tooltip(tip(k.title.clone()))
+        .pressable(Role::Button, format!("Context {}", k.label), c.accent)
         .on_click(cx.listener(|_, _, _, cx| cx.emit(RailEvent::OpenContext)))
+        .a11y()
         .into_any_element()
 }
 
@@ -1679,7 +1702,10 @@ fn section<T>(
                         ))
                         .child(upper(s.label))
                         .children(s.badge.as_ref().map(|b| div().ml(px(4.)).child(b.clone())))
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(key, cx))),
+                        .pressable(Role::Button, s.label, c.accent)
+                        .disclosure(!s.collapsed)
+                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(key, cx)))
+                        .a11y(),
                 )
                 .children(
                     action.map(|a| div().flex().flex_none().items_center().pr(px(4.)).child(a)),
@@ -1729,7 +1755,9 @@ fn todos_section(
                     "Clear this list \u{2014} the agent will start fresh next time it tracks todos",
                     false,
                 )
-                .on_click(cx.listener(|this, _, _, _| this.clear_todos())),
+                .pressable(Role::Button, "Clear todos", c.accent)
+                .on_click(cx.listener(|this, _, _, _| this.clear_todos()))
+                .a11y(),
             )
         })
         .child(
@@ -1739,7 +1767,10 @@ fn todos_section(
                 "Add tasks (asks the agent to update its todo list)",
                 add_open,
             )
-            .on_click(cx.listener(|this, _, window, cx| this.toggle_add(window, cx))),
+            .pressable(Role::Button, "Add tasks", c.accent)
+            .disclosure(add_open)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_add(window, cx)))
+            .a11y(),
         )
         .into_any_element();
     let form = this.add.as_ref().map(|a| add_form(a, c, window, cx));
@@ -1771,9 +1802,12 @@ fn todos_section(
                         .flex_none()
                         .mt(px(1.))
                         .cursor_pointer()
+                        .pressable(Role::CheckBox, r.toggle.1, c.accent)
+                        .toggle(r.done)
                         .children(icon(r.icon, 12., c.ink(r.ink)))
                         .tooltip(tip(r.toggle.1))
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_todo(&tid, cx))),
+                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_todo(&tid, cx)))
+                        .a11y(),
                 )
                 .child(
                     div()
@@ -1793,9 +1827,11 @@ fn todos_section(
                         .cursor_pointer()
                         .invisible()
                         .group_hover(group, |s| s.visible())
+                        .pressable(Role::Button, "Delete this item from the list", c.accent)
                         .children(icon("X", 12., c.muted()))
                         .tooltip(tip("Delete this item from the list"))
-                        .on_click(cx.listener(move |this, _, _, _| this.delete_todo(&did))),
+                        .on_click(cx.listener(move |this, _, _, _| this.delete_todo(&did)))
+                        .a11y(),
                 )
                 .into_any_element()
         })
@@ -1886,9 +1922,11 @@ fn add_form(
                             c,
                             step("red-400"),
                         )
+                        .pressable(Role::Button, "Remove task", c.accent)
                         .on_click(
                             cx.listener(move |this, _, window, cx| this.remove_row(i, window, cx)),
-                        ),
+                        )
+                        .a11y(),
                     )
                 })
                 .into_any_element()
@@ -1921,13 +1959,15 @@ fn add_form(
                 .line_height(px(14.))
                 .text_color(c.muted())
                 .cursor_pointer()
+                .pressable(Role::Button, "Add another", c.accent)
                 .children(icon("Plus", 12., c.muted()))
                 .child("Add another")
                 .on_click(cx.listener(|this, _, window, cx| {
                     if !this.add.as_ref().is_some_and(|a| a.form.submitting) {
                         this.add_row(window, cx);
                     }
-                })),
+                }))
+                .a11y(),
         )
         .children(f.error.as_ref().map(|e| {
             div()
@@ -1968,12 +2008,14 @@ fn add_form(
                                 .text_size(px(10.))
                                 .text_color(c.muted())
                                 .cursor_pointer()
+                                .pressable(Role::Button, "Cancel", c.accent)
                                 .child("Cancel")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if !this.add.as_ref().is_some_and(|a| a.form.submitting) {
                                         this.cancel_add(cx);
                                     }
-                                })),
+                                }))
+                                .a11y(),
                         )
                         .child(
                             div()
@@ -1988,6 +2030,15 @@ fn add_form(
                                 .text_color(gpui_kit::white())
                                 .when(!can, |d| d.opacity(0.4))
                                 .when(can, |d| d.cursor_pointer())
+                                .pressable(
+                                    Role::Button,
+                                    if f.submitting {
+                                        "Adding\u{2026}"
+                                    } else {
+                                        "Add"
+                                    },
+                                    c.accent,
+                                )
                                 .child(if f.submitting {
                                     "Adding\u{2026}"
                                 } else {
@@ -1997,7 +2048,8 @@ fn add_form(
                                     if can {
                                         this.submit_add(cx);
                                     }
-                                })),
+                                }))
+                                .a11y_disabled(!can),
                         ),
                 ),
         )
@@ -2012,7 +2064,9 @@ fn stop_button(
     cx: &mut Context<RailPanel>,
 ) -> AnyElement {
     icon_button("CircleStop", sel_name, title, c, step("red-400"))
+        .pressable(Role::Button, title, c.accent)
         .on_click(cx.listener(move |this, _, _, _| this.stop_task(&task_id)))
+        .a11y()
         .into_any_element()
 }
 
@@ -2467,9 +2521,15 @@ fn bash_row(b: &BashRow, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement 
                 .truncate()
                 .opacity(0.9)
                 .cursor_pointer()
+                .pressable(
+                    Role::Button,
+                    format!("Open output viewer: {}", b.command),
+                    c.accent,
+                )
                 .child(b.command.clone())
                 .tooltip(tip("Open output viewer"))
-                .on_click(cx.listener(move |_, _, _, cx| cx.emit(RailEvent::OpenBash(tu.clone())))),
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(RailEvent::OpenBash(tu.clone()))))
+                .a11y(),
         )
         .into_any_element()
 }
@@ -2608,7 +2668,9 @@ fn earlier_row(t: &EarlierRow, wired: bool, c: &Colors, cx: &mut Context<RailPan
                         "Show this subagent's run in the conversation",
                         c,
                     )
+                    .pressable(Role::Button, "Open", c.accent)
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(RailEvent::OpenTask(tu.clone()))))
+                    .a11y()
                 }))
                 .when(wired, |d| {
                     d.child(
@@ -2618,9 +2680,11 @@ fn earlier_row(t: &EarlierRow, wired: bool, c: &Colors, cx: &mut Context<RailPan
                             "Ask Claude to send this subagent a message \u{2014} it continues from where it stopped",
                             c,
                         )
+                        .pressable(Role::Button, "Message", c.accent)
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(RailEvent::Draft(rail::message_subagent_draft(&tid)))
-                        })),
+                        }))
+                        .a11y(),
                     )
                 }),
         )

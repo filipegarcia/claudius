@@ -36,7 +36,8 @@ use std::path::{Path, PathBuf};
 /// waiting to merge. Lower a row when its crate's count falls.
 const CEILING: &[(&str, usize)] = &[
     ("claudius-agents-page", 0),
-    ("claudius-app", 39),
+    // 1: the window titlebar's drag-region double-click (`ui.rs`, not a control).
+    ("claudius-app", 1),
     ("claudius-assets", 0),
     ("claudius-chat", 3),
     ("claudius-community", 1),
@@ -53,15 +54,15 @@ const CEILING: &[(&str, usize)] = &[
     ("claudius-memory", 0),
     ("claudius-notifications", 0),
     ("claudius-overlays", 1),
-    ("claudius-panels", 28),
+    ("claudius-panels", 0),
     ("claudius-permissions", 0),
     ("claudius-plugins", 0),
-    ("claudius-prompts", 36),
+    ("claudius-prompts", 3),
     ("claudius-release-notes", 0),
     ("claudius-schedule", 0),
     ("claudius-select", 0),
     ("claudius-skills", 0),
-    ("claudius-status", 26),
+    ("claudius-status", 0),
     ("claudius-usage", 0),
     ("claudius-workspace-page", 0),
     ("claudius-workspaces-ui", 1),
@@ -79,7 +80,7 @@ const CONTROLS: &[&str] = &[
 /// word boundary (excluding `fn name(` definitions). Only add a helper after
 /// verifying that every returned element sets `.pressable(`; never allowlist a
 /// plain layout helper.
-const PRESSABLE_HELPERS: &[(&str, &[&str])] = &[];
+const PRESSABLE_HELPERS: &[(&str, &[&str])] = &[("claudius-prompts", &["button", "icon_button"])];
 
 /// Look up the allowlisted pressable helper names for `krate`.
 fn helpers_for<'a>(allowlist: &'a [(&str, &'a [&'a str])], krate: &str) -> &'a [&'a str] {

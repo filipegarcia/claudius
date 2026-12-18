@@ -1662,6 +1662,10 @@ fn message_links_are_named_tab_stops_that_open_urls() {
             None,
         )
     );
+    assert_eq!(
+        ui.find("community-message-link-m2-0").url(),
+        Some("https://claudius.network/notes")
+    );
     // Mouse click opens the URL and leaves focus in the message box.
     let field = ui.focused();
     assert!(field.is_some());
@@ -1699,6 +1703,10 @@ fn message_links_are_named_tab_stops_that_open_urls() {
             "https://claudius.network/pairing".to_owned(),
             None,
         )
+    );
+    assert_eq!(
+        ui.find("community-message-link-d3-0").url(),
+        Some("https://claudius.network/pairing")
     );
     ui.cx.update(|window, cx| window.blur(cx));
     ui.settle();

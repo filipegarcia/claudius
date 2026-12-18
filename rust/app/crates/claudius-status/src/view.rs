@@ -35,6 +35,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_client::state::ChatState;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -1078,11 +1079,19 @@ fn left_cluster(
         };
         let trigger = trigger
             .cursor_pointer()
+            .pressable(Role::Button, format!("Model: {}", model.text), c.accent)
+            .disclosure(open)
             .tooltip(tip(model.title.clone()))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.trigger(Popup::Model, cx)),
-            );
+            )
+            .on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, _, cx| {
+                if e.is_keyboard() {
+                    this.trigger(Popup::Model, cx);
+                }
+            }))
+            .a11y();
         out.push(
             div()
                 .relative()
@@ -1109,7 +1118,7 @@ fn left_cluster(
         .children(icon("Bot", 12., hsla(c.muted)))
         .child(div().max_w(px(128.)).truncate().child(agent.text.clone()))
         .tooltip(tip(agent.title.clone()));
-    out.push(sv::agent_picker(this, pill, c, cx));
+    out.push(sv::agent_picker(this, pill, &agent.text, c, cx));
     if let Some(acct) = &m.account {
         out.push(sep("agent").into_any_element());
         let name = if acct.drift {
@@ -1133,10 +1142,13 @@ fn left_cluster(
                 .child(div().max_w(px(128.)).truncate().child(acct.text.clone()))
                 .tooltip(tip(acct.title.clone()))
                 .when(acct.drift, |d| {
-                    d.cursor_pointer().on_click(move |_, _, _| {
-                        target.act(Box::new(|s, env| s.move_to_active_account(env)));
-                    })
+                    d.cursor_pointer()
+                        .pressable(Role::Button, format!("Account: {}", acct.text), c.accent)
+                        .on_click(move |_, _, _| {
+                            target.act(Box::new(|s, env| s.move_to_active_account(env)));
+                        })
                 })
+                .a11y()
                 .into_any_element(),
         );
     }
@@ -1239,6 +1251,7 @@ fn right_cluster(
                     )
                 })
                 .tooltip(tip(compact::COMPACT_TITLE.into()))
+                .pressable(Role::Button, "Compact", c.accent)
                 .map(|d| {
                     if disabled {
                         d.opacity(0.4)
@@ -1249,7 +1262,8 @@ fn right_cluster(
                                 this.compact(window, cx);
                             }))
                     }
-                }),
+                })
+                .a11y_disabled(disabled),
         );
     }
     // `{onClear && <button …>}` (StatusLine.tsx:620): after Compact, the
@@ -1281,7 +1295,9 @@ fn right_cluster(
                     )
                 })
                 .tooltip(tip(crate::line::CLEAR_TITLE.into()))
-                .on_click(move |_, window, cx| on_clear(window, cx)),
+                .pressable(Role::Button, "Clear", c.accent)
+                .on_click(move |_, window, cx| on_clear(window, cx))
+                .a11y(),
         );
     }
     if this.seams.host.notifications.is_some() {
@@ -1368,12 +1384,20 @@ fn mode_selector(
         })
         .children(icon("ChevronDown", 12., a(c.muted, 60.)))
         .tooltip(tip(m.mode.title.clone()))
+        .pressable(Role::Button, format!("Mode: {}", meta.label), c.accent)
+        .disclosure(open)
         // On press, so the click outside that just closed the menu leaves
         // it closed (U09j).
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| this.trigger(Popup::Mode, cx)),
-        );
+        )
+        .on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, _, cx| {
+            if e.is_keyboard() {
+                this.trigger(Popup::Mode, cx);
+            }
+        }))
+        .a11y();
     div()
         .relative()
         .flex_none()
@@ -1432,7 +1456,10 @@ fn mode_menu(this: &StatusLineView, c: &Colors, cx: &mut Context<StatusLineView>
                         .child("\u{25cf}"),
                 )
             })
+            .pressable(Role::MenuItem, o.meta.label, c.accent)
+            .aria_selected(o.active)
             .on_click(cx.listener(move |this, _, _, cx| this.pick_mode(m, cx)))
+            .a11y()
     });
     deferred(
         div()
@@ -1644,9 +1671,12 @@ fn model_panel(
                                             .child(row.value.clone()),
                                     ),
                             )
+                            .pressable(Role::MenuItem, row.label.clone(), c.accent)
+                            .aria_selected(row.current)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.pick(Pick::Model(v.clone()), cx)
-                            })),
+                            }))
+                            .a11y(),
                     );
             }
             loaded = Some(pm);
@@ -1802,7 +1832,10 @@ fn more_models(m: more::MoreSection, c: &Colors, cx: &mut Context<StatusLineView
                     .children(icon("Loader2", 12., hsla(c.muted))),
             )
         })
-        .on_click(cx.listener(|this, _, _, cx| this.toggle_more(cx)));
+        .pressable(Role::Button, "More models", c.accent)
+        .disclosure(m.expanded)
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_more(cx)))
+        .a11y();
     let mut body = div().px(px(12.)).pb(px(12.));
     if m.expanded {
         if m.probing {
@@ -1885,9 +1918,12 @@ fn more_models(m: more::MoreSection, c: &Colors, cx: &mut Context<StatusLineView
                             }),
                     )
                     .when_some(r.title.clone(), |d, t| d.tooltip(tip(t)))
+                    .pressable(Role::MenuItem, r.label.clone(), c.accent)
+                    .aria_selected(r.current)
                     .when(r.ok, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| this.pick_probed(&v, cx)))
                     })
+                    .a11y_disabled(!r.ok)
             });
             body = body.child(
                 div()
@@ -1997,7 +2033,10 @@ fn advisor_block(
                 }
             }))
             .when_some(r.title, |d, t| d.tooltip(tip(t)))
+            .pressable(Role::MenuItem, r.label, c.accent)
+            .aria_selected(r.current)
             .on_click(cx.listener(move |this, _, _, cx| this.pick_advisor(value, cx)))
+            .a11y()
     });
     let custom = sec.custom.map(|v| {
         div()
@@ -2110,9 +2149,11 @@ fn advisor_block(
                 .text_color(hsla(c.accent))
                 .cursor_pointer()
                 .hover(|d| d.underline())
+                .pressable(Role::Link, advisor::ADVISOR_LEARN_MORE_LABEL, c.accent)
                 .child(advisor::ADVISOR_LEARN_MORE_LABEL)
                 .children(icon("ExternalLink", 10., hsla(c.accent)))
-                .on_click(|_, _, cx| cx.open_url(advisor::ADVISOR_LEARN_MORE_URL)),
+                .on_click(|_, _, cx| cx.open_url(advisor::ADVISOR_LEARN_MORE_URL))
+                .a11y(),
         )
         .into_any_element()
 }
@@ -2182,8 +2223,10 @@ fn effort_chip(ch: picker::EffortChip, c: &Colors, cx: &mut Context<StatusLineVi
     };
     let pick = ch.pick.clone();
     styled
+        .pressable(Role::Button, ch.label, c.accent)
         .child(ch.label)
         .on_click(cx.listener(move |this, _, _, cx| this.pick(pick.clone(), cx)))
+        .a11y()
         .into_any_element()
 }
 
@@ -2276,7 +2319,10 @@ fn toggle_row(
                         }),
                 )
                 .child(knob)
-                .on_click(on_click),
+                .pressable(Role::Switch, label.to_owned(), c.accent)
+                .toggle(enabled)
+                .on_click(on_click)
+                .a11y(),
         )
         .into_any_element()
 }

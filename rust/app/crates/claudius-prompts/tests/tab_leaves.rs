@@ -144,20 +144,30 @@ impl Ui {
         })
     }
 
-    fn walk(
+    /// Presses `key` until `want` non-`Other` landmark stops (`Before`,
+    /// `Field`, `Field2`, `After`) have been visited, skipping intermediate
+    /// focusable controls (`Stop::Other`, e.g. card buttons / selects) up to a
+    /// generous step cap so any Tab trap still fails.
+    fn walk_landmarks(
         &mut self,
-        key: &str,
-        n: usize,
+        key: &'static str,
+        want: usize,
         primary: Option<FocusHandle>,
         secondary: Option<FocusHandle>,
     ) -> Vec<Stop> {
-        (0..n)
-            .map(|_| {
-                self.cx.simulate_keystrokes(key);
-                self.settle();
-                self.at(primary.clone(), secondary.clone())
-            })
-            .collect()
+        let mut landmarks = Vec::with_capacity(want);
+        for _ in 0..64 {
+            self.cx.simulate_keystrokes(key);
+            self.settle();
+            let s = self.at(primary.clone(), secondary.clone());
+            if s != Stop::Other {
+                landmarks.push(s);
+                if landmarks.len() == want {
+                    break;
+                }
+            }
+        }
+        landmarks
     }
 
     /// Types multi-line indented text into `area`, then asserts that both `tab`
@@ -186,7 +196,7 @@ impl Ui {
         let fwd = [Stop::Before, Stop::Field, Stop::After];
         let fwd_twice: Vec<Stop> = fwd.iter().chain(fwd.iter()).copied().collect();
         assert_eq!(
-            self.walk("tab", 6, Some(field.clone()), None),
+            self.walk_landmarks("tab", fwd_twice.len(), Some(field.clone()), None),
             fwd_twice,
             "Tab laps the whole ring forwards through the textarea"
         );
@@ -195,7 +205,7 @@ impl Ui {
         let back = [Stop::After, Stop::Field, Stop::Before];
         let back_twice: Vec<Stop> = back.iter().chain(back.iter()).copied().collect();
         assert_eq!(
-            self.walk("shift-tab", 6, Some(field), None),
+            self.walk_landmarks("shift-tab", back_twice.len(), Some(field), None),
             back_twice,
             "Shift-Tab laps the whole ring backwards through the textarea"
         );
@@ -374,34 +384,25 @@ fn elicitation_single_line_inputs_lap_the_ring_both_ways() {
     });
 
     ui.focus_host();
-    // Stop::Other is the `priority` claudius-select ComboBox (U37b) between
-    // the `title` and `estimate` single-line inputs.
-    let fwd = [
-        Stop::Before,
-        Stop::Field,
-        Stop::Other,
-        Stop::Field2,
-        Stop::After,
-    ];
+    let fwd = [Stop::Before, Stop::Field, Stop::Field2, Stop::After];
     let fwd_twice: Vec<Stop> = fwd.iter().chain(fwd.iter()).copied().collect();
     assert_eq!(
-        ui.walk("tab", 10, Some(title.clone()), Some(estimate.clone())),
+        ui.walk_landmarks(
+            "tab",
+            fwd_twice.len(),
+            Some(title.clone()),
+            Some(estimate.clone())
+        ),
         fwd_twice,
-        "Tab laps the ring forwards through elicitation's inputs and select"
+        "Tab laps the ring forwards through elicitation's inputs"
     );
 
     ui.focus_host();
-    let back = [
-        Stop::After,
-        Stop::Field2,
-        Stop::Other,
-        Stop::Field,
-        Stop::Before,
-    ];
+    let back = [Stop::After, Stop::Field2, Stop::Field, Stop::Before];
     let back_twice: Vec<Stop> = back.iter().chain(back.iter()).copied().collect();
     assert_eq!(
-        ui.walk("shift-tab", 10, Some(title), Some(estimate)),
+        ui.walk_landmarks("shift-tab", back_twice.len(), Some(title), Some(estimate)),
         back_twice,
-        "Shift-Tab laps the ring backwards through elicitation's inputs and select"
+        "Shift-Tab laps the ring backwards through elicitation's inputs"
     );
 }

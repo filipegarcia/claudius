@@ -6,7 +6,7 @@
 //! the stream and its reconnect badge (`StatusLine`'s "Reconnecting"),
 //! "Catching up…", the errors.
 
-use claudius_a11y::{FocusScroll as _, scroll};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::fonts;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -359,6 +359,7 @@ fn chat(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
                         d.child(
                             div()
                                 .id("chat-new-session")
+                                .pressable(Role::Button, "+ New session", c.foreground)
                                 .debug_selector(|| "chat-new-session".into())
                                 .mt(px(8.))
                                 .px(px(12.))
@@ -367,10 +368,12 @@ fn chat(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
                                 .bg(c.accent)
                                 .text_color(Colors::white())
                                 .text_size(px(13.))
+                                .cursor_pointer()
                                 .child("+ New session")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.update_state(cx, |s| s.new_tab())
-                                })),
+                                }))
+                                .a11y(),
                         )
                     }),
             )

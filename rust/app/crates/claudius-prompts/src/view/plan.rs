@@ -1,7 +1,7 @@
 //! The plan approval on screen: `PlanOverlay.tsx` (the review panel and
 //! its minimized pill) and `PlanModeBanner.tsx`.
 
-use claudius_a11y::tab_leaves;
+use claudius_a11y::{A11yExt as _, Pressable as _, tab_leaves};
 use claudius_context_menu::MenuKeys as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -223,7 +223,9 @@ impl PlanView {
                             .child("Plan ready for review"),
                     )
                     .children(icon("Maximize2", 14., h(c.muted)))
-                    .on_click(cx.listener(|this, _, _, cx| this.set_minimized(false, cx))),
+                    .pressable(Role::Button, "Plan ready for review", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.set_minimized(false, cx)))
+                    .a11y(),
             )
             .into_any_element()
     }
@@ -277,11 +279,15 @@ impl Render for PlanView {
             )
             .child(
                 header_btn("plan-overlay-minimize", "Minus")
-                    .on_click(cx.listener(|this, _, _, cx| this.set_minimized(true, cx))),
+                    .pressable(Role::Button, "Minimize", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.set_minimized(true, cx)))
+                    .a11y(),
             )
             .child(
                 header_btn("plan-overlay-close", "X")
-                    .on_click(cx.listener(|this, _, _, cx| this.dismiss(cx))),
+                    .pressable(Role::Button, "Close", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.dismiss(cx)))
+                    .a11y(),
             );
 
         let mut note = div()
@@ -548,9 +554,11 @@ impl Render for PlanBanner {
                         .px(px(8.))
                         .py(px(2.))
                         .text_size(px(10.))
+                        .pressable(Role::Button, "Exit plan mode", c.accent)
                         .children(icon("X", 12., fg))
                         .child("Exit")
-                        .on_click(cx.listener(|this, _, _, _| this.exit())),
+                        .on_click(cx.listener(|this, _, _, _| this.exit()))
+                        .a11y(),
                 )
         })
     }

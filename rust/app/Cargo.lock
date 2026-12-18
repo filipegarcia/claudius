@@ -1911,6 +1911,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "claudius-a11y",
  "claudius-agent",
  "claudius-chat",
  "claudius-client",

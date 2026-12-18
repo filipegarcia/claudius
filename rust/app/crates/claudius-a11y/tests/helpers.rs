@@ -252,3 +252,51 @@ fn the_probe_tells_the_math_views_m10_and_m11_mutants_apart() {
     assert_ne!(m10.role(), real.role(), "M10 (no role) is caught");
     assert_ne!(m11.name(), real.name(), "M11 (no label) is caught");
 }
+
+#[test]
+fn a11y_url_writes_the_links_target_url() {
+    let url = "https://claudius.network/notes";
+    let n = node_of(
+        div()
+            .id("msg-link")
+            .pressable(Role::Link, url, ThemeName::Dark)
+            .a11y_url(url),
+    );
+    assert_eq!(n.role(), Some(Role::Link));
+    assert_eq!(n.name(), Some(url));
+    assert_eq!(n.url(), Some(url));
+}
+
+#[test]
+fn block_a11y_exposes_generic_container_only_with_non_empty_plan() {
+    use std::sync::Arc;
+
+    use claudius_a11y::block::{A11yNode, Kind, block_a11y, encode};
+    use gpui::{Element as _, IntoElement as _};
+
+    let empty = block_a11y(
+        "empty",
+        div().into_any_element(),
+        Some(Arc::new(encode(&[]))),
+    );
+    assert_eq!(empty.a11y_role(), None);
+
+    let none = block_a11y("none", div().into_any_element(), None);
+    assert_eq!(none.a11y_role(), None);
+
+    let plan = encode(&[A11yNode::new(Kind::Paragraph, "See docs").with(vec![
+        A11yNode::new(Kind::Text, "See "),
+        A11yNode::new(
+            Kind::Link {
+                url: "https://example.com".into(),
+            },
+            "docs",
+        ),
+    ])]);
+    assert_eq!(plan.len(), 3);
+    assert_eq!(plan.links().len(), 1);
+    assert_eq!(plan.links()[0].1.as_ref(), "https://example.com");
+
+    let wrapped = block_a11y("p1", div().into_any_element(), Some(Arc::new(plan)));
+    assert_eq!(wrapped.a11y_role(), Some(Role::GenericContainer));
+}

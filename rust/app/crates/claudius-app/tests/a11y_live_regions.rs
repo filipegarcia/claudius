@@ -167,6 +167,17 @@ fn chat_notices_and_skipped_session_are_polite_status_live_regions() {
         "{:?}",
         skipped.value()
     );
+    for (id, label) in [
+        ("skipped-session-open-anyway", "Open anyway"),
+        ("skipped-session-dismiss", "Dismiss notice"),
+        ("auto-mode-off-notice-dismiss", "Dismiss"),
+        ("mode-change-refused-notice-dismiss", "Dismiss"),
+    ] {
+        let btn = find(cx, id);
+        assert_eq!(btn.role(), Some(Role::Button), "{id}");
+        assert_eq!(btn.name(), Some(label), "{id}");
+        assert!(btn.focusable() && btn.clickable(), "{id}");
+    }
 
     let auto_off = find(cx, "auto-mode-off-notice");
     assert_eq!(auto_off.role(), Some(Role::Status));

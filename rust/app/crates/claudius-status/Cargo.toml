@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# Accessibility (`Pressable`, `A11yExtra`, `Role`).
+claudius-a11y.workspace = true
 # `formatClockTime`'s local time ("done 2:15 PM").
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # `js::number_to_string` (the `toFixed` port's `1e21` branch, a template's
@@ -29,6 +31,7 @@ serde_json.workspace = true
 
 [dev-dependencies]
 anyhow = "1"
+claudius-a11y = { workspace = true, features = ["test-support"] }
 # The screenshot example's PNGs.
 image = { version = "0.25", default-features = false, features = ["png"] }
 # `TestAppContext` and `VisualTestContext` (as claudius-app's tests).

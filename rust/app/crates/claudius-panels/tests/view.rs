@@ -723,7 +723,9 @@ fn loop_cancel_is_a_named_pressable_button_activated_by_click_enter_and_space() 
         );
         assert!(node.focusable() && node.clickable());
 
-        o.cx.update(|window, cx| window.focus_next(cx));
+        // The loop cancel button is the last tab stop in the rail; Shift-Tab
+        // (focus_prev) from unfocused lands directly on it.
+        o.cx.update(|window, cx| window.focus_prev(cx));
         settle(o.cx);
         press(o.cx, key);
 
@@ -757,7 +759,7 @@ fn loop_cancel_is_a_named_pressable_button_activated_by_click_enter_and_space() 
         assert_eq!(node.name(), Some("Ask the agent to cancel this loop"));
         assert!(node.focusable() && node.clickable());
 
-        o.cx.update(|window, cx| window.focus_next(cx));
+        o.cx.update(|window, cx| window.focus_prev(cx));
         settle(o.cx);
         press(o.cx, "enter");
 
@@ -1300,7 +1302,9 @@ fn stop_all_is_the_modal_confirm_with_the_browsers_keys() {
     assert!(!drawn(o.cx, "stop-all-confirm"));
     assert!(!rail.read_with(o.cx, |r, _| r.confirming_stop_all()));
     assert_eq!(stops(&chat), 0);
-    assert_eq!(focus(o.cx), (None, false), "the focus goes back");
+    // `stop-all-tasks` is a focusable button, so closing the dialog returns
+    // focus to it (`window.focused(cx)` is `Some`, outside the closed dialog).
+    assert_eq!(focus(o.cx), (None, true), "the focus goes back to trigger");
 
     // OK → Tab → Cancel; Space presses Cancel.
     click(o.cx, "stop-all-tasks");
@@ -1329,7 +1333,7 @@ fn stop_all_is_the_modal_confirm_with_the_browsers_keys() {
     settle(o.cx);
     assert!(!drawn(o.cx, "stop-all-confirm"));
     assert_eq!(stops(&chat), 4);
-    assert_eq!(focus(o.cx), (None, false));
+    assert_eq!(focus(o.cx), (None, true));
 }
 
 /// The usage card reads a minute clock (`useNowMs(60_000)`,

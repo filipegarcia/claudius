@@ -1,0 +1,313 @@
+//! Accessibility probe and keyboard tests for `claudius-prompts` (U22l):
+//! permission card (Tab to Allow once, Enter activates; Deny panel disclosure),
+//! plan approval overlay and minimized pill, MCP elicitation checkboxes &
+//! buttons, and live inline AskUserQuestion navigation via Tab + Enter/Space.
+//! macOS (CoreText).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::Arc;
+
+use claudius_a11y::probe::{self, Snapshot};
+use claudius_a11y::{Role, Toggled};
+use claudius_gpui_theme::ThemeName;
+use claudius_prompts::target::samples;
+use claudius_prompts::{ChatPrompts, FixturePrompts, PromptTarget};
+use gpui::{
+    AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ParentElement as _, Render, Styled as _,
+    TestAppContext, TestDispatcher, VisualTestContext, Window, WindowOptions, div, px, size,
+};
+use gpui_apple::AppleTextSystem;
+use serde_json::{Value, json};
+
+struct Host {
+    prompts: ChatPrompts,
+    focus: FocusHandle,
+}
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .track_focus(&self.focus)
+            .size_full()
+            .relative()
+            .flex()
+            .flex_col()
+            .on_key_down(
+                cx.listener(|this: &mut Host, e: &KeyDownEvent, window, cx| {
+                    if this.prompts.key_down(e, window, cx) {
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .child(self.prompts.banner.clone())
+            .child(div().flex_1().debug_selector(|| "transcript".into()))
+            .child(self.prompts.inline.clone())
+            .child(self.prompts.overlays.clone())
+    }
+}
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    cx
+}
+
+fn open(
+    app: &mut TestAppContext,
+    fixture: Arc<FixturePrompts>,
+) -> (Entity<Host>, VisualTestContext) {
+    probe::enable();
+    let target: Arc<dyn PromptTarget> = fixture;
+    let (handle, host) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| {
+                    let focus = cx.focus_handle();
+                    window.focus(&focus, cx);
+                    Host {
+                        prompts: ChatPrompts::new(target, ThemeName::Dark, cx),
+                        focus,
+                    }
+                })
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1280.), px(800.)));
+    settle(&mut cx);
+    (host, cx)
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+    cx.run_until_parked();
+}
+
+fn keys(cx: &mut VisualTestContext, k: &str) {
+    cx.simulate_keystrokes(k);
+    settle(cx);
+}
+
+fn press(cx: &mut VisualTestContext, key: &'static str) {
+    let keystroke = Keystroke::parse(key).unwrap();
+    cx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(KeyUpEvent { keystroke });
+    settle(cx);
+}
+
+fn node(cx: &mut VisualTestContext, id: &str) -> Snapshot {
+    cx.update(|window, _| probe::find(window, id))
+        .unwrap_or_else(|| panic!("probed node {id:?} not found"))
+}
+
+fn posts(t: &FixturePrompts) -> Vec<(String, Value)> {
+    t.posts()
+        .into_iter()
+        .map(|(url, body)| {
+            let path = url
+                .strip_prefix("/api/sessions/s1/")
+                .unwrap_or(&url)
+                .to_owned();
+            (path, serde_json::from_str(&body).unwrap_or(Value::Null))
+        })
+        .collect()
+}
+
+#[test]
+fn permission_card_tab_to_allow_and_enter_approves() {
+    let t = FixturePrompts::new("s1");
+    t.event(samples::permission_bash("r1"));
+    let mut app = app();
+    let (_host, mut cx) = open(&mut app, t.clone());
+
+    let toggle = node(&mut cx, "permission-input-toggle");
+    assert_eq!(toggle.role(), Some(Role::Button));
+    assert_eq!(toggle.expanded(), Some(false));
+    assert!(toggle.focusable());
+    assert!(toggle.clickable());
+
+    let allow = node(&mut cx, "permission-allow-once");
+    assert_eq!(allow.role(), Some(Role::Button));
+    assert_eq!(allow.name(), Some("Allow once"));
+    assert!(allow.focusable());
+    assert!(allow.clickable());
+
+    let deny = node(&mut cx, "permission-deny-toggle");
+    assert_eq!(deny.role(), Some(Role::Button));
+    assert_eq!(deny.expanded(), Some(false));
+
+    // Tab 1: permission-input-toggle; Tab 2: permission-auto-mode-switch;
+    // Tab 3: permission-allow-once.
+    keys(&mut cx, "tab");
+    keys(&mut cx, "tab");
+    keys(&mut cx, "tab");
+    press(&mut cx, "enter");
+
+    let posted = posts(&t);
+    assert_eq!(
+        posted,
+        [(
+            "permission".into(),
+            json!({ "requestId": "r1", "decision": { "kind": "allow_once" } })
+        )]
+    );
+}
+
+#[test]
+fn permission_card_deny_panel_exposes_disclosure_and_buttons() {
+    let t = FixturePrompts::new("s1");
+    t.event(samples::permission_bash("r2"));
+    let mut app = app();
+    let (_host, mut cx) = open(&mut app, t.clone());
+
+    let b = cx.debug_bounds("permission-deny-toggle").unwrap();
+    cx.simulate_click(b.center(), Modifiers::none());
+    settle(&mut cx);
+
+    assert_eq!(
+        node(&mut cx, "permission-deny-toggle").expanded(),
+        Some(true)
+    );
+    let plain = node(&mut cx, "permission-deny-plain");
+    assert_eq!(plain.role(), Some(Role::Button));
+    assert_eq!(plain.name(), Some("Deny without feedback"));
+    assert!(plain.focusable());
+    assert!(plain.clickable());
+
+    let with_fb = node(&mut cx, "permission-deny-with-feedback");
+    assert_eq!(with_fb.role(), Some(Role::Button));
+    assert_eq!(with_fb.name(), Some("Deny with feedback"));
+    assert!(with_fb.focusable());
+    assert!(with_fb.clickable());
+}
+
+#[test]
+fn plan_overlay_and_minimized_pill_expose_buttons() {
+    let t = FixturePrompts::new("s1");
+    t.event(samples::plan("tu-plan"));
+    let mut app = app();
+    let (_host, mut cx) = open(&mut app, t.clone());
+
+    for (id, expected_name) in [
+        ("plan-overlay-minimize", "Minimize"),
+        ("plan-overlay-close", "Close"),
+        ("plan-overlay-edit", "Edit"),
+        ("plan-overlay-reject", "Reject & iterate"),
+    ] {
+        let s = node(&mut cx, id);
+        assert_eq!(s.role(), Some(Role::Button), "{id}");
+        assert_eq!(s.name(), Some(expected_name), "{id}");
+        assert!(s.focusable(), "{id}");
+        assert!(s.clickable(), "{id}");
+    }
+    let accept = node(&mut cx, "plan-overlay-accept");
+    assert_eq!(accept.role(), Some(Role::Button));
+    assert!(accept.focusable());
+    assert!(accept.clickable());
+
+    // Minimize -> restore pill is an accessible Button.
+    let mb = cx.debug_bounds("plan-overlay-minimize").unwrap();
+    cx.simulate_click(mb.center(), Modifiers::none());
+    settle(&mut cx);
+
+    let restore = node(&mut cx, "plan-overlay-restore");
+    assert_eq!(restore.role(), Some(Role::Button));
+    assert_eq!(restore.name(), Some("Plan ready for review"));
+    assert!(restore.focusable());
+    assert!(restore.clickable());
+}
+
+#[test]
+fn elicitation_card_checkboxes_and_buttons_are_accessible() {
+    let t = FixturePrompts::new("s1");
+    t.event(samples::elicitation_form("e1"));
+    let mut app = app();
+    let (_host, mut cx) = open(&mut app, t.clone());
+
+    let notify = node(&mut cx, "mcp-elicitation-field-notify");
+    assert_eq!(notify.role(), Some(Role::CheckBox));
+    assert_eq!(notify.name(), Some("Notify the team"));
+    assert_eq!(notify.toggled(), Some(Toggled::True));
+    assert!(notify.focusable());
+    assert!(notify.clickable());
+
+    let opt0 = node(&mut cx, "mcp-elicitation-option-labels-0");
+    assert_eq!(opt0.role(), Some(Role::CheckBox));
+    assert_eq!(opt0.name(), Some("bug"));
+    assert_eq!(opt0.toggled(), Some(Toggled::False));
+
+    let submit = node(&mut cx, "mcp-elicitation-submit");
+    assert_eq!(submit.role(), Some(Role::Button));
+    assert!(submit.focusable());
+    assert!(submit.clickable());
+
+    let decline = node(&mut cx, "mcp-elicitation-decline");
+    assert_eq!(decline.role(), Some(Role::Button));
+    assert_eq!(decline.name(), Some("Decline"));
+}
+
+#[test]
+fn live_inline_ask_user_question_answers_via_tab_and_enter() {
+    let t = FixturePrompts::new("s1");
+    t.event(samples::ask_two("a1"));
+    let mut app = app();
+    let (_host, mut cx) = open(&mut app, t.clone());
+
+    let tab0 = node(&mut cx, "ask-tab-0");
+    assert_eq!(tab0.role(), Some(Role::Tab));
+    assert_eq!(tab0.selected(), Some(true));
+
+    let opt0 = node(&mut cx, "ask-option-0");
+    assert_eq!(opt0.role(), Some(Role::RadioButton));
+    assert_eq!(opt0.toggled(), Some(Toggled::False));
+    assert!(opt0.focusable());
+    assert!(opt0.clickable());
+
+    let next = node(&mut cx, "ask-next");
+    assert_eq!(next.role(), Some(Role::Button));
+    assert!(
+        next.disabled(),
+        "Next is disabled until an option is chosen"
+    );
+
+    // Tab order: ask-tab-0, ask-tab-1, ask-cancel, ask-option-0.
+    keys(&mut cx, "tab");
+    keys(&mut cx, "tab");
+    keys(&mut cx, "tab");
+    keys(&mut cx, "tab");
+    press(&mut cx, "enter");
+
+    assert_eq!(node(&mut cx, "ask-option-0").toggled(), Some(Toggled::True));
+    assert!(!node(&mut cx, "ask-next").disabled());
+
+    // Tab from ask-option-0 across remaining options + Other to ask-next:
+    // ask-option-1, ask-option-other, ask-next.
+    keys(&mut cx, "tab");
+    keys(&mut cx, "tab");
+    keys(&mut cx, "tab");
+    press(&mut cx, "enter");
+
+    // Now on question 2 (multi-select): ask-option-0 is a CheckBox.
+    let q2_opt0 = node(&mut cx, "ask-option-0");
+    assert_eq!(q2_opt0.role(), Some(Role::CheckBox));
+    assert_eq!(q2_opt0.toggled(), Some(Toggled::False));
+}

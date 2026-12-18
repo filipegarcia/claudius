@@ -17,6 +17,7 @@
 
 use std::sync::Arc;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
 use claudius_gpui_theme::ThemeName;
@@ -330,9 +331,11 @@ fn editor(this: &GoalBannerView, c: &Colors, cx: &mut Context<GoalBannerView>) -
                         .rounded(px(4.))
                         .p(px(2.))
                         .cursor_pointer()
+                        .pressable(Role::Button, "Cancel", c.accent)
                         .children(icon("X", 12., c.muted()))
                         .tooltip(tip("Cancel (Esc)"))
-                        .on_click(cx.listener(|this, _, _, cx| this.cancel_edit(cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.cancel_edit(cx)))
+                        .a11y(),
                 ),
         )
         .child(
@@ -370,10 +373,12 @@ fn empty(c: &Colors, cx: &mut Context<GoalBannerView>) -> AnyElement {
                 .text_color(c.muted())
                 .cursor_pointer()
                 .hover(|d| d.text_color(c.fg()))
+                .pressable(Role::Button, goal::SET_LABEL, c.accent)
                 .children(icon("Target", 14., c.muted()))
                 .child(goal::SET_LABEL)
                 .tooltip(tip(goal::SET_TITLE))
-                .on_click(cx.listener(|this, _, window, cx| this.open_editor(window, cx))),
+                .on_click(cx.listener(|this, _, window, cx| this.open_editor(window, cx)))
+                .a11y(),
         )
         .child(
             div()
@@ -385,9 +390,11 @@ fn empty(c: &Colors, cx: &mut Context<GoalBannerView>) -> AnyElement {
                 .opacity(0.6)
                 .cursor_pointer()
                 .hover(|d| d.opacity(1.).bg(c.panel()))
+                .pressable(Role::Button, goal::HIDE_TITLE, c.accent)
                 .children(icon("X", 12., c.muted()))
                 .tooltip(tip(goal::HIDE_TITLE))
-                .on_click(cx.listener(|this, _, _, cx| this.set_hidden(true, cx))),
+                .on_click(cx.listener(|this, _, _, cx| this.set_hidden(true, cx)))
+                .a11y(),
         )
         .into_any_element()
 }
@@ -494,11 +501,15 @@ fn goal_row(
                 .gap(px(2.))
                 .child(
                     action("goal-banner-edit", "Pencil", edit_label)
-                        .on_click(cx.listener(|this, _, window, cx| this.open_editor(window, cx))),
+                        .pressable(Role::Button, edit_label, c.accent)
+                        .on_click(cx.listener(|this, _, window, cx| this.open_editor(window, cx)))
+                        .a11y(),
                 )
                 .child(
                     action("goal-banner-clear", "X", "Clear goal")
-                        .on_click(cx.listener(|this, _, _, _| this.clear())),
+                        .pressable(Role::Button, "Clear goal", c.accent)
+                        .on_click(cx.listener(|this, _, _, _| this.clear()))
+                        .a11y(),
                 ),
         )
         .into_any_element()

@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_client::types::BackgroundBash;
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::Overlay;
@@ -289,18 +290,23 @@ impl Render for BashViewerView {
             .text_size(px(11.))
             .line_height(px(16.))
             .child(m.shown().to_owned());
+        let copy_label = bash_viewer::copy_label(self.copies);
         let copy = button("bash-viewer-copy", &c)
             .bg(h(c.panel))
             .hover(|d| d.bg(h(c.panel_2)))
+            .pressable(Role::Button, copy_label, self.theme)
             .children(icon("Copy", 12., h(c.foreground)))
-            .child(bash_viewer::copy_label(self.copies))
-            .on_click(cx.listener(|this, _, _, cx| this.copy(cx)));
+            .child(copy_label)
+            .on_click(cx.listener(|this, _, _, cx| this.copy(cx)))
+            .a11y();
         let close = button("bash-viewer-close-button", &c)
             .ml_auto()
             .bg(h(c.panel_2))
             .hover(|d| d.bg(h(c.panel)))
+            .pressable(Role::Button, CLOSE, self.theme)
             .child(CLOSE)
-            .on_click(cx.listener(|this, _, _, cx| this.close(cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
+            .a11y();
         let footer = div()
             .flex()
             .flex_none()

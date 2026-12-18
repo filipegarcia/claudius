@@ -36,6 +36,9 @@
 //!   (U22k2).
 //! - [`tab`]: [`tab_leaves`], so that Tab and Shift-Tab leave a multi-line
 //!   text field instead of indenting it, and stay inside a modal (U22i1).
+//! - [`block`]: [`BlockA11y`], [`Plan`], [`A11yNode`], [`Kind`], and [`encode`]
+//!   for opaque text blocks (such as `TextView`) that emit no GPUI
+//!   accessibility nodes of their own (U22f / U22f5).
 //!
 //! The `test-support` feature is for `[dev-dependencies]` only. It turns
 //! gpui-kit's own `test-support` on, and with it every [`A11yExtra`] around
@@ -46,6 +49,7 @@
 //! checked-in table that may only fall.
 
 pub mod announce;
+pub mod block;
 pub mod extra;
 pub mod press;
 pub mod probe;
@@ -53,6 +57,7 @@ pub mod scroll;
 pub mod tab;
 
 pub use announce::{Announcer, Politeness};
+pub use block::{A11yNode, BlockA11y, Kind, Plan, block_a11y};
 pub use extra::{A11yExt, A11yExtra};
 pub use gpui_kit::Role;
 pub use gpui_kit::accesskit::{Invalid, Live, Toggled};

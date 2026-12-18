@@ -53,6 +53,7 @@ use crate::preview_layout::{
     para_sizes, snap_line,
 };
 use crate::preview_svg::{raster_size, rasterize};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 
 /// The canvas's text color (`text-[#1a1a1a]`).
 pub const CANVAS_TEXT: u32 = 0x1a1a1a;
@@ -132,6 +133,8 @@ struct Cursor {
     cells: usize,
     /// The next paragraph's participant.
     sel: usize,
+    /// The accent color for keyboard focus rings on links.
+    accent: Option<claudius_theme::Rgba>,
     /// The participant the paragraphs being drawn join: the paragraph
     /// whose inline block, or the table row whose cell, holds them.
     group: Option<Group>,
@@ -400,7 +403,10 @@ impl HtmlPreview {
     /// The light box with the rendered preview.
     pub fn element(&self, c: &Colors) -> AnyElement {
         self.texts.borrow_mut().clear();
-        let mut cur = Cursor::default();
+        let mut cur = Cursor {
+            accent: Some(c.accent),
+            ..Cursor::default()
+        };
         let border = h(c.border);
         let canvas = self
             .extent
@@ -639,9 +645,12 @@ impl HtmlPreview {
             Some(url) => {
                 cur.id += 1;
                 let url = url.clone();
+                let ring = cur.accent.expect("element() sets accent");
                 el.id(("ask-preview-link", cur.id))
                     .cursor_pointer()
+                    .pressable(Role::Link, url.clone(), ring)
                     .on_click(move |_, _, cx| open(&url, cx))
+                    .a11y()
                     .into_any_element()
             }
             None => el.into_any_element(),
@@ -894,9 +903,12 @@ impl HtmlPreview {
                             line.push(match &r.style.link {
                                 Some(url) => {
                                     let url = url.clone();
+                                    let ring = cur.accent.expect("element() sets accent");
                                     el.id(("ask-preview-word", cur.id))
                                         .cursor_pointer()
+                                        .pressable(Role::Link, url.clone(), ring)
                                         .on_click(move |_, _, cx| open(&url, cx))
+                                        .a11y()
                                         .into_any_element()
                                 }
                                 None => el.into_any_element(),

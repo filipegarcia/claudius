@@ -245,6 +245,11 @@ impl Snapshot {
         self.node.value()
     }
 
+    /// The URL a `Role::Link` opens (`set_url`).
+    pub fn url(&self) -> Option<&str> {
+        self.node.url()
+    }
+
     /// A switch or checkbox's state.
     pub fn toggled(&self) -> Option<Toggled> {
         self.node.toggled()

@@ -108,6 +108,10 @@ pub struct PromptOverlays {
     inline: Option<WeakEntity<InlineAsk>>,
     /// The links the elicitation card opened (most recent last).
     opened: Vec<String>,
+    /// Focus anchor for the modal layer: when a queued prompt card replaces
+    /// one whose focused button just unmounted, focus lands here so Escape
+    /// still reaches the host and Tab enters the next card.
+    focus: gpui_kit::FocusHandle,
     subs: Vec<(String, Subscription)>,
     _listen: Task<()>,
 }
@@ -134,6 +138,7 @@ impl PromptOverlays {
             field_probe: None,
             inline: None,
             opened: Vec::new(),
+            focus: cx.focus_handle(),
             subs: Vec::new(),
             _listen: listen,
         };
@@ -611,10 +616,16 @@ impl Render for PromptOverlays {
                 window.focus(&handle, cx);
             }
         }
+        let has_modal = self.permission.is_some() || self.elicitation.is_some();
+        if has_modal && window.focused(cx).is_none() {
+            window.focus(&self.focus, cx);
+        }
         let c = self.colors;
-        div()
-            .debug_selector(|| "prompt-overlays".into())
-            .absolute()
+        let mut root = div().debug_selector(|| "prompt-overlays".into());
+        if has_modal {
+            root = root.track_focus(&self.focus);
+        }
+        root.absolute()
             .top_0()
             .left_0()
             .size_full()

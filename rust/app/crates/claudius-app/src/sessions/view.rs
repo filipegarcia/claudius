@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Live, Role};
+use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
 use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec};
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_theme::{color, tailwind};
@@ -983,6 +983,7 @@ impl SessionsScreen {
             .child(
                 div()
                     .id("sessions-back-chat")
+                    .pressable(Role::Link, "Chat", c.accent)
                     .debug_selector(|| "sessions-back-chat".into())
                     .flex()
                     .flex_none()
@@ -992,7 +993,8 @@ impl SessionsScreen {
                     .hover(|d| d.text_color(c.foreground))
                     .child(icon(IconName::ArrowLeft, 14., c.muted))
                     .child("Chat")
-                    .on_click(cx.listener(|this, _, _, cx| this.open_url("/".into(), cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.open_url("/".into(), cx)))
+                    .a11y(),
             )
             .child(dot(c))
             .child(icon(IconName::FolderTree, 14., c.muted))
@@ -1019,6 +1021,8 @@ impl SessionsScreen {
                 d.child(
                     div()
                         .id("sessions-unread-filter")
+                        .pressable(Role::Button, label.clone(), c.accent)
+                        .toggle(on)
                         .debug_selector(|| "sessions-unread-filter".into())
                         .flex()
                         .flex_none()
@@ -1044,7 +1048,8 @@ impl SessionsScreen {
                                 l.toggle_unread_only();
                             }
                             this.run_list(Vec::new(), cx);
-                        })),
+                        }))
+                        .a11y(),
                 )
             })
             .when(l.loading(), |d| d.child(muted("loading…".into())))
@@ -1095,6 +1100,7 @@ impl SessionsScreen {
                             .max_w(px(448.))
                             .child(
                                 Input::new(&self.search)
+                                    .aria_label("Search sessions")
                                     .prefix(icon(IconName::Search, 14., c.muted))
                                     .cleanable(true)
                                     .h(px(26.))
@@ -1105,8 +1111,10 @@ impl SessionsScreen {
             )
             .child(
                 plain_button("sessions-refresh", "sessions-refresh".into(), c)
+                    .pressable(Role::Button, "Refresh", c.accent)
                     .child("Refresh")
-                    .on_click(cx.listener(|this, _, _, cx| this.list_action(cx, |l| l.refresh()))),
+                    .on_click(cx.listener(|this, _, _, cx| this.list_action(cx, |l| l.refresh())))
+                    .a11y(),
             );
 
         let branches = l.branches();
@@ -1153,18 +1161,31 @@ impl SessionsScreen {
                 )
                 .child(
                     chip("branch-all".into(), l.branch().is_none(), c)
+                        .pressable(Role::Button, "all", c.accent)
+                        .toggle(l.branch().is_none())
                         .child("all")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.list_action(cx, |l| {
                                 l.set_branch(None);
                                 Vec::new()
                             })
-                        })),
+                        }))
+                        .a11y(),
                 )
                 .children(branches.into_iter().enumerate().map(|(i, (b, n))| {
                     let active = l.branch() == Some(b.as_str());
                     let pick = b.clone();
+                    let label = format!("{b} {n}");
                     chip(format!("branch-{i}"), active, c)
+                        .pressable(Role::Button, label, c.accent)
+                        .toggle(active)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let pick = pick.clone();
+                            this.list_action(cx, move |l| {
+                                l.set_branch(Some(&pick));
+                                Vec::new()
+                            })
+                        }))
                         .child(div().font_family(fonts::MONO).child(b))
                         .child(
                             div()
@@ -1173,13 +1194,7 @@ impl SessionsScreen {
                                 .text_color(c.muted)
                                 .child(n.to_string()),
                         )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let pick = pick.clone();
-                            this.list_action(cx, move |l| {
-                                l.set_branch(Some(&pick));
-                                Vec::new()
-                            })
-                        }))
+                        .a11y()
                 }))
         });
 
@@ -1197,22 +1212,25 @@ impl SessionsScreen {
                 .into_any_element(),
         };
         let load_more = l.load_more_button().map(|enabled| {
+            let label = if enabled {
+                "Load more sessions"
+            } else {
+                "Loading…"
+            };
             div().mt(px(12.)).mb(px(12.)).flex().justify_center().child(
                 plain_button("sessions-load-more", "sessions-load-more".into(), c)
+                    .pressable(Role::Button, label, c.accent)
                     .px(px(12.))
                     .py(px(4.))
                     .text_color(c.muted)
                     .when(!enabled, |d| d.opacity(0.4))
-                    .child(if enabled {
-                        "Load more sessions"
-                    } else {
-                        "Loading…"
-                    })
+                    .child(label)
                     .when(enabled, |d| {
                         d.on_click(
                             cx.listener(|this, _, _, cx| this.list_action(cx, |l| l.load_more())),
                         )
-                    }),
+                    })
+                    .a11y_disabled(!enabled),
             )
         });
         div()
@@ -1239,7 +1257,16 @@ impl SessionsScreen {
     fn transcripts_toggle(&self, on: bool, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("sessions-search-transcripts")
+            .pressable(Role::CheckBox, "Search in transcripts", c.accent)
+            .toggle(on)
             .debug_selector(|| "sessions-search-transcripts".into())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(l) = this.list_mut() {
+                    l.set_search_transcripts(!on);
+                }
+                this.restart_content_timer(cx);
+                this.run_list(Vec::new(), cx);
+            }))
             .flex()
             .flex_none()
             .items_center()
@@ -1263,13 +1290,7 @@ impl SessionsScreen {
             )
             .child("Search in transcripts")
             .tooltip(tooltip("Also search inside message transcripts".into()))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(l) = this.list_mut() {
-                    l.set_search_transcripts(!on);
-                }
-                this.restart_content_timer(cx);
-                this.run_list(Vec::new(), cx);
-            }))
+            .a11y()
             .into_any_element()
     }
 
@@ -1288,6 +1309,7 @@ impl SessionsScreen {
             .when_some(state.button(), |d, label| {
                 d.child(
                     plain_button("sessions-search-older", "sessions-search-older".into(), c)
+                        .pressable(Role::Button, label, c.accent)
                         .px(px(12.))
                         .py(px(4.))
                         .map(text_px(12., 16.))
@@ -1296,7 +1318,8 @@ impl SessionsScreen {
                             cx.listener(|this, _, _, cx| {
                                 this.list_action(cx, |l| l.search_older())
                             }),
-                        ),
+                        )
+                        .a11y(),
                 )
             })
             .into_any_element()
@@ -1392,10 +1415,12 @@ impl SessionsScreen {
         let open_href = href.clone();
         let main = div()
             .id(ElementId::Name(format!("open-{id}").into()))
+            .pressable(Role::Link, r.title.clone(), c.accent)
             .debug_selector({
                 let s = format!("session-open-{i}");
                 move || s.clone()
             })
+            .on_click(cx.listener(move |this, _, _, cx| this.open_url(open_href.clone(), cx)))
             .flex_1()
             .min_w_0()
             .child(title_line)
@@ -1436,7 +1461,7 @@ impl SessionsScreen {
                         .child(div().min_w_0().truncate().font_family(fonts::MONO).child(s)),
                 )
             })
-            .on_click(cx.listener(move |this, _, _, cx| this.open_url(open_href.clone(), cx)));
+            .a11y();
         let shown = r.selected;
         let action = |name: &str, label: &'static str, danger: bool| {
             let sel = format!("session-{name}-{i}");
@@ -1470,27 +1495,36 @@ impl SessionsScreen {
             .when(!shown, |d| {
                 d.opacity(0.).group_hover("session-row", |s| s.opacity(1.))
             })
-            .child(action("resume", "Resume", false).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    let id = resume_id.clone();
-                    this.list_action(cx, |l| l.resume(&id))
-                },
-            )))
-            .child(action("export", "Export", false).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    let id = export_id.clone();
-                    this.list_action(cx, |l| l.export(&id))
-                },
-            )))
-            .child(action("delete", "Delete", true).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    let id = delete_id.clone();
-                    this.list_action(cx, |l| {
-                        l.ask_delete(&id);
-                        Vec::new()
-                    })
-                },
-            )));
+            .child(
+                action("resume", "Resume", false)
+                    .pressable(Role::Button, "Resume", c.accent)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let id = resume_id.clone();
+                        this.list_action(cx, |l| l.resume(&id))
+                    }))
+                    .a11y(),
+            )
+            .child(
+                action("export", "Export", false)
+                    .pressable(Role::Button, "Export", c.accent)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let id = export_id.clone();
+                        this.list_action(cx, |l| l.export(&id))
+                    }))
+                    .a11y(),
+            )
+            .child(
+                action("delete", "Delete", true)
+                    .pressable(Role::Button, "Delete", c.accent)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let id = delete_id.clone();
+                        this.list_action(cx, |l| {
+                            l.ask_delete(&id);
+                            Vec::new()
+                        })
+                    }))
+                    .a11y(),
+            );
         let select_id = id.clone();
         div()
             .id(ElementId::Name(format!("row-{id}").into()))
@@ -1558,27 +1592,34 @@ impl SessionsScreen {
                         .on_action(cx.listener(|this, _: &InputEscape, window, cx| {
                             this.cancel_rename(window, cx)
                         }))
-                        .child(Input::new(&self.rename).h(px(24.)).text_size(px(12.))),
+                        .child(
+                            Input::new(&self.rename)
+                                .aria_label("Session title")
+                                .h(px(24.))
+                                .text_size(px(12.)),
+                        ),
                 )
                 .child(
                     div()
                         .id("session-rename-save")
+                        .pressable(Role::Button, "Save", c.accent)
                         .debug_selector(|| "session-rename-save".into())
                         .text_color(c.accent)
                         .hover(|d| d.underline())
                         .child("Save")
-                        .on_click(cx.listener(|this, _, _, cx| this.save_rename(cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.save_rename(cx)))
+                        .a11y(),
                 )
                 .child(
                     div()
                         .id("session-rename-cancel")
+                        .pressable(Role::Button, "Cancel", c.accent)
                         .debug_selector(|| "session-rename-cancel".into())
                         .text_color(c.muted)
                         .hover(|d| d.underline())
                         .child("Cancel")
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.cancel_rename(window, cx)),
-                        ),
+                        .on_click(cx.listener(|this, _, window, cx| this.cancel_rename(window, cx)))
+                        .a11y(),
                 )
         } else {
             div()
@@ -1597,6 +1638,7 @@ impl SessionsScreen {
                 .child(
                     div()
                         .id("session-rename")
+                        .pressable(Role::Button, "Rename", c.accent)
                         .debug_selector(|| "session-rename".into())
                         .flex_none()
                         .p(px(2.))
@@ -1604,7 +1646,8 @@ impl SessionsScreen {
                         .hover(|d| d.bg(c.panel_2))
                         .child(icon(IconName::Pen, 12., c.muted))
                         .tooltip(tooltip("Rename".into()))
-                        .on_click(cx.listener(|this, _, window, cx| this.start_rename(window, cx))),
+                        .on_click(cx.listener(|this, _, window, cx| this.start_rename(window, cx)))
+                        .a11y(),
                 )
         };
         let header_button =
@@ -1613,6 +1656,7 @@ impl SessionsScreen {
                     .child(icon(glyph, 12., c.foreground))
                     .child(label)
             };
+        let raw_label = if d.show_raw() { "Pretty" } else { "Raw" };
         let actions = div()
             .ml_auto()
             .flex()
@@ -1621,35 +1665,44 @@ impl SessionsScreen {
             .gap(px(4.))
             .child(
                 button("session-resume", "session-resume".into(), c)
+                    .pressable(Role::Button, "Resume", c.accent)
                     .bg(c.alpha(c.accent, 10.))
                     .text_color(c.accent)
                     .hover(|d| d.bg(c.alpha(c.accent, 20.)))
                     .child(icon(IconName::Play, 12., c.accent))
                     .child("Resume")
-                    .on_click(cx.listener(|this, _, _, cx| this.detail_action(cx, |d| d.resume()))),
+                    .on_click(cx.listener(|this, _, _, cx| this.detail_action(cx, |d| d.resume())))
+                    .a11y(),
             )
             .child(
                 header_button("session-fork", IconName::GitBranch, "Fork", c)
-                    .on_click(cx.listener(|this, _, _, cx| this.detail_action(cx, |d| d.fork()))),
+                    .pressable(Role::Button, "Fork", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.detail_action(cx, |d| d.fork())))
+                    .a11y(),
             )
             .child(
                 header_button("session-export", IconName::Download, "Export", c)
-                    .on_click(cx.listener(|this, _, _, cx| this.detail_action(cx, |d| d.export()))),
+                    .pressable(Role::Button, "Export", c.accent)
+                    .on_click(cx.listener(|this, _, _, cx| this.detail_action(cx, |d| d.export())))
+                    .a11y(),
             )
             .child(
                 plain_button("session-raw", "session-raw".into(), c)
+                    .pressable(Role::Button, raw_label, c.accent)
                     .when(d.show_raw(), |b| b.bg(c.panel))
                     .child(icon(IconName::FileBraces, 12., c.foreground))
-                    .child(if d.show_raw() { "Pretty" } else { "Raw" })
+                    .child(raw_label)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.detail_action(cx, |d| {
                             d.toggle_raw();
                             Vec::new()
                         })
-                    })),
+                    }))
+                    .a11y(),
             )
             .child(
                 button("session-delete", "session-delete".into(), c)
+                    .pressable(Role::Button, "Delete", c.accent)
                     .border_color(tw("red-500", 30.))
                     .bg(tw("red-500", 10.))
                     .text_color(tw("red-300", 100.))
@@ -1661,7 +1714,8 @@ impl SessionsScreen {
                             d.ask_delete();
                             Vec::new()
                         })
-                    })),
+                    }))
+                    .a11y(),
             );
         let header = div()
             .id("session-header")
@@ -1679,6 +1733,7 @@ impl SessionsScreen {
             .child(
                 div()
                     .id("session-back")
+                    .pressable(Role::Link, "Sessions", c.accent)
                     .debug_selector(|| "session-back".into())
                     .flex()
                     .flex_none()
@@ -1688,7 +1743,8 @@ impl SessionsScreen {
                     .hover(|d| d.text_color(c.foreground))
                     .child(icon(IconName::ArrowLeft, 14., c.muted))
                     .child("Sessions")
-                    .on_click(cx.listener(|this, _, _, cx| this.open_url("/sessions".into(), cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.open_url("/sessions".into(), cx)))
+                    .a11y(),
             )
             .child(dot(c))
             .child(title_part)
@@ -1953,6 +2009,8 @@ impl SessionsScreen {
                 div().flex().child(
                     div()
                         .id(ElementId::Name(format!("fold-{fold_key}").into()))
+                        .pressable(Role::Button, label.clone(), c.accent)
+                        .disclosure(less)
                         .debug_selector(move || {
                             if less {
                                 "transcript-fold-less".into()
@@ -1974,7 +2032,8 @@ impl SessionsScreen {
                         .child(label)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.toggle_open(fold_key.clone(), ix, cx)
-                        })),
+                        }))
+                        .a11y(),
                 ),
             )
             .into_any_element()
@@ -2035,11 +2094,18 @@ impl SessionsScreen {
                                         d.child(div().opacity(0.7).child(format!("· {s}")))
                                     })
                                     .when(has_summary, |d| {
+                                        let a11y_label = if expanded {
+                                            "hide summary"
+                                        } else {
+                                            "show summary"
+                                        };
                                         d.child(
                                             div()
                                                 .id(ElementId::Name(
                                                     format!("summary-{uuid}").into(),
                                                 ))
+                                                .pressable(Role::Button, a11y_label, c.accent)
+                                                .disclosure(expanded)
                                                 .debug_selector({
                                                     let s = format!("transcript-summary-{i}");
                                                     move || s.clone()
@@ -2060,7 +2126,8 @@ impl SessionsScreen {
                                                 })
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     this.toggle_open(key.clone(), i, cx)
-                                                })),
+                                                }))
+                                                .a11y(),
                                         )
                                     }),
                             )
@@ -2139,6 +2206,11 @@ impl SessionsScreen {
                                 div().mt(px(8.)).flex().justify_end().child(
                                     div()
                                         .id(ElementId::Name(format!("rewind-{uuid}").into()))
+                                        .pressable(
+                                            Role::Button,
+                                            if busy { "Forking…" } else { "Rewind here" },
+                                            c.accent,
+                                        )
                                         .debug_selector({
                                             let s = format!("transcript-rewind-{i}");
                                             move || s.clone()
@@ -2161,7 +2233,8 @@ impl SessionsScreen {
                                                 let uuid = rewind_uuid.clone();
                                                 this.detail_action(cx, |d| d.rewind(&uuid))
                                             }))
-                                        }),
+                                        })
+                                        .a11y_disabled(busy),
                                 ),
                             ),
                     )
@@ -2233,7 +2306,7 @@ impl SessionsScreen {
         }
         let key = format!("block:{uuid}:{j}");
         let expanded = self.open.contains(&key);
-        let details = |summary: AnyElement, inner: AnyElement, bg: f64| {
+        let details = |summary_label: String, summary: AnyElement, inner: AnyElement, bg: f64| {
             let key = key.clone();
             div()
                 .flex()
@@ -2246,6 +2319,8 @@ impl SessionsScreen {
                 .child(
                     div()
                         .id(ElementId::Name(key.clone().into()))
+                        .pressable(Role::DisclosureTriangle, summary_label, c.accent)
+                        .disclosure(expanded)
                         .debug_selector({
                             let s = format!("transcript-details-{i}-{j}");
                             move || s.clone()
@@ -2268,13 +2343,15 @@ impl SessionsScreen {
                         .child(summary)
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.toggle_open(key.clone(), i, cx)),
-                        ),
+                        )
+                        .a11y(),
                 )
                 .when(expanded, |d| d.child(inner))
                 .into_any_element()
         };
         match b {
             Block::Thinking(t) => details(
+                "Thinking".to_owned(),
                 div()
                     .text_color(c.muted)
                     .child("Thinking")
@@ -2292,6 +2369,7 @@ impl SessionsScreen {
             ),
             // `max-h-60 overflow-auto`.
             Block::ToolUse { name, input, .. } => details(
+                name.clone(),
                 div()
                     .flex()
                     .items_center()

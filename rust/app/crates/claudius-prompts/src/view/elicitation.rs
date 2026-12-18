@@ -1,6 +1,7 @@
 //! The MCP elicitation card on screen (`McpElicitationPrompt.tsx`): the
 //! schema-driven form, or the sign-in link. One view per request.
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_select::{self as select, Answer, PageSelect};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -313,9 +314,12 @@ impl ElicitationView {
                         .text_size(px(14.))
                         .child(Self::tick(on, false, &c))
                         .child(div().font_weight(FontWeight::MEDIUM).child(f.label.clone()))
+                        .pressable(Role::CheckBox, f.label.clone(), c.accent)
+                        .toggle(on)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.set(&k, FieldValue::Bool(!on), cx)
                         }))
+                        .a11y()
                         .into_any_element()
                 }
                 FieldKind::MultiEnum { options, .. } => {
@@ -333,12 +337,15 @@ impl ElicitationView {
                                 .items_center()
                                 .gap(px(8.))
                                 .text_size(px(14.))
+                                .pressable(Role::CheckBox, o.label.clone(), c.accent)
+                                .toggle(on)
                                 .child(Self::tick(on, false, &c))
                                 .child(o.label.clone())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.form.toggle_multi(&k, &v, !on);
                                     cx.notify();
-                                })),
+                                }))
+                                .a11y(),
                         );
                     }
                     div().child(self.label(f)).child(list).into_any_element()
@@ -552,6 +559,7 @@ impl Render for ElicitationView {
                         Look::Primary,
                         &c,
                     )
+                    .a11y_disabled(disabled)
                     .when(disabled, |b| b.opacity(0.4).cursor_default())
                     .when(!disabled, |b| {
                         b.on_click(cx.listener(|this, _, _, cx| this.open_link(cx)))

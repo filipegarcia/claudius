@@ -1,0 +1,529 @@
+//! Synthetic accessibility trees for opaque text blocks (U22f / U22f5).
+//!
+//! Rich text widgets such as gpui-kit's `TextView` draw a whole block inside a
+//! single element without emitting GPUI accessibility nodes. [`A11yNode`],
+//! [`encode`], [`Plan`] and [`BlockA11y`] let any crate expose that block's
+//! structure (headings, paragraphs, links, lists, code, tables, images, math)
+//! to assistive technologies through GPUI's `Element::a11y_synthetic_children`
+//! without adding a layout node or drawing anything.
+//!
+//! When a view can instead render real GPUI elements for its text and links
+//! (as `claudius-community`'s `message_body` does with
+//! [`crate::Pressable::pressable`] + [`crate::A11yExtra::a11y_url`]), prefer
+//! real elements: synthetic children are only built while an assistive
+//! technology is connected and do not create keyboard Tab stops or focus rings.
+//!
+//! What gpui-pre 0.3.12 gives (`window/a11y.rs`, `element.rs:123-136`), and
+//! how [`BlockA11y`] uses it:
+//!
+//! - `Element::a11y_synthetic_children` runs after the element's prepaint,
+//!   only in a frame with accessibility active and only for an element with an
+//!   id and a role. [`BlockA11y`] uses `Role::GenericContainer`: AccessKit's
+//!   adapters leave such a node out and give its children to the nearest
+//!   ancestor they keep (`accesskit_consumer::common_filter`).
+//! - `A11ySubtreeBuilder::push_child` takes a raw `accesskit::Node` (any role,
+//!   value or state) as a leaf of the element's node. Nested nodes (a list's
+//!   items, a paragraph's links) are pushed the same way with their parent's
+//!   child list naming them, and the block's own list is written back through
+//!   `parent_node()` ([`Plan::block_children`]).
+//! - The builder has no actions. `Window::on_a11y_action` takes any node id,
+//!   and GPUI clears its listeners every frame, so each link's `Click` and
+//!   `ShowContextMenu` handlers are registered in [`BlockA11y::paint`].
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui_kit::accesskit::{self, Action, NodeId, Rect, Role, Toggled};
+use gpui_kit::{
+    A11ySubtreeBuilder, AnyElement, App, Bounds, Element, ElementId, GlobalElementId,
+    InspectorElementId, IntoElement, LayoutId, Pixels, SharedString, Window,
+};
+
+/// What a synthetic accessibility node represents.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// `<h1>`…`<h6>`: the text names it.
+    Heading { level: u8 },
+    /// `<p>`: the text is its whole content; the children are its runs.
+    Paragraph,
+    /// A run of plain text.
+    Text,
+    /// `<a>`: the text names it; a click opens `url`.
+    Link { url: String },
+    /// `<ul>` / `<ol start>`.
+    List { ordered: bool, start: u32 },
+    /// `<li>`.
+    ListItem,
+    /// The item's bullet or number (the CSS `::marker`).
+    Marker,
+    /// A task item's disabled checkbox.
+    CheckBox { checked: bool },
+    /// A fenced or indented code block: the text is the code.
+    Code { lang: Option<String> },
+    /// `<blockquote>`.
+    Quote,
+    /// `<table>`.
+    Table { rows: usize, columns: usize },
+    /// `<tr>`.
+    Row,
+    /// `<th>`: the text names it.
+    ColumnHeader,
+    /// `<td>`: the text names it.
+    Cell,
+    /// A typeset formula: the text is its TeX.
+    Math { display: bool },
+    /// `<img>`: the text is its alt.
+    Image,
+    /// `<hr>`.
+    Rule,
+}
+
+/// One node of a block's accessibility tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct A11yNode {
+    pub kind: Kind,
+    pub text: String,
+    pub children: Vec<A11yNode>,
+}
+
+impl A11yNode {
+    pub fn new(kind: Kind, text: impl Into<String>) -> A11yNode {
+        A11yNode {
+            kind,
+            text: text.into(),
+            children: Vec::new(),
+        }
+    }
+
+    pub fn with(mut self, children: Vec<A11yNode>) -> A11yNode {
+        self.children = children;
+        self
+    }
+}
+
+/// One child slot in a [`Plan`]: either a pushed synthetic node, or a formula
+/// drawn by a child element (`drawn[slot]` in document order).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Child {
+    Node(usize),
+    Formula(usize),
+}
+
+/// A block's AccessKit nodes, ready to push: in document order (a parent
+/// before its children), without ids, bounds or child lists, which
+/// [`Plan::realize`] adds once GPUI has given the ids.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plan {
+    nodes: Vec<accesskit::Node>,
+    /// Each node's children, in reading order (synthetic nodes and formula
+    /// slots).
+    children: Vec<Vec<Child>>,
+    /// The block's own children, in reading order.
+    top: Vec<Child>,
+    /// How many formulas (`Kind::Math`) the tree has, in document order.
+    formulas: usize,
+    /// The link nodes and where a click on each goes.
+    links: Vec<(usize, SharedString)>,
+}
+
+/// A code block's name: "Code, rust", or "Code" without a language.
+pub fn code_name(lang: Option<&str>) -> String {
+    match lang {
+        Some(l) => format!("Code, {l}"),
+        None => "Code".to_owned(),
+    }
+}
+
+/// The AccessKit nodes of a block's tree.
+///
+/// - A heading, a link, an image, a column header and a cell are named by
+///   their text (a label); a heading has its level.
+/// - A paragraph, a text run, a list marker and a code block carry their
+///   text as the value (AccessKit's static text is a `Label` with a value);
+///   a code block is named [`code_name`].
+/// - A link takes `Click` and `ShowContextMenu`; a task's checkbox is disabled
+///   and checked or not; a list and its items have the set's size and each
+///   item's place in it; a table has its row and column counts, a row and a
+///   cell their indices.
+/// - A formula has no synthetic node here: the view's math plugin draws each
+///   one as a `Role::Math` element named by its TeX (U05l). Its slot is
+///   recorded in document order so [`Plan::realize`] and
+///   [`Plan::block_children`] splice the drawn formula nodes into reading
+///   order; its TeX also stays in its paragraph's value.
+pub fn encode(nodes: &[A11yNode]) -> Plan {
+    let mut plan = Plan::default();
+    plan.top = encode_into(nodes, None, &mut plan);
+    plan
+}
+
+/// `nodes` (siblings) and their subtrees appended to `plan`; their child slots.
+/// `in_row`: the table row their parent is, or is in (its cells read it).
+fn encode_into(nodes: &[A11yNode], in_row: Option<usize>, plan: &mut Plan) -> Vec<Child> {
+    let items = nodes.iter().filter(|n| n.kind == Kind::ListItem).count();
+    let (mut item, mut row, mut column) = (0, 0, 0);
+    let mut ids = Vec::new();
+    for n in nodes {
+        // 1-based place among the list's items; the table row; the column.
+        let (mut at, mut at_row, mut at_column) = (None, None, None);
+        let role = match &n.kind {
+            Kind::Heading { .. } => Role::Heading,
+            Kind::Paragraph => Role::Paragraph,
+            Kind::Text => Role::Label,
+            Kind::Link { .. } => Role::Link,
+            Kind::List { .. } => Role::List,
+            Kind::ListItem => {
+                item += 1;
+                at = Some(item);
+                Role::ListItem
+            }
+            Kind::Marker => Role::ListMarker,
+            Kind::CheckBox { .. } => Role::CheckBox,
+            Kind::Code { .. } => Role::Code,
+            Kind::Quote => Role::Blockquote,
+            Kind::Table { .. } => Role::Table,
+            Kind::Row => {
+                at_row = Some(row);
+                row += 1;
+                Role::Row
+            }
+            Kind::ColumnHeader | Kind::Cell => {
+                at_row = in_row;
+                at_column = Some(column);
+                column += 1;
+                if n.kind == Kind::ColumnHeader {
+                    Role::ColumnHeader
+                } else {
+                    Role::Cell
+                }
+            }
+            // Drawn by the math plugin as its own node; record its reading-order slot.
+            Kind::Math { .. } => {
+                let slot = plan.formulas;
+                plan.formulas += 1;
+                ids.push(Child::Formula(slot));
+                continue;
+            }
+            Kind::Image => Role::Image,
+            Kind::Rule => Role::Splitter,
+        };
+        let mut node = accesskit::Node::new(role);
+        match &n.kind {
+            Kind::Heading { level } => {
+                node.set_label(n.text.clone());
+                node.set_level(usize::from(*level));
+            }
+            Kind::Paragraph | Kind::Text | Kind::Marker => node.set_value(n.text.clone()),
+            Kind::Link { url } => {
+                node.set_label(n.text.clone());
+                node.set_url(url.clone());
+                node.add_action(Action::Click);
+                node.add_action(Action::ShowContextMenu);
+                plan.links
+                    .push((plan.nodes.len(), SharedString::from(url.clone())));
+            }
+            Kind::Image | Kind::ColumnHeader | Kind::Cell => node.set_label(n.text.clone()),
+            Kind::CheckBox { checked } => {
+                node.set_toggled(if *checked {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                });
+                node.set_disabled();
+            }
+            Kind::Code { lang } => {
+                node.set_label(code_name(lang.as_deref()));
+                node.set_value(n.text.clone());
+            }
+            Kind::List { .. } => node.set_size_of_set(n.children.len()),
+            Kind::Table { rows, columns } => {
+                node.set_row_count(*rows);
+                node.set_column_count(*columns);
+            }
+            Kind::ListItem | Kind::Quote | Kind::Row | Kind::Math { .. } | Kind::Rule => {}
+        }
+        if let Some(at) = at {
+            node.set_position_in_set(at);
+            node.set_size_of_set(items);
+        }
+        if let Some(r) = at_row {
+            node.set_row_index(r);
+        }
+        if let Some(c) = at_column {
+            node.set_column_index(c);
+        }
+        let index = plan.nodes.len();
+        plan.nodes.push(node);
+        plan.children.push(Vec::new());
+        ids.push(Child::Node(index));
+        let below = encode_into(&n.children, at_row, plan);
+        plan.children[index] = below;
+    }
+    ids
+}
+
+impl Plan {
+    /// How many nodes the block pushes.
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+
+    /// How many formulas (`Kind::Math`) the block's tree contains, in document
+    /// order.
+    pub fn formulas(&self) -> usize {
+        self.formulas
+    }
+
+    /// The nodes in push order, without ids or child lists (the tests).
+    pub fn nodes(&self) -> &[accesskit::Node] {
+        &self.nodes
+    }
+
+    /// Node `i`'s synthetic children, as indices into [`Self::nodes`].
+    pub fn children(&self, i: usize) -> Vec<usize> {
+        self.children[i]
+            .iter()
+            .filter_map(|&c| match c {
+                Child::Node(idx) => Some(idx),
+                Child::Formula(_) => None,
+            })
+            .collect()
+    }
+
+    /// The block's own synthetic children, as indices into [`Self::nodes`].
+    pub fn top(&self) -> Vec<usize> {
+        self.top
+            .iter()
+            .filter_map(|&c| match c {
+                Child::Node(idx) => Some(idx),
+                Child::Formula(_) => None,
+            })
+            .collect()
+    }
+
+    /// The link nodes (indices into [`Self::nodes`]) and their URLs.
+    pub fn links(&self) -> &[(usize, SharedString)] {
+        &self.links
+    }
+
+    /// Whether `drawn` matches the plan's formula slots 1-to-1 and can be
+    /// spliced into reading order.
+    fn splices_formulas(&self, drawn: &[NodeId]) -> bool {
+        !drawn.is_empty() && drawn.len() == self.formulas
+    }
+
+    fn resolve(&self, children: &[Child], ids: &[NodeId], drawn: &[NodeId]) -> Vec<NodeId> {
+        let splice = self.splices_formulas(drawn);
+        children
+            .iter()
+            .filter_map(|&c| match c {
+                Child::Node(idx) => Some(ids[idx]),
+                Child::Formula(slot) => splice.then(|| drawn[slot]),
+            })
+            .collect()
+    }
+
+    /// The nodes to push, node `i` under `ids[i]`: each with its children's
+    /// ids (splicing `drawn` formulas into reading order when their count
+    /// matches [`Self::formulas`]) and `bounds` (the block's: GPUI lays the
+    /// text out inside gpui-kit, which doesn't say where each block of it is).
+    pub fn realize(
+        &self,
+        ids: &[NodeId],
+        drawn: &[NodeId],
+        bounds: Option<Rect>,
+    ) -> Vec<(NodeId, accesskit::Node)> {
+        self.nodes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| {
+                let mut n = n.clone();
+                if let Some(b) = bounds {
+                    n.set_bounds(b);
+                }
+                let child_ids = self.resolve(&self.children[i], ids, drawn);
+                if !child_ids.is_empty() {
+                    n.set_children(child_ids);
+                }
+                (ids[i], n)
+            })
+            .collect()
+    }
+
+    /// The block node's children once the nodes are pushed: when `drawn`
+    /// matches [`Self::formulas`], top-level formulas are spliced in reading
+    /// order and inline/nested formulas live under their parent nodes;
+    /// otherwise `drawn` stays ahead of the block's top-level nodes so no
+    /// drawn node is lost or duplicated. GPUI's `push_child` appends every
+    /// pushed node to the block, nested ones too, so the view writes this
+    /// list back.
+    pub fn block_children(&self, drawn: &[NodeId], ids: &[NodeId]) -> Vec<NodeId> {
+        if self.splices_formulas(drawn) {
+            self.resolve(&self.top, ids, drawn)
+        } else {
+            drawn
+                .iter()
+                .copied()
+                .chain(self.resolve(&self.top, ids, &[]))
+                .collect()
+        }
+    }
+
+    /// Each link's node id and URL.
+    pub fn clicks(&self, ids: &[NodeId]) -> Vec<(NodeId, SharedString)> {
+        self.links
+            .iter()
+            .map(|(i, url)| (ids[*i], url.clone()))
+            .collect()
+    }
+}
+
+/// Callback invoked when an assistive technology activates a synthetic link.
+pub type LinkHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
+
+/// `child`, with `plan`'s synthetic accessibility nodes under it for a screen
+/// reader.
+pub struct BlockA11y {
+    id: ElementId,
+    child: AnyElement,
+    plan: Option<Arc<Plan>>,
+    /// This frame's link nodes, from the push to the paint.
+    clicks: Vec<(NodeId, SharedString)>,
+    on_click: Option<LinkHandler>,
+    on_menu: Option<LinkHandler>,
+}
+
+/// `child` under the id `a11y-<key>`; `plan` is `None` while no assistive
+/// technology is connected, and the element is then only its child.
+pub fn block_a11y(key: &str, child: AnyElement, plan: Option<Arc<Plan>>) -> BlockA11y {
+    BlockA11y::new(key, child, plan)
+}
+
+impl BlockA11y {
+    /// Wraps `child` with `plan`'s synthetic nodes under the id `a11y-<key>`.
+    pub fn new(key: &str, child: AnyElement, plan: Option<Arc<Plan>>) -> Self {
+        BlockA11y {
+            id: ElementId::Name(SharedString::from(format!("a11y-{key}"))),
+            child,
+            plan: plan.filter(|p| !p.is_empty()),
+            clicks: Vec::new(),
+            on_click: None,
+            on_menu: None,
+        }
+    }
+
+    /// Registers the handler for `Action::Click` on synthetic link nodes.
+    pub fn on_link_click(
+        mut self,
+        handler: impl Fn(&SharedString, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+
+    /// Registers the handler for `Action::ShowContextMenu` on synthetic link
+    /// nodes.
+    pub fn on_link_menu(
+        mut self,
+        handler: impl Fn(&SharedString, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_menu = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl IntoElement for BlockA11y {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for BlockA11y {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+        for (id, url) in self.clicks.drain(..) {
+            if let Some(on_click) = &self.on_click {
+                let on_click = Rc::clone(on_click);
+                let click_url = url.clone();
+                window.on_a11y_action(id, Action::Click, move |_, window, cx| {
+                    on_click(&click_url, window, cx)
+                });
+            }
+            if let Some(on_menu) = &self.on_menu {
+                let on_menu = Rc::clone(on_menu);
+                window.on_a11y_action(id, Action::ShowContextMenu, move |_, window, cx| {
+                    on_menu(&url, window, cx)
+                });
+            }
+        }
+    }
+
+    fn a11y_role(&self) -> Option<Role> {
+        self.plan.as_ref().map(|_| Role::GenericContainer)
+    }
+
+    fn write_a11y_info(&self, _: &mut accesskit::Node) {}
+
+    fn a11y_synthetic_children(&mut self, _: &mut (), builder: &mut A11ySubtreeBuilder) {
+        let Some(plan) = &self.plan else { return };
+        let ids: Vec<NodeId> = (0..plan.len())
+            .map(|i| builder.synthetic_node_id(i))
+            .collect();
+        let block = builder.parent_node();
+        let (bounds, drawn) = (block.bounds(), block.children().to_vec());
+        for (id, node) in plan.realize(&ids, &drawn, bounds) {
+            builder.push_child(id, node);
+        }
+        builder
+            .parent_node()
+            .set_children(plan.block_children(&drawn, &ids));
+        self.clicks = plan.clicks(&ids);
+    }
+}

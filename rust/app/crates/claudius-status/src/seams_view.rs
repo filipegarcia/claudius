@@ -17,6 +17,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_chat::verbose::Verbose;
 use claudius_client::effect::{FetchId, FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
@@ -748,10 +749,18 @@ pub(crate) fn workspace_chip(
                 .child(w.name.clone()),
         )
         .tooltip(tip(seams::workspace_title(w)))
+        .pressable(Role::Button, format!("Workspace: {}", w.name), c.accent)
+        .disclosure(open)
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| this.trigger(Popup::Workspace, cx)),
-        );
+        )
+        .on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, _, cx| {
+            if e.is_keyboard() {
+                this.trigger(Popup::Workspace, cx);
+            }
+        }))
+        .a11y();
     let menu = open.then(|| {
         let rows = seams::workspace_rows(
             &this.seams.host.workspaces,
@@ -771,7 +780,10 @@ pub(crate) fn workspace_chip(
                         .text_color(hsla(c.foreground))
                         .child(r.entry.name.clone()),
                 )
+                .pressable(Role::MenuItem, r.entry.name.clone(), c.accent)
+                .aria_selected(r.active)
                 .on_click(cx.listener(move |this, _, _, cx| this.pick_workspace(&wid, cx)))
+                .a11y()
         });
         closes_on_down_out(
             menu_frame("status-line-workspace-menu", 256., false, c)
@@ -841,15 +853,28 @@ pub(crate) fn session_picker(
         )
         .children(icon("ChevronDown", 12., a(c.muted, 60.)))
         .tooltip(tip(seams::session_title(current.as_deref())))
+        .pressable(
+            Role::Button,
+            format!("Session: {}", seams::session_label(current.as_deref())),
+            c.accent,
+        )
+        .disclosure(open)
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| this.trigger(Popup::Session, cx)),
-        );
+        )
+        .on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, _, cx| {
+            if e.is_keyboard() {
+                this.trigger(Popup::Session, cx);
+            }
+        }))
+        .a11y();
     let menu = open.then(|| {
         let rows = this.session_rows();
         let n = rows.len();
         let items = rows.into_iter().map(|r| {
             let sid = r.id.clone();
+            let item_label = r.title.clone().unwrap_or_else(|| "Untitled".into());
             menu_row(format!("session-picker-option-{sid}"), r.active, c)
                 .text_size(px(12.))
                 .line_height(px(16.))
@@ -880,7 +905,10 @@ pub(crate) fn session_picker(
                             .child("\u{25cf}"),
                     )
                 })
+                .pressable(Role::MenuItem, item_label, c.accent)
+                .aria_selected(r.active)
                 .on_click(cx.listener(move |this, _, _, cx| this.pick_session(&sid, cx)))
+                .a11y()
         });
         let foot = |name: &'static str, glyph: &str, label: &'static str, muted: bool| {
             let fg = hsla(c.foreground);
@@ -935,12 +963,14 @@ pub(crate) fn session_picker(
                                 .rounded(px(4.))
                                 .cursor_pointer()
                                 .hover(move |d| d.bg(panel_2))
+                                .pressable(Role::Button, "Refresh", c.accent)
                                 .children(icon("RefreshCw", 12., hsla(c.muted)))
                                 .tooltip(tip("Refresh".into()))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.refresh_sessions();
                                     cx.notify();
-                                })),
+                                }))
+                                .a11y(),
                         ),
                 )
                 .child(
@@ -966,7 +996,9 @@ pub(crate) fn session_picker(
                         .border_color(border)
                         .child(
                             foot("session-picker-new", "Plus", "New session", false)
-                                .on_click(cx.listener(|this, _, _, cx| this.new_session(cx))),
+                                .pressable(Role::MenuItem, "New session", c.accent)
+                                .on_click(cx.listener(|this, _, _, cx| this.new_session(cx)))
+                                .a11y(),
                         )
                         .child(
                             foot(
@@ -978,7 +1010,9 @@ pub(crate) fn session_picker(
                             .border_t_1()
                             .border_color(border)
                             .tooltip(tip("Browse the full session history".into()))
-                            .on_click(cx.listener(|this, _, _, cx| this.all_sessions(cx))),
+                            .pressable(Role::MenuItem, "View all sessions", c.accent)
+                            .on_click(cx.listener(|this, _, _, cx| this.all_sessions(cx)))
+                            .a11y(),
                         ),
                 ),
             Popup::Session,
@@ -1015,13 +1049,17 @@ pub(crate) fn agent_menu(
                 })),
         )
     };
+    let default_checked = seams::agent_checked(current.as_deref(), None);
     let default = row(
         "agent-picker-default".into(),
-        seams::agent_checked(current.as_deref(), None),
+        default_checked,
         seams::AGENT_DEFAULT_LABEL.into(),
         vec![(seams::AGENT_DEFAULT_NOTE.into(), false)],
     )
-    .on_click(cx.listener(|this, _, _, cx| this.pick_agent(None, cx)));
+    .pressable(Role::MenuItem, seams::AGENT_DEFAULT_LABEL, c.accent)
+    .aria_selected(default_checked)
+    .on_click(cx.listener(|this, _, _, cx| this.pick_agent(None, cx)))
+    .a11y();
     let note = |name: &'static str, text: &'static str| {
         div()
             .debug_selector(move || name.into())
@@ -1039,19 +1077,23 @@ pub(crate) fn agent_menu(
         Some(list) => {
             for a in list {
                 let name = a.name.clone();
+                let checked = seams::agent_checked(current.as_deref(), Some(&a.name));
                 let mut notes = Vec::new();
                 notes.extend(a.description.clone().map(|d| (d, false)));
                 notes.extend(a.model.clone().map(|m| (m, true)));
                 frame = frame.child(
                     row(
                         format!("agent-picker-option-{}", a.name),
-                        seams::agent_checked(current.as_deref(), Some(&a.name)),
+                        checked,
                         a.name.clone(),
                         notes,
                     )
+                    .pressable(Role::MenuItem, a.name.clone(), c.accent)
+                    .aria_selected(checked)
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.pick_agent(Some(name.clone()), cx)),
-                    ),
+                    )
+                    .a11y(),
                 );
             }
             if list.is_empty() {
@@ -1066,6 +1108,7 @@ pub(crate) fn agent_menu(
 pub(crate) fn agent_picker(
     this: &StatusLineView,
     pill: gpui_kit::Stateful<Div>,
+    label: &str,
     c: &Colors,
     cx: &mut Context<StatusLineView>,
 ) -> AnyElement {
@@ -1075,10 +1118,18 @@ pub(crate) fn agent_picker(
         .cursor_pointer()
         .when(open, |d| d.opacity(1.).bg(panel))
         .hover(move |d| d.opacity(1.).bg(panel))
+        .pressable(Role::Button, format!("Agent: {label}"), c.accent)
+        .disclosure(open)
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| this.trigger(Popup::Agent, cx)),
-        );
+        )
+        .on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, _, cx| {
+            if e.is_keyboard() {
+                this.trigger(Popup::Agent, cx);
+            }
+        }))
+        .a11y();
     let menu = open.then(|| agent_menu(this, c, cx));
     wrap_menu(trigger, menu)
 }
@@ -1127,10 +1178,18 @@ pub(crate) fn notify_menu(
             icon("BellOff", 12., hsla(c.muted))
         }))
         .tooltip(tip(m.trigger_title.clone()))
+        .pressable(Role::Button, "Notifications", c.accent)
+        .disclosure(open)
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| this.trigger(Popup::Notify, cx)),
-        );
+        )
+        .on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, _, cx| {
+            if e.is_keyboard() {
+                this.trigger(Popup::Notify, cx);
+            }
+        }))
+        .a11y();
     let menu = open.then(|| notify_panel(this, &m, c, cx));
     wrap_menu(trigger, menu)
 }
@@ -1202,6 +1261,8 @@ fn notify_panel(
         )
         .child(
             item("session-notify-workspace", true)
+                .pressable(Role::Switch, "Workspace notifications", c.accent)
+                .toggle(ws_on)
                 .child(label("Workspace notifications"))
                 .child(small(
                     if ws_on { "On" } else { "Off" }.into(),
@@ -1211,7 +1272,8 @@ fn notify_panel(
                         hsla(c.muted)
                     },
                 ))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_workspace_notifications(cx))),
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_workspace_notifications(cx)))
+                .a11y(),
         )
         .child(
             item("session-notify-test", m.supported)
@@ -1227,9 +1289,11 @@ fn notify_panel(
                 .when(this.test_sent(), |d| {
                     d.child(small("Sent".into(), step("emerald-400")))
                 })
+                .pressable(Role::MenuItem, "Send test notification", c.accent)
                 .when(m.supported, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.send_test_notification(cx)))
-                }),
+                })
+                .a11y_disabled(!m.supported),
         );
     if m.denied {
         panel = panel.child(
@@ -1254,6 +1318,8 @@ fn notify_panel(
             .child(section("This session"))
             .child(
                 item("session-notify-block", true)
+                    .pressable(Role::Switch, "Block this session", c.accent)
+                    .toggle(blocked)
                     .child(label("Block this session"))
                     .child(small(
                         if blocked { "Blocked" } else { "Off" }.into(),
@@ -1265,7 +1331,8 @@ fn notify_panel(
                     ))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.patch_notify(Patch::toggle_block(blocked), cx)
-                    })),
+                    }))
+                    .a11y(),
             )
             .child(section("Snooze"));
         for (i, (text, minutes, checked)) in m.snoozes.iter().cloned().enumerate() {
@@ -1282,11 +1349,14 @@ fn notify_panel(
                     .when(checked, |d| {
                         d.children(icon("Check", 12., step("emerald-400")))
                     })
+                    .pressable(Role::MenuItem, text, c.accent)
+                    .aria_selected(checked)
                     .when(enabled, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
                             this.patch_notify(Patch::snooze(minutes), cx)
                         }))
-                    }),
+                    })
+                    .a11y_disabled(!enabled),
             );
         }
         if let Some(clear) = m.clear_label.clone() {
@@ -1302,10 +1372,12 @@ fn notify_panel(
                     .text_color(hsla(c.muted))
                     .cursor_pointer()
                     .hover(move |d| d.bg(panel_2).text_color(fg))
+                    .pressable(Role::MenuItem, clear.clone(), c.accent)
                     .child(clear)
                     .on_click(
                         cx.listener(|this, _, _, cx| this.patch_notify(Patch::clear_snooze(), cx)),
-                    ),
+                    )
+                    .a11y(),
             );
         }
     } else {
@@ -1346,7 +1418,9 @@ pub(crate) fn copy_button(
                 )
             })
             .tooltip(tip(seams::copy_title(&sid)))
+            .pressable(Role::Button, seams::copy_label(copied), c.accent)
             .on_click(cx.listener(|this, _, _, cx| this.copy_session_id(cx)))
+            .a11y()
             .into_any_element(),
     )
 }
@@ -1384,7 +1458,10 @@ pub(crate) fn focus_toggle(
             )
         })
         .tooltip(tip(level.title().into()))
+        .pressable(Role::Button, level.label(), c.accent)
+        .toggle(pressed)
         .on_click(cx.listener(|_, _, _, cx| cx.emit(StatusEvent::CycleFocus)))
+        .a11y()
         .into_any_element()
 }
 
@@ -1413,10 +1490,22 @@ pub(crate) fn verbose_selector(
             )
         })
         .tooltip(tip(verbose::trigger_title(level)))
+        .pressable(
+            Role::Button,
+            format!("Verbosity: {}", level.label()),
+            c.accent,
+        )
+        .disclosure(open)
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| this.trigger(Popup::Verbose, cx)),
-        );
+        )
+        .on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, _, cx| {
+            if e.is_keyboard() {
+                this.trigger(Popup::Verbose, cx);
+            }
+        }))
+        .a11y();
     let menu = open.then(|| {
         let rows = Verbose::ALL.into_iter().map(|lvl| {
             let active = lvl == level;
@@ -1439,7 +1528,10 @@ pub(crate) fn verbose_selector(
                                 .child(verbose::description(lvl)),
                         ),
                 )
+                .pressable(Role::MenuItem, lvl.label(), c.accent)
+                .aria_selected(active)
                 .on_click(cx.listener(move |this, _, _, cx| this.pick_verbose(lvl, cx)))
+                .a11y()
         });
         closes_on_down_out(
             menu_frame("verbose-selector-menu", 256., true, c)
