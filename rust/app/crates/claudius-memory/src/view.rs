@@ -701,6 +701,10 @@ fn type_spec(which: TypeSelect, value: MemoryType, open: bool) -> select::Spec {
         // Chromium draws a select's line `normal`, whatever `text-xs`
         // says: 16 px for Geist at 12 px (U13f5).
         .line_height(compact::LINE)
+        // Chromium draws a `<select>`'s text 4 px further in than an
+        // `<input>`'s with the same padding: 13 px against 9 px at `px-2`
+        // (U37c4).
+        .text_inset(SELECT_INNER_X)
 }
 
 /// What Chromium adds inside a `<select>`'s padding, above and below its
@@ -708,11 +712,15 @@ fn type_spec(which: TypeSelect, value: MemoryType, open: bool) -> select::Spec {
 /// classes, its text 1 px lower (measured, Geist: 32 and 30 px).
 const SELECT_INNER_Y: f32 = 1.;
 
+/// What Chromium adds before a `<select>`'s text inside its padding (U37c4):
+/// at `px-2` the text starts 13 px in against 9 px for an `<input>`.
+const SELECT_INNER_X: f32 = 4.;
+
 /// The type selects' box: `px-2 py-1.5 text-xs` (page.tsx:481, :686): 1 +
 /// 6 + 1 + 16 + 1 + 6 + 1 = 32 px, 2 px taller than the Name field next to
 /// it (U13f5: U13f4's 30 px was Chromium's select over the system font,
-/// whose `normal` line is shorter than Geist's). Its text 1 + 8 px in, as
-/// the fields'.
+/// whose `normal` line is shorter than Geist's). Its text is 1 + 8 + 4 = 13
+/// px in via [`SELECT_INNER_X`] (U37c4).
 fn type_look() -> select::Look {
     select::Look {
         pad_x: compact::Pad::FORM.left,

@@ -2,7 +2,8 @@
 //! (`TestAppContext`, CoreText): options named by their keys (an
 //! `<option>`'s `value`) rather than their text, a select as wide as its
 //! widest option (one without `w-full`), and the text size; U37c3's
-//! trigger text line. macOS (the CoreText text system).
+//! trigger text line; U37c4's trigger text inset. macOS (the CoreText text
+//! system).
 
 #![cfg(target_os = "macos")]
 
@@ -34,6 +35,8 @@ struct Host {
     /// U37c3: both triggers' text line, and the scope trigger's height.
     line: Option<f32>,
     height: Option<f32>,
+    /// U37c4: opt-in extra left inset on both triggers' text.
+    text_inset: Option<f32>,
     scope_select: Option<PageSelect>,
     kind_select: Option<PageSelect>,
     answers: Vec<(&'static str, Answer)>,
@@ -78,6 +81,10 @@ impl Render for Host {
         if let Some(line) = self.line {
             scope = scope.line_height(line);
             kind = kind.line_height(line);
+        }
+        if let Some(inset) = self.text_inset {
+            scope = scope.text_inset(inset);
+            kind = kind.text_inset(inset);
         }
         sync(&mut self.scope_select, Some(scope), cx);
         sync(&mut self.kind_select, Some(kind), cx);
@@ -125,6 +132,7 @@ fn open(app: &mut TestAppContext) -> Ui {
                     small: false,
                     line: None,
                     height: None,
+                    text_inset: None,
                     scope_select: None,
                     kind_select: None,
                     answers: Vec::new(),
@@ -320,4 +328,63 @@ fn a_line_height_sets_the_trigger_s_text_line() {
     let spec = Spec::new(Ids::new("x"), TYPES, None);
     assert_eq!(spec.line_height, None);
     assert_eq!(spec.line_height(16.).line_height, Some(16.));
+}
+
+/// U37c4: `Spec::text_inset` shifts only the trigger's text right by that
+/// amount (default `0.0`: text starts at `1 + pad_x`), without moving the
+/// chevron or the dropdown options' text.
+#[test]
+fn a_text_inset_shifts_only_the_trigger_s_text() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+
+    let text_x = |ui: &mut Ui, id: &str| {
+        let trigger = ui.bounds(id);
+        let text = ui.bounds(&format!("{id}-text"));
+        f32::from(text.left() - trigger.left())
+    };
+    let chevron_right_inset = |ui: &mut Ui, id: &str| {
+        let trigger = ui.bounds(id);
+        let chevron = ui.bounds(&format!("{id}-chevron"));
+        f32::from(trigger.right() - chevron.right())
+    };
+
+    // Default `Look` (`pad_x = 8`, `border = 1`): trigger text starts at 9 px.
+    assert_eq!(text_x(&mut ui, "scope"), 9.);
+    assert_eq!(text_x(&mut ui, "kind"), 9.);
+    assert_eq!(chevron_right_inset(&mut ui, "scope"), 9.);
+    assert_eq!(chevron_right_inset(&mut ui, "kind"), 9.);
+    let scope_chevron_before = ui.bounds("scope-chevron");
+
+    // Option text starts at `pad_x` (8 px) inside its option row.
+    ui.click("scope");
+    let opt = ui.bounds("scope-option-user");
+    let opt_text = ui.bounds("scope-option-user-text");
+    assert_eq!(f32::from(opt_text.left() - opt.left()), 8.);
+    ui.click("scope");
+
+    // Setting `text_inset(4.)` shifts only the trigger's text (+4 px -> 13 px).
+    ui.update(|h| h.text_inset = Some(4.));
+    assert_eq!(text_x(&mut ui, "scope"), 13.);
+    assert_eq!(text_x(&mut ui, "kind"), 13.);
+    // Chevron does not move on the full-width select, and keeps its right
+    // padding on the fitted select.
+    assert_eq!(ui.bounds("scope-chevron"), scope_chevron_before);
+    assert_eq!(chevron_right_inset(&mut ui, "scope"), 9.);
+    assert_eq!(chevron_right_inset(&mut ui, "kind"), 9.);
+    // Dropdown option text does not move.
+    ui.click("scope");
+    let opt_after = ui.bounds("scope-option-user");
+    let opt_text_after = ui.bounds("scope-option-user-text");
+    assert_eq!(f32::from(opt_text_after.left() - opt_after.left()), 8.);
+    ui.click("scope");
+
+    // Clearing the inset returns the trigger's text to `1 + pad_x`.
+    ui.update(|h| h.text_inset = None);
+    assert_eq!(text_x(&mut ui, "scope"), 9.);
+    assert_eq!(text_x(&mut ui, "kind"), 9.);
+
+    let spec = Spec::new(Ids::new("x"), TYPES, None);
+    assert_eq!(spec.text_inset, 0.);
+    assert_eq!(spec.text_inset(4.).text_inset, 4.);
 }

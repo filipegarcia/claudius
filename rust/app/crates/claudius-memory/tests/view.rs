@@ -1025,11 +1025,14 @@ fn the_fields_are_the_ts_s_text_xs_boxes() {
     ui.type_into(Slot::RulesBody, "1\n2\n3\n4\n5\n6\n7\n8");
     assert_eq!(ui.bounds("rules-create-body").size.height, px(134.));
     // The type select: on the Name field's row, 2 px taller (U13f5), its
-    // text 1 + 8 px in as the fields' (`px-2`).
+    // trigger padding 1 + 8 px (`px-2`) and its text 4 px further in (13 px,
+    // U37c4).
     let select = ui.bounds("auto-create-type");
+    let select_text = ui.bounds("auto-create-type-text");
     let name = ui.bounds("auto-create-name");
     assert_eq!((select.top(), select.size.height), (name.top(), px(32.)));
     assert_eq!(1. + MemoryScreen::type_look().pad_x, 9.);
+    assert_eq!(f32::from(select_text.left() - select.left()), 13.);
     ui.click("auto-create-cancel");
     ui.click("rules-create-cancel");
 
@@ -1049,7 +1052,10 @@ fn the_fields_are_the_ts_s_text_xs_boxes() {
     ] {
         ui.assert_field(&want, text);
     }
-    assert_eq!(ui.bounds("auto-edit-type").size.height, px(32.));
+    let edit_select = ui.bounds("auto-edit-type");
+    let edit_select_text = ui.bounds("auto-edit-type-text");
+    assert_eq!(edit_select.size.height, px(32.));
+    assert_eq!(f32::from(edit_select_text.left() - edit_select.left()), 13.);
     for read_only in [
         "auto-edit-filename",
         "auto-edit-name",

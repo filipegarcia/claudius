@@ -55,6 +55,14 @@
 //! `const`s), which a new field would break. The trigger's text is
 //! `<trigger>-text` to the tests.
 //!
+//! U37c4: [`Spec::text_inset`] adds an extra left inset on the trigger's
+//! text only (not the chevron, not the list's options). Chromium draws a
+//! `<select>`'s text 4 px further in than an `<input>`'s with the same
+//! padding (13 px against 9 px at `px-2`); default `0.0` keeps existing
+//! selects at `pad_x`. On [`Spec`] for the same reason as `line_height`.
+//! The chevron is `<trigger>-chevron` and an option's text `<option>-text`
+//! to the tests.
+//!
 //! Accessibility (U22h, U22h3): the trigger is a `ComboBox` (Chromium's
 //! `<select>` role), named by [`Spec::label`] (the page's `<label>`), its
 //! value the selected option's text, `expanded` while the list is open; the
@@ -255,6 +263,9 @@ pub struct Spec {
     /// The trigger's text line, in px (U37c3, [`Spec::line_height`]);
     /// `None`: GPUI's line, as before.
     pub line_height: Option<f32>,
+    /// Extra left inset on the trigger's text only, in px (U37c4,
+    /// [`Spec::text_inset`]); `0.0`: the text starts at `pad_x`, as before.
+    pub text_inset: f32,
 }
 
 impl Spec {
@@ -272,6 +283,7 @@ impl Spec {
             keys: Vec::new(),
             label: None,
             line_height: None,
+            text_inset: 0.,
         }
     }
 
@@ -281,6 +293,15 @@ impl Spec {
     /// centered. The open list keeps its own line.
     pub fn line_height(mut self, line: f32) -> Spec {
         self.line_height = Some(line);
+        self
+    }
+
+    /// Extra left inset on the trigger's text only, in px (U37c4). Chromium
+    /// draws a `<select>`'s text 4 px further in than an `<input>`'s with
+    /// the same padding. The chevron and the open list's options do not
+    /// move.
+    pub fn text_inset(mut self, inset: f32) -> Spec {
+        self.text_inset = inset;
         self
     }
 
@@ -443,8 +464,10 @@ impl PageSelect {
             keys: _,
             label,
             line_height: line,
+            text_inset,
         } = &self.spec;
-        let (open, selected, look, line) = (*open, *selected, *look, *line);
+        let (open, selected, look, line, text_inset) =
+            (*open, *selected, *look, *line, *text_inset);
         let key = |k: Key| {
             let state = self.state.clone();
             let scroll = self.scroll.clone();
@@ -525,6 +548,7 @@ impl PageSelect {
         let muted = h(c.muted);
         let accent = h(c.accent);
         let text_id = format!("{}-text", ids.trigger);
+        let chevron_id = format!("{}-chevron", ids.trigger);
         let text = if look.fit {
             // The widest option sets the width: each option's text in a
             // row of no height under the selected one's.
@@ -540,7 +564,14 @@ impl PageSelect {
         } else {
             div().min_w_0().truncate().child(self.spec.text())
         }
+        // U37c4: opt-in left inset on the trigger's text only.
+        .when(text_inset != 0., |d| d.ml(px(text_inset)))
         .debug_selector(move || text_id);
+        let chevron = div()
+            .size(px(12.))
+            .flex_shrink_0()
+            .debug_selector(move || chevron_id)
+            .child(icon("ChevronDown", 12., muted));
         let trigger = hit(&ids.trigger)
             .role(Role::ComboBox)
             .when_some(label.clone(), |d, l| d.aria_label(l))
@@ -570,7 +601,7 @@ impl PageSelect {
             .when(look.mono, |d| d.font_family(fonts::MONO))
             .cursor_pointer()
             .child(text)
-            .child(icon("ChevronDown", 12., muted))
+            .child(chevron)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _, window, cx| press(view, window, cx)),
@@ -686,12 +717,16 @@ impl PageSelect {
                             trigger_focus.clone(),
                             entity.clone(),
                         );
+                        let opt_text_id = format!("{opt_id}-text");
+                        let opt_text = div()
+                            .debug_selector(move || opt_text_id)
+                            .child(label.clone());
                         list = list.child(
                             hit(&opt_id)
                                 // An option of the popup, never a tab stop; the open
                                 // list holds focus as its ancestor for
                                 // `aria_active_descendant`.
-                                .pressable(Role::ListBoxOption, label.clone(), c.accent)
+                                .pressable(Role::ListBoxOption, label, c.accent)
                                 .tab_stop(false)
                                 .aria_selected(i == active)
                                 .aria_position_in_set(i + 1)
@@ -705,7 +740,7 @@ impl PageSelect {
                                 .cursor_pointer()
                                 .when(i == active, |d| d.bg(panel_2))
                                 .when(Some(i) == selected, |d| d.text_color(h(c.accent)))
-                                .child(label)
+                                .child(opt_text)
                                 .on_mouse_move(move |_, _, cx| {
                                     let mut s = hover.borrow_mut();
                                     if s.core.active != i {
