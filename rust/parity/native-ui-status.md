@@ -12,6 +12,11 @@ On 2026-12-18 the scoped Rust Chromium run for U04r, U05z5 and U07c3b passed all
 `cc-parity-2.1.319-earlier-subagents`, `cc-parity-2.1.301-latex-math` and `cc-parity-2.1.307-voice-stop-notice`.
 Voice capture used synthetic input. The live dictation check remains open.
 
+On 2026-12-18 U12g1 passed all four Chromium tests in `git-file-window` and
+`cc-parity-2.1.316-git-slow-poll` on both backends. The slow-poll locator now requires the worktree row
+because the Open button names the same file. At 320 px, `claudius-git/tests/u12g_view.rs` checks the
+94 px footer and its wrapped buttons. `u12g_pixels.rs` checks the two strips, seam and Refresh cycle.
+
 Statuses:
 - `ported`: a native flow test (`rust/app/crates/*/tests/flow_*.rs`, on the U21b driver) runs the spec's steps and checks its assertions.
 - `covered`: native view, model or golden tests check the spec's assertions. There is no flow test.

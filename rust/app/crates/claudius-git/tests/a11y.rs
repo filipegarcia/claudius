@@ -1100,10 +1100,17 @@ fn f4_and_the_rollback_chord_work_from_a_focused_control() {
 fn tab_scrolls_the_focused_control_into_the_changes_list() {
     let mut app = app();
     let mut ui = open(&mut app);
-    // A short window: the 282 px list has 179 px. (U12g: 34 px taller than
-    // it was, for the commit box's 6 px resize strip and the row its
-    // buttons wrap to at the TS's 320 px panel.)
+    // At 320 px the wrapped footer is 94 px tall (U12g1), leaving
+    // 173 px for the 282 px list in this short window.
     ui.cx.simulate_resize(size(px(1440.), px(454.)));
+    ui.settle();
+    assert_eq!(
+        ui.find("changes-scroll").bounds.unwrap().size.height,
+        px(173.)
+    );
+    // Keep the 179 px viewport for the Tab sequence below. At 173 px
+    // the previous row already needs to scroll by 3 px.
+    ui.cx.simulate_resize(size(px(1440.), px(460.)));
     ui.settle();
     let area = ui.find("changes-scroll").bounds.unwrap();
     assert_eq!(area.size.height, px(179.));
@@ -1153,7 +1160,7 @@ fn tab_scrolls_the_focused_control_into_the_changes_list() {
 // ---- U22k2b: the arrows scroll the selected change into view ---------------
 
 /// The page in a short window, where the changes list (282 px of rows)
-/// has 179 px, and the list's area.
+/// has 139 px, and the list's area.
 fn short(app: &mut TestAppContext) -> (Ui, gpui::Bounds<gpui::Pixels>) {
     let mut ui = open(app);
     ui.cx.simulate_resize(size(px(1440.), px(420.)));

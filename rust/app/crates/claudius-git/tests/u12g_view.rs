@@ -365,6 +365,24 @@ fn w(b: Bounds<Pixels>) -> f32 {
 // ---- U12g: the drag handles -------------------------------------------------
 
 #[test]
+fn the_default_panel_wraps_commit_and_push_onto_its_own_row() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    // Chromium at 320 px: 16 padding + 15 hint + 12 gaps + 26.5 + 24.5.
+    assert_eq!(h(ui.bounds("commit-footer")), 94.);
+    let generate = ui.bounds("commit-generate");
+    let commit = ui.bounds("commit-button");
+    let push = ui.bounds("commit-and-push-button");
+    // 320 px minus the aside border and px-3. Each row is end-aligned.
+    assert_eq!(commit.right(), px(307.));
+    assert_eq!(push.right(), commit.right());
+    assert_eq!(generate.center().y, commit.center().y);
+    // gap-1.5 on each side of the 1 px divider and between rows.
+    assert_eq!(commit.left() - generate.right(), px(13.));
+    assert_eq!(push.top() - generate.bottom(), px(6.));
+}
+
+#[test]
 fn the_commit_box_strip_grows_the_message_and_stores_it_on_release() {
     // CommitBox.tsx:121-160: up grows the text area from its drawn height;
     // `claudius.git.commitBoxHeight` is written when the pointer comes up.

@@ -3142,6 +3142,8 @@ impl GitScreen {
         let panel = h(c.panel);
         // Named by its text, described by its `title`
         // (CommitBox.tsx:413-430).
+        // CommitBox.tsx inherits Tailwind's 1.5 line height. Both button
+        // rows contribute to the footer height at the default panel width.
         let generate = hit("commit-generate")
             .pressable(Role::Button, cb.generate_label(), c.accent)
             .held(can_generate, cx)
@@ -3155,7 +3157,7 @@ impl GitScreen {
             .bg(h(c.panel_2))
             .px(px(10.))
             .py(px(4.))
-            .map(text_px(11., 14.))
+            .map(text_px(11., 16.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(fg)
             .when(!can_generate, |d| d.opacity(0.4))
@@ -3184,7 +3186,7 @@ impl GitScreen {
             .bg(h(c.accent))
             .px(px(12.))
             .py(px(4.))
-            .map(text_px(11., 14.))
+            .map(text_px(11., 16.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(white)
             .when(!can_commit, |d| d.opacity(0.4))
@@ -3218,7 +3220,7 @@ impl GitScreen {
             .bg(combo_bg)
             .px(px(10.))
             .py(px(4.))
-            .map(text_px(11., 14.))
+            .map(text_px(11., 16.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(combo_fg)
             .when(!combo_enabled, |d| d.opacity(0.4))
@@ -3261,6 +3263,7 @@ impl GitScreen {
             .children(error)
             .child(
                 div()
+                    .debug_selector(|| "commit-footer".into())
                     .flex()
                     .flex_wrap()
                     .items_center()
@@ -3274,7 +3277,7 @@ impl GitScreen {
                             .id("commit-hint")
                             .min_w_0()
                             .truncate()
-                            .map(text_px(10., 14.))
+                            .map(text_px(10., 15.))
                             .text_color(muted)
                             .tooltip(tooltip(
                                 "⌘/Ctrl + Enter to commit · add ⇧ to also push".into(),

@@ -76,7 +76,10 @@ test("a slow git status still lands in the Changes list and is never overlapped 
   await page.goto(`/${ws!.id}/git`);
 
   // Before: a 4s poll aborted every 5s answer, so this never rendered.
-  const row = page.getByRole("button", { name: /slow-repo-file\.ts/ });
+  // The adjacent "Open in new window" button also names this file.
+  const row = page
+    .getByRole("button", { name: /slow-repo-file\.ts/ })
+    .and(page.locator(`[data-change-row="worktree:${FIXTURE_PATH}"]`));
   await expect(row).toBeVisible({ timeout: 20_000 });
   const renderedAt = Date.now();
   // Strict Mode's discarded first mount may have started (and aborted) one

@@ -230,49 +230,53 @@ fn a_hovered_or_held_handle_is_lit() {
     let accent = Theme::of(THEME).palette.accent;
     let mut page = page();
 
-    // The commit box's strip: 6 px, a 32 px hairline at its middle.
-    let strip = page.bounds("commit-box-resizer");
-    let (x, y) = (f32::from(strip.center().x), f32::from(strip.top()) + 3.);
-    let off = x - 60.;
-    let rest = page.shot();
-    let (rest_off, rest_line) = (at(&rest, off, y), at(&rest, x, y));
-    assert!(!near(rest_line, rgb8(accent), 8), "{rest_line:?}");
-    let want = over(with_opacity(accent, 30.), rest_off);
-    // Hovered: `hover:bg-[var(--accent)]/30`, the hairline accent.
-    page.hover(point(px(off), strip.center().y));
-    let hovered = page.shot();
-    assert!(
-        near(at(&hovered, off, y), want, 3),
-        "hovered strip: {:?}, want {want:?}",
-        at(&hovered, off, y)
-    );
-    assert!(
-        near(at(&hovered, x, y), rgb8(accent), 3),
-        "hovered hairline"
-    );
-    page.away();
-    assert_eq!(at(&page.shot(), off, y), rest_off);
-    // Held, moved sideways (the box keeps its height, the strip stays).
-    page.down(strip.center(), 1);
-    for dx in [3., 40.] {
-        page.held_move(point(strip.center().x + px(dx), strip.center().y));
+    // CommitBox.tsx and GitConsole.tsx share the 6 px strip and 32 px hairline.
+    page.set(|p| p.console.open = true);
+    for id in ["commit-box-resizer", "git-console-resizer"] {
+        let strip = page.bounds(id);
+        assert_eq!(strip.size.height, px(6.), "{id}");
+        let (x, y) = (f32::from(strip.center().x), f32::from(strip.top()) + 3.);
+        let off = x - 60.;
+        let rest = page.shot();
+        let (rest_off, rest_line) = (at(&rest, off, y), at(&rest, x, y));
+        assert!(!near(rest_line, rgb8(accent), 8), "{rest_line:?}");
+        let want = over(with_opacity(accent, 30.), rest_off);
+        // Hovered: `hover:bg-[var(--accent)]/30`, the hairline accent.
+        page.hover(point(px(off), strip.center().y));
+        let hovered = page.shot();
+        assert!(
+            near(at(&hovered, off, y), want, 3),
+            "hovered strip: {:?}, want {want:?}",
+            at(&hovered, off, y)
+        );
+        assert!(
+            near(at(&hovered, x, y), rgb8(accent), 3),
+            "hovered hairline"
+        );
+        page.away();
+        assert_eq!(at(&page.shot(), off, y), rest_off);
+        // Held, moved sideways (the box keeps its height, the strip stays).
+        page.down(strip.center(), 1);
+        for dx in [3., 40.] {
+            page.held_move(point(strip.center().x + px(dx), strip.center().y));
+        }
+        let held = page.shot();
+        assert!(
+            near(at(&held, off, y), want, 3),
+            "the strip: {:?}, want {want:?}",
+            at(&held, off, y)
+        );
+        assert!(
+            near(at(&held, x, y), rgb8(accent), 3),
+            "the hairline: {:?}",
+            at(&held, x, y)
+        );
+        page.up(point(strip.center().x + px(40.), strip.center().y), 1);
+        page.away();
+        let after = page.shot();
+        assert_eq!(at(&after, off, y), rest_off, "out again");
+        assert_eq!(at(&after, x, y), rest_line);
     }
-    let held = page.shot();
-    assert!(
-        near(at(&held, off, y), want, 3),
-        "the strip: {:?}, want {want:?}",
-        at(&held, off, y)
-    );
-    assert!(
-        near(at(&held, x, y), rgb8(accent), 3),
-        "the hairline: {:?}",
-        at(&held, x, y)
-    );
-    page.up(point(strip.center().x + px(40.), strip.center().y), 1);
-    page.away();
-    let after = page.shot();
-    assert_eq!(at(&after, off, y), rest_off, "out again");
-    assert_eq!(at(&after, x, y), rest_line);
 
     // The seam's `w-1` band (the target's middle 4 px).
     let seam = page.bounds("git-panel-resizer");
@@ -330,6 +334,20 @@ fn the_busy_refresh_turns_between_frames() {
         .filter(|(p, q)| p.0[..3] != q.0[..3])
         .count();
     assert!(moved > 20, "the arrows turned: {moved} pixels changed");
+    // Match Chromium's spin 1s linear infinite. RefreshCw has half-turn
+    // symmetry, so compare adjacent quarter turns and the repeated frame.
+    let mut previous = c.clone();
+    for ms in [500, 750, 1000, 1250] {
+        page.cx.advance_clock(Duration::from_millis(250));
+        page.draw();
+        let next = crop(&page.shot());
+        assert_ne!(next, previous, "stopped at {ms} ms");
+        previous = next;
+    }
+    assert_eq!(
+        previous, c,
+        "the quarter-turn frame repeats after one second"
+    );
 }
 
 #[test]
