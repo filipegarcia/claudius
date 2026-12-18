@@ -229,10 +229,10 @@ fn sweep(
                         UserSegment::Plain { .. } => {}
                     }
                 }
-                if let Some((preview, open)) = &u.peer {
+                if let Some(peer) = &u.peer {
                     let b = must(cx, &format!("peer-{}", u.uuid));
-                    control(&b, Role::Button, preview);
-                    assert_eq!(b.expanded(), Some(*open));
+                    control(&b, Role::Button, &peer.preview);
+                    assert_eq!(b.expanded(), Some(peer.open));
                 }
             }
             Row::Assistant(m) => {

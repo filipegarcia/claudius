@@ -28,6 +28,7 @@ mod ghost;
 pub mod lightbox;
 mod limit_panels;
 mod math_view;
+mod peer_view;
 mod pill_view;
 pub mod pre_wrap;
 mod prompt_actions;
@@ -389,8 +390,12 @@ pub enum RowAction {
     TipShown { id: String, startup_count: f64 },
     /// The overload line's status link (`<a target="_blank">`).
     OpenUrl(String),
-    /// A fork landed: `router.push("/?session=<id>")`.
+    /// A fork landed: `router.push("/?session=<id>")`, or a peer message's
+    /// `↗` link opening a transcript or cross-workspace chat session.
     Navigate(String),
+    /// A peer message's `↗` link jumping to a session in the active workspace
+    /// (`claudius:jump-to-session`, `PeerMessageHeader.tsx:86-90`).
+    JumpToSession(String),
     /// The chat's toast (`showToast`): a fork that failed.
     Toast(String),
 }
@@ -503,6 +508,8 @@ pub struct TranscriptView {
     spin: working_view::Spin,
     /// The prompts' Copy / Restore files / Rewind here (U27).
     acts: prompt_actions::Acts,
+    /// Cross-session peer message sender lookups and `↗` open state (U21p5).
+    peers: peer_view::Peers,
     /// Whether U27's session-backed row actions (Restore files, Rewind
     /// here) are active (false on a resting tab, U23d).
     row_actions_enabled: bool,
@@ -609,6 +616,7 @@ impl TranscriptView {
             spin: Default::default(),
             frames: Default::default(),
             acts: Default::default(),
+            peers: Default::default(),
             row_actions_enabled: true,
             on_row_action: None,
             row_actions: Vec::new(),
@@ -1958,32 +1966,8 @@ impl TranscriptView {
                     .tooltip(tip(title.into())),
             );
         }
-        if let Some((preview, open)) = &u.peer {
-            let key = Toggle::Peer(u.uuid.clone()).key();
-            bubble = bubble.child(
-                div()
-                    .id(SharedString::from(format!("peer-{}", u.uuid)))
-                    .debug_selector(|| "peer-header".into())
-                    // PeerMessageHeader.tsx:129-143: a button named by its
-                    // preview, `aria-expanded`.
-                    .pressable(AxRole::Button, preview.clone(), c.accent)
-                    .disclosure(*open)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        // `stopPropagation`: not the bubble's jump.
-                        cx.stop_propagation();
-                        this.toggle(key.clone(), cx)
-                    }))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .cursor_pointer()
-                    .text_size(px(12.))
-                    .text_color(h(c.muted))
-                    .children(icon("Users", 12., h(c.accent)))
-                    .child(div().min_w_0().child(preview.clone()))
-                    .child(if *open { "▾" } else { "▸" })
-                    .a11y(),
-            );
+        if let Some(peer) = &u.peer {
+            bubble = bubble.child(self.peer_header(u, peer, kind, c, cx));
         }
         for (n, seg) in u.body.iter().enumerate() {
             let el = match seg {

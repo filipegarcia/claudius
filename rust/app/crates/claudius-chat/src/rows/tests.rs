@@ -603,13 +603,14 @@ fn a_peer_message_collapses_to_its_preview_until_clicked() {
     s.messages.push(m.into());
     let t = rows(&s, &opts());
     let p = the_user(&t, "p");
-    assert_eq!(
-        p.peer,
-        Some(("Message from @ana: hello from the other side".into(), false))
-    );
+    let peer = p.peer.as_ref().unwrap();
+    assert_eq!(peer.preview, "Message from @ana: hello from the other side");
+    assert!(!peer.open);
+    assert_eq!(peer.label, "@ana");
+    assert_eq!(peer.from, "uds:/tmp/x");
     assert!(p.body.is_empty() && !p.footer);
     let open = the_user(&rows(&s, &toggled(&[Toggle::Peer("p".into())])), "p");
-    assert_eq!(open.peer.as_ref().map(|p| p.1), Some(true));
+    assert_eq!(open.peer.as_ref().map(|p| p.open), Some(true));
     assert_eq!(open.body.len(), 1);
     assert!(open.footer);
 }
@@ -626,7 +627,7 @@ fn a_peer_without_a_name_is_labelled_by_its_address() {
     });
     s.messages.push(m.into());
     let p = the_user(&rows(&s, &opts()), "p");
-    assert_eq!(p.peer.unwrap().0, "Message from uds:/tmp/x: hi");
+    assert_eq!(p.peer.unwrap().preview, "Message from uds:/tmp/x: hi");
 }
 
 #[test]

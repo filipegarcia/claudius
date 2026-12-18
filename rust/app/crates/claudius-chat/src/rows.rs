@@ -374,6 +374,24 @@ pub enum Fold {
     Expanded,
 }
 
+/// `PeerMessageHeader`: the one-line preview, collapse state, and sender
+/// lookup fields (`PeerMessageHeader.tsx:33-57`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PeerRow {
+    pub preview: String,
+    pub open: bool,
+    /// Display name (`peer.name ?? peer.from`).
+    pub label: String,
+    /// Sender address (`origin.from`).
+    pub from: String,
+    /// Kernel-verified pid of the sending CLI process (`origin.verifiedPeerPid`).
+    pub pid: Option<f64>,
+    /// Per-message id (`origin.msg_id`).
+    pub msg_id: Option<String>,
+    /// Decoded message body — fallback key for finding the sender.
+    pub body: String,
+}
+
 /// `UserMessage`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UserRow {
@@ -383,8 +401,8 @@ pub struct UserRow {
     pub created_at: Option<f64>,
     /// The latest prompt (sticky at the top of its turn in React).
     pub pinned: bool,
-    /// `PeerMessageHeader`: the one-line preview, and whether it's open.
-    pub peer: Option<(String, bool)>,
+    /// `PeerMessageHeader`: the one-line preview, collapse state, and lookup key.
+    pub peer: Option<PeerRow>,
     pub goal_badge: bool,
     pub suggested_badge: bool,
     /// The body; empty while a peer message is collapsed.
@@ -1968,15 +1986,20 @@ fn user_row(
     let segments = text::bash_segments(&text);
     let has_bash = segments.iter().any(|s| matches!(s, Segment::Bash { .. }));
     let pure_bash = has_bash && segments.iter().all(|s| matches!(s, Segment::Bash { .. }));
-    let peer_label = m
-        .peer
-        .as_ref()
-        .map(|p| p.name.clone().unwrap_or_else(|| p.from.clone()));
-    let peer = peer_label.filter(|_| !pure_bash).map(|label| {
+    let peer = m.peer.as_ref().filter(|_| !pure_bash).map(|p| {
+        let label = p.name.clone().unwrap_or_else(|| p.from.clone());
         let open = toggled(opts, Toggle::Peer(m.uuid.clone()));
-        (text::peer_preview(&label, &text), open)
+        PeerRow {
+            preview: text::peer_preview(&label, &text),
+            open,
+            label,
+            from: p.from.clone(),
+            pid: p.pid,
+            msg_id: p.msg_id.clone(),
+            body: text.clone(),
+        }
     });
-    let show_body = peer.as_ref().is_none_or(|(_, open)| *open);
+    let show_body = peer.as_ref().is_none_or(|p| p.open);
     let images: &[claudius_client::AttachedImage] = m.images.as_deref().unwrap_or_default();
     let inline = |seg: &str, b: &mut RowBuilder, n: usize| -> UserSegment {
         // `InlineUserText` (`UserMessage.tsx:240-334`): a token naming an

@@ -24,6 +24,7 @@ pub mod markdown;
 pub mod markdown_a11y;
 pub mod math;
 pub mod message_actions;
+pub mod peer_source;
 pub mod prepass;
 pub mod rate_limit;
 pub mod rows;

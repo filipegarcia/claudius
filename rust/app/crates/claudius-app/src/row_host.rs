@@ -97,6 +97,7 @@ pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Co
     view.update(cx, |v, cx| {
         v.set_tip_context(ctx, cx);
         v.set_row_actions_enabled(live, cx);
+        v.set_workspace_id(workspace, cx);
     });
 }
 
@@ -167,6 +168,14 @@ pub(crate) fn on_row_action(shell: WeakEntity<Shell>) -> RowActionHandler {
                         s.page_gone();
                     }
                     s.open_url(&href, cx)
+                });
+            }),
+            RowAction::JumpToSession(session_id) => cx.defer(move |cx| {
+                let _ = shell.update(cx, |s, cx| {
+                    if s.live_chat().is_some_and(|c| c.is_resting()) {
+                        return;
+                    }
+                    s.update_state(cx, |st| st.select_tab(&session_id));
                 });
             }),
             RowAction::Toast(text) => cx.defer(move |cx| {
