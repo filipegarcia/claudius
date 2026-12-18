@@ -34,6 +34,9 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {
+    "model": "claude-opus-4-5"
+   },
    "ready": [
     {
      "type": "ready",
@@ -75,6 +78,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -116,6 +120,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -157,6 +162,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -196,6 +202,9 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {
+    "model": 5
+   },
    "ready": [
     {
      "type": "ready",
@@ -234,6 +243,9 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {
+    "model": 0
+   },
    "ready": [
     {
      "type": "ready",
@@ -281,6 +293,13 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {
+    "model": [
+     "claude-opus-4-5",
+     null,
+     5
+    ]
+   },
    "ready": [
     {
      "type": "ready",
@@ -324,6 +343,11 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {
+    "model": {
+     "a": 1
+    }
+   },
    "ready": [
     {
      "type": "ready",
@@ -364,6 +388,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -397,6 +422,7 @@
    "flags": null,
    "initConfig": null,
    "restrictedEnv": null,
+   "listed": null,
    "ready": [],
    "rejections": [],
    "settings": null,
@@ -429,6 +455,9 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {
+    "model": 5
+   },
    "ready": [
     {
      "type": "ready",
@@ -459,6 +488,7 @@
    "flags": null,
    "initConfig": null,
    "restrictedEnv": null,
+   "listed": null,
    "ready": [],
    "rejections": [],
    "settings": null,
@@ -487,6 +517,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -524,6 +555,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -559,6 +591,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -599,6 +632,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -636,6 +670,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -675,6 +710,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -712,6 +748,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -754,6 +791,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -795,6 +833,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -834,6 +873,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -873,6 +913,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -912,6 +953,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -951,6 +993,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": "1",
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -989,6 +1032,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -1027,6 +1071,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -1063,6 +1108,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -1099,6 +1145,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -1135,6 +1182,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -1173,6 +1221,7 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {},
    "ready": [
     {
      "type": "ready",
@@ -1199,6 +1248,7 @@
    "flags": null,
    "initConfig": null,
    "restrictedEnv": null,
+   "listed": null,
    "ready": [],
    "rejections": [],
    "settings": null,
@@ -1220,6 +1270,7 @@
    "flags": null,
    "initConfig": null,
    "restrictedEnv": null,
+   "listed": null,
    "ready": [],
    "rejections": [],
    "settings": null,
@@ -1239,6 +1290,7 @@
    "flags": null,
    "initConfig": null,
    "restrictedEnv": null,
+   "listed": null,
    "ready": [],
    "rejections": [],
    "settings": "{\n  \"advisorModel\": \"opus\"\n}\n",
@@ -1273,6 +1325,11 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {
+    "model": [
+     "fable"
+    ]
+   },
    "ready": [
     {
      "type": "ready",
@@ -1314,6 +1371,9 @@
     "planModeInstructions": null
    },
    "restrictedEnv": null,
+   "listed": {
+    "model": "claude-opus-4-5"
+   },
    "ready": [
     {
      "type": "ready",

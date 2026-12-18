@@ -200,13 +200,15 @@ async fn list(State(app): State<AppState>, RawQuery(q): RawQuery) -> Response {
         .into_iter()
         .filter(|s| filter.as_ref().is_none_or(|f| *f == s.cwd))
         .map(|s| {
-            // `model: s.model` (left out while unset), then the account the
-            // session is pinned to, each only when it's a non-empty string.
+            // `model: s.model` as the body or a switch gave it (left out
+            // while unset), then the account the session is pinned to, each
+            // only when it's a non-empty string.
             let mut row = Map::new();
             row.insert("id".into(), json!(s.id));
             row.insert("cwd".into(), json!(s.cwd));
-            if let Some(m) = s.model() {
-                row.insert("model".into(), json!(m));
+            let model = s.model_value();
+            if !model.is_null() {
+                row.insert("model".into(), model);
             }
             row.insert("title".into(), json!(s.title()));
             row.insert("createdAt".into(), json!(s.created_at));

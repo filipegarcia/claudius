@@ -30,6 +30,8 @@
 //   and `fallbackModel` raw). The rest of the buffer depends on how far the
 //   CLI got before the route returned, which is not what this fixture is
 //   about;
+// - `listed`: the session's `GET /api/sessions` row cut to its `model` key
+//   (`{}` when the row leaves it out), or null when no session was made;
 // - `rejections`: promise rejections nothing handled (Next only logs them).
 // A body whose option throws when `start()` reads it (`.trim()` on a
 // non-string `planModeInstructions`, `.includes` on a non-string `model`
@@ -383,6 +385,14 @@ for (const [i, c] of CASES.entries()) {
     unsubscribe();
   }
   const env = cwd ? JSON.parse(readText(join(cwd, "env.json")) ?? "null") : null;
+  // `GET /api/sessions` lists `model: s.model` as JSON prints it: the raw
+  // value, the key left out only for `undefined`.
+  let listed = null;
+  if (id) {
+    const rows = await (await route.GET(new Request("http://localhost/api/sessions"))).json();
+    const row = rows.find((r) => r.id === id);
+    listed = row ? ("model" in row ? { model: row.model } : {}) : null;
+  }
   await settleFile(settingsFile);
   let response = norm(text);
   if (id) response = response.split(id).join("$ID");
@@ -394,6 +404,7 @@ for (const [i, c] of CASES.entries()) {
     flags: argv ? JSON.parse(norm(JSON.stringify(flagsOf(argv))).split(id ?? "$ID").join("$ID")) : null,
     initConfig: cwd ? initConfigOf(join(cwd, "control.log")) : null,
     restrictedEnv: env ? env.CLAUDE_CODE_RESTRICTED ?? null : null,
+    listed,
     ready: JSON.parse(
       norm(JSON.stringify(events.filter((e) => e.type === "ready" || e.type === "error")))
         .split(id ?? "$ID")

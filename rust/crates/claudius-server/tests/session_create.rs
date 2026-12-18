@@ -292,6 +292,26 @@ fn create_body_types_match_the_ts() {
             "{name}: the route's own ready last"
         );
         assert_eq!(Value::Array(ready), case["ready"], "{name}: ready events");
+        // The list row's `model` (U21c1b): the raw value, no key for none.
+        let (_, rows) = http(server.port, "GET", "/api/sessions", "");
+        let rows: Value = serde_json::from_str(&rows).unwrap();
+        let listed = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == json!(id))
+            .map(|r| {
+                let mut cut = Map::new();
+                if let Some(m) = r.get("model") {
+                    cut.insert("model".into(), m.clone());
+                }
+                Value::Object(cut)
+            });
+        assert_eq!(
+            listed.unwrap_or(Value::Null),
+            case["listed"],
+            "{name}: GET /api/sessions model"
+        );
         http(
             server.port,
             "POST",
