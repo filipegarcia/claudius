@@ -29,6 +29,7 @@
 use std::sync::Arc;
 
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
+use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::base::TestTextExt as _;
@@ -39,8 +40,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, ElementId, Entity, EventEmitter,
     FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
-    Subscription, Window, div, px,
+    ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, Styled, Subscription,
+    Window, div, px,
 };
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
@@ -740,9 +741,9 @@ fn tag(d: Div, selector: String) -> Div {
     d.debug_selector(move || selector.clone())
 }
 
-/// `uppercase`.
-fn upper(s: &str) -> SharedString {
-    s.to_uppercase().into()
+/// `uppercase tracking-wide` (every upper-cased heading and label on the page).
+fn upper(s: &str) -> Tracked {
+    tracked(s.to_uppercase(), TRACKING_WIDE)
 }
 
 /// A checkbox (`h-3 w-3`, the accent when checked).
@@ -884,7 +885,7 @@ impl Render for HooksScreen {
             for s in &cat.visible {
                 list = list.child(self.event_row(p, s, &c, cx));
             }
-            let heading = upper(cat.category.label());
+            let heading = cat.category.label().to_uppercase();
             inner = inner.child(
                 tag(div(), format!("hooks-category-{}", cat.category.id()))
                     .mb(px(20.))
@@ -895,7 +896,7 @@ impl Render for HooksScreen {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(h(c.muted))
                             .test_text(heading.clone())
-                            .child(heading),
+                            .child(tracked(heading, TRACKING_WIDE)),
                     )
                     .child(list),
             );
