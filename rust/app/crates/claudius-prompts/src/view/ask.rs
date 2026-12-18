@@ -409,6 +409,7 @@ impl AskView {
             .px(px(16.))
             .py(px(12.))
             .text_size(px(12.))
+            .line_height(gpui_kit::relative(4. / 3.))
             .child(
                 div()
                     .rounded(px(6.))
@@ -536,6 +537,7 @@ impl AskView {
             intro = intro.child(
                 caps(q.header.clone(), &c)
                     .text_size(px(10.))
+                    .line_height(px(15.))
                     .font_weight(FontWeight::MEDIUM)
                     .mb(px(4.))
                     .debug_selector(|| "ask-question-header".into()),
@@ -545,6 +547,7 @@ impl AskView {
             div()
                 .debug_selector(|| "ask-question".into())
                 .text_size(px(14.))
+                .line_height(px(19.25))
                 .font_weight(FontWeight::MEDIUM)
                 .child(q.question.clone()),
         );
@@ -557,6 +560,7 @@ impl AskView {
                     .items_center()
                     .gap(px(6.))
                     .text_size(px(11.))
+                    .line_height(px(16.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(green)
                     .children(icon("CheckSquare", 12., green))
@@ -597,12 +601,23 @@ impl AskView {
                         div()
                             .min_w_0()
                             .flex_1()
-                            .child(div().text_size(px(14.)).truncate().child(opt.label.clone()))
+                            .child(
+                                div()
+                                    .debug_selector(move || format!("ask-option-label-{i}"))
+                                    .text_size(px(14.))
+                                    .line_height(px(20.))
+                                    .truncate()
+                                    .child(opt.label.clone()),
+                            )
                             .when(!opt.description.is_empty(), |d| {
                                 d.child(
                                     div()
+                                        .debug_selector(move || {
+                                            format!("ask-option-description-{i}")
+                                        })
                                         .mt(px(2.))
                                         .text_size(px(11.))
+                                        .line_height(px(15.125))
                                         .text_color(h(c.muted))
                                         .child(opt.description.clone()),
                                 )
@@ -610,6 +625,7 @@ impl AskView {
                     )
                     .child(
                         div()
+                            .debug_selector(move || format!("ask-option-kbd-{i}"))
                             .ml(px(8.))
                             .mt(px(2.))
                             .flex_none()
@@ -620,6 +636,7 @@ impl AskView {
                             .px(px(4.))
                             .font_family(claudius_gpui_theme::fonts::MONO)
                             .text_size(px(10.))
+                            .line_height(px(15.))
                             .text_color(h(c.muted))
                             .child(format!("{}", i + 1)),
                     )
@@ -667,11 +684,19 @@ impl AskView {
                     div()
                         .min_w_0()
                         .flex_1()
-                        .child(div().text_size(px(14.)).child("Other"))
                         .child(
                             div()
+                                .debug_selector(|| "ask-option-other-label".into())
+                                .text_size(px(14.))
+                                .line_height(px(20.))
+                                .child("Other"),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(|| "ask-option-other-description".into())
                                 .mt(px(2.))
                                 .text_size(px(11.))
+                                .line_height(px(15.125))
                                 .text_color(h(c.muted))
                                 .child("Provide your own answer"),
                         ),
@@ -719,12 +744,17 @@ impl AskView {
                     .p(px(16.))
                     .child(
                         div()
+                            .debug_selector(|| "ask-other-header".into())
                             .mb(px(8.))
                             .flex()
                             .items_center()
                             .gap(px(8.))
                             .children(icon("Pencil", 12., h(c.muted)))
-                            .child(caps("Your answer", &c).text_size(px(10.))),
+                            .child(
+                                caps("Your answer", &c)
+                                    .text_size(px(10.))
+                                    .line_height(px(15.)),
+                            ),
                     )
                     .children(self.other_box("ask-other-input", 180.))
                     .into_any_element(),
@@ -748,13 +778,16 @@ impl AskView {
                     pane = pane.child(
                         caps(format!("Preview \u{00B7} {label}"), &c)
                             .text_size(px(10.))
+                            .line_height(px(15.))
                             .mb(px(8.))
                             .debug_selector(|| "ask-preview-label".into()),
                     );
                 }
                 pane = pane.child(match content {
                     PreviewContent::None => div()
+                        .debug_selector(|| "ask-preview-empty".into())
                         .text_size(px(11.))
+                        .line_height(px(16.5))
                         .italic()
                         .text_color(h(c.muted))
                         .child("No preview for this option.")
@@ -812,6 +845,7 @@ impl AskView {
                                             .p(px(12.))
                                             .font_family(claudius_gpui_theme::fonts::MONO)
                                             .text_size(px(12.))
+                                            .line_height(px(19.5))
                                             .whitespace_nowrap()
                                             .children(
                                                 text.split('\n')
@@ -887,6 +921,7 @@ impl AskView {
             .px(px(16.))
             .py(px(8.))
             .text_size(px(12.))
+            .line_height(px(16.))
             .child(
                 div()
                     .debug_selector(|| "ask-hint".into())
@@ -942,6 +977,7 @@ impl Render for AskView {
                     .px(px(16.))
                     .py(px(6.))
                     .text_size(px(12.))
+                    .line_height(gpui_kit::relative(4. / 3.))
                     .children(icon("Wrench", 14., h(c.accent)))
                     .child(
                         div()

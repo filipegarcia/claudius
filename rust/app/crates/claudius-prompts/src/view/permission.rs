@@ -202,8 +202,10 @@ impl Render for PermissionView {
         if let Some(d) = &card.description {
             head = head.child(
                 div()
+                    .debug_selector(|| "permission-description".into())
                     .mt(px(4.))
                     .text_size(px(12.))
+                    .line_height(px(16.))
                     .text_color(h(c.muted))
                     .child(d.clone()),
             );

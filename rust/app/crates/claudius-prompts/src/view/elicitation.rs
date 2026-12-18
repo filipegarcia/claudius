@@ -475,8 +475,10 @@ impl Render for ElicitationView {
                     )
                     .children(card.description.clone().map(|d| {
                         div()
+                            .debug_selector(|| "mcp-elicitation-description".into())
                             .mt(px(4.))
                             .text_size(px(12.))
+                            .line_height(px(16.))
                             .text_color(h(c.muted))
                             .child(d)
                     })),
