@@ -578,6 +578,67 @@ fn a_running_call_pulses_until_its_result_lands() {
 }
 
 #[test]
+fn a_running_calls_elapsed_time_has_its_title_as_a_tooltip() {
+    // ToolCall.tsx:341 (U22f4c): its `title`, which the native time
+    // lacked, shows on a hover.
+    let mut app = app();
+    let mut s = Script::new("run", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Run the tests.");
+    s.running(true);
+    s.tool("msg_1", "toolu_1", "Bash", json!({"command": "cargo test"}));
+    let src = source("run", &s.lines());
+    let (view, cx) = open(&mut app, &src, "run", 800.);
+    let CallStatus::Running {
+        since: Some(since), ..
+    } = status(&view, cx, "toolu_1")
+    else {
+        panic!("running with a start")
+    };
+    update(&view, cx, |v, cx| v.set_now(since + 5_400., cx));
+    let tooltip = "tooltip: Time since this tool call started";
+    assert!(!drawn(cx, tooltip));
+    let at = bounds(cx, "tool-call-elapsed:5s");
+    cx.simulate_mouse_move(at.center(), None, Modifiers::none());
+    settle(cx);
+    cx.executor().advance_clock(Duration::from_millis(600));
+    settle(cx);
+    assert!(drawn(cx, tooltip));
+}
+
+#[test]
+fn the_working_rows_spinner_and_a_calls_pulse_share_one_frame_budget() {
+    // U27a1: the working row mounts with the turn, the call's dot some
+    // frames later. Each on a timer of its own, they would run out of
+    // step and draw the transcript twice as often; on the view's one
+    // timer, two animations cost what one does.
+    let mut app = app();
+    let mut s = Script::new("run", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Run the tests.");
+    s.running(true);
+    let history = s.take();
+    s.tool("msg_1", "toolu_1", "Bash", json!({"command": "cargo test"}));
+    let src = FixtureTranscripts::new();
+    src.insert_streaming("run", &history, s.lines());
+    let src = Arc::new(src);
+    let (view, cx) = open(&mut app, &src, "run", 800.);
+    assert!(drawn(cx, "working-row-spinner"));
+    assert!(!drawn(cx, "tool-call-pulse"));
+    let n = redraws(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} redraws while spinning");
+    // The call arrives 20 ms into the spinner's frame.
+    cx.executor().advance_clock(Duration::from_millis(20));
+    settle(cx);
+    while src.advance("run") {}
+    settle(cx);
+    assert!(drawn(cx, "tool-call-pulse"));
+    assert!(drawn(cx, "working-row-spinner"));
+    let n = redraws(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} redraws while both animate");
+}
+
+#[test]
 fn a_settled_transcript_has_no_pulse() {
     let mut app = app();
     let src = source(

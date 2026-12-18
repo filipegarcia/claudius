@@ -135,6 +135,31 @@ fn stats(view: &Entity<TranscriptView>, vcx: &mut VisualTestContext) -> A11yStat
     view.read_with(vcx, |v, _| v.a11y_stats())
 }
 
+/// The plans of the chrome's texts that showed so far (U22f4a: the working
+/// row's line and tip, a streaming reply's "streaming…"). Each text stays
+/// the same, so each was built once, as it first showed.
+fn chrome_plans(view: &Entity<TranscriptView>, vcx: &mut VisualTestContext) -> usize {
+    view.read_with(vcx, |v, _| {
+        let mut keys = vec!["working/label".to_owned(), "working/tip".to_owned()];
+        for r in &v.transcript().rows {
+            if let Row::Assistant(m) = r {
+                keys.push(format!("head:{}/streaming", m.uuid));
+            }
+        }
+        keys.iter().filter(|k| v.a11y_plan(k).is_some()).count()
+    })
+}
+
+/// [`stats`] of the text blocks alone: less the chrome's plans.
+fn block_stats(view: &Entity<TranscriptView>, vcx: &mut VisualTestContext) -> A11yStats {
+    let (s, chrome) = (stats(view, vcx), chrome_plans(view, vcx));
+    A11yStats {
+        live: s.live - chrome,
+        built: s.built - chrome,
+        ..s
+    }
+}
+
 /// Every drawn text block's plan is the plan of the text it shows.
 fn assert_plans_current(view: &Entity<TranscriptView>, vcx: &mut VisualTestContext) -> usize {
     view.read_with(vcx, |v, _| {
@@ -177,8 +202,9 @@ fn a_blocks_nodes_are_built_when_its_text_changes_and_not_otherwise() {
     draw(vcx);
 
     // The three blocks on screen (the first prompt, its reply, the second
-    // prompt), each built once.
-    let first = stats(&view, vcx);
+    // prompt), each built once. (The working row's texts are built too.)
+    assert_eq!(chrome_plans(&view, vcx), 2);
+    let first = block_stats(&view, vcx);
     assert_eq!((first.live, first.built), (3, 3));
     assert_eq!(assert_plans_current(&view, vcx), 3);
     let prompt = view.read_with(vcx, |v, _| text_blocks(v)[2].0.clone());
@@ -198,7 +224,7 @@ fn a_blocks_nodes_are_built_when_its_text_changes_and_not_otherwise() {
     draw(vcx);
     view.update(vcx, |v, cx| v.set_now(DEMO_START_MS + 9e6, cx));
     draw(vcx);
-    let idle = stats(&view, vcx);
+    let idle = block_stats(&view, vcx);
     assert_eq!((idle.live, idle.built), (3, 3));
     assert!(idle.reused >= first.reused + 15, "{idle:?} after {first:?}");
 
@@ -209,7 +235,7 @@ fn a_blocks_nodes_are_built_when_its_text_changes_and_not_otherwise() {
     while src.advance("s") {
         draw(vcx);
         let reply = view.read_with(vcx, |v, _| text_blocks(v).get(3).cloned());
-        let now = stats(&view, vcx);
+        let now = block_stats(&view, vcx);
         let grew = reply.as_ref().map(|r| &r.1) != last_text.as_ref();
         if grew {
             deltas += 1;
@@ -222,7 +248,8 @@ fn a_blocks_nodes_are_built_when_its_text_changes_and_not_otherwise() {
         assert_plans_current(&view, vcx);
     }
     assert!(deltas > 15, "the reply streamed in {deltas} deltas");
-    assert_eq!(stats(&view, vcx).live, 4);
+    assert_eq!(chrome_plans(&view, vcx), 3, "and its \"streaming…\"");
+    assert_eq!(block_stats(&view, vcx).live, 4);
     assert_eq!(assert_plans_current(&view, vcx), 4);
 
     // The finished reply's nodes: the heading first, and its link.

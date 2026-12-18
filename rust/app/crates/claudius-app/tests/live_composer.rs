@@ -72,6 +72,18 @@ fn composer(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<(Option
     })
 }
 
+/// Whether the composer's box has the focus.
+fn box_focused(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, cx| {
+        let c = shell.read(cx).composer().expect("the composer");
+        c.read(cx)
+            .editor()
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window)
+    })
+}
+
 fn transcript_has(st: &ChatState, text: &str) -> bool {
     format!("{:?}", st.messages).contains(text)
 }
@@ -113,15 +125,7 @@ fn the_composer_drives_the_live_chat() {
     assert!(cx.debug_bounds("transcript").is_some());
     // The box took focus as the session became ready (U07f,
     // PromptInput.tsx:484): typing needs no click.
-    let focused = cx.update(|window, cx| {
-        let c = shell.read(cx).composer().expect("the composer");
-        c.read(cx)
-            .editor()
-            .read(cx)
-            .focus_handle(cx)
-            .is_focused(window)
-    });
-    assert!(focused, "the box has focus");
+    assert!(box_focused(&shell, cx), "the box has focus");
 
     // ── a typed prompt goes out through the chat; the box clears and the
     // send's promise settles (nothing left waiting)
@@ -208,6 +212,18 @@ fn the_composer_drives_the_live_chat() {
         (transcript_has(&st, "permission:allow") && !st.pending).then_some(())
     });
     assert!(cx.debug_bounds("permission-modal").is_none());
+    // The press on Allow took the focus (Chromium focuses a clicked
+    // `<button>`, PermissionPrompt.tsx:312-313; natively since U22l), and
+    // the card unmounted with it. Nothing gives the box the focus back
+    // (PromptInput.tsx:484-511 refocuses it when the session changes or
+    // becomes ready), so the next prompt starts with a click in the box, as
+    // in the React UI (I40).
+    assert!(
+        !box_focused(&shell, cx),
+        "the press on Allow took the focus"
+    );
+    click(cx, "composer-input");
+    assert!(box_focused(&shell, cx), "a click in the box focuses it");
 
     // ── Stop interrupts a running turn: the CLI gets the `interrupt`
     // control request (the fake CLI answers it and lets its scripted turn

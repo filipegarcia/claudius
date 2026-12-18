@@ -46,6 +46,15 @@
 //! without `w-full`, as wide as its widest option, as the browser sizes
 //! it).
 //!
+//! U37c3: [`Spec::line_height`] sets the trigger's text line. Chromium
+//! draws a `<select>`'s line `normal` whatever its `line-height` says (16
+//! px for Geist at 12 px), where GPUI's own line is 1.618 times the text;
+//! without it the trigger keeps GPUI's line, as before. It is on the
+//! [`Spec`], not the [`Look`]: pages build their `Look` as a full struct
+//! literal (claudius-plugins' `MARKET_SELECT` and `OPTION_SELECT`
+//! `const`s), which a new field would break. The trigger's text is
+//! `<trigger>-text` to the tests.
+//!
 //! Accessibility (U22h, U22h3): the trigger is a `ComboBox` (Chromium's
 //! `<select>` role), named by [`Spec::label`] (the page's `<label>`), its
 //! value the selected option's text, `expanded` while the list is open; the
@@ -243,6 +252,9 @@ pub struct Spec {
     /// The accessible name: the page's `<label>` for the select
     /// ([`Spec::label`]).
     pub label: Option<SharedString>,
+    /// The trigger's text line, in px (U37c3, [`Spec::line_height`]);
+    /// `None`: GPUI's line, as before.
+    pub line_height: Option<f32>,
 }
 
 impl Spec {
@@ -259,7 +271,17 @@ impl Spec {
             look: Look::default(),
             keys: Vec::new(),
             label: None,
+            line_height: None,
         }
+    }
+
+    /// The trigger's text on a `line` px line (U37c3), as Chromium draws
+    /// a `<select>`'s (`normal`: 16 px for Geist at 12 px). In a trigger
+    /// taller than its padding and the line ([`Look::height`]) the line is
+    /// centered. The open list keeps its own line.
+    pub fn line_height(mut self, line: f32) -> Spec {
+        self.line_height = Some(line);
+        self
     }
 
     /// The select's accessible name (its `<label>`'s text).
@@ -420,8 +442,9 @@ impl PageSelect {
             look,
             keys: _,
             label,
+            line_height: line,
         } = &self.spec;
-        let (open, selected, look) = (*open, *selected, *look);
+        let (open, selected, look, line) = (*open, *selected, *look, *line);
         let key = |k: Key| {
             let state = self.state.clone();
             let scroll = self.scroll.clone();
@@ -501,6 +524,7 @@ impl PageSelect {
         };
         let muted = h(c.muted);
         let accent = h(c.accent);
+        let text_id = format!("{}-text", ids.trigger);
         let text = if look.fit {
             // The widest option sets the width: each option's text in a
             // row of no height under the selected one's.
@@ -515,7 +539,8 @@ impl PageSelect {
             col
         } else {
             div().min_w_0().truncate().child(self.spec.text())
-        };
+        }
+        .debug_selector(move || text_id);
         let trigger = hit(&ids.trigger)
             .role(Role::ComboBox)
             .when_some(label.clone(), |d, l| d.aria_label(l))
@@ -539,6 +564,9 @@ impl PageSelect {
             .py(px(look.pad_y))
             .when_some(look.height, |d, hh| d.h(px(hh)))
             .text_size(px(look.text_size))
+            // U37c3: the trigger's line; the list is the root's child, not
+            // the trigger's, so its options keep theirs.
+            .when_some(line, |d, l| d.line_height(px(l)))
             .when(look.mono, |d| d.font_family(fonts::MONO))
             .cursor_pointer()
             .child(text)

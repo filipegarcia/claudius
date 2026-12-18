@@ -48,10 +48,6 @@ pub const ALIASES: &[(&str, &str)] = &[
     // The Sessions page's account badge on a row (app/sessions/page.tsx)
     // is claudius-app/src/sessions/view.rs's per-row selector.
     ("session-account", "session-account-{n}"),
-    // ChatSurface.tsx's `session.createError` banner (:2416) is the empty
-    // chat's `chat-create-error` (claudius-app/src/screens.rs). Its other
-    // `session-error`, the chat's error list (:2832), isn't built (U26).
-    ("session-error", "chat-create-error"),
     // The Sessions page's rows (app/sessions/page.tsx) are
     // claudius-app/src/sessions/view.rs's per-index selectors.
     ("session-row", "session-row-{n}"),

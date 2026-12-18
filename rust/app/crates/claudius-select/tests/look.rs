@@ -1,8 +1,8 @@
 //! What U37a added for the remaining pages' selects, in a headless window
 //! (`TestAppContext`, CoreText): options named by their keys (an
 //! `<option>`'s `value`) rather than their text, a select as wide as its
-//! widest option (one without `w-full`), and the text size. macOS (the
-//! CoreText text system).
+//! widest option (one without `w-full`), and the text size; U37c3's
+//! trigger text line. macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -31,6 +31,9 @@ struct Host {
     kind: usize,
     kind_open: bool,
     small: bool,
+    /// U37c3: both triggers' text line, and the scope trigger's height.
+    line: Option<f32>,
+    height: Option<f32>,
     scope_select: Option<PageSelect>,
     kind_select: Option<PageSelect>,
     answers: Vec<(&'static str, Answer)>,
@@ -57,10 +60,14 @@ impl Host {
 
 impl Render for Host {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let scope = Spec::new(Ids::new("scope"), SCOPES, Some(self.scope))
+        let mut scope = Spec::new(Ids::new("scope"), SCOPES, Some(self.scope))
             .keys(KEYS)
-            .open(self.scope_open);
-        let kind = Spec::new(Ids::new("kind"), TYPES, Some(self.kind))
+            .open(self.scope_open)
+            .look(Look {
+                height: self.height,
+                ..Look::default()
+            });
+        let mut kind = Spec::new(Ids::new("kind"), TYPES, Some(self.kind))
             .open(self.kind_open)
             .look(Look {
                 fit: true,
@@ -68,6 +75,10 @@ impl Render for Host {
                 pad_y: 4.,
                 ..Look::default()
             });
+        if let Some(line) = self.line {
+            scope = scope.line_height(line);
+            kind = kind.line_height(line);
+        }
         sync(&mut self.scope_select, Some(scope), cx);
         sync(&mut self.kind_select, Some(kind), cx);
         let s = self.scope_select.as_ref().unwrap().render(
@@ -112,6 +123,8 @@ fn open(app: &mut TestAppContext) -> Ui {
                     kind: 0,
                     kind_open: false,
                     small: false,
+                    line: None,
+                    height: None,
                     scope_select: None,
                     kind_select: None,
                     answers: Vec::new(),
@@ -249,4 +262,62 @@ fn spec_option_ids_follow_the_keys_or_the_text() {
         (d.text_size, d.on_panel, d.focus_accent, d.fit),
         (12., false, false, false)
     );
+}
+
+/// U37c3: `Spec::line_height` sets the trigger's text line. Without it the
+/// text keeps GPUI's line (1.618 times the text), as before. Chromium draws
+/// a `<select>`'s line `normal` (16 px for Geist at 12 px) whatever its CSS
+/// says, so a page that sets it gets the browser's box: the default
+/// `px-2 py-1.5 text-xs` trigger is 1 + 6 + 16 + 6 + 1 = 30 px, and in a
+/// taller box (Memory's 32 px, `Look::height`) the line is centered. The
+/// open list keeps its own line.
+#[test]
+fn a_line_height_sets_the_trigger_s_text_line() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    // `(text's top in the trigger, text's height, trigger's height)`.
+    let line = |ui: &mut Ui, id: &str| {
+        let trigger = ui.bounds(id);
+        let text = ui.bounds(&format!("{id}-text"));
+        (
+            f32::from(text.top() - trigger.top()),
+            f32::from(text.size.height),
+            f32::from(trigger.size.height),
+        )
+    };
+    // GPUI's line: 1.618 * 12 = 19.42 px, rounded up to the 2x device
+    // pixel.
+    assert_eq!(line(&mut ui, "scope"), (7., 19.5, 33.5));
+    assert_eq!(line(&mut ui, "kind"), (5., 19.5, 29.5));
+    ui.click("scope");
+    let option = ui.bounds("scope-option-user").size.height;
+    ui.click("scope");
+
+    ui.update(|h| h.line = Some(16.));
+    assert_eq!(line(&mut ui, "scope"), (7., 16., 30.));
+    // The fitted select too (`py-1`): 1 + 4 + 16 + 4 + 1.
+    assert_eq!(line(&mut ui, "kind"), (5., 16., 26.));
+    // The list's options keep their line.
+    ui.click("scope");
+    assert_eq!(ui.bounds("scope-option-user").size.height, option);
+    ui.click("scope");
+
+    // A taller box centers the line: 1 + 6 + 1 above it, 1 + 6 + 1 under.
+    ui.update(|h| h.height = Some(32.));
+    assert_eq!(line(&mut ui, "scope"), (8., 16., 32.));
+
+    // Another line.
+    ui.update(|h| {
+        h.height = None;
+        h.line = Some(20.);
+    });
+    assert_eq!(line(&mut ui, "scope"), (7., 20., 34.));
+
+    // And back to GPUI's.
+    ui.update(|h| h.line = None);
+    assert_eq!(line(&mut ui, "scope"), (7., 19.5, 33.5));
+
+    let spec = Spec::new(Ids::new("x"), TYPES, None);
+    assert_eq!(spec.line_height, None);
+    assert_eq!(spec.line_height(16.).line_height, Some(16.));
 }

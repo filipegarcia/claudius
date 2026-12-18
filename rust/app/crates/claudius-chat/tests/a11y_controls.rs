@@ -952,3 +952,74 @@ fn jump_pill_switches_to_pending_question_and_jumps_on_click_and_keyboard() {
     control(&back);
     assert_eq!(back.bounds, cx.debug_bounds("jump-to-latest"));
 }
+
+/// How many times `view` notified (each one a redraw) over `ms` of the
+/// test clock, in 10 ms steps (as `cards.rs`'s).
+fn redraws(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, ms: u64) -> usize {
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let c = count.clone();
+    let sub = cx.update(|_, cx| {
+        cx.observe(view, move |_, _| {
+            c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        })
+    });
+    for _ in 0..ms / 10 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(10));
+        settle(cx);
+    }
+    drop(sub);
+    count.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// U27a1 on the pending-question dot (ported with U22f4 onto HEAD): it asks
+/// the view's one frame timer for its frames, as the cards' pulses do. A
+/// redraw that lands between two of them (a delta, a hover) asks for no
+/// timer of its own, so the transcript still draws at most 30 times a
+/// second.
+#[test]
+fn the_jump_pills_pending_dot_takes_its_frames_from_the_views_timer() {
+    let src = Arc::new(Source::default());
+    src.set(|s| {
+        for i in 0..16 {
+            s.messages
+                .push(user(&format!("u{i}"), &format!("Prompt {i}.")));
+            s.messages.push(reply(
+                &format!("a{i}"),
+                &format!("Reply {i}.\n\n{}", "Line.\n\n".repeat(4)),
+            ));
+        }
+    });
+    let mut app = app();
+    let (view, cx) = open(&mut app, &src, 500.);
+    cx.simulate_event(ScrollEvent {
+        position: point(px(450.), px(250.)),
+        delta: ScrollDelta::Pixels(point(px(0.), px(4000.))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    settle(cx);
+    src.set(|s| {
+        s.pending_asks.push(Prompt(json!({
+            "requestId": "req-1",
+            "toolUseId": "toolu_ask_1",
+            "questions": []
+        })));
+    });
+    settle(cx);
+    assert!(drawn(cx, "jump-to-latest-pulse"));
+    assert!(!drawn(cx, "working-row-spinner"), "the dot alone");
+    let n = redraws(&view, cx, 350);
+    assert!((6..=12).contains(&n), "{n} redraws while the dot pulses");
+    // A redraw of the view's own, 5 ms into a frame.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(5));
+    view.update(cx, |_, cx| cx.notify());
+    settle(cx);
+    let n = redraws(&view, cx, 350);
+    assert!(
+        (6..=12).contains(&n),
+        "{n} redraws after one between frames"
+    );
+}

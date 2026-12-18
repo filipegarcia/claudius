@@ -5,8 +5,9 @@
 //! toggle, the auto-memory and rule files (open, edit, save, create with
 //! its derived filename, the rule name hint, delete and its confirm), the
 //! type selects with the browser's keys, the search, and the Chat link;
-//! a long raw file scrolling in its view (U22k2d1a) and every kind of
-//! field at the TS's size (U13f4). macOS (the CoreText text system).
+//! a long raw file scrolling in its view (U22k2d1a), every kind of field
+//! at the TS's size (U13f4), and the forms, tabs and rows on the TS's
+//! lines (U13f5). macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -569,12 +570,13 @@ fn the_type_selects_take_the_browsers_keys() {
     for t in ["user", "feedback", "project", "reference"] {
         assert!(ui.drawn(&format!("auto-create-type-{t}")), "{t}");
     }
-    // As tall as the Name field next to it, and on its line.
+    // On the Name field's row, 2 px taller: Chromium's select adds 1 px
+    // above and below its line (U13f5).
     let trigger = ui.cx.debug_bounds("auto-create-type").unwrap();
     let name = ui.cx.debug_bounds("auto-create-name").unwrap();
     assert_eq!(
         (trigger.top(), trigger.size.height),
-        (name.top(), name.size.height)
+        (name.top(), name.size.height + px(2.))
     );
     ui.keys("escape");
     assert_eq!(ui.type_open(), None);
@@ -932,8 +934,9 @@ impl Ui {
 ///   on a 16 px line, 1 + 32 px in and 1 + 4 px down;
 /// - the form fields (:495, :505, :518, :699, :918) are `px-2 py-1.5
 ///   text-xs`: 30 px, 12 px text on a 16 px line, 1 + 8 px in and 1 + 6 px
-///   down; the read-only ones (:661, :670, :1007) and the type selects
-///   (:481, :686) are the same 30 px boxes;
+///   down; the read-only ones (:661, :670, :1007) are the same 30 px
+///   boxes, the type selects (:481, :686) 32 px (U13f5: Chromium's select
+///   adds 1 px above and below its line);
 /// - the textareas (:530, :708, :935, :1016) are `px-2 py-1.5 font-mono
 ///   text-[11px] leading-5`: 11 px text on 20 px lines, `rows={5}` 114 px
 ///   and `rows={6}` 134 px (:528, :933), the edit bodies at least 200 px
@@ -1021,11 +1024,11 @@ fn the_fields_are_the_ts_s_text_xs_boxes() {
     assert_eq!(ui.bounds("auto-create-body").size.height, px(114.));
     ui.type_into(Slot::RulesBody, "1\n2\n3\n4\n5\n6\n7\n8");
     assert_eq!(ui.bounds("rules-create-body").size.height, px(134.));
-    // The type select: the Name field's box, on its row, its text 1 + 8 px
-    // in as the fields' (`px-2`).
+    // The type select: on the Name field's row, 2 px taller (U13f5), its
+    // text 1 + 8 px in as the fields' (`px-2`).
     let select = ui.bounds("auto-create-type");
     let name = ui.bounds("auto-create-name");
-    assert_eq!((select.top(), select.size.height), (name.top(), px(30.)));
+    assert_eq!((select.top(), select.size.height), (name.top(), px(32.)));
     assert_eq!(1. + MemoryScreen::type_look().pad_x, 9.);
     ui.click("auto-create-cancel");
     ui.click("rules-create-cancel");
@@ -1046,7 +1049,7 @@ fn the_fields_are_the_ts_s_text_xs_boxes() {
     ] {
         ui.assert_field(&want, text);
     }
-    assert_eq!(ui.bounds("auto-edit-type").size.height, px(30.));
+    assert_eq!(ui.bounds("auto-edit-type").size.height, px(32.));
     for read_only in [
         "auto-edit-filename",
         "auto-edit-name",
@@ -1060,4 +1063,176 @@ fn the_fields_are_the_ts_s_text_xs_boxes() {
     let long: String = (1..=60).map(|i| format!("line {i}\n")).collect();
     ui.type_into(Slot::AutoEditBody, &long);
     assert_eq!(ui.bounds("auto-edit-body"), body);
+}
+
+// ---- U13f5: the page's other text on the TS's lines ---------------------------
+
+/// Boxes against Chromium's, every mismatch kept for one failure.
+struct Boxes<'a> {
+    ui: &'a mut Ui,
+    wrong: Vec<String>,
+}
+
+impl Boxes<'_> {
+    /// `selector`'s top below `parent`'s top, and its height.
+    fn at(&mut self, selector: &str, parent: &str, top: f32, height: f32) {
+        let b = self.ui.bounds(selector);
+        let p = self.ui.bounds(parent);
+        let got = (f32::from(b.top() - p.top()), f32::from(b.size.height));
+        if got != (top, height) {
+            self.wrong.push(format!(
+                "{selector} in {parent}: top {}, h {}; want top {top}, h {height}",
+                got.0, got.1
+            ));
+        }
+    }
+
+    /// `selector`'s bottom above `parent`'s bottom, and its height.
+    fn above_end(&mut self, selector: &str, parent: &str, gap: f32, height: f32) {
+        let b = self.ui.bounds(selector);
+        let p = self.ui.bounds(parent);
+        let got = (f32::from(p.bottom() - b.bottom()), f32::from(b.size.height));
+        if got != (gap, height) {
+            self.wrong.push(format!(
+                "{selector} in {parent}: {} from its end, h {}; want {gap}, h {height}",
+                got.0, got.1
+            ));
+        }
+    }
+
+    fn height(&mut self, selector: &str, height: f32) {
+        let got = f32::from(self.ui.bounds(selector).size.height);
+        if got != height {
+            self.wrong
+                .push(format!("{selector}: h {got}; want {height}"));
+        }
+    }
+}
+
+/// U13f5: the forms, the CLAUDE.md tab row and the file rows on the TS's
+/// lines, every number Chromium's (headless Chromium over page.tsx's
+/// classes, Tailwind v4's preflight and Geist), where GPUI's own line is
+/// 1.618 times the text:
+/// - the tab row (:122, `py-2`) 43 px; its tabs and the Resolved toggle
+///   (:130, :151, `border px-2 py-1 text-xs`) 26 px, 8 px down; its Save
+///   (:161, no border) 24 px, 9 px down; a tab's dot (:140, an
+///   `inline-block` on the baseline) 11 px down its tab;
+/// - a file row (:343, :824, `items-baseline py-1.5 text-[11px]`) 28.5 px,
+///   the name's 16.5 px line 6 px down, the meta's 15 px line 7 px down;
+/// - in the forms, every field's place: the labels (`text-[10px]`), "Last
+///   modified" (:674) and the rule name hint (:923) on 15 px lines, the
+///   type selects (:481, :686) 32 px with their text's 16 px line 8 px
+///   down, the create bodies' 7 px label strut, the form error (:534) 26.5
+///   px; the buttons (`px-3 py-1.5 text-xs`) 30 px bordered (Cancel,
+///   Delete) and stretched (a create form's Create), 28 px and centered
+///   (an edit form's Save), 12 px above the form's end.
+#[test]
+fn the_tabs_rows_labels_and_buttons_are_on_the_ts_s_lines() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    data.set_create_reply(Some(Reply::Failed {
+        status: 409,
+        error: "file already exists".into(),
+    }));
+    let mut ui = open(&mut app, data);
+    let mut b = Boxes {
+        ui: &mut ui,
+        wrong: Vec::new(),
+    };
+
+    // The CLAUDE.md tab row.
+    b.height("claudemd-tabs", 43.);
+    for tab in [
+        "claudemd-tab-project",
+        "claudemd-tab-project-claude",
+        "claudemd-tab-local",
+        "claudemd-resolved-toggle",
+    ] {
+        b.at(tab, "claudemd-tabs", 8., 26.);
+    }
+    b.at("claudemd-save", "claudemd-tabs", 9., 24.);
+    b.at(
+        "claudemd-dot-project-exists",
+        "claudemd-tab-project",
+        11.,
+        6.,
+    );
+    b.at(
+        "claudemd-dot-project-claude-missing",
+        "claudemd-tab-project-claude",
+        11.,
+        6.,
+    );
+
+    // The file rows (MEMORY.md's is semibold: the same boxes).
+    for (section, name) in [
+        ("auto", "user_role.md"),
+        ("auto", "MEMORY.md"),
+        ("rules", "testing.md"),
+    ] {
+        let row = format!("{section}-row-{name}");
+        b.height(&row, 28.5);
+        b.at(&format!("{section}-row-name-{name}"), &row, 6., 16.5);
+        b.at(&format!("{section}-row-meta-{name}"), &row, 7., 15.);
+    }
+
+    // The create forms, empty: no error, no hint.
+    b.ui.click("auto-add");
+    b.ui.click("rules-add");
+    let form = "auto-create";
+    b.height(form, 380.);
+    b.at("auto-create-type", form, 31., 32.);
+    b.at("auto-create-type-text", "auto-create-type", 8., 16.);
+    b.at("auto-create-name", form, 31., 30.);
+    b.at("auto-create-description", form, 90., 30.);
+    b.at("auto-create-filename", form, 147., 30.);
+    b.at("auto-create-body", form, 204., 114.);
+    b.at("auto-create-cancel", form, 337., 30.);
+    b.at("auto-create-submit", form, 337., 30.);
+    let form = "rules-create";
+    b.height(form, 284.);
+    b.at("rules-create-filename", form, 31., 30.);
+    b.at("rules-create-body", form, 88., 134.);
+    b.at("rules-create-cancel", form, 241., 30.);
+    b.at("rules-create-submit", form, 241., 30.);
+
+    // A bad rule name's hint, and a refused create's error.
+    b.ui.type_into(Slot::RulesFilename, "bad name");
+    b.height(form, 303.);
+    b.at("rules-create-filename-hint", form, 65., 15.);
+    b.at("rules-create-body", form, 107., 134.);
+    b.at("rules-create-submit", form, 260., 30.);
+    b.ui.type_into(Slot::AutoName, "role");
+    b.ui.type_into(Slot::AutoDescription, "senior engineer");
+    b.ui.click("auto-create-submit");
+    let form = "auto-create";
+    b.height(form, 414.5);
+    b.at("auto-create-error", form, 333., 26.5);
+    b.at("auto-create-cancel", form, 371.5, 30.);
+    b.at("auto-create-submit", form, 371.5, 30.);
+    b.ui.click("auto-create-cancel");
+    b.ui.click("rules-create-cancel");
+
+    // The edit forms: from their top, and the buttons from their end.
+    b.ui.click("auto-row-user_role.md");
+    b.ui.click("rules-row-testing.md");
+    let form = "auto-edit";
+    b.at("auto-edit-filename", form, 31., 30.);
+    b.at("auto-edit-name", form, 31., 30.);
+    b.at("memory-modified", form, 69., 15.);
+    b.at("auto-edit-type", form, 111., 32.);
+    b.at("auto-edit-type-text", "auto-edit-type", 8., 16.);
+    b.at("auto-edit-description", form, 170., 30.);
+    let body = f32::from(b.ui.bounds("auto-edit-body").size.height);
+    b.at("auto-edit-body", form, 227., body);
+    b.above_end("auto-edit-delete", form, 12., 30.);
+    b.above_end("auto-edit-save", form, 13., 28.);
+    let form = "rules-edit";
+    b.at("rules-edit-filename", form, 31., 30.);
+    let body = f32::from(b.ui.bounds("rules-edit-body").size.height);
+    b.at("rules-edit-body", form, 88., body);
+    b.above_end("rules-edit-delete", form, 12., 30.);
+    b.above_end("rules-edit-save", form, 13., 28.);
+
+    assert!(b.wrong.is_empty(), "{}", b.wrong.join("\n"));
 }

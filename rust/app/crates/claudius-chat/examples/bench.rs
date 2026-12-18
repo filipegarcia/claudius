@@ -8,7 +8,8 @@
 //! About one event in three is a tool call (a Bash, Edit or Read card);
 //! `BENCH_VERBOSE=ultra` scrolls with every card open. `BENCH_A11Y=1`
 //! streams with the text blocks' accessibility nodes built (U22f), as
-//! with a screen reader connected. macOS only.
+//! with a screen reader connected; `BENCH_THINKING=1` streams the reply
+//! as an open thinking block instead (U22f4). macOS only.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -173,9 +174,34 @@ mod bench {
         for _ in 0..times {
             stream.extend(deltas.iter().cloned());
         }
+        // `BENCH_THINKING=1`: the same deltas as a thinking block, with
+        // every block open (ultra-verbose), so its body's text node (U22f4)
+        // is rebuilt on each delta while the nodes are on.
+        let thinking = std::env::var_os("BENCH_THINKING").is_some();
+        if thinking {
+            for l in &mut stream {
+                l.data = l
+                    .data
+                    .replace(
+                        r#""type":"text","text":"""#,
+                        r#""type":"thinking","thinking":"""#,
+                    )
+                    .replace(
+                        r#""type":"text_delta","text":"#,
+                        r#""type":"thinking_delta","thinking":"#,
+                    );
+            }
+        }
         src.insert_streaming("live", &history, stream);
         let src = Arc::new(src);
         let (handle, view) = open(cx, &src, "live");
+        if thinking {
+            cx.update(|cx| {
+                view.update(cx, |v, cx| {
+                    v.set_verbose(claudius_chat::verbose::Verbose::UltraVerbose, cx)
+                })
+            });
+        }
         // The headless window reports no assistive technology (U22f).
         if std::env::var_os("BENCH_A11Y").is_some() {
             cx.update(|cx| view.update(cx, |v, cx| v.set_a11y_always(true, cx)));

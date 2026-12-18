@@ -660,6 +660,11 @@ fn an_error_frame_is_labelled_with_its_tag_and_an_interrupt_is_flagged() {
     s.messages.push(m.into());
     let a = the_assistant(&rows(&s, &opts()), "a");
     assert_eq!(a.error_label.as_deref(), Some("Error · server error"));
+    // Its `title` keeps the tag as it is (AssistantMessage.tsx:120).
+    assert_eq!(
+        a.error_title.as_deref(),
+        Some("The model turn ended with an error: server_error")
+    );
     assert!(a.aborted);
 }
 

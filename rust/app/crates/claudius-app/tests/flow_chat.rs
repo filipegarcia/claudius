@@ -835,7 +835,7 @@ fn failing_create(t: &CannedTransport, fail: Reply) {
 }
 
 /// `session-error`'s text, once the banner is drawn: the chat's
-/// `createError` (the native banner is `chat-create-error`).
+/// `createError` (the error list, which shares the id, is empty here).
 fn session_error(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
     if !cx.drawn("session-error") {
         return None;

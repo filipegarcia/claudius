@@ -473,7 +473,7 @@ fn merge(runs: Vec<Run>) -> Vec<Run> {
 }
 
 /// The tree as indented lines, for the goldens: the kind, its properties,
-/// its text (`^` when it is its parent's).
+/// its text (`^` when it is its parent's), its description.
 pub fn dump(nodes: &[A11yNode]) -> String {
     fn line(n: &A11yNode, parent: Option<&str>, depth: usize, out: &mut String) {
         let head = match &n.kind {
@@ -501,6 +501,7 @@ pub fn dump(nodes: &[A11yNode]) -> String {
             Kind::Math { display: false } => "math".to_owned(),
             Kind::Image => "image".to_owned(),
             Kind::Rule => "rule".to_owned(),
+            Kind::Pre => "pre".to_owned(),
         };
         out.push_str(&"  ".repeat(depth));
         out.push_str(&head);
@@ -513,6 +514,7 @@ pub fn dump(nodes: &[A11yNode]) -> String {
                 | Kind::Table { .. }
                 | Kind::Row
                 | Kind::Rule
+                | Kind::Pre
         );
         if !silent {
             if parent == Some(n.text.as_str()) {
@@ -520,6 +522,9 @@ pub fn dump(nodes: &[A11yNode]) -> String {
             } else {
                 out.push_str(&format!(" {:?}", n.text));
             }
+        }
+        if let Some(d) = &n.description {
+            out.push_str(&format!(" desc={d:?}"));
         }
         out.push('\n');
         for c in &n.children {

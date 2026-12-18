@@ -33,6 +33,7 @@ use serde_json::Value;
 use super::{Colors, RowAction, TranscriptView, a, h, icon, spinning_icon, step, text_px, tip};
 use crate::rows::{Placeholder, Row};
 use crate::spinner::{self, Line, STATUS_LINK_TEXT, SpinnerTip, TIP_INTERVAL_MS};
+use crate::text_a11y::{self, TextShape};
 use crate::tips::{self, Tip, TipContext};
 
 /// A plain, non-crypto roll in `[0, 1)` (`Math.random`): the tips are
@@ -134,9 +135,15 @@ impl TranscriptView {
         cx.notify();
     }
 
-    /// The rolls the spinner uses (a fixed sequence in tests).
+    /// The rolls the spinner uses (a fixed sequence in tests). A tip
+    /// already up (a view that opened on a running turn rolled it as it
+    /// read the rows) is rolled again with them, so it is theirs too.
     pub fn set_tip_rng(&mut self, rng: Box<dyn FnMut() -> f64>) {
         self.spin.rng = rng;
+        if self.spin.tip.is_some() {
+            let roll = (self.spin.rng)();
+            self.spin.tip = Some(SpinnerTip::new(self.spin.list.len(), roll));
+        }
     }
 
     pub fn tip_context(&self) -> &TipContext {
@@ -315,10 +322,21 @@ impl TranscriptView {
                     h(c.accent),
                     "working-row-spinner",
                     "working-row-spinner",
+                    &self.frames,
                 )),
                 "Claude is working…",
             )
         };
+        // The `<span>`'s text (U22f4a).
+        let label = self.text_a11y(
+            "working/label",
+            label,
+            TextShape::Text,
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(a(c.foreground, 80.))
+                .child(label),
+        );
         let head = div()
             .debug_selector(move || {
                 if disconnected {
@@ -331,12 +349,7 @@ impl TranscriptView {
             .items_center()
             .gap(px(8.))
             .children(lead)
-            .child(
-                div()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(a(c.foreground, 80.))
-                    .child(label),
-            );
+            .child(label);
         text_px(div(), 12., 16.)
             .debug_selector(|| "working-row".into())
             .flex()
@@ -362,9 +375,16 @@ impl TranscriptView {
         match line {
             Line::Retry(d) => {
                 let amber = h(step("amber-400"));
+                // The `<span>`'s text (U22f4a, SpinnerTip.tsx:102).
+                let message = self.text_a11y(
+                    "working/tip",
+                    &d.message,
+                    TextShape::Text,
+                    div().min_w_0().truncate().child(d.message.clone()),
+                );
                 row.text_color(amber)
                     .children(icon("AlertTriangle", 12., amber))
-                    .child(div().min_w_0().truncate().child(d.message))
+                    .child(message)
                     .when(d.show_status_link, |r| {
                         r.child(
                             div()
@@ -405,9 +425,17 @@ impl TranscriptView {
                     ..Default::default()
                 };
                 let styled = StyledText::new(body).with_highlights([(0..head.len(), prefix_style)]);
+                // Its runs (U22f4a): the inner `<span>`'s "Tip:", then the
+                // text after it (SpinnerTip.tsx:140-145).
+                let text = self.text_a11y(
+                    "working/tip",
+                    &text_a11y::runs_text([head.as_str(), text.as_str()]),
+                    TextShape::Runs,
+                    div().min_w_0().truncate().child(styled),
+                );
                 row.text_color(h(c.muted))
                     .children(icon("Lightbulb", 12., a(c.muted, 70.)))
-                    .child(div().min_w_0().truncate().child(styled))
+                    .child(text)
                     .children(command.map(|cmd| {
                         div()
                             .id("spinner-tip-command")

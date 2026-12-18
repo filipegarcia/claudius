@@ -16,6 +16,7 @@ use gpui_kit::component::text::TextViewState;
 use gpui_kit::{AppContext as _, Context, Entity};
 
 use crate::markdown_a11y::{self, Plan};
+use crate::text_a11y::{self, TextShape};
 
 /// The note under a message that nests too deeply to format
 /// (`Markdown.tsx:534`).
@@ -209,6 +210,8 @@ pub enum Shown {
     /// Plain text with the too-deep note under it
     /// (`PlainMarkdownFallback`).
     TooDeep,
+    /// Text drawn without markdown, as the TS's DOM `shape` (U22f4).
+    Plain(TextShape),
 }
 
 struct A11yEntry {
@@ -233,7 +236,8 @@ pub struct A11yStats {
 /// [`Plan`] per block, built again only when the block's text changed, so a
 /// row that is drawn again (a hover, a tick, another row's delta) parses
 /// nothing. Kept like the parsed states: the least recently used are
-/// dropped past the capacity.
+/// dropped past the capacity. The text drawn without markdown (U22f4,
+/// [`Shown::Plain`]) is kept here too, one plan per text.
 ///
 /// The view asks only while an assistive technology is connected
 /// (`Window::is_a11y_active`), so a transcript nobody reads with one builds
@@ -287,6 +291,7 @@ impl A11yCache {
         let nodes = match shown {
             Shown::Markdown { math } => markdown_a11y::blocks(text, math),
             Shown::TooDeep => markdown_a11y::plain(text, Some(TOO_DEEP_NOTE)),
+            Shown::Plain(shape) => text_a11y::text_nodes(text, shape),
         };
         let plan = Arc::new(markdown_a11y::encode(&nodes));
         self.built += 1;
@@ -300,6 +305,16 @@ impl A11yCache {
             },
         );
         plan
+    }
+
+    /// [`Self::get`] for a text the caller holds as a `&str` (U22f4): it
+    /// is copied only when the block's plan is built.
+    pub fn get_str(&mut self, key: &str, text: &str, shown: Shown) -> Arc<Plan> {
+        let held = match self.entries.get(key) {
+            Some(e) if *e.text == *text => e.text.clone(),
+            _ => Arc::from(text),
+        };
+        self.get(key, &held, shown)
     }
 
     /// Drops the least recently used plans past capacity (once a frame,

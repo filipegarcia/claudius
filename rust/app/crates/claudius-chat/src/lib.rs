@@ -12,7 +12,8 @@
 //!   `Markdown.tsx`'s pre-passes in [`prepass`]; [`rate_limit`] is the
 //!   rate-limit pill's lines.
 //! - [`markdown_a11y`]: the markdown's text as accessibility nodes (U22f),
-//!   which `TextView` doesn't write.
+//!   which `TextView` doesn't write; [`text_a11y`] the text drawn without
+//!   markdown (U22f4).
 //! - [`tips`] and [`spinner`]: the working row's rotating tip and retry
 //!   line (U27); [`message_actions`]: a prompt's Copy, Restore files and
 //!   Rewind here.
@@ -29,6 +30,7 @@ pub mod script;
 pub mod source;
 pub mod spinner;
 pub mod text;
+pub mod text_a11y;
 pub mod tips;
 pub mod tool_text;
 pub mod verbose;

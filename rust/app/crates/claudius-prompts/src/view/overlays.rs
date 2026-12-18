@@ -18,8 +18,8 @@ use futures::StreamExt as _;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, Render, Styled as _, Subscription, Task, WeakEntity, Window,
-    div, px,
+    KeyDownEvent, KeyUpEvent, ParentElement as _, Render, Styled as _, Subscription, Task,
+    WeakEntity, Window, div, px,
 };
 use serde_json::{Value, json};
 
@@ -112,6 +112,11 @@ pub struct PromptOverlays {
     /// one whose focused button just unmounted, focus lands here so Escape
     /// still reaches the host and Tab enters the next card.
     focus: gpui_kit::FocusHandle,
+    /// The resurrected ask took the last Enter: its `e.preventDefault()`
+    /// (AskUserQuestionPrompt.tsx:296) also cancels the activation of the
+    /// option button that has the focus, so the key's release, where GPUI
+    /// clicks a focused control, is swallowed (U22l1).
+    enter_taken: bool,
     subs: Vec<(String, Subscription)>,
     _listen: Task<()>,
 }
@@ -139,6 +144,7 @@ impl PromptOverlays {
             inline: None,
             opened: Vec::new(),
             focus: cx.focus_handle(),
+            enter_taken: false,
             subs: Vec::new(),
             _listen: listen,
         };
@@ -573,7 +579,9 @@ impl PromptOverlays {
                 // `inField` (AskUserQuestionPrompt.tsx:268): any text
                 // field, its own "Other" or another.
                 let in_field = self.focused_field(window, cx).is_some();
-                handled |= v.update(cx, |v, cx| v.key(key, in_field, cx));
+                let taken = v.update(cx, |v, cx| v.key(key, in_field, cx));
+                self.enter_taken = taken && key == AskKey::Enter;
+                handled |= taken;
             }
         }
         handled
@@ -621,7 +629,15 @@ impl Render for PromptOverlays {
             window.focus(&self.focus, cx);
         }
         let c = self.colors;
-        let mut root = div().debug_selector(|| "prompt-overlays".into());
+        let mut root = div()
+            .debug_selector(|| "prompt-overlays".into())
+            // Before the focused option's own release listener: see
+            // `enter_taken`.
+            .capture_key_up(cx.listener(|this, e: &KeyUpEvent, window, _| {
+                if std::mem::take(&mut this.enter_taken) && e.keystroke.key == "enter" {
+                    window.prevent_default();
+                }
+            }));
         if has_modal {
             root = root.track_focus(&self.focus);
         }

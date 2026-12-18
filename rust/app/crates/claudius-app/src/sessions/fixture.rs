@@ -202,6 +202,16 @@ impl FixtureSessionsData {
         FixtureNotificationsData::new(self.notification_rows())
     }
 
+    /// The fixture demo's notifications center (`main.rs` with no backend,
+    /// U15a1a): the demo inbox ([`FixtureNotificationsData::demo`]'s rows),
+    /// then [`Self::notification_rows`], so the demo's Sessions page, tabs
+    /// and workspace tile badge this fixture's sessions too.
+    pub fn demo_notifications(&self) -> FixtureNotificationsData {
+        let mut rows = FixtureNotificationsData::demo().rows();
+        rows.extend(self.notification_rows());
+        FixtureNotificationsData::new(rows)
+    }
+
     /// Changes the data and notifies, as a change elsewhere would.
     pub fn change(&self, change: SessionsChange, f: impl FnOnce(&mut SessionsFixture)) {
         f(&mut self.state.lock().expect("fixture lock").fixture);

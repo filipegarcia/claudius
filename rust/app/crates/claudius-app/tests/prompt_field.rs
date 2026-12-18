@@ -29,7 +29,8 @@ use claudius_prompts::view::AskView;
 use claudius_prompts::{ChatPrompts, FixturePromptSource, FixturePrompts, PromptSource};
 use gpui::{
     ClipboardItem, Entity, ExternalPaths, FileDropEvent, Focusable as _, Image, ImageFormat,
-    Modifiers, Pixels, Point, TestAppContext, TestDispatcher, VisualTestContext, px, size,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Pixels, Point, TestAppContext, TestDispatcher,
+    VisualTestContext, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -165,6 +166,21 @@ impl Page<'_> {
         settle(self.cx);
     }
 
+    /// A key down, a frame, then its release, as the platform sends them
+    /// (`keys` sends no release, where GPUI clicks a focused control on
+    /// Enter and Space).
+    fn press(&mut self, k: &'static str) {
+        let keystroke = Keystroke::parse(k).expect("a keystroke");
+        self.cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        settle(self.cx);
+        self.cx.simulate_event(KeyUpEvent { keystroke });
+        settle(self.cx);
+    }
+
     fn paste(&mut self, item: ClipboardItem) {
         self.cx.write_to_clipboard(item);
         self.keys("cmd-v");
@@ -245,6 +261,24 @@ impl Page<'_> {
         let v = v.clone();
         self.cx
             .update(|window, cx| v.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    /// The focus is in the card: its own, or a control's in it (a pressed
+    /// option holds it, as the TS's option `<button>` does,
+    /// AskUserQuestionPrompt.tsx:126-127, 489).
+    fn within(&mut self, v: &Entity<AskView>) -> bool {
+        let v = v.clone();
+        self.cx
+            .update(|window, cx| v.read(cx).focus_handle(cx).contains_focused(window, cx))
+    }
+
+    /// The active question and its highlighted option.
+    fn at(&mut self, v: &Entity<AskView>) -> (usize, usize) {
+        let v = v.clone();
+        self.cx.read(|cx| {
+            let f = v.read(cx).form();
+            (f.active, f.focused_option)
+        })
     }
 
     fn other(&mut self, v: &Entity<AskView>) -> (bool, String) {
@@ -452,9 +486,9 @@ fn the_asks_keys_stand_back_while_the_box_has_the_focus() {
     p.keys("2");
     assert_eq!(p.picked(&v), ["In memory"]);
     assert_eq!(p.box_text(), "1");
-    // The card itself isn't a field.
+    // A pressed option isn't a field.
     p.click("ask-option-0");
-    assert!(p.focused(&v));
+    assert!(p.within(&v));
     p.keys("2");
     assert_eq!(p.picked(&v), ["In memory"]);
     p.keys("escape");
@@ -471,7 +505,7 @@ fn a_paste_on_the_ask_goes_into_other_and_one_in_a_field_stays_there() {
     let v = p.inline();
     p.focus_box();
     p.click("ask-option-0");
-    assert!(p.focused(&v), "a press on the card takes the focus");
+    assert!(p.within(&v), "a press on the card takes the focus");
     assert_eq!(p.picked(&v), ["SQLite"]);
     p.paste(ClipboardItem::new_string("one\r\ntwo\u{200B}".into()));
     assert_eq!(p.other(&v), (true, "one\ntwo".into()));
@@ -493,7 +527,7 @@ fn a_paste_on_the_ask_goes_into_other_and_one_in_a_field_stays_there() {
     // An image has no text: the card takes nothing, and it isn't the
     // composer's either.
     p.click("ask-option-1");
-    assert!(p.focused(&v));
+    assert!(p.within(&v));
     let png = Image::from_bytes(ImageFormat::Png, vec![0x89, b'P', b'N', b'G']);
     p.paste(ClipboardItem::new_image(&png));
     assert_eq!(p.other(&v).1, "one\ntwothree");
@@ -503,7 +537,7 @@ fn a_paste_on_the_ask_goes_into_other_and_one_in_a_field_stays_there() {
     p.keys("v");
     p.keys("cmd-c");
     p.keys("cmd-shift-v");
-    assert!(p.focused(&v));
+    assert!(p.within(&v));
     assert_eq!(p.other(&v).1, "one\ntwothree");
     // With the focus outside the card, a paste isn't the card's: `onPaste`
     // is on the card, not the window.
@@ -511,6 +545,52 @@ fn a_paste_on_the_ask_goes_into_other_and_one_in_a_field_stays_there() {
     p.paste(ClipboardItem::new_string("five".into()));
     assert_eq!(p.other(&v).1, "one\ntwothree");
     assert_eq!(p.box_text(), "four");
+}
+
+#[test]
+fn enter_on_a_pressed_option_moves_on_without_pressing_it() {
+    // AskUserQuestionPrompt.tsx:276-303, from a pressed option (it holds
+    // the focus, :489): a digit picks, the arrows move the highlight only,
+    // and Enter moves on or submits. Enter is `preventDefault`ed (:296),
+    // which cancels the focused button's own activation: it picks nothing.
+    // GPUI clicks a focused control on Enter's release, which the
+    // overlays swallow once the modal took the Enter (U22l1). Space is
+    // the button's own click (:261).
+    let mut a = app();
+    let mut p = open(&mut a, "");
+    let v = p.reopen();
+    p.click("ask-option-0");
+    assert!(p.within(&v));
+    assert_eq!(p.picked(&v), ["SQLite"]);
+    p.press("2");
+    assert_eq!(p.picked(&v), ["In memory"]);
+    assert_eq!(p.at(&v), (0, 1));
+    p.press("up");
+    assert_eq!(p.at(&v), (0, 0));
+    p.press("down");
+    assert_eq!(p.at(&v), (0, 1));
+    assert_eq!(p.picked(&v), ["In memory"]);
+    p.press("enter");
+    assert_eq!(p.at(&v), (1, 0), "Enter moved on");
+    assert!(p.picked(&v).is_empty(), "and pressed nothing there");
+    // The last question isn't ready: Enter does nothing.
+    p.press("enter");
+    assert!(p.picked(&v).is_empty());
+    assert!(p.resurrected().is_some());
+    // Space clicks the pressed option (multi-select: a toggle).
+    p.click("ask-option-1");
+    assert_eq!(p.picked(&v), ["Git"]);
+    p.press("space");
+    assert!(p.picked(&v).is_empty());
+    p.press("space");
+    assert_eq!(p.picked(&v), ["Git"]);
+    // Ready: Enter submits the picks as they are.
+    p.press("enter");
+    assert!(p.resurrected().is_none());
+    let posts = p.prompts.posts();
+    assert_eq!(posts.len(), 1, "{posts:?}");
+    assert!(posts[0].1.contains("In memory") && posts[0].1.contains("Git"));
+    assert!(!posts[0].1.contains("Chat"), "{}", posts[0].1);
 }
 
 #[test]

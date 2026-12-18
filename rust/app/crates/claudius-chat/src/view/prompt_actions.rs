@@ -29,6 +29,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
 };
 
+use super::frames::Frames;
 use super::{Colors, RowAction, TranscriptView, a, h, icon, spinning_icon, step, tip};
 use crate::message_actions::{
     self as acts, COPIED_MS, PREVIEW_NOTE, RewindPhase, RewindResult, UNKNOWN_NOTE,
@@ -86,13 +87,14 @@ type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 /// stop also while the row isn't hovered, as the TS's `opacity-0` button
 /// is. The keyboard focus shows it with its ring (the TS leaves a focused
 /// one invisible). `disabled` (`on` is `None`): no tab stop and no click,
-/// as a disabled `<button>`.
+/// as a disabled `<button>`. With `spin` (a test's selector and the
+/// view's frames), the icon turns.
 #[allow(clippy::too_many_arguments)]
 fn footer_button(
     id: String,
     selector: &'static str,
     icon_name: &str,
-    spin_selector: Option<&'static str>,
+    spin: Option<(&'static str, &Frames)>,
     label: &'static str,
     title: &'static str,
     shown: bool,
@@ -106,13 +108,14 @@ fn footer_button(
         (false, false) => 0.0,
     };
     let ring = Ring::from(c.accent);
-    let lead = match spin_selector {
-        Some(spin_sel) => Some(spinning_icon(
+    let lead = match spin {
+        Some((spin_sel, frames)) => Some(spinning_icon(
             icon_name,
             12.,
             h(c.muted),
             ElementId::Name(SharedString::from(format!("{id}-spin"))),
             spin_sel,
+            frames,
         )),
         None => icon(icon_name, 12., h(c.muted)).map(IntoElement::into_any_element),
     };
@@ -373,7 +376,7 @@ impl TranscriptView {
                 format!("restore-{kind}-{}", u.uuid),
                 "restore-files-button",
                 if loading { "Loader2" } else { "History" },
-                loading.then_some("restore-files-spinner"),
+                loading.then_some(("restore-files-spinner", &self.frames)),
                 "Restore files",
                 "Restore files to their state at this message",
                 hovered,

@@ -19,6 +19,9 @@ use crate::rate_limit::{
 };
 use crate::rows::RateTone;
 
+/// The compaction summary's tools line (`SystemPill.tsx:441`).
+pub(super) const COMPACT_TOOLS_LEAD: &str = "Tools called before this summary:";
+
 /// What a pill's link or chip asks the host to do
 /// ([`TranscriptView::set_on_pill_action`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -385,8 +388,8 @@ impl TranscriptView {
         pill.children(steps)
     }
 
-    /// "Tools called before this summary:" and a chip per tool, over the
-    /// expanded compaction summary (`compact-summary-tools`).
+    /// [`COMPACT_TOOLS_LEAD`] and a chip per tool, over the expanded
+    /// compaction summary (`compact-summary-tools`).
     pub(super) fn compact_tools(tools: &[String], c: &Colors) -> Div {
         div()
             .debug_selector(|| "compact-summary-tools".into())
@@ -402,7 +405,7 @@ impl TranscriptView {
             .gap_y(px(4.))
             .text_color(h(c.muted))
             .children(icon("Wrench", 12., h(c.muted)))
-            .child("Tools called before this summary:")
+            .child(COMPACT_TOOLS_LEAD)
             .children(tools.iter().map(|t| {
                 div()
                     .rounded(px(4.))

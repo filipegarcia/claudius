@@ -451,6 +451,9 @@ pub struct AssistantRow {
     pub aborted: bool,
     /// "Error · server error" (`errorTag` with `_` as spaces).
     pub error_label: Option<String>,
+    /// Its `title`: "The model turn ended with an error: server_error"
+    /// (AssistantMessage.tsx:120, the tag as it is).
+    pub error_title: Option<String>,
     pub created_at: Option<f64>,
     pub blocks: Vec<AssistantBlock>,
     /// `RateLimitHitPanel`'s hit (U06e: [`crate::rate_limit::hit_panel`],
@@ -2156,6 +2159,11 @@ fn assistant_row(
             .as_ref()
             .filter(|t| !t.is_empty())
             .map(|t| format!("Error · {}", t.replace('_', " "))),
+        error_title: m
+            .error_tag
+            .as_ref()
+            .filter(|t| !t.is_empty())
+            .map(|t| format!("The model turn ended with an error: {t}")),
         created_at: m.created_at.filter(|t| t.is_finite()),
         blocks,
         rate_limit_hit: m.rate_limit_hit.clone().map(Box::new),

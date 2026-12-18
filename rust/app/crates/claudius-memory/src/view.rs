@@ -18,10 +18,24 @@
 //! - Enter in a form's one-line field submits it, as the browser's form.
 //!
 //! The fields are the TS's boxes (U13f4, through [`compact`]): the search
-//! 26 px, the form fields, read-only fields and type selects 30 px, with
-//! 12 px text on a 16 px line; the textareas 11 px text on 20 px lines,
+//! 26 px, the form fields and read-only fields 30 px (the type selects 32,
+//! U13f5), with 12 px text on a 16 px line; the textareas 11 px text on 20
+//! px lines,
 //! the create forms' `rows={5}` / `rows={6}` 114 / 134 px; the CLAUDE.md
 //! editor 12 px text on 20 px lines, 16 px in.
+//!
+//! The rest of the forms, the CLAUDE.md tab row and the file rows are on
+//! the TS's lines too (U13f5; measured in Chromium over the classes,
+//! Tailwind's preflight and Geist), not GPUI's 1.618: the buttons
+//! (`px-3 py-1.5 text-xs`) 28 px, 30 with a border; the tabs and the
+//! Resolved toggle (`px-2 py-1 text-xs`, bordered) 26 px and the tab row
+//! 43, its Save 24; the file rows (`py-1.5 text-[11px]`) 28.5 px; the
+//! labels, "Last modified" and the rule name hint (`text-[10px]`) on 15 px
+//! lines; the form errors (`py-1 text-[11px]`) 26.5 px; the type selects
+//! 32 px with their text on a 16 px line 8 px down (Chromium draws a
+//! select's line `normal` and 1 px of its own above and below it). A
+//! create form's `<textarea>` keeps its label's strut under it, 7 px, as
+//! the browser's inline-block does.
 //!
 //! Accessibility (U22j): every clickable is a `claudius-a11y` pressable
 //! with the role and name the React page gives it (the citations are at
@@ -684,19 +698,57 @@ fn type_spec(which: TypeSelect, value: MemoryType, open: bool) -> select::Spec {
         // page.tsx:476-488, :681-693: the `<label>`'s text.
         .label("Type")
         .look(type_look())
+        // Chromium draws a select's line `normal`, whatever `text-xs`
+        // says: 16 px for Geist at 12 px (U13f5).
+        .line_height(compact::LINE)
 }
 
-/// The type selects' box: `px-2 py-1.5 text-xs` (page.tsx:481, :686), as
-/// tall as the fields next to it (30 px), its text where theirs starts
-/// (1 + 8 px in). The trigger's text keeps GPUI's line, centered in the
-/// box, where a 16 px line's would be.
+/// What Chromium adds inside a `<select>`'s padding, above and below its
+/// line (U13f5): a select is 2 px taller than an `<input>` with the same
+/// classes, its text 1 px lower (measured, Geist: 32 and 30 px).
+const SELECT_INNER_Y: f32 = 1.;
+
+/// The type selects' box: `px-2 py-1.5 text-xs` (page.tsx:481, :686): 1 +
+/// 6 + 1 + 16 + 1 + 6 + 1 = 32 px, 2 px taller than the Name field next to
+/// it (U13f5: U13f4's 30 px was Chromium's select over the system font,
+/// whose `normal` line is shorter than Geist's). Its text 1 + 8 px in, as
+/// the fields'.
 fn type_look() -> select::Look {
     select::Look {
         pad_x: compact::Pad::FORM.left,
-        height: Some(compact::Pad::FORM.height()),
+        height: Some(compact::Pad::FORM.height() + 2. * SELECT_INNER_Y),
         ..select::Look::default()
     }
 }
+
+// ---- the page's lines (U13f5) --------------------------------------------------
+//
+// Tailwind's `text-xs` is 12 px on a 16 px line ([`compact::LINE`]); the
+// page's arbitrary sizes set no line, so they keep the page's
+// `line-height: 1.5` (preflight's, on `html`). GPUI's own line is 1.618
+// times the text.
+
+/// `text-[11px]`'s line: 1.5 * 11.
+const LINE_11: f32 = 16.5;
+/// `text-[10px]`'s line: 1.5 * 10.
+const LINE_10: f32 = 15.;
+/// Where Chromium puts `text-xs`'s baseline in its 16 px line (Geist at 12
+/// px: 12 px of ascent, no half-leading).
+const XS_BASELINE: f32 = 12.;
+/// A file row is `items-baseline` (page.tsx:343, :824): Chromium puts the
+/// name's baseline 12 px down its 16.5 px line and the meta's 11 px down
+/// its 15 px one, so the meta's line starts 1 px under the name's. GPUI's
+/// flex layout has no text baselines (taffy would line up the boxes'
+/// bottoms), so the meta is dropped by that much.
+const ROW_META_DROP: f32 = 1.;
+/// A create form's `<textarea>` (page.tsx:525-532, :930-937) is an
+/// inline-block on its `<label className="block">`'s line, and its baseline
+/// is its bottom edge: the label's strut (the page's 16 px text on its 1.5
+/// line) hangs its descent under it, 7 px in Chromium. The `<input>`s and
+/// `<select>`s have their text's baseline, inside them, and add none; the
+/// edit forms' bodies are in `flex flex-col` labels (:702, :1010), with no
+/// line.
+const TEXTAREA_STRUT: f32 = 7.;
 
 // ---- colors and small pieces ------------------------------------------------
 
@@ -776,11 +828,15 @@ fn pre(section: Section) -> &'static str {
     }
 }
 
-/// A form field's label (`text-[10px] uppercase tracking-wide`).
+/// A form field's label (`mb-1 text-[10px] uppercase tracking-wide`,
+/// page.tsx:477, :490, :500, :509, :524, :657, :665, :682, :695, :703,
+/// :912, :929, :1003, :1011), on its 15 px line (U13f5). No letter
+/// spacing: GPUI has none.
 fn label(text: &str, c: &Colors) -> Div {
     div()
         .mb(px(4.))
         .text_size(px(10.))
+        .line_height(px(LINE_10))
         .text_color(h(c.muted))
         .child(text.to_uppercase())
 }
@@ -799,7 +855,9 @@ fn frame(c: &Colors, amber: bool) -> Div {
         .bg(h(c.panel_2))
 }
 
-/// A red box under a form (`rounded-md border-red-500/30 bg-red-500/10`).
+/// A red box under a form (`mt-2 rounded-md border border-red-500/30
+/// bg-red-500/10 px-2 py-1 text-[11px]`, page.tsx:534, :712, :939, :1020):
+/// 26.5 px, its text on a 16.5 px line (U13f5).
 fn form_error(selector: String, text: String) -> Div {
     tag(selector)
         .mt(px(8.))
@@ -810,6 +868,7 @@ fn form_error(selector: String, text: String) -> Div {
         .px(px(8.))
         .py(px(4.))
         .text_size(px(11.))
+        .line_height(px(LINE_11))
         .text_color(h(step("red-300")))
         .child(text)
 }
@@ -827,7 +886,14 @@ fn error_bar(selector: &'static str, text: String) -> Div {
         .child(text)
 }
 
-/// The accent button (`bg-accent text-white disabled:opacity-40`).
+/// The forms' buttons are `px-3 py-1.5 text-xs` on its 16 px line
+/// (U13f5): 28 px, 30 with a border (Cancel, Delete). In the create forms'
+/// row (`flex`, page.tsx:538, :943) Create stretches to Cancel's 30 px, its
+/// text in the middle; the edit forms' row centers them (`items-center`,
+/// :716, :1024).
+///
+/// The accent button (`bg-accent text-white disabled:opacity-40`,
+/// page.tsx:549, :735, :954, :1043).
 fn primary(selector: String, text: &'static str, enabled: bool, c: &Colors) -> Stateful<Div> {
     hit(selector)
         .flex()
@@ -839,13 +905,14 @@ fn primary(selector: String, text: &'static str, enabled: bool, c: &Colors) -> S
         .px(px(12.))
         .py(px(6.))
         .text_size(px(12.))
+        .line_height(px(compact::LINE))
         .text_color(h(step("white")))
         .when(enabled, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
         .when(!enabled, |d| d.opacity(0.4))
         .child(text)
 }
 
-/// The plain button (Cancel).
+/// The plain button (Cancel, page.tsx:542, :947).
 fn secondary(selector: String, text: &'static str, c: &Colors) -> Stateful<Div> {
     let panel = h(c.panel);
     hit(selector)
@@ -857,12 +924,13 @@ fn secondary(selector: String, text: &'static str, c: &Colors) -> Stateful<Div> 
         .px(px(12.))
         .py(px(6.))
         .text_size(px(12.))
+        .line_height(px(compact::LINE))
         .cursor_pointer()
         .hover(move |d| d.bg(panel))
         .child(text)
 }
 
-/// The red Delete button.
+/// The red Delete button (page.tsx:728, :1036).
 fn danger(selector: String, text: &'static str, enabled: bool) -> Stateful<Div> {
     let red = h(step("red-300"));
     hit(selector)
@@ -875,6 +943,7 @@ fn danger(selector: String, text: &'static str, enabled: bool) -> Stateful<Div> 
         .px(px(12.))
         .py(px(6.))
         .text_size(px(12.))
+        .line_height(px(compact::LINE))
         .text_color(red)
         .when(enabled, |d| {
             d.cursor_pointer().hover(|d| d.bg(a(step("red-500"), 20.)))
@@ -1090,6 +1159,8 @@ impl MemoryScreen {
         let muted = h(c.muted);
         let fg = h(c.foreground);
         let panel_2 = h(c.panel_2);
+        // page.tsx:122: `py-2` around the 26 px tabs, 43 px with its
+        // border (U13f5).
         let mut tabs = div()
             .debug_selector(|| "claudemd-tabs".into())
             .flex()
@@ -1116,9 +1187,12 @@ impl MemoryScreen {
                     } else {
                         gpui_kit::transparent_black()
                     })
+                    // page.tsx:130: `border px-2 py-1 text-xs`, 26 px
+                    // (U13f5).
                     .px(px(8.))
                     .py(px(4.))
                     .text_size(px(12.))
+                    .line_height(px(compact::LINE))
                     .cursor_pointer()
                     .when(on, |d| d.bg(panel_2))
                     .when(!on, |d| {
@@ -1133,6 +1207,10 @@ impl MemoryScreen {
                             s.as_str(),
                             if exists { "exists" } else { "missing" }
                         ))
+                        // page.tsx:140: an `inline-block` on the text's
+                        // baseline, its bottom there (U13f5).
+                        .self_start()
+                        .mt(px(XS_BASELINE - 6.))
                         .ml(px(4.))
                         .size(px(6.))
                         .rounded_full()
@@ -1164,12 +1242,15 @@ impl MemoryScreen {
                 .gap(px(8.))
                 .child(
                     hit("claudemd-resolved-toggle")
+                        // page.tsx:151: `border px-2 py-1 text-xs`, 26 px
+                        // (U13f5).
                         .rounded(px(6.))
                         .border_1()
                         .border_color(h(c.border))
                         .px(px(8.))
                         .py(px(4.))
                         .text_size(px(12.))
+                        .line_height(px(compact::LINE))
                         .cursor_pointer()
                         .when(cm.show_resolved, |d| d.bg(panel))
                         .when(!cm.show_resolved, |d| {
@@ -1190,6 +1271,8 @@ impl MemoryScreen {
                 )
                 .child(
                     hit("claudemd-save")
+                        // page.tsx:161: `px-2 py-1 text-xs`, no border: 24
+                        // px (U13f5).
                         .flex()
                         .items_center()
                         .gap(px(4.))
@@ -1198,6 +1281,7 @@ impl MemoryScreen {
                         .px(px(8.))
                         .py(px(4.))
                         .text_size(px(12.))
+                        .line_height(px(compact::LINE))
                         .text_color(h(step("white")))
                         .when(can_save, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
                         .when(!can_save, |d| d.opacity(0.4))
@@ -1651,33 +1735,36 @@ impl MemoryScreen {
         // page.tsx:337-353, :818-831: named by its text, the file's name
         // then its size (and age): flex items, so spaced.
         let row_name = format!("{} {meta}", file.name);
+        // page.tsx:343, :824: `items-baseline … py-1.5 text-[11px]`: the
+        // name on a 16.5 px line, the meta's `text-[10px]` on a 15 px one
+        // [`ROW_META_DROP`] under it; 28.5 px (U13f5).
         hit(format!("{}-row-{}", pre(section), file.name))
             .flex()
             .w_full()
-            .items_center()
+            .items_start()
             .justify_between()
             .gap(px(8.))
             .px(px(12.))
             .py(px(6.))
             .text_size(px(11.))
+            .line_height(px(LINE_11))
             .cursor_pointer()
             .hover(move |d| d.bg(panel_2))
             .when(active, |d| d.bg(panel_2))
             .when(index, |d| d.font_weight(FontWeight::SEMIBOLD))
             .child(
-                div()
+                tag(format!("{}-row-name-{}", pre(section), file.name))
                     .min_w_0()
                     .truncate()
                     .font_family(fonts::MONO)
                     .child(file.name.clone()),
             )
             .child(
-                div()
-                    .id(ElementId::Name(
-                        format!("{}-row-meta-{}", pre(section), file.name).into(),
-                    ))
+                hit(format!("{}-row-meta-{}", pre(section), file.name))
                     .flex_none()
+                    .mt(px(ROW_META_DROP))
                     .text_size(px(10.))
+                    .line_height(px(LINE_10))
                     .text_color(h(c.muted))
                     .when(section == Section::Auto, |d| {
                         d.tooltip(tooltip("Last modified".into()))
@@ -1919,6 +2006,7 @@ impl MemoryScreen {
                     .child(
                         div()
                             .mt(px(8.))
+                            .pb(px(TEXTAREA_STRUT))
                             .child(label("Body", c))
                             .child(self.area_input(
                                 Slot::AutoBody,
@@ -1945,10 +2033,13 @@ impl MemoryScreen {
                             .when(flagged, |d| {
                                 d.child(
                                     tag("rules-create-filename-hint")
+                                        // page.tsx:923: `mt-1 text-[10px]`,
+                                        // on its 15 px line (U13f5).
                                         .mt(px(4.))
                                         .flex()
                                         .flex_wrap()
                                         .text_size(px(10.))
+                                        .line_height(px(LINE_10))
                                         .text_color(a(step("amber-300"), 80.))
                                         .child(types::RULE_FILENAME_HINT_LEAD)
                                         .child(
@@ -1963,6 +2054,7 @@ impl MemoryScreen {
                     .child(
                         div()
                             .mt(px(8.))
+                            .pb(px(TEXTAREA_STRUT))
                             .child(label("Body", c))
                             .child(self.area_input(
                                 Slot::RulesBody,
@@ -2118,8 +2210,11 @@ impl MemoryScreen {
                     div()
                         .id("memory-modified")
                         .debug_selector(|| "memory-modified".into())
+                        // page.tsx:674-680: `mt-2 text-[10px]`, on its 15
+                        // px line (U13f5).
                         .mt(px(8.))
                         .text_size(px(10.))
+                        .line_height(px(LINE_10))
                         .text_color(muted)
                         .when(!modified.is_empty(), |d| {
                             d.tooltip(tooltip(modified.clone()))

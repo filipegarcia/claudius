@@ -4,11 +4,13 @@
 //! read", a row's click (the reads and the jump), "Mark all read", the
 //! empty, loading and failed-fetch states, a live row (the refetch, the
 //! auto-read of the attended session, the OS seam), `markSessionRead`'s
-//! cheap exit, and the stream's reconnect after an error. macOS.
+//! cheap exit, and the stream's reconnect after an error, over its whole
+//! backoff curve (1 s doubling to 15 s, back to 1 s on an open). macOS.
 
 #![cfg(target_os = "macos")]
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,7 +20,10 @@ use claudius_notifications::fixture::{Call, DEMO_NOW, FixtureNotificationsData, 
 use claudius_notifications::os::{DeliverGate, OsNotifier};
 use claudius_notifications::state::Jump;
 use claudius_notifications::types::NotificationRow;
-use claudius_notifications::{CenterEvent, Host, NotificationCenter, NotificationsData};
+use claudius_notifications::{CenterEvent, Host, NotificationCenter, NotificationsData, StreamMsg};
+use futures::StreamExt as _;
+use futures::future::BoxFuture;
+use futures::stream::BoxStream;
 use gpui::{
     AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
     WindowOptions, px, size,
@@ -78,6 +83,16 @@ fn host() -> Host {
 
 fn open(app: &mut TestAppContext, data: FixtureNotificationsData) -> Ui {
     let d: Arc<dyn NotificationsData> = Arc::new(data.clone());
+    open_over(app, data, d)
+}
+
+/// The center over `d`, which answers from `data` (its calls are the
+/// fixture's).
+fn open_over(
+    app: &mut TestAppContext,
+    data: FixtureNotificationsData,
+    d: Arc<dyn NotificationsData>,
+) -> Ui {
     let os = Arc::new(Os::default());
     let o: Arc<dyn OsNotifier> = os.clone();
     let (handle, center) = app
@@ -444,6 +459,112 @@ fn the_stream_reopens_after_an_error_with_the_counts_again() {
     ui.cx.executor().advance_clock(Duration::from_millis(1000));
     ui.settle();
     assert_eq!(count(&ui, Call::Stream), 3);
+}
+
+/// The fixture behind a server that can be down: while it is, each stream
+/// connection fails before it opens (`onerror` with no `onopen`), as an
+/// EventSource to a bounced server does. Each attempt is still one of the
+/// fixture's calls (`Call::Stream`).
+struct Bouncing {
+    data: FixtureNotificationsData,
+    down: Arc<AtomicBool>,
+}
+
+impl NotificationsData for Bouncing {
+    fn list(&self) -> BoxFuture<'static, Result<Vec<NotificationRow>, String>> {
+        self.data.list()
+    }
+    fn counts(&self) -> BoxFuture<'static, Option<serde_json::Value>> {
+        self.data.counts()
+    }
+    fn mark_read(&self, id: &str, workspace_id: &str) -> BoxFuture<'static, ()> {
+        self.data.mark_read(id, workspace_id)
+    }
+    fn mark_all_read(&self, workspace_id: &str) -> BoxFuture<'static, ()> {
+        self.data.mark_all_read(workspace_id)
+    }
+    fn mark_session_read(&self, workspace_id: &str, session_id: &str) -> BoxFuture<'static, ()> {
+        self.data.mark_session_read(workspace_id, session_id)
+    }
+    fn stream(&self) -> BoxStream<'static, StreamMsg> {
+        let connection = self.data.stream();
+        if self.down.load(Ordering::SeqCst) {
+            drop(connection);
+            futures::stream::iter([StreamMsg::Error]).boxed()
+        } else {
+            connection
+        }
+    }
+}
+
+/// The whole reconnect curve (NotificationsProvider.tsx:271-364): `backoff`
+/// starts at 1000 (:274); each `onerror` closes the stream, refetches the
+/// counts (:348), reopens after `backoff` (:349) and doubles it, capped at
+/// 15000 (:350); `onopen` puts it back to 1000 (:352-354). The clock is the
+/// test dispatcher's: each reopen is checked 1 ms early (none) and on time.
+#[gpui::test]
+fn the_reopen_backoff_doubles_to_15_s_and_a_good_open_resets_it() {
+    let mut a = app();
+    let data = FixtureNotificationsData::demo();
+    let down = Arc::new(AtomicBool::new(false));
+    let d: Arc<dyn NotificationsData> = Arc::new(Bouncing {
+        data: data.clone(),
+        down: down.clone(),
+    });
+    let mut ui = open_over(&mut a, data, d);
+    // The mount: the counts, the list (again on the counts' states), the
+    // stream.
+    assert_eq!(
+        ui.calls(),
+        [Call::Counts, Call::List, Call::List, Call::Stream]
+    );
+    assert_eq!(ui.data.streams(), 1);
+
+    // Waits `ms` - 1 (no reopen yet), then 1 more: the calls since.
+    let reopen = |ui: &mut Ui, ms: u64| {
+        let from = ui.calls().len();
+        ui.cx
+            .executor()
+            .advance_clock(Duration::from_millis(ms - 1));
+        ui.settle();
+        let early = ui.calls()[from..].to_vec();
+        assert!(early.is_empty(), "no reopen before {ms} ms: {early:?}");
+        ui.cx.executor().advance_clock(Duration::from_millis(1));
+        ui.settle();
+        ui.calls()[from..].to_vec()
+    };
+    let failed = [Call::Stream, Call::Counts];
+
+    // The server goes down: the open stream errors; the counts are
+    // fetched at once, the reopen waits.
+    down.store(true, Ordering::SeqCst);
+    ui.data.drop_streams();
+    ui.settle();
+    assert_eq!(ui.calls()[4..], [Call::Counts]);
+    // Each reopen fails before it opens: the counts again, and the next
+    // wait doubles, up to 15 s and no further.
+    for ms in [1000, 2000, 4000, 8000, 15000, 15000, 15000] {
+        assert_eq!(reopen(&mut ui, ms), failed, "the reopen after {ms} ms");
+    }
+    assert_eq!(ui.data.streams(), 0);
+
+    // The server is back: the next reopen (15 s on) opens, and its `onopen`
+    // resets the backoff. The seed states are no newer: no refetch.
+    down.store(false, Ordering::SeqCst);
+    assert_eq!(reopen(&mut ui, 15000), [Call::Stream]);
+    assert_eq!(ui.data.streams(), 1);
+
+    // Down again: the curve starts over at 1 s, then 2 s.
+    down.store(true, Ordering::SeqCst);
+    let from = ui.calls().len();
+    ui.data.drop_streams();
+    ui.settle();
+    assert_eq!(ui.calls()[from..], [Call::Counts]);
+    for ms in [1000, 2000] {
+        assert_eq!(reopen(&mut ui, ms), failed, "after the reset, {ms} ms");
+    }
+    // The badges held through it all (the counts answered each time).
+    assert_eq!(ui.read(|c| c.unread().total_unread()), 4);
 }
 
 #[gpui::test]

@@ -1648,6 +1648,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-apple",
  "image",
+ "regex",
  "serde_json",
  "tokio",
 ]

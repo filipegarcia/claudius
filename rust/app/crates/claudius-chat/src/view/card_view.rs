@@ -8,8 +8,9 @@
 //! AskUserQuestion pill) are [`CardAction`]s the host handles.
 //!
 //! `animate-pulse` (the running dot, a live ask's pill, a running chip, a
-//! workflow's live summary) is a GPUI animation at up to [`PULSE_FPS`]; it
-//! stops when the element stops rendering (the call settles). A `<pre>`
+//! workflow's live summary) is an animation at up to [`PULSE_FPS`], on the
+//! view's one frame timer (U27a1, [`super::frames`]); it stops when the
+//! element stops rendering (the call settles). A `<pre>`
 //! lays out as its [`PreBox`]: `white-space: pre` keeps each line whole and
 //! the box scrolls sideways.
 
@@ -20,24 +21,24 @@ use std::time::Duration;
 use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role as AxRole};
 use claudius_gpui_theme::fonts;
 use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyView, App, Bounds, Context, Div, Element,
-    ElementId, FontWeight, GlobalElementId, HighlightStyle, Hsla, InspectorElementId,
-    InteractiveElement as _, IntoElement, LayoutId, ObjectFit, ParentElement as _, Pixels,
-    SharedString, StatefulInteractiveElement as _, Styled, StyledImage as _, StyledText, Window,
-    div, img, px,
+    AnyElement, App, Bounds, Context, Div, Element, ElementId, FontWeight, GlobalElementId,
+    HighlightStyle, Hsla, InspectorElementId, InteractiveElement as _, IntoElement, LayoutId,
+    ObjectFit, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled,
+    StyledImage as _, StyledText, Window, div, img, px,
 };
 
+use super::frames::{Frames, animated};
 use super::pre_wrap::PreWrapText;
-use super::{Colors, TranscriptView, a, h, icon, kb, step, text_px};
+use super::{Colors, TranscriptView, a, h, icon, kb, step, text_px, tip};
 use crate::cards::{
     CallBody, CallCard, CallMain, CallStatus, Card, Chip, ChipMark, ChipTone, Details, EditorLink,
     FilePreviewCard, FilesLink, GoalCard, GoalState, JsonView, MdText, PULSE_SECS, PreBox, PreFold,
     PreText, ResultTone, SubBlock, SubMessage, TaskCard, WorkflowCard, pulse_opacity,
 };
 use crate::rows::{Fold, ToolRow};
+use crate::text_a11y::{TextShape, list_text, titled_list_text};
 use crate::tool_text::{JsonTokenType, PreviewType, elapsed_seconds, format_elapsed};
 
 /// What a card asks its host to do (U12 / U04b open files, U08 the
@@ -69,10 +70,6 @@ pub const PREVIEW_MAX_H: f32 = 384.;
 pub const FEEDBACK_TEXT: f32 = 14.;
 pub const FEEDBACK_LEADING: f32 = 24.;
 
-fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
-}
-
 fn sid(s: String) -> SharedString {
     SharedString::from(s)
 }
@@ -95,27 +92,38 @@ pub fn content_name<S: AsRef<str>>(parts: impl IntoIterator<Item = Option<S>>) -
     name
 }
 
-/// How often a pulse redraws, at most: each frame re-renders the
-/// transcript's visible rows, and a 2 s fade between 1 and 0.5 is smooth
-/// at 30.
+/// The Staged badge's `title` (ToolCall.tsx:319).
+const STAGED_TITLE: &str = "Held for review — the file was not written to disk";
+
+/// The background badge's `title` (ToolCall.tsx:329).
+const DETACHED_TITLE: &str =
+    "Moved to the background so your message could go first — the result arrives in a later turn";
+
+/// A running call's elapsed time's `title` (ToolCall.tsx:341).
+const ELAPSED_TITLE: &str = "Time since this tool call started";
+
+/// How often the transcript's animations redraw, at most, all of them
+/// together ([`Frames`]): each frame re-renders the transcript's visible
+/// rows, and a 2 s fade between 1 and 0.5 is smooth at 30.
 pub const PULSE_FPS: f32 = 30.;
 
 /// `animate-pulse` on `el` ([`pulse_opacity`]), in a box a test finds by
-/// `selector`; `id` keys the animation's clock. Reduce motion holds it at
-/// full opacity (GPUI's rule for a repeating animation).
-pub(super) fn pulsing<E>(el: E, id: String, selector: &'static str) -> Div
+/// `selector`; `id` keys the animation's start, and its frames are the
+/// view's `frames`. Reduce motion holds it at full opacity (GPUI's rule for
+/// a repeating animation).
+pub(super) fn pulsing<E>(el: E, id: String, selector: &'static str, frames: &Frames) -> Div
 where
     E: Styled + IntoElement + 'static,
 {
-    div().debug_selector(move || selector.into()).child(
-        el.with_animation(
+    div()
+        .debug_selector(move || selector.into())
+        .child(animated(
+            el,
             sid(id),
-            Animation::new(Duration::from_secs_f32(PULSE_SECS))
-                .repeat()
-                .with_max_fps(PULSE_FPS),
+            Duration::from_secs_f32(PULSE_SECS),
+            frames,
             |el, phase| el.opacity(pulse_opacity(phase)),
-        ),
-    )
+        ))
 }
 
 /// A `<pre>`'s scroll box (`overflow-auto scroll-thin`, `max-h-*`: ToolCall.tsx:437,
@@ -183,8 +191,8 @@ fn chip_colors(c: &Colors, tone: ChipTone) -> (Hsla, Hsla, Hsla) {
     }
 }
 
-/// `key` is the card's, for the running dot's pulse.
-fn chip(c: &Colors, chip: &Chip, key: &str) -> Div {
+/// `key` is the card's, for the running dot's pulse; `frames`, the view's.
+fn chip(c: &Colors, chip: &Chip, key: &str, frames: &Frames) -> Div {
     let (border, bg, fg) = chip_colors(c, chip.tone);
     let dot = |dim: bool| {
         div()
@@ -209,9 +217,12 @@ fn chip(c: &Colors, chip: &Chip, key: &str) -> Div {
         .when(chip.dim, |d| d.opacity(0.6))
         .map(|d| match chip.mark {
             ChipMark::Pulse { dim: true } => d.child(dot(true)),
-            ChipMark::Pulse { dim: false } => {
-                d.child(pulsing(dot(false), format!("pulse-{key}"), "chip-pulse"))
-            }
+            ChipMark::Pulse { dim: false } => d.child(pulsing(
+                dot(false),
+                format!("pulse-{key}"),
+                "chip-pulse",
+                frames,
+            )),
             ChipMark::Dot => d.child(dot(false)),
             ChipMark::Check => d.children(icon("CheckCircle2", 12., fg)),
             ChipMark::Alert => d.children(icon("AlertCircle", 12., fg)),
@@ -298,7 +309,7 @@ impl TranscriptView {
             Card::Call(call) => self.call(call, Some(&t.id), c, cx),
             Card::Task(task) => self.task(task, c, cx),
             Card::Workflow(w) => self.workflow(w, c, cx),
-            Card::Goal(g) => goal(g, c, cx),
+            Card::Goal(g) => goal(self, g, c, cx),
         }
     }
 
@@ -351,10 +362,11 @@ impl TranscriptView {
         )
     }
 
-    /// A `<pre>`: a scroll box laid out as `b`, then its fold button.
+    /// A `<pre>`: a scroll box laid out as `b`, then its fold button. The
+    /// box holds its text's node (U22f4).
     #[allow(clippy::too_many_arguments)]
     fn pre(
-        &self,
+        &mut self,
         p: &PreText,
         b: PreBox,
         size: f32,
@@ -370,18 +382,30 @@ impl TranscriptView {
             .p(px(8.))
             .font_family(fonts::MONO)
             .text_color(color);
+        let scroll = pre_scroll(
+            sid(format!("pre-{}", p.key)),
+            scroll,
+            b,
+            p.text.to_string(),
+            Vec::new(),
+            selector,
+        );
         div()
             .flex()
             .flex_col()
-            .child(pre_scroll(
-                sid(format!("pre-{}", p.key)),
-                scroll,
-                b,
-                p.text.to_string(),
-                Vec::new(),
-                selector,
-            ))
+            .child(self.text_a11y(&format!("pre:{}", p.key), &p.text, TextShape::Pre, scroll))
             .children(self.more(&p.key, p.fold, c, cx))
+    }
+
+    /// [`label`] with its static text (U22f4): the DOM's text (CSS
+    /// uppercases it), under `key`.
+    fn section_label(&mut self, key: &str, c: &Colors, text: &str) -> AnyElement {
+        self.text_a11y(
+            &format!("{key}/label"),
+            text,
+            TextShape::Text,
+            label(c, text),
+        )
     }
 
     /// A `<details>`'s summary line, `▸` / `▾` as the browser draws it.
@@ -435,8 +459,8 @@ impl TranscriptView {
     }
 
     /// `JsonBlock`: the colored dump, behind "N lines — click to expand"
-    /// past 12 lines.
-    fn json(&self, j: &JsonView, b: PreBox, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+    /// past 12 lines. The `<pre>` holds its text's node (U22f4).
+    fn json(&mut self, j: &JsonView, b: PreBox, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
         let foldable = j.lines > crate::cards::JSON_COLLAPSED_LINES;
         let key = j.key.clone();
         let mut out = div().flex().flex_col();
@@ -474,6 +498,8 @@ impl TranscriptView {
                     },
                 ));
             }
+            let a11y_key = format!("json:{}", j.key);
+            let plan = self.text_plan(&a11y_key, &text, TextShape::Pre);
             let scroll = text_px(div(), 11., 15.)
                 .debug_selector(|| "json-block".into())
                 .rounded(px(4.))
@@ -481,18 +507,17 @@ impl TranscriptView {
                 .p(px(8.))
                 .font_family(fonts::MONO)
                 .text_color(a(c.foreground, 80.));
+            let pre = pre_scroll(
+                sid(format!("json-{}", j.key)),
+                scroll,
+                b,
+                text,
+                runs,
+                "json-block",
+            )
+            .frame(|f| f.when(foldable, |f| f.mt(px(4.))));
             out = out
-                .child(
-                    pre_scroll(
-                        sid(format!("json-{}", j.key)),
-                        scroll,
-                        b,
-                        text,
-                        runs,
-                        "json-block",
-                    )
-                    .frame(|f| f.when(foldable, |f| f.mt(px(4.)))),
-                )
+                .child(self.a11y_block(&a11y_key, pre.into_any_element(), plan))
                 .children(self.more(&format!("{}/more", j.key), j.more, c, cx));
         }
         out.into_any_element()
@@ -593,7 +618,11 @@ impl TranscriptView {
                         .a11y()
                         .into_any_element()
                 }
-                None => row.into_any_element(),
+                // ToolCall.tsx:277-282: a `<span>` of the path's text (U22f4).
+                None => {
+                    let shown = format!("{}{}", p.head, p.tail);
+                    self.text_a11y(&format!("{}/path", t.key), &shown, TextShape::Text, row)
+                }
             }
         });
         let answer = t.answer.map(|pill| {
@@ -638,7 +667,8 @@ impl TranscriptView {
                 .a11y();
             // A live ask's pill pulses (`animate-pulse`); a historic one is still.
             if pill.live {
-                pulsing(pill_el, pulse_key, "tool-call-answer-pulse").into_any_element()
+                pulsing(pill_el, pulse_key, "tool-call-answer-pulse", &self.frames)
+                    .into_any_element()
             } else {
                 pill_el.into_any_element()
             }
@@ -676,16 +706,21 @@ impl TranscriptView {
             card = card.child(self.preview(p, c, cx));
         }
         if let Some(body) = &t.body {
-            card = card.child(self.call_body(body, t.status, c, cx));
+            card = card.child(self.call_body(&t.key, body, t.status, c, cx));
         }
         card.a11y().into_any_element()
     }
 
-    /// The header's right-hand cluster: badges, then the status.
-    fn call_status(&self, t: &CallCard, c: &Colors) -> Div {
+    /// The header's right-hand cluster: badges, then the status. Each
+    /// text is static text (ToolCall.tsx:302-380, U22f4), described by its
+    /// badge's `title` (U22f4c), which is its tooltip too.
+    fn call_status(&mut self, t: &CallCard, c: &Colors) -> Div {
         let muted = h(c.muted);
         let mut d = div().flex().items_center().gap(px(4.)).text_color(muted);
+        let k = |part: &str| format!("{}/status:{part}", t.key);
         if let Some(n) = t.resource_count {
+            let count = n.to_string();
+            let title = format!("{n} file{} returned", if n == 1 { "" } else { "s" });
             d = d.child(
                 text_px(div(), 10., 14.)
                     .id("tool-call-resource-links-badge")
@@ -694,11 +729,8 @@ impl TranscriptView {
                     .items_center()
                     .gap(px(2.))
                     .children(icon("Paperclip", 12., muted))
-                    .child(n.to_string())
-                    .tooltip(tip(format!(
-                        "{n} file{} returned",
-                        if n == 1 { "" } else { "s" }
-                    ))),
+                    .child(self.titled_a11y(&k("files"), &count, &title, count.clone()))
+                    .tooltip(tip(title)),
             );
         }
         if t.staged {
@@ -707,10 +739,8 @@ impl TranscriptView {
                     .id("tool-call-staged-badge")
                     .debug_selector(|| "tool-call-staged-badge".into())
                     .children(icon("Clock", 12., h(step("amber-300"))))
-                    .child("Staged")
-                    .tooltip(tip(
-                        "Held for review — the file was not written to disk".into()
-                    )),
+                    .child(self.titled_a11y(&k("staged"), "Staged", STAGED_TITLE, "Staged"))
+                    .tooltip(tip(STAGED_TITLE.into())),
             );
         }
         if t.detached {
@@ -719,19 +749,28 @@ impl TranscriptView {
                     .id("tool-call-detached-badge")
                     .debug_selector(|| "tool-call-detached-badge".into())
                     .children(icon("Clock", 12., h(step("sky-300"))))
-                    .child("Continuing in background")
-                    .tooltip(tip("Moved to the background so your message could go first — the result arrives in a later turn".into())),
+                    .child(self.titled_a11y(
+                        &k("detached"),
+                        "Continuing in background",
+                        DETACHED_TITLE,
+                        "Continuing in background",
+                    ))
+                    .tooltip(tip(DETACHED_TITLE.into())),
             );
         }
         match t.status {
             CallStatus::Running { since, .. } => {
                 if let Some(label) = self.elapsed_label(since) {
                     let sel = label.clone();
+                    let text =
+                        self.titled_a11y(&k("elapsed"), &label, ELAPSED_TITLE, label.clone());
                     d = d.child(
                         text_px(div(), 10., 14.)
+                            .id("tool-call-elapsed")
                             .debug_selector(move || format!("tool-call-elapsed:{sel}"))
                             .text_color(muted)
-                            .child(label),
+                            .child(text)
+                            .tooltip(tip(ELAPSED_TITLE.into())),
                     );
                 }
                 let dot = div()
@@ -740,7 +779,12 @@ impl TranscriptView {
                     .rounded_full()
                     .bg(h(c.accent));
                 d = d.child(if t.status.pulses() {
-                    pulsing(dot, format!("pulse-{}", t.key), "tool-call-pulse")
+                    pulsing(
+                        dot,
+                        format!("pulse-{}", t.key),
+                        "tool-call-pulse",
+                        &self.frames,
+                    )
                 } else {
                     // CC 2.1.302: still and dimmed while reconnecting.
                     dot.opacity(0.4)
@@ -771,7 +815,12 @@ impl TranscriptView {
                         .gap(px(4.))
                         .text_color(amber)
                         .children(icon("CircleStop", 14., amber))
-                        .child(reason.label())
+                        .child(self.titled_a11y(
+                            &k("interrupted"),
+                            reason.label(),
+                            reason.title(),
+                            reason.label(),
+                        ))
                         .tooltip(tip(reason.title().into())),
                 );
             }
@@ -792,7 +841,7 @@ impl TranscriptView {
                                 .debug_selector(move || {
                                     format!("tool-call-not-run:{reason}:{text}")
                                 })
-                                .child(text),
+                                .child(self.titled_a11y(&k("not-run"), text, title, text)),
                         )
                         .tooltip(tip(title.into())),
                 );
@@ -801,8 +850,10 @@ impl TranscriptView {
         d
     }
 
+    /// `key`: the card's.
     fn call_body(
         &mut self,
+        key: &str,
         body: &CallBody,
         status: CallStatus,
         c: &Colors,
@@ -820,28 +871,30 @@ impl TranscriptView {
             // Settings → Chat size, `text-[length:var(--chat-text)]
             // leading-7 2xl:leading-8`, as the messages around it.
             // `max-h-96 overflow-y-auto scroll-thin` (:403).
-            CallMain::Plan(md) => section().child(label(c, "plan")).child(
-                thin_scroll_y(
-                    sid(format!("plan-preview:{}", md.key)),
-                    text_px(div(), self.chat_text, self.reply_leading())
-                        .debug_selector(|| "tool-call-plan-preview".into())
-                        .max_h(px(PREVIEW_MAX_H))
-                        .rounded(px(4.))
-                        .bg(h(c.panel_2))
-                        .px(px(12.))
-                        .py(px(8.))
-                        .child(
-                            div()
-                                .debug_selector(|| "tool-call-plan-text".into())
-                                .child(self.md_section(md, self.chat_text, c, cx)),
-                        ),
-                )
-                .bar_selector("tool-call-plan-scrollbar"),
-            ),
+            CallMain::Plan(md) => section()
+                .child(self.section_label(&format!("{key}/plan"), c, "plan"))
+                .child(
+                    thin_scroll_y(
+                        sid(format!("plan-preview:{}", md.key)),
+                        text_px(div(), self.chat_text, self.reply_leading())
+                            .debug_selector(|| "tool-call-plan-preview".into())
+                            .max_h(px(PREVIEW_MAX_H))
+                            .rounded(px(4.))
+                            .bg(h(c.panel_2))
+                            .px(px(12.))
+                            .py(px(8.))
+                            .child(
+                                div()
+                                    .debug_selector(|| "tool-call-plan-text".into())
+                                    .child(self.md_section(md, self.chat_text, c, cx)),
+                            ),
+                    )
+                    .bar_selector("tool-call-plan-scrollbar"),
+                ),
             // ToolCall.tsx:413: the drafted report stays `text-sm
             // leading-6` at every chat size.
             CallMain::Feedback(md) => section()
-                .child(label(c, "drafted report"))
+                .child(self.section_label(&format!("{key}/feedback"), c, "drafted report"))
                 .child(
                     thin_scroll_y(
                         sid(format!("feedback-draft:{}", md.key)),
@@ -861,14 +914,19 @@ impl TranscriptView {
                     .bar_selector("tool-call-feedback-scrollbar"),
                 )
                 .child(
-                    text_px(div(), 10., 14.)
-                        .mt(px(4.))
-                        .flex()
-                        .gap(px(4.))
-                        .text_color(h(c.muted))
-                        .child("Review and send this report from")
-                        .child(div().font_family(fonts::MONO).child("/feedback"))
-                        .child("."),
+                    self.text_a11y(
+                        &format!("{key}/feedback-note"),
+                        "Review and send this report from /feedback.",
+                        TextShape::Text,
+                        text_px(div(), 10., 14.)
+                            .mt(px(4.))
+                            .flex()
+                            .gap(px(4.))
+                            .text_color(h(c.muted))
+                            .child("Review and send this report from")
+                            .child(div().font_family(fonts::MONO).child("/feedback"))
+                            .child("."),
+                    ),
                 ),
             CallMain::Input { editor, json } => {
                 let head = text_px(div(), 10., 14.)
@@ -877,7 +935,12 @@ impl TranscriptView {
                     .items_center()
                     .gap(px(8.))
                     .text_color(h(c.muted))
-                    .child("INPUT")
+                    .child(self.text_a11y(
+                        &format!("{key}/input/label"),
+                        "input",
+                        TextShape::Text,
+                        "INPUT",
+                    ))
                     .when_some(editor.clone(), |d, link| {
                         let title = link.title();
                         d.child(
@@ -935,16 +998,19 @@ impl TranscriptView {
             };
             let _ = not_run;
             let name = r.label;
+            let result_label = self.text_a11y(
+                &format!("{key}/result/label"),
+                r.label,
+                TextShape::Text,
+                label(c, r.label).debug_selector(move || format!("tool-call-result-label:{name}")),
+            );
             d = d.child(
                 div()
                     .px(px(12.))
                     .pb(px(8.))
                     .flex()
                     .flex_col()
-                    .child(
-                        label(c, r.label)
-                            .debug_selector(move || format!("tool-call-result-label:{name}")),
-                    )
+                    .child(result_label)
                     .child(self.pre(&r.text, PreBox::CALL_RESULT, 12., color, selector, c, cx)),
             );
         }
@@ -966,13 +1032,25 @@ impl TranscriptView {
                         .tooltip(tip(l.title.clone())),
                 );
             }
+            // ToolCall.tsx:466-480: the label, then an `<ul>` (U22f4), each
+            // `<li>` described by its `title` (U22f4c).
+            let items = titled_list_text(
+                body.links
+                    .iter()
+                    .map(|l| ([l.label.as_str()], Some(l.title.as_str()))),
+            );
             d = d.child(
                 div()
                     .debug_selector(|| "tool-call-resource-links".into())
                     .px(px(12.))
                     .pb(px(8.))
-                    .child(label(c, "files returned"))
-                    .child(list),
+                    .child(self.section_label(&format!("{key}/files"), c, "files returned"))
+                    .child(self.text_a11y(
+                        &format!("{key}/files/list"),
+                        &items,
+                        TextShape::List { ordered: false },
+                        list,
+                    )),
             );
         }
         d
@@ -1102,12 +1180,22 @@ impl TranscriptView {
                     )
                 }
                 // An `<iframe>` of the page: the embedded web view (U12).
-                PreviewType::Html => div().p(px(8.)).child(
-                    text_px(div(), 11., 16.)
-                        .italic()
-                        .text_color(h(c.muted))
-                        .child(format!("Preview of {}", p.file_name)),
-                ),
+                // The `<iframe>`'s stand-in, its text the frame's `title`
+                // (FilePreview.tsx:90-98, U22f4).
+                PreviewType::Html => {
+                    let text = format!("Preview of {}", p.file_name);
+                    div().p(px(8.)).child(
+                        self.text_a11y(
+                            &format!("{}/html", p.key),
+                            &text,
+                            TextShape::Text,
+                            text_px(div(), 11., 16.)
+                                .italic()
+                                .text_color(h(c.muted))
+                                .child(text.clone()),
+                        ),
+                    )
+                }
             };
             inner.border_t_1().border_color(h(c.border))
         });
@@ -1202,7 +1290,7 @@ impl TranscriptView {
                                 .child("disconnected"),
                         )
                     })
-                    .child(chip(c, &t.chip, &t.key))
+                    .child(chip(c, &t.chip, &t.key, &self.frames))
                     .when_some(t.stats.clone(), |d, s| {
                         d.child(text_px(div(), 10., 14.).text_color(muted).child(s))
                     }),
@@ -1233,7 +1321,15 @@ impl TranscriptView {
                     },
                 ));
             }
+            // TaskBlock.tsx:236-248: the error and the empty trail's note
+            // are static text (U22f4).
             if let Some(err) = &body.error {
+                let text = self.text_a11y(
+                    &format!("{}/error", t.key),
+                    err,
+                    TextShape::Text,
+                    err.clone(),
+                );
                 d = d.child(
                     text_px(div(), 11., 16.)
                         .mb(px(8.))
@@ -1244,16 +1340,13 @@ impl TranscriptView {
                         .px(px(8.))
                         .py(px(4.))
                         .text_color(h(step("red-300")))
-                        .child(err.clone()),
+                        .child(text),
                 );
             }
             if let Some(note) = body.empty_note {
-                d = d.child(
-                    text_px(div(), 11., 16.)
-                        .italic()
-                        .text_color(muted)
-                        .child(note),
-                );
+                d = d.child(text_px(div(), 11., 16.).italic().text_color(muted).child(
+                    self.text_a11y(&format!("{}/empty", t.key), note, TextShape::Text, note),
+                ));
             } else {
                 let mut list = div().flex().flex_col().gap(px(8.));
                 for m in &body.inner {
@@ -1282,14 +1375,20 @@ impl TranscriptView {
                                 c,
                                 cx,
                             ));
-                            for note in &ret.provenance {
+                            // TaskBlock.tsx:271-279: each note a `<p>` (U22f4).
+                            for (i, note) in ret.provenance.iter().enumerate() {
                                 col = col.child(
-                                    text_px(div(), 10., 14.)
-                                        .debug_selector(|| "task-handback-provenance".into())
-                                        .mt(px(4.))
-                                        .italic()
-                                        .text_color(muted)
-                                        .child(note.clone()),
+                                    self.text_a11y(
+                                        &format!("{}/provenance:{i}", t.key),
+                                        note,
+                                        TextShape::Para,
+                                        text_px(div(), 10., 14.)
+                                            .debug_selector(|| "task-handback-provenance".into())
+                                            .mt(px(4.))
+                                            .italic()
+                                            .text_color(muted)
+                                            .child(note.clone()),
+                                    ),
                                 );
                             }
                             el.child(col)
@@ -1338,21 +1437,33 @@ impl TranscriptView {
     fn sub_message(&mut self, m: &SubMessage, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
         let muted = h(c.muted);
         match m {
-            SubMessage::User { text, .. } => text_px(div(), 11., 16.)
+            // TaskBlock.tsx:311-314: the label and the text, static text
+            // (U22f4).
+            SubMessage::User { uuid, text } => text_px(div(), 11., 16.)
                 .debug_selector(|| "subagent-prompt".into())
                 .rounded(px(6.))
                 .bg(a(c.panel_2, 60.))
                 .px(px(8.))
                 .py(px(4.))
                 .child(
-                    text_px(div(), 10., 14.)
-                        .mb(px(2.))
-                        .text_color(muted)
-                        .child("→ SUBAGENT"),
+                    self.text_a11y(
+                        &format!("sub:{uuid}/label"),
+                        "→ subagent",
+                        TextShape::Text,
+                        text_px(div(), 10., 14.)
+                            .mb(px(2.))
+                            .text_color(muted)
+                            .child("→ SUBAGENT"),
+                    ),
                 )
-                .child(div().font_family(fonts::MONO).child(text.to_string()))
+                .child(self.text_a11y(
+                    &format!("sub:{uuid}/text"),
+                    text,
+                    TextShape::Text,
+                    div().font_family(fonts::MONO).child(text.to_string()),
+                ))
                 .into_any_element(),
-            SubMessage::Assistant { blocks, .. } => {
+            SubMessage::Assistant { uuid, blocks } => {
                 let mut col = div().flex().flex_col().gap(px(6.));
                 for b in blocks {
                     col = col.child(match b {
@@ -1366,7 +1477,7 @@ impl TranscriptView {
                             label,
                             open,
                             body,
-                        } => super::thinking(key.clone(), label, *open, body, c, cx),
+                        } => super::thinking(self, key.clone(), label, *open, body, c, cx),
                         SubBlock::Tool(call) => self.call(call, None, c, cx),
                     });
                 }
@@ -1384,7 +1495,13 @@ impl TranscriptView {
                             .gap(px(6.))
                             .text_color(muted)
                             .child(div().size(px(4.)).rounded_full().bg(h(c.accent)))
-                            .child("Subagent"),
+                            // TaskBlock.tsx:319-322 (U22f4).
+                            .child(self.text_a11y(
+                                &format!("sub:{uuid}/label"),
+                                "Subagent",
+                                TextShape::Text,
+                                "Subagent",
+                            )),
                     )
                     .child(col)
                     .into_any_element()
@@ -1451,12 +1568,14 @@ impl TranscriptView {
                     .items_center()
                     .gap(px(8.))
                     .whitespace_nowrap()
-                    .child(chip(c, &w.chip, &w.key))
+                    .child(chip(c, &w.chip, &w.key, &self.frames))
                     .when_some(w.stats.clone(), |d, s| {
                         d.child(text_px(div(), 10., 14.).text_color(muted).child(s))
                     }),
             )
             .a11y();
+        // WorkflowBlock.tsx:189-298: the body's texts (U22f4).
+        let k = |part: &str| format!("{}/{part}", w.key);
         let body = w.body.as_ref().map(|b| {
             let mut d = text_px(div(), 11., 16.)
                 .debug_selector(|| "workflow-body".into())
@@ -1468,7 +1587,12 @@ impl TranscriptView {
                 .flex_col()
                 .gap(px(8.));
             if let Some(desc) = &b.description {
-                d = d.child(div().text_color(muted).child(desc.clone()));
+                d = d.child(self.text_a11y(
+                    &k("description"),
+                    desc,
+                    TextShape::Para,
+                    div().text_color(muted).child(desc.clone()),
+                ));
             }
             if let Some((summary, pulse)) = &b.live_summary {
                 d = d.child(
@@ -1490,18 +1614,33 @@ impl TranscriptView {
                             // `!disconnected && "animate-pulse"`: while
                             // reconnecting the dot holds still, undimmed.
                             if *pulse {
-                                pulsing(dot, format!("pulse-summary-{}", w.key), "workflow-live-pulse")
+                                pulsing(
+                                    dot,
+                                    format!("pulse-summary-{}", w.key),
+                                    "workflow-live-pulse",
+                                    &self.frames,
+                                )
                                     .flex_none()
                                     .into_any_element()
                             } else {
                                 dot.into_any_element()
                             }
                         })
-                        .child(div().text_color(a(c.foreground, 80.)).child(summary.clone())),
+                        .child(self.text_a11y(
+                            &k("summary"),
+                            summary,
+                            TextShape::Text,
+                            div().text_color(a(c.foreground, 80.)).child(summary.clone()),
+                        )),
                 );
             }
             if b.preparing {
-                d = d.child(div().italic().text_color(muted).child("Preparing workflow…"));
+                d = d.child(self.text_a11y(
+                    &k("preparing"),
+                    "Preparing workflow…",
+                    TextShape::Para,
+                    div().italic().text_color(muted).child("Preparing workflow…"),
+                ));
             }
             if !b.phases.is_empty() {
                 let mut ol = div().flex().flex_col().gap(px(4.));
@@ -1543,16 +1682,31 @@ impl TranscriptView {
                             ),
                     );
                 }
+                // The `<ol>`: each item its number, title and detail.
+                let items = list_text(b.phases.iter().map(|(n, title, detail)| {
+                    [Some(n.to_string()), Some(title.clone()), detail.as_ref().map(|t| format!("\u{a0}— {t}"))]
+                        .into_iter()
+                        .flatten()
+                }));
+                let note = "Declared phases. Per-agent progress runs out-of-band — watch the rolling status above.";
                 d = d.child(
                     div()
-                        .child(label(c, "Phases"))
-                        .child(ol)
-                        .child(
+                        .child(self.section_label(&k("phases"), c, "Phases"))
+                        .child(self.text_a11y(
+                            &k("phases/list"),
+                            &items,
+                            TextShape::List { ordered: true },
+                            ol,
+                        ))
+                        .child(self.text_a11y(
+                            &k("phases/note"),
+                            note,
+                            TextShape::Para,
                             text_px(div(), 9., 12.)
                                 .mt(px(4.))
                                 .text_color(a(c.muted, 70.))
-                                .child("Declared phases. Per-agent progress runs out-of-band — watch the rolling status above."),
-                        ),
+                                .child(note),
+                        )),
                 );
             }
             if let Some(err) = &b.error {
@@ -1566,18 +1720,23 @@ impl TranscriptView {
                         .px(px(8.))
                         .py(px(4.))
                         .text_color(h(step("red-300")))
-                        .child(err.clone()),
+                        .child(self.text_a11y(&k("error"), err, TextShape::Text, err.clone())),
                 );
             }
             if let Some(result) = &b.result {
                 d = d.child(
-                    div().child(label(c, "Result")).child(
+                    div().child(self.section_label(&k("result"), c, "Result")).child(
                         text_px(div(), 11., 20.)
                             .rounded(px(4.))
                             .bg(h(c.panel_2))
                             .px(px(8.))
                             .py(px(6.))
-                            .child(result.clone()),
+                            .child(self.text_a11y(
+                                &k("result/text"),
+                                result,
+                                TextShape::Text,
+                                result.clone(),
+                            )),
                     ),
                 );
             }
@@ -1590,16 +1749,26 @@ impl TranscriptView {
                         .font_family(fonts::MONO)
                         .text_color(muted)
                         .when_some(b.run_id.clone(), |d, id| {
-                            d.child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!("run: {id}")))
+                            let text = format!("run: {id}");
+                            d.child(self.text_a11y(
+                                &k("run"),
+                                &text,
+                                TextShape::Text,
+                                div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(text.clone()),
+                            ))
                         })
                         .when_some(b.transcript_dir.clone(), |d, dir| {
-                            d.child(
+                            let text = format!("transcripts: {dir}");
+                            d.child(self.text_a11y(
+                                &k("transcripts"),
+                                &text,
+                                TextShape::Text,
                                 div()
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .child(format!("transcripts: {dir}")),
-                            )
+                                    .child(text.clone()),
+                            ))
                         }),
                 );
             }
@@ -1655,7 +1824,12 @@ impl TranscriptView {
 }
 
 /// `ProposeGoalBlock`.
-fn goal(g: &GoalCard, c: &Colors, cx: &mut Context<TranscriptView>) -> AnyElement {
+fn goal(
+    view: &mut TranscriptView,
+    g: &GoalCard,
+    c: &Colors,
+    cx: &mut Context<TranscriptView>,
+) -> AnyElement {
     let key = g.key.clone();
     let muted = h(c.muted);
     let (border, bg, fg) = match g.state {
@@ -1738,6 +1912,8 @@ fn goal(g: &GoalCard, c: &Colors, cx: &mut Context<TranscriptView>) -> AnyElemen
             ),
         )
         .a11y();
+    // ProposeGoalBlock.tsx:115-139: the body's texts (U22f4).
+    let k = |part: &str| format!("{}/{part}", g.key);
     let body = g.body.as_ref().map(|b| {
         text_px(div(), 11., 16.)
             .border_t_1()
@@ -1749,22 +1925,37 @@ fn goal(g: &GoalCard, c: &Colors, cx: &mut Context<TranscriptView>) -> AnyElemen
             .gap(px(8.))
             .child(
                 div()
-                    .child(label(c, "Completion condition"))
+                    .child(view.section_label(&k("condition"), c, "Completion condition"))
                     .child(match &b.condition {
-                        Some(cond) => text_px(div(), 11., 20.)
-                            .rounded(px(4.))
-                            .bg(h(c.panel_2))
-                            .px(px(8.))
-                            .py(px(6.))
-                            .text_color(a(c.foreground, 90.))
-                            .child(cond.clone()),
-                        None => div().italic().text_color(muted).child("Proposing a goal…"),
+                        Some(cond) => view.text_a11y(
+                            &k("condition/text"),
+                            cond,
+                            TextShape::Text,
+                            text_px(div(), 11., 20.)
+                                .rounded(px(4.))
+                                .bg(h(c.panel_2))
+                                .px(px(8.))
+                                .py(px(6.))
+                                .text_color(a(c.foreground, 90.))
+                                .child(cond.clone()),
+                        ),
+                        None => view.text_a11y(
+                            &k("condition/text"),
+                            "Proposing a goal…",
+                            TextShape::Para,
+                            div().italic().text_color(muted).child("Proposing a goal…"),
+                        ),
                     }),
             )
             .child(
-                text_px(div(), 10., 14.)
-                    .text_color(a(c.muted, 80.))
-                    .child(b.note),
+                view.text_a11y(
+                    &k("note"),
+                    b.note,
+                    TextShape::Para,
+                    text_px(div(), 10., 14.)
+                        .text_color(a(c.muted, 80.))
+                        .child(b.note),
+                ),
             )
     });
     div()

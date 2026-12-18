@@ -23,6 +23,7 @@
 
 mod block_a11y;
 mod card_view;
+mod frames;
 mod ghost;
 pub mod lightbox;
 mod limit_panels;
@@ -32,7 +33,7 @@ pub mod pre_wrap;
 mod prompt_actions;
 mod working_view;
 
-pub use block_a11y::{link_click, link_menu};
+pub use block_a11y::{Pushed, link_click, link_menu};
 pub use card_view::{
     CardAction, FEEDBACK_LEADING, FEEDBACK_TEXT, PLAN_LEADING, PLAN_LEADING_2XL, PREVIEW_MAX_H,
     content_name,
@@ -60,12 +61,12 @@ use gpui_kit::component::text::{MarkdownExtensions, TextView, TextViewState, Tex
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor,
-    Bounds, BoxShadow, Context, Div, ElementId, Entity, FocusHandle, FollowMode, FontWeight,
-    HighlightStyle, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, ListAlignment,
-    ListOffset, ListState, MouseButton, ObjectFit, ParentElement as _, Pixels, Render,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    Subscription, Task, Transformation, Window, div, img, list, percentage, point, px, relative,
+    AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor, Bounds, BoxShadow, Context, Div,
+    ElementId, Entity, FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image,
+    ImageFormat, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState,
+    MouseButton, ObjectFit, ParentElement as _, Pixels, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task,
+    Transformation, Window, div, img, list, percentage, point, px, relative,
 };
 
 use crate::cards::{Card, CardKind, FileLink};
@@ -78,6 +79,7 @@ use crate::rows::{
     ThinkingBody, Thumb, Toggle, Tone, Transcript, Updated, UserRow, UserSegment, ViewOptions,
 };
 use crate::source::{Revision, TranscriptSource};
+use crate::text_a11y::{self, TextShape};
 use crate::verbose::{self, Verbose};
 
 /// Rows laid out past each edge of the viewport.
@@ -142,27 +144,25 @@ fn icon(name: &str, size: f32, color: Hsla) -> Option<Icon> {
 
 /// [`icon`] turning as Tailwind's `animate-spin` (`spin 1s linear
 /// infinite`), in a box a test finds by `selector`; `id` keys the
-/// animation's clock. GPUI stills it under reduced motion, as
-/// `globals.css` does.
+/// animation's start, and its frames are the view's [`frames::Frames`]
+/// (U27a1). Still under reduced motion, as `globals.css` stills it.
 fn spinning_icon(
     name: &str,
     size: f32,
     color: Hsla,
     id: impl Into<ElementId>,
     selector: &'static str,
+    frames: &frames::Frames,
 ) -> AnyElement {
     let icon = match icons::icon(name) {
-        Some(i) => Icon::new(i)
-            .size(px(size))
-            .text_color(color)
-            .with_animation(
-                id,
-                Animation::new(Duration::from_secs(1))
-                    .repeat()
-                    .with_max_fps(claudius_gpui_theme::motion::PULSE_FPS),
-                |icon, delta| icon.transform(Transformation::rotate(percentage(delta))),
-            )
-            .into_any_element(),
+        Some(i) => frames::animated(
+            Icon::new(i).size(px(size)).text_color(color),
+            id,
+            Duration::from_secs(1),
+            frames,
+            |icon, phase| icon.transform(Transformation::rotate(percentage(phase))),
+        )
+        .into_any_element(),
         None => div().size(px(size)).into_any_element(),
     };
     div()
@@ -304,6 +304,16 @@ impl Render for Tip {
     }
 }
 
+/// A prompt sent as the goal: its badge's `title` (`UserMessage.tsx:140`).
+pub const GOAL_BADGE_TITLE: &str = "Sent as the session goal";
+
+/// A prompt sent from a suggestion: its badge's `title`
+/// (`UserMessage.tsx:148`).
+pub const SUGGESTED_BADGE_TITLE: &str = "Sent from a suggested follow-up";
+
+/// A reply's header while it streams (`AssistantMessage.tsx:98`).
+pub const STREAMING_LABEL: &str = "streaming…";
+
 /// The badge on a reply an interrupt cut short (`AssistantMessage.tsx:111`).
 pub const ABORTED_BADGE: &str = "Interrupted";
 
@@ -434,6 +444,8 @@ pub struct TranscriptView {
     /// [`Self::set_a11y_always`].
     a11y_on: bool,
     a11y_always: bool,
+    /// The last frame's pushes, while [`Self::set_a11y_always`] is on.
+    a11y_log: block_a11y::PushLog,
     ext: MarkdownExtensions,
     /// The registrations with the math plugins, per text size (U05b).
     /// The plugins take their colors from the global theme as they draw.
@@ -471,6 +483,8 @@ pub struct TranscriptView {
     /// The one-second tick while a running timer shows.
     ticker: Option<Task<()>>,
     ticks: usize,
+    /// The animations' one frame timer (U27a1).
+    frames: frames::Frames,
     /// The thumbnail open in the lightbox (U05h).
     lightbox: Option<lightbox::Zoom>,
     /// The transcript's own focus stop (not in Tab order; receives
@@ -565,6 +579,7 @@ impl TranscriptView {
             a11y: A11yCache::default(),
             a11y_on: false,
             a11y_always: false,
+            a11y_log: Default::default(),
             ext: MarkdownExtensions::default().raw_html(false),
             math_ext: Vec::new(),
             math_images: Arc::default(),
@@ -590,6 +605,7 @@ impl TranscriptView {
             lightbox_focus: cx.focus_handle(),
             window: None,
             spin: Default::default(),
+            frames: Default::default(),
             acts: Default::default(),
             row_actions_enabled: true,
             on_row_action: None,
@@ -670,6 +686,31 @@ impl TranscriptView {
         }
     }
 
+    /// The plans the last frame pushed, in push order, while
+    /// [`Self::set_a11y_always`] is on (U22f4: the tests read which row and
+    /// element each is under).
+    pub fn a11y_pushed(&self) -> Vec<Pushed> {
+        self.a11y_log.borrow().clone()
+    }
+
+    /// `el` with `plan`'s nodes under it.
+    pub(super) fn a11y_block(
+        &self,
+        key: &str,
+        el: AnyElement,
+        plan: Option<Arc<Plan>>,
+    ) -> AnyElement {
+        let log = self.a11y_always.then(|| self.a11y_log.clone());
+        let block = block_a11y::block_a11y(key, el, plan.clone());
+        block_a11y::logged(block, plan, log)
+    }
+
+    /// Whether the element being drawn pushes nodes: they are read, and a
+    /// covered row is laid out and not drawn (`ghost`).
+    fn a11y_now(&self) -> bool {
+        self.a11y_on && !self.covered
+    }
+
     /// `el`, a text block drawn under markdown cache key `key`, with its
     /// accessibility nodes (U22f): built only while they are read, and only
     /// when `text` or the way it is shown changed.
@@ -680,9 +721,51 @@ impl TranscriptView {
         shown: Shown,
         el: AnyElement,
     ) -> AnyElement {
-        // A covered row is laid out and not drawn (`ghost`): no nodes.
-        let plan = (self.a11y_on && !self.covered).then(|| self.a11y.get(key, text, shown));
-        block_a11y::block_a11y(key, el, plan).into_any_element()
+        let plan = self.a11y_now().then(|| self.a11y.get(key, text, shown));
+        self.a11y_block(key, el, plan)
+    }
+
+    /// `el`, `text` drawn without markdown where the TS's DOM has `shape`,
+    /// with its node(s) (U22f4, [`crate::text_a11y`]) under cache key
+    /// `key`, as [`Self::with_a11y`] does for a markdown block.
+    pub(super) fn text_a11y(
+        &mut self,
+        key: &str,
+        text: &str,
+        shape: TextShape,
+        el: impl IntoElement,
+    ) -> AnyElement {
+        let plan = self.text_plan(key, text, shape);
+        self.a11y_block(key, el.into_any_element(), plan)
+    }
+
+    /// [`Self::text_a11y`]'s plan, for an element built after it (one its
+    /// text moves into).
+    pub(super) fn text_plan(
+        &mut self,
+        key: &str,
+        text: &str,
+        shape: TextShape,
+    ) -> Option<Arc<Plan>> {
+        self.a11y_now()
+            .then(|| self.a11y.get_str(key, text, Shown::Plain(shape)))
+    }
+
+    /// [`Self::text_a11y`] for a `<span>` / `<div>` with a `title`
+    /// (U22f4c): its static text described by `title`.
+    pub(super) fn titled_a11y(
+        &mut self,
+        key: &str,
+        text: &str,
+        title: &str,
+        el: impl IntoElement,
+    ) -> AnyElement {
+        let plan = self.a11y_now().then(|| {
+            let text = text_a11y::titled(text, title);
+            self.a11y
+                .get_str(key, &text, Shown::Plain(TextShape::Titled))
+        });
+        self.a11y_block(key, el.into_any_element(), plan)
     }
 
     /// The rasterized formulas (U05b).
@@ -1551,16 +1634,29 @@ impl TranscriptView {
         let article = Self::article(&row).filter(|_| !covered);
         self.covered = covered;
         let body = match row {
-            Row::Older { loading } => centered_note(
-                &c,
-                if loading {
+            // The `<div>`s' texts (U22f4a, MessageList.tsx:636-645).
+            Row::Older { loading } => {
+                let text = if loading {
                     "Loading older messages…"
                 } else {
                     "Scroll up for older messages"
-                },
-                1.0,
-            ),
-            Row::Beginning => centered_note(&c, "Beginning of conversation", 0.6),
+                };
+                div().child(self.text_a11y(
+                    "note:older",
+                    text,
+                    TextShape::Text,
+                    centered_note(&c, text, 1.0),
+                ))
+            }
+            Row::Beginning => {
+                let text = "Beginning of conversation";
+                div().child(self.text_a11y(
+                    "note:beginning",
+                    text,
+                    TextShape::Text,
+                    centered_note(&c, text, 0.6),
+                ))
+            }
             Row::System(s) => self.system(&s, &c, cx).py(px(4.)),
             Row::User(u) if pinned.is_some() => div().child(
                 thin_scroll_y(
@@ -1807,13 +1903,31 @@ impl TranscriptView {
             .flex_col()
             .when(u.pending, |d| d.opacity(0.5));
         if u.goal_badge || u.suggested_badge {
-            let (name, label, color) = if u.goal_badge {
-                ("Target", "GOAL", h(c.accent))
+            // UserMessage.tsx:134-151: the text in the DOM's case (CSS
+            // draws it upper case), its `title` the description (U22f4a,
+            // U22f4c) and a tooltip.
+            let (name, drawn, text, title, color) = if u.goal_badge {
+                ("Target", "GOAL", "Goal", GOAL_BADGE_TITLE, h(c.accent))
             } else {
-                ("Sparkles", "SUGGESTED", h(c.muted))
+                (
+                    "Sparkles",
+                    "SUGGESTED",
+                    "Suggested",
+                    SUGGESTED_BADGE_TITLE,
+                    h(c.muted),
+                )
             };
+            let label = self.titled_a11y(&format!("user:{}/badge", u.uuid), text, title, drawn);
             bubble = bubble.child(
                 text_px(div(), 10., 14.)
+                    .id(SharedString::from(format!("badge-{kind}-{}", u.uuid)))
+                    .debug_selector(move || {
+                        if text == "Goal" {
+                            "user-message-goal-badge".into()
+                        } else {
+                            "user-message-suggested-badge".into()
+                        }
+                    })
                     .mb(px(4.))
                     .flex()
                     .items_center()
@@ -1821,7 +1935,8 @@ impl TranscriptView {
                     .gap(px(4.))
                     .text_color(color)
                     .children(icon(name, 12., color))
-                    .child(label),
+                    .child(label)
+                    .tooltip(tip(title.into())),
             );
         }
         if let Some((preview, open)) = &u.peer {
@@ -1895,6 +2010,7 @@ impl TranscriptView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let key = Toggle::Bash(uuid.to_owned(), n).key();
+        let a11y_key = key.clone();
         let amber = step("amber-500");
         let mono = |d: Div| {
             text_px(d, 12., 18.)
@@ -1945,13 +2061,21 @@ impl TranscriptView {
             )
             .when(open, |d| {
                 let empty = stdout.is_empty() && stderr.is_empty();
+                // UserMessage.tsx:371-387: stdout and stderr are each a
+                // `<pre>`, "(no output)" a text (U22f4).
+                let k = |part: &str| format!("{a11y_key}/{part}");
                 if empty {
                     return d.child(
                         div().px(px(8.)).py(px(4.)).child(
-                            mono(div())
-                                .italic()
-                                .text_color(h(c.muted))
-                                .child("(no output)"),
+                            self.text_a11y(
+                                &k("empty"),
+                                "(no output)",
+                                TextShape::Text,
+                                mono(div())
+                                    .italic()
+                                    .text_color(h(c.muted))
+                                    .child("(no output)"),
+                            ),
                         ),
                     );
                 }
@@ -1968,24 +2092,34 @@ impl TranscriptView {
                     .items_start()
                     .when(!stdout.is_empty(), |d| {
                         d.child(
-                            text_px(div(), 12., 18.)
-                                .debug_selector(|| "bash-stdout".into())
-                                .font_family(fonts::MONO)
-                                .flex_none()
-                                .min_w_full()
-                                .text_color(h(c.foreground))
-                                .child(PreWrapText::new(stdout.to_owned())),
+                            self.text_a11y(
+                                &k("stdout"),
+                                stdout,
+                                TextShape::Pre,
+                                text_px(div(), 12., 18.)
+                                    .debug_selector(|| "bash-stdout".into())
+                                    .font_family(fonts::MONO)
+                                    .flex_none()
+                                    .min_w_full()
+                                    .text_color(h(c.foreground))
+                                    .child(PreWrapText::new(stdout.to_owned())),
+                            ),
                         )
                     })
                     .when(!stderr.is_empty(), |d| {
                         d.child(
-                            text_px(div(), 12., 18.)
-                                .debug_selector(|| "bash-stderr".into())
-                                .font_family(fonts::MONO)
-                                .flex_none()
-                                .min_w_full()
-                                .text_color(h(step("red-400")))
-                                .child(PreWrapText::new(stderr.to_owned())),
+                            self.text_a11y(
+                                &k("stderr"),
+                                stderr,
+                                TextShape::Pre,
+                                text_px(div(), 12., 18.)
+                                    .debug_selector(|| "bash-stderr".into())
+                                    .font_family(fonts::MONO)
+                                    .flex_none()
+                                    .min_w_full()
+                                    .text_color(h(step("red-400")))
+                                    .child(PreWrapText::new(stderr.to_owned())),
+                            ),
                         )
                     });
                 d.child(
@@ -2012,9 +2146,17 @@ impl TranscriptView {
             .flex()
             .flex_wrap()
             .items_center();
+        // UserMessage.tsx:262-299: each text run and each `#N` caption is
+        // static text (U22f4); the thumbnail is the button.
+        let a11y_key = |k: usize, part: &str| format!("images:{uuid}:{n}:{k}{part}");
         for (k, part) in parts.iter().enumerate() {
             line = line.child(match part {
-                InlinePart::Text(t) => div().whitespace_normal().child(t.to_string()),
+                InlinePart::Text(t) => self.text_a11y(
+                    &a11y_key(k, ""),
+                    t,
+                    TextShape::Text,
+                    div().whitespace_normal().child(t.to_string()),
+                ),
                 InlinePart::Image(thumb) => {
                     let image = self.thumb_image(thumb);
                     let ord = claudius_core::js_num(thumb.ordinal).to_string();
@@ -2071,14 +2213,20 @@ impl TranscriptView {
                                 .a11y(),
                         )
                         .child(
-                            div()
-                                .mt(px(2.))
-                                .font_family(fonts::MONO)
-                                .text_size(px(9.))
-                                .line_height(px(12.))
-                                .text_color(h(c.muted))
-                                .child(format!("#{ord}")),
+                            self.text_a11y(
+                                &a11y_key(k, "/caption"),
+                                &format!("#{ord}"),
+                                TextShape::Text,
+                                div()
+                                    .mt(px(2.))
+                                    .font_family(fonts::MONO)
+                                    .text_size(px(9.))
+                                    .line_height(px(12.))
+                                    .text_color(h(c.muted))
+                                    .child(format!("#{ord}")),
+                            ),
                         )
+                        .into_any_element()
                 }
             });
         }
@@ -2173,7 +2321,7 @@ impl TranscriptView {
     ) -> Div {
         let amber = step("amber-500");
         let red = step("red-500");
-        let badge = |label: String, border: Hsla, bg: Hsla, fg: Hsla| {
+        let badge = |label: AnyElement, border: Hsla, bg: Hsla, fg: Hsla| {
             text_px(div(), 10., 14.)
                 .rounded(px(6.))
                 .border_1()
@@ -2184,6 +2332,25 @@ impl TranscriptView {
                 .text_color(fg)
                 .child(label)
         };
+        // The header's texts (U22f4a), each badge's described by its
+        // `title` (U22f4c). "Claude" names the row's Article (U22e).
+        let hk = |part: &str| format!("head:{}/{part}", m.uuid);
+        let streaming = m.streaming_live.then(|| {
+            self.text_a11y(
+                &hk("streaming"),
+                STREAMING_LABEL,
+                TextShape::Text,
+                STREAMING_LABEL,
+            )
+        });
+        let aborted = m
+            .aborted
+            .then(|| self.titled_a11y(&hk("aborted"), ABORTED_BADGE, ABORTED_TITLE, ABORTED_BADGE));
+        let error = m.error_label.clone().map(|label| {
+            let title = m.error_title.clone().unwrap_or_default();
+            let text = self.titled_a11y(&hk("error"), &label, &title, label.clone());
+            (text, title)
+        });
         let header = text_px(div(), 11., 16.)
             .mb(px(4.))
             .flex()
@@ -2193,31 +2360,32 @@ impl TranscriptView {
             .text_color(h(c.muted))
             .child(div().size(px(6.)).rounded_full().bg(h(c.accent)))
             .child("Claude")
-            .when(m.streaming_live, |d| {
+            .when_some(streaming, |d, text| {
                 d.child(
                     div()
                         .debug_selector(|| "streaming-label".into())
                         .text_size(px(10.))
                         .opacity(0.6)
-                        .child("streaming…"),
+                        .child(text),
                 )
             })
-            .when(m.aborted, |d| {
+            .when_some(aborted, |d, text| {
                 // AssistantMessage.tsx:105-113.
                 d.child(
-                    badge(
-                        ABORTED_BADGE.into(),
-                        a(amber, 30.),
-                        a(amber, 10.),
-                        h(step("amber-300")),
-                    )
-                    .id(SharedString::from(format!("aborted-{}", m.uuid)))
-                    .debug_selector(|| "assistant-aborted-badge".into())
-                    .tooltip(tip(ABORTED_TITLE.into())),
+                    badge(text, a(amber, 30.), a(amber, 10.), h(step("amber-300")))
+                        .id(SharedString::from(format!("aborted-{}", m.uuid)))
+                        .debug_selector(|| "assistant-aborted-badge".into())
+                        .tooltip(tip(ABORTED_TITLE.into())),
                 )
             })
-            .when_some(m.error_label.clone(), |d, label| {
-                d.child(badge(label, a(red, 40.), a(red, 10.), h(step("red-300"))))
+            .when_some(error, |d, (text, title)| {
+                // AssistantMessage.tsx:116-123, its `title` a tooltip too.
+                d.child(
+                    badge(text, a(red, 40.), a(red, 10.), h(step("red-300")))
+                        .id(SharedString::from(format!("error-{}", m.uuid)))
+                        .debug_selector(|| "assistant-error-badge".into())
+                        .tooltip(tip(title)),
+                )
             })
             .when_some(self.stamp(m.created_at), |d, stamp| {
                 let row_key = format!("m:{}", m.uuid);
@@ -2267,6 +2435,7 @@ impl TranscriptView {
                     open,
                     body,
                 } => thinking(
+                    self,
                     Toggle::Thinking(m.uuid.clone(), *index).key(),
                     label,
                     *open,
@@ -2297,6 +2466,8 @@ impl TranscriptView {
     fn system(&mut self, s: &SystemRow, c: &Colors, cx: &mut Context<Self>) -> Div {
         let key = Toggle::Pill(s.uuid.clone()).key();
         let toggle_id = SharedString::from(format!("pill-{}", s.uuid));
+        // The opened bodies' cache keys (U22f4a).
+        let pk = |part: &str| format!("pill:{}/{part}", s.uuid);
         let reason_id = toggle_id.clone();
         let base = text_px(div(), 11., 16.).text_color(h(c.muted));
         match &s.pill {
@@ -2455,6 +2626,31 @@ impl TranscriptView {
                         // the 1 px border sits on the outer `frame` so GPUI's
                         // `scroll_max` (which omits border widths) doesn't
                         // stop 2 px short of the end.
+                        // Its texts (U22f4a): the tools line's runs, then
+                        // the summary (SystemPill.tsx:428-454).
+                        let tools_el = (!tools.is_empty()).then(|| {
+                            let runs = text_a11y::runs_text(
+                                std::iter::once(pill_view::COMPACT_TOOLS_LEAD)
+                                    .chain(tools.iter().map(String::as_str)),
+                            );
+                            self.text_a11y(
+                                &pk("tools"),
+                                &runs,
+                                TextShape::Runs,
+                                Self::compact_tools(tools, c),
+                            )
+                        });
+                        let summary = summary.as_deref().unwrap_or_default();
+                        let summary_el = self.text_a11y(
+                            &pk("summary"),
+                            summary,
+                            TextShape::Text,
+                            div()
+                                .debug_selector(|| "compact-summary-text".into())
+                                .flex_none()
+                                .min_w_full()
+                                .child(PreWrapText::new(summary.to_owned())),
+                        );
                         let body = text_px(div(), 11., 20.)
                             .max_h(px(COMPACT_BODY_MAX_H - 2.))
                             .p(px(12.))
@@ -2462,18 +2658,8 @@ impl TranscriptView {
                             .flex()
                             .flex_col()
                             .items_start()
-                            .when(!tools.is_empty(), |d| {
-                                d.child(Self::compact_tools(tools, c))
-                            })
-                            .child(
-                                div()
-                                    .debug_selector(|| "compact-summary-text".into())
-                                    .flex_none()
-                                    .min_w_full()
-                                    .child(PreWrapText::new(
-                                        summary.as_deref().unwrap_or_default().to_owned(),
-                                    )),
-                            );
+                            .children(tools_el)
+                            .child(summary_el);
                         d.child(
                             thin_scroll(
                                 SharedString::from(format!("compact-body-{}", s.uuid)),
@@ -2565,6 +2751,17 @@ impl TranscriptView {
                     // the 1 px border sits on the outer `frame` so GPUI's
                     // `scroll_max` (which omits border widths) doesn't
                     // stop 2 px short of the end.
+                    // Its text (U22f4a): the `<div>`'s.
+                    let body_el = self.text_a11y(
+                        &pk("body"),
+                        body,
+                        TextShape::Text,
+                        div()
+                            .debug_selector(|| "reminder-body-text".into())
+                            .flex_none()
+                            .min_w_full()
+                            .child(PreWrapText::new(body.to_string())),
+                    );
                     let text = text_px(div(), 10.5, 20.)
                         .max_h(px(REMINDER_BODY_MAX_H - 2.))
                         .p(px(8.))
@@ -2572,13 +2769,7 @@ impl TranscriptView {
                         .flex()
                         .flex_col()
                         .items_start()
-                        .child(
-                            div()
-                                .debug_selector(|| "reminder-body-text".into())
-                                .flex_none()
-                                .min_w_full()
-                                .child(PreWrapText::new(body.to_string())),
-                        );
+                        .child(body_el);
                     d.child(
                         thin_scroll(
                             SharedString::from(format!("reminder-body-{}", s.uuid)),
@@ -2669,6 +2860,17 @@ impl TranscriptView {
                         // is `max-h-60 overflow-auto`.
                         let open = *expanded;
                         let id = SharedString::from(format!("{reason_id}-reason"));
+                        // Its text (U22f4a): the whole stderr, as the DOM
+                        // holds it under `line-clamp-3`.
+                        let stderr = stderr.as_deref().unwrap_or_default();
+                        let reason_text = self.text_a11y(
+                            &pk("reason"),
+                            stderr,
+                            TextShape::Text,
+                            div()
+                                .debug_selector(|| "hook-failure-reason-text".into())
+                                .child(stderr.to_owned()),
+                        );
                         let frame_style = |d: Div| {
                             d.ml(px(20.))
                                 .mt(px(4.))
@@ -2691,13 +2893,7 @@ impl TranscriptView {
                                     .when(!open, |d| {
                                         d.line_clamp(HOOK_REASON_LINES).text_ellipsis()
                                     })
-                                    .child(
-                                        div()
-                                            .debug_selector(|| "hook-failure-reason-text".into())
-                                            .child(
-                                                stderr.as_deref().unwrap_or_default().to_owned(),
-                                            ),
-                                    ),
+                                    .child(reason_text),
                             );
                         // Opened it is `max-h-60 overflow-auto scroll-thin`.
                         d.child(if open {
@@ -2886,6 +3082,7 @@ fn centered_note(c: &Colors, text: &'static str, opacity: f32) -> Div {
 }
 
 fn thinking(
+    view: &mut TranscriptView,
     key: String,
     label: &'static str,
     open: bool,
@@ -2894,6 +3091,7 @@ fn thinking(
     cx: &mut Context<TranscriptView>,
 ) -> AnyElement {
     let id = SharedString::from(format!("thinking-{key}"));
+    let body_key = format!("{key}/body");
     let redacted = label.starts_with("Redacted");
     div()
         .debug_selector(|| "thinking-card".into())
@@ -2933,10 +3131,13 @@ fn thinking(
                 .a11y(),
         )
         .when(open, |d| {
-            let inner = match body {
-                ThinkingBody::Text(t) => div().child(t.to_string()),
-                ThinkingBody::Note(n) => div().italic().child(*n),
+            let (text, inner): (&str, _) = match body {
+                ThinkingBody::Text(t) => (&**t, div().child(t.to_string())),
+                ThinkingBody::Note(n) => (*n, div().italic().child(*n)),
             };
+            // ThinkingBlock.tsx:69-85: the body's text, or its note, is
+            // static text (U22f4).
+            let inner = view.text_a11y(&body_key, text, TextShape::Text, inner);
             d.child(
                 text_px(div(), 12., 16.)
                     .border_t_1()
@@ -2957,6 +3158,7 @@ impl Render for TranscriptView {
         self.window = Some(window.window_handle());
         // The rows render after this, in this frame's layout.
         self.a11y_on = self.a11y_always || window.is_a11y_active();
+        self.a11y_log.borrow_mut().clear();
         self.flush_tip_records(window, cx);
         let c = Colors::of(self.theme);
         let root = div()
@@ -3064,6 +3266,7 @@ impl Render for TranscriptView {
                                             dot,
                                             "pulse-jump-pending-ask".into(),
                                             "jump-to-latest-pulse",
+                                            &self.frames,
                                         ))
                                     } else {
                                         d.children(icon("ChevronDown", 12., h(step("white"))))

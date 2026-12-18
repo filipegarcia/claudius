@@ -76,6 +76,9 @@ pub enum Kind {
     Image,
     /// `<hr>`.
     Rule,
+    /// A `<pre>` outside markdown (U22f4: `claudius-chat`'s `text_a11y`):
+    /// a group holding its text.
+    Pre,
 }
 
 /// One node of a block's accessibility tree.
@@ -84,6 +87,9 @@ pub struct A11yNode {
     pub kind: Kind,
     pub text: String,
     pub children: Vec<A11yNode>,
+    /// Its `title` attribute, which a browser reads as its description
+    /// (U22f4c: `claudius-chat`'s text drawn without markdown).
+    pub description: Option<String>,
 }
 
 impl A11yNode {
@@ -92,6 +98,7 @@ impl A11yNode {
             kind,
             text: text.into(),
             children: Vec::new(),
+            description: None,
         }
     }
 
@@ -141,6 +148,9 @@ pub fn code_name(lang: Option<&str>) -> String {
 /// - A paragraph, a text run, a list marker and a code block carry their
 ///   text as the value (AccessKit's static text is a `Label` with a value);
 ///   a code block is named [`code_name`].
+/// - A `<pre>` outside markdown ([`Kind::Pre`], U22f4) is a section: a
+///   group with no name, holding its text.
+/// - A node with a `title` (U22f4c) has it as its description.
 /// - A link takes `Click` and `ShowContextMenu`; a task's checkbox is disabled
 ///   and checked or not; a list and its items have the set's size and each
 ///   item's place in it; a table has its row and column counts, a row and a
@@ -205,6 +215,9 @@ fn encode_into(nodes: &[A11yNode], in_row: Option<usize>, plan: &mut Plan) -> Ve
             }
             Kind::Image => Role::Image,
             Kind::Rule => Role::Splitter,
+            // AccessKit has no `pre` (Chromium's `kPre`, an AXGroup with
+            // no subrole on macOS): a section is drawn the same.
+            Kind::Pre => Role::Section,
         };
         let mut node = accesskit::Node::new(role);
         match &n.kind {
@@ -239,7 +252,15 @@ fn encode_into(nodes: &[A11yNode], in_row: Option<usize>, plan: &mut Plan) -> Ve
                 node.set_row_count(*rows);
                 node.set_column_count(*columns);
             }
-            Kind::ListItem | Kind::Quote | Kind::Row | Kind::Math { .. } | Kind::Rule => {}
+            Kind::ListItem
+            | Kind::Quote
+            | Kind::Row
+            | Kind::Math { .. }
+            | Kind::Rule
+            | Kind::Pre => {}
+        }
+        if let Some(d) = &n.description {
+            node.set_description(d.clone());
         }
         if let Some(at) = at {
             node.set_position_in_set(at);

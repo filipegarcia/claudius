@@ -113,8 +113,8 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 # The probe's text fields (`probe::fields`, U22h5) need the toolkit's
 # `test-support` feature: tests only.
 claudius-a11y = { workspace = true, features = ["test-support"] }
-# The sessions data's unit tests: a scripted `Transport`, and tokio's paused
-# clock for the unread feed's backoff.
+# Scripted `Transport`s (`#[async_trait]`, `Bytes` bodies): the sessions and
+# shell data's unit tests and the integration tests' fakes.
 async-trait = "0.1"
 bytes = "1"
 # The headless driver (U21b): open, settle, click / press / drag by
@@ -124,7 +124,6 @@ http = "1"
 # The updater's statuses in its shell test (U19f).
 claudius-self-update.workspace = true
 tempfile = "3"
-tokio = { workspace = true, features = ["test-util"] }
 # `TestAppContext`, `VisualTestContext::debug_bounds` and the headless
 # window's `render_to_image` (as claudius-gpui-theme; gpui-kit's own
 # `test-support` resolves since U21b, through claudius-ui-driver).

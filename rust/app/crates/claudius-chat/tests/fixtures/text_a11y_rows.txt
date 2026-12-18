@@ -1,0 +1,744 @@
+== d1c2b3a4-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+row m:u-0001
+  u:u-0001:0
+    Paragraph value="Port the tool call cards to the native transcript, and show me each kind"… (73 chars)
+      Label value="Port the tool call cards to the native transcript, and show me each kind"… (73 chars)
+row m:msg_C1
+  t:msg_C1:0
+    Paragraph value="I'll read the React cards first."
+      Label value="I'll read the React cards first."
+  tool:msg_C1:1/path
+    Label value="/Users/demo/Projects/claudius/components/chat/ToolCall.tsx"
+  tool:msg_C1:1/input/label
+    Label value="input"
+  pre:tool:msg_C1:1/input/more
+    Section
+      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/components/chat/ToolCall"… (111 chars)
+  tool:msg_C1:1/result/label
+    Label value="result"
+  pre:tool:msg_C1:1/result/more
+    Section
+      Label value="     1\texport async function fetchSessions(base: string): Promise<Sessio"… (256 chars)
+  tool:msg_C1:2/path
+    Label value="components/chat"
+  tool:msg_C1:2/input/label
+    Label value="input"
+  pre:tool:msg_C1:2/input/more
+    Section
+      Label value="{\n  \"pattern\": \"function (ToolCall|TaskBlock|WorkflowBlock)\",\n  \"path\": "… (133 chars)
+  tool:msg_C1:2/result/label
+    Label value="result"
+  pre:tool:msg_C1:2/result/more
+    Section
+      Label value="components/chat/ToolCall.tsx:125:export function ToolCall({\ncomponents/c"… (245 chars)
+  tool:msg_C1:3/path
+    Label value="/Users/demo/Projects/claudius/components/chat"
+  tool:msg_C1:3/input/label
+    Label value="input"
+  pre:tool:msg_C1:3/input/more
+    Section
+      Label value="{\n  \"pattern\": \"**/*Block.tsx\",\n  \"path\": \"/Users/demo/Projects/claudius"… (91 chars)
+  tool:msg_C1:3/result/label
+    Label value="result"
+  pre:tool:msg_C1:3/result/more
+    Section
+      Label value="/Users/demo/Projects/claudius/components/chat/JsonBlock.tsx\n/Users/demo/"… (314 chars)
+  tool:msg_C1:4/input/label
+    Label value="input"
+  pre:tool:msg_C1:4/input/more
+    Section
+      Label value="{\n  \"command\": \"cargo test -p claudius-chat\",\n  \"description\": \"Run the "… (93 chars)
+  tool:msg_C1:4/result/label
+    Label value="result"
+  pre:tool:msg_C1:4/result/more
+    Section
+      Label value="   Compiling claudius-chat v0.1.0 (/repo/rust/app/crates/claudius-chat)\n"… (4042 chars)
+row m:msg_C2
+  tool:msg_C2:0/path
+    Label value="/Users/demo/Projects/claudius/rust/app/crates/claudius-chat/src/cards.rs"
+  tool:msg_C2:0/input/label
+    Label value="input"
+  pre:tool:msg_C2:0/input/more
+    Section
+      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/rust/app/crates/claudius"… (279 chars)
+  tool:msg_C2:0/result/label
+    Label value="result"
+  pre:tool:msg_C2:0/result/more
+    Section
+      Label value="The file /Users/demo/Projects/claudius/rust/app/crates/claudius-chat/src"… (231 chars)
+  tool:msg_C2:1/path
+    Label value="/Users/demo/Projects/claudius/rust/app/crates/claudius-chat/src/tool_tex"… (76 chars)
+  tool:msg_C2:1/input/label
+    Label value="input"
+  pre:tool:msg_C2:1/input/more
+    Section
+      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/rust/app/crates/claudius"… (229 chars)
+  tool:msg_C2:1/result/label
+    Label value="result"
+  pre:tool:msg_C2:1/result/more
+    Section
+      Label value="File created successfully at: /Users/demo/Projects/claudius/rust/app/cra"… (106 chars)
+  tool:msg_C2:2/input/label
+    Label value="input"
+  pre:tool:msg_C2:2/input/more
+    Section
+      Label value="{\n  \"url\": \"https://lucide.dev/icons/wrench\",\n  \"prompt\": \"Which Lucide "… (108 chars)
+  tool:msg_C2:2/result/label
+    Label value="result"
+  pre:tool:msg_C2:2/result/more
+    Section
+      Label value="The page lists the icon as `wrench`, with the tags tool, settings, spann"… (105 chars)
+  tool:msg_C2:3/input/label
+    Label value="input"
+  pre:tool:msg_C2:3/input/more
+    Section
+      Label value="{\n  \"query\": \"gpui list variable height items virtualization\"\n}"
+  tool:msg_C2:3/result/label
+    Label value="result"
+  pre:tool:msg_C2:3/result/more
+    Section
+      Label value="Web search results for query: \"gpui list variable height items virtualiz"… (377 chars)
+  tool:msg_C2:4/input/label
+    Label value="input"
+  pre:tool:msg_C2:4/input/more
+    Section
+      Label value="{\n  \"team\": \"Claudius\",\n  \"title\": \"U06: tool call cards\",\n  \"descriptio"… (187 chars)
+  tool:msg_C2:4/result/label
+    Label value="result"
+  pre:tool:msg_C2:4/result/more
+    Section
+      Label value="{\"id\":\"CLA-142\",\"identifier\":\"CLA-142\",\"url\":\"https://linear.app/claudiu"… (104 chars)
+row m:msg_C3
+  pre:tool:msg_C3:0/prompt-text/more
+    Section
+      Label value="List every component under components/chat that renders a tool_use block"… (111 chars)
+  sub:msg_S1/label
+    Label value="Subagent"
+  tool:msg_C3:0/inner:msg_S1:0
+    Paragraph value="I'll grep components/chat for the cards."
+      Label value="I'll grep components/chat for the cards."
+  tool:msg_C3:0/inner:msg_S1:1/path
+    Label value="components/chat"
+  sub:msg_S2/label
+    Label value="Subagent"
+  tool:msg_C3:0/inner:msg_S2:0
+    Paragraph value="AssistantMessage.tsx dispatches on the name: Task / Agent → TaskBlock, W"… (156 chars)
+      Label value="AssistantMessage.tsx dispatches on the name: Task / Agent → TaskBlock, W"… (156 chars)
+  pre:tool:msg_C3:0/returned-text/more
+    Section
+      Label value="Four components render a tool_use block:\n\n- `ToolCall.tsx`: the generic "… (301 chars)
+  tool:msg_C3:0/provenance:0
+    Paragraph value="This agent read Artifact content written by people other than you, and i"… (150 chars)
+      Label value="This agent read Artifact content written by people other than you, and i"… (150 chars)
+  tool:msg_C3:1/description
+    Paragraph value="Port the four tool cards and the helpers they call."
+      Label value="Port the four tool cards and the helpers they call."
+  tool:msg_C3:1/phases/label
+    Label value="Phases"
+  tool:msg_C3:1/phases/list
+    List
+      ListItem
+        Label value="1"
+        Label value="Read"
+        Label value="\u{a0}— the React cards and their helpers"
+      ListItem
+        Label value="2"
+        Label value="Model"
+        Label value="\u{a0}— pure card data, one test per rule"
+      ListItem
+        Label value="3"
+        Label value="View"
+        Label value="\u{a0}— GPUI cards, the timer, folding"
+  tool:msg_C3:1/phases/note
+    Paragraph value="Declared phases. Per-agent progress runs out-of-band — watch the rolling"… (86 chars)
+      Label value="Declared phases. Per-agent progress runs out-of-band — watch the rolling"… (86 chars)
+  tool:msg_C3:1/result/label
+    Label value="Result"
+  tool:msg_C3:1/result/text
+    Label value="Ported ToolCall, TaskBlock, WorkflowBlock and ProposeGoalBlock; 160 test"… (79 chars)
+  tool:msg_C3:1/run
+    Label value="run: run_7f3a92"
+  tool:msg_C3:1/transcripts
+    Label value="transcripts: /Users/demo/.claude/workflows/run_7f3a92"
+  json:tool:msg_C3:1/args/json
+    Section
+      Label value="{\n  \"crate\": \"claudius-chat\",\n  \"dry_run\": false,\n  \"cards\": [\n    \"Tool"… (145 chars)
+  json:tool:msg_C3:1/raw/json
+    Section
+      Label value="{\n  \"summary\": \"Ported ToolCall, TaskBlock, WorkflowBlock and ProposeGoa"… (186 chars)
+  pre:tool:msg_C3:1/script/text/more
+    Section
+      Label value="export const meta = {\n  name: 'port-tool-cards',\n  description: 'Port th"… (540 chars)
+  tool:msg_C3:2/condition/label
+    Label value="Completion condition"
+  tool:msg_C3:2/condition/text
+    Label value="All four tool cards render in the native transcript, and the claudius-ch"… (86 chars)
+  tool:msg_C3:2/note
+    Paragraph value="Sent for your approval — set it from the goal prompt above the composer."
+      Label value="Sent for your approval — set it from the goal prompt above the composer."
+  tool:msg_C3:3/input/label
+    Label value="input"
+  pre:tool:msg_C3:3/input/more
+    Section
+      Label value="{\n  \"questions\": [\n    {\n      \"question\": \"Which card should I port fir"… (359 chars)
+  tool:msg_C3:3/result/label
+    Label value="result"
+  pre:tool:msg_C3:3/result/more
+    Section
+      Label value="User has answered your questions: \"Which card should I port first?\"=\"Too"… (79 chars)
+  tool:msg_C3:4/plan/label
+    Label value="plan"
+  tool:msg_C3:4/plan
+    Heading name="Plan"
+    List
+      ListItem
+        ListMarker value="1."
+        Label value="Port the pure helpers, with a golden from the TS."
+      ListItem
+        ListMarker value="2."
+        Label value="Model each card as data in cards.rs."
+      ListItem
+        ListMarker value="3."
+        Label value="Draw them in card_view.rs; tick the timer once a second."
+      ListItem
+        ListMarker value="4."
+        Label value="Fold long inputs and outputs (U00a)."
+  tool:msg_C3:4/result/label
+    Label value="result"
+  pre:tool:msg_C3:4/result/more
+    Section
+      Label value="User has approved your plan. You can now start coding."
+row m:msg_C4
+  tool:msg_C4:0/input/label
+    Label value="input"
+  pre:tool:msg_C4:0/input/more
+    Section
+      Label value="{\n  \"command\": \"cargo clippy -p claudius-chat -- -D warnings\",\n  \"descri"… (88 chars)
+  tool:msg_C4:0/result/label
+    Label value="error"
+  pre:tool:msg_C4:0/result/more
+    Section
+      Label value="error: unused variable: `not_run`\n   --> crates/claudius-chat/src/view/c"… (346 chars)
+  tool:msg_C4:1/status:not-run
+    Label value="Not run" desc="Not run — auto mode's check had no usable answer, so this tool call was "… (79 chars)
+  tool:msg_C4:1/input/label
+    Label value="input"
+  pre:tool:msg_C4:1/input/more
+    Section
+      Label value="{\n  \"command\": \"rm -rf target\",\n  \"description\": \"Clean the build\"\n}"
+  tool:msg_C4:1/result/label
+    Label value="not run"
+  pre:tool:msg_C4:1/result/more
+    Section
+      Label value="Auto mode could not check this command, so it was not run."
+  tool:msg_C4:2/input/label
+    Label value="input"
+  pre:tool:msg_C4:2/input/more
+    Section
+      Label value="{\n  \"command\": \"cargo bench -p claudius-chat\",\n  \"description\": \"Run the"… (88 chars)
+  tool:msg_C4:2/result/label
+    Label value="error"
+  pre:tool:msg_C4:2/result/more
+    Section
+      Label value="[Request interrupted by user for tool use]"
+  pre:tool:msg_C4:3/prompt-text/more
+    Section
+      Label value="Run the transcript bench and report frame times."
+  sub:msg_S3/label
+    Label value="Subagent"
+  tool:msg_C4:3/inner:msg_S3:0/status:interrupted
+    Label value="Interrupted · agent stopped" desc="The agent was stopped before this tool call finished — it may have partl"… (77 chars)
+  pre:tool:msg_C4:3/returned-text/more
+    Section
+      Label value="[Request interrupted by user for tool use]"
+row m:msg_C5
+  t:msg_C5:0
+    Paragraph value="Every card kind is in the transcript above."
+      Label value="Every card kind is in the transcript above."
+== e5f4d3c2-b1a0-4f9e-8d7c-6b5a4f3e2d1c
+row m:u-0001
+  u:u-0001:0
+    Paragraph value="Port the tool call cards to the native transcript, and show me each kind"… (73 chars)
+      Label value="Port the tool call cards to the native transcript, and show me each kind"… (73 chars)
+row m:msg_C1
+  head:msg_C1/streaming
+    Label value="streaming…"
+  t:msg_C1:0
+    Paragraph value="I'll read the React cards first."
+      Label value="I'll read the React cards first."
+  tool:msg_C1:1/path
+    Label value="/Users/demo/Projects/claudius/components/chat/ToolCall.tsx"
+  tool:msg_C1:1/input/label
+    Label value="input"
+  pre:tool:msg_C1:1/input/more
+    Section
+      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/components/chat/ToolCall"… (111 chars)
+  tool:msg_C1:1/result/label
+    Label value="result"
+  pre:tool:msg_C1:1/result/more
+    Section
+      Label value="     1\texport async function fetchSessions(base: string): Promise<Sessio"… (256 chars)
+  tool:msg_C1:2/path
+    Label value="components/chat"
+  tool:msg_C1:2/input/label
+    Label value="input"
+  pre:tool:msg_C1:2/input/more
+    Section
+      Label value="{\n  \"pattern\": \"function (ToolCall|TaskBlock|WorkflowBlock)\",\n  \"path\": "… (133 chars)
+  tool:msg_C1:2/result/label
+    Label value="result"
+  pre:tool:msg_C1:2/result/more
+    Section
+      Label value="components/chat/ToolCall.tsx:125:export function ToolCall({\ncomponents/c"… (245 chars)
+  tool:msg_C1:3/path
+    Label value="/Users/demo/Projects/claudius/components/chat"
+  tool:msg_C1:3/input/label
+    Label value="input"
+  pre:tool:msg_C1:3/input/more
+    Section
+      Label value="{\n  \"pattern\": \"**/*Block.tsx\",\n  \"path\": \"/Users/demo/Projects/claudius"… (91 chars)
+  tool:msg_C1:3/result/label
+    Label value="result"
+  pre:tool:msg_C1:3/result/more
+    Section
+      Label value="/Users/demo/Projects/claudius/components/chat/JsonBlock.tsx\n/Users/demo/"… (314 chars)
+  tool:msg_C1:4/input/label
+    Label value="input"
+  pre:tool:msg_C1:4/input/more
+    Section
+      Label value="{\n  \"command\": \"cargo test -p claudius-chat\",\n  \"description\": \"Run the "… (93 chars)
+  tool:msg_C1:4/result/label
+    Label value="result"
+  pre:tool:msg_C1:4/result/more
+    Section
+      Label value="   Compiling claudius-chat v0.1.0 (/repo/rust/app/crates/claudius-chat)\n"… (4042 chars)
+row m:msg_C2
+  head:msg_C2/streaming
+    Label value="streaming…"
+  tool:msg_C2:0/path
+    Label value="/Users/demo/Projects/claudius/rust/app/crates/claudius-chat/src/cards.rs"
+  tool:msg_C2:0/input/label
+    Label value="input"
+  pre:tool:msg_C2:0/input/more
+    Section
+      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/rust/app/crates/claudius"… (279 chars)
+  tool:msg_C2:0/result/label
+    Label value="result"
+  pre:tool:msg_C2:0/result/more
+    Section
+      Label value="The file /Users/demo/Projects/claudius/rust/app/crates/claudius-chat/src"… (231 chars)
+  tool:msg_C2:1/path
+    Label value="/Users/demo/Projects/claudius/rust/app/crates/claudius-chat/src/tool_tex"… (76 chars)
+  tool:msg_C2:1/input/label
+    Label value="input"
+  pre:tool:msg_C2:1/input/more
+    Section
+      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/rust/app/crates/claudius"… (229 chars)
+  tool:msg_C2:1/result/label
+    Label value="result"
+  pre:tool:msg_C2:1/result/more
+    Section
+      Label value="File created successfully at: /Users/demo/Projects/claudius/rust/app/cra"… (106 chars)
+  tool:msg_C2:2/input/label
+    Label value="input"
+  pre:tool:msg_C2:2/input/more
+    Section
+      Label value="{\n  \"url\": \"https://lucide.dev/icons/wrench\",\n  \"prompt\": \"Which Lucide "… (108 chars)
+  tool:msg_C2:2/result/label
+    Label value="result"
+  pre:tool:msg_C2:2/result/more
+    Section
+      Label value="The page lists the icon as `wrench`, with the tags tool, settings, spann"… (105 chars)
+  tool:msg_C2:3/input/label
+    Label value="input"
+  pre:tool:msg_C2:3/input/more
+    Section
+      Label value="{\n  \"query\": \"gpui list variable height items virtualization\"\n}"
+  tool:msg_C2:3/result/label
+    Label value="result"
+  pre:tool:msg_C2:3/result/more
+    Section
+      Label value="Web search results for query: \"gpui list variable height items virtualiz"… (377 chars)
+  tool:msg_C2:4/input/label
+    Label value="input"
+  pre:tool:msg_C2:4/input/more
+    Section
+      Label value="{\n  \"team\": \"Claudius\",\n  \"title\": \"U06: tool call cards\",\n  \"descriptio"… (187 chars)
+  tool:msg_C2:4/result/label
+    Label value="result"
+  pre:tool:msg_C2:4/result/more
+    Section
+      Label value="{\"id\":\"CLA-142\",\"identifier\":\"CLA-142\",\"url\":\"https://linear.app/claudiu"… (104 chars)
+row m:msg_C3
+  head:msg_C3/streaming
+    Label value="streaming…"
+  pre:tool:msg_C3:0/prompt-text/more
+    Section
+      Label value="List every component under components/chat that renders a tool_use block"… (111 chars)
+  sub:msg_S1/label
+    Label value="Subagent"
+  tool:msg_C3:0/inner:msg_S1:0
+    Paragraph value="I'll grep components/chat for the cards."
+      Label value="I'll grep components/chat for the cards."
+  tool:msg_C3:0/inner:msg_S1:1/path
+    Label value="components/chat"
+  sub:msg_S2/label
+    Label value="Subagent"
+  tool:msg_C3:0/inner:msg_S2:0
+    Paragraph value="AssistantMessage.tsx dispatches on the name: Task / Agent → TaskBlock, W"… (156 chars)
+      Label value="AssistantMessage.tsx dispatches on the name: Task / Agent → TaskBlock, W"… (156 chars)
+  pre:tool:msg_C3:0/returned-text/more
+    Section
+      Label value="Four components render a tool_use block:\n\n- `ToolCall.tsx`: the generic "… (301 chars)
+  tool:msg_C3:0/provenance:0
+    Paragraph value="This agent read Artifact content written by people other than you, and i"… (150 chars)
+      Label value="This agent read Artifact content written by people other than you, and i"… (150 chars)
+  tool:msg_C3:1/description
+    Paragraph value="Port the four tool cards and the helpers they call."
+      Label value="Port the four tool cards and the helpers they call."
+  tool:msg_C3:1/phases/label
+    Label value="Phases"
+  tool:msg_C3:1/phases/list
+    List
+      ListItem
+        Label value="1"
+        Label value="Read"
+        Label value="\u{a0}— the React cards and their helpers"
+      ListItem
+        Label value="2"
+        Label value="Model"
+        Label value="\u{a0}— pure card data, one test per rule"
+      ListItem
+        Label value="3"
+        Label value="View"
+        Label value="\u{a0}— GPUI cards, the timer, folding"
+  tool:msg_C3:1/phases/note
+    Paragraph value="Declared phases. Per-agent progress runs out-of-band — watch the rolling"… (86 chars)
+      Label value="Declared phases. Per-agent progress runs out-of-band — watch the rolling"… (86 chars)
+  tool:msg_C3:1/result/label
+    Label value="Result"
+  tool:msg_C3:1/result/text
+    Label value="Ported ToolCall, TaskBlock, WorkflowBlock and ProposeGoalBlock; 160 test"… (79 chars)
+  tool:msg_C3:1/run
+    Label value="run: run_7f3a92"
+  tool:msg_C3:1/transcripts
+    Label value="transcripts: /Users/demo/.claude/workflows/run_7f3a92"
+  json:tool:msg_C3:1/args/json
+    Section
+      Label value="{\n  \"crate\": \"claudius-chat\",\n  \"dry_run\": false,\n  \"cards\": [\n    \"Tool"… (145 chars)
+  json:tool:msg_C3:1/raw/json
+    Section
+      Label value="{\n  \"summary\": \"Ported ToolCall, TaskBlock, WorkflowBlock and ProposeGoa"… (186 chars)
+  pre:tool:msg_C3:1/script/text/more
+    Section
+      Label value="export const meta = {\n  name: 'port-tool-cards',\n  description: 'Port th"… (540 chars)
+  tool:msg_C3:2/condition/label
+    Label value="Completion condition"
+  tool:msg_C3:2/condition/text
+    Label value="All four tool cards render in the native transcript, and the claudius-ch"… (86 chars)
+  tool:msg_C3:2/note
+    Paragraph value="Sent for your approval — set it from the goal prompt above the composer."
+      Label value="Sent for your approval — set it from the goal prompt above the composer."
+  tool:msg_C3:3/input/label
+    Label value="input"
+  pre:tool:msg_C3:3/input/more
+    Section
+      Label value="{\n  \"questions\": [\n    {\n      \"question\": \"Which card should I port fir"… (359 chars)
+  tool:msg_C3:3/result/label
+    Label value="result"
+  pre:tool:msg_C3:3/result/more
+    Section
+      Label value="User has answered your questions: \"Which card should I port first?\"=\"Too"… (79 chars)
+  tool:msg_C3:4/plan/label
+    Label value="plan"
+  tool:msg_C3:4/plan
+    Heading name="Plan"
+    List
+      ListItem
+        ListMarker value="1."
+        Label value="Port the pure helpers, with a golden from the TS."
+      ListItem
+        ListMarker value="2."
+        Label value="Model each card as data in cards.rs."
+      ListItem
+        ListMarker value="3."
+        Label value="Draw them in card_view.rs; tick the timer once a second."
+      ListItem
+        ListMarker value="4."
+        Label value="Fold long inputs and outputs (U00a)."
+  tool:msg_C3:4/result/label
+    Label value="result"
+  pre:tool:msg_C3:4/result/more
+    Section
+      Label value="User has approved your plan. You can now start coding."
+row m:msg_C4
+  head:msg_C4/streaming
+    Label value="streaming…"
+  tool:msg_C4:0/input/label
+    Label value="input"
+  pre:tool:msg_C4:0/input/more
+    Section
+      Label value="{\n  \"command\": \"cargo clippy -p claudius-chat -- -D warnings\",\n  \"descri"… (88 chars)
+  tool:msg_C4:0/result/label
+    Label value="error"
+  pre:tool:msg_C4:0/result/more
+    Section
+      Label value="error: unused variable: `not_run`\n   --> crates/claudius-chat/src/view/c"… (346 chars)
+  tool:msg_C4:1/status:not-run
+    Label value="Not run" desc="Not run — auto mode's check had no usable answer, so this tool call was "… (79 chars)
+  tool:msg_C4:1/input/label
+    Label value="input"
+  pre:tool:msg_C4:1/input/more
+    Section
+      Label value="{\n  \"command\": \"rm -rf target\",\n  \"description\": \"Clean the build\"\n}"
+  tool:msg_C4:1/result/label
+    Label value="not run"
+  pre:tool:msg_C4:1/result/more
+    Section
+      Label value="Auto mode could not check this command, so it was not run."
+  tool:msg_C4:2/input/label
+    Label value="input"
+  pre:tool:msg_C4:2/input/more
+    Section
+      Label value="{\n  \"command\": \"cargo bench -p claudius-chat\",\n  \"description\": \"Run the"… (88 chars)
+  tool:msg_C4:2/result/label
+    Label value="error"
+  pre:tool:msg_C4:2/result/more
+    Section
+      Label value="[Request interrupted by user for tool use]"
+  pre:tool:msg_C4:3/prompt-text/more
+    Section
+      Label value="Run the transcript bench and report frame times."
+  sub:msg_S3/label
+    Label value="Subagent"
+  tool:msg_C4:3/inner:msg_S3:0/status:interrupted
+    Label value="Interrupted · agent stopped" desc="The agent was stopped before this tool call finished — it may have partl"… (77 chars)
+  pre:tool:msg_C4:3/returned-text/more
+    Section
+      Label value="[Request interrupted by user for tool use]"
+  tool:msg_C4:4/status:elapsed
+    Label value="2h 29m" desc="Time since this tool call started"
+  tool:msg_C4:4/input/label
+    Label value="input"
+  pre:tool:msg_C4:4/input/more
+    Section
+      Label value="{\n  \"command\": \"cargo test --workspace\",\n  \"description\": \"Run every tes"… (76 chars)
+row m:msg_S1
+  thinking:msg_S1:0/body
+    Label value="Reading the list first, then the one row that changed."
+  json:tool:msg_S1:1/args/json
+    Section
+      Label value="{\n  \"n\": 2\n}"
+  pre:tool:msg_S1:1/script/text/more
+    Section
+      Label value="steps"
+  t:msg_S1:2
+    Paragraph value="Only the streaming row rebuilds; the others keep theirs."
+      Label value="Only the streaming row rebuilds; the others keep theirs."
+row working
+  working/label
+    Label value="Claude is working…"
+  working/tip
+    Label value="Tip:"
+    Label value="Plug in tools from anywhere over the Model Context Protocol — they show "… (99 chars)
+== texts
+row m:u-0001
+  bash:u-0001:0/stdout
+    Section
+      Label value="total 0\ndrwxr-xr-x  2 me  staff  64 ."
+  bash:u-0001:0/stderr
+    Section
+      Label value="ls: .git: Permission denied"
+row m:u-0002
+  bash:u-0002:0/empty
+    Label value="(no output)"
+row m:u-0003
+  images:u-0003:0:0
+    Label value="See "
+  images:u-0003:0:1/caption
+    Label value="#1"
+  images:u-0003:0:2
+    Label value=" please, then the next one."
+row m:msg_T1
+  thinking:msg_T1:0/body
+    Label value="No readable trace for this turn."
+  t:msg_T1:1
+    Paragraph value="Looking."
+      Label value="Looking."
+row m:msg_T2
+  thinking:msg_T2:0/body
+    Label value="The image is a 1x1 PNG.\nNothing in it but one pixel."
+  t:msg_T2:1
+    Paragraph value="It's a single pixel."
+      Label value="It's a single pixel."
+row m:msg_T3
+  head:msg_T3/streaming
+    Label value="streaming…"
+  tool:msg_T3:0/feedback/label
+    Label value="drafted report"
+  tool:msg_T3:0/feedback
+    Paragraph value="The tabs flicker"
+      Label value="The tabs flicker"
+    Paragraph value="On every switch."
+      Label value="On every switch."
+  tool:msg_T3:0/feedback-note
+    Label value="Review and send this report from /feedback."
+  tool:msg_T3:0/result/label
+    Label value="result"
+  pre:tool:msg_T3:0/result/more
+    Section
+      Label value="Drafted."
+  tool:msg_T3:1/status:staged
+    Label value="Staged" desc="Held for review — the file was not written to disk"
+  tool:msg_T3:1/input/label
+    Label value="input"
+  pre:tool:msg_T3:1/input/more
+    Section
+      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/notes.html\",\n  \"content\""… (87 chars)
+  tool:msg_T3:1/result/label
+    Label value="result"
+  pre:tool:msg_T3:1/result/more
+    Section
+      Label value="Held for review."
+  tool:msg_T3:2/status:detached
+    Label value="Continuing in background" desc="Moved to the background so your message could go first — the result arri"… (91 chars)
+  tool:msg_T3:2/input/label
+    Label value="input"
+  pre:tool:msg_T3:2/input/more
+    Section
+      Label value="{\n  \"command\": \"sleep 60\",\n  \"description\": \"Wait\"\n}"
+  tool:msg_T3:2/result/label
+    Label value="result"
+  pre:tool:msg_T3:2/result/more
+    Section
+      Label value="Moved to the background."
+  tool:msg_T3:3/status:files
+    Label value="2" desc="2 files returned"
+  tool:msg_T3:3/input/label
+    Label value="input"
+  pre:tool:msg_T3:3/input/more
+    Section
+      Label value="{\n  \"format\": \"md\"\n}"
+  tool:msg_T3:3/result/label
+    Label value="result"
+  pre:tool:msg_T3:3/result/more
+    Section
+      Label value="Exported two files."
+  tool:msg_T3:3/files/label
+    Label value="files returned"
+  tool:msg_T3:3/files/list
+    List
+      ListItem desc="file:///tmp/notes.md"
+        Label value="notes.md"
+      ListItem desc="file:///tmp/diagram.png"
+        Label value="diagram.png"
+  pre:tool:msg_T3:4/prompt-text/more
+    Section
+      Label value="Find the tabs."
+  tool:msg_T3:4/error
+    Label value="The subagent hit its turn limit."
+  sub:u-sub1/label
+    Label value="→ subagent"
+  sub:u-sub1/text
+    Label value="Find the tabs."
+  tool:msg_T3:5/description
+    Paragraph value="Port the tabs"
+      Label value="Port the tabs"
+  tool:msg_T3:5/summary
+    Label value="Porting the tab strip"
+  pre:tool:msg_T3:5/script/text/more
+    Section
+      Label value="export default 1"
+  tool:msg_T3:6/error
+    Label value="The script threw: no phases."
+  pre:tool:msg_T3:6/script/text/more
+    Section
+      Label value="export default 2"
+  preview:tool:msg_T3:7/html
+    Label value="Preview of page.html"
+  tool:msg_T3:7/input/label
+    Label value="input"
+  pre:tool:msg_T3:7/input/more
+    Section
+      Label value="{\n  \"file_path\": \"/Users/demo/Projects/claudius/page.html\",\n  \"content\":"… (88 chars)
+  tool:msg_T3:7/result/label
+    Label value="result"
+  pre:tool:msg_T3:7/result/more
+    Section
+      Label value="File created successfully."
+  pre:tool:msg_T3:8/prompt-text/more
+    Section
+      Label value="Wait."
+  tool:msg_T3:8/empty
+    Label value="Subagent working…"
+  tool:msg_T3:9/condition/label
+    Label value="Completion condition"
+  tool:msg_T3:9/condition/text
+    Paragraph value="Proposing a goal…"
+      Label value="Proposing a goal…"
+  tool:msg_T3:9/note
+    Paragraph value="Awaiting your approval before this goal is set."
+      Label value="Awaiting your approval before this goal is set."
+row working
+  working/label
+    Label value="Claude is working…"
+  working/tip
+    Label value="Tip:"
+    Label value="Plug in tools from anywhere over the Model Context Protocol — they show "… (99 chars)
+== chrome
+row older
+  note:older
+    Label value="Scroll up for older messages"
+row m:u1
+  user:u1/badge
+    Label value="Goal" desc="Sent as the session goal"
+  u:u1:0
+    Paragraph value="Ship the goal."
+      Label value="Ship the goal."
+row m:a1
+  head:a1/aborted
+    Label value="Interrupted" desc="This message was cut short by an interrupt before it finished streaming."
+  t:a1:0
+    Paragraph value="Shipping the"
+      Label value="Shipping the"
+row s:s-reminder
+  pill:s-reminder/body
+    Label value="Remember the tests.\n  Run them first."
+row m:u2
+  user:u2/badge
+    Label value="Suggested" desc="Sent from a suggested follow-up"
+  u:u2:0
+    Paragraph value="Try the suggestion."
+      Label value="Try the suggestion."
+row m:a2
+  head:a2/error
+    Label value="Error · server error" desc="The model turn ended with an error: server_error"
+  t:a2:0
+    Paragraph value="The API failed."
+      Label value="The API failed."
+row s:s-hook
+  pill:s-hook/reason
+    Label value="lint: 3 errors\nsrc/a.ts:1\nsrc/b.ts:2\nsrc/c.ts:3"
+row s:s-compact
+  pill:s-compact/tools
+    Label value="Tools called before this summary:"
+    Label value="Read"
+    Label value="Bash"
+  pill:s-compact/summary
+    Label value="The user ships.\nTests pass."
+row m:u3
+  u:u3:0
+    Paragraph value="Keep going."
+      Label value="Keep going."
+row m:a3
+  head:a3/streaming
+    Label value="streaming…"
+  t:a3:0
+    Paragraph value="Working on"
+      Label value="Working on"
+row working
+  working/label
+    Label value="Claude is working…"
+  working/tip
+    Label value="Tip:"
+    Label value="Plug in tools from anywhere over the Model Context Protocol — they show "… (99 chars)

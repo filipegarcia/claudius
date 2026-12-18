@@ -1,9 +1,8 @@
 //! The right-click menu's handlers (U18c) in the headless shell over the
 //! bundled fixture: `claudius_app::init` registers them, so the items the
-//! OS menu dispatches (`Window::dispatch_action`) copy and open; and the
-//! app doesn't yet offer the chat moves ("Start New Chat With",
-//! "Append Selection", Quick Actions) it has no handler for (U18c2).
-//! macOS (the CoreText text system).
+//! OS menu dispatches (`Window::dispatch_action`) copy and open; and, now
+//! that the shell handles the chat moves (U18c2), the selection menu is
+//! the TS's whole (U18c2a). macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -81,7 +80,12 @@ fn the_shell_copies_and_opens_what_the_menu_picks() {
 }
 
 #[test]
-fn the_app_leaves_out_the_chat_moves_it_has_no_handler_for() {
+fn the_app_offers_the_chat_moves_it_now_handles() {
+    // `buildContextMenuTemplate`'s selection items, all of them
+    // (electron/ipc/context-menu.ts:186-240, Reload and Inspect Element
+    // dropped): the shell handles "Start New Chat With …" and Quick Actions
+    // (`StartNewChatWithText`) and "Append Selection to Current Chat"
+    // (`AppendToComposer`) since U18c2.
     let mut app = app();
     let cx = open(&mut app);
     let host = cx.update(|_, cx| claudius_context_menu::native::host(cx));
@@ -95,7 +99,10 @@ fn the_app_leaves_out_the_chat_moves_it_has_no_handler_for() {
             "Copy",
             "Select All",
             "",
+            "Start New Chat With \"abc\"",
+            "Append Selection to Current Chat",
             "Copy as Quoted Markdown",
+            "Quick Actions",
             "Search Web For Selection"
         ]
     );

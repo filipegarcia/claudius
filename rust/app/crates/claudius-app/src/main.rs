@@ -16,8 +16,11 @@
 //! default: light or dark as macOS is) or a palette id (`dark`, `light`,
 //! `paper`, …). `CLAUDIUS_APP_SESSIONS=<path>` is the sessions browser's
 //! fixture (else the engine's session routes, U11b, or over the fixture the
-//! bundled one). Over the fixture the transcripts
-//! are claudius-chat's bundled ones (`FixtureTranscripts::builtin`), and
+//! bundled one). Over the fixture the notifications center (U15a) is
+//! claudius-notifications' demo inbox plus that sessions fixture's unread
+//! rows, which badge the Sessions page (U15a1a). Over the fixture the
+//! transcripts are claudius-chat's bundled ones
+//! (`FixtureTranscripts::builtin`), and
 //! the composer sends into them through `FixtureComposer` (a scripted
 //! reply); over a live chat the shell sets its own (U07e). The Files page
 //! (U12c) reads the engine's file routes through each workspace's page
@@ -198,19 +201,29 @@ fn main() -> anyhow::Result<()> {
     };
     // `CLAUDIUS_APP_SESSIONS=<path>`: the sessions browser's fixture; else
     // the engine's routes (U11b), or over the fixture the bundled one, its
-    // ages moved to now.
+    // ages moved to now. Over the fixture (no backend) the notifications
+    // center's demo inbox holds that fixture's unread rows too, so the
+    // demo's Sessions page draws its badges off the center's map (U15a1a).
+    let mut demo_notifications: Option<FixtureNotificationsData> = None;
     let sessions: Arc<dyn SessionsData> =
         match (std::env::var_os("CLAUDIUS_APP_SESSIONS"), &backend) {
-            (Some(path), _) => Arc::new(FixtureSessionsData::from_path(path.as_ref())?),
+            (Some(path), Some(_)) => Arc::new(FixtureSessionsData::from_path(path.as_ref())?),
             (None, Some(b)) => Arc::new(TransportSessionsData::new(
                 b.transport(Arc::new(CookieJar::new())),
                 b.handle(),
             )),
-            (None, None) => {
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0., |d| d.as_millis() as f64);
-                Arc::new(FixtureSessionsData::builtin().rebased(now))
+            (path, None) => {
+                let fixture = match path {
+                    Some(path) => FixtureSessionsData::from_path(path.as_ref())?,
+                    None => {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_or(0., |d| d.as_millis() as f64);
+                        FixtureSessionsData::builtin().rebased(now)
+                    }
+                };
+                demo_notifications = Some(fixture.demo_notifications());
+                Arc::new(fixture)
             }
         };
     let appearance = match std::env::var("CLAUDIUS_APP_THEME") {
@@ -250,6 +263,7 @@ fn main() -> anyhow::Result<()> {
     };
     let store = LocalStore::open(store::default_path());
     let workspaces_fixture = workspaces_fixture.unwrap_or_else(FixtureWorkspacesData::demo);
+    let demo_notifications = demo_notifications.unwrap_or_else(FixtureNotificationsData::demo);
     // Deep links (U18b): the launch argv's `claudius://` arguments, then
     // each batch the OS hands over (`open-url`; registered before `run`, so
     // the URL that launches the app is kept), in a channel the shell reads
@@ -419,13 +433,14 @@ fn main() -> anyhow::Result<()> {
                 None => FixturePriming::demo(),
             };
             // The notifications center (U15a): the engine's notification
-            // routes and stream, or the demo inbox over the fixture.
+            // routes and stream, or over the fixture the demo inbox with the
+            // sessions fixture's unread rows (U15a1a).
             let notifications: Arc<dyn NotificationsData> = match &backend {
                 Some(b) => Arc::new(TransportNotificationsData::new(
                     b.transport(Arc::new(CookieJar::new())),
                     b.handle(),
                 )),
-                None => Arc::new(FixtureNotificationsData::demo()),
+                None => Arc::new(demo_notifications),
             };
             // The context, skills and diff overlays (U10b1): the engine's
             // context and skill-overrides routes and the Git page's, or the

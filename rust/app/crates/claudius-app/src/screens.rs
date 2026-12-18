@@ -349,7 +349,9 @@ fn chat(this: &Shell, c: &Colors, window: &Window, cx: &mut Context<Shell>) -> A
                     )
                     .children(create_error.map(|e| {
                         div()
-                            .debug_selector(|| "chat-create-error".into())
+                            // ChatSurface.tsx:2418's id, which the chat's
+                            // error list shares (:2832, `session-error`).
+                            .debug_selector(|| "session-error".into())
                             .max_w(px(520.))
                             .text_size(px(12.))
                             .text_color(Colors::step("red-400"))

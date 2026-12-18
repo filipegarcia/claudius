@@ -249,6 +249,35 @@ fn the_working_row_rotates_a_tip_every_nine_seconds() {
 }
 
 #[test]
+fn a_view_opened_on_a_running_turn_takes_its_first_tip_from_the_rolls_it_is_given() {
+    // The view rolls the tip as it reads a running turn in `new`, before a
+    // host (or a test) hands it its rolls: those roll the tip again, so a
+    // fixed roll is the tip shown (U22f4a's golden opens on a running turn).
+    let mut app = app();
+    let src = Arc::new(Source::default());
+    src.set(|s| {
+        s.session_id = Some("sess-1".into());
+        s.messages = vec![user("u1", "hello there")];
+        s.pending = true;
+    });
+    for roll in [0.0, 0.999, 0.0, 0.999, 0.0, 0.999] {
+        let source: Arc<dyn TranscriptSource> = src.clone();
+        let (view, cx) = app.add_window_view(|_, cx| {
+            let mut v = TranscriptView::new(source, "tab", ThemeName::Dark, cx);
+            v.set_tip_rng(Box::new(move || roll));
+            v
+        });
+        settle(cx);
+        let want = cx.read(|cx| {
+            let list = view.read(cx).tip_list();
+            let at = if roll == 0.0 { 0 } else { list.len() - 1 };
+            list[at].id.clone()
+        });
+        assert_eq!(tip_id(&view, cx), Some(want), "roll {roll}");
+    }
+}
+
+#[test]
 fn dismissing_steps_on_and_running_the_command_goes_to_the_host() {
     let mut app = app();
     let src = Arc::new(Source::default());
