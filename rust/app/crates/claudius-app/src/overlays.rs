@@ -32,7 +32,7 @@ use claudius_overlays::{
 };
 use gpui_kit::{
     AnyElement, AppContext as _, ClipboardItem, Context, Entity, FocusHandle, IntoElement as _,
-    Subscription, Window,
+    Subscription, Task, Window,
 };
 
 use crate::shell::Shell;
@@ -62,6 +62,39 @@ enum OverlayView {
     TranscriptViewer(Entity<TranscriptViewerOverlayView>),
 }
 
+/// Maximum older history pages the find bar will load for a single query
+/// (matches `JUMP_PAGE_CAP` in `claudius-client`).
+const MAX_SEARCH_PAGES: usize = 200;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SearchPagingKey {
+    query: String,
+    match_case: bool,
+    use_regex: bool,
+}
+
+#[derive(Default)]
+struct SearchPaging {
+    /// Incremented whenever paging starts or resets so stale completions are ignored.
+    generation: u64,
+    /// Query + options currently being paged, if any.
+    active_key: Option<SearchPagingKey>,
+    /// True while a `load_older` request is in flight for `active_key`.
+    in_flight: bool,
+    /// Entry count and first entry uuid before the in-flight page load, to
+    /// detect no-progress/failed loads and avoid infinite loops.
+    baseline_len: usize,
+    baseline_first_uuid: Option<String>,
+    /// Pages loaded for `active_key` so far.
+    pages_loaded: usize,
+    /// Query + options for which paging already stopped (exhausted, failed,
+    /// no progress, or page cap reached).
+    exhausted_key: Option<SearchPagingKey>,
+    /// Background task awaiting the current `load_older` oneshot; dropping it
+    /// cancels the wait when the query changes or the find bar closes.
+    task: Option<Task<()>>,
+}
+
 /// The shell's open overlay, and the focus to give back when it closes.
 #[derive(Default)]
 pub(crate) struct OverlaySlot {
@@ -75,8 +108,11 @@ pub(crate) struct OverlaySlot {
     /// In-session transcript find bar (`TranscriptSearch.tsx`, U10b2).
     search: Option<Entity<TranscriptSearchView>>,
     search_sub: Option<Subscription>,
+    search_obs: Option<Subscription>,
+    search_chat_obs: Option<Subscription>,
     search_restore: Option<FocusHandle>,
     search_tab: Option<String>,
+    search_paging: SearchPaging,
     /// Last exported transcript `(filename, content)` from the viewer (tests / host).
     last_export: Option<(String, String)>,
 }
@@ -193,12 +229,24 @@ impl Shell {
                     {
                         chat.update(cx, |v, cx| v.set_search_highlight(None, cx));
                     }
+                    this.sync_transcript_search(cx);
                 }
             },
         );
+        let search_obs = cx.observe(&view, |this: &mut Shell, _, cx| {
+            this.sync_transcript_search(cx);
+        });
+        let search_chat_obs = self.chat_view(&tab).map(|chat| {
+            cx.observe(&chat, |this: &mut Shell, _, cx| {
+                this.sync_transcript_search(cx);
+            })
+        });
         self.overlay.search = Some(view);
         self.overlay.search_sub = Some(sub);
+        self.overlay.search_obs = Some(search_obs);
+        self.overlay.search_chat_obs = search_chat_obs;
         self.overlay.search_tab = Some(tab);
+        self.overlay.search_paging = SearchPaging::default();
         cx.notify();
         true
     }
@@ -210,6 +258,9 @@ impl Shell {
             return;
         }
         self.overlay.search_sub = None;
+        self.overlay.search_obs = None;
+        self.overlay.search_chat_obs = None;
+        self.overlay.search_paging = SearchPaging::default();
         if let Some(tab) = self.overlay.search_tab.take()
             && let Some(chat) = self.chat_view(&tab)
         {
@@ -222,6 +273,228 @@ impl Shell {
             .unwrap_or_else(|| self.focus.clone());
         window.focus(&restore, cx);
         cx.notify();
+    }
+
+    /// Keeps the open find bar's entries in sync with the active chat
+    /// transcript and drives older-history paging (`TranscriptSearch.tsx`,
+    /// U10b2a) when a valid non-empty query has no matches in the loaded rows.
+    fn sync_transcript_search(&mut self, cx: &mut Context<Self>) {
+        let (Some(search), Some(tab)) =
+            (self.overlay.search.clone(), self.overlay.search_tab.clone())
+        else {
+            return;
+        };
+        let Some(chat) = self.chat_view(&tab) else {
+            return;
+        };
+        if self.overlay.search_chat_obs.is_none() {
+            self.overlay.search_chat_obs = Some(cx.observe(&chat, |this: &mut Shell, _, cx| {
+                this.sync_transcript_search(cx);
+            }));
+        }
+
+        let (entries, has_more_above) = {
+            let tv = chat.read(cx);
+            let has_more = tv
+                .transcript()
+                .rows
+                .iter()
+                .any(|r| matches!(r, Row::Older { .. }));
+            (extract_search_entries(tv), has_more)
+        };
+        let prev_match = search
+            .read(cx)
+            .model()
+            .current_message_uuid()
+            .map(str::to_owned);
+        search.update(cx, |v, cx| v.set_entries(entries.clone(), cx));
+        let (key, count, has_regex_error, current_uuid) = {
+            let m = search.read(cx).model();
+            (
+                SearchPagingKey {
+                    query: m.query().to_owned(),
+                    match_case: m.match_case(),
+                    use_regex: m.use_regex(),
+                },
+                m.count(),
+                m.regex_error().is_some(),
+                m.current_message_uuid().map(str::to_owned),
+            )
+        };
+
+        if prev_match.is_none()
+            && let Some(uuid) = current_uuid.as_deref()
+        {
+            chat.update(cx, |v, cx| {
+                v.jump_to_row_uuid(uuid, cx);
+            });
+        } else if count == 0 && chat.read(cx).search_highlight().is_some() {
+            chat.update(cx, |v, cx| v.set_search_highlight(None, cx));
+        }
+
+        if key.query.is_empty() || has_regex_error || count > 0 {
+            self.stop_search_paging(&search, cx);
+            if self.overlay.search_paging.exhausted_key.as_ref() != Some(&key) {
+                self.overlay.search_paging.exhausted_key = None;
+            }
+            return;
+        }
+
+        if self.overlay.search_paging.active_key.as_ref() != Some(&key) {
+            self.stop_search_paging(&search, cx);
+            if self.overlay.search_paging.exhausted_key.as_ref() != Some(&key) {
+                self.overlay.search_paging.exhausted_key = None;
+            }
+        }
+
+        if self.overlay.search_paging.exhausted_key.as_ref() == Some(&key) {
+            search.update(cx, |v, cx| v.set_loading_older(false, cx));
+            return;
+        }
+
+        if !has_more_above {
+            self.stop_search_paging(&search, cx);
+            self.overlay.search_paging.exhausted_key = Some(key);
+            return;
+        }
+
+        if self.overlay.search_paging.in_flight {
+            search.update(cx, |v, cx| v.set_loading_older(true, cx));
+            return;
+        }
+
+        self.start_search_older_page(&tab, &search, key, &entries, cx);
+    }
+
+    fn start_search_older_page(
+        &mut self,
+        tab: &str,
+        search: &Entity<TranscriptSearchView>,
+        key: SearchPagingKey,
+        entries: &[SearchEntry],
+        cx: &mut Context<Self>,
+    ) {
+        if self.overlay.search_paging.pages_loaded >= MAX_SEARCH_PAGES {
+            self.stop_search_paging(search, cx);
+            self.overlay.search_paging.exhausted_key = Some(key);
+            return;
+        }
+        let Some(done_rx) = self.transcripts.load_older(tab) else {
+            self.stop_search_paging(search, cx);
+            self.overlay.search_paging.exhausted_key = Some(key);
+            return;
+        };
+        let paging = &mut self.overlay.search_paging;
+        paging.generation = paging.generation.wrapping_add(1);
+        let generation = paging.generation;
+        paging.active_key = Some(key);
+        paging.in_flight = true;
+        paging.baseline_len = entries.len();
+        paging.baseline_first_uuid = entries.first().map(|e| e.uuid.clone());
+        paging.pages_loaded += 1;
+        search.update(cx, |v, cx| v.set_loading_older(true, cx));
+        paging.task = Some(cx.spawn(async move |this, cx| {
+            let _ = done_rx.await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.on_search_older_settled(generation, cx);
+            });
+        }));
+    }
+
+    fn on_search_older_settled(&mut self, generation: u64, cx: &mut Context<Self>) {
+        if !self.overlay.search_paging.in_flight
+            || self.overlay.search_paging.generation != generation
+        {
+            return;
+        }
+        let (Some(search), Some(tab)) =
+            (self.overlay.search.clone(), self.overlay.search_tab.clone())
+        else {
+            return;
+        };
+        let Some(chat) = self.chat_view(&tab) else {
+            self.stop_search_paging(&search, cx);
+            return;
+        };
+
+        chat.update(cx, |v, cx| v.refresh(cx));
+
+        let (entries, has_more_above) = {
+            let tv = chat.read(cx);
+            let has_more = tv
+                .transcript()
+                .rows
+                .iter()
+                .any(|r| matches!(r, Row::Older { .. }));
+            (extract_search_entries(tv), has_more)
+        };
+        let prev_match = search
+            .read(cx)
+            .model()
+            .current_message_uuid()
+            .map(str::to_owned);
+        search.update(cx, |v, cx| v.set_entries(entries.clone(), cx));
+        let (key, count, has_regex_error, current_uuid) = {
+            let m = search.read(cx).model();
+            (
+                SearchPagingKey {
+                    query: m.query().to_owned(),
+                    match_case: m.match_case(),
+                    use_regex: m.use_regex(),
+                },
+                m.count(),
+                m.regex_error().is_some(),
+                m.current_message_uuid().map(str::to_owned),
+            )
+        };
+
+        if prev_match.is_none()
+            && let Some(uuid) = current_uuid.as_deref()
+        {
+            chat.update(cx, |v, cx| {
+                v.jump_to_row_uuid(uuid, cx);
+            });
+        }
+
+        if self.overlay.search_paging.active_key.as_ref() != Some(&key) {
+            self.sync_transcript_search(cx);
+            return;
+        }
+
+        if key.query.is_empty() || has_regex_error || count > 0 {
+            self.stop_search_paging(&search, cx);
+            return;
+        }
+
+        let first_uuid = entries.first().map(|e| e.uuid.as_str());
+        let made_progress = entries.len() > self.overlay.search_paging.baseline_len
+            || first_uuid != self.overlay.search_paging.baseline_first_uuid.as_deref();
+
+        if !has_more_above || !made_progress {
+            self.stop_search_paging(&search, cx);
+            self.overlay.search_paging.exhausted_key = Some(key);
+            return;
+        }
+
+        self.overlay.search_paging.in_flight = false;
+        self.overlay.search_paging.task = None;
+        self.start_search_older_page(&tab, &search, key, &entries, cx);
+    }
+
+    fn stop_search_paging(
+        &mut self,
+        search: &Entity<TranscriptSearchView>,
+        cx: &mut Context<Self>,
+    ) {
+        let paging = &mut self.overlay.search_paging;
+        paging.generation = paging.generation.wrapping_add(1);
+        paging.active_key = None;
+        paging.in_flight = false;
+        paging.baseline_len = 0;
+        paging.baseline_first_uuid = None;
+        paging.pages_loaded = 0;
+        paging.task = None;
+        search.update(cx, |v, cx| v.set_loading_older(false, cx));
     }
 
     /// Opens the modal transcript viewer overlay over `model` (U10b2).
@@ -556,15 +829,14 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     }
     // Keep the in-session find bar's entries in sync with the active chat
     // transcript (and close it if the user navigated away from chat).
-    if let Some(search) = shell.overlay.search.clone() {
+    if shell.overlay.search.is_some() {
         if !shell.state.on_chat() {
             shell.close_transcript_search(window, cx);
         } else if let Some(tab) = shell.chat_tab() {
             if shell.overlay.search_tab.as_deref() != Some(tab.as_str()) {
                 shell.close_transcript_search(window, cx);
-            } else if let Some(chat) = shell.chat_view(&tab) {
-                let entries = extract_search_entries(chat.read(cx));
-                search.update(cx, |v, cx| v.set_entries(entries, cx));
+            } else {
+                shell.sync_transcript_search(cx);
             }
         }
     }

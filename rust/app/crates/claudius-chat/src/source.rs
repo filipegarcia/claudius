@@ -284,6 +284,15 @@ pub trait TranscriptSource: Send + Sync + 'static {
         let _ = req;
         None
     }
+
+    /// Requests the next older history page for `session_id` (`loadOlder()`,
+    /// U10b2a). Returns `Some(rx)` that resolves once the page load settles
+    /// (whether it added rows, exhausted history, or failed), or `None` when
+    /// this source cannot page older history or has none left.
+    fn load_older(&self, session_id: &str) -> Option<oneshot::Receiver<()>> {
+        let _ = session_id;
+        None
+    }
 }
 
 /// The error a request gets from a source with no transport (`fetch`'s

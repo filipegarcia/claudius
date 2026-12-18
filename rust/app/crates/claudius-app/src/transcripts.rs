@@ -242,6 +242,48 @@ impl TranscriptSource for LiveTranscripts {
         }
         Some(chat.fetch(req))
     }
+
+    /// Pages older history on the mounted live chat (`loadOlder()`, U10b2a).
+    /// Resolves once the in-flight or newly started page load settles.
+    fn load_older(&self, session_id: &str) -> Option<oneshot::Receiver<()>> {
+        let chat = self.inner.lock().unwrap().chat.clone()?;
+        if chat.is_resting() {
+            return None;
+        }
+        let state = chat.state();
+        if state.session_id.as_deref() != Some(session_id) {
+            return None;
+        }
+        if !claudius_chat::text::truthy(state.has_more_above.as_ref()) {
+            return None;
+        }
+        let target_seq = if state.loading_older {
+            None
+        } else {
+            Some(chat.act(|s, env| s.load_older(env)))
+        };
+        let mut rx = chat.changes();
+        let (_, rt) = chat.transport();
+        let (done_tx, done_rx) = oneshot::channel();
+        rt.spawn(async move {
+            loop {
+                let done = {
+                    let snap = rx.borrow();
+                    let applied_ok = target_seq.is_none_or(|seq| snap.applied >= seq);
+                    applied_ok && !snap.state.loading_older
+                };
+                if done {
+                    let _ = done_tx.send(());
+                    break;
+                }
+                if rx.changed().await.is_err() {
+                    let _ = done_tx.send(());
+                    break;
+                }
+            }
+        });
+        Some(done_rx)
+    }
 }
 
 #[cfg(test)]

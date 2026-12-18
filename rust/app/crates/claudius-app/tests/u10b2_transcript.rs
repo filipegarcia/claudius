@@ -234,3 +234,341 @@ fn transcript_viewer_overlay_opens_filters_exports_and_closes_in_shell() {
     settle(cx);
     assert_eq!(cx.read(|cx| shell.read(cx).overlay_kind()), None);
 }
+
+// ---------------------------------------------------------------------------
+// U10b2a: older-history paging in the native find bar (transcript-find-older)
+// ---------------------------------------------------------------------------
+
+mod older_paging {
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+
+    use claudius_app::data::ShellData;
+    use claudius_app::fixture::FixtureShellData;
+    use claudius_app::shell::{Appearance, Shell};
+    use claudius_chat::{TranscriptChange, TranscriptSource};
+    use claudius_client::state::ChatState;
+    use claudius_client::types::{DisplayBlock, DisplayMessage, Role};
+    use claudius_gpui_theme::ThemeName;
+    use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+    use futures::channel::oneshot;
+    use gpui::{Entity, VisualTestContext, px, size};
+    use serde_json::json;
+
+    use super::{app, settle};
+
+    fn user_msg(uuid: &str, text: &str, created_at: f64) -> Arc<DisplayMessage> {
+        let mut m = DisplayMessage::new(uuid, Role::User, vec![DisplayBlock::text(text)]);
+        m.created_at = Some(created_at);
+        Arc::new(m)
+    }
+
+    struct OlderPage {
+        messages: Vec<Arc<DisplayMessage>>,
+        has_more_above: bool,
+    }
+
+    struct PagedInner {
+        session_id: Option<String>,
+        state: ChatState,
+        pages: VecDeque<OlderPage>,
+        pending: Option<oneshot::Sender<()>>,
+        load_calls: usize,
+        subscribers: Vec<UnboundedSender<TranscriptChange>>,
+    }
+
+    #[derive(Clone)]
+    struct PagedTranscripts {
+        inner: Arc<Mutex<PagedInner>>,
+    }
+
+    impl PagedTranscripts {
+        fn new(
+            initial: Vec<Arc<DisplayMessage>>,
+            has_more_above: bool,
+            pages: Vec<OlderPage>,
+        ) -> Self {
+            let mut state = ChatState::new("tab-paged");
+            state.ready = true;
+            state.messages = initial;
+            state.has_more_above = Some(json!(has_more_above));
+            Self {
+                inner: Arc::new(Mutex::new(PagedInner {
+                    session_id: None,
+                    state,
+                    pages: pages.into(),
+                    pending: None,
+                    load_calls: 0,
+                    subscribers: Vec::new(),
+                })),
+            }
+        }
+
+        fn load_calls(&self) -> usize {
+            self.inner.lock().unwrap().load_calls
+        }
+
+        /// Resolves the currently in-flight `load_older` request by popping
+        /// the next queued older page (or leaving messages unchanged if empty).
+        fn resolve_next_page(&self) {
+            let mut inner = self.inner.lock().unwrap();
+            let done_tx = inner
+                .pending
+                .take()
+                .expect("expected an in-flight load_older request");
+            inner.state.loading_older = false;
+            if let Some(page) = inner.pages.pop_front() {
+                let mut combined = page.messages;
+                combined.append(&mut inner.state.messages);
+                inner.state.messages = combined;
+                inner.state.has_more_above = Some(json!(page.has_more_above));
+            }
+            if let Some(sid) = inner.session_id.clone() {
+                inner.subscribers.retain(|tx| {
+                    tx.unbounded_send(TranscriptChange {
+                        session_id: sid.clone(),
+                    })
+                    .is_ok()
+                });
+            }
+            let _ = done_tx.send(());
+        }
+    }
+
+    impl TranscriptSource for PagedTranscripts {
+        fn read(&self, session_id: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
+            let mut inner = self.inner.lock().unwrap();
+            match inner.session_id.as_deref() {
+                None => {
+                    inner.session_id = Some(session_id.to_owned());
+                    inner.state.session_id = Some(session_id.to_owned());
+                }
+                Some(s) if s != session_id => return false,
+                Some(_) => {}
+            }
+            f(&inner.state);
+            true
+        }
+
+        fn subscribe(&self) -> UnboundedReceiver<TranscriptChange> {
+            let (tx, rx) = unbounded();
+            self.inner.lock().unwrap().subscribers.push(tx);
+            rx
+        }
+
+        fn load_older(&self, session_id: &str) -> Option<oneshot::Receiver<()>> {
+            let mut inner = self.inner.lock().unwrap();
+            if inner.session_id.as_deref() != Some(session_id) {
+                return None;
+            }
+            if !claudius_chat::text::truthy(inner.state.has_more_above.as_ref()) {
+                return None;
+            }
+            inner.load_calls += 1;
+            inner.state.loading_older = true;
+            let (tx, rx) = oneshot::channel();
+            inner.pending = Some(tx);
+            let sid = session_id.to_owned();
+            inner.subscribers.retain(|s| {
+                s.unbounded_send(TranscriptChange {
+                    session_id: sid.clone(),
+                })
+                .is_ok()
+            });
+            Some(rx)
+        }
+    }
+
+    fn open_paged(
+        app: &mut gpui::TestAppContext,
+        pages: Vec<OlderPage>,
+    ) -> (
+        Entity<Shell>,
+        &mut VisualTestContext,
+        String,
+        PagedTranscripts,
+    ) {
+        app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+        let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+        let initial = vec![
+            user_msg("live-u-0", "live message zero", 3_000.0),
+            user_msg("live-u-1", "live message one", 3_001.0),
+        ];
+        let paged = PagedTranscripts::new(initial, true, pages);
+        let transcripts: Arc<dyn TranscriptSource> = Arc::new(paged.clone());
+        let (shell, cx) = app.add_window_view(|window, cx| {
+            Shell::with_transcripts(
+                data,
+                transcripts,
+                Appearance::Fixed(ThemeName::Dark),
+                window,
+                cx,
+            )
+        });
+        cx.simulate_resize(size(px(1440.), px(900.)));
+        settle(cx);
+        let tab = cx.read(|cx| shell.read(cx).chat_tab().expect("active chat tab"));
+        (shell, cx, tab, paged)
+    }
+
+    #[test]
+    fn find_bar_pages_older_history_until_match_lands_and_jumps_preserving_focus() {
+        let mut app = app();
+        let pages = vec![
+            // Page 1: no match, more history above.
+            OlderPage {
+                messages: vec![
+                    user_msg("older-p1-a", "page one, first", 2_000.0),
+                    user_msg("older-p1-b", "page one, second", 2_001.0),
+                ],
+                has_more_above: true,
+            },
+            // Page 2: contains "quokka" twice; more history still above (must NOT be fetched).
+            OlderPage {
+                messages: vec![
+                    user_msg("older-p2-a", "the quokka lives up here", 1_000.0),
+                    user_msg("older-p2-b", "another quokka sighting", 1_001.0),
+                ],
+                has_more_above: true,
+            },
+            // Page 3: should never be requested once page 2 matches.
+            OlderPage {
+                messages: vec![user_msg("older-p3-a", "page three, unused", 500.0)],
+                has_more_above: false,
+            },
+        ];
+        let (shell, cx, tab, paged) = open_paged(&mut app, pages);
+
+        cx.simulate_keystrokes("cmd-f");
+        settle(cx);
+        let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+
+        // Type a query only present two pages up.
+        cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("quokka", window, cx)));
+        settle(cx);
+
+        // Page 1 is in flight: status shows "Searching…" and load_older was called once.
+        assert_eq!(paged.load_calls(), 1);
+        cx.read(|cx| {
+            let m = search.read(cx).model();
+            assert!(m.loading_older());
+            assert_eq!(m.status_text(), "Searching\u{2026}");
+            assert!(!m.is_error_tone());
+        });
+
+        // Resolve page 1 (no match): automatically kicks off page 2, still "Searching…".
+        paged.resolve_next_page();
+        settle(cx);
+        assert_eq!(paged.load_calls(), 2);
+        cx.read(|cx| {
+            let m = search.read(cx).model();
+            assert!(m.loading_older());
+            assert_eq!(m.status_text(), "Searching\u{2026}");
+        });
+
+        // Resolve page 2 (2 matches): stops paging, clears loading_older, shows "1 of 2 matches",
+        // jumps/highlights the matched older row, and preserves focus in the find bar input.
+        paged.resolve_next_page();
+        settle(cx);
+        assert_eq!(
+            paged.load_calls(),
+            2,
+            "paging must stop once a match lands (page 3 should not be loaded)"
+        );
+        cx.update(|window, cx| {
+            let v = search.read(cx);
+            let m = v.model();
+            assert!(!m.loading_older());
+            assert_eq!(m.count(), 2);
+            assert_eq!(m.status_text(), "1 of 2 matches");
+            assert_eq!(m.current_message_uuid(), Some("older-p2-a"));
+            assert!(
+                v.focus(cx).is_focused(window),
+                "focus should remain in the find bar input after an older match lands"
+            );
+            let highlighted = shell
+                .read(cx)
+                .chat_view(&tab)
+                .unwrap()
+                .read(cx)
+                .search_highlight()
+                .map(str::to_owned);
+            assert_eq!(highlighted.as_deref(), Some("older-p2-a"));
+        });
+    }
+
+    #[test]
+    fn find_bar_pages_until_history_exhausted_then_shows_no_matches() {
+        let mut app = app();
+        let pages = vec![
+            OlderPage {
+                messages: vec![user_msg("older-p1-a", "page one, nothing here", 2_000.0)],
+                has_more_above: true,
+            },
+            OlderPage {
+                messages: vec![user_msg("older-p2-a", "page two, still nothing", 1_000.0)],
+                has_more_above: false,
+            },
+        ];
+        let (shell, cx, _tab, paged) = open_paged(&mut app, pages);
+
+        cx.simulate_keystrokes("cmd-f");
+        settle(cx);
+        let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+
+        cx.update(|window, cx| {
+            search.update(cx, |v, cx| v.set_query("nonexistent-needle", window, cx))
+        });
+        settle(cx);
+        assert_eq!(paged.load_calls(), 1);
+        cx.read(|cx| {
+            assert_eq!(search.read(cx).model().status_text(), "Searching\u{2026}");
+        });
+
+        // Resolve page 1 -> fetches page 2.
+        paged.resolve_next_page();
+        settle(cx);
+        assert_eq!(paged.load_calls(), 2);
+        cx.read(|cx| {
+            assert_eq!(search.read(cx).model().status_text(), "Searching\u{2026}");
+        });
+
+        // Resolve page 2 (has_more_above = false) -> stops and shows "No matches".
+        paged.resolve_next_page();
+        settle(cx);
+        assert_eq!(paged.load_calls(), 2);
+        cx.read(|cx| {
+            let m = search.read(cx).model();
+            assert!(!m.loading_older());
+            assert_eq!(m.count(), 0);
+            assert_eq!(m.status_text(), "No matches");
+            assert!(m.is_error_tone());
+        });
+    }
+
+    #[test]
+    fn find_bar_stops_paging_without_looping_when_load_older_makes_no_progress() {
+        let mut app = app();
+        // Empty queue: resolve_next_page settles with 0 new rows while has_more_above stays true.
+        let (shell, cx, _tab, paged) = open_paged(&mut app, Vec::new());
+
+        cx.simulate_keystrokes("cmd-f");
+        settle(cx);
+        let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+
+        cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("missing", window, cx)));
+        settle(cx);
+        assert_eq!(paged.load_calls(), 1);
+
+        paged.resolve_next_page();
+        settle(cx);
+
+        // Must not loop or re-request after a failed / empty older load.
+        assert_eq!(paged.load_calls(), 1);
+        cx.read(|cx| {
+            let m = search.read(cx).model();
+            assert!(!m.loading_older());
+            assert_eq!(m.status_text(), "No matches");
+        });
+    }
+}
