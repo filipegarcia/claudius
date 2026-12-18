@@ -8,9 +8,12 @@
 //! the route's workspace as the list holds it (`useWorkspaces`' item), its
 //! uploaded icon, and the directory picker's stored TCC acknowledgments
 //! (`localStorage`'s `claudius.tcc.ack.v1`, shared with U24's dialogs).
-//! Leaving the route unmounts the page. Its events run here: the Chat link
-//! through the shell's history, a save's `refresh()` as a list re-read, a
-//! delete as a re-read then `/`.
+//! Leaving the route unmounts the page. On the route or off it, it is also
+//! told the shell's selected workspace (`select`, the TS's `activeId`): the
+//! TS selects another one only on its way to a new document, which stops
+//! a save or delete the page left in flight (U21p6b3). Its events run
+//! here: the Chat link through the shell's history, a save's `refresh()`
+//! as a list re-read, a delete as a re-read then `/`.
 
 use std::sync::Arc;
 
@@ -70,7 +73,8 @@ impl Shell {
     }
 }
 
-/// Makes the screen if it's due and tells it the route (each frame).
+/// Makes the screen if it's due and tells it the route and the selected
+/// workspace (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     let Some(data) = shell.workspace_page.data.clone() else {
         return;
@@ -108,8 +112,11 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         }),
         _ => None,
     };
+    // Off the page too: a switch there stops what the page left running
+    // (U21p6b3).
+    let selected = shell.state.active_workspace().map(|w| w.id.clone());
     let theme = shell.theme;
-    screen.update(cx, |s, cx| s.sync(info, theme, cx));
+    screen.update(cx, |s, cx| s.sync(info, selected.as_deref(), theme, cx));
 }
 
 /// The content area on the Workspace route, when the shell has the screen.

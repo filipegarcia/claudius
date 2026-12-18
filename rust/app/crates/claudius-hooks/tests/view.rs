@@ -15,11 +15,11 @@ use std::sync::{Arc, Mutex};
 use claudius_gpui_theme::ThemeName;
 use claudius_hooks::HooksData;
 use claudius_hooks::data::Reply;
-use claudius_hooks::fixture::{Call, DEMO_CWD, FixtureHooksData, Gate};
+use claudius_hooks::fixture::{Call, DEMO_CWD, FixtureHooksData, Gate, demo_route};
 use claudius_hooks::form::Select;
 use claudius_hooks::page::HooksPage;
 use claudius_hooks::types::{HOOK_EVENTS, HandlerType, SettingsScope};
-use claudius_hooks::view::{Field, HooksEvent, HooksScreen};
+use claudius_hooks::view::{Field, HooksEvent, HooksScreen, RouteInfo};
 use gpui::{
     AppContext as _, Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
     TestDispatcher, TouchPhase, VisualTestContext, WindowOptions, point, px, size,
@@ -65,9 +65,7 @@ fn open(app: &mut TestAppContext, data: FixtureHooksData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx));
     });
     let mut ui = Ui {
         screen,
@@ -640,10 +638,10 @@ fn the_chat_link_navigates_and_leaving_unmounts() {
     ui.screen(|s, _, cx| s.sync(None, ThemeName::Dark, cx));
     assert!(ui.cx.read(|cx| ui.screen.read(cx).page().is_none()));
     assert!(!ui.drawn("hooks-header"));
-    ui.screen(|s, _, cx| s.sync(Some(DEMO_CWD.into()), ThemeName::Light, cx));
+    ui.screen(|s, _, cx| s.sync(Some(demo_route()), ThemeName::Light, cx));
     assert_eq!(ui.lists(), 2);
     // The same cwd again doesn't re-read.
-    ui.screen(|s, _, cx| s.sync(Some(DEMO_CWD.into()), ThemeName::Light, cx));
+    ui.screen(|s, _, cx| s.sync(Some(demo_route()), ThemeName::Light, cx));
     assert_eq!(ui.lists(), 2);
 }
 
@@ -661,14 +659,23 @@ impl Ui {
         self.settle();
     }
 
-    fn sync(&mut self, cwd: Option<&str>) {
-        let cwd = cwd.map(str::to_owned);
-        self.screen(move |s, _, cx| s.sync(cwd, ThemeName::Dark, cx));
+    /// The host's frame: the route's workspace and its root (`None` off
+    /// the page).
+    fn sync(&mut self, route: Option<RouteInfo>) {
+        self.screen(move |s, _, cx| s.sync(route, ThemeName::Dark, cx));
     }
 }
 
-/// Another workspace's root (the app's second workspace, `scratch`).
+/// Another workspace (the app's second workspace, `scratch`) and its root.
+const OTHER_WORKSPACE: &str = "wks_7b41e05c92aa";
 const OTHER_CWD: &str = "/Users/demo/src/scratch";
+
+fn other_route() -> RouteInfo {
+    RouteInfo {
+        workspace: OTHER_WORKSPACE.into(),
+        cwd: OTHER_CWD.into(),
+    }
+}
 
 /// Another workspace's page opens its body at the top, as the TS's switch
 /// loads a new document (`select`, useWorkspaces.ts:157-181; the body is
@@ -691,11 +698,11 @@ fn another_workspace_s_page_opens_its_body_at_the_top() {
     let scrolled = top(&mut ui);
     assert!(scrolled < fresh - px(100.), "{scrolled:?} from {fresh:?}");
     ui.settle();
-    ui.sync(Some(DEMO_CWD));
+    ui.sync(Some(demo_route()));
     assert_eq!(top(&mut ui), scrolled);
 
     // Onto another workspace's page: a new page, at the top.
-    ui.sync(Some(OTHER_CWD));
+    ui.sync(Some(other_route()));
     assert_eq!(ui.page(|p| p.cwd().to_owned()), OTHER_CWD);
     assert_eq!(top(&mut ui), fresh);
 
@@ -703,14 +710,14 @@ fn another_workspace_s_page_opens_its_body_at_the_top() {
     ui.wheel(-120.);
     let scrolled = top(&mut ui);
     assert!(scrolled < fresh, "{scrolled:?} from {fresh:?}");
-    ui.sync(Some(OTHER_CWD));
+    ui.sync(Some(other_route()));
     assert_eq!(top(&mut ui), scrolled);
 
     // Leaving and coming back in one update (no frame off the route
     // between): a new page, at the top.
     ui.screen(|s, _, cx| {
         s.sync(None, ThemeName::Dark, cx);
-        s.sync(Some(OTHER_CWD.into()), ThemeName::Dark, cx);
+        s.sync(Some(other_route()), ThemeName::Dark, cx);
     });
     assert_eq!(top(&mut ui), fresh);
 
@@ -728,11 +735,74 @@ fn another_workspace_s_page_opens_its_body_at_the_top() {
     });
     assert!(ui.drawn("hook-form") && ui.drawn("hooks-search-clear"));
     assert!(ui.page(|p| p.is_open("SessionStart")));
-    ui.sync(Some(DEMO_CWD));
+    ui.sync(Some(demo_route()));
     assert!(ui.page(|p| p.query.is_empty() && p.form.is_none() && !p.is_open("SessionStart")));
     assert!(!ui.drawn("hook-form") && !ui.drawn("hooks-search-clear"));
     assert_eq!(top(&mut ui), fresh);
 }
+
+/// Another workspace over the same root is a new page too (U21p6i1):
+/// `createWorkspace` doesn't stop two workspaces sharing a root
+/// (workspaces-store.ts:385-413), and the TS's switch between them loads a
+/// new document (`select`, useWorkspaces.ts:157-181). Its body opens at the
+/// top, its search, rows and form start over and the hooks are read again;
+/// the same workspace's frames keep all of it.
+#[test]
+fn another_workspace_over_the_same_root_is_a_new_page() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.cx.simulate_resize(size(px(1280.), px(300.)));
+    ui.settle();
+    let top = |ui: &mut Ui| ui.cx.debug_bounds("hooks-category-tool").unwrap().origin.y;
+    let twin = || RouteInfo {
+        workspace: TWIN_WORKSPACE.into(),
+        cwd: DEMO_CWD.into(),
+    };
+    let fresh = top(&mut ui);
+
+    // claudius's page, scrolled: its frames keep it.
+    ui.wheel(-120.);
+    ui.wheel(-120.);
+    let scrolled = top(&mut ui);
+    assert!(scrolled < fresh - px(100.), "{scrolled:?} from {fresh:?}");
+    assert_eq!(ui.lists(), 1);
+    ui.sync(Some(demo_route()));
+    assert_eq!(top(&mut ui), scrolled);
+    assert_eq!(ui.lists(), 1);
+
+    // The twin's page: a new one, over the same root.
+    ui.sync(Some(twin()));
+    assert_eq!(ui.page(|p| p.cwd().to_owned()), DEMO_CWD);
+    assert_eq!(top(&mut ui), fresh);
+    assert_eq!(ui.lists(), 2);
+
+    // Its own search, open row and form, kept by its frames.
+    ui.screen(|s, w, cx| {
+        s.act(
+            |p| {
+                p.toggle_row("SessionStart");
+                p.toggle_add();
+                Vec::new()
+            },
+            cx,
+        );
+        s.search("session", w, cx);
+    });
+    ui.sync(Some(twin()));
+    assert!(ui.page(|p| p.query == "session" && p.form.is_some() && p.is_open("SessionStart")));
+    assert!(ui.drawn("hook-form") && ui.drawn("hooks-search-clear"));
+    assert_eq!(ui.lists(), 2);
+
+    // Back on claudius's: a new page again.
+    ui.sync(Some(demo_route()));
+    assert!(ui.page(|p| p.query.is_empty() && p.form.is_none() && !p.is_open("SessionStart")));
+    assert!(!ui.drawn("hook-form") && !ui.drawn("hooks-search-clear"));
+    assert_eq!(top(&mut ui), fresh);
+    assert_eq!(ui.lists(), 3);
+}
+
+/// A second workspace over the demo workspace's root.
+const TWIN_WORKSPACE: &str = "wks_00000000a7e2";
 
 /// `sdk-update-0.3.251-model-switch-hooks`: a "ModelSwitch" search leaves
 /// the "Model switching" section on screen with both events, and only

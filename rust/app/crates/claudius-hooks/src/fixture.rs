@@ -11,11 +11,25 @@ use serde_json::{Map, Value, json};
 
 use crate::data::{HooksData, Reply};
 use crate::types::{ScopedHooks, SettingsScope};
+use crate::view::RouteInfo;
 
 /// The demo workspace's root.
 pub const DEMO_CWD: &str = "/Users/demo/src/claudius";
+/// The workspace the tests and the screenshots show the page on
+/// ([`crate::HooksScreen::sync`]): the shell fixture's first one, over
+/// [`DEMO_CWD`].
+pub const DEMO_WORKSPACE: &str = "wks_3f2a9c81d0e4";
 /// The demo home.
 pub const DEMO_HOME: &str = "/Users/demo";
+
+/// The route on [`DEMO_WORKSPACE`]: what the tests and the screenshots
+/// sync the screen to.
+pub fn demo_route() -> RouteInfo {
+    RouteInfo {
+        workspace: DEMO_WORKSPACE.into(),
+        cwd: DEMO_CWD.into(),
+    }
+}
 
 /// A request the page made.
 #[derive(Clone, Debug, PartialEq)]

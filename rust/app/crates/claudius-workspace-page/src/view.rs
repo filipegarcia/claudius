@@ -1,11 +1,12 @@
 //! [`WorkspaceScreen`]: the Workspace settings page on screen over a
 //! [`WorkspacePageData`]. The host keeps one, tells it the route's
-//! workspace each frame ([`WorkspaceScreen::sync`]: `None` unmounts it, as
-//! leaving the route does, and another workspace's page starts over, as the
-//! TS's switch loads a new document; a new page opens its body at the top;
-//! a page left with a save or a delete in flight runs it on off screen, as
-//! the TS's unmounted `onSave` / `onDelete` do, U21p6b2), draws it as the
-//! content area, and handles its
+//! workspace and the app's selected one each frame
+//! ([`WorkspaceScreen::sync`]: `None` unmounts it, as leaving the route
+//! does, and another workspace's page starts over, as the TS's switch loads
+//! a new document; a new page opens its body at the top; a page left with a
+//! save or a delete in flight runs it on off screen, as the TS's unmounted
+//! `onSave` / `onDelete` do, U21p6b2, until the app selects another
+//! workspace, U21p6b3), draws it as the content area, and handles its
 //! [`PageEvent`]s (the Chat link, the list re-read after a save, the
 //! deleted workspace, the TCC acknowledgments to persist). The rules are
 //! [`WorkspacePage`]'s; this sends its [`Out`]s and draws (page.tsx:383):
@@ -133,7 +134,8 @@ pub struct WorkspaceScreen {
 /// after a preview with no sessions or a move, :277; the mark-read calls,
 /// :286-293; the icon upload, :298), the store's own refreshes
 /// (useWorkspaces.ts:213, :222, :257) and `router.push("/")` (:331, the
-/// app router's module-level instance) all still run.
+/// app router's module-level instance) all still run. It runs only while
+/// the app stays on its workspace (U21p6b3, [`WorkspaceScreen::sync`]).
 struct Left {
     /// The page as it was left: its save run and the form that run sends.
     page: WorkspacePage,
@@ -193,11 +195,36 @@ impl WorkspaceScreen {
         self.scroll.set_offset(point(px(0.), px(-y)));
     }
 
-    /// The route showed (`Some`) or left (`None`) the page. Another
-    /// workspace's page starts over, as leaving does (U21p6b1); a new page
-    /// (coming back, or another workspace's) opens its body at the top. A
-    /// page left with a request out runs on off screen (U21p6b2).
-    pub fn sync(&mut self, route: Option<RouteInfo>, theme: ThemeName, cx: &mut Context<Self>) {
+    /// The route showed (`Some`) or left (`None`) the page, and `selected`
+    /// is the app's selected workspace, on the page or off it (the shell's
+    /// `select`: the TS's cookie and `activeId`). Another workspace's page
+    /// starts over, as leaving does (U21p6b1); a new page (coming back, or
+    /// another workspace's) opens its body at the top. A page left with a
+    /// request out runs on off screen (U21p6b2) while `selected` is its
+    /// workspace (U21p6b3).
+    ///
+    /// The TS selects another workspace only on its way to a new document:
+    /// `select` (useWorkspaces.ts:157-181) sets `activeId`, then loads one,
+    /// for the rail's tile (WorkspaceSwitcher.tsx:443), ⌘⇧] / ⌘⇧[ and
+    /// ⌘⌥N (:250, :269), the tile menu's "Workspace settings" (:688) and
+    /// the status line (StatusLine.tsx:792); a create selects the new
+    /// workspace, then hard-navigates to it (useWorkspaces.ts:201-202,
+    /// WorkspaceSwitcher.tsx:636-643); the tile menu's delete of the active
+    /// workspace reloads `/` (:691-702). None of the old document's code
+    /// runs in the new one, so a left `onSave` / `onDelete` stops there:
+    /// no PATCH after its move, no mark-read calls or upload, no `/` after
+    /// its delete. Native, each of these moves the shell's selection
+    /// (`arrive`), with or without a frame of the page in between, so a
+    /// left page of another workspace than `selected` is dropped, right
+    /// after the leave that made it; its late replies are then a switched
+    /// page's (see [`Self::settle`]). A plain leave keeps `selected`.
+    pub fn sync(
+        &mut self,
+        route: Option<RouteInfo>,
+        selected: Option<&str>,
+        theme: ThemeName,
+        cx: &mut Context<Self>,
+    ) {
         if self.theme != theme {
             self.theme = theme;
             if let Some((p, _)) = &self.picker {
@@ -210,8 +237,10 @@ impl WorkspaceScreen {
             // Unmounted: the next visit starts over.
             let page = self.start_over(cx);
             self.leave(page);
+            self.keep_left_of(selected);
             return;
         };
+        self.keep_left_of(selected);
         let active = route
             .workspace
             .as_ref()
@@ -282,6 +311,13 @@ impl WorkspaceScreen {
         was
     }
 
+    /// Stops the pages the route left on another workspace than the app's
+    /// `selected` one (U21p6b3): the TS loaded a new document on its way
+    /// there. Their replies are then a switched page's ([`Self::settle`]).
+    fn keep_left_of(&mut self, selected: Option<&str>) {
+        self.left.retain(|_, l| l.page.hydrated_for() == selected);
+    }
+
     /// The route left `page` (U21p6b2). With a request out, it runs on off
     /// screen ([`Left`]) and the next page gets a generation of its own, so
     /// none of its replies land there.
@@ -301,10 +337,12 @@ impl WorkspaceScreen {
     /// - A page the route left (U21p6b2) takes it off screen and goes on
     ///   with its next request, its list re-read or its `Deleted` (the TS's
     ///   `router.push("/")` after a delete): nothing it sets is drawn.
-    /// - Once another workspace's page has replaced it (a new document in
-    ///   the TS, `select`, where none of the old page's code runs) the reply
-    ///   is dropped, but a write that went through still has the list
-    ///   re-read, as the new document reads it afresh (and as `update`,
+    /// - Once another workspace's page has replaced it, or the app has
+    ///   selected another workspace since the route left it (U21p6b3), the
+    ///   reply is dropped: that is a new document in the TS (`select`),
+    ///   where none of the old page's code runs. A write that went through
+    ///   still has the list re-read, as the new document reads it afresh
+    ///   (and as `update`,
     ///   `remove` and `uploadIcon` refresh it themselves,
     ///   useWorkspaces.ts:213, :222, :257).
     fn settle(

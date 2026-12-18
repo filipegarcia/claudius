@@ -14,11 +14,25 @@ use serde_json::{Map, Value, json};
 
 use crate::data::{Delta, PermissionsData, Reply, Save, SaveReply};
 use crate::types::{self, RecentDenial, Scope, ScopedRules};
+use crate::view::RouteInfo;
 
 /// The demo workspace's root.
 pub const DEMO_CWD: &str = "/Users/demo/src/claudius";
+/// The workspace the tests and the screenshots show the page on
+/// ([`crate::PermissionsScreen::sync`]): the shell fixture's first one, over
+/// [`DEMO_CWD`].
+pub const DEMO_WORKSPACE: &str = "wks_3f2a9c81d0e4";
 /// The demo workspace's live session.
 pub const DEMO_SESSION: &str = "5f0c2a9e-demo";
+
+/// The route on [`DEMO_WORKSPACE`]: what the tests and the screenshots
+/// sync the screen to.
+pub fn demo_route() -> RouteInfo {
+    RouteInfo {
+        workspace: DEMO_WORKSPACE.into(),
+        cwd: DEMO_CWD.into(),
+    }
+}
 
 /// A request the page made.
 #[derive(Clone, Debug, PartialEq)]

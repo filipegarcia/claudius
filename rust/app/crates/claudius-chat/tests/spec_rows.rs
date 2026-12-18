@@ -411,6 +411,53 @@ fn the_clamped_hook_reason_is_cut_to_three_lines_and_opens_whole() {
     }
 }
 
+/// U36c2b: closed, the reason is `whitespace-pre-wrap line-clamp-3`
+/// (SystemPill.tsx:329-330). A Node stack trace at the reason's width
+/// draws headless Chromium's three lines
+/// (`claudius-gpui-theme/tests/fixtures/clamp_pre_wrap_golden.json`, case
+/// `hook_reason_at_the_chat_width`): the long first line wraps, the spaces
+/// that end a line stay, and the third line keeps its own text before the
+/// "…". GPUI's clamp filled the third line with the fourth's text. Opened,
+/// nothing is clamped; closed again, the same three lines.
+#[test]
+fn the_clamped_hook_reason_draws_chromium_s_three_lines() {
+    let golden: Value = serde_json::from_str(include_str!(
+        "../../claudius-gpui-theme/tests/fixtures/clamp_pre_wrap_golden.json"
+    ))
+    .unwrap();
+    let case = golden["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "hook_reason_at_the_chat_width")
+        .expect("the hook reason's case");
+    let stderr = case["text"].as_str().unwrap();
+    let line = |i: usize| {
+        let l = &case["lines"][i];
+        stderr[l["start"].as_u64().unwrap() as usize..l["end"].as_u64().unwrap() as usize]
+            .trim_end_matches('\n')
+    };
+    let last = case["drawn_last_line"].as_str().expect("Chromium cuts it");
+    let chromium = format!("{}\n{}\n{last}", line(0), line(1));
+    let mut app = app();
+    let (view, cx) = open(&mut app, &failed_hook(stderr));
+    assert_eq!(
+        reason_text(cx).size.width,
+        px(case["width"].as_f64().unwrap() as f32),
+        "the golden's width"
+    );
+    let (uuid, _) = hook_pill(&view, cx);
+    let drawn =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| view.read(cx).drawn_hook_reason(&uuid));
+    assert_eq!(drawn(cx).as_deref(), Some(chromium.as_str()));
+    assert_eq!(reason_text(cx).size.height, px(3. * 20.));
+    click_hook_toggle(cx);
+    assert_eq!(drawn(cx), None, "opened, not clamped");
+    assert!(reason_text(cx).size.height > px(3. * 20.));
+    click_hook_toggle(cx);
+    assert_eq!(drawn(cx), Some(chromium));
+}
+
 /// A wheel turn of `dy` px over the opened reason.
 fn wheel_reason(cx: &mut VisualTestContext, dy: f32) {
     let at = bounds(cx, "hook-failure-reason-expanded").center();

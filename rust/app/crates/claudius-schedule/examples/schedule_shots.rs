@@ -3,8 +3,9 @@
 //! screen, no Screen Recording grant): the jobs with a finished run open,
 //! a job with its skip banner and a live run streaming, the new-job form
 //! (a preset, an effort, a bad cron), the delete confirm, the empty,
-//! loading and error states, and (U14c2) a short window whose aside has
-//! scrolled the "Durable jobs" header to its sticky place at the top.
+//! loading and error states, (U14c2) a short window whose aside has
+//! scrolled the "Durable jobs" header to its sticky place at the top, and
+//! (U36c2a) a loop whose long prompt is clamped to two lines.
 //!
 //! `cargo run -p claudius-schedule --example schedule_shots -- <out-dir>`
 //! (from rust/app) writes `<theme>-schedule-<scene>.png` at 2x. macOS
@@ -185,6 +186,34 @@ mod shots {
                         cx.notify();
                     }),
                 ],
+                push: vec![],
+            },
+            // U36c2a: the first loop's prompt runs past two lines
+            // (`line-clamp-2`, page.tsx:1002): Chromium's second line,
+            // "…with a shor…" (the Schedule case of
+            // claudius-gpui-theme's `clamp_golden.json`).
+            Scene {
+                name: "long-loop-prompt",
+                data: || {
+                    let f = FixtureScheduleData::demo();
+                    f.set_loops(vec![
+                        serde_json::json!({"kind": "cron", "id": "c7f2", "toolUseId": "toolu_1",
+                            "cron": "*/10 * * * *", "humanSchedule": "Every 10 minutes",
+                            "delaySeconds": null,
+                            "prompt": "Check CI on the open PR, rerun the flaky e2e jobs, fix whatever broke, push the fix and report back with a short summary of every change.\nThen stop.",
+                            "recurring": true, "durable": false, "startedAt": DEMO_NOW - 2_520_000.0,
+                            "cancelled": false, "sessionId": "5f0c2a7e-91b4-4d0e-8a3c-2e6f1d9b7c40",
+                            "sessionTitle": "Fix the flaky e2e"}),
+                        serde_json::json!({"kind": "wakeup", "id": "toolu_3", "toolUseId": "toolu_3",
+                            "cron": null, "humanSchedule": null, "delaySeconds": 1200,
+                            "prompt": "Poll the queue", "recurring": false, "durable": false,
+                            "startedAt": DEMO_NOW - 180_000.0, "cancelled": false,
+                            "sessionId": "a41d9c02-77e3-4b8f-9d10-3c5e8f2a6b11",
+                            "sessionTitle": "Release watch"}),
+                    ]);
+                    f
+                },
+                steps: vec![],
                 push: vec![],
             },
             Scene {

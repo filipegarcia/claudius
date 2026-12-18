@@ -131,12 +131,17 @@ mod shots {
                 claudius_gpui_theme::init(theme, cx);
             });
             let cases = cases.clone();
+            // Tall enough for every case (U36c2g): the 12 px padding, each
+            // row at most two 14 px lines in a 1 px border, 8 px between
+            // rows, and a line's slack for a wrapped label.
+            let rows = cases.len() as f32;
+            let height = 2. * 12. + rows * (2. * 14. + 2.) + (rows - 1.).max(0.) * 8. + 14.;
             let (handle, _view): (AnyWindowHandle, gpui::Entity<Cases>) = cx.update(|cx| {
                 gpui_kit::open_window(
                     WindowOptions {
                         window_bounds: Some(WindowBounds::Windowed(Bounds {
                             origin: Default::default(),
-                            size: size(px(820.), px(560.)),
+                            size: size(px(820.), px(height)),
                         })),
                         focus: false,
                         show: false,

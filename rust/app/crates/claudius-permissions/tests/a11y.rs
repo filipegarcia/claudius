@@ -13,7 +13,7 @@ use claudius_a11y::{Live, Role, Toggled, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_permissions::PermissionsData;
 use claudius_permissions::data::{Save, SaveReply};
-use claudius_permissions::fixture::{Call, DEMO_CWD, FixturePermissionsData, Gate};
+use claudius_permissions::fixture::{Call, FixturePermissionsData, Gate, demo_route};
 use claudius_permissions::page::PermissionsPage;
 use claudius_permissions::types::{Flag, IaScope, RuleKind, Scope, Section, Tab};
 use claudius_permissions::view::{PermissionsEvent, PermissionsScreen};
@@ -89,9 +89,7 @@ fn open(app: &mut TestAppContext, data: FixturePermissionsData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx));
     });
     cx.update(|window, cx| {
         window.activate_window();

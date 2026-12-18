@@ -24,4 +24,4 @@ pub mod types;
 pub mod view;
 
 pub use data::{HooksData, TransportHooksData};
-pub use view::{HooksEvent, HooksScreen};
+pub use view::{HooksEvent, HooksScreen, RouteInfo};

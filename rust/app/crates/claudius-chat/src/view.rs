@@ -44,7 +44,7 @@ pub use pill_view::PillAction;
 use pre_wrap::PreWrapText;
 pub use prompt_actions::Rewind;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -52,6 +52,7 @@ use std::time::{Duration, Instant};
 use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role as AxRole};
 use claudius_client::{DisplayBlock, Role};
 use claudius_context_menu::MenuKeys as _;
+use claudius_gpui_theme::clamp::{Drawn, clamped_text};
 use claudius_gpui_theme::thin_scroll::{thin_scroll, thin_scroll_y};
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons};
 use claudius_theme::chat::ChatSize;
@@ -525,6 +526,9 @@ pub struct TranscriptView {
     on_row_action: Option<RowActionHandler>,
     /// Every row action so far (the tests read them).
     row_actions: Vec<RowAction>,
+    /// The closed hook reasons as their last frame drew them, by pill uuid
+    /// (what [`Self::drawn_hook_reason`] reads).
+    hook_reasons: HashMap<String, Drawn>,
     /// Monotonic token for [`Self::pending_center`].
     center_gen: u64,
     /// Whether a live `AskUserQuestion` waits (`!state.pending_asks.is_empty()`):
@@ -626,6 +630,7 @@ impl TranscriptView {
             row_actions_enabled: true,
             on_row_action: None,
             row_actions: Vec::new(),
+            hook_reasons: HashMap::new(),
             center_gen: 0,
             pending_ask: false,
             pending_center: None,
@@ -642,6 +647,14 @@ impl TranscriptView {
 
     pub fn transcript(&self) -> &Transcript {
         &self.transcript
+    }
+
+    /// A failed hook's reason (pill `uuid`) as the last frame drew it
+    /// closed, `line-clamp-3` (U36c2b): its lines with a `\n` between
+    /// them, the last ending in "…" when cut. `None` while it is open or
+    /// before it is drawn.
+    pub fn drawn_hook_reason(&self, uuid: &str) -> Option<String> {
+        self.hook_reasons.get(uuid)?.text()
     }
 
     pub fn list_state(&self) -> &ListState {
@@ -3163,26 +3176,38 @@ impl TranscriptView {
                         // SystemPill.tsx:324-335: the reason always shows,
                         // its first lines until the toggle opens the rest.
                         //
-                        // `line-clamp-3` is the clamp *with* its ellipsis:
-                        // GPUI's bare `line_clamp` neither counts the text's
-                        // own line breaks nor lets go of a clamped wrap when
-                        // the same text is opened (its wrapped-line cache
-                        // doesn't key on the clamp); with `text_ellipsis`
-                        // the text is cut to three lines first and ends in
-                        // "…" (`tests/gpui_line_clamp.rs`). Opened, the box
-                        // is `max-h-60 overflow-auto`.
+                        // Closed, `whitespace-pre-wrap line-clamp-3` is
+                        // `clamped_text` in pre-wrap (U36c2b): Chromium's
+                        // three lines, the third ending in "…" after its
+                        // own text, the spaces that end it included. (GPUI's
+                        // `line_clamp` + `text_ellipsis` fills the third
+                        // line with the next one's text; bare, it neither
+                        // counts the text's line breaks nor lets go of a
+                        // clamped wrap: `tests/gpui_line_clamp.rs`.)
+                        // Opened, the whole text is in a `max-h-60
+                        // overflow-auto` box.
                         let open = *expanded;
                         let id = SharedString::from(format!("{reason_id}-reason"));
+                        let stderr = stderr.as_deref().unwrap_or_default();
+                        let text = if open {
+                            self.hook_reasons.remove(&s.uuid);
+                            stderr.to_owned().into_any_element()
+                        } else {
+                            let clamp =
+                                clamped_text(stderr.to_owned(), HOOK_REASON_LINES).pre_wrap();
+                            self.hook_reasons
+                                .insert(s.uuid.clone(), clamp.drawn().clone());
+                            clamp.into_any_element()
+                        };
                         // Its text (U22f4a): the whole stderr, as the DOM
                         // holds it under `line-clamp-3`.
-                        let stderr = stderr.as_deref().unwrap_or_default();
                         let reason_text = self.text_a11y(
                             &pk("reason"),
                             stderr,
                             TextShape::Text,
                             div()
                                 .debug_selector(|| "hook-failure-reason-text".into())
-                                .child(stderr.to_owned()),
+                                .child(text),
                         );
                         let frame_style = |d: Div| {
                             d.ml(px(20.))
@@ -3198,16 +3223,7 @@ impl TranscriptView {
                             .font_family(fonts::MONO)
                             .whitespace_normal()
                             .when(open, |d| d.max_h(px(HOOK_REASON_MAX_H - 2.)))
-                            .child(
-                                // The clamp is a text style: the inner box is
-                                // as tall as the text gpui laid out, so a
-                                // test sees a clamp from a clipped box.
-                                div()
-                                    .when(!open, |d| {
-                                        d.line_clamp(HOOK_REASON_LINES).text_ellipsis()
-                                    })
-                                    .child(reason_text),
-                            );
+                            .child(reason_text);
                         // Opened it is `max-h-60 overflow-auto scroll-thin`.
                         d.child(if open {
                             thin_scroll_y(id, reason)

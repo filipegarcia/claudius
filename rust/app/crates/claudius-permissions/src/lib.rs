@@ -24,4 +24,4 @@ pub mod types;
 pub mod view;
 
 pub use data::{PermissionsData, TransportPermissionsData};
-pub use view::{PermissionsEvent, PermissionsScreen};
+pub use view::{PermissionsEvent, PermissionsScreen, RouteInfo};

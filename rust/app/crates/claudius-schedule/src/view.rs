@@ -35,6 +35,8 @@
 //! named by their `<label>`s; "Schedule" is the page's level-1 Heading,
 //! the `<h2>`s level 2; the skip banner is a polite Status.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -44,6 +46,7 @@ use claudius_a11y::{
 };
 use claudius_core::cron;
 use claudius_core::schedule_form::SCHEDULE_EFFORT_LEVELS;
+use claudius_gpui_theme::clamp::{Drawn, clamped_text};
 use claudius_gpui_theme::motion::pulse;
 use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
@@ -137,6 +140,9 @@ pub struct ScheduleScreen {
     effort_select: Option<PageSelect>,
     /// Whether its list is open (the browser's state, not the page's).
     effort_open: bool,
+    /// The loops' prompts as the last frame drew them, by loop key (what
+    /// [`ScheduleScreen::drawn_prompt`] reads).
+    prompts: RefCell<HashMap<String, Drawn>>,
 }
 
 impl EventEmitter<ScheduleEvent> for ScheduleScreen {}
@@ -159,12 +165,20 @@ impl ScheduleScreen {
             aside_scroll: ScrollHandle::new(),
             effort_select: None,
             effort_open: false,
+            prompts: RefCell::default(),
         }
     }
 
     /// The aside's scroll (the view tests scroll it).
     pub fn aside_scroll(&self) -> &ScrollHandle {
         &self.aside_scroll
+    }
+
+    /// A loop's prompt (its [`LoopItem::key`]) as the last frame drew it,
+    /// `line-clamp-2` (U36c2a): its lines with a `\n` between them, the
+    /// second ending in "…" when cut. `None` when the loop isn't drawn.
+    pub fn drawn_prompt(&self, key: &str) -> Option<String> {
+        self.prompts.borrow().get(key)?.text()
     }
 
     /// Pins `Date.now()` (the screenshots and the view tests), over the
@@ -948,6 +962,7 @@ fn preserve_indent(line: &str) -> String {
 
 impl Render for ScheduleScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.prompts.get_mut().clear();
         self.ensure_inputs(window, cx);
         self.sync_effort(cx);
         let dialog = self
@@ -1371,6 +1386,10 @@ impl ScheduleScreen {
             meta = meta.child(div().font_family(fonts::MONO).child(cron.to_owned()));
         }
         meta = meta.child(div().min_w_0().truncate().child(l.session_text()));
+        let prompt = clamped_text(l.first_line(), 2);
+        self.prompts
+            .borrow_mut()
+            .insert(key.clone(), prompt.drawn().clone());
         hit(format!("schedule-loop-{key}"))
             .border_b_1()
             .border_color(a(c.border, 60.))
@@ -1382,14 +1401,13 @@ impl ScheduleScreen {
             .child(top)
             .child(
                 div()
+                    .debug_selector(|| format!("schedule-loop-prompt-{key}"))
                     .mt(px(4.))
                     .text_size(px(10.))
                     .text_color(muted)
-                    // `line-clamp-2` (page.tsx's loop prompt): "…" ends
-                    // the second line when there is more.
-                    .line_clamp(2)
-                    .text_ellipsis()
-                    .child(l.first_line()),
+                    // `line-clamp-2` (page.tsx:1002): Chromium's second
+                    // line, its own words and then "…" (U36c2a).
+                    .child(prompt),
             )
             .child(meta)
     }

@@ -2,8 +2,10 @@
 //! the bundled Geist): what it draws at the Agents description's size
 //! (Geist 10px on 14 px lines), that the cut follows the width on the
 //! frame it changes, hard breaks, white space at the end, the graphemes
-//! GPUI's wrapper gives, and no accessibility node. macOS (the CoreText
-//! text system).
+//! GPUI's wrapper gives, and no accessibility node; and (U36c2b) every
+//! `white-space: pre-wrap` golden case at the hook reason's size (Geist
+//! Mono 10.5px on 20 px lines, `line-clamp-3`). macOS (the CoreText text
+//! system).
 
 #![cfg(target_os = "macos")]
 
@@ -12,7 +14,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_gpui_theme::ThemeName;
-use claudius_gpui_theme::clamp::{Drawn, clamped_text, grapheme_boundaries};
+use claudius_gpui_theme::clamp::{Drawn, Spaces, clamped_text, grapheme_boundaries, laid_out};
 use claudius_gpui_theme::fonts;
 use gpui::{
     AppContext as _, Context, Element as _, Entity, IntoElement, ParentElement as _, Render,
@@ -29,6 +31,9 @@ struct Clamp {
     width: f32,
     lines: usize,
     pre_wrap: bool,
+    /// The hook reason's font (U36c2b): `font-mono text-[10.5px] leading-5`,
+    /// else the Agents description's Geist 10px on 14 px lines.
+    mono: bool,
     drawn: Rc<RefCell<Option<Drawn>>>,
     /// The same text as a plain `StyledText` beside it (GPUI's own wrap).
     plain: Rc<RefCell<Option<TextLayout>>>,
@@ -43,12 +48,17 @@ impl Render for Clamp {
         *self.drawn.borrow_mut() = Some(clamp.drawn().clone());
         let plain = StyledText::new(self.text.clone());
         *self.plain.borrow_mut() = Some(plain.layout().clone());
+        let (family, size, line) = if self.mono {
+            (fonts::MONO, 10.5, 20.)
+        } else {
+            (fonts::SANS, 10., 14.)
+        };
         let col = || {
             div()
                 .w(px(self.width))
-                .font_family(fonts::SANS)
-                .text_size(px(10.))
-                .line_height(px(14.))
+                .font_family(family)
+                .text_size(px(size))
+                .line_height(px(line))
         };
         div()
             .flex()
@@ -104,6 +114,12 @@ impl Ui {
 }
 
 fn open(text: &str, width: f32) -> Ui {
+    open_with(text, width, false)
+}
+
+/// `hook`: the hook reason's box (U36c2b), `.pre_wrap()` in Geist Mono
+/// 10.5px on 20 px lines, `line-clamp-3`.
+fn open_with(text: &str, width: f32, hook: bool) -> Ui {
     let app = TestAppContext::build_with_text_system(
         TestDispatcher::new(0),
         None,
@@ -123,8 +139,9 @@ fn open(text: &str, width: f32) -> Ui {
                 cx.new(|_| Clamp {
                     text,
                     width,
-                    lines: 2,
-                    pre_wrap: false,
+                    lines: if hook { 3 } else { 2 },
+                    pre_wrap: hook,
+                    mono: hook,
                     drawn: d,
                     plain: p,
                 })
@@ -302,4 +319,122 @@ fn graphemes_come_from_gpui_s_wrapper() {
 #[test]
 fn the_element_has_no_accessibility_node() {
     assert_eq!(clamped_text(REVIEW, 2).a11y_role(), None);
+}
+
+/// A case of `tests/fixtures/clamp_pre_wrap_golden.json` and what Chromium
+/// drew for it, in [`Drawn::text`]'s shape: the lines it shows (of what
+/// the box lays out, [`laid_out`]), a `\n` between them, the last one
+/// ending in its "…" when cut.
+fn chromium_pre_wrap(name: &str) -> (String, f32, String) {
+    let g: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/clamp_pre_wrap_golden.json")).unwrap();
+    let c = g["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap_or_else(|| panic!("no golden case {name}"));
+    let text = c["text"].as_str().unwrap().to_owned();
+    let width = c["width"].as_f64().unwrap() as f32;
+    let max = c["lines_max"].as_u64().unwrap() as usize;
+    let shown = laid_out(&text, Spaces::PreWrap);
+    let lines: Vec<&str> = c["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["start"].as_u64().unwrap() as usize,
+                l["end"].as_u64().unwrap() as usize,
+            )
+        })
+        .filter(|&(s, _)| s <= shown.len())
+        .map(|(s, e)| shown[s..e.min(shown.len())].trim_end_matches('\n'))
+        .collect();
+    let drawn = match c["drawn_last_line"].as_str() {
+        Some(last) => {
+            let mut kept = lines[..max - 1].to_vec();
+            kept.push(last);
+            kept.join("\n")
+        }
+        None => lines.join("\n"),
+    };
+    (text, width, drawn)
+}
+
+/// The pre-wrap golden cases whose lines the clamp breaks otherwise than
+/// Chromium, so it draws something else; each asserted to still differ,
+/// so a fix shows. Since U36c2c's breaker ([`wrap_line`]'s hanging
+/// spaces) the wrap's space and a run of spaces at a wrap hang as in
+/// Chromium (`pre_wrap_keeps_the_wrap_space`,
+/// `pre_wrap_cuts_in_a_run_of_spaces_at_a_wrap` draw its lines). A tab
+/// is set at CoreText's stop (U36c2e) but breaks and cuts the same.
+///
+/// [`wrap_line`]: claudius_gpui_theme::clamp::wrap_line
+const PRE_WRAP_GPUI_DIFFERS: &[(&str, &str)] = &[(
+    "pre_wrap_an_indented_line_cut",
+    "U36c2f: UAX #14 (`wrap_line`'s icu_segmenter, as GPUI's own wrap) \
+     breaks after the \"/\" of \"(/Users/me/\"; Chromium breaks before \
+     the \"(\"",
+)];
+
+/// Every pre-wrap golden case at its width in GPUI: the clamp draws
+/// Chromium's three lines, the third's "…" after its own spaces.
+#[test]
+fn pre_wrap_draws_chromium_s_lines() {
+    let g: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/clamp_pre_wrap_golden.json")).unwrap();
+    let mut same = Vec::new();
+    let mut differ = Vec::new();
+    for c in g["cases"].as_array().unwrap() {
+        let name = c["name"].as_str().unwrap();
+        let (text, width, want) = chromium_pre_wrap(name);
+        let mut ui = open_with(&text, width, true);
+        let got = ui.drawn();
+        if got == want {
+            same.push(name);
+        } else {
+            differ.push((name, got, want));
+        }
+    }
+    let known: Vec<&str> = PRE_WRAP_GPUI_DIFFERS.iter().map(|(n, _)| *n).collect();
+    let names: Vec<&str> = differ.iter().map(|(n, ..)| *n).collect();
+    assert_eq!(names, known, "GPUI against Chromium: {differ:#?}");
+    assert!(same.len() >= 10, "{same:?}");
+}
+
+/// A tab in pre-wrap: Chromium's stops are 8 columns (`tab-size: 8`; the
+/// golden's `pre_wrap_a_tab` sets "indented" at 50.4 px, 8 x 6.3), GPUI's
+/// CoreText's default 28 px stops. The clamp's rule takes the x GPUI laid
+/// out, so it cuts at the right place on GPUI's line; the line itself is
+/// set otherwise (U36c2e, the opened reason too). Pinned so a fix shows.
+#[test]
+fn a_tab_is_coretext_s_not_chromium_s() {
+    let mut ui = open_with("x", 100., true);
+    let (tab, column) = ui.cx.update(|window, _| {
+        let font = gpui::font(fonts::MONO);
+        let shape = |t: &'static str| {
+            window.text_system().shape_line(
+                t.into(),
+                px(10.5),
+                &[gpui::TextRun {
+                    len: t.len(),
+                    font: font.clone(),
+                    color: gpui::black(),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                }],
+                None,
+            )
+        };
+        (shape("\tx").x_for_index(1), shape("x").width())
+    });
+    assert_eq!(f32::from(column), 6.3, "Geist Mono 10.5px");
+    assert_eq!(tab, px(28.), "CoreText's stop");
+    assert_ne!(
+        f32::from(tab),
+        8. * f32::from(column),
+        "Chromium's 8 columns"
+    );
 }

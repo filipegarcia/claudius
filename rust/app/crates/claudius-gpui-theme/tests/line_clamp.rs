@@ -22,19 +22,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Files that still clamp with GPUI's `line_clamp`, and the task that
-/// ports them to `clamped_text`.
-const PENDING: &[(&str, &str)] = &[
-    // The loop prompt (schedule/page.tsx:1002), another agent's file.
-    ("claudius-schedule/src/view.rs", "U36c2a"),
-    // The failed hook's reason (SystemPill.tsx:330, `line-clamp-3` in a
-    // `whitespace-pre-wrap` box; opened, it is not clamped).
-    ("claudius-chat/src/view.rs", "U36c2b"),
-];
+/// ports them to `clamped_text`. Empty since U36c2a (the Schedule loop
+/// prompt) and U36c2b (the failed hook's reason) were ported: a new entry
+/// needs a task of its own.
+const PENDING: &[(&str, &str)] = &[];
 
-/// The ports of `line-clamp-2` that draw Chromium's last line: Agents,
-/// Skills, Plugins, the notifications drawer, the four panel lines and
-/// the Sessions page.
-const PORTED: usize = 9;
+/// The ports of `line-clamp-N` that draw Chromium's last line: Agents,
+/// Skills, Plugins, the notifications drawer, the four panel lines, the
+/// Sessions page (U36c2), the Schedule loop prompt (U36c2a) and the failed
+/// hook's `whitespace-pre-wrap line-clamp-3` reason (U36c2b, `pre_wrap`).
+const PORTED: usize = 11;
 
 fn crates_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

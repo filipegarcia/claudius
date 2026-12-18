@@ -16,10 +16,12 @@ use std::sync::{Arc, Mutex};
 use claudius_gpui_theme::ThemeName;
 use claudius_permissions::PermissionsData;
 use claudius_permissions::data::{Delta, Save, SaveReply};
-use claudius_permissions::fixture::{Call, DEMO_CWD, DEMO_SESSION, FixturePermissionsData, Gate};
+use claudius_permissions::fixture::{
+    Call, DEMO_CWD, DEMO_SESSION, FixturePermissionsData, Gate, demo_route,
+};
 use claudius_permissions::page::PermissionsPage;
 use claudius_permissions::types::{Flag, IaScope, RuleKind, Scope, Section, Tab};
-use claudius_permissions::view::{PermissionsEvent, PermissionsScreen};
+use claudius_permissions::view::{PermissionsEvent, PermissionsScreen, RouteInfo};
 use gpui::{
     AppContext as _, Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
     TestDispatcher, TouchPhase, VisualTestContext, WindowOptions, point, px, size,
@@ -65,9 +67,7 @@ fn open(app: &mut TestAppContext, data: FixturePermissionsData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx));
     });
     // An active window, as the app's: focus and blur reach the inputs.
     cx.update(|window, _| window.activate_window());
@@ -629,11 +629,8 @@ fn leaving_the_route_unmounts_and_coming_back_reads_again() {
     let mut ui = open(&mut app, data);
     let screen = ui.screen.clone();
     // The same workspace again keeps the page.
-    ui.cx.update(|_, cx| {
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
-        })
-    });
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx)));
     assert_eq!(
         ui.data
             .calls()
@@ -651,11 +648,8 @@ fn leaving_the_route_unmounts_and_coming_back_reads_again() {
     ui.data.release(Gate::Rules);
     ui.settle();
     ui.data.clear_calls();
-    ui.cx.update(|_, cx| {
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
-        })
-    });
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx)));
     ui.settle();
     assert_eq!(ui.data.calls()[0], Call::Rules);
     assert!(ui.page(|p| !p.loading && p.list(RuleKind::Allow).len() == 4));
@@ -675,17 +669,26 @@ impl Ui {
         self.settle();
     }
 
-    fn sync(&mut self, cwd: Option<&str>) {
+    /// The host's frame: the route's workspace and its root (`None` off
+    /// the page).
+    fn sync(&mut self, route: Option<RouteInfo>) {
         let screen = self.screen.clone();
-        let cwd = cwd.map(str::to_owned);
         self.cx
-            .update(|_, cx| screen.update(cx, |s, cx| s.sync(cwd, ThemeName::Dark, cx)));
+            .update(|_, cx| screen.update(cx, |s, cx| s.sync(route, ThemeName::Dark, cx)));
         self.settle();
     }
 }
 
-/// Another workspace's root (the app's second workspace, `scratch`).
+/// Another workspace (the app's second workspace, `scratch`) and its root.
+const OTHER_WORKSPACE: &str = "wks_7b41e05c92aa";
 const OTHER_CWD: &str = "/Users/demo/src/scratch";
+
+fn other_route() -> RouteInfo {
+    RouteInfo {
+        workspace: OTHER_WORKSPACE.into(),
+        cwd: OTHER_CWD.into(),
+    }
+}
 
 /// Another workspace's page opens its body at the top, as the TS's switch
 /// loads a new document (`select`, useWorkspaces.ts:157-181; the body is
@@ -707,11 +710,11 @@ fn another_workspace_s_page_opens_its_body_at_the_top() {
     let scrolled = top(&mut ui);
     assert!(scrolled < fresh - px(100.), "{scrolled:?} from {fresh:?}");
     ui.settle();
-    ui.sync(Some(DEMO_CWD));
+    ui.sync(Some(demo_route()));
     assert_eq!(top(&mut ui), scrolled);
 
     // Onto another workspace's page: a new page, at the top.
-    ui.sync(Some(OTHER_CWD));
+    ui.sync(Some(other_route()));
     assert_eq!(ui.page(|p| p.cwd().to_owned()), OTHER_CWD);
     assert_eq!(top(&mut ui), fresh);
 
@@ -719,7 +722,7 @@ fn another_workspace_s_page_opens_its_body_at_the_top() {
     ui.wheel(-120.);
     let scrolled = top(&mut ui);
     assert!(scrolled < fresh, "{scrolled:?} from {fresh:?}");
-    ui.sync(Some(OTHER_CWD));
+    ui.sync(Some(other_route()));
     assert_eq!(top(&mut ui), scrolled);
 
     // Leaving and coming back in one update (no frame off the route
@@ -728,12 +731,77 @@ fn another_workspace_s_page_opens_its_body_at_the_top() {
     ui.cx.update(|_, cx| {
         screen.update(cx, |s, cx| {
             s.sync(None, ThemeName::Dark, cx);
-            s.sync(Some(OTHER_CWD.into()), ThemeName::Dark, cx);
+            s.sync(Some(other_route()), ThemeName::Dark, cx);
         })
     });
     ui.settle();
     assert_eq!(top(&mut ui), fresh);
 }
+
+/// Another workspace over the same root is a new page too (U21p6i1):
+/// `createWorkspace` doesn't stop two workspaces sharing a root
+/// (workspaces-store.ts:385-413), and the TS's switch between them loads a
+/// new document (`select`, useWorkspaces.ts:157-181). Its body opens at the
+/// top, its scope and tab start over and the rules are read again; the same
+/// workspace's frames keep all of it.
+#[test]
+fn another_workspace_over_the_same_root_is_a_new_page() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.cx.simulate_resize(size(px(1280.), px(300.)));
+    ui.settle();
+    let top = |ui: &mut Ui| ui.cx.debug_bounds("permissions-syntax").unwrap().origin.y;
+    let reads = |ui: &Ui| {
+        ui.data
+            .calls()
+            .iter()
+            .filter(|c| **c == Call::Rules)
+            .count()
+    };
+    let twin = || RouteInfo {
+        workspace: TWIN_WORKSPACE.into(),
+        cwd: DEMO_CWD.into(),
+    };
+    let fresh = top(&mut ui);
+
+    // claudius's page on the Account scope, scrolled: its frames keep it.
+    ui.click("permissions-scope-account");
+    ui.wheel(-120.);
+    ui.wheel(-120.);
+    let scrolled = top(&mut ui);
+    assert!(scrolled < fresh - px(100.), "{scrolled:?} from {fresh:?}");
+    let before = reads(&ui);
+    ui.sync(Some(demo_route()));
+    assert_eq!(top(&mut ui), scrolled);
+    assert_eq!(ui.page(|p| p.ia_scope), IaScope::Account);
+    assert_eq!(reads(&ui), before);
+
+    // The twin's page: a new one, over the same root.
+    ui.sync(Some(twin()));
+    assert_eq!(ui.page(|p| p.cwd().to_owned()), DEMO_CWD);
+    assert_eq!(ui.page(|p| p.ia_scope), IaScope::Workspace);
+    assert_eq!(top(&mut ui), fresh);
+    assert_eq!(reads(&ui), before + 1);
+
+    // Its own Auto mode tab, kept by its frames.
+    ui.click("permissions-scope-account");
+    ui.click("permissions-tab-auto-mode");
+    ui.sync(Some(twin()));
+    assert_eq!(ui.page(|p| p.tab), Tab::AutoMode);
+    assert_eq!(reads(&ui), before + 1);
+
+    // Back on claudius's: a new page again.
+    ui.sync(Some(demo_route()));
+    assert_eq!(
+        ui.page(|p| (p.ia_scope, p.tab)),
+        (IaScope::Workspace, Tab::Rules)
+    );
+    assert_eq!(top(&mut ui), fresh);
+    assert_eq!(reads(&ui), before + 2);
+}
+
+/// A second workspace over the demo workspace's root.
+const TWIN_WORKSPACE: &str = "wks_00000000a7e2";
 
 #[test]
 fn a_narrow_window_stacks_the_columns() {
@@ -848,11 +916,11 @@ fn a_new_page_s_auto_mode_textareas_open_at_four_rows() {
     ui.drag_by("auto-mode-environment-resize", 40.);
     assert_eq!(ui.height("auto-mode-environment"), 120.);
     // The host's frames (the same root) keep the drag.
-    ui.sync(Some(DEMO_CWD));
+    ui.sync(Some(demo_route()));
     assert_eq!(ui.height("auto-mode-environment"), 120.);
 
     // Another workspace's page.
-    ui.sync(Some(OTHER_CWD));
+    ui.sync(Some(other_route()));
     auto_tab(&mut ui);
     assert_eq!(ui.page(|p| p.auto.as_ref().map(|a| a.generation)), Some(1));
     assert_eq!(ui.height("auto-mode-environment"), 80.);
@@ -861,7 +929,7 @@ fn a_new_page_s_auto_mode_textareas_open_at_four_rows() {
     ui.drag_by("auto-mode-allow-resize", 30.);
     assert_eq!(ui.height("auto-mode-allow"), 110.);
     ui.sync(None);
-    ui.sync(Some(OTHER_CWD));
+    ui.sync(Some(other_route()));
     auto_tab(&mut ui);
     assert_eq!(ui.height("auto-mode-allow"), 80.);
 }

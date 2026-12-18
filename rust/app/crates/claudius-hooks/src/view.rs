@@ -1,10 +1,10 @@
 //! [`HooksScreen`]: the Hooks page on screen over a [`HooksData`]. The host
-//! keeps one and tells it the workspace whenever the route shows the page
-//! ([`HooksScreen::sync`]: `None` unmounts it, as leaving the route does, so
-//! coming back reads everything again, and another workspace's root mounts
-//! a new page: either opens its body at the top, U21p6j); the page's rules
-//! are [`HooksPage`]'s, and this carries out its [`Out`]s and draws its
-//! state.
+//! keeps one and tells it the workspace and its root whenever the route
+//! shows the page ([`HooksScreen::sync`]: `None` unmounts it, as leaving the
+//! route does, so coming back reads everything again, and another workspace
+//! mounts a new page, even over the same root: either opens its body at the
+//! top, U21p6j, U21p6i1); the page's rules are [`HooksPage`]'s, and this
+//! carries out its [`Out`]s and draws its state.
 //!
 //! Where GPUI draws differently from the browser:
 //! - the form's three `<select>`s are `claudius-select`'s drop-down (U37:
@@ -82,7 +82,17 @@ pub enum Field {
     If,
 }
 
+/// What the route shows: the workspace in its URL, and that workspace's
+/// `rootPath` (`useActiveCwd`, the cwd `useHooks` reads the hooks for).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RouteInfo {
+    pub workspace: String,
+    pub cwd: String,
+}
+
 struct Mounted {
+    /// The workspace the page was mounted for.
+    workspace: String,
     page: HooksPage,
     /// Bumped on each mount: a reply of an earlier mount is dropped
     /// (React's unmount).
@@ -156,35 +166,42 @@ impl HooksScreen {
         }
     }
 
-    /// The route's workspace root (`None` off the page): mounts the page
-    /// over a new cwd, unmounts it off the route; the same cwd again
-    /// changes nothing.
+    /// The route's workspace and its root (`None` off the page): mounts the
+    /// page for a new workspace or root, unmounts it off the route; the
+    /// same workspace over the same root again changes nothing.
     ///
     /// A mount is a new page, as the browser's: another workspace's page
     /// is a new document in the TS (`select`, useWorkspaces.ts:157-181),
-    /// and coming back to the route a new React page. So its body opens at
-    /// the top: the body's scroll handle is the mount's, see `render`
-    /// (U21p6j). The search, the open rows, the form and its fields, and
-    /// the confirm are the page's and its inputs', made anew here.
-    pub fn sync(&mut self, cwd: Option<String>, theme: ThemeName, cx: &mut Context<Self>) {
+    /// even when the two share a root, which `createWorkspace` allows
+    /// (workspaces-store.ts:385-413) (U21p6i1); and coming back to the
+    /// route is a new React page. So its body opens at the top: the body's
+    /// scroll handle is the mount's, see `render` (U21p6j). The search, the
+    /// open rows, the form and its fields, and the confirm are the page's
+    /// and its inputs', made anew here.
+    pub fn sync(&mut self, route: Option<RouteInfo>, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
             cx.notify();
         }
-        match cwd {
+        match route {
             None => {
                 if self.mounted.take().is_some() {
                     self.inputs = None;
                     cx.notify();
                 }
             }
-            Some(cwd) => {
-                if self.mounted.as_ref().is_some_and(|m| m.page.cwd() == cwd) {
+            Some(route) => {
+                if self
+                    .mounted
+                    .as_ref()
+                    .is_some_and(|m| m.workspace == route.workspace && m.page.cwd() == route.cwd)
+                {
                     return;
                 }
                 self.generation += 1;
-                let (page, outs) = HooksPage::mount(&cwd);
+                let (page, outs) = HooksPage::mount(&route.cwd);
                 self.mounted = Some(Mounted {
+                    workspace: route.workspace,
                     page,
                     generation: self.generation,
                 });
@@ -944,9 +961,10 @@ impl Render for HooksScreen {
         // A control or field Tab focuses is scrolled into view (U22k2d),
         // as a browser does in the TS's `overflow-y-auto` body
         // (page.tsx:179). The handle is the mount's (U21p6j): another
-        // workspace's page (a new cwd) is drawn in the next frame with no
-        // frame off the route between, so a handle kept by name would
-        // keep the last page's offset; the frames of one page keep it.
+        // workspace's page (U21p6i1: or another root) is drawn in the next
+        // frame with no frame off the route between, so a handle kept by
+        // name would keep the last page's offset; the frames of one page
+        // keep it.
         let body_scroll = scroll::area_handle(("hooks-body-scroll", generation), window, cx);
         let body = div()
             .id("hooks-body")

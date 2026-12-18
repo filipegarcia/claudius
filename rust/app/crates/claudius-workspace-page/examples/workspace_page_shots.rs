@@ -259,7 +259,7 @@ mod shots {
             ..Default::default()
         };
         let info = route(&fixture, scene.empty);
-        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(info), theme, cx)));
+        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(info), Some(DEMO_ID), theme, cx)));
         draw(&mut cx, handle)?;
         for step in &scene.steps {
             cx.update_window(handle, |_, window, cx| {
@@ -269,7 +269,7 @@ mod shots {
         }
         if scene.resync {
             let info = route(&fixture, scene.empty);
-            cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(info), theme, cx)));
+            cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(info), Some(DEMO_ID), theme, cx)));
             draw(&mut cx, handle)?;
         }
         if scene.scroll > 0. {

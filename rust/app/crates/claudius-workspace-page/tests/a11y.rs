@@ -81,6 +81,7 @@ fn open(app: &mut TestAppContext) -> Ui {
                     workspace: ws,
                     ..Default::default()
                 }),
+                Some(DEMO_ID),
                 ThemeName::Dark,
                 cx,
             )

@@ -27,7 +27,7 @@ mod shots {
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use claudius_permissions::PermissionsData;
     use claudius_permissions::data::SaveReply;
-    use claudius_permissions::fixture::{DEMO_CWD, FixturePermissionsData, Gate};
+    use claudius_permissions::fixture::{FixturePermissionsData, Gate, demo_route};
     use claudius_permissions::page::{Out, PermissionsPage};
     use claudius_permissions::types::{IaScope, RuleKind, Scope, Section, Tab};
     use claudius_permissions::view::PermissionsScreen;
@@ -269,7 +269,7 @@ mod shots {
                 |_window, cx| cx.new(|cx| PermissionsScreen::new(data, cx)),
             )
         })?;
-        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(DEMO_CWD.into()), theme, cx)));
+        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(demo_route()), theme, cx)));
         draw(&mut cx, handle)?;
         for f in &scene.steps {
             cx.update_window(handle, |_, window, cx| {

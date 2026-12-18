@@ -1235,3 +1235,66 @@ fn the_prompt_box_s_corner_drags_its_height() {
     ui.drag_by("schedule-form-prompt-resize", 10.);
     assert_eq!(ui.height("schedule-form-prompt"), 104.);
 }
+
+/// U36c2a: a loop's prompt is `line-clamp-2 text-[10px]` (page.tsx:1002).
+/// At the aside's width (`w-72` less its `border-r` and the row's `px-3`:
+/// 263 px) a long prompt draws headless Chromium's two lines, the second
+/// keeping its own words and cutting the last one for the "…" ("…with a
+/// shor…"; `claudius-gpui-theme/tests/fixtures/clamp_golden.json`, case
+/// `schedule_loop_prompt_at_the_aside_width`). GPUI's own clamp filled the
+/// second line with the third's words.
+#[test]
+fn a_long_loop_prompt_draws_chromium_s_two_lines() {
+    let golden: serde_json::Value = serde_json::from_str(include_str!(
+        "../../claudius-gpui-theme/tests/fixtures/clamp_golden.json"
+    ))
+    .unwrap();
+    let case = golden["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "schedule_loop_prompt_at_the_aside_width")
+        .expect("the Schedule case");
+    let prompt = case["text"].as_str().unwrap();
+    let line = |i: usize| {
+        let l = &case["lines"][i];
+        &prompt[l["start"].as_u64().unwrap() as usize..l["end"].as_u64().unwrap() as usize]
+    };
+    let chromium = format!("{}\n{}", line(0), case["drawn_last_line"].as_str().unwrap());
+    let data = FixtureScheduleData::demo();
+    data.set_loops(vec![json!({
+        "kind": "wakeup", "id": "toolu_9", "toolUseId": "toolu_9", "cron": null,
+        "humanSchedule": null, "delaySeconds": 600,
+        // `trim().split("\n")[0]`: the second line never shows.
+        "prompt": format!("  {prompt}\nThen stop."), "recurring": false, "durable": false,
+        "startedAt": DEMO_NOW - 60_000.0, "cancelled": false,
+        "sessionId": "a41d9c02-77e3-4b8f-9d10-3c5e8f2a6b11", "sessionTitle": "Release watch"
+    })]);
+    let mut app = app();
+    let mut ui = open(&mut app, data);
+    let key = "a41d9c02-77e3-4b8f-9d10-3c5e8f2a6b11:toolu_9";
+    let sel: &'static str = Box::leak(format!("schedule-loop-prompt-{key}").into_boxed_str());
+    let box_ = ui.cx.debug_bounds(sel).expect("the prompt is drawn");
+    assert_eq!(box_.size.width, px(case["width"].as_f64().unwrap() as f32));
+    assert_eq!(ui.screen(|s| s.drawn_prompt(key)), Some(chromium));
+    // Two lines tall, as the browser's clamped box: twice a short
+    // prompt's one line.
+    let one_line = {
+        let data = FixtureScheduleData::demo();
+        data.set_loops(vec![json!({
+            "kind": "wakeup", "id": "toolu_9", "toolUseId": "toolu_9", "cron": null,
+            "humanSchedule": null, "delaySeconds": 600, "prompt": "Poll the queue",
+            "recurring": false, "durable": false, "startedAt": DEMO_NOW - 60_000.0,
+            "cancelled": false, "sessionId": "a41d9c02-77e3-4b8f-9d10-3c5e8f2a6b11",
+            "sessionTitle": "Release watch"
+        })]);
+        let mut app = self::app();
+        let mut ui = open(&mut app, data);
+        assert_eq!(
+            ui.screen(|s| s.drawn_prompt(key)).as_deref(),
+            Some("Poll the queue")
+        );
+        ui.cx.debug_bounds(sel).unwrap().size.height
+    };
+    assert_eq!(box_.size.height, one_line * 2.);
+}

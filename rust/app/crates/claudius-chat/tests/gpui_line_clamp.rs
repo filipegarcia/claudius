@@ -1,5 +1,7 @@
-//! U21j1: what GPUI's `line_clamp` does, pinned, because the failed hook's
-//! reason (`line-clamp-3`, SystemPill.tsx:330) is built on it.
+//! U21j1: what GPUI's `line_clamp` does, pinned. The failed hook's reason
+//! (`line-clamp-3`, SystemPill.tsx:330) was built on it; since U36c2b it is
+//! `claudius_gpui_theme::clamp::clamped_text` in pre-wrap, and no site uses
+//! GPUI's clamp (`claudius-gpui-theme/tests/line_clamp.rs`).
 //!
 //! Three facts about gpui-pre 0.3.12, each a minimal reproduction:
 //!
@@ -17,10 +19,13 @@
 //!    wraps alike and ends in "\u{2026}"). The cut text is another string, so
 //!    fact 1 no longer bites: clamped is three lines, opened is all of them.
 //!
-//! So the hook reason clamps with `.line_clamp(3).text_ellipsis()`, never
-//! with `line_clamp` alone. If a GPUI upgrade makes test 1 or 2 fail, the
-//! cache keys on the clamp (or the clamp counts line breaks): delete that
-//! test; nothing in the app depends on the old behaviour.
+//! So the reason clamped with `.line_clamp(3).text_ellipsis()`, never with
+//! `line_clamp` alone; and even so its last line was GPUI's (filled with
+//! the next line's text), not Chromium's. `clamped_text` shapes without a
+//! clamp, so fact 1 can't reach it either. If a GPUI upgrade makes test 1
+//! or 2 fail, the cache keys on the clamp (or the clamp counts line
+//! breaks): delete that test; nothing in the app depends on the old
+//! behaviour.
 //!
 //! macOS (the CoreText text system).
 

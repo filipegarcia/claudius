@@ -29,7 +29,7 @@ mod shots {
 
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use claudius_hooks::HooksData;
-    use claudius_hooks::fixture::{DEMO_CWD, FixtureHooksData, Gate};
+    use claudius_hooks::fixture::{FixtureHooksData, Gate, demo_route};
     use claudius_hooks::form::{Select, Toggle};
     use claudius_hooks::page::{HooksPage, Out};
     use claudius_hooks::types::{HandlerType, IaScope, SettingsScope};
@@ -354,7 +354,7 @@ mod shots {
                 |_window, cx| cx.new(|cx| HooksScreen::new(data, cx)),
             )
         })?;
-        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(DEMO_CWD.into()), theme, cx)));
+        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(demo_route()), theme, cx)));
         draw(&mut cx, handle)?;
         for f in &scene.steps {
             cx.update_window(handle, |_, window, cx| {

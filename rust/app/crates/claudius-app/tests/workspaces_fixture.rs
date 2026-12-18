@@ -9,8 +9,10 @@
 //!   sessions, as the route does (its 400, its 409, the sessions moved);
 //! - in the headless shell: Save on the Workspace page succeeds and the
 //!   rail follows, a new root moves the sessions, a delete the page's route
-//!   left in flight still lands on the chat, and create, rename, reorder
-//!   and delete through the dialogs update the rail.
+//!   left in flight still lands on the chat, a save it left stops at a
+//!   switch (U21p6b3), create, rename, reorder and delete through the
+//!   dialogs update the rail, and two workspaces created over one root have
+//!   a Permissions and a Hooks page each (U21p6i1).
 //!
 //! macOS (the CoreText text system) for the shell half.
 
@@ -348,10 +350,15 @@ mod shell {
     use claudius_app::route::{Route, WorkspacePage};
     use claudius_app::shell::{Appearance, Shell};
     use claudius_gpui_theme::ThemeName;
+    use claudius_hooks::fixture::FixtureHooksData;
+    use claudius_permissions::fixture::FixturePermissionsData;
+    use claudius_permissions::types::IaScope;
     use claudius_workspace_page::page::Field as PageField;
     use claudius_workspaces_ui::form::Field as FormField;
+    use claudius_workspaces_ui::view::move_sessions::MoveAnswer;
     use gpui::{
-        Entity, Modifiers, MouseButton, TestAppContext, TestDispatcher, VisualTestContext, px, size,
+        Context, Entity, Modifiers, MouseButton, TestAppContext, TestDispatcher, VisualTestContext,
+        px, size,
     };
     use gpui_apple::AppleTextSystem;
 
@@ -582,6 +589,212 @@ mod shell {
         assert_eq!(shell_names(&fixture), ["claudius", "rust-port"]);
         assert_eq!(route(cx, &shell).pathname(), format!("/{W1}"));
         assert!(cx.read(|cx| s.read(cx).page().error.is_none()));
+    }
+
+    /// A shell step run inside one update, before a frame.
+    type Step = Box<dyn FnOnce(&mut Shell, &mut Context<Shell>)>;
+
+    fn go(cx: &mut VisualTestContext, shell: &Entity<Shell>, id: &str, page: WorkspacePage) {
+        shell.update(cx, |s, cx| s.navigate(Route::page(id, page), cx));
+        settle(cx);
+    }
+
+    /// docs-site's Workspace page asks to move its session to `root`, with
+    /// `name` typed. Then, in one update, Move is answered and each step
+    /// runs with the shell's frame after it (the frame tells the page the
+    /// route and the selected workspace), before the replies; returns the
+    /// pages left running after the last frame.
+    fn leave_mid_move(
+        cx: &mut VisualTestContext,
+        shell: &Entity<Shell>,
+        name: &str,
+        root: &str,
+        steps: Vec<Step>,
+    ) -> usize {
+        go(cx, shell, W3, WorkspacePage::Workspace);
+        page_type(cx, shell, PageField::Name, name);
+        page_type(cx, shell, PageField::Root, root);
+        click(cx, "workspace-save");
+        assert!(drawn(cx, "move-sessions-prompt"));
+        let s = screen(cx, shell);
+        let left = cx.update(|window, cx| {
+            s.update(cx, |s, cx| s.move_answer(MoveAnswer::Move, cx));
+            for step in steps {
+                shell.update(cx, |sh, cx| step(sh, cx));
+                window.refresh();
+                window.draw(cx).clear(cx);
+            }
+            s.read(cx).pages_running_off_screen()
+        });
+        settle(cx);
+        assert_eq!(cx.read(|cx| s.read(cx).pages_running_off_screen()), 0);
+        left
+    }
+
+    /// A save the Workspace page left in flight stops when the app selects
+    /// another workspace (U21p6b3): the rail's tile while the page is off
+    /// the route, or ⌘⌥1 straight from it. The TS's `select` loads a new
+    /// document (useWorkspaces.ts:157-181) where the left `onSave` doesn't
+    /// run on: the move went through, but the save's PATCH doesn't follow.
+    /// A plain leave (the chat, then Settings) keeps the app on docs-site,
+    /// and the save runs on off screen (U21p6b2).
+    #[test]
+    fn a_switch_stops_the_save_the_page_left() {
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        let chat = |id: &str| Route::page(id, WorkspacePage::Chat { session: None });
+
+        // ── a plain leave: the PATCH goes out
+        let w3_chat = chat(W3);
+        let left = leave_mid_move(
+            cx,
+            &shell,
+            "Docs",
+            "/Users/demo/projects/notes",
+            vec![
+                Box::new(move |s: &mut Shell, cx: &mut Context<Shell>| s.navigate(w3_chat, cx)),
+                Box::new(|s: &mut Shell, cx: &mut Context<Shell>| s.navigate(Route::Settings, cx)),
+            ],
+        );
+        assert_eq!(left, 1);
+        let saved = entry(&fixture, W3);
+        assert_eq!(saved.root_path, "/Users/demo/projects/notes");
+        assert_eq!(saved.name, "Docs");
+        assert_eq!(route(cx, &shell), Route::Settings);
+
+        // ── the rail's tile, off the page: the move only
+        let w3_chat = chat(W3);
+        let left = leave_mid_move(
+            cx,
+            &shell,
+            "Docs 2",
+            "/Users/demo/projects/website",
+            vec![
+                Box::new(move |s: &mut Shell, cx: &mut Context<Shell>| s.navigate(w3_chat, cx)),
+                Box::new(|s: &mut Shell, cx: &mut Context<Shell>| {
+                    s.update_state(cx, |st| st.select_workspace(W1))
+                }),
+            ],
+        );
+        assert_eq!(left, 0);
+        let saved = entry(&fixture, W3);
+        assert_eq!(saved.root_path, "/Users/demo/projects/website");
+        assert_eq!(saved.name, "Docs", "the save's PATCH not sent");
+        assert_eq!(route(cx, &shell), chat(W1));
+
+        // ── ⌘⌥1 from the page: the leave and the switch in one frame
+        let left = leave_mid_move(
+            cx,
+            &shell,
+            "Docs 3",
+            "/Users/demo/Documents/thesis",
+            vec![Box::new(|s: &mut Shell, cx: &mut Context<Shell>| {
+                s.update_state(cx, |st| st.go_workspace(1))
+            })],
+        );
+        assert_eq!(left, 0);
+        let saved = entry(&fixture, W3);
+        assert_eq!(saved.root_path, "/Users/demo/Documents/thesis");
+        assert_eq!(saved.name, "Docs");
+        assert_eq!(route(cx, &shell), chat(W1));
+    }
+
+    /// Two workspaces over one root (the dialog's create allows it, as
+    /// `createWorkspace` does, workspaces-store.ts:385-413) have a
+    /// Permissions page and a Hooks page each (U21p6i1): the TS's switch
+    /// between them loads a new document (`select`, useWorkspaces.ts:157-181).
+    /// A workspace the list no longer holds (Back onto a deleted one's
+    /// pages) shows neither page, as `WorkspaceIdGuard` renders nothing for
+    /// it (components/nav/WorkspaceRedirects.tsx:183).
+    #[test]
+    fn two_workspaces_over_one_root_have_a_permissions_and_a_hooks_page_each() {
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        shell.update(cx, |s, cx| {
+            s.set_permissions_data(Arc::new(FixturePermissionsData::demo()), cx);
+            s.set_hooks_data(Arc::new(FixtureHooksData::demo()), cx);
+        });
+        let root = entry(&fixture, W1).root_path;
+
+        // ── "+": Twin, over claudius's own folder
+        click(cx, "new-workspace");
+        form_type(cx, &shell, FormField::Name, "Twin");
+        form_type(cx, &shell, FormField::RootPath, &root);
+        click(cx, "ws-form-save");
+        assert_eq!(
+            rail(cx, &shell),
+            ["claudius", "rust-port", "docs-site", "Twin"]
+        );
+        let twin = fixture.snapshot().workspaces.workspaces[3].id.clone();
+        assert_eq!(entry(&fixture, &twin).root_path, root);
+
+        // ── Permissions: claudius's page on the Account scope, which the
+        // shell's frames keep; Twin's is a new page, and so is claudius's
+        // after it
+        let perms = cx
+            .read(|cx| shell.read(cx).permissions_screen())
+            .expect("the Permissions screen");
+        let shown = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                perms
+                    .read(cx)
+                    .page()
+                    .map(|p| (p.cwd().to_owned(), p.ia_scope))
+            })
+        };
+        go(cx, &shell, W1, WorkspacePage::Permissions);
+        click(cx, "permissions-scope-account");
+        settle(cx);
+        assert_eq!(shown(cx), Some((root.clone(), IaScope::Account)));
+        go(cx, &shell, &twin, WorkspacePage::Permissions);
+        assert_eq!(shown(cx), Some((root.clone(), IaScope::Workspace)));
+        click(cx, "permissions-scope-account");
+        go(cx, &shell, W1, WorkspacePage::Permissions);
+        assert_eq!(shown(cx), Some((root.clone(), IaScope::Workspace)));
+
+        // ── Hooks: claudius's search, kept by the frames, isn't Twin's
+        let hooks = cx
+            .read(|cx| shell.read(cx).hooks_screen())
+            .expect("the Hooks screen");
+        let query = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                hooks
+                    .read(cx)
+                    .page()
+                    .map(|p| (p.cwd().to_owned(), p.query.clone()))
+            })
+        };
+        go(cx, &shell, W1, WorkspacePage::Hooks);
+        cx.update(|window, cx| hooks.update(cx, |s, cx| s.search("session", window, cx)));
+        settle(cx);
+        assert_eq!(query(cx), Some((root.clone(), "session".into())));
+        go(cx, &shell, &twin, WorkspacePage::Hooks);
+        assert_eq!(query(cx), Some((root.clone(), String::new())));
+
+        // ── docs-site's two pages, then claudius's chat; docs-site deleted
+        // through its tile's menu, and Back onto its pages
+        go(cx, &shell, W3, WorkspacePage::Permissions);
+        go(cx, &shell, W3, WorkspacePage::Hooks);
+        go(cx, &shell, W1, WorkspacePage::Chat { session: None });
+        right_click(cx, "ws-2");
+        click(cx, "ws-menu-delete");
+        click(cx, "ws-menu-confirm-ok");
+        assert_eq!(rail(cx, &shell), ["claudius", "rust-port", "Twin"]);
+        let back = |cx: &mut VisualTestContext| {
+            shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
+            settle(cx);
+        };
+        back(cx);
+        assert_eq!(route(cx, &shell), Route::page(W3, WorkspacePage::Hooks));
+        assert_eq!(query(cx), None);
+        assert!(!drawn(cx, "hooks-header"));
+        back(cx);
+        assert_eq!(
+            route(cx, &shell),
+            Route::page(W3, WorkspacePage::Permissions)
+        );
+        assert_eq!(shown(cx), None);
+        assert!(!drawn(cx, "permissions-header"));
     }
 
     #[test]

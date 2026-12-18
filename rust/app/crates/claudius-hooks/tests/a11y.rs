@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use claudius_a11y::{Role, Toggled, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_hooks::HooksData;
-use claudius_hooks::fixture::{Call, DEMO_CWD, FixtureHooksData, Gate, path_for};
+use claudius_hooks::fixture::{Call, DEMO_CWD, FixtureHooksData, Gate, demo_route, path_for};
 use claudius_hooks::form::Toggle;
 use claudius_hooks::page::HooksPage;
 use claudius_hooks::types::{HOOK_EVENTS, HandlerType, IaScope, SettingsScope};
@@ -88,9 +88,7 @@ fn open(app: &mut TestAppContext, data: FixtureHooksData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx));
     });
     cx.update(|window, cx| {
         window.activate_window();

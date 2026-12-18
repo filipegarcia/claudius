@@ -32,6 +32,8 @@ struct Ui {
     data: FixtureWorkspacePageData,
     events: Arc<Mutex<Vec<PageEvent>>>,
     cx: VisualTestContext,
+    /// The app's selected workspace, as [`Ui::sync`] last told the screen.
+    selected: Option<String>,
 }
 
 fn app() -> TestAppContext {
@@ -72,6 +74,7 @@ fn open(app: &mut TestAppContext, data: FixtureWorkspacePageData) -> Ui {
         data,
         events,
         cx,
+        selected: None,
     };
     ui.resync();
     ui
@@ -99,10 +102,23 @@ impl Ui {
         }));
     }
 
+    /// The host's frame: `info` on the route, `None` off it. The app's
+    /// selection is the workspace the route shows; it stays on the page's
+    /// workspace off the route (a plain leave) and while the list loads,
+    /// as the shell's does.
     fn sync(&mut self, info: Option<RouteInfo>) {
         let view = self.view.clone();
+        let shown = self
+            .cx
+            .read(|cx| view.read(cx).page().hydrated_for().map(str::to_owned));
+        if let Some(id) = info.as_ref().and_then(id_of).or(shown) {
+            self.selected = Some(id);
+        }
+        let selected = self.selected.clone();
         self.cx.update(|_, cx| {
-            view.update(cx, |v, cx| v.sync(info, ThemeName::Dark, cx));
+            view.update(cx, |v, cx| {
+                v.sync(info, selected.as_deref(), ThemeName::Dark, cx)
+            });
         });
         self.settle();
     }
@@ -191,6 +207,11 @@ impl Ui {
     fn page_requests(&self) -> Vec<(String, Value)> {
         self.data.log()
     }
+}
+
+/// The id of the workspace a route shows.
+fn id_of(info: &RouteInfo) -> Option<String> {
+    info.workspace.as_ref()?["id"].as_str().map(str::to_owned)
 }
 
 fn png() -> Vec<u8> {
@@ -600,13 +621,13 @@ fn coming_back_to_the_page_opens_its_body_at_the_top() {
     let ws = ui.data.workspace(DEMO_ID);
     ui.cx.update(|_, cx| {
         view.update(cx, |v, cx| {
-            v.sync(None, ThemeName::Dark, cx);
+            v.sync(None, Some(DEMO_ID), ThemeName::Dark, cx);
             assert!(v.page().active.is_none());
             let route = RouteInfo {
                 workspace: ws,
                 ..Default::default()
             };
-            v.sync(Some(route), ThemeName::Dark, cx);
+            v.sync(Some(route), Some(DEMO_ID), ThemeName::Dark, cx);
         })
     });
     ui.settle();
@@ -812,7 +833,7 @@ fn another_workspace_s_page_drops_the_old_page_s_replies() {
         view.update(cx, |v, cx| {
             v.save(cx);
             v.act(|p| p.reads_settled(), cx);
-            v.sync(other, ThemeName::Dark, cx);
+            v.sync(other, Some(OTHER_ID), ThemeName::Dark, cx);
             v.pick_image(png(), "b.png", cx);
         })
     });
@@ -835,7 +856,7 @@ fn another_workspace_s_page_drops_the_old_page_s_replies() {
     ui.cx.update(|_, cx| {
         view.update(cx, |v, cx| {
             v.save(cx);
-            v.sync(claudius, ThemeName::Dark, cx);
+            v.sync(claudius, Some(DEMO_ID), ThemeName::Dark, cx);
         })
     });
     ui.settle();
@@ -855,7 +876,7 @@ fn another_workspace_s_page_drops_the_old_page_s_replies() {
     ui.cx.update(|_, cx| {
         view.update(cx, |v, cx| {
             v.move_answer(MoveAnswer::Move, cx);
-            v.sync(other, ThemeName::Dark, cx);
+            v.sync(other, Some(OTHER_ID), ThemeName::Dark, cx);
         })
     });
     ui.settle();
@@ -879,7 +900,7 @@ fn another_workspace_s_page_drops_the_old_page_s_replies() {
     ui.cx.update(|_, cx| {
         view.update(cx, |v, cx| {
             v.move_answer(MoveAnswer::Move, cx);
-            v.sync(claudius, ThemeName::Dark, cx);
+            v.sync(claudius, Some(DEMO_ID), ThemeName::Dark, cx);
         })
     });
     ui.settle();
@@ -893,7 +914,7 @@ fn another_workspace_s_page_drops_the_old_page_s_replies() {
         view.update(cx, |v, cx| {
             v.delete(cx);
             v.delete_answered(true, cx);
-            v.sync(other, ThemeName::Dark, cx);
+            v.sync(other, Some(OTHER_ID), ThemeName::Dark, cx);
         })
     });
     ui.settle();
@@ -918,10 +939,12 @@ fn leave_mid_request(ui: &mut Ui, back: Option<RouteInfo>, ask: Step, then: Step
     let view = ui.view.clone();
     ui.cx.update(|window, cx| {
         view.update(cx, |v, cx| {
+            // A plain leave: the app stays on the page's workspace.
+            let selected = v.page().hydrated_for().map(str::to_owned);
             ask(v, window, cx);
-            v.sync(None, ThemeName::Dark, cx);
+            v.sync(None, selected.as_deref(), ThemeName::Dark, cx);
             assert_eq!(v.pages_running_off_screen(), 1);
-            v.sync(back, ThemeName::Dark, cx);
+            v.sync(back, selected.as_deref(), ThemeName::Dark, cx);
             then(v, window, cx);
         })
     });
@@ -1127,7 +1150,7 @@ fn a_delete_the_route_left_still_goes_to_the_chat() {
         view.update(cx, |v, cx| {
             v.delete(cx);
             v.delete_answered(true, cx);
-            v.sync(None, ThemeName::Dark, cx);
+            v.sync(None, Some(OTHER_ID), ThemeName::Dark, cx);
         })
     });
     ui.settle();
@@ -1201,9 +1224,9 @@ fn a_switch_stops_the_pages_the_route_left() {
     ui.cx.update(|_, cx| {
         view.update(cx, |v, cx| {
             v.move_answer(MoveAnswer::Move, cx);
-            v.sync(None, ThemeName::Dark, cx);
-            v.sync(back, ThemeName::Dark, cx);
-            v.sync(other, ThemeName::Dark, cx);
+            v.sync(None, Some(DEMO_ID), ThemeName::Dark, cx);
+            v.sync(back, Some(DEMO_ID), ThemeName::Dark, cx);
+            v.sync(other, Some(OTHER_ID), ThemeName::Dark, cx);
             assert_eq!(v.pages_running_off_screen(), 0);
         })
     });
@@ -1223,7 +1246,7 @@ fn a_switch_stops_the_pages_the_route_left() {
     ui.cx.update(|_, cx| {
         view.update(cx, |v, cx| {
             v.save(cx);
-            v.sync(claudius, ThemeName::Dark, cx);
+            v.sync(claudius, Some(DEMO_ID), ThemeName::Dark, cx);
         })
     });
     ui.settle();
@@ -1231,6 +1254,154 @@ fn a_switch_stops_the_pages_the_route_left() {
     assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
     ui.sync(None);
     assert_eq!(ui.read(|v| v.pages_running_off_screen()), 0);
+}
+
+/// A workspace the TS's create makes and hard-navigates to.
+const NEW_ID: &str = "wks_00000000f1c7";
+
+/// claudius's page, new, with `name` typed and a root whose sessions it
+/// asks to move: answering Move is the request a leave leaves in flight.
+fn ask_to_move(ui: &mut Ui, name: &str, root: &str) {
+    ui.sync(None);
+    ui.resync();
+    ui.take_events();
+    ui.type_into(Field::Name, name);
+    ui.type_into(Field::Root, root);
+    ui.click("workspace-save");
+    assert!(ui.drawn("move-sessions-prompt"));
+}
+
+/// In one update: `ask` makes a request, then the host's frames, each a
+/// route (`None` off the page) and the app's selected workspace, with the
+/// pages left running after each; the replies come after.
+fn frames(ui: &mut Ui, ask: Step, each: Vec<(Option<RouteInfo>, &str, usize)>) {
+    let view = ui.view.clone();
+    ui.cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            ask(v, window, cx);
+            for (i, (route, selected, left)) in each.into_iter().enumerate() {
+                v.sync(route, Some(selected), ThemeName::Dark, cx);
+                assert_eq!(v.pages_running_off_screen(), left, "after frame {i}");
+            }
+        })
+    });
+    ui.settle();
+    assert_eq!(ui.read(|v| v.pages_running_off_screen()), 0, "none left");
+}
+
+/// A switch while the page is off the route stops the pages the route left
+/// (U21p6b3): the TS selects another workspace only on its way to a new
+/// document (`select`, useWorkspaces.ts:157-181, from the rail, the keys,
+/// the tile menu and the status line; a create's hard navigation,
+/// WorkspaceSwitcher.tsx:636-643; the tile menu's delete of the active
+/// workspace, :691-702), and none of the left `onSave` / `onDelete` runs
+/// there: no PATCH after the move, no mark-read calls or upload after the
+/// PATCH, no `/` after the delete. A write among them that went through
+/// still has the list re-read, as the new document reads it. A plain leave
+/// keeps the app on the page's workspace, and the left page runs on
+/// across any number of frames (U21p6b2).
+#[test]
+fn a_switch_off_the_route_stops_the_pages_the_route_left() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = demo(app);
+    add_other(&mut ui);
+    let name = |ui: &Ui| ui.data.workspace(DEMO_ID).unwrap()["name"].clone();
+    let root = |ui: &Ui| ui.data.workspace(DEMO_ID).unwrap()["rootPath"].clone();
+
+    // A plain leave, frames off the route: the move's PATCH goes out.
+    ask_to_move(&mut ui, "Claudius 2", "/Users/demo/projects/a");
+    let before = patches(&ui);
+    frames(
+        &mut ui,
+        move_them(),
+        vec![(None, DEMO_ID, 1), (None, DEMO_ID, 1), (None, DEMO_ID, 1)],
+    );
+    assert_eq!(name(&ui), "Claudius 2");
+    assert_eq!(root(&ui), "/Users/demo/projects/a");
+    assert_eq!(patches(&ui), before + 2, "the move's root, then the save's");
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+
+    // The rail's tile while off the route: the move went through (its
+    // re-read), the save's PATCH doesn't follow.
+    ask_to_move(&mut ui, "Claudius 3", "/Users/demo/projects/b");
+    let before = patches(&ui);
+    frames(
+        &mut ui,
+        move_them(),
+        vec![(None, DEMO_ID, 1), (None, OTHER_ID, 0)],
+    );
+    assert_eq!(root(&ui), "/Users/demo/projects/b");
+    assert_eq!(name(&ui), "Claudius 2", "the save's PATCH not sent");
+    assert_eq!(patches(&ui), before + 1, "the move's own root write only");
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+
+    // A create's hard navigation straight from the page: the leave and the
+    // switch in one frame.
+    ask_to_move(&mut ui, "Claudius 4", "/Users/demo/projects/c");
+    frames(&mut ui, move_them(), vec![(None, NEW_ID, 0)]);
+    assert_eq!(root(&ui), "/Users/demo/projects/c");
+    assert_eq!(name(&ui), "Claudius 2");
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+
+    // Off the route, then onto Other's page (the tile menu's "Workspace
+    // settings"): its page is a new mount, not a switch from claudius's,
+    // and the left page stops all the same. Other's page is untouched.
+    ask_to_move(&mut ui, "Claudius 5", "/Users/demo/projects/d");
+    let other = route(&ui, OTHER_ID);
+    frames(
+        &mut ui,
+        move_them(),
+        vec![(None, DEMO_ID, 1), (other, OTHER_ID, 0)],
+    );
+    assert_eq!(name(&ui), "Claudius 2");
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+    untouched(&mut ui, "Other");
+
+    // Away and back before the reply: the new document is gone for good.
+    ask_to_move(&mut ui, "Claudius 6", "/Users/demo/projects/e");
+    frames(
+        &mut ui,
+        move_them(),
+        vec![(None, DEMO_ID, 1), (None, OTHER_ID, 0), (None, DEMO_ID, 0)],
+    );
+    assert_eq!(name(&ui), "Claudius 2");
+
+    // The PATCH in flight: it lands, but no mark-read calls or upload.
+    ui.sync(None);
+    ui.resync();
+    ui.type_into(Field::Name, "Claudius 7");
+    ui.with(|v, _, cx| v.toggle_kind("session_idle", cx));
+    ui.with(|v, _, cx| v.pick_image(png(), "a.png", cx));
+    ui.take_events();
+    let reads = ui.page_requests().len();
+    frames(
+        &mut ui,
+        save(),
+        vec![(None, DEMO_ID, 1), (None, OTHER_ID, 0)],
+    );
+    assert_eq!(name(&ui), "Claudius 7");
+    assert_eq!(ui.page_requests().len(), reads, "no mark-read calls");
+    assert!(
+        !ui.ws_requests()
+            .contains(&format!("POST /api/workspaces/{DEMO_ID}/icon"))
+    );
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+
+    // Other's delete in flight, then claudius selected: the list re-read,
+    // and no `/`.
+    ui.sync(route(&ui, OTHER_ID));
+    ui.take_events();
+    frames(
+        &mut ui,
+        Box::new(|v, _, cx| {
+            v.delete(cx);
+            v.delete_answered(true, cx);
+        }),
+        vec![(None, OTHER_ID, 1), (None, DEMO_ID, 0)],
+    );
+    assert_eq!(ui.data.workspace(OTHER_ID), None);
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
 }
 
 #[test]
@@ -1247,6 +1418,7 @@ fn both_themes_draw() {
                     workspace: ws,
                     ..Default::default()
                 }),
+                Some(DEMO_ID),
                 ThemeName::Light,
                 cx,
             )

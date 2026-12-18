@@ -1,5 +1,5 @@
 //! U36c2: [`claudius_gpui_theme::clamp`]'s rule against Chromium, one test
-//! per golden case.
+//! per golden case; U36c2b: the same for `white-space: pre-wrap`.
 //!
 //! `tests/fixtures/clamp_golden.json` is headless Chromium's
 //! `-webkit-line-clamp: 2` (playwright 1.59.1's headless shell, a static
@@ -10,22 +10,39 @@
 //! (`Intl.Segmenter`), the "…"'s advance, and where Chromium cut (`keep`:
 //! the bytes kept before the "…"; `null` when the text is drawn whole). A
 //! kept char is the one Chromium reports twice (its truncated line is
-//! painted from a copy). The recorder is the clone's
-//! `scratch/chrome/golden.mjs` (U36c2's report).
+//! painted from a copy). U36c2 recorded the first 14 cases
+//! (`par/cl-U36c2/scratch/chrome/golden.mjs`); U36c2a added the Schedule
+//! loop prompt at the aside's width (`par/cl-U36c2a/scratch/chrome/
+//! golden.mjs`, which re-records U36c2's 14 byte for byte).
+//!
+//! `tests/fixtures/clamp_pre_wrap_golden.json` (U36c2b, the same recorder)
+//! is `white-space: pre-wrap; -webkit-line-clamp: 3` in Geist Mono 10.5px
+//! on 20 px lines (the failed hook's reason, SystemPill.tsx:329-330), with
+//! the same fields and two more: `ellipsis_x`, where the "…" was painted
+//! (read from its ink, with the text transparent: pre-wrap can put it
+//! after spaces, which a copy doesn't show), and `box_height`, the clamped
+//! box's height (its lines).
 //!
 //! Each test feeds Chromium's own lines and advances to the rule, so the
-//! rule is checked apart from GPUI's line breaking.
+//! rule is checked apart from the line breaking (`wrap_line`, U36c2c) and
+//! GPUI's shaping; `tests/clamp_view.rs` checks them together.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
 use claudius_gpui_theme::clamp::{
-    ELLIPSIS, collapse_white_space, is_cut, last_line_keep, visual_lines, wrap_line,
+    ELLIPSIS, Spaces, collapse_white_space, is_cut, laid_out, last_line_keep, visual_lines,
+    wrap_line,
 };
 use serde_json::Value;
 
+const NORMAL: &str = include_str!("fixtures/clamp_golden.json");
+const PRE_WRAP: &str = include_str!("fixtures/clamp_pre_wrap_golden.json");
+
 struct Case {
+    name: String,
     text: String,
+    spaces: Spaces,
     width: f32,
     max: usize,
     ellipsis: f32,
@@ -34,14 +51,16 @@ struct Case {
     graphemes: Vec<usize>,
     keep: Option<usize>,
     drawn_last_line: Option<String>,
+    /// The clamped box's height (`pre-wrap` golden only).
+    box_height: Option<f32>,
 }
 
-fn golden() -> Value {
-    serde_json::from_str(include_str!("fixtures/clamp_golden.json")).expect("the golden is JSON")
+fn golden(json: &str) -> Value {
+    serde_json::from_str(json).expect("the golden is JSON")
 }
 
-fn case(name: &str) -> Case {
-    let g = golden();
+fn case_in(json: &str, name: &str) -> Case {
+    let g = golden(json);
     let c = g["cases"]
         .as_array()
         .unwrap()
@@ -51,7 +70,13 @@ fn case(name: &str) -> Case {
     let num = |v: &Value| v.as_f64().unwrap() as f32;
     let byte = |v: &Value| v.as_u64().unwrap() as usize;
     Case {
+        name: name.to_owned(),
         text: c["text"].as_str().unwrap().to_owned(),
+        spaces: match c["white_space"].as_str().unwrap() {
+            "pre-wrap" => Spaces::PreWrap,
+            "normal" | "pre-line" => Spaces::Normal,
+            other => panic!("{name}: white-space {other}"),
+        },
         width: num(&c["width"]),
         max: byte(&c["lines_max"]),
         ellipsis: num(&c["ellipsis_width"]),
@@ -75,39 +100,104 @@ fn case(name: &str) -> Case {
             .collect(),
         keep: c["keep"].as_u64().map(|k| k as usize),
         drawn_last_line: c["drawn_last_line"].as_str().map(str::to_owned),
+        box_height: c["box_height"].as_f64().map(|h| h as f32),
     }
 }
 
-/// Runs the rule on a golden case and checks Chromium's lines and cut.
-fn check(name: &str) {
-    let c = case(name);
-    // The lines: Chromium's soft wraps (a line start after anything but a
-    // `\n`) and the text's hard breaks.
-    let wraps: Vec<usize> = c
+fn case(name: &str) -> Case {
+    case_in(NORMAL, name)
+}
+
+fn pre_wrap_case(name: &str) -> Case {
+    case_in(PRE_WRAP, name)
+}
+
+/// Chromium's lines of what the box lays out ([`laid_out`]): a line, or
+/// the part of one, past it is white space that makes no line.
+fn laid_out_lines(c: &Case) -> (&str, Vec<Range<usize>>) {
+    let text = laid_out(&c.text, c.spaces);
+    let end = text.len();
+    let mut lines: Vec<Range<usize>> = c
         .lines
+        .iter()
+        .filter(|l| l.start <= end)
+        .map(|l| l.start..l.end.min(end))
+        .collect();
+    lines.dedup();
+    (text, lines)
+}
+
+/// What the rule makes of a golden case with `spaces` (the case's own, or
+/// another to show what it would miss): its lines, whether it is cut, and
+/// the drawn last line.
+fn rule(c: &Case, spaces: Spaces) -> (Vec<Range<usize>>, bool, Option<String>) {
+    let (text, lines) = laid_out_lines(c);
+    // Chromium's soft wraps (a line start after anything but a `\n`).
+    let wraps: Vec<usize> = lines
         .iter()
         .skip(1)
         .map(|l| l.start)
-        .filter(|&s| c.text.as_bytes()[s - 1] != b'\n')
+        .filter(|&s| s < text.len() && text.as_bytes()[s - 1] != b'\n')
         .collect();
-    assert_eq!(visual_lines(&c.text, &wraps), c.lines, "{name}: the lines");
+    let got = visual_lines(text, &wraps);
+    let cut = is_cut(text, &got, c.max, spaces);
+    let last = cut.then(|| {
+        let line = got[c.max - 1].clone();
+        let x = |b: usize| -> f32 {
+            *c.x.get(&b)
+                .unwrap_or_else(|| panic!("{}: Chromium gave no x for byte {b}", c.name))
+        };
+        let keep = last_line_keep(
+            text,
+            line.clone(),
+            c.width,
+            c.ellipsis,
+            &c.graphemes,
+            x,
+            spaces,
+        );
+        format!("{}{ELLIPSIS}", &text[line.start..keep])
+    });
+    (got, cut, last)
+}
+
+/// Runs the rule on a golden case and checks Chromium's lines and cut.
+fn check_case(c: &Case) {
+    let name = &c.name;
+    let (text, lines) = laid_out_lines(c);
+    let (got, cut, last) = rule(c, c.spaces);
+    assert_eq!(got, lines, "{name}: the lines");
     assert_eq!(
-        is_cut(&c.text, &c.lines, c.max),
+        cut,
         c.keep.is_some(),
         "{name}: whether Chromium ends in \"…\""
     );
+    if let Some(h) = c.box_height {
+        assert_eq!(
+            h,
+            20. * got.len().min(c.max) as f32,
+            "{name}: the box's lines (20 px each)"
+        );
+    }
     let Some(keep) = c.keep else {
         return;
     };
-    let last = c.lines[c.max - 1].clone();
-    let x = |b: usize| -> f32 {
-        *c.x.get(&b)
-            .unwrap_or_else(|| panic!("{name}: Chromium gave no x for byte {b}"))
-    };
-    let got = last_line_keep(&c.text, last.clone(), c.width, c.ellipsis, &c.graphemes, x);
-    let drawn = |k: usize| format!("{}{ELLIPSIS}", &c.text[last.start..k]);
-    assert_eq!(drawn(got), drawn(keep), "{name}: the last line");
-    assert_eq!(Some(drawn(keep)), c.drawn_last_line, "{name}: the golden");
+    let start = lines[c.max - 1].start;
+    let drawn = format!("{}{ELLIPSIS}", &text[start..keep]);
+    assert_eq!(
+        last.as_deref(),
+        Some(drawn.as_str()),
+        "{name}: the last line"
+    );
+    assert_eq!(Some(drawn), c.drawn_last_line, "{name}: the golden");
+}
+
+fn check(name: &str) {
+    check_case(&case(name));
+}
+
+fn check_pre_wrap(name: &str) {
+    check_case(&pre_wrap_case(name));
 }
 
 const CASES: &[&str] = &[
@@ -125,6 +215,7 @@ const CASES: &[&str] = &[
     "trailing_spaces_hang",
     "a_grapheme_at_the_cut",
     "nothing_fits_keeps_one_grapheme",
+    "schedule_loop_prompt_at_the_aside_width",
 ];
 
 macro_rules! golden_case {
@@ -153,18 +244,77 @@ golden_case!(
     trailing_spaces_hang,
     a_grapheme_at_the_cut,
     nothing_fits_keeps_one_grapheme,
+    schedule_loop_prompt_at_the_aside_width,
 );
 
-#[test]
-fn every_golden_case_has_its_test() {
-    let g = golden();
-    let names: Vec<&str> = g["cases"]
+const PRE_WRAP_CASES: &[&str] = &[
+    "pre_wrap_hard_lines",
+    "pre_wrap_spaces_before_a_break",
+    "pre_wrap_keeps_the_wrap_space",
+    "pre_wrap_cuts_in_a_run_of_spaces_at_a_wrap",
+    "pre_wrap_cuts_in_a_run_of_spaces",
+    "pre_wrap_an_indented_line_cut",
+    "pre_wrap_an_empty_last_line",
+    "pre_wrap_a_line_of_spaces",
+    "pre_wrap_a_final_break_makes_no_line",
+    "pre_wrap_a_final_blank_line_is_a_line",
+    "pre_wrap_final_spaces_after_a_break_are_a_line",
+    "pre_wrap_final_spaces_hang",
+    "pre_wrap_final_spaces_and_a_break",
+    "pre_wrap_a_final_line_of_spaces_fits",
+    "pre_wrap_a_tab",
+    "pre_wrap_a_tab_before_a_break",
+    "pre_wrap_a_line_too_long_before_its_break",
+    "pre_wrap_a_run_wider_than_the_box",
+    "hook_reason_at_the_chat_width",
+];
+
+macro_rules! pre_wrap_case {
+    ($($name:ident),* $(,)?) => {
+        $(
+            #[test]
+            fn $name() {
+                check_pre_wrap(stringify!($name));
+            }
+        )*
+    };
+}
+
+pre_wrap_case!(
+    pre_wrap_hard_lines,
+    pre_wrap_spaces_before_a_break,
+    pre_wrap_keeps_the_wrap_space,
+    pre_wrap_cuts_in_a_run_of_spaces_at_a_wrap,
+    pre_wrap_cuts_in_a_run_of_spaces,
+    pre_wrap_an_indented_line_cut,
+    pre_wrap_an_empty_last_line,
+    pre_wrap_a_line_of_spaces,
+    pre_wrap_a_final_break_makes_no_line,
+    pre_wrap_a_final_blank_line_is_a_line,
+    pre_wrap_final_spaces_after_a_break_are_a_line,
+    pre_wrap_final_spaces_hang,
+    pre_wrap_final_spaces_and_a_break,
+    pre_wrap_a_final_line_of_spaces_fits,
+    pre_wrap_a_tab,
+    pre_wrap_a_tab_before_a_break,
+    pre_wrap_a_line_too_long_before_its_break,
+    pre_wrap_a_run_wider_than_the_box,
+    hook_reason_at_the_chat_width,
+);
+
+fn names(json: &str) -> Vec<String> {
+    golden(json)["cases"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|c| c["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(names, CASES);
+        .map(|c| c["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn every_golden_case_has_its_test() {
+    assert_eq!(names(NORMAL), CASES);
+    assert_eq!(names(PRE_WRAP), PRE_WRAP_CASES);
 }
 
 /// What Chromium draws in the cases, in words (the golden's
@@ -201,33 +351,199 @@ fn the_golden_reads_as_chromium_drew_it() {
     );
     assert_eq!(last("one_word_wider_than_the_box"), None);
     assert_eq!(last("trailing_spaces_hang"), None);
+    ends(
+        "schedule_loop_prompt_at_the_aside_width",
+        "report back with a shor\u{2026}",
+    );
+}
+
+/// The pre-wrap golden in words: the spaces that end the third line stay
+/// before the "…", and a blank line or a line of spaces after it is a
+/// line.
+#[test]
+fn the_pre_wrap_golden_reads_as_chromium_drew_it() {
+    let last = |name: &str| pre_wrap_case(name).drawn_last_line;
+    let is = |name: &str, want: &str| {
+        assert_eq!(last(name).as_deref(), Some(want), "{name}");
+    };
+    is("pre_wrap_hard_lines", "line 3 of the trace\u{2026}");
+    is("pre_wrap_spaces_before_a_break", "third line   \u{2026}");
+    is(
+        "pre_wrap_keeps_the_wrap_space",
+        "not find its token error: the \u{2026}",
+    );
+    is(
+        "pre_wrap_cuts_in_a_run_of_spaces_at_a_wrap",
+        &format!("error: missing token{}\u{2026}", " ".repeat(10)),
+    );
+    is(
+        "pre_wrap_cuts_in_a_run_of_spaces",
+        &format!("key:{}\u{2026}", " ".repeat(26)),
+    );
+    is(
+        "pre_wrap_an_indented_line_cut",
+        "(/Users/me/project/hooks/check\u{2026}",
+    );
+    is("pre_wrap_an_empty_last_line", "\u{2026}");
+    is("pre_wrap_a_line_of_spaces", "      \u{2026}");
+    is("pre_wrap_a_final_blank_line_is_a_line", "three\u{2026}");
+    is(
+        "pre_wrap_final_spaces_after_a_break_are_a_line",
+        "three\u{2026}",
+    );
+    is("pre_wrap_a_tab", "\tindented by a tab\u{2026}");
+    is("pre_wrap_a_tab_before_a_break", "third\t\u{2026}");
+    is(
+        "pre_wrap_a_line_too_long_before_its_break",
+        "abcdefghijklmnopqrstuvwxyz0123\u{2026}",
+    );
+    is(
+        "pre_wrap_a_run_wider_than_the_box",
+        &format!("ab{}\u{2026}", " ".repeat(28)),
+    );
+    for name in [
+        "pre_wrap_a_final_break_makes_no_line",
+        "pre_wrap_final_spaces_hang",
+        "pre_wrap_final_spaces_and_a_break",
+        "pre_wrap_a_final_line_of_spaces_fits",
+    ] {
+        assert_eq!(last(name), None, "{name}");
+        assert_eq!(pre_wrap_case(name).box_height, Some(60.), "{name}");
+    }
+}
+
+/// The normal rule on the pre-wrap golden: it drops the spaces (and tabs)
+/// that end the last line, so its "…" comes too soon after a break's
+/// spaces, a wrap's, a run cut in two and a line of spaces; and it reads
+/// a final blank line or line of spaces as no text, so it draws no "…".
+/// It agrees on the rest.
+#[test]
+fn the_normal_rule_misses_pre_wrap() {
+    let mut missed = Vec::new();
+    for name in PRE_WRAP_CASES {
+        let c = pre_wrap_case(name);
+        let (_, cut, last) = rule(&c, Spaces::Normal);
+        if (cut, last.as_ref()) != (c.keep.is_some(), c.drawn_last_line.as_ref()) {
+            missed.push(*name);
+        }
+    }
+    assert_eq!(
+        missed,
+        [
+            "pre_wrap_spaces_before_a_break",
+            "pre_wrap_keeps_the_wrap_space",
+            "pre_wrap_cuts_in_a_run_of_spaces_at_a_wrap",
+            "pre_wrap_a_line_of_spaces",
+            "pre_wrap_a_final_blank_line_is_a_line",
+            "pre_wrap_final_spaces_after_a_break_are_a_line",
+            "pre_wrap_a_tab_before_a_break",
+            "pre_wrap_a_run_wider_than_the_box",
+            "hook_reason_at_the_chat_width",
+        ]
+    );
 }
 
 #[test]
 fn white_space_after_the_last_line_is_no_more_text() {
+    let n = Spaces::Normal;
     let text = "one\ntwo\n \t\n";
     let lines = visual_lines(text, &[]);
     // A trailing `\n` ends a line: an empty one follows (GPUI draws it).
     assert_eq!(lines, [0..4, 4..8, 8..11, 11..11]);
-    assert!(!is_cut(text, &lines, 2));
-    assert!(is_cut("one\ntwo\nx", &visual_lines("one\ntwo\nx", &[]), 2));
+    assert!(!is_cut(text, &lines, 2, n));
+    assert!(is_cut(
+        "one\ntwo\nx",
+        &visual_lines("one\ntwo\nx", &[]),
+        2,
+        n
+    ));
     // A no-break space is text (CSS doesn't collapse it).
     assert!(is_cut(
         "one\ntwo\n\u{a0}",
         &visual_lines("one\ntwo\n\u{a0}", &[]),
-        2
+        2,
+        n
     ));
-    assert!(!is_cut("one", &visual_lines("one", &[]), 0));
+    assert!(!is_cut("one", &visual_lines("one", &[]), 0, n));
+}
+
+/// What a box lays out of its text's end (`laid_out`): all of the white
+/// space in `normal`; in `pre-wrap`, its last `\n` and the spaces and tabs
+/// after its last line's words, but not a line of spaces or a blank line.
+#[test]
+fn the_white_space_at_the_end_that_makes_no_line() {
+    let n = |t| laid_out(t, Spaces::Normal);
+    assert_eq!(n("one\ntwo \t\n\n"), "one\ntwo");
+    assert_eq!(n("  "), "");
+    let p = |t| laid_out(t, Spaces::PreWrap);
+    assert_eq!(p("one\ntwo\n"), "one\ntwo");
+    assert_eq!(p("one\ntwo\n\n"), "one\ntwo\n");
+    assert_eq!(p("one\ntwo \t "), "one\ntwo");
+    assert_eq!(p("one\ntwo  \n"), "one\ntwo");
+    assert_eq!(p("one\n   "), "one\n   ");
+    assert_eq!(p("one\n   \n"), "one\n   ");
+    assert_eq!(p("   "), "   ");
+    assert_eq!(p("\u{a0}"), "\u{a0}");
+    assert_eq!(p(""), "");
+    // A pre-wrap box past its lines is cut whatever its last line holds.
+    let text = p("one\ntwo\n\n");
+    assert!(is_cut(text, &visual_lines(text, &[]), 2, Spaces::PreWrap));
+    assert!(!is_cut(text, &visual_lines(text, &[]), 2, Spaces::Normal));
 }
 
 #[test]
 fn an_unbounded_line_keeps_its_words() {
-    // No width known: the "…" follows the line's words.
+    // No width known: the "…" follows the line's words (in pre-wrap, its
+    // spaces too).
     let text = "ab cd \nef";
-    let keep = last_line_keep(text, 0..7, f32::INFINITY, 5., &[1, 2, 3, 4, 5, 6, 7], |b| {
-        b as f32
-    });
+    let x = |b| b as f32;
+    let g = [1, 2, 3, 4, 5, 6, 7];
+    let keep = last_line_keep(text, 0..7, f32::INFINITY, 5., &g, x, Spaces::Normal);
     assert_eq!(&text[..keep], "ab cd");
+    let keep = last_line_keep(text, 0..7, f32::INFINITY, 5., &g, x, Spaces::PreWrap);
+    assert_eq!(&text[..keep], "ab cd ");
+}
+
+/// U36c2c's breaker on the pre-wrap golden, apart from GPUI's shaping:
+/// each hard line of what the box lays out, wrapped by [`wrap_line`] at
+/// the case's width with Geist Mono's 6.3 px column a char, starts its
+/// lines where Chromium did. A wrap's space, and a run of spaces at a
+/// wrap, hang (`pre_wrap_keeps_the_wrap_space`,
+/// `pre_wrap_cuts_in_a_run_of_spaces_at_a_wrap`); blank lines and lines
+/// of spaces are lines. The cases with a tab are left out (a tab advances
+/// to a stop, not a column). One differs: UAX #14 breaks after the "/" of
+/// "(/Users/me/" where Chromium breaks before the "(" (U36c2f).
+#[test]
+fn wrap_line_breaks_the_pre_wrap_golden_as_chromium() {
+    const COLUMN: f32 = 6.3;
+    let mut checked = Vec::new();
+    let mut differ = Vec::new();
+    for name in names(PRE_WRAP) {
+        let c = pre_wrap_case(&name);
+        if c.text.contains('\t') {
+            continue;
+        }
+        let (text, lines) = laid_out_lines(&c);
+        let chromium: Vec<usize> = lines.iter().map(|l| l.start).collect();
+        let mut ours = Vec::new();
+        let mut at = 0;
+        for hard in text.split('\n') {
+            let x = |i: usize| COLUMN * hard[..i].chars().count() as f32;
+            ours.extend(
+                wrap_line(hard, c.width, x)
+                    .into_iter()
+                    .map(|(r, _)| at + r.start),
+            );
+            at += hard.len() + 1;
+        }
+        if ours != chromium {
+            differ.push((name.clone(), ours, chromium));
+        }
+        checked.push(name);
+    }
+    assert_eq!(checked.len(), 17, "{checked:?}");
+    let names: Vec<&str> = differ.iter().map(|(n, ..)| n.as_str()).collect();
+    assert_eq!(names, ["pre_wrap_an_indented_line_cut"], "{differ:?}");
 }
 
 #[test]

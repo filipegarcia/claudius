@@ -18,6 +18,17 @@
 //!   is drawn as "…" alone;
 //! - white space at the end of the text never makes a line (it hangs).
 //!
+//! A `white-space: pre-wrap` box ([`ClampedText::pre_wrap`], [`Spaces`];
+//! U36c2b, measured in `tests/fixtures/clamp_pre_wrap_golden.json`) keeps
+//! its spaces and tabs as text, so the rule changes in two places:
+//! - the spaces that end the last line (a soft wrap's run, those before a
+//!   `\n`, a line of spaces alone) stay before the "…": "third line   …",
+//!   "…error: the …", or, when they don't fit, are trimmed by grapheme
+//!   like any text;
+//! - the text's last `\n` makes no line, but a blank line or a line of
+//!   spaces after the clamp is still a line, so the box above it ends in
+//!   "…"; spaces after the text's last word hang, as in `normal`.
+//!
 //! [`ClampedText`] does this at layout time, in the element's measure
 //! function, with the window's text system: it shapes each hard line,
 //! breaks it at UAX #14 opportunities (`icu_segmenter`, [`wrap_line`])
@@ -33,9 +44,18 @@
 //! By default [`clamped_text`] collapses white space as CSS
 //! `white-space: normal` does ([`collapse_white_space`]: `\r\n`, `\n`,
 //! `\t`, and runs of ASCII spaces become a single space, trimmed at both
-//! ends; U36c2d). Call [`ClampedText::pre_wrap`] when the box preserves
-//! hard line breaks and internal white space (`whitespace-pre-wrap` /
-//! `white-space: pre-line`).
+//! ends; U36c2d). Call [`ClampedText::pre_wrap`] for a
+//! `whitespace-pre-wrap` box: it keeps hard line breaks and every space
+//! and tab, and ends its last line by the pre-wrap rule above (U36c2b).
+//! `pre-line` (which keeps the breaks but collapses the spaces and drops
+//! those at a line's end) has no mode of its own; text with no spaces
+//! around its breaks draws the same with `.pre_wrap()`.
+//!
+//! Where pre-wrap still differs from the browser, the lines are set
+//! otherwise, not cut otherwise (`tests/clamp_view.rs` pins both): UAX #14
+//! breaks after a `/` before a letter ("(/Users/me/" ends a line) where
+//! Chromium doesn't (U36c2f), and a tab is CoreText's 28 px stop, not
+//! Chromium's 8 columns (U36c2e).
 //!
 //! The element has no accessibility node, as a `StyledText` has none: the
 //! page names its controls from the data (an Agents row is described by
@@ -83,9 +103,46 @@ pub fn collapse_white_space(text: &str) -> String {
     out
 }
 
-/// Normalizes `\r\n` and `\r` segment breaks to `\n` and trims trailing
-/// collapsible white space at the end of the text (which hangs in CSS and
-/// never creates an extra line).
+/// The box's `white-space`, as far as the clamp is concerned.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Spaces {
+    /// `normal`: white space collapses ([`collapse_white_space`]), white
+    /// space that ends a line takes no room before the "…", and white
+    /// space at the text's end is no text.
+    #[default]
+    Normal,
+    /// `pre-wrap`: spaces and tabs are text, the ones that end the last
+    /// line included; only the line's `\n` is not. The text's last `\n`
+    /// makes no line, and spaces after its last word hang.
+    PreWrap,
+}
+
+/// What the box lays out of `text`: the white space at its end that makes
+/// no line dropped (U36c2, U36c2b).
+///
+/// - `Normal`: all of it (it collapses or hangs).
+/// - `PreWrap`: the text's last `\n` (Chromium makes no line after it),
+///   then the spaces and tabs after the last line's words (they hang). A
+///   last line of spaces alone is a line, so it stays; a blank line before
+///   the last `\n` stays too ("three\n\n" is two lines).
+pub fn laid_out(text: &str, spaces: Spaces) -> &str {
+    match spaces {
+        Spaces::Normal => text.trim_end_matches(collapsible),
+        Spaces::PreWrap => {
+            let text = text.strip_suffix('\n').unwrap_or(text);
+            let words = text.trim_end_matches([' ', '\t']);
+            if words.is_empty() || words.ends_with('\n') {
+                text
+            } else {
+                words
+            }
+        }
+    }
+}
+
+/// A pre-wrap box's text as it lays it out: `\r\n` and `\r` segment breaks
+/// normalized to `\n`, then [`laid_out`]'s end dropped (U36c2b: only what
+/// makes no line, a blank last line or a last line of spaces kept).
 fn prepare_pre_wrap(text: &SharedString) -> SharedString {
     let normalized;
     let s: &str = if text.contains('\r') {
@@ -94,11 +151,11 @@ fn prepare_pre_wrap(text: &SharedString) -> SharedString {
     } else {
         text.as_ref()
     };
-    let trimmed = s.trim_end_matches(collapsible);
-    if !text.contains('\r') && trimmed.len() == text.len() {
+    let kept = laid_out(s, Spaces::PreWrap);
+    if !text.contains('\r') && kept.len() == text.len() {
         text.clone()
     } else {
-        SharedString::from(trimmed.to_owned())
+        SharedString::from(kept.to_owned())
     }
 }
 
@@ -169,13 +226,16 @@ pub fn visual_lines(text: &str, wraps: &[usize]) -> Vec<Range<usize>> {
 }
 
 /// Whether a box clamped to `max` lines ends in "…": the text has more than
-/// white space after its `max`th line.
-pub fn is_cut(text: &str, lines: &[Range<usize>], max: usize) -> bool {
+/// white space after its `max`th line (`Normal`), or any line after it
+/// (`PreWrap`: a blank line or a line of spaces is a line). `text` is what
+/// [`laid_out`] keeps, `lines` its [`visual_lines`].
+pub fn is_cut(text: &str, lines: &[Range<usize>], max: usize, spaces: Spaces) -> bool {
     max > 0
         && lines.len() > max
-        && !text[lines[max - 1].end..]
-            .trim_matches(collapsible)
-            .is_empty()
+        && (spaces == Spaces::PreWrap
+            || !text[lines[max - 1].end..]
+                .trim_matches(collapsible)
+                .is_empty())
 }
 
 /// Chromium's last allowed line (LayoutNG's `LineTruncator::TruncateLine`):
@@ -188,9 +248,10 @@ pub fn is_cut(text: &str, lines: &[Range<usize>], max: usize) -> bool {
 ///   laid out.
 ///
 /// The line's own words stay when they and the "…" fit (its ending white
-/// space takes no room); otherwise the last grapheme boundary where the
-/// kept bytes and the "…" fit, and at least the line's first grapheme
-/// (Chromium truncates its first child, never hides it).
+/// space takes no room; in `PreWrap` only its `\n`); otherwise the last
+/// grapheme boundary where the kept bytes and the "…" fit, and at least
+/// the line's first grapheme (Chromium truncates its first child, never
+/// hides it).
 pub fn last_line_keep(
     text: &str,
     line: Range<usize>,
@@ -198,9 +259,16 @@ pub fn last_line_keep(
     ellipsis: f32,
     graphemes: &[usize],
     x: impl Fn(usize) -> f32,
+    spaces: Spaces,
 ) -> usize {
     let start = line.start;
-    let end = start + text[line].trim_end_matches(collapsible).len();
+    let body = &text[line];
+    let end = start
+        + match spaces {
+            Spaces::Normal => body.trim_end_matches(collapsible),
+            Spaces::PreWrap => body.strip_suffix('\n').unwrap_or(body),
+        }
+        .len();
     if x(end) + ellipsis <= width {
         return end;
     }
@@ -245,7 +313,7 @@ pub fn clamped_text(text: impl Into<SharedString>, lines: usize) -> ClampedText 
     ClampedText {
         text: text.into(),
         lines,
-        pre_wrap: false,
+        spaces: Spaces::Normal,
         drawn: Drawn::default(),
     }
 }
@@ -254,16 +322,17 @@ pub fn clamped_text(text: impl Into<SharedString>, lines: usize) -> ClampedText 
 pub struct ClampedText {
     text: SharedString,
     lines: usize,
-    pre_wrap: bool,
+    spaces: Spaces,
     drawn: Drawn,
 }
 
 impl ClampedText {
-    /// Preserves `\n` hard breaks and internal white space (CSS
-    /// `white-space: pre-wrap`), instead of collapsing white space as
-    /// `white-space: normal` (the default; U36c2d).
+    /// The box is `white-space: pre-wrap` ([`Spaces::PreWrap`]): it keeps
+    /// `\n` hard breaks and its spaces and tabs, as text up to the "…",
+    /// instead of collapsing white space as `white-space: normal` (the
+    /// default; U36c2d).
     pub fn pre_wrap(mut self) -> Self {
-        self.pre_wrap = true;
+        self.spaces = Spaces::PreWrap;
         self
     }
 
@@ -303,6 +372,7 @@ struct Font {
 fn layout(
     text: &SharedString,
     max: usize,
+    spaces: Spaces,
     font: &Font,
     width: Option<Pixels>,
     window: &mut Window,
@@ -361,7 +431,7 @@ fn layout(
             shape(body.trim_end_matches([' ', '\t']))
         }
     };
-    if !is_cut(text, &lines, max) {
+    if !is_cut(text, &lines, max, spaces) {
         let mut shaped = Vec::with_capacity(lines.len());
         let mut max_w = px(0.);
         for r in &lines {
@@ -403,6 +473,7 @@ fn layout(
         f32::from(ellipsis),
         &graphemes,
         x,
+        spaces,
     );
     let mut drawn = joined(&lines[..max - 1]);
     if max > 1 {
@@ -465,17 +536,19 @@ impl Element for ClampedText {
             size,
             line_height,
         };
-        let text = if self.pre_wrap {
-            prepare_pre_wrap(&self.text)
-        } else {
-            let collapsed = collapse_white_space(&self.text);
-            if collapsed == self.text.as_ref() {
-                self.text.clone()
-            } else {
-                SharedString::from(collapsed)
+        // Less the white space at its end that makes no line.
+        let text = match self.spaces {
+            Spaces::PreWrap => prepare_pre_wrap(&self.text),
+            Spaces::Normal => {
+                let collapsed = collapse_white_space(&self.text);
+                if collapsed == self.text.as_ref() {
+                    self.text.clone()
+                } else {
+                    SharedString::from(collapsed)
+                }
             }
         };
-        let (max, drawn) = (self.lines.max(1), self.drawn.clone());
+        let (max, spaces, drawn) = (self.lines.max(1), self.spaces, self.drawn.clone());
         let id = window.request_measured_layout(
             Style::default(),
             move |known, available, window, cx| {
@@ -483,7 +556,7 @@ impl Element for ClampedText {
                     AvailableSpace::Definite(w) => Some(w),
                     _ => None,
                 });
-                let (layout, size) = layout(&text, max, &font, width, window, cx);
+                let (layout, size) = layout(&text, max, spaces, &font, width, window, cx);
                 drawn.0.replace(Some(layout));
                 size
             },
