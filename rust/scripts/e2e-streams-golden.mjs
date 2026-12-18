@@ -60,10 +60,25 @@
 // and `sessionStorage` / `localStorage` carry over as the last step left
 // them (a page that unloads runs no React cleanup). The scenario records
 // its mount time as `start`. Anything else between loads (an action,
-// `evaluate`, a `waitFor*` the test awaits) stops the capture: the hook's
-// own actions aren't modeled. The body then runs on with every page call
-// answered by an inert stand-in, only to learn whether a later chat load
-// follows: if one does, the test records why the capture stopped (`stop`).
+// `evaluate`, a `waitFor*` the test awaits) stops the capture, but for the
+// page interactions in BETWEEN_LOADS (below). The body then runs on with
+// every page call answered by an inert stand-in, only to learn whether a
+// later chat load follows: if one does, the test records why the capture
+// stopped (`stop`).
+//
+// Interactions between loads (U21e4). A chat page stays up, its hook
+// mounted, until the test navigates again (or ends), so a click or a key
+// press the spec makes on it can be followed. BETWEEN_LOADS lists the ones
+// that are: each one either calls a `useSession` action, which is recorded
+// as one more step of that page's scenario (`action`, `args`, as
+// client-session-golden.mjs drives an action), or reaches no `useSession`
+// call at all, which is a no-op here; each holds only while the hook's
+// state says it lands where the table cites (else the capture stops). An
+// action that calls `location.assign` navigates the tab: the next load is
+// that URL, its `performance.timeOrigin` the call's time. An `evaluate`
+// that only reads storage runs against the window shim (writes by the
+// components the recorder doesn't mount aren't there; the spec only
+// asserts on the value). A `goto` to another page unloads the chat.
 //
 // A customization chat (U21e2). app/customize/[id]/chat/page.tsx is a
 // client page: it takes the id from the path (page.tsx:33), asks
@@ -116,7 +131,7 @@
 // The record is client-session-golden.mjs's: the prelude (mount, boot,
 // first connection's `open` unless it failed: `noOpen`) and each step with
 // `dt`, its input (`data`, or `es` with `readyState`, on stream `source`;
-// none for a wait) and what it did (`state` keys that changed, `fetches`,
+// `action` with `args`; none for a wait) and what it did (`state` keys that changed, `fetches`,
 // `timers`, `streams`, `windowEvents`, `history`, `logs`, `storage`), the
 // same encodings. Console output from spec code is left out.
 //
@@ -879,7 +894,9 @@ const MAX_STEPS = 2000;
  * The test's `n`th page load (0: the first) on `load.href` (a customization
  * chat when `load.customization`): mount the hook with the routes the test
  * has set up and feed it the stream. Returns the scenario and the URL the
- * page is on when it ends.
+ * page is on when it ends, and, for a page whose stream played (`live`),
+ * the page itself: still mounted, for the hook actions the test calls on it
+ * before it closes it.
  */
 async function simulate(load, n) {
   const page = new URL(load.href);
@@ -900,8 +917,13 @@ async function simulate(load, n) {
   browserSeq = 0;
   latest = null;
   run.real = false;
+  run.assigned = null;
   locationObj = page;
-  locationObj.assign = (url) => rec.history.push({ op: "assign", url: String(url) });
+  locationObj.assign = (url) => {
+    rec.history.push({ op: "assign", url: String(url) });
+    // The tab navigates there (followed after a hook action, see `captureTest`).
+    run.assigned = new URL(String(url), locationObj.href).href;
+  };
   history.state = null;
   document.hidden = false;
   document.visibilityState = "visible";
@@ -979,6 +1001,8 @@ async function simulate(load, n) {
     : () => React.createElement(PathnameContext.Provider, { value: pathname }, React.createElement(Probe));
   const root = createRoot(container);
   const mounted = { root };
+  /** The page outlives the call (`live`, below): its unload is the caller's. */
+  let handedOver = false;
   /** Unmount the page as it unloads: no React cleanup reaches the tab's storage. */
   const unload = async () => {
     const kept = [sessionStorage.dump(), localStorage.dump()];
@@ -1140,11 +1164,23 @@ async function simulate(load, n) {
       if (connections >= MAX_CONNECTIONS) stop = true;
     }
     const left = locationObj.href;
-    await unload();
-    if (timers.size !== 0) throw new Error(`${run.name}: timers left after unmount: ${[...timers.keys()]}`);
-    return { sc: scenario({ ...(conn.kind === "events" ? {} : { noOpen: true }), prelude, steps }), url: left };
+    // The page stays up until the test leaves it (U21e4): a hook action the
+    // spec's click calls on it is one more step of this scenario.
+    handedOver = true;
+    const live = {
+      /** The hook's value now. */
+      state: () => latest,
+      /** Call the hook's `name` action, as client-session-golden.mjs does: one step. */
+      action: (name, args) => step(0, { action: name, args }, () => latest[name](...args)),
+      /** The tab leaves the page (a navigation). */
+      close: async () => {
+        await unload();
+        if (timers.size !== 0) throw new Error(`${run.name}: timers left after unmount: ${[...timers.keys()]}`);
+      },
+    };
+    return { sc: scenario({ ...(conn.kind === "events" ? {} : { noOpen: true }), prelude, steps }), url: left, live };
   } finally {
-    if (mounted.root) {
+    if (mounted.root && !handedOver) {
       rec = freshRec();
       await act(async () => {
         mounted.root.unmount();
@@ -1304,22 +1340,141 @@ const LOCATOR_CALLS = new Set([
   "and",
   "or",
 ]);
-/** A locator after a chat load: more locators, a picture, or (any other call) a stop. */
-function locator(path) {
+/** The locator calls that keep its target (a test id stays the one it names). */
+const SAME_TARGET = new Set(["first", "last", "nth"]);
+/**
+ * A locator after a chat load: more locators, a picture, a click
+ * BETWEEN_LOADS follows (on the test id it names, `testId`), or (any other
+ * call) a stop.
+ */
+function locator(path, testId = null) {
   return new Proxy(
     {},
     {
       get(_t, k) {
         if (typeof k === "symbol" || k === "then") return undefined;
-        if (LOCATOR_CALLS.has(k)) return () => locator(`${path}.${k}()`);
+        if (LOCATOR_CALLS.has(k)) {
+          return (...a) => locator(`${path}.${k}()`, k === "getByTestId" ? String(a[0]) : SAME_TARGET.has(k) ? testId : null);
+        }
         if (k === "screenshot") return async () => undefined;
+        if (k === "click" && testId !== null && Object.hasOwn(BETWEEN_LOADS.click, testId)) {
+          return (...a) => between(`${path}.click`, BETWEEN_LOADS.click[testId], a);
+        }
         return unsupported(`${path}.${k}`);
       },
     },
   );
 }
+/** `page.keyboard` after a chat load: a press BETWEEN_LOADS follows, or a stop. */
+const keyboard = new Proxy(
+  {},
+  {
+    get(_t, k) {
+      if (typeof k === "symbol" || k === "then") return undefined;
+      if (k === "press") {
+        return (key, ...a) => {
+          const hit = typeof key === "string" && Object.hasOwn(BETWEEN_LOADS.press, key) ? BETWEEN_LOADS.press[key] : null;
+          return between("page.keyboard.press", hit, a);
+        };
+      }
+      return unsupported(`page.keyboard.${String(k)}`);
+    },
+  },
+);
+/** `page.evaluate` after a chat load: a storage read runs against the window shim, anything else stops. */
+function evaluate(fn, ...a) {
+  if (run.inert) return inert();
+  if (typeof fn !== "function" || a.length > 0 || !run.live || !STORAGE_READ.test(fn.toString())) {
+    return unsupported("page.evaluate")();
+  }
+  return Promise.resolve(fn());
+}
 /** The page calls after a chat load that don't reach the hook. */
 const AFTER_LOAD_NOOPS = new Set(["screenshot", "waitForURL", "waitForLoadState", "waitForTimeout", "bringToFront"]);
+
+/**
+ * The interactions with a chat page the capture follows (U21e4): a click on
+ * a test id (`click`, no options) and a key press (`press`, no options).
+ * `action`: the `useSession` action it calls, recorded as a step; none: it
+ * reaches no `useSession` call. `when(hook)`: the hook state under which
+ * that holds (else the capture stops there). Paths are the repo's, lines
+ * at HEAD.
+ *
+ * Where a click lands besides its own handler: the hook's capture-phase
+ * document click listener returns at once for a target outside an
+ * `a[href]` (lib/client/use-session.ts:1547-1550; none of these is in
+ * one); the window / document `mousedown` listeners are registered only
+ * while a menu is open, and close it (e.g. components/chat/StatusLine.tsx:
+ * 738-747, SessionPicker.tsx:42-52, ModeSelector.tsx:99-108).
+ *
+ * Where a key press lands besides the composer (it doesn't stop the
+ * event): ChatSurface's window `keydown` listeners match Ctrl/Cmd+F and
+ * Escape with the find bar open (components/chat/ChatSurface.tsx:979-992,
+ * component state only), the `session.focusTitle` / `view.focusMode`
+ * bindings (:1000-1008, :1017-1024; defaults Cmd+Alt+T and Cmd+.,
+ * lib/client/shortcuts.ts) and Shift+Tab (:1200-1215, the one that calls
+ * `session.setPermissionMode`); no default binding in lib/client/shortcuts.ts
+ * is Ctrl+C or Escape. Escape also reaches the permission prompt, which
+ * denies (components/chat/PermissionPrompt.tsx:113-120, mounted while
+ * `session.pendingPermission`, ChatSurface.tsx:3116-3123:
+ * `session.resolvePermission`) and the MCP elicitation, which cancels
+ * (McpElicitationPrompt.tsx:65-68; ChatSurface.tsx:3132-3137:
+ * `session.resolveElicitation`); the resurrected-ask modal's Escape only
+ * clears ChatSurface state (AskUserQuestionPrompt.tsx:263-270, :73;
+ * ChatSurface.tsx:3168). The other window `keydown` listeners close a
+ * menu, picker or overlay while it is open, or match their own bindings.
+ */
+const BETWEEN_LOADS = {
+  click: {
+    // "Open anyway" (components/chat/SkippedSessionNotice.tsx:36-37,
+    // `onClick={onOpenAnyway}`; ChatSurface.tsx:2660-2664 passes
+    // `session.openSkippedBootSession`), shown only with a skipped session
+    // (SkippedSessionNotice.tsx:21). use-session.ts:5639-5651: the force
+    // key, then `location.assign` to `?session=<id>`.
+    "skipped-session-open-anyway": { action: "openSkippedBootSession", when: (s) => s.skippedBootSession !== null },
+    // The composer (PromptInput.tsx:2117-2119): its handlers are composition,
+    // change, keydown and paste (:2125-2220), none for a click or focus; its
+    // ancestors up to ChatSurface's `<main>` have none either (PromptInput.tsx:
+    // 1936, 2060-2065 (drag only); ChatSurface.tsx:2325-2329, 2907).
+    "prompt-input": { when: () => true },
+    // "Don't ask me again" (ResumeFromSummaryPanel.tsx:72-75, `onNever`):
+    // ChatSurface.tsx:2888-2892 sets its own state, the per-browser pref
+    // (useResumeFromSummary.ts:39-46: localStorage and an event only that
+    // hook's subscription hears, :26-33) and a toast (ChatSurface.tsx:
+    // 1156-1165).
+    "resume-summary-never": { when: () => true },
+  },
+  press: {
+    // The composer's Ctrl+C (PromptInput.tsx:1416-1428): with no selection,
+    // `pending` (ChatSurface.tsx:2910) interrupts through `onInterrupt` =
+    // `session.interrupt` (:2919); idle, `clearInput()` (PromptInput.tsx:
+    // 991-1027) resets the composer's state and sends the composer's own
+    // `DELETE /prompt-draft`.
+    "Control+c": { when: (s) => !s.pending },
+    // The composer's Escape (PromptInput.tsx:1447-1457): a second one within
+    // 500 ms is `clearInput()`; the prompts above take it while pending.
+    Escape: { when: (s) => !s.pendingPermission && !s.pendingElicitation },
+  },
+};
+/** An `evaluate` that only reads storage (it calls nothing on the page). */
+const STORAGE_READ = /^\(\)\s*=>\s*window\.(localStorage|sessionStorage)\.getItem\((?:"[^"\\]*"|'[^'\\]*')\)$/;
+
+/**
+ * A BETWEEN_LOADS interaction (`hit`, `path` its call) on the chat page:
+ * a hook action runs as a step (the loop in `captureTest` does it), a
+ * no-op settles; one not in the table, or off the page, stops the capture.
+ */
+function between(path, hit, args) {
+  if (run.inert) return inert();
+  if (!hit || args.length > 0 || !run.live) return unsupported(path)();
+  if (!hit.when(run.live.state())) {
+    run.stop ??= `the test calls ${path}() ${where()}, where it reaches the hook`;
+    goInert(run);
+    return inert();
+  }
+  if (!hit.action) return Promise.resolve(undefined);
+  return new Promise((resume) => run.onLoad({ action: { name: hit.action, args: [], resume } }));
+}
 
 const never = () => new Promise(() => {});
 
@@ -1346,6 +1501,15 @@ function inert() {
     },
   });
 }
+/** The tab leaves the chat page that is up, if one is: it unloads. */
+async function closeLive() {
+  if (!run.live) return;
+  const live = run.live;
+  run.live = null;
+  run.current = locationObj.href;
+  await live.close();
+}
+
 /** Stop the capture of `r`: its pending waits answer with stand-ins. */
 function goInert(r) {
   if (r.inert) return;
@@ -1388,8 +1552,17 @@ function newRun(name) {
     waiters: [],
     /** A `POST /api/sessions` went to the real server (see REAL). */
     real: false,
+    /** The chat page that is up (`simulate`'s `live`), until the tab leaves it. */
+    live: null,
+    /** Where the page's `location.assign` sent the tab (see `simulate`). */
+    assigned: null,
   };
-  /** The next chat load the body asks for: `{ load: { href, customization, resume } }`. */
+  /**
+   * The next thing the body asks of the page: a chat load (`{ load: { href,
+   * customization, resume } }`), a hook action on the chat page that is up
+   * (`{ action: { name, args, resume } }`, see `between`), or leaving it for
+   * another page (`{ leave: { href, resume } }`).
+   */
   r.armLoad = () => {
     r.nextLoad = new Promise((res) => (r.onLoad = res));
   };
@@ -1454,7 +1627,7 @@ function newRun(name) {
     waitForResponse: waits("page.waitForResponse()"),
     waitForEvent: waits("page.waitForEvent()"),
     context: () => context,
-    url: () => r.current ?? "about:blank",
+    url: () => (r.live ? locationObj.href : (r.current ?? "about:blank")),
     viewportSize: () => ({ width: 1280, height: 720 }),
     // Playwright's page clock: `install` at the current time is the clock
     // the scenario runs on anyway; `setFixedTime` pins the page's `Date`.
@@ -1480,16 +1653,20 @@ function newRun(name) {
     goto: (url) => {
       const chat = chatUrl(url);
       if (!chat) {
-        r.at = new URL(url, BASE_URL).pathname;
-        r.current = new URL(url, BASE_URL).href;
+        const href = new URL(url, BASE_URL).href;
+        // The chat page that is up unloads.
+        if (r.live) return new Promise((resume) => r.onLoad({ leave: { href, resume } }));
+        r.at = new URL(href).pathname;
+        r.current = href;
         return Promise.resolve(null);
       }
       return r.navigate(chat);
     },
     // The page's URL again: a chat load if it is a chat.
     reload: () => {
-      if (r.current === null) return unsupported("page.reload")();
-      const chat = chatUrl(r.current);
+      const current = r.live ? locationObj.href : r.current;
+      if (current === null) return unsupported("page.reload")();
+      const chat = chatUrl(current);
       return chat ? r.navigate(chat) : Promise.resolve(null);
     },
   };
@@ -1497,8 +1674,12 @@ function newRun(name) {
     get(t, k) {
       if (k in t) return t[k];
       if (typeof k === "symbol" || k === "then") return undefined;
-      if (r.loads > 0 && LOCATOR_CALLS.has(k)) return () => locator(`page.${k}()`);
+      if (r.loads > 0 && LOCATOR_CALLS.has(k)) {
+        return (...a) => locator(`page.${k}()`, k === "getByTestId" ? String(a[0]) : null);
+      }
       if (r.loads > 0 && AFTER_LOAD_NOOPS.has(k)) return async () => null;
+      if (r.loads > 0 && k === "keyboard") return keyboard;
+      if (r.loads > 0 && k === "evaluate") return evaluate;
       return unsupported(`page.${String(k)}`);
     },
   });
@@ -1610,11 +1791,53 @@ async function captureTest(file, t) {
         ticks(200).then(() => ({ stalled: true })),
       ]);
       if (run.later) break;
-      if (ev.load) {
+      if (ev.leave) {
+        // A `goto` to another page: the chat page unloads.
         run.armLoad();
+        await closeLive();
+        run.at = new URL(ev.leave.href).pathname;
+        run.current = ev.leave.href;
+        ev.leave.resume(null);
+        continue;
+      }
+      let next = ev.load;
+      if (ev.action) {
+        // A click that calls a hook action (BETWEEN_LOADS): one more step of
+        // the page's scenario.
+        run.armLoad();
+        run.assigned = null;
+        try {
+          await run.live.action(ev.action.name, ev.action.args);
+        } catch (e) {
+          if (!(e instanceof Uncapturable)) throw e;
+          run.stop ??= `${e.message} (the ${ev.action.name} action ${where()})`;
+          goInert(run);
+          ev.action.resume(inert());
+          continue;
+        }
+        const to = run.assigned;
+        run.assigned = null;
+        const chat = to === null ? null : chatUrl(to);
+        if (!chat) {
+          if (to !== null) {
+            // The tab navigates to another page.
+            await closeLive();
+            run.at = new URL(to).pathname;
+            run.current = to;
+          }
+          ev.action.resume(undefined);
+          continue;
+        }
+        // `location.assign` to a chat page: the tab loads it, from the
+        // call's time on (its `performance.timeOrigin`).
+        next = { ...chat, resume: ev.action.resume };
+      }
+      if (next) {
+        run.armLoad();
+        await closeLive();
         let out;
         try {
-          out = await simulate(ev.load, scenarios.length);
+          out = await simulate(next, scenarios.length);
         } catch (e) {
           if (!(e instanceof Uncapturable)) throw e;
           if (scenarios.length === 0) return { reason: e.message };
@@ -1628,7 +1851,8 @@ async function captureTest(file, t) {
         run.loads = scenarios.length;
         run.current = out.url;
         run.at = null;
-        ev.load.resume(null);
+        run.live = out.live ?? null;
+        next.resume(null);
         continue;
       }
       if (scenarios.length === 0) {
@@ -1648,8 +1872,15 @@ async function captureTest(file, t) {
       run.stop ??= ev.error instanceof Uncapturable ? `${ev.error.message} ${where()}` : `the test throws ${where()}: ${errText(ev.error)}`;
       break;
     }
+    await closeLive();
     return { scenarios, stop: run.later ? run.stop : null };
   } finally {
+    // A recorder error left a chat page up: take it down without the checks.
+    if (run.live) {
+      const live = run.live;
+      run.live = null;
+      await live.close().catch(() => {});
+    }
     running = null;
     rec = null;
     fixedTime = null;

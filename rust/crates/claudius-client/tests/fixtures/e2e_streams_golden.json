@@ -622,9 +622,10 @@
      "title": "a session whose load never finished isn't reopened on reload; Open anyway retries it",
      "scenario": 77,
      "later": [
-      78
-     ],
-     "stop": "the test calls page.getByTestId().click() after its 2nd chat load"
+      78,
+      79,
+      80
+     ]
     }
    ]
   },
@@ -633,11 +634,11 @@
    "tests": [
     {
      "title": "Subagent card while the stream is disconnected (CC 2.1.302) > a running subagent stops pulsing and says it's disconnected",
-     "scenario": 79
+     "scenario": 81
     },
     {
      "title": "Subagent card while the stream is disconnected (CC 2.1.302) > with a live stream the running card keeps its normal running state",
-     "scenario": 80
+     "scenario": 82
     }
    ]
   },
@@ -646,11 +647,11 @@
    "tests": [
     {
      "title": "the compaction summary lists the tools called before it, without the raw tag",
-     "scenario": 81
+     "scenario": 83
     },
     {
      "title": "an empty tag (no tools ran) shows no tools line and no raw tag",
-     "scenario": 82
+     "scenario": 84
     }
    ]
   },
@@ -659,15 +660,15 @@
    "tests": [
     {
      "title": "dictation that stops by itself says why and keeps the text",
-     "scenario": 83
+     "scenario": 85
     },
     {
      "title": "the proxy's idle timeout is explained, and starting again clears the notice",
-     "scenario": 83
+     "scenario": 85
     },
     {
      "title": "a stop the user pressed shows no notice",
-     "scenario": 83
+     "scenario": 85
     }
    ]
   },
@@ -676,15 +677,15 @@
    "tests": [
     {
      "title": "a refused feedback forward shows the server's reason and where to report a bug",
-     "scenario": 84
+     "scenario": 86
     },
     {
      "title": "a failure without a reason keeps the connectivity copy",
-     "scenario": 84
+     "scenario": 86
     },
     {
      "title": "an error response's machine code is never shown as a refusal",
-     "scenario": 84
+     "scenario": 86
     }
    ]
   },
@@ -693,11 +694,11 @@
    "tests": [
     {
      "title": "a certificate failure tells the user to set NODE_EXTRA_CA_CERTS",
-     "scenario": 85
+     "scenario": 87
     },
     {
      "title": "a non-certificate upstream error keeps the plain message and shows no hint",
-     "scenario": 85
+     "scenario": 87
     }
    ]
   },
@@ -706,15 +707,15 @@
    "tests": [
     {
      "title": "Claude Code 2.1.310 \u2014 symlink target on file permission prompts > a Read through a link leading outside the project names the real file",
-     "scenario": 86
+     "scenario": 88
     },
     {
      "title": "Claude Code 2.1.310 \u2014 symlink target on file permission prompts > a link inside the project shows the plain target line",
-     "scenario": 87
+     "scenario": 89
     },
     {
      "title": "Claude Code 2.1.310 \u2014 symlink target on file permission prompts > a regular file shows no symlink row",
-     "scenario": 88
+     "scenario": 90
     }
    ]
   },
@@ -723,19 +724,19 @@
    "tests": [
     {
      "title": "clicking Send stops dictation and the late transcript doesn't refill the composer",
-     "scenario": 89
+     "scenario": 91
     },
     {
      "title": "pressing Enter stops dictation too",
-     "scenario": 89
+     "scenario": 91
     },
     {
      "title": "dictating again after a send fills the composer normally",
-     "scenario": 89
+     "scenario": 91
     },
     {
      "title": "a send that bounces keeps dictating",
-     "scenario": 89
+     "scenario": 91
     }
    ]
   },
@@ -744,7 +745,7 @@
    "tests": [
     {
      "title": "a lone backslash in quotes or brackets stays visible in Claude's reply",
-     "scenario": 90
+     "scenario": 92
     }
    ]
   },
@@ -753,7 +754,7 @@
    "tests": [
     {
      "title": "the Restore files preview says later manual and Bash edits are overwritten",
-     "scenario": 91
+     "scenario": 93
     }
    ]
   },
@@ -762,11 +763,11 @@
    "tests": [
     {
      "title": "a process exit says how to resume, and sending clears it",
-     "scenario": 92
+     "scenario": 94
     },
     {
      "title": "an ordinary error shows no restart hint",
-     "scenario": 93
+     "scenario": 95
     }
    ]
   },
@@ -775,13 +776,17 @@
    "tests": [
     {
      "title": "a restored draft cleared with Ctrl+C stays cleared after a reload",
-     "scenario": 94,
-     "stop": "the test calls page.getByTestId().click() after its 1st chat load"
+     "scenario": 96,
+     "later": [
+      97
+     ]
     },
     {
      "title": "a restored draft cleared with double Esc stays cleared after a reload",
-     "scenario": 94,
-     "stop": "the test calls page.getByTestId().click() after its 1st chat load"
+     "scenario": 96,
+     "later": [
+      97
+     ]
     }
    ]
   },
@@ -807,7 +812,7 @@
    "tests": [
     {
      "title": "the queue hint names Ctrl+Enter, and clicking it does what the key does",
-     "scenario": 95
+     "scenario": 98
     }
    ]
   },
@@ -816,7 +821,7 @@
    "tests": [
     {
      "title": "pasting while an option row has focus lands the text in Other",
-     "scenario": 96
+     "scenario": 99
     }
    ]
   },
@@ -825,11 +830,11 @@
    "tests": [
     {
      "title": "a trusted CA missing its issuer gets its own cause and fix, not the proxy advice",
-     "scenario": 97
+     "scenario": 100
     },
     {
      "title": "an incomplete chain keeps the proxy / NODE_EXTRA_CA_CERTS one-liner in the composer",
-     "scenario": 97
+     "scenario": 100
     }
    ]
   },
@@ -838,11 +843,11 @@
    "tests": [
     {
      "title": "a plain prompt with invisible characters sends cleaned on the first Enter",
-     "scenario": 98
+     "scenario": 101
     },
     {
      "title": "a command with an invisible character still waits for review",
-     "scenario": 98
+     "scenario": 101
     }
    ]
   },
@@ -851,7 +856,7 @@
    "tests": [
     {
      "title": "an opus[1m] session keeps its Effort, Ultracode and Fast controls in the picker",
-     "scenario": 99
+     "scenario": 102
     }
    ]
   },
@@ -860,15 +865,15 @@
    "tests": [
     {
      "title": "turning fast mode on for Opus 4.8 warns that it is deprecated",
-     "scenario": 100
+     "scenario": 103
     },
     {
      "title": "Opus 5.5 (the opus alias) shows no deprecation",
-     "scenario": 100
+     "scenario": 103
     },
     {
      "title": "the engine's own deprecation notice (typed /fast on) renders as a warning, not an error",
-     "scenario": 101
+     "scenario": 104
     }
    ]
   },
@@ -877,11 +882,11 @@
    "tests": [
     {
      "title": "/model with an unrecognized id warns that auto-compact assumes a 1m window (CC 2.1.323)",
-     "scenario": 102
+     "scenario": 105
     },
     {
      "title": "the unknown-model warning doesn't follow the user into another session",
-     "scenario": 102
+     "scenario": 105
     }
    ]
   },
@@ -890,11 +895,11 @@
    "tests": [
     {
      "title": "finished subagents are listed under 'Earlier in this session' with Open and Message",
-     "scenario": 103
+     "scenario": 106
     },
     {
      "title": "a hand-back report shows the bare report, with the provenance note muted",
-     "scenario": 103
+     "scenario": 106
     }
    ]
   },
@@ -903,15 +908,15 @@
    "tests": [
     {
      "title": "/rename whose transcript write failed warns the name may not last",
-     "scenario": 104
+     "scenario": 107
     },
     {
      "title": "/rename that fails says so instead of 'Renamed'",
-     "scenario": 104
+     "scenario": 107
     },
     {
      "title": "/rename that lands shows plain 'Renamed'",
-     "scenario": 104
+     "scenario": 107
     }
    ]
   },
@@ -920,7 +925,7 @@
    "tests": [
     {
      "title": "a claude.ai sign-in ending within 10 days shows the sign-in banner",
-     "scenario": 105
+     "scenario": 108
     }
    ]
   },
@@ -929,11 +934,11 @@
    "tests": [
     {
      "title": "the Fast mode toggle names the current model",
-     "scenario": 106
+     "scenario": 109
     },
     {
      "title": "fast mode already on (SDK-reported, e.g. after a reload) shows the credits note",
-     "scenario": 107
+     "scenario": 110
     }
    ]
   },
@@ -942,11 +947,11 @@
    "tests": [
     {
      "title": "/fork whose git status failed says the check was unavailable, not clean",
-     "scenario": 108
+     "scenario": 111
     },
     {
      "title": "/fork from a clean tree keeps the plain confirmation",
-     "scenario": 108
+     "scenario": 111
     }
    ]
   },
@@ -955,15 +960,15 @@
    "tests": [
     {
      "title": "Claude Code 2.1.321 \u2014 hidden characters in a plugin MCP server's name > the source badge shows the hidden character and the banner counts it",
-     "scenario": 109
+     "scenario": 112
     },
     {
      "title": "Claude Code 2.1.321 \u2014 hidden characters in a plugin MCP server's name > a look-alike name (Hangul filler, LRM) is caught by the name rule too",
-     "scenario": 110
+     "scenario": 113
     },
     {
      "title": "Claude Code 2.1.321 \u2014 hidden characters in a plugin MCP server's name > a clean server name shows as-is with no banner",
-     "scenario": 111
+     "scenario": 114
     }
    ]
   },
@@ -972,7 +977,7 @@
    "tests": [
     {
      "title": "/fork in a git-new-workdir checkout stays on the shared checkout and says why",
-     "scenario": 112
+     "scenario": 115
     }
    ]
   },
@@ -981,11 +986,11 @@
    "tests": [
     {
      "title": "a credits-only model gets 'needs usage credits' options, not a plan-window label",
-     "scenario": 113
+     "scenario": 116
     },
     {
      "title": "a seat that can't buy credits is pointed at its admin",
-     "scenario": 114
+     "scenario": 117
     }
    ]
   },
@@ -994,7 +999,7 @@
    "tests": [
     {
      "title": "a call the user rejected reads 'Not run \u00b7 rejected', not as a failed run",
-     "scenario": 115
+     "scenario": 118
     }
    ]
   },
@@ -1003,11 +1008,11 @@
    "tests": [
     {
      "title": "an unrecognized model id is assumed to have a 1m window",
-     "scenario": 116
+     "scenario": 119
     },
     {
      "title": "CLAUDE_CODE_DISABLE_1M_CONTEXT=1 keeps the 200k window",
-     "scenario": 116
+     "scenario": 119
     }
    ]
   },
@@ -1016,7 +1021,7 @@
    "tests": [
     {
      "title": "the cron usage flag counts hours with requests, not hours active",
-     "scenario": 117
+     "scenario": 120
     }
    ]
   },
@@ -1025,7 +1030,7 @@
    "tests": [
     {
      "title": "Cleared-draft restore keeps pastes and images (CC 2.1.326) > \u2191 after Esc Esc brings back the paste as pasted and the image without an ordinal clash",
-     "scenario": 118
+     "scenario": 121
     }
    ]
   },
@@ -1034,7 +1039,7 @@
    "tests": [
     {
      "title": "Windows paths keep their backslashes and a prompt keeps its asterisks",
-     "scenario": 119
+     "scenario": 122
     }
    ]
   },
@@ -1043,11 +1048,11 @@
    "tests": [
     {
      "title": "CC 2.1.326 \u2014 transcript pills > a usage-limit message whose reset has passed drops the upgrade hint",
-     "scenario": 120
+     "scenario": 123
     },
     {
      "title": "CC 2.1.326 \u2014 transcript pills > a hook that stops Claude is amber and a failed hook shows its reason",
-     "scenario": 121
+     "scenario": 124
     }
    ]
   },
@@ -1056,7 +1061,7 @@
    "tests": [
     {
      "title": "an empty restore preview reads 'Code changes unknown' and Esc closes it",
-     "scenario": 122
+     "scenario": 125
     }
    ]
   },
@@ -1065,19 +1070,19 @@
    "tests": [
     {
      "title": "CC 2.1.326 \u2014 slash command usage, /goal clear and /copy > /clear --help shows usage instead of clearing the session",
-     "scenario": 123
+     "scenario": 126
     },
     {
      "title": "CC 2.1.326 \u2014 slash command usage, /goal clear and /copy > /help <command> opens on that command's usage",
-     "scenario": 123
+     "scenario": 126
     },
     {
      "title": "CC 2.1.326 \u2014 slash command usage, /goal clear and /copy > /goal clear with no goal says so and sends nothing to Claude",
-     "scenario": 123
+     "scenario": 126
     },
     {
      "title": "CC 2.1.326 \u2014 slash command usage, /goal clear and /copy > /copy on a reply with no text doesn't claim a copy",
-     "scenario": 124
+     "scenario": 127
     }
    ]
   },
@@ -1086,7 +1091,7 @@
    "tests": [
     {
      "title": "a stopped agent's unfinished last command reads Interrupted, not running",
-     "scenario": 125
+     "scenario": 128
     }
    ]
   },
@@ -1095,15 +1100,15 @@
    "tests": [
     {
      "title": "cost tile > shows the SDK's authoritative cost after the result event",
-     "scenario": 126
+     "scenario": 129
     },
     {
      "title": "cost tile > estimates cost mid-turn before the result event lands (regression: $0.00 forever)",
-     "scenario": 127
+     "scenario": 130
     },
     {
      "title": "cost tile > applies cost on non-success result subtypes (regression: success-only gate)",
-     "scenario": 128
+     "scenario": 131
     }
    ]
   },
@@ -1112,11 +1117,11 @@
    "tests": [
     {
      "title": "customization chat route > a known id mounts the chat in the customization's src dir",
-     "scenario": 129
+     "scenario": 132
     },
     {
      "title": "customization chat route > an unknown id lands on /customize without starting a session",
-     "scenario": 130
+     "scenario": 133
     },
     {
      "title": "customization chat route > soft navigation from the detail page mounts the chat",
@@ -1128,11 +1133,11 @@
     },
     {
      "title": "rate-limit pill cost link > a workspace chat links to that workspace's cost page",
-     "scenario": 131
+     "scenario": 134
     },
     {
      "title": "rate-limit pill cost link > a customization chat links to the bare cost page",
-     "scenario": 132
+     "scenario": 135
     }
    ]
   },
@@ -1141,7 +1146,7 @@
    "tests": [
     {
      "title": "focus mode > cycles off \u2192 focus \u2192 zen, hiding more chrome at each level",
-     "scenario": 133
+     "scenario": 136
     }
    ]
   },
@@ -1150,27 +1155,27 @@
    "tests": [
     {
      "title": "model picker > opens, lists every advertised model, marks the active one",
-     "scenario": 134
+     "scenario": 137
     },
     {
      "title": "model picker > clicking a model POSTs the new value",
-     "scenario": 134
+     "scenario": 137
     },
     {
      "title": "model picker > effort row tracks the currently active model, not the hovered one",
-     "scenario": 134
+     "scenario": 137
     },
     {
      "title": "model picker > clicking an effort chip POSTs to `/api/sessions/<id>/effort` and closes the picker",
-     "scenario": 134
+     "scenario": 137
     },
     {
      "title": "model picker > HTTP 503 from the GET endpoint renders a friendly error, not a crash",
-     "scenario": 134
+     "scenario": 137
     },
     {
      "title": "model picker > Escape closes the picker",
-     "scenario": 134
+     "scenario": 137
     }
    ]
   },
@@ -1179,24 +1184,26 @@
    "tests": [
     {
      "title": "Resume from summary offer > an idle, large session offers a summary; accepting runs /compact",
-     "scenario": 135
+     "scenario": 138
     },
     {
      "title": "Resume from summary offer > 'Resume full session as-is' hides it without compacting",
-     "scenario": 136
+     "scenario": 139
     },
     {
      "title": "Resume from summary offer > 'Don't ask me again' turns it off until re-enabled in Settings",
-     "scenario": 136,
-     "stop": "the test calls page.getByTestId().click() after its 1st chat load"
+     "scenario": 139,
+     "later": [
+      140
+     ]
     },
     {
      "title": "Resume from summary offer > a recent session stays quiet, however large",
-     "scenario": 137
+     "scenario": 141
     },
     {
      "title": "Resume from summary offer > a small idle session stays quiet",
-     "scenario": 138
+     "scenario": 142
     }
    ]
   },
@@ -1205,11 +1212,11 @@
    "tests": [
     {
      "title": "plan_usage SSE event \u2014 cost overlay (SDK 0.3.169) > shows subscription-type badge and 'not available' message for API-key sessions",
-     "scenario": 139
+     "scenario": 143
     },
     {
      "title": "plan_usage SSE event \u2014 cost overlay (SDK 0.3.169) > shows subscription type and utilization bars for claude.ai subscribers",
-     "scenario": 140
+     "scenario": 144
     }
    ]
   },
@@ -1218,7 +1225,7 @@
    "tests": [
     {
      "title": "SDK 0.3.170 \u2014 fable model in picker > fable model row appears in the picker and can be selected",
-     "scenario": 141
+     "scenario": 145
     }
    ]
   },
@@ -1227,15 +1234,15 @@
    "tests": [
     {
      "title": "SDKRateLimitInfo credits_required fields (SDK 0.3.181) > shows \"Buy credits\" link when payment method on file",
-     "scenario": 142
+     "scenario": 146
     },
     {
      "title": "SDKRateLimitInfo credits_required fields (SDK 0.3.181) > shows \"Add payment method\" when no saved payment method",
-     "scenario": 143
+     "scenario": 147
     },
     {
      "title": "SDKRateLimitInfo credits_required fields (SDK 0.3.181) > shows contact-admin message when canUserPurchaseCredits is false",
-     "scenario": 144
+     "scenario": 148
     }
    ]
   },
@@ -1244,11 +1251,11 @@
    "tests": [
     {
      "title": "SDK 0.3.186 \u2014 subagent agent_id in permission prompts > permission modal shows Subagent badge when agentId is present",
-     "scenario": 145
+     "scenario": 149
     },
     {
      "title": "SDK 0.3.186 \u2014 subagent agent_id in permission prompts > permission modal without agentId shows no Subagent badge",
-     "scenario": 146
+     "scenario": 150
     }
    ]
   },
@@ -1257,11 +1264,11 @@
    "tests": [
     {
      "title": "SDK 0.3.190 \u2014 seven_day_overage_included rate-limit tier > rate-limit pill shows 'Weekly (overage incl.)' for seven_day_overage_included",
-     "scenario": 147
+     "scenario": 151
     },
     {
      "title": "SDK 0.3.190 \u2014 model_scoped per-model windows in CostOverlay > CostOverlay renders per-model windows when modelScoped is present",
-     "scenario": 148
+     "scenario": 152
     }
    ]
   },
@@ -1270,7 +1277,7 @@
    "tests": [
     {
      "title": "SDK 0.3.197 \u2014 Sonnet 5 advisor rename > Advisor picker's Sonnet row is claude-sonnet-5 and POSTs it",
-     "scenario": 149
+     "scenario": 153
     }
    ]
   },
@@ -1279,7 +1286,7 @@
    "tests": [
     {
      "title": "SDK 0.3.200 \u2014 rejected /model switch > /model <bad-id> toasts an attempt, then surfaces the rejection banner",
-     "scenario": 150
+     "scenario": 154
     }
    ]
   },
@@ -1288,7 +1295,7 @@
    "tests": [
     {
      "title": "interrupt still_queued receipt (SDK 0.3.205) > Stop shows a \"N queued messages will still run\" pill",
-     "scenario": 151
+     "scenario": 155
     }
    ]
   },
@@ -1297,7 +1304,7 @@
    "tests": [
     {
      "title": "peer-message origin badge (SDK 0.3.205) > renders \"From <name>\" badge and the decoded body, not the raw envelope",
-     "scenario": 152
+     "scenario": 156
     }
    ]
   },
@@ -1306,7 +1313,7 @@
    "tests": [
     {
      "title": "Bash auto-backgrounded-on-timeout (SDK 0.3.210) > a foreground command that timed out shows up as Running with a timed-out badge",
-     "scenario": 153
+     "scenario": 157
     }
    ]
   },
@@ -1315,7 +1322,7 @@
    "tests": [
     {
      "title": "Interrupted assistant message badge (SDK 0.3.214) > a message truncated by an interrupt shows an Interrupted badge",
-     "scenario": 154
+     "scenario": 158
     }
    ]
   },
@@ -1324,7 +1331,7 @@
    "tests": [
     {
      "title": "Subagent rate-limit-retry badge (SDK 0.3.214) > a running Task whose inner tool call is retrying shows a retrying badge",
-     "scenario": 155
+     "scenario": 159
     }
    ]
   },
@@ -1333,7 +1340,7 @@
    "tests": [
     {
      "title": "rewindFiles skippedLinks warning (SDK 0.3.216) > a real rewind that skips files shows a warning in the confirmation dialog",
-     "scenario": 156
+     "scenario": 160
     }
    ]
   },
@@ -1342,11 +1349,11 @@
    "tests": [
     {
      "title": "fast_mode_disabled_reason (SDK 0.3.219) > cooldown toast and StatusLine chip show the specific reason, not generic copy",
-     "scenario": 157
+     "scenario": 161
     },
     {
      "title": "fast_mode_disabled_reason (SDK 0.3.219) > recovering to on clears the stale reason from the chip tooltip",
-     "scenario": 158
+     "scenario": 162
     }
    ]
   },
@@ -1355,19 +1362,19 @@
    "tests": [
     {
      "title": "effort mirror seeded from system:init (SDK 0.3.234) > a session that inits at effort=high shows 'high' on first paint, no picker interaction",
-     "scenario": 159
+     "scenario": 163
     },
     {
      "title": "effort mirror seeded from system:init (SDK 0.3.234) > effort=null on init leaves the 'auto' default untouched",
-     "scenario": 160
+     "scenario": 164
     },
     {
      "title": "effort pill shows the applied level (effort_applied) > no pick + applied xhigh \u2192 pill reads 'very high (default)', not 'auto'",
-     "scenario": 161
+     "scenario": 165
     },
     {
      "title": "effort pill shows the applied level (effort_applied) > applied null (model without effort) keeps the 'auto' label",
-     "scenario": 162
+     "scenario": 166
     }
    ]
   },
@@ -1376,7 +1383,7 @@
    "tests": [
     {
      "title": "Nested subagent depth badge (SDK 0.3.238 spawn_depth) > a depth-2 nested subagent shows an L2 badge; the depth-1 parent stays unbadged",
-     "scenario": 163
+     "scenario": 167
     }
    ]
   },
@@ -1385,15 +1392,15 @@
    "tests": [
     {
      "title": "SDK-side queued turns (SDK 0.3.243 queued_turn_count) > pending SDK turns show in the strip even when our own queue is empty",
-     "scenario": 164
+     "scenario": 168
     },
     {
      "title": "SDK-side queued turns (SDK 0.3.243 queued_turn_count) > singular wording for a single pending turn, alongside our own queued rows",
-     "scenario": 165
+     "scenario": 169
     },
     {
      "title": "SDK-side queued turns (SDK 0.3.243 queued_turn_count) > the strip disappears once both queues drain",
-     "scenario": 166
+     "scenario": 170
     }
    ]
   },
@@ -1402,19 +1409,19 @@
    "tests": [
     {
      "title": "Wake-up quiet hold (SDK 0.3.245 ScheduleWakeup.noop) > consecutive quiet ticks collapse into one chip carrying the streak",
-     "scenario": 167
+     "scenario": 171
     },
     {
      "title": "Wake-up quiet hold (SDK 0.3.245 ScheduleWakeup.noop) > a single quiet tick reads as a plain chip with no count",
-     "scenario": 168
+     "scenario": 172
     },
     {
      "title": "Wake-up quiet hold (SDK 0.3.245 ScheduleWakeup.noop) > a tick that did something clears the streak",
-     "scenario": 169
+     "scenario": 173
     },
     {
      "title": "Wake-up quiet hold (SDK 0.3.245 ScheduleWakeup.noop) > a wake-up from an older SDK, with no noop field, is unaffected",
-     "scenario": 170
+     "scenario": 174
     }
    ]
   },
@@ -1423,7 +1430,7 @@
    "tests": [
     {
      "title": "SDK 0.3.251 \u2014 PostModelSwitch source:auto notice > an automatic fallback swap surfaces a toast instead of switching silently",
-     "scenario": 171
+     "scenario": 175
     }
    ]
   },
@@ -1432,7 +1439,7 @@
    "tests": [
     {
      "title": "Task resource links (SDK 0.3.257 task_notification.resource_links) > a completed MCP task shows the files it returned by reference",
-     "scenario": 172
+     "scenario": 176
     }
    ]
   },
@@ -1441,7 +1448,7 @@
    "tests": [
     {
      "title": "SDK 0.3.261 \u2014 api_retry no_response > a no_response retry shows dedicated copy instead of the generic/reason lines",
-     "scenario": 173
+     "scenario": 177
     }
    ]
   },
@@ -1450,11 +1457,11 @@
    "tests": [
     {
      "title": "SDK 0.3.268 \u2014 canUseTool defaultToNo / suppressAlwaysAllowRule > defaultToNo opens on the decline panel, focused, with no standing-grant affordances",
-     "scenario": 174
+     "scenario": 178
     },
     {
      "title": "SDK 0.3.268 \u2014 canUseTool defaultToNo / suppressAlwaysAllowRule > suppressAlwaysAllowRule alone hides standing-grant buttons but leaves the deny panel closed",
-     "scenario": 175
+     "scenario": 179
     }
    ]
   },
@@ -1463,11 +1470,11 @@
    "tests": [
     {
      "title": "SDKRateLimitInfo.limitScope (SDK 0.3.268) > group_pool denial shows a contact-admin line instead of upgrade links",
-     "scenario": 176
+     "scenario": 180
     },
     {
      "title": "SDKRateLimitInfo.limitScope (SDK 0.3.268) > a plain personal denial (no limitScope) still shows the standard upgrade links",
-     "scenario": 177
+     "scenario": 181
     }
    ]
   },
@@ -1476,7 +1483,7 @@
    "tests": [
     {
      "title": "SDK 0.3.268 \u2014 reloadPlugins holdOnCacheImpact > '/reload-plugins' holds and summarizes the impact; 'force' applies it",
-     "scenario": 178
+     "scenario": 182
     }
    ]
   },
@@ -1485,7 +1492,7 @@
    "tests": [
     {
      "title": "Resumed-turn nudge (SDK result.resume_reason) > a result with resume_reason shows an explanatory info pill",
-     "scenario": 179
+     "scenario": 183
     }
    ]
   },
@@ -1494,7 +1501,7 @@
    "tests": [
     {
      "title": "Staged file write (SDK 0.3.272 FileWriteOutput.staged) > a staged Write result shows a Staged badge and no inline preview",
-     "scenario": 180
+     "scenario": 184
     }
    ]
   },
@@ -1503,15 +1510,15 @@
    "tests": [
     {
      "title": "Task notification worker-restart reason (SDK 0.3.273 task_notification.reason) > a task orphaned by a worker restart reads 'stopped (restarted)' in the Recent rail",
-     "scenario": 181
+     "scenario": 185
     },
     {
      "title": "Task notification worker-restart reason (SDK 0.3.273 task_notification.reason) > an ordinary stop (no reason) reads plain 'stopped' with no tooltip",
-     "scenario": 182
+     "scenario": 186
     },
     {
      "title": "Task notification worker-restart reason (SDK 0.3.273 task_notification.reason) > a worker-restart orphan rehydrated from a disk-rebuilt session (task_snapshot) still reads 'stopped (restarted)'",
-     "scenario": 183
+     "scenario": 187
     }
    ]
   },
@@ -1520,7 +1527,7 @@
    "tests": [
     {
      "title": "SDK 0.3.281 \u2014 conversation_reset trigger/timestamp > renders a 'Conversation reset' divider with trigger reason and timestamp",
-     "scenario": 184
+     "scenario": 188
     }
    ]
   },
@@ -1529,31 +1536,31 @@
    "tests": [
     {
      "title": "Permission queue (CC 2.1.286 '1 of N') > stacked requests show oldest first with a count; answering advances the queue",
-     "scenario": 185
-    },
-    {
-     "title": "Permission queue (CC 2.1.286 '1 of N') > a prompt settled elsewhere is dropped from the queue",
-     "scenario": 186
-    },
-    {
-     "title": "MCP elicitation (SDK onElicitation) > URL sign-in prompt shows the destination and opens it on accept",
-     "scenario": 187
-    },
-    {
-     "title": "MCP elicitation (SDK onElicitation) > URL prompt with no elicitationId waits for 'I'm done, continue'",
-     "scenario": 188
-    },
-    {
-     "title": "MCP elicitation (SDK onElicitation) > a non-http URL can't be opened \u2014 only declined",
      "scenario": 189
     },
     {
-     "title": "MCP elicitation (SDK onElicitation) > form prompt validates and sends typed content",
+     "title": "Permission queue (CC 2.1.286 '1 of N') > a prompt settled elsewhere is dropped from the queue",
      "scenario": 190
     },
     {
-     "title": "Detached WebFetch (SDK 0.3.287 detachedToolCall) > a fetch moved to the background shows 'Continuing in background'",
+     "title": "MCP elicitation (SDK onElicitation) > URL sign-in prompt shows the destination and opens it on accept",
      "scenario": 191
+    },
+    {
+     "title": "MCP elicitation (SDK onElicitation) > URL prompt with no elicitationId waits for 'I'm done, continue'",
+     "scenario": 192
+    },
+    {
+     "title": "MCP elicitation (SDK onElicitation) > a non-http URL can't be opened \u2014 only declined",
+     "scenario": 193
+    },
+    {
+     "title": "MCP elicitation (SDK onElicitation) > form prompt validates and sends typed content",
+     "scenario": 194
+    },
+    {
+     "title": "Detached WebFetch (SDK 0.3.287 detachedToolCall) > a fetch moved to the background shows 'Continuing in background'",
+     "scenario": 195
     }
    ]
   },
@@ -1562,11 +1569,11 @@
    "tests": [
     {
      "title": "Cron next fire (SDK 0.3.299 CronCreateOutput.nextFireAt) > shows the first-run countdown on the loop chip",
-     "scenario": 192
+     "scenario": 196
     },
     {
      "title": "Cron next fire (SDK 0.3.299 CronCreateOutput.nextFireAt) > a CronCreate result without nextFireAt (older SDK) shows no countdown",
-     "scenario": 193
+     "scenario": 197
     }
    ]
   },
@@ -1588,11 +1595,11 @@
    "tests": [
     {
      "title": "Cost overlay lists recommended changes per window",
-     "scenario": 194
+     "scenario": 198
     },
     {
      "title": "a window with recommendations but no flag over the threshold still renders the section",
-     "scenario": 194
+     "scenario": 198
     }
    ]
   },
@@ -1601,7 +1608,7 @@
    "tests": [
     {
      "title": "session_writes_lost warning pill (SDK 0.3.317) > renders a warning pill naming the loss and cause",
-     "scenario": 195
+     "scenario": 199
     }
    ]
   },
@@ -1610,11 +1617,11 @@
    "tests": [
     {
      "title": "SSE stream recovery > a dead stream reconnects and rebuilds the transcript it missed",
-     "scenario": 196
+     "scenario": 200
     },
     {
      "title": "SSE stream recovery > init-derived chrome survives a rebuild that replays no system:init",
-     "scenario": 197
+     "scenario": 201
     }
    ]
   },
@@ -1623,11 +1630,11 @@
    "tests": [
     {
      "title": "sticky last-user-message > keeps the most recent user message visible at the top of the chat while scrolled through a long reply",
-     "scenario": 198
+     "scenario": 202
     },
     {
      "title": "sticky last-user-message > on initial activation, lands with the last user message at the top of the viewport (no manual scroll)",
-     "scenario": 198
+     "scenario": 202
     }
    ]
   },
@@ -1640,11 +1647,11 @@
     },
     {
      "title": "turn_status > mid-turn attach: 'turn_status=running' after replay_done flips the StatusLine to 'Working'",
-     "scenario": 199
+     "scenario": 203
     },
     {
      "title": "turn_status > running \u2192 idle transition: a later 'turn_status=idle' settles the StatusLine",
-     "scenario": 200
+     "scenario": 204
     }
    ]
   }
@@ -35941,6 +35948,981 @@
        }
       }
      ]
+    },
+    {
+     "dt": 0,
+     "action": "openSkippedBootSession",
+     "args": [],
+     "at": 1763300011000,
+     "state": {},
+     "history": [
+      {
+       "op": "assign",
+       "url": "http://localhost:3179/wks_00000000e2e0?session=aaaaaaaa-bbbb-cccc-dddd-000002301c01"
+      }
+     ],
+     "storage": {
+      "claudius:boot-pending": "{\"id\":\"aaaaaaaa-bbbb-cccc-dddd-000002301c01\",\"at\":1763300000000,\"load\":1763299995000}",
+      "claudius:boot-force": "aaaaaaaa-bbbb-cccc-dddd-000002301c01"
+     }
+    }
+   ]
+  },
+  {
+   "name": "tests/e2e/cc-parity-2.1.301-skipped-session.spec.ts > a session whose load never finished isn't reopened on reload; Open anyway retries it (load 3)",
+   "url": "http://localhost:3179/wks_00000000e2e0?session=aaaaaaaa-bbbb-cccc-dddd-000002301c01",
+   "pathname": "/wks_00000000e2e0",
+   "start": 1763300016000,
+   "storage": {
+    "claudius:boot-pending": "{\"id\":\"aaaaaaaa-bbbb-cccc-dddd-000002301c01\",\"at\":1763300000000,\"load\":1763299995000}",
+    "claudius:boot-force": "aaaaaaaa-bbbb-cccc-dddd-000002301c01"
+   },
+   "prelude": {
+    "eventSource": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003023\u00301c\u00301/\u0073tr\u0065am\u003fta\u0069l=\u00320&\u0074ab\u0049d=\u0074ab\u002d0b\u003305\u00357a\u0039fc\u0034e9\u0030e",
+    "uuids": 0,
+    "at": 1763300016000,
+    "state": {
+     "sessionId": "aaaaaaaa-bbbb-cccc-dddd-000002301c01",
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "readOnly": false,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [],
+     "skills": [],
+     "cwd": null,
+     "agentCwd": null,
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": true,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"aaaaaaaa-bbbb-cccc-dddd-000002301c01\"}",
+      "response": {
+       "status": 200,
+       "body": "{\"id\":\"aaaaaaaa-bbbb-cccc-dddd-000002301c01\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003023\u00301c\u00301/\u0061dv\u0069so\u0072",
+      "response": {
+       "status": 404,
+       "body": "{\"error\":\"session not found\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u006cl?\u006cim\u0069t=\u00325",
+      "response": {
+       "status": 200,
+       "body": "{\"sessions\":[],\"accountsConfigured\":0}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003023\u00301c\u00301/\u0073ug\u0067es\u0074ed\u002dme\u0073sa\u0067es",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003023\u00301c\u00301/\u0067oa\u006c-m\u0065ss\u0061ge\u0073",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     },
+     {
+      "op": "set",
+      "id": 2,
+      "kind": "timeout",
+      "ms": 500
+     }
+    ],
+    "windowEvents": [
+     {
+      "type": "claudius:session-bound",
+      "detail": {
+       "sessionId": "aaaaaaaa-bbbb-cccc-dddd-000002301c01"
+      }
+     }
+    ],
+    "streams": [
+     {
+      "op": "open",
+      "es": 0,
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003023\u00301c\u00301/\u0073tr\u0065am\u003fta\u0069l=\u00320&\u0074ab\u0049d=\u0074ab\u002d0b\u003305\u00357a\u0039fc\u0034e9\u0030e"
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"aaaaaaaa-bbbb-cccc-dddd-000002301c01\",\"at\":1763300016000,\"load\":1763300011000}"
+    }
+   },
+   "steps": [
+    {
+     "dt": 0,
+     "data": "{\"type\":\"ready\",\"sessionId\":\"aaaaaaaa-bbbb-cccc-dddd-000002301c01\"}",
+     "source": 0,
+     "at": 1763300016000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"uuid\":\"sys-init-stuck\",\"model\":\"claude-sonnet-4-6\"}}",
+     "source": 0,
+     "at": 1763300016000,
+     "state": {
+      "systemEntries": [
+       {
+        "uuid": "sys-init-stuck",
+        "afterMessageUuid": "",
+        "kind": "init",
+        "label": "Session ready \u00b7 claude-sonnet-4-6",
+        "detail": "0 tools \u00b7 0 commands \u00b7 0 agents"
+       }
+      ],
+      "model": "claude-sonnet-4-6"
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"uuid\":\"u-stuck\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Summarise the 40 MB log file.\"}]}}}",
+     "source": 0,
+     "at": 1763300016000,
+     "state": {
+      "messages": [
+       {
+        "uuid": "u-stuck",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Summarise the 40 MB log file."
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"a-stuck\",\"message\":{\"id\":\"msg_a-stuck\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Here's the summary.\"}]}}}",
+     "source": 0,
+     "at": 1763300016000,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300016000,
+      "messages": [
+       {
+        "uuid": "u-stuck",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Summarise the 40 MB log file."
+         }
+        ]
+       },
+       {
+        "uuid": "msg_a-stuck",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Here's the summary."
+         }
+        ],
+        "streaming": true,
+        "foldedSdkUuids": [
+         "a-stuck"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "source": 0,
+     "at": 1763300016000,
+     "state": {
+      "pending": false,
+      "turnStartedAt": null,
+      "lastTurnCompletedAt": 1763300016000,
+      "messages": [
+       {
+        "uuid": "u-stuck",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Summarise the 40 MB log file."
+         }
+        ]
+       },
+       {
+        "uuid": "msg_a-stuck",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Here's the summary."
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "a-stuck"
+        ]
+       }
+      ],
+      "replaying": false,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003023\u00301c\u00301/\u0070en\u0064in\u0067-p\u0072om\u0070ts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[]}"
+       }
+      }
+     ],
+     "storage": {}
+    },
+    {
+     "dt": 0,
+     "es": "error",
+     "readyState": 0,
+     "source": 0,
+     "at": 1763300016000,
+     "state": {},
+     "timers": [
+      {
+       "op": "set",
+       "id": 3,
+       "kind": "timeout",
+       "ms": 4000
+      }
+     ]
+    },
+    {
+     "dt": 3000,
+     "es": "open",
+     "source": 0,
+     "at": 1763300019000,
+     "state": {},
+     "timers": [
+      {
+       "op": "fire",
+       "id": 2
+      },
+      {
+       "op": "clear",
+       "id": 3
+      }
+     ]
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"ready\",\"sessionId\":\"aaaaaaaa-bbbb-cccc-dddd-000002301c01\"}",
+     "source": 0,
+     "at": 1763300019000,
+     "state": {}
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"uuid\":\"sys-init-stuck\",\"model\":\"claude-sonnet-4-6\"}}",
+     "source": 0,
+     "at": 1763300019000,
+     "state": {
+      "systemEntries": [
+       {
+        "uuid": "sys-init-stuck",
+        "afterMessageUuid": "",
+        "kind": "init",
+        "label": "Session ready \u00b7 claude-sonnet-4-6",
+        "detail": "0 tools \u00b7 0 commands \u00b7 0 agents"
+       },
+       {
+        "uuid": "sys-init-stuck",
+        "afterMessageUuid": "msg_a-stuck",
+        "kind": "init",
+        "label": "Session ready \u00b7 claude-sonnet-4-6",
+        "detail": "0 tools \u00b7 0 commands \u00b7 0 agents"
+       }
+      ]
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"uuid\":\"u-stuck\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Summarise the 40 MB log file.\"}]}}}",
+     "source": 0,
+     "at": 1763300019000,
+     "state": {}
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"a-stuck\",\"message\":{\"id\":\"msg_a-stuck\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Here's the summary.\"}]}}}",
+     "source": 0,
+     "at": 1763300019000,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300019000,
+      "messages": [
+       {
+        "uuid": "u-stuck",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Summarise the 40 MB log file."
+         }
+        ]
+       },
+       {
+        "uuid": "msg_a-stuck",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Here's the summary."
+         }
+        ],
+        "streaming": true,
+        "foldedSdkUuids": [
+         "a-stuck"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "source": 0,
+     "at": 1763300019000,
+     "state": {
+      "pending": false,
+      "turnStartedAt": null,
+      "lastTurnCompletedAt": 1763300019000,
+      "messages": [
+       {
+        "uuid": "u-stuck",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Summarise the 40 MB log file."
+         }
+        ]
+       },
+       {
+        "uuid": "msg_a-stuck",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Here's the summary."
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "a-stuck"
+        ]
+       }
+      ]
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003023\u00301c\u00301/\u0070en\u0064in\u0067-p\u0072om\u0070ts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[]}"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tests/e2e/cc-parity-2.1.301-skipped-session.spec.ts > a session whose load never finished isn't reopened on reload; Open anyway retries it (load 4)",
+   "url": "http://localhost:3179/wks_00000000e2e0?session=aaaaaaaa-bbbb-cccc-dddd-000002301c01",
+   "pathname": "/wks_00000000e2e0",
+   "start": 1763300024000,
+   "prelude": {
+    "eventSource": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003023\u00301c\u00301/\u0073tr\u0065am\u003fta\u0069l=\u00320&\u0074ab\u0049d=\u0074ab\u002d0b\u003305\u00357a\u0039fc\u0034e9\u0030e",
+    "uuids": 0,
+    "at": 1763300024000,
+    "state": {
+     "sessionId": "aaaaaaaa-bbbb-cccc-dddd-000002301c01",
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "readOnly": false,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [],
+     "skills": [],
+     "cwd": null,
+     "agentCwd": null,
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": true,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"aaaaaaaa-bbbb-cccc-dddd-000002301c01\"}",
+      "response": {
+       "status": 200,
+       "body": "{\"id\":\"aaaaaaaa-bbbb-cccc-dddd-000002301c01\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003023\u00301c\u00301/\u0061dv\u0069so\u0072",
+      "response": {
+       "status": 404,
+       "body": "{\"error\":\"session not found\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u006cl?\u006cim\u0069t=\u00325",
+      "response": {
+       "status": 200,
+       "body": "{\"sessions\":[],\"accountsConfigured\":0}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003023\u00301c\u00301/\u0073ug\u0067es\u0074ed\u002dme\u0073sa\u0067es",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003023\u00301c\u00301/\u0067oa\u006c-m\u0065ss\u0061ge\u0073",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     },
+     {
+      "op": "set",
+      "id": 2,
+      "kind": "timeout",
+      "ms": 500
+     }
+    ],
+    "windowEvents": [
+     {
+      "type": "claudius:session-bound",
+      "detail": {
+       "sessionId": "aaaaaaaa-bbbb-cccc-dddd-000002301c01"
+      }
+     }
+    ],
+    "streams": [
+     {
+      "op": "open",
+      "es": 0,
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003023\u00301c\u00301/\u0073tr\u0065am\u003fta\u0069l=\u00320&\u0074ab\u0049d=\u0074ab\u002d0b\u003305\u00357a\u0039fc\u0034e9\u0030e"
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"aaaaaaaa-bbbb-cccc-dddd-000002301c01\",\"at\":1763300024000,\"load\":1763300019000}"
+    }
+   },
+   "steps": [
+    {
+     "dt": 0,
+     "data": "{\"type\":\"ready\",\"sessionId\":\"aaaaaaaa-bbbb-cccc-dddd-000002301c01\"}",
+     "source": 0,
+     "at": 1763300024000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"uuid\":\"sys-init-stuck\",\"model\":\"claude-sonnet-4-6\"}}",
+     "source": 0,
+     "at": 1763300024000,
+     "state": {
+      "systemEntries": [
+       {
+        "uuid": "sys-init-stuck",
+        "afterMessageUuid": "",
+        "kind": "init",
+        "label": "Session ready \u00b7 claude-sonnet-4-6",
+        "detail": "0 tools \u00b7 0 commands \u00b7 0 agents"
+       }
+      ],
+      "model": "claude-sonnet-4-6"
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"uuid\":\"u-stuck\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Summarise the 40 MB log file.\"}]}}}",
+     "source": 0,
+     "at": 1763300024000,
+     "state": {
+      "messages": [
+       {
+        "uuid": "u-stuck",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Summarise the 40 MB log file."
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"a-stuck\",\"message\":{\"id\":\"msg_a-stuck\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Here's the summary.\"}]}}}",
+     "source": 0,
+     "at": 1763300024000,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300024000,
+      "messages": [
+       {
+        "uuid": "u-stuck",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Summarise the 40 MB log file."
+         }
+        ]
+       },
+       {
+        "uuid": "msg_a-stuck",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Here's the summary."
+         }
+        ],
+        "streaming": true,
+        "foldedSdkUuids": [
+         "a-stuck"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "source": 0,
+     "at": 1763300024000,
+     "state": {
+      "pending": false,
+      "turnStartedAt": null,
+      "lastTurnCompletedAt": 1763300024000,
+      "messages": [
+       {
+        "uuid": "u-stuck",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Summarise the 40 MB log file."
+         }
+        ]
+       },
+       {
+        "uuid": "msg_a-stuck",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Here's the summary."
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "a-stuck"
+        ]
+       }
+      ],
+      "replaying": false,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003023\u00301c\u00301/\u0070en\u0064in\u0067-p\u0072om\u0070ts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[]}"
+       }
+      }
+     ],
+     "storage": {}
+    },
+    {
+     "dt": 0,
+     "es": "error",
+     "readyState": 0,
+     "source": 0,
+     "at": 1763300024000,
+     "state": {},
+     "timers": [
+      {
+       "op": "set",
+       "id": 3,
+       "kind": "timeout",
+       "ms": 4000
+      }
+     ]
+    },
+    {
+     "dt": 3000,
+     "es": "open",
+     "source": 0,
+     "at": 1763300027000,
+     "state": {},
+     "timers": [
+      {
+       "op": "fire",
+       "id": 2
+      },
+      {
+       "op": "clear",
+       "id": 3
+      }
+     ]
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"ready\",\"sessionId\":\"aaaaaaaa-bbbb-cccc-dddd-000002301c01\"}",
+     "source": 0,
+     "at": 1763300027000,
+     "state": {}
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"uuid\":\"sys-init-stuck\",\"model\":\"claude-sonnet-4-6\"}}",
+     "source": 0,
+     "at": 1763300027000,
+     "state": {
+      "systemEntries": [
+       {
+        "uuid": "sys-init-stuck",
+        "afterMessageUuid": "",
+        "kind": "init",
+        "label": "Session ready \u00b7 claude-sonnet-4-6",
+        "detail": "0 tools \u00b7 0 commands \u00b7 0 agents"
+       },
+       {
+        "uuid": "sys-init-stuck",
+        "afterMessageUuid": "msg_a-stuck",
+        "kind": "init",
+        "label": "Session ready \u00b7 claude-sonnet-4-6",
+        "detail": "0 tools \u00b7 0 commands \u00b7 0 agents"
+       }
+      ]
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"user\",\"uuid\":\"u-stuck\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Summarise the 40 MB log file.\"}]}}}",
+     "source": 0,
+     "at": 1763300027000,
+     "state": {}
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"a-stuck\",\"message\":{\"id\":\"msg_a-stuck\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Here's the summary.\"}]}}}",
+     "source": 0,
+     "at": 1763300027000,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300027000,
+      "messages": [
+       {
+        "uuid": "u-stuck",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Summarise the 40 MB log file."
+         }
+        ]
+       },
+       {
+        "uuid": "msg_a-stuck",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Here's the summary."
+         }
+        ],
+        "streaming": true,
+        "foldedSdkUuids": [
+         "a-stuck"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "source": 0,
+     "at": 1763300027000,
+     "state": {
+      "pending": false,
+      "turnStartedAt": null,
+      "lastTurnCompletedAt": 1763300027000,
+      "messages": [
+       {
+        "uuid": "u-stuck",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Summarise the 40 MB log file."
+         }
+        ]
+       },
+       {
+        "uuid": "msg_a-stuck",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Here's the summary."
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "a-stuck"
+        ]
+       }
+      ]
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003023\u00301c\u00301/\u0070en\u0064in\u0067-p\u0072om\u0070ts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[]}"
+       }
+      }
+     ]
     }
    ]
   },
@@ -44229,6 +45211,491 @@
      "data": "{\"type\":\"turn_status\",\"status\":\"idle\"}",
      "source": 0,
      "at": 1763300003000,
+     "state": {}
+    }
+   ]
+  },
+  {
+   "name": "tests/e2e/cc-parity-2.1.312-cleared-draft.spec.ts > a restored draft cleared with Ctrl+C stays cleared after a reload (load 2)",
+   "url": "http://localhost:3179/wks_00000000e2e0?session=aaaaaaaa-bbbb-cccc-dddd-00000312cd01",
+   "pathname": "/wks_00000000e2e0",
+   "start": 1763300008000,
+   "prelude": {
+    "eventSource": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003031\u0032cd\u00301/\u0073tr\u0065am\u003fta\u0069l=\u00320&\u0074ab\u0049d=\u0074ab\u002d0b\u003305\u00357a\u0039fc\u0034e9\u0030e",
+    "uuids": 0,
+    "at": 1763300008000,
+    "state": {
+     "sessionId": "aaaaaaaa-bbbb-cccc-dddd-00000312cd01",
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "readOnly": false,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [],
+     "skills": [],
+     "cwd": null,
+     "agentCwd": null,
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": true,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"aaaaaaaa-bbbb-cccc-dddd-00000312cd01\"}",
+      "response": {
+       "status": 200,
+       "body": "{\"id\":\"aaaaaaaa-bbbb-cccc-dddd-00000312cd01\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003031\u0032cd\u00301/\u0061dv\u0069so\u0072",
+      "response": {
+       "status": 404,
+       "body": "{\"error\":\"session not found\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u006cl?\u006cim\u0069t=\u00325",
+      "response": {
+       "status": 200,
+       "body": "{\"sessions\":[],\"accountsConfigured\":0}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003031\u0032cd\u00301/\u0073ug\u0067es\u0074ed\u002dme\u0073sa\u0067es",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003031\u0032cd\u00301/\u0067oa\u006c-m\u0065ss\u0061ge\u0073",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     },
+     {
+      "op": "set",
+      "id": 2,
+      "kind": "timeout",
+      "ms": 500
+     }
+    ],
+    "windowEvents": [
+     {
+      "type": "claudius:session-bound",
+      "detail": {
+       "sessionId": "aaaaaaaa-bbbb-cccc-dddd-00000312cd01"
+      }
+     }
+    ],
+    "streams": [
+     {
+      "op": "open",
+      "es": 0,
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003031\u0032cd\u00301/\u0073tr\u0065am\u003fta\u0069l=\u00320&\u0074ab\u0049d=\u0074ab\u002d0b\u003305\u00357a\u0039fc\u0034e9\u0030e"
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"aaaaaaaa-bbbb-cccc-dddd-00000312cd01\",\"at\":1763300008000,\"load\":1763300003000}"
+    }
+   },
+   "steps": [
+    {
+     "dt": 0,
+     "data": "{\"type\":\"ready\",\"sessionId\":\"aaaaaaaa-bbbb-cccc-dddd-00000312cd01\"}",
+     "source": 0,
+     "at": 1763300008000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"uuid\":\"sys-init-312cd\",\"model\":\"claude-sonnet-4-6\"}}",
+     "source": 0,
+     "at": 1763300008000,
+     "state": {
+      "systemEntries": [
+       {
+        "uuid": "sys-init-312cd",
+        "afterMessageUuid": "",
+        "kind": "init",
+        "label": "Session ready \u00b7 claude-sonnet-4-6",
+        "detail": "0 tools \u00b7 0 commands \u00b7 0 agents"
+       }
+      ],
+      "model": "claude-sonnet-4-6"
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "source": 0,
+     "at": 1763300008000,
+     "state": {
+      "replaying": false,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003031\u0032cd\u00301/\u0070en\u0064in\u0067-p\u0072om\u0070ts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[]}"
+       }
+      }
+     ],
+     "storage": {}
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"assistant-cd-1\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_cd_1\",\"model\":\"claude-sonnet-4-6\",\"content\":[{\"type\":\"text\",\"text\":\"Ready when you are.\"}],\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}}",
+     "source": 0,
+     "at": 1763300008000,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300008000,
+      "messages": [
+       {
+        "uuid": "msg_cd_1",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Ready when you are."
+         }
+        ],
+        "streaming": true,
+        "foldedSdkUuids": [
+         "assistant-cd-1"
+        ]
+       }
+      ],
+      "usage": {
+       "totalCostUsd": 0.000105,
+       "numTurns": 0,
+       "durationMs": 0,
+       "durationApiMs": 0,
+       "inputTokens": 10,
+       "outputTokens": 5,
+       "cacheReadInputTokens": 0,
+       "cacheCreationInputTokens": 0
+      }
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"uuid\":\"result-cd-1\",\"subtype\":\"success\",\"total_cost_usd\":0.001,\"num_turns\":1,\"duration_ms\":300,\"duration_api_ms\":200}}",
+     "source": 0,
+     "at": 1763300008000,
+     "state": {
+      "pending": false,
+      "turnStartedAt": null,
+      "lastTurnCompletedAt": 1763300008000,
+      "messages": [
+       {
+        "uuid": "msg_cd_1",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Ready when you are."
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "assistant-cd-1"
+        ]
+       }
+      ]
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u006cl?\u006cim\u0069t=\u00325",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[],\"accountsConfigured\":0}"
+       }
+      }
+     ]
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"turn_status\",\"status\":\"idle\"}",
+     "source": 0,
+     "at": 1763300008000,
+     "state": {}
+    },
+    {
+     "dt": 0,
+     "es": "error",
+     "readyState": 0,
+     "source": 0,
+     "at": 1763300008000,
+     "state": {},
+     "timers": [
+      {
+       "op": "set",
+       "id": 3,
+       "kind": "timeout",
+       "ms": 4000
+      }
+     ]
+    },
+    {
+     "dt": 3000,
+     "es": "open",
+     "source": 0,
+     "at": 1763300011000,
+     "state": {},
+     "timers": [
+      {
+       "op": "fire",
+       "id": 2
+      },
+      {
+       "op": "clear",
+       "id": 3
+      }
+     ]
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"ready\",\"sessionId\":\"aaaaaaaa-bbbb-cccc-dddd-00000312cd01\"}",
+     "source": 0,
+     "at": 1763300011000,
+     "state": {}
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"uuid\":\"sys-init-312cd\",\"model\":\"claude-sonnet-4-6\"}}",
+     "source": 0,
+     "at": 1763300011000,
+     "state": {
+      "systemEntries": [
+       {
+        "uuid": "sys-init-312cd",
+        "afterMessageUuid": "",
+        "kind": "init",
+        "label": "Session ready \u00b7 claude-sonnet-4-6",
+        "detail": "0 tools \u00b7 0 commands \u00b7 0 agents"
+       },
+       {
+        "uuid": "sys-init-312cd",
+        "afterMessageUuid": "msg_cd_1",
+        "kind": "init",
+        "label": "Session ready \u00b7 claude-sonnet-4-6",
+        "detail": "0 tools \u00b7 0 commands \u00b7 0 agents"
+       }
+      ]
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "source": 0,
+     "at": 1763300011000,
+     "state": {},
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u0061aa\u0061aa\u0061-b\u0062bb\u002dcc\u0063c-\u0064dd\u0064-0\u003000\u003031\u0032cd\u00301/\u0070en\u0064in\u0067-p\u0072om\u0070ts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[]}"
+       }
+      }
+     ]
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"uuid\":\"assistant-cd-1\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_cd_1\",\"model\":\"claude-sonnet-4-6\",\"content\":[{\"type\":\"text\",\"text\":\"Ready when you are.\"}],\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}}",
+     "source": 0,
+     "at": 1763300011000,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300011000,
+      "messages": [
+       {
+        "uuid": "msg_cd_1",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Ready when you are."
+         }
+        ],
+        "streaming": true,
+        "foldedSdkUuids": [
+         "assistant-cd-1"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"uuid\":\"result-cd-1\",\"subtype\":\"success\",\"total_cost_usd\":0.001,\"num_turns\":1,\"duration_ms\":300,\"duration_api_ms\":200}}",
+     "source": 0,
+     "at": 1763300011000,
+     "state": {
+      "pending": false,
+      "turnStartedAt": null,
+      "lastTurnCompletedAt": 1763300011000,
+      "messages": [
+       {
+        "uuid": "msg_cd_1",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Ready when you are."
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "assistant-cd-1"
+        ]
+       }
+      ]
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "/api/sessions",
+       "response": {
+        "status": 200,
+        "body": "[]"
+       }
+      },
+      {
+       "method": "GET",
+       "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u006cl?\u006cim\u0069t=\u00325",
+       "response": {
+        "status": 200,
+        "body": "{\"sessions\":[],\"accountsConfigured\":0}"
+       }
+      }
+     ]
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"turn_status\",\"status\":\"idle\"}",
+     "source": 0,
+     "at": 1763300011000,
      "state": {}
     }
    ]
@@ -64510,6 +65977,492 @@
       "pending": false,
       "turnStartedAt": null,
       "lastTurnCompletedAt": 1763300003000,
+      "messages": [
+       {
+        "uuid": "u-rfs-1",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Refactor the scheduler."
+         }
+        ],
+        "createdAt": 1763292740000
+       },
+       {
+        "uuid": "a-rfs-1",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Done \u2014 the scheduler is refactored."
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "a-rfs-1"
+        ],
+        "createdAt": 1763292800000
+       }
+      ]
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/7\u00655a\u0033e0\u0030-0\u003000\u002d40\u00300-\u003800\u0030-0\u003000\u003000\u003000\u00370/\u0070en\u0064in\u0067-p\u0072om\u0070ts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[]}"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tests/e2e/resume-from-summary.spec.ts > Resume from summary offer > 'Don't ask me again' turns it off until re-enabled in Settings (load 2)",
+   "url": "http://localhost:3179/wks_00000000e2e0?session=7e5a3e00-0000-4000-8000-000000000070",
+   "pathname": "/wks_00000000e2e0",
+   "start": 1763300008000,
+   "prelude": {
+    "eventSource": "\u002fap\u0069/s\u0065ss\u0069on\u0073/7\u00655a\u0033e0\u0030-0\u003000\u002d40\u00300-\u003800\u0030-0\u003000\u003000\u003000\u00370/\u0073tr\u0065am\u003fta\u0069l=\u00320&\u0074ab\u0049d=\u0074ab\u002d0b\u003305\u00357a\u0039fc\u0034e9\u0030e",
+    "uuids": 0,
+    "at": 1763300008000,
+    "state": {
+     "sessionId": "7e5a3e00-0000-4000-8000-000000000070",
+     "ready": false,
+     "pending": false,
+     "backgroundTasks": 0,
+     "turnStartedAt": null,
+     "lastTurnCompletedAt": null,
+     "readOnly": false,
+     "messages": [],
+     "systemEntries": [],
+     "runningHook": null,
+     "needsInput": false,
+     "toolProgress": [],
+     "queue": [],
+     "pendingPermission": null,
+     "pendingPermissionCount": 0,
+     "pendingAsk": null,
+     "pendingAskCount": 0,
+     "pendingElicitation": null,
+     "pendingElicitationCount": 0,
+     "feedbackSurvey": null,
+     "opusOverloadNudge": null,
+     "apiRetry": null,
+     "longContextCreditsNudge": null,
+     "authFailedNudge": null,
+     "tokenExpiringNudge": null,
+     "tips": [],
+     "sessionRecap": {
+      "status": "idle",
+      "text": null,
+      "at": null,
+      "origin": null,
+      "errorReason": null
+     },
+     "errors": [],
+     "processExited": false,
+     "createError": null,
+     "slashCommands": [],
+     "agents": [],
+     "mainAgent": null,
+     "account": null,
+     "transcriptPath": null,
+     "skippedBootSession": null,
+     "accountsConfigured": 0,
+     "permissionMode": "default",
+     "model": null,
+     "effort": "auto",
+     "appliedEffort": {
+      "$undefined": true
+     },
+     "effortChangeWaits": false,
+     "ultracode": false,
+     "fastMode": false,
+     "advisorModel": null,
+     "sessions": [],
+     "skills": [],
+     "cwd": null,
+     "agentCwd": null,
+     "usage": null,
+     "planUsage": null,
+     "tasks": [],
+     "liveBackgroundTaskIds": null,
+     "subagentMessages": [],
+     "pendingPlan": null,
+     "fastModeState": null,
+     "fastModeDisabledReason": null,
+     "fastModeNotice": null,
+     "modelSwitchNotice": null,
+     "chatCommandModelNotice": null,
+     "advisorDisabledNotice": null,
+     "autoModeOffNotice": null,
+     "modeChangeRefusedNotice": null,
+     "promptSuggestions": [],
+     "suggestedUuids": [],
+     "goalUuids": [],
+     "replaying": true,
+     "streamStatus": "live",
+     "hasMoreAbove": false,
+     "catchingUp": true,
+     "loadingOlder": false,
+     "latestTodos": [],
+     "todosStale": false,
+     "recentEdits": [],
+     "backgroundBashes": [],
+     "scheduledLoops": [],
+     "sdkQueuedTurns": 0,
+     "toolHistory": [],
+     "sessionTitle": null,
+     "goal": null,
+     "todosAutoCleared": null
+    },
+    "fetches": [
+     {
+      "method": "POST",
+      "url": "/api/sessions",
+      "headers": {
+       "Content-Type": "application/json"
+      },
+      "body": "{\"resume\":\"7e5a3e00-0000-4000-8000-000000000070\"}",
+      "response": {
+       "status": 200,
+       "body": "{\"id\":\"7e5a3e00-0000-4000-8000-000000000070\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/7\u00655a\u0033e0\u0030-0\u003000\u002d40\u00300-\u003800\u0030-0\u003000\u003000\u003000\u00370/\u0061dv\u0069so\u0072",
+      "response": {
+       "status": 404,
+       "body": "{\"error\":\"session not found\"}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "/api/sessions",
+      "response": {
+       "status": 200,
+       "body": "[]"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/a\u006cl?\u006cim\u0069t=\u00325",
+      "response": {
+       "status": 200,
+       "body": "{\"sessions\":[],\"accountsConfigured\":0}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/7\u00655a\u0033e0\u0030-0\u003000\u002d40\u00300-\u003800\u0030-0\u003000\u003000\u003000\u00370/\u0073ug\u0067es\u0074ed\u002dme\u0073sa\u0067es",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     },
+     {
+      "method": "GET",
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/7\u00655a\u0033e0\u0030-0\u003000\u002d40\u00300-\u003800\u0030-0\u003000\u003000\u003000\u00370/\u0067oa\u006c-m\u0065ss\u0061ge\u0073",
+      "response": {
+       "status": 200,
+       "body": "{\"uuids\":[]}"
+      }
+     }
+    ],
+    "timers": [
+     {
+      "op": "set",
+      "id": 1,
+      "kind": "interval",
+      "ms": 30000
+     },
+     {
+      "op": "set",
+      "id": 2,
+      "kind": "timeout",
+      "ms": 500
+     }
+    ],
+    "windowEvents": [
+     {
+      "type": "claudius:session-bound",
+      "detail": {
+       "sessionId": "7e5a3e00-0000-4000-8000-000000000070"
+      }
+     }
+    ],
+    "streams": [
+     {
+      "op": "open",
+      "es": 0,
+      "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/7\u00655a\u0033e0\u0030-0\u003000\u002d40\u00300-\u003800\u0030-0\u003000\u003000\u003000\u00370/\u0073tr\u0065am\u003fta\u0069l=\u00320&\u0074ab\u0049d=\u0074ab\u002d0b\u003305\u00357a\u0039fc\u0034e9\u0030e"
+     }
+    ],
+    "storage": {
+     "claudius:boot-pending": "{\"id\":\"7e5a3e00-0000-4000-8000-000000000070\",\"at\":1763300008000,\"load\":1763300003000}"
+    }
+   },
+   "steps": [
+    {
+     "dt": 0,
+     "data": "{\"type\":\"ready\",\"sessionId\":\"7e5a3e00-0000-4000-8000-000000000070\"}",
+     "source": 0,
+     "at": 1763300008000,
+     "state": {
+      "ready": true
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"uuid\":\"sys-init-rfs\",\"model\":\"claude-sonnet-4-6\"}}",
+     "source": 0,
+     "at": 1763300008000,
+     "state": {
+      "systemEntries": [
+       {
+        "uuid": "sys-init-rfs",
+        "afterMessageUuid": "",
+        "kind": "init",
+        "label": "Session ready \u00b7 claude-sonnet-4-6",
+        "detail": "0 tools \u00b7 0 commands \u00b7 0 agents"
+       }
+      ],
+      "model": "claude-sonnet-4-6"
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"at\":1763292740000,\"message\":{\"type\":\"user\",\"uuid\":\"u-rfs-1\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Refactor the scheduler.\"}]}}}",
+     "source": 0,
+     "at": 1763300008000,
+     "state": {
+      "messages": [
+       {
+        "uuid": "u-rfs-1",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Refactor the scheduler."
+         }
+        ],
+        "createdAt": 1763292740000
+       }
+      ]
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"at\":1763292800000,\"message\":{\"type\":\"assistant\",\"uuid\":\"a-rfs-1\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Done \u2014 the scheduler is refactored.\"}]}}}",
+     "source": 0,
+     "at": 1763300008000,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300008000,
+      "messages": [
+       {
+        "uuid": "u-rfs-1",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Refactor the scheduler."
+         }
+        ],
+        "createdAt": 1763292740000
+       },
+       {
+        "uuid": "a-rfs-1",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Done \u2014 the scheduler is refactored."
+         }
+        ],
+        "streaming": true,
+        "foldedSdkUuids": [
+         "a-rfs-1"
+        ],
+        "createdAt": 1763292800000
+       }
+      ]
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "source": 0,
+     "at": 1763300008000,
+     "state": {
+      "pending": false,
+      "turnStartedAt": null,
+      "lastTurnCompletedAt": 1763300008000,
+      "messages": [
+       {
+        "uuid": "u-rfs-1",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Refactor the scheduler."
+         }
+        ],
+        "createdAt": 1763292740000
+       },
+       {
+        "uuid": "a-rfs-1",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Done \u2014 the scheduler is refactored."
+         }
+        ],
+        "streaming": false,
+        "foldedSdkUuids": [
+         "a-rfs-1"
+        ],
+        "createdAt": 1763292800000
+       }
+      ],
+      "replaying": false,
+      "catchingUp": false
+     },
+     "fetches": [
+      {
+       "method": "GET",
+       "url": "\u002fap\u0069/s\u0065ss\u0069on\u0073/7\u00655a\u0033e0\u0030-0\u003000\u002d40\u00300-\u003800\u0030-0\u003000\u003000\u003000\u00370/\u0070en\u0064in\u0067-p\u0072om\u0070ts",
+       "response": {
+        "status": 200,
+        "body": "{\"asks\":[],\"permissions\":[]}"
+       }
+      }
+     ],
+     "storage": {}
+    },
+    {
+     "dt": 0,
+     "es": "error",
+     "readyState": 0,
+     "source": 0,
+     "at": 1763300008000,
+     "state": {},
+     "timers": [
+      {
+       "op": "set",
+       "id": 3,
+       "kind": "timeout",
+       "ms": 4000
+      }
+     ]
+    },
+    {
+     "dt": 3000,
+     "es": "open",
+     "source": 0,
+     "at": 1763300011000,
+     "state": {},
+     "timers": [
+      {
+       "op": "fire",
+       "id": 2
+      },
+      {
+       "op": "clear",
+       "id": 3
+      }
+     ]
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"ready\",\"sessionId\":\"7e5a3e00-0000-4000-8000-000000000070\"}",
+     "source": 0,
+     "at": 1763300011000,
+     "state": {}
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"uuid\":\"sys-init-rfs\",\"model\":\"claude-sonnet-4-6\"}}",
+     "source": 0,
+     "at": 1763300011000,
+     "state": {
+      "systemEntries": [
+       {
+        "uuid": "sys-init-rfs",
+        "afterMessageUuid": "",
+        "kind": "init",
+        "label": "Session ready \u00b7 claude-sonnet-4-6",
+        "detail": "0 tools \u00b7 0 commands \u00b7 0 agents"
+       },
+       {
+        "uuid": "sys-init-rfs",
+        "afterMessageUuid": "a-rfs-1",
+        "kind": "init",
+        "label": "Session ready \u00b7 claude-sonnet-4-6",
+        "detail": "0 tools \u00b7 0 commands \u00b7 0 agents"
+       }
+      ]
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"at\":1763292740000,\"message\":{\"type\":\"user\",\"uuid\":\"u-rfs-1\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Refactor the scheduler.\"}]}}}",
+     "source": 0,
+     "at": 1763300011000,
+     "state": {}
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"sdk\",\"at\":1763292800000,\"message\":{\"type\":\"assistant\",\"uuid\":\"a-rfs-1\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Done \u2014 the scheduler is refactored.\"}]}}}",
+     "source": 0,
+     "at": 1763300011000,
+     "state": {
+      "pending": true,
+      "turnStartedAt": 1763300011000,
+      "messages": [
+       {
+        "uuid": "u-rfs-1",
+        "role": "user",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Refactor the scheduler."
+         }
+        ],
+        "createdAt": 1763292740000
+       },
+       {
+        "uuid": "a-rfs-1",
+        "role": "assistant",
+        "blocks": [
+         {
+          "kind": "text",
+          "text": "Done \u2014 the scheduler is refactored."
+         }
+        ],
+        "streaming": true,
+        "foldedSdkUuids": [
+         "a-rfs-1"
+        ],
+        "createdAt": 1763292800000
+       }
+      ]
+     }
+    },
+    {
+     "dt": 0,
+     "data": "{\"type\":\"replay_done\",\"hasMoreAbove\":false}",
+     "source": 0,
+     "at": 1763300011000,
+     "state": {
+      "pending": false,
+      "turnStartedAt": null,
+      "lastTurnCompletedAt": 1763300011000,
       "messages": [
        {
         "uuid": "u-rfs-1",

@@ -38,6 +38,12 @@
 //! boot creates a real session on the e2e server (`noStream`) ends with its
 //! prelude, the create left unanswered.
 //!
+//! A click on a chat page that calls a hook action (U21e4) is one more step
+//! of that page's scenario (`action`, `args`), which [`hook_action`] runs
+//! as `client_session_golden.rs` runs a lifecycle action. One that sends the
+//! tab elsewhere (`location.assign`) is followed by the test's next load,
+//! which must be on that URL.
+//!
 //! [`KNOWN`] lists the steps where the port is known to differ from the TS
 //! (empty: every captured stream replays the same). The fixture also lists
 //! every such spec with each test's scenario or the reason it can't be
@@ -394,6 +400,26 @@ fn flag(v: &Value, key: &str) -> bool {
     v.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
+/// The hook actions a spec's click calls between chat loads, as the
+/// recorder's `BETWEEN_LOADS` maps them (U21e4): "Open anyway"
+/// (SkippedSessionNotice.tsx:36-37, ChatSurface.tsx:2660-2664) is
+/// `openSkippedBootSession` (use-session.ts:5639-5651).
+fn hook_action(h: &mut Harness<'_>, action: &str, args: &[Value]) -> Vec<Effect> {
+    assert!(args.is_empty(), "{}: {action} takes no arguments", h.at);
+    match action {
+        "openSkippedBootSession" => h.state.open_skipped_boot_session(&mut h.env),
+        other => panic!("{}: the hook action {other} isn't modelled here", h.at),
+    }
+}
+
+/// Where a step sent the tab with `location.assign`, if it did.
+fn assigned(step: &Value) -> Option<&str> {
+    list(step, "history")
+        .iter()
+        .find(|e| e["op"] == "assign")
+        .map(|e| e["url"].as_str().unwrap())
+}
+
 /// `app/customize/[id]/chat/page.tsx` around a customization chat, from
 /// its recorded fetch: the id is the path's second segment (page.tsx:33,
 /// `pathSegment(pathname, 1)`), the page asks `GET /api/customizations/<id>`
@@ -556,6 +582,7 @@ fn replay(fx: &Value, sc: &Value, tab: &str, failures: &mut Vec<String>) -> (usi
         let input = step
             .get("data")
             .or_else(|| step.get("es"))
+            .or_else(|| step.get("action"))
             .map_or_else(|| "wait".to_owned(), canon);
         h.at = format!(
             "{name} / step {i} ({})",
@@ -587,6 +614,9 @@ fn replay(fx: &Value, sc: &Value, tab: &str, failures: &mut Vec<String>) -> (usi
                 }
                 other => panic!("{}: es {other}", h.at),
             };
+            h.run(fx);
+        } else if let Some(action) = step.get("action").and_then(Value::as_str) {
+            let fx = hook_action(&mut h, action, list(step, "args"));
             h.run(fx);
         }
         let known: Vec<&str> = KNOWN
@@ -701,6 +731,7 @@ fn the_fixture_accounts_for_every_canned_stream_spec() {
                         t.get("later").is_none() || !later.is_empty(),
                         "{file} > {title}: `later` empty"
                     );
+                    let mut loads = Vec::new();
                     for (n, i) in std::iter::once(i).chain(later).enumerate() {
                         let i = i.as_u64().unwrap() as usize;
                         assert!(i < scenarios, "{file} > {title}: scenario {i}");
@@ -712,6 +743,21 @@ fn the_fixture_accounts_for_every_canned_stream_spec() {
                         );
                         customization += usize::from(all[i].get("page").is_some());
                         used[i] = true;
+                        loads.push(i);
+                    }
+                    // A hook action that sends the tab elsewhere (U21e4)
+                    // ends its page: the test's next load is that URL.
+                    for (n, pair) in loads.windows(2).enumerate() {
+                        let last = all[pair[0]]["steps"].as_array().and_then(|s| s.last());
+                        if let Some(to) = last.and_then(assigned) {
+                            assert_eq!(
+                                all[pair[1]]["url"].as_str(),
+                                Some(to),
+                                "{file} > {title}: load {} after load {}'s assign",
+                                n + 2,
+                                n + 1
+                            );
+                        }
                     }
                     later_loads += later.len();
                     if let Some(stop) = t.get("stop") {
@@ -736,14 +782,28 @@ fn the_fixture_accounts_for_every_canned_stream_spec() {
         specs_captured += usize::from(any);
     }
     assert!(used.iter().all(|u| *u), "a scenario no test uses");
+    // A hook action's steps (U21e4); one that assigns is its page's last.
+    let mut actions = 0;
+    for sc in all {
+        let steps = sc["steps"].as_array().map_or(&[][..], Vec::as_slice);
+        actions += steps.iter().filter(|s| s.get("action").is_some()).count();
+        if let Some(k) = steps.iter().position(|s| assigned(s).is_some()) {
+            assert_eq!(k + 1, steps.len(), "{}: steps after an assign", sc["name"]);
+        }
+    }
     // The recording on HEAD: 118 of the 120 specs and 253 of their 259
-    // tests (3 of them customization chats, U21e2), and 1 load after a
-    // test's first (U21e3). A re-record that captures fewer lost something.
+    // tests (3 of them customization chats, U21e2), 6 loads after a test's
+    // first (U21e3, U21e4) and 1 hook action between loads (U21e4). A
+    // re-record that captures fewer lost something.
     assert!(specs_captured >= 118, "{specs_captured} specs captured");
     assert!(captured >= 253, "{captured} of {tests} tests captured");
     assert!(
         customization >= 3,
         "{customization} customization chats captured"
     );
-    assert!(later_loads >= 1, "{later_loads} later loads captured");
+    assert!(later_loads >= 6, "{later_loads} later loads captured");
+    assert!(
+        actions >= 1,
+        "{actions} hook actions between loads captured"
+    );
 }
