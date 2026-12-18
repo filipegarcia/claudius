@@ -741,8 +741,9 @@ fn tab_walks_rail_then_side_nav_then_tabs_then_page_then_composer() {
     // names one (13 or 14), plus since U22l the 11 focusable controls
     // in the right-rail panels (section toggles, plan usage, etc.),
     // plus since U26 RecapBanner's title and rename buttons (+2),
-    // so 26 or 27.
-    assert!(matches!(count("page"), 26 | 27), "{runs:?}");
+    // plus since U21p5 the peer message's open-sender link (+1),
+    // so 27 or 28.
+    assert!(matches!(count("page"), 27 | 28), "{runs:?}");
     // The resize handle over the frame (U21c2l: `tabIndex={0}`,
     // PromptInput.tsx:2028), the paperclip, the box, and Stop: this tab's
     // turn is running (U22g).

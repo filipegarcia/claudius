@@ -376,6 +376,7 @@ impl FixtureShellStatus {
         let mut s = ChatState::new(format!("tab-{id}"));
         s.session_id = Some(id.to_owned());
         s.ready = true;
+        s.replaying = false;
         s.pending = row.is_some_and(|r| r.status == Some(crate::data::LiveStatus::Running));
         s.model = json!(
             row.and_then(|r| r.model.clone())
@@ -586,5 +587,17 @@ mod tests {
                 .iter()
                 .any(|(m, u, _)| m == "PATCH" && u == &url)
         );
+    }
+
+    #[test]
+    fn fixture_status_state_for_clears_replaying() {
+        let fixture = FixtureShellData::builtin();
+        let status = FixtureShellStatus::new(fixture.clone());
+        let id = fixture.snapshot().sessions[0].id.clone();
+
+        status.show(Some(&id));
+        let mut seen = None;
+        assert!(status.read(&mut |s| seen = Some((s.ready, s.replaying))));
+        assert_eq!(seen, Some((true, false)));
     }
 }

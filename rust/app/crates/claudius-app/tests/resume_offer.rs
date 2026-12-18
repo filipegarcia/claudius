@@ -271,9 +271,11 @@ fn open_with<'a>(app: &'a mut TestAppContext, idle_min: f64, body: Value) -> Ope
     let status = cx.read(|cx| shell.read(cx).status_view().expect("the status line"));
     status.update(cx, |v, cx| v.set_now(NOW, cx));
     chat.update(|s| {
+        assert!(
+            !s.replaying,
+            "FixtureShellStatus::state_for clears replaying"
+        );
         s.pending = false;
-        // The history replayed (the fixture's chat starts mid-replay).
-        s.replaying = false;
         s.messages = vec![
             Arc::new(msg("m1", Some(NOW - (idle_min + 5.) * MIN), false)),
             Arc::new(msg("m2", Some(NOW - idle_min * MIN), false)),
@@ -617,8 +619,11 @@ fn leaving_the_chat_route_forgets_the_answer() {
     // way back to this one (its tabs known by then: no tab-less frame).
     let stale_again = |o: &mut Open| {
         o.chat.update(|s| {
+            assert!(
+                !s.replaying,
+                "FixtureShellStatus::state_for clears replaying"
+            );
             s.pending = false;
-            s.replaying = false;
             s.messages = vec![Arc::new(msg("m9", Some(NOW - 135. * MIN), false))];
         });
         let status = o.cx.read(|cx| o.shell.read(cx).status_view().unwrap());
@@ -674,4 +679,20 @@ fn another_session_s_reading_offers_nothing() {
     assert_eq!(inputs.session_id.as_deref(), Some("another-session"));
     assert_eq!(inputs.reading, None);
     assert_eq!(drawn_title(&mut o), None);
+}
+
+#[test]
+fn fixture_mode_starts_not_replaying_and_shows_the_offer() {
+    // U09t: `FixtureShellStatus::state_for` must clear `replaying` so
+    // fixture mode can surface the resume offer without a test-side override.
+    let mut app = app();
+    let mut o = open(&mut app, 90., 120_000., 40.);
+    let inputs =
+        o.cx.read(|cx| chat_banners::resume_inputs(o.shell.read(cx), cx))
+            .expect("resume inputs from FixtureShellStatus");
+    assert!(!inputs.replaying);
+    assert_eq!(
+        drawn_title(&mut o).as_deref(),
+        Some("This session is 1h 30m old and 120k tokens.")
+    );
 }
