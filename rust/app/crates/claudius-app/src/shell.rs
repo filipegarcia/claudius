@@ -869,6 +869,56 @@ impl Shell {
         self.composer.clone()
     }
 
+    /// Context menu "Start New Chat With …" and Quick Actions (U18c2):
+    /// opens a fresh session seeded with `text` via `initialDraftText`
+    /// (`createNewSessionWithDraft`).
+    pub fn start_new_chat_with_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            return;
+        }
+        let Some(ws) = self
+            .state
+            .route()
+            .workspace()
+            .map(str::to_owned)
+            .or_else(|| self.state.active_workspace().map(|w| w.id.clone()))
+        else {
+            return;
+        };
+        if !self.state.on_chat() {
+            let ws_nav = ws.clone();
+            self.act(cx, move |s| {
+                s.navigate(Route::page(&ws_nav, WorkspacePage::Chat { session: None }))
+            });
+        }
+        if let Some(slot) = self.chat.as_ref().filter(|c| c.workspace == ws) {
+            slot.chat.start_fresh_with_draft(text);
+            return;
+        }
+        let fut = self.data.create_session_with_draft(&ws, text);
+        cx.spawn(async move |this, cx| {
+            if let Ok(session) = fut.await {
+                this.update(cx, |this, cx| {
+                    let effects = this.state.session_created(&ws, &session);
+                    this.run(effects, cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Context menu "Append Selection to Current Chat" (U18c2): appends
+    /// `text` onto the active composer's draft without replacing it.
+    pub fn append_to_composer(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if text.is_empty() || !self.state.on_chat() {
+            return;
+        }
+        if let Some(c) = self.composer.clone() {
+            c.update(cx, |c, cx| c.append(text, window, cx));
+        }
+    }
+
     /// Binds the composer to the shown tab (none off the chat route).
     fn sync_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self.composer_target.clone() else {
@@ -1946,6 +1996,17 @@ pub(crate) fn on_actions(
     let el = el.on_action(
         cx.listener(|this: &mut Shell, _: &ToggleCheatsheet, w, cx| this.toggle_cheatsheet(w, cx)),
     );
+    // The right-click menu's chat moves (U18c2).
+    let el = el.on_action(cx.listener(
+        |this: &mut Shell, a: &claudius_context_menu::native::StartNewChatWithText, _, cx| {
+            this.start_new_chat_with_text(&a.text, cx);
+        },
+    ));
+    let el = el.on_action(cx.listener(
+        |this: &mut Shell, a: &claudius_context_menu::native::AppendToComposer, window, cx| {
+            this.append_to_composer(&a.text, window, cx);
+        },
+    ));
     el.on_action(
         cx.listener(|this: &mut Shell, _: &CycleAppearance, window, cx| {
             let next = this.appearance.next();

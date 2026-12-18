@@ -15,6 +15,8 @@
 use gpui::{Bounds, ElementId, Pixels, VisualTestContext};
 use gpui_kit::test::TestQueryExt as _;
 
+use crate::a11y::Name;
+
 /// The id gpui-base gives every input's editor element
 /// (`input/base/state.rs`, `EDITOR_ELEMENT_ID`; private there). The fill
 /// tests fail on a gpui-kit that renames it: no field is found.
@@ -46,4 +48,53 @@ pub(crate) fn fields_in(cx: &mut VisualTestContext, within: Bounds<Pixels>) -> V
             })
             .collect()
     })
+}
+
+/// The one text field whose accessible label matches `name`. Panics when none
+/// or more than one matches, listing all drawn text fields.
+pub(crate) fn field_by_label(cx: &mut VisualTestContext, name: Name<'_>, why: &str) -> Field {
+    let editor = ElementId::Name(EDITOR_ID.into());
+    let (mut hits, all_labels): (Vec<(String, Field)>, Vec<String>) = cx.update(|window, _| {
+        let mut hits = Vec::new();
+        let mut all_labels = Vec::new();
+        for e in window
+            .elements()
+            .into_iter()
+            .filter(|e| e.path().last() == Some(&editor))
+        {
+            match e.label() {
+                Some(l) => {
+                    all_labels.push(format!("{l:?}"));
+                    if name.matches(l) {
+                        hits.push((
+                            l.to_owned(),
+                            Field {
+                                bounds: e.bounds(),
+                                focused: e.focused() == Some(true),
+                                value: e.value().map(str::to_owned),
+                            },
+                        ));
+                    }
+                }
+                None => all_labels.push("<unnamed>".into()),
+            }
+        }
+        (hits, all_labels)
+    });
+    match hits.len() {
+        1 => hits.remove(0).1,
+        0 => panic!(
+            "text field labeled {name} {why}: no matching text field is drawn. \
+             Drawn text fields ({}): {}",
+            all_labels.len(),
+            all_labels.join(", ")
+        ),
+        n => panic!(
+            "text field labeled {name} {why}: {n} matching text fields are drawn ({})",
+            hits.into_iter()
+                .map(|(l, _)| format!("{l:?}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
 }

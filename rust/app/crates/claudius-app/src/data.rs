@@ -330,6 +330,12 @@ pub trait ShellData: Send + Sync + 'static {
     fn sessions(&self, workspace_id: &str) -> DataFuture<Vec<SessionSummary>>;
     /// A new session in the workspace (the chat's "+ New session"); its id.
     fn create_session(&self, workspace_id: &str) -> DataFuture<String>;
+    /// A new session in the workspace seeded with `initialDraftText`
+    /// (`createNewSessionWithDraft`, U18c2); its id.
+    fn create_session_with_draft(&self, workspace_id: &str, draft: &str) -> DataFuture<String> {
+        let _ = draft;
+        self.create_session(workspace_id)
+    }
     /// The bound session's state for the active tab's dot, from a source
     /// with no live chat (see [`Self::open_chat`]). `None`: the dot reads
     /// the live status.

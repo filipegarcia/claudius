@@ -343,12 +343,12 @@ fn the_pointer_over_a_message_shows_its_buttons() {
     let over = s.over("m2");
     s.pointer(over);
     assert_eq!(s.buttons("m2"), [Faint, Icon, Icon]);
-    // It is disabled, so Tab passes it: the stop after m1's Delete and
-    // m2's nickname is m2's Ban. (The pinned banner above the list adds
-    // two stops before the messages: its nickname and its Unpin.)
+    // It is disabled, so Tab passes it: after m1's Delete, Tab visits m2's
+    // nickname, m2's link (U22k1), and then m2's Ban. (The pinned banner above
+    // the list adds two stops before the messages: its nickname and its Unpin.)
     s.pointer(point(px(20.), px(1380.)));
     s.tab(2 + TABS_TO_PIN + 2);
     assert_eq!(s.buttons("m1"), [Hidden, Hidden, Ringed]);
-    s.tab(2);
+    s.tab(3);
     assert_eq!(s.buttons("m2"), [Hidden, Ringed, Hidden]);
 }

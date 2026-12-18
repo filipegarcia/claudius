@@ -48,16 +48,14 @@ use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use futures::StreamExt as _;
 use gpui_kit::component::Icon;
-use gpui_kit::component::input::{
-    IndentInline, Input, InputEvent, InputState, OutdentInline, Textarea, TextareaState,
-};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter,
-    FontWeight, Hsla, InteractiveElement as _, InteractiveText, IntoElement, MouseButton,
-    ParentElement as _, Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled,
-    StyledText, Subscription, Task, TextRun, Window, div, font, px, relative,
+    FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled, StyledText,
+    Subscription, Task, TextRun, Window, div, font, px, relative,
 };
 
 mod admin;
@@ -2445,67 +2443,92 @@ pub(super) fn older_label(loading: bool) -> &'static str {
 }
 
 /// `MessageBody`: the text with its `http(s)://` URLs as links, whitespace
-/// kept (`whitespace-pre-wrap break-words text-sm leading-6`).
+/// kept (`whitespace-pre-wrap break-words text-sm leading-6`). Each URL is a
+/// pressable `Role::Link` control (U22k1) so VoiceOver and Tab reach it in
+/// DOM order and Enter, Space or a click emits [`CommunityEvent::External`].
 fn message_body(id: &str, body: &str, c: &Colors, cx: &mut Context<CommunityScreen>) -> AnyElement {
     let segments = types::linkify_urls(body);
-    let mut text = String::new();
-    let mut runs = Vec::new();
-    let mut links = Vec::new();
-    for seg in &segments {
-        let (t, link) = match seg {
-            Segment::Text(t) => (t.as_str(), false),
-            Segment::Url(u) => (u.as_str(), true),
-        };
-        let start = text.len();
-        text.push_str(t);
-        if link {
-            links.push((start..text.len(), t.to_owned()));
-        }
-        runs.push(TextRun {
-            len: t.len(),
-            font: font(fonts::SANS),
-            color: if link { h(c.accent) } else { h(c.foreground) },
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        });
-    }
-    let styled = StyledText::new(text).with_runs(runs);
-    let ranges: Vec<_> = links.iter().map(|(r, _)| r.clone()).collect();
-    let urls: Vec<String> = links.into_iter().map(|(_, u)| u).collect();
-    let this = cx.entity().downgrade();
-    tag(
-        div().text_size(px(14.)).line_height(px(24.)),
+    let root = tag(
+        div()
+            .text_size(px(14.))
+            .line_height(px(24.))
+            .text_color(h(c.foreground)),
         format!("community-message-body-{id}"),
-    )
-    .child(
-        InteractiveText::new(
-            ElementId::Name(format!("community-body-{id}").into()),
-            styled,
-        )
-        .on_click(ranges, move |i, _, cx| {
-            if let Some(u) = urls.get(i) {
-                let u = u.clone();
-                this.update(cx, |_, cx| cx.emit(CommunityEvent::External(u)))
-                    .ok();
+    );
+    if !segments.iter().any(|s| matches!(s, Segment::Url(_))) {
+        return root
+            .when(!body.is_empty(), |d| d.child(body.to_owned()))
+            .into_any_element();
+    }
+    let mut lines: Vec<Vec<Segment>> = vec![Vec::new()];
+    for seg in segments {
+        match seg {
+            Segment::Url(u) => lines.last_mut().unwrap().push(Segment::Url(u)),
+            Segment::Text(t) => {
+                let mut parts = t.split('\n');
+                if let Some(first) = parts.next()
+                    && !first.is_empty()
+                {
+                    lines
+                        .last_mut()
+                        .unwrap()
+                        .push(Segment::Text(first.to_owned()));
+                }
+                for part in parts {
+                    lines.push(Vec::new());
+                    if !part.is_empty() {
+                        lines
+                            .last_mut()
+                            .unwrap()
+                            .push(Segment::Text(part.to_owned()));
+                    }
+                }
             }
-        }),
-    )
-    .into_any_element()
-}
-
-/// Tab and Shift-Tab leave a `<textarea>` in the browser; gpui-base's
-/// multi-line editor binds them to indent and outdent, which trapped the
-/// keyboard in the field (U22k7, as U22i's pages). The field's frame takes
-/// both actions first and moves the focus on.
-pub(crate) fn tab_leaves<E: gpui_kit::InteractiveElement>(frame: E) -> E {
-    frame
-        .capture_action(|_: &IndentInline, window, cx| {
-            window.focus_next(cx);
-            cx.stop_propagation();
-        })
-        .capture_action(|_: &OutdentInline, window, cx| {
-            window.focus_prev(cx);
-            cx.stop_propagation();
-        })
+        }
+    }
+    let mut link_index = 0usize;
+    let rendered = lines.into_iter().map(|line| {
+        if line.is_empty() {
+            return div().h(px(24.)).into_any_element();
+        }
+        if !line.iter().any(|s| matches!(s, Segment::Url(_))) {
+            let text: String = line
+                .into_iter()
+                .map(|s| match s {
+                    Segment::Text(t) | Segment::Url(t) => t,
+                })
+                .collect();
+            return div().child(text).into_any_element();
+        }
+        let mut row = div().flex().flex_wrap();
+        for seg in line {
+            match seg {
+                Segment::Text(t) => {
+                    row = row.child(div().max_w_full().child(t));
+                }
+                Segment::Url(u) => {
+                    let link_id = format!("community-message-link-{id}-{link_index}");
+                    link_index += 1;
+                    let url = u.clone();
+                    row = row.child(
+                        hit(link_id)
+                            .max_w_full()
+                            .rounded(px(3.))
+                            .text_color(h(c.accent))
+                            .cursor_pointer()
+                            .hover(|s| s.underline())
+                            .child(u.clone())
+                            // MessageBody.tsx:26-38: `<a href={seg.href}>`, named by its URL.
+                            .pressable(Role::Link, u, c.accent)
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.emit(CommunityEvent::External(url.clone()));
+                            }))
+                            .control(false),
+                    );
+                }
+            }
+        }
+        row.into_any_element()
+    });
+    root.children(rendered).into_any_element()
 }

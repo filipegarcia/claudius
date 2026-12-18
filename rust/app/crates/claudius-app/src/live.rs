@@ -264,11 +264,20 @@ impl ShellData for TransportShellData {
     }
 
     fn create_session(&self, workspace_id: &str) -> DataFuture<String> {
+        self.create_session_with_draft(workspace_id, "")
+    }
+
+    fn create_session_with_draft(&self, workspace_id: &str, draft: &str) -> DataFuture<String> {
         let t = self.page(workspace_id);
         let subscribers = self.subscribers.clone();
         let ws = workspace_id.to_owned();
+        let body = if draft.is_empty() {
+            "{}".to_owned()
+        } else {
+            serde_json::json!({ "initialDraftText": draft }).to_string()
+        };
         self.on_rt(async move {
-            let res = fetch_ok(&t, Request::post("/api/sessions").json("{}")).await?;
+            let res = fetch_ok(&t, Request::post("/api/sessions").json(body)).await?;
             let v: Value = json(&res)?;
             let id = v
                 .get("id")

@@ -10,6 +10,8 @@ publish = false
 [dependencies]
 # `formatReset`'s / the stale card's local time ("Sun 3:00 AM").
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Accessibility (`Pressable`, `A11yExtra`, `Role`).
+claudius-a11y.workspace = true
 # `js::number_to_string` (a template's `${n}`), `js::truthy`.
 claudius-agent.workspace = true
 # `locale_number` (`toLocaleString()`).
@@ -34,8 +36,6 @@ serde_json.workspace = true
 
 [dev-dependencies]
 anyhow = "1"
-# The bash viewer's Dialog accessible name check (U22h4).
-claudius-a11y.workspace = true
 # The screenshot example's PNGs.
 image = { version = "0.25", default-features = false, features = ["png"] }
 # `TestAppContext` and `VisualTestContext` (as claudius-app's tests).

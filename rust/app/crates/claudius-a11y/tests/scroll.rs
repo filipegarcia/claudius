@@ -11,7 +11,8 @@
 use std::sync::Arc;
 
 use claudius_a11y::{
-    A11yExt as _, FocusScroll as _, FocusScrolled, Pressable as _, Role, probe, scroll,
+    A11yExt as _, FocusField, FocusScroll as _, FocusScrolled, Pressable as _, Role, area_handle,
+    field, probe, scroll,
 };
 use claudius_gpui_theme::ThemeName;
 use gpui::{
@@ -63,12 +64,14 @@ struct Page {
     keyed: bool,
     /// The list isn't drawn.
     hidden: bool,
+    /// Top inset kept clear under a sticky header (`scroll_top_inset`).
+    top_inset: Pixels,
 }
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.keyed && !self.hidden {
-            self.list = scroll::area_handle("list-handle", window, cx);
+            self.list = area_handle("list-handle", window, cx);
             // Another key: another handle (nothing scrolls through it).
             self.outer = scroll::area_handle("other-handle", window, cx);
         }
@@ -131,13 +134,16 @@ impl Render for Page {
                         .flex_none()
                         .w(px(300.))
                         .pressable(Role::Group, "Field row", ThemeName::Dark)
-                        .child(scroll::field(
-                            div()
-                                .id("wrapped-frame")
-                                .w(px(200.))
-                                .child(Input::new(&self.wrapped).aria_label("Wrapped"))
-                                .a11y(),
-                        ))
+                        .child({
+                            let wrapped: FocusField = field(
+                                div()
+                                    .id("wrapped-frame")
+                                    .w(px(200.))
+                                    .child(Input::new(&self.wrapped).aria_label("Wrapped"))
+                                    .a11y(),
+                            );
+                            wrapped
+                        })
                         .child(div().flex_none().h(px(30.)))
                         .a11y(),
                 )
@@ -172,6 +178,7 @@ impl Render for Page {
                 .into_any_element()
         } else {
             list.scroll_focus_into_view(&self.list)
+                .scroll_top_inset(self.top_inset)
                 .on_focus_scroll(cx.listener(|page, event: &FocusScrolled, _, cx| {
                     page.heard.push(event.delta);
                     if page.release {
@@ -253,6 +260,7 @@ fn open(app: &mut TestAppContext, set: impl FnOnce(&mut Page)) -> Ui {
                         bare_field: cx.new(|cx| InputState::new(window, cx)),
                         keyed: false,
                         hidden: false,
+                        top_inset: px(0.),
                     };
                     set(&mut page);
                     page
@@ -849,4 +857,29 @@ fn an_area_handle_lasts_as_long_as_its_area_is_drawn() {
     ui.settle();
     assert_eq!(ui.scrolled(), 0.);
     assert_eq!(ui.span("row-3"), (114., 144.));
+}
+
+#[test]
+fn scroll_top_inset_keeps_a_revealed_control_below_a_sticky_header() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| p.top_inset = px(30.));
+    let (view_top, _) = ui.span("list");
+
+    // Tab down to row 4: scrolled 50 px.
+    ui.press("tab", 6);
+    assert_eq!(ui.scrolled(), 50.);
+
+    // Row 2 is at 34..64 (top 20 px behind the 30 px header at 24..54):
+    // Shift-Tab to row 3 (inside), then row 2: revealed with its top at
+    // view_top + 30 (54), not view_top (24).
+    ui.press("shift-tab", 1);
+    assert_eq!(ui.scrolled(), 50.);
+    ui.press("shift-tab", 1);
+    assert_eq!(ui.span("row-2").0, view_top + 30.);
+    assert_eq!(ui.scrolled(), 30.);
+
+    // Shift-Tab to row 1 (above the inset): revealed at view_top + 30 too.
+    ui.press("shift-tab", 1);
+    assert_eq!(ui.span("row-1").0, view_top + 30.);
+    assert_eq!(ui.scrolled(), 0.);
 }

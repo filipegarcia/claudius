@@ -12,6 +12,7 @@ use gpui_kit::{
 /// The palette colors the cards use.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Colors {
+    pub theme: ThemeName,
     pub background: Rgba,
     pub foreground: Rgba,
     pub panel: Rgba,
@@ -26,6 +27,7 @@ impl Colors {
     pub fn of(theme: ThemeName) -> Colors {
         let p = Tokens::of(theme).palette;
         Colors {
+            theme,
             background: p.background,
             foreground: p.foreground,
             panel: p.panel,

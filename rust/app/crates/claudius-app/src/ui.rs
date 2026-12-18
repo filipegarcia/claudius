@@ -990,7 +990,7 @@ fn main_column(
         .min_w_0()
         .h_full()
         .when(on_chat, |d| d.child(tab_strip(this, c, window, cx)))
-        .child(crate::screens::screen(this, c, cx))
+        .child(crate::screens::screen(this, c, window, cx))
         .a11y()
         .into_any_element()
 }

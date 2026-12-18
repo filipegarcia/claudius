@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, Live, Role};
+use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec};
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_theme::{color, tailwind};
 use futures::StreamExt as _;
@@ -24,8 +25,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Div, ElementId, Entity,
     FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, KeyBinding, ListAlignment,
-    ListState, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled,
-    Task, WeakEntity, Window, assets::IconName, div, list, px,
+    ListState, ParentElement as _, Render, StatefulInteractiveElement as _, Styled, Task,
+    WeakEntity, Window, assets::IconName, div, list, px,
 };
 
 use super::data::{SessionsChange, SessionsData};
@@ -55,11 +56,11 @@ gpui_kit::actions!(
 /// The screen's key context.
 pub const CONTEXT: &str = "SessionsScreen";
 
-/// The screen's keys: ↑ ↓ Home End move the selection, Enter opens it (or
-/// answers a confirm), and Escape dismisses. `nav.findSession` (⌘F by
-/// default) focuses the search box; it is a registry shortcut, so the
-/// keymap binds it in this context (`shortcuts::bind`), under the user's
-/// override.
+/// The screen's keys: ↑ ↓ Home End move the selection, Enter opens it,
+/// and Escape dismisses (the delete confirm's keys are `claudius-dialog`'s).
+/// `nav.findSession` (⌘F by default) focuses the search box; it is a registry
+/// shortcut, so the keymap binds it in this context (`shortcuts::bind`), under
+/// the user's override.
 pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("down", SelectNext, Some(CONTEXT)),
@@ -99,6 +100,7 @@ pub struct SessionsScreen {
     scope: Option<Scope>,
     search: Entity<InputState>,
     rename: Entity<InputState>,
+    dialog: Option<PageDialog>,
     content_timer: Option<Task<()>>,
     settle_timer: Option<Task<()>>,
     clock: Option<f64>,
@@ -197,6 +199,7 @@ impl SessionsScreen {
             scope: None,
             search,
             rename,
+            dialog: None,
             content_timer: None,
             settle_timer: None,
             clock: None,
@@ -714,21 +717,33 @@ impl SessionsScreen {
         }
     }
 
+    fn answer_confirm(&mut self, yes: bool, cx: &mut Context<Self>) {
+        match &mut self.page {
+            Page::List(l) => {
+                let effects = l.confirm_delete(yes);
+                self.run_list(effects, cx);
+            }
+            Page::Detail(d) => {
+                let effects = d.confirm_delete(yes);
+                self.run_detail(effects, cx);
+            }
+            Page::None => {}
+        }
+    }
+
     // ---- keys -------------------------------------------------------------
 
     fn on_enter(&mut self, cx: &mut Context<Self>) {
         match &mut self.page {
             Page::List(l) if l.confirming_delete().is_some() => {
-                let effects = l.confirm_delete(true);
-                self.run_list(effects, cx);
+                self.answer_confirm(true, cx);
             }
             Page::List(l) => {
                 let effects = l.open_selected();
                 self.run_list(effects, cx);
             }
             Page::Detail(d) if d.confirming_delete() => {
-                let effects = d.confirm_delete(true);
-                self.run_detail(effects, cx);
+                self.answer_confirm(true, cx);
             }
             _ => {}
         }
@@ -737,10 +752,12 @@ impl SessionsScreen {
     fn on_dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match &mut self.page {
             Page::List(l) if l.confirming_delete().is_some() => {
-                l.confirm_delete(false);
+                self.answer_confirm(false, cx);
+                return;
             }
             Page::Detail(d) if d.confirming_delete() => {
-                d.confirm_delete(false);
+                self.answer_confirm(false, cx);
+                return;
             }
             Page::Detail(d) if d.renaming() => {
                 d.cancel_rename();
@@ -869,19 +886,26 @@ impl Render for SessionsScreen {
         self.sync_transcript();
         // Last frame's rows drew their texts: the rest can go.
         self.md.evict();
-        let c = Colors::of(theme);
-        let body = match &self.page {
-            Page::List(_) => self.render_list(&c, window, cx),
-            Page::Detail(_) => self.render_detail(&c, window, cx),
-            Page::None => div().into_any_element(),
-        };
         let confirm = match &self.page {
             Page::List(l) => l.delete_question(),
             Page::Detail(d) if d.confirming_delete() => {
                 Some(SessionDetail::DELETE_QUESTION.to_owned())
             }
             _ => None,
+        }
+        .map(confirm_spec);
+        claudius_dialog::sync(&mut self.dialog, confirm, window, cx);
+        let c = Colors::of(theme);
+        let body = match &self.page {
+            Page::List(_) => self.render_list(&c, window, cx),
+            Page::Detail(_) => self.render_detail(&c, window, cx),
+            Page::None => div().into_any_element(),
         };
+        let dialog = self.dialog.as_ref().map(|d| {
+            d.render(theme, cx, |this: &mut Self, answer: Answer, _, cx| {
+                this.answer_confirm(answer.ok(), cx);
+            })
+        });
         div()
             .id("sessions-screen")
             .debug_selector(|| "sessions-screen".into())
@@ -925,7 +949,7 @@ impl Render for SessionsScreen {
                 cx.listener(|this, _: &FindSession, window, cx| this.find_session(window, cx)),
             )
             .child(body)
-            .when_some(confirm, |d, q| d.child(confirm_dialog(&q, &c, cx)))
+            .children(dialog)
     }
 }
 
@@ -2344,78 +2368,27 @@ fn plain_fallback(text: &str, c: &Colors) -> AnyElement {
         .into_any_element()
 }
 
-/// The browser's `confirm()`, over the screen.
-fn confirm_dialog(message: &str, c: &Colors, cx: &mut Context<SessionsScreen>) -> AnyElement {
-    let choice = |id: &'static str, label: &'static str, primary: bool| {
-        div()
-            .id(id)
-            .debug_selector(move || id.into())
-            .px(px(12.))
-            .py(px(6.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(c.border)
-            .text_size(px(12.))
-            .when(primary, |d| {
-                d.bg(c.accent)
-                    .text_color(Colors::white())
-                    .border_color(c.accent)
-            })
-            .when(!primary, |d| d.bg(c.panel).hover(|d| d.bg(c.panel_2)))
-            .child(label)
-    };
-    let answer = |yes: bool| {
-        cx.listener(
-            move |this: &mut SessionsScreen, _, _, cx| match &mut this.page {
-                Page::List(l) => {
-                    let effects = l.confirm_delete(yes);
-                    this.run_list(effects, cx);
-                }
-                Page::Detail(d) => {
-                    let effects = d.confirm_delete(yes);
-                    this.run_detail(effects, cx);
-                }
-                Page::None => {}
-            },
-        )
-    };
-    div()
-        .id("sessions-confirm")
-        .debug_selector(|| "sessions-confirm".into())
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(tw("black", 40.))
-        .occlude()
-        .child(
-            div()
-                .w(px(380.))
-                .p(px(16.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(c.border)
-                .bg(c.panel)
-                .shadow_2xl()
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .child(SharedString::from(message.to_owned())),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap(px(8.))
-                        .child(
-                            choice("sessions-confirm-no", "Cancel", false).on_click(answer(false)),
-                        )
-                        .child(choice("sessions-confirm-yes", "OK", true).on_click(answer(true))),
-                ),
-        )
-        .into_any_element()
+/// The delete confirm card's width, px (the screen's from before).
+const CONFIRM_WIDTH: u16 = 380;
+
+/// The delete confirm's ids: `sessions-confirm` on the backdrop,
+/// `sessions-confirm-no` / `sessions-confirm-yes` on Cancel / OK.
+fn confirm_ids() -> Ids {
+    Ids {
+        backdrop: "sessions-confirm".into(),
+        card: "sessions-confirm-card".into(),
+        message: "sessions-confirm-message".into(),
+        input: "sessions-confirm-input".into(),
+        cancel: "sessions-confirm-no".into(),
+        ok: "sessions-confirm-yes".into(),
+    }
+}
+
+/// The browser's `confirm()`, over the screen (U35c).
+fn confirm_spec(message: String) -> Spec {
+    Spec::confirm(message, confirm_ids()).look(Look {
+        priority: None,
+        width: CONFIRM_WIDTH,
+        ..Look::default()
+    })
 }

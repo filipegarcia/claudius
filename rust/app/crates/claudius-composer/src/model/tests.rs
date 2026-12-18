@@ -1731,3 +1731,48 @@ fn cleared_from_lives_in_the_window_s_storage_under_cleared_id() {
     again.rewind_cleared();
     assert_eq!(store.items_sorted(), []);
 }
+
+#[test]
+fn append_joins_with_newline_unless_empty_or_already_ending_with_newline() {
+    // Empty draft: sets directly with no leading newline.
+    let mut c = seeded();
+    c.append("first selection");
+    assert_eq!(c.value(), "first selection");
+    assert_eq!(c.caret(), "first selection".len());
+    assert!(c.take_focus_request());
+
+    // Non-empty draft without trailing `\n`: inserts a `\n` separator.
+    c.append("second selection");
+    assert_eq!(c.value(), "first selection\nsecond selection");
+    assert_eq!(c.caret(), c.value().len());
+    assert!(c.take_focus_request());
+
+    // Draft already ending with `\n`: appends directly without doubling `\n`.
+    typed(&mut c, "line one\n");
+    c.append("line two");
+    assert_eq!(c.value(), "line one\nline two");
+    assert_eq!(c.caret(), c.value().len());
+}
+
+#[test]
+fn append_preserves_images_and_does_not_stash_cleared_draft() {
+    let mut c = seeded();
+    let img = AttachedImage {
+        id: "img-1".into(),
+        ordinal: 1.0,
+        data: "AA==".into(),
+        media_type: "image/png".into(),
+    };
+    c.inject("see [Image #1]", vec![img.clone()], false);
+    c.append("extra context");
+    assert_eq!(c.value(), "see [Image #1]\nextra context");
+    assert_eq!(c.images().len(), 1);
+    assert_eq!(c.images()[0].id, img.id);
+
+    // Append before the first seed still counts as typed (not clobbered by empty seed).
+    let mut c = Composer::new();
+    c.append("early selection");
+    let outs = c.bind(Some("s1"));
+    c.fetch_settled(reqs(&outs)[0].id, &ok(r#"{"text":""}"#));
+    assert_eq!(c.value(), "early selection");
+}

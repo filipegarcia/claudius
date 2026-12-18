@@ -58,7 +58,7 @@ use claudius_overlays::help::TopicCard;
 use claudius_overlays::view::help::HelpContent;
 use claudius_settings::{SettingsData, TransportSettingsData};
 use claudius_transport::{CookieJar, Request, Transport};
-use claudius_ui_driver::{Drive as _, app};
+use claudius_ui_driver::{Drive as _, Name, Role as A11yRole, app};
 use claudius_workspaces_ui::{TransportWorkspacesData, WorkspacesData};
 use flow::{
     LIMIT, VIEWPORT, box_text, canned_page, close, fill, messages_saying, open_composer, page,
@@ -376,7 +376,7 @@ fn start_turn(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
 /// A fresh session in the page (the strip's "+"), as the spec's next test
 /// is a fresh page: its CLI starts now, on the script written last.
 fn new_session(shell: &Entity<Shell>, cx: &mut VisualTestContext, before: &str) {
-    cx.click("tabs-new");
+    cx.click_role(A11yRole::Button, "New session tab");
     cx.wait_until_real("the new session", LIMIT, |cx| {
         ready_session(shell, cx).filter(|s| s != before)
     });
@@ -620,10 +620,10 @@ fn app_functionality_flow() {
     // ── "UI flow: clicking '+' in the rail → filling the form → Save creates
     // a workspace" (:263-360)
     // :288-290
-    assert!(cx.drawn("new-workspace"));
-    cx.click("new-workspace");
+    assert!(cx.has_role(A11yRole::Button, "New workspace"));
+    cx.click_role(A11yRole::Button, "New workspace");
     // :298-299: the form's Name field.
-    assert!(cx.drawn("ws-form") && cx.drawn("ws-form-name"));
+    assert!(cx.drawn("ws-form") && cx.has_label("Name"));
     // :316-318: the spec's own folder, `mkdtemp(os.tmpdir() + "/claudius-e2e-uiws-")`.
     let ui_root = tempfile::Builder::new()
         .prefix("claudius-e2e-uiws-")
@@ -638,9 +638,9 @@ fn app_functionality_flow() {
     // change of the root (WorkspaceForm.tsx:201); none yet, the root empty.
     let agents = "**/api/agents?cwd=*";
     assert_eq!(front.count(None, agents), 0);
-    // :325-328: `locator.fill`, the whole value in one input event.
-    cx.fill("ws-form-name", ws_name);
-    cx.fill("ws-form-root", &root);
+    // :325-328: `getByRole("textbox", { name: "Name" })` and `{ name: /root folder/i }`.
+    cx.fill_label("Name", ws_name);
+    cx.fill_label(Name::icase("root folder"), &root);
     // One change of the root, so one request, for the whole path.
     cx.wait_until_real("the agents request", LIMIT, |_| {
         front.count(Some("GET"), agents) > 0
@@ -661,12 +661,13 @@ fn app_functionality_flow() {
         asked,
         [format!("/api/agents?cwd={}", root.replace('/', "%2F"))]
     );
-    // :332-334
+    // :332-334: `getByRole("button", { name: /^save$/i })` inside the modal
+    // (the Settings page behind the overlay also draws a "Save" button).
     let form = cx
         .read(|cx| shell.read(cx).workspace_form())
         .expect("the form");
     assert!(!cx.read(|cx| form.read(cx).model().save_disabled()));
-    cx.click("ws-form-save");
+    cx.click_role_in("ws-form", A11yRole::Button, "Save");
     // :338
     cx.wait_until_real("the form closed", LIMIT, |cx| {
         cx.hidden("ws-form") && cx.read(|cx| shell.read(cx).workspace_form().is_none())
@@ -768,7 +769,7 @@ fn mock_chat_backend_flow() {
     assert_eq!(stored["tabs"], json!([]), "{stored}");
 
     // The strip's "+" asks the canned page for a session too.
-    cx.click("tabs-new");
+    cx.click_role(A11yRole::Button, "New session tab");
     cx.wait_until_real("the second session POST", LIMIT, |_| session_posts(&t) == 2);
     close(cx);
 

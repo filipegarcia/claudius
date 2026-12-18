@@ -37,10 +37,16 @@
 //! - **Waits**: [`Drive::wait_until`] on the test clock, for views over
 //!   fixtures; [`Drive::wait_until_real`] on the wall clock, for the live
 //!   tests whose engine runs on its own threads.
-//! - **Role and name queries**: [`kit`] re-exports gpui-kit's test API for
-//!   elements registered with `.test_support()`; `claudius_a11y::probe`
-//!   reads the others' AccessKit nodes.
+//! - **Role and name queries** (U21l): [`Drive::click_role`],
+//!   [`Drive::has_role`], [`Drive::role_bounds`], [`Drive::wait_role`],
+//!   [`Drive::fill_label`], [`Drive::click_label`], [`Drive::has_label`], etc.
+//!   match Playwright's `getByRole(role, { name })` and `getByLabel(name)`
+//!   over gpui-kit's test observation (which sees gpui-kit controls and every
+//!   `claudius-a11y` `A11yExtra`-wrapped `Stateful<Div>` when
+//!   `claudius-a11y/test-support` is active). [`kit`] re-exports gpui-kit's
+//!   lower-level test API; `claudius_a11y::probe` reads full AccessKit nodes.
 
+pub mod a11y;
 pub mod alias;
 mod field;
 pub mod kit;
@@ -50,12 +56,14 @@ mod text;
 
 use std::time::{Duration, Instant};
 
+pub use gpui::Role;
 use gpui::{
     Bounds, Context, Entity, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
     Pixels, Point, Render, Size, TestAppContext, TestDispatcher, VisualTestContext, Window, point,
 };
 
-use crate::field::{Field, fields_in};
+pub use crate::a11y::Name;
+use crate::field::{Field, field_by_label, fields_in};
 
 use crate::registry::Registry;
 use crate::select::{Resolved, Target, intern, resolve};
@@ -259,6 +267,70 @@ pub trait Drive {
         limit: Duration,
         pred: impl FnMut(&mut Self) -> R,
     ) -> R::Value;
+
+    /// The bounds of the unique element drawn with AccessKit `role` and
+    /// accessible name matching `name` (Playwright's `getByRole`). Panics
+    /// when none or more than one matches.
+    fn role_bounds<'a>(&mut self, role: Role, name: impl Into<Name<'a>>) -> Bounds<Pixels>;
+    /// [`Drive::role_bounds`], returning `None` when none is drawn (still
+    /// panicking on ambiguity).
+    fn try_role_bounds<'a>(
+        &mut self,
+        role: Role,
+        name: impl Into<Name<'a>>,
+    ) -> Option<Bounds<Pixels>>;
+    /// Whether an element with `role` and accessible `name` is drawn.
+    fn has_role<'a>(&mut self, role: Role, name: impl Into<Name<'a>>) -> bool;
+    /// How many drawn elements match `(role, name)`.
+    fn role_count<'a>(&mut self, role: Role, name: impl Into<Name<'a>>) -> usize;
+    /// Left-clicks the element with `role` and accessible `name`.
+    fn click_role<'a>(&mut self, role: Role, name: impl Into<Name<'a>>);
+    /// [`Drive::role_bounds`] scoped inside `within` (Playwright's
+    /// `locator.getByRole(role, { name })`).
+    fn role_bounds_in<'a>(
+        &mut self,
+        within: &str,
+        role: Role,
+        name: impl Into<Name<'a>>,
+    ) -> Bounds<Pixels>;
+    /// [`Drive::try_role_bounds`] scoped inside `within`.
+    fn try_role_bounds_in<'a>(
+        &mut self,
+        within: &str,
+        role: Role,
+        name: impl Into<Name<'a>>,
+    ) -> Option<Bounds<Pixels>>;
+    /// Whether an element with `role` and accessible `name` is drawn inside
+    /// `within`.
+    fn has_role_in<'a>(&mut self, within: &str, role: Role, name: impl Into<Name<'a>>) -> bool;
+    /// Left-clicks the element with `role` and accessible `name` inside
+    /// `within`.
+    fn click_role_in<'a>(&mut self, within: &str, role: Role, name: impl Into<Name<'a>>);
+    /// Waits on the wall clock until an element with `role` and `name` is
+    /// drawn.
+    fn wait_role<'a>(&mut self, role: Role, name: impl Into<Name<'a>>, limit: Duration);
+
+    /// The bounds of the unique element drawn with accessible label matching
+    /// `name` (Playwright's `getByLabel`). Panics when none or more than one
+    /// matches.
+    fn label_bounds<'a>(&mut self, name: impl Into<Name<'a>>) -> Bounds<Pixels>;
+    /// [`Drive::label_bounds`], returning `None` when none is drawn (still
+    /// panicking on ambiguity).
+    fn try_label_bounds<'a>(&mut self, name: impl Into<Name<'a>>) -> Option<Bounds<Pixels>>;
+    /// Whether an element with accessible label matching `name` is drawn.
+    fn has_label<'a>(&mut self, name: impl Into<Name<'a>>) -> bool;
+    /// Left-clicks the element with accessible label matching `name`.
+    fn click_label<'a>(&mut self, name: impl Into<Name<'a>>);
+    /// Playwright's `getByLabel(name).fill(text)`: fills the unique drawn
+    /// text field (`Input` / `Textarea` / `Editor`) whose accessible label
+    /// matches `name`, with the same focus and read-only checks as
+    /// [`Drive::fill`].
+    fn fill_label<'a>(&mut self, name: impl Into<Name<'a>>, text: &str);
+    /// The current value of the text field whose accessible label matches
+    /// `name`.
+    fn field_value_by_label<'a>(&mut self, name: impl Into<Name<'a>>) -> Option<String>;
+    /// Waits on the wall clock until an element labeled `name` is drawn.
+    fn wait_label<'a>(&mut self, name: impl Into<Name<'a>>, limit: Duration);
 }
 
 /// What a lookup found.
@@ -434,54 +506,8 @@ impl Drive for VisualTestContext {
 
     fn fill(&mut self, selector: &str, text: &str) {
         let r = resolve(selector);
-        let field = field_of(self, &r, "can't be filled");
-        self.click(field.bounds.center());
-        let field = field_of(self, &r, "can't be filled");
-        assert!(
-            field.focused,
-            "{r} can't be filled: the click didn't focus the field \
-             (is it disabled, or under something else?)"
-        );
-        let before = field.value;
-        if text.is_empty() && before.as_deref() == Some("") {
-            // Nothing to clear: no input event, as in a browser.
-            return;
-        }
-        // Select-all through the keymap, as the person's own chord.
-        let (modifiers, chord) = if cfg!(target_os = "macos") {
-            (Modifiers::command(), "cmd-a")
-        } else {
-            (Modifiers::control(), "ctrl-a")
-        };
-        let select_all = Keystroke {
-            modifiers,
-            key: "a".into(),
-            key_char: None,
-        };
-        let selected = self.update(|window, cx| window.dispatch_keystroke(select_all, cx));
-        assert!(
-            selected,
-            "{r} can't be filled: the field didn't take select-all ({chord}). \
-             Was `gpui_kit::init` run?"
-        );
-        // One text insertion over the selection: no key (nothing for the
-        // keymap to match), the whole text for the field's input handler,
-        // which is what a paste or an input method's commit hands it.
-        let insert = Keystroke {
-            modifiers: Modifiers::none(),
-            key: String::new(),
-            key_char: Some(text.to_owned()),
-        };
-        let taken = self.update(|window, cx| window.dispatch_keystroke(insert, cx));
-        assert!(taken, "{r} can't be filled: no input handler took the text");
-        self.settle();
-        let after = field_of(self, &r, "can't be filled").value;
-        if let (Some(before), Some(after)) = (before, after) {
-            assert!(
-                after != before || after == text,
-                "{r} can't be filled: the field is read-only (its value is still {before:?})"
-            );
-        }
+        let desc = r.to_string();
+        fill_inner(self, &desc, |cx| field_of(cx, &r, "can't be filled"), text);
     }
 
     fn press(&mut self, keystrokes: &str) {
@@ -556,6 +582,163 @@ impl Drive for VisualTestContext {
             );
             std::thread::sleep(REAL_WAIT_STEP);
         }
+    }
+
+    fn role_bounds<'a>(&mut self, role: Role, name: impl Into<Name<'a>>) -> Bounds<Pixels> {
+        a11y::role_bounds(self, role, name.into())
+    }
+
+    fn try_role_bounds<'a>(
+        &mut self,
+        role: Role,
+        name: impl Into<Name<'a>>,
+    ) -> Option<Bounds<Pixels>> {
+        a11y::try_role_bounds(self, role, name.into())
+    }
+
+    fn has_role<'a>(&mut self, role: Role, name: impl Into<Name<'a>>) -> bool {
+        a11y::try_role_bounds(self, role, name.into()).is_some()
+    }
+
+    fn role_count<'a>(&mut self, role: Role, name: impl Into<Name<'a>>) -> usize {
+        a11y::find_role(self, role, name.into()).len()
+    }
+
+    fn click_role<'a>(&mut self, role: Role, name: impl Into<Name<'a>>) {
+        let p = a11y::role_bounds(self, role, name.into()).center();
+        self.click(p);
+    }
+
+    fn role_bounds_in<'a>(
+        &mut self,
+        within: &str,
+        role: Role,
+        name: impl Into<Name<'a>>,
+    ) -> Bounds<Pixels> {
+        let b = self.bounds(within);
+        a11y::role_bounds_within(self, Some((within, b)), role, name.into())
+    }
+
+    fn try_role_bounds_in<'a>(
+        &mut self,
+        within: &str,
+        role: Role,
+        name: impl Into<Name<'a>>,
+    ) -> Option<Bounds<Pixels>> {
+        let b = self.bounds(within);
+        a11y::try_role_bounds_within(self, Some((within, b)), role, name.into())
+    }
+
+    fn has_role_in<'a>(&mut self, within: &str, role: Role, name: impl Into<Name<'a>>) -> bool {
+        self.try_role_bounds_in(within, role, name).is_some()
+    }
+
+    fn click_role_in<'a>(&mut self, within: &str, role: Role, name: impl Into<Name<'a>>) {
+        let p = self.role_bounds_in(within, role, name).center();
+        self.click(p);
+    }
+
+    fn wait_role<'a>(&mut self, role: Role, name: impl Into<Name<'a>>, limit: Duration) {
+        let name = name.into();
+        let what = format!("Role::{role:?} named {name}");
+        self.wait_until_real(&what, limit, |cx| cx.has_role(role, name));
+    }
+
+    fn label_bounds<'a>(&mut self, name: impl Into<Name<'a>>) -> Bounds<Pixels> {
+        a11y::label_bounds(self, name.into())
+    }
+
+    fn try_label_bounds<'a>(&mut self, name: impl Into<Name<'a>>) -> Option<Bounds<Pixels>> {
+        a11y::try_label_bounds(self, name.into())
+    }
+
+    fn has_label<'a>(&mut self, name: impl Into<Name<'a>>) -> bool {
+        a11y::try_label_bounds(self, name.into()).is_some()
+    }
+
+    fn click_label<'a>(&mut self, name: impl Into<Name<'a>>) {
+        let p = a11y::label_bounds(self, name.into()).center();
+        self.click(p);
+    }
+
+    fn fill_label<'a>(&mut self, name: impl Into<Name<'a>>, text: &str) {
+        let name = name.into();
+        let desc = format!("text field labeled {name}");
+        fill_inner(
+            self,
+            &desc,
+            |cx| field_by_label(cx, name, "can't be filled"),
+            text,
+        );
+    }
+
+    fn field_value_by_label<'a>(&mut self, name: impl Into<Name<'a>>) -> Option<String> {
+        field_by_label(self, name.into(), "can't be read").value
+    }
+
+    fn wait_label<'a>(&mut self, name: impl Into<Name<'a>>, limit: Duration) {
+        let name = name.into();
+        let what = format!("element labeled {name}");
+        self.wait_until_real(&what, limit, |cx| cx.has_label(name));
+    }
+}
+
+fn fill_inner(
+    cx: &mut VisualTestContext,
+    desc: &str,
+    mut lookup: impl FnMut(&mut VisualTestContext) -> Field,
+    text: &str,
+) {
+    let field = lookup(cx);
+    cx.click(field.bounds.center());
+    let field = lookup(cx);
+    assert!(
+        field.focused,
+        "{desc} can't be filled: the click didn't focus the field \
+         (is it disabled, or under something else?)"
+    );
+    let before = field.value;
+    if text.is_empty() && before.as_deref() == Some("") {
+        // Nothing to clear: no input event, as in a browser.
+        return;
+    }
+    // Select-all through the keymap, as the person's own chord.
+    let (modifiers, chord) = if cfg!(target_os = "macos") {
+        (Modifiers::command(), "cmd-a")
+    } else {
+        (Modifiers::control(), "ctrl-a")
+    };
+    let select_all = Keystroke {
+        modifiers,
+        key: "a".into(),
+        key_char: None,
+    };
+    let selected = cx.update(|window, cx| window.dispatch_keystroke(select_all, cx));
+    assert!(
+        selected,
+        "{desc} can't be filled: the field didn't take select-all ({chord}). \
+         Was `gpui_kit::init` run?"
+    );
+    // One text insertion over the selection: no key (nothing for the
+    // keymap to match), the whole text for the field's input handler,
+    // which is what a paste or an input method's commit hands it.
+    let insert = Keystroke {
+        modifiers: Modifiers::none(),
+        key: String::new(),
+        key_char: Some(text.to_owned()),
+    };
+    let taken = cx.update(|window, cx| window.dispatch_keystroke(insert, cx));
+    assert!(
+        taken,
+        "{desc} can't be filled: no input handler took the text"
+    );
+    cx.settle();
+    let after = lookup(cx).value;
+    if let (Some(before), Some(after)) = (before, after) {
+        assert!(
+            after != before || after == text,
+            "{desc} can't be filled: the field is read-only (its value is still {before:?})"
+        );
     }
 }
 

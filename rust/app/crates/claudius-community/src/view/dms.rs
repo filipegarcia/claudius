@@ -3,7 +3,7 @@
 //! room's column, and `NewDMModal`.
 
 use claudius_a11y::{
-    A11yExt as _, A11yExtra, FocusScroll as _, FocusScrolled, Pressable as _, Role,
+    A11yExt as _, A11yExtra, FocusScroll as _, FocusScrolled, Pressable as _, Role, tab_leaves,
 };
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -448,7 +448,7 @@ impl CommunityScreen {
                     .when(!enabled, |d| d.opacity(0.5)),
                 "community-dm-composer",
             )
-            .map(super::tab_leaves)
+            .map(tab_leaves)
             .child(
                 Textarea::new(&i.dm)
                     .appearance(false)
@@ -537,7 +537,7 @@ impl CommunityScreen {
             None => div().into_any_element(),
         };
         let body: AnyElement = match inputs {
-            Some(n) => super::tab_leaves(field(div(), "community-new-dm-body"))
+            Some(n) => tab_leaves(field(div(), "community-new-dm-body"))
                 .child(Textarea::new(&n.body).appearance(false).text_size(px(14.)))
                 .into_any_element(),
             None => div().into_any_element(),

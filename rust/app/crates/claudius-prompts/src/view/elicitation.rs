@@ -1,6 +1,7 @@
 //! The MCP elicitation card on screen (`McpElicitationPrompt.tsx`): the
 //! schema-driven form, or the sign-in link. One view per request.
 
+use claudius_select::{self as select, Answer, PageSelect};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -32,6 +33,10 @@ pub struct ElicitationView {
     colors: Colors,
     /// The text fields' inputs by field key (made on the first render).
     inputs: Vec<(String, Entity<InputState>)>,
+    /// The enum fields' selects by field key (synced on each render).
+    selects: Vec<(String, Option<PageSelect>)>,
+    /// The enum field whose select list is open.
+    select_open: Option<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -45,6 +50,8 @@ impl ElicitationView {
             form,
             colors,
             inputs: Vec::new(),
+            selects: Vec::new(),
+            select_open: None,
             _subs: Vec::new(),
         }
     }
@@ -68,6 +75,19 @@ impl ElicitationView {
     /// The text fields' inputs drawn so far.
     pub(crate) fn inputs(&self) -> impl Iterator<Item = &Entity<InputState>> {
         self.inputs.iter().map(|(_, i)| i)
+    }
+
+    /// An enum field's select, once drawn.
+    pub fn select(&self, key: &str) -> Option<&PageSelect> {
+        self.selects
+            .iter()
+            .find(|(k, _)| k == key)
+            .and_then(|(_, s)| s.as_ref())
+    }
+
+    /// The enum field whose select list is open, if any.
+    pub fn select_open(&self) -> Option<&str> {
+        self.select_open.as_deref()
     }
 
     pub fn set_colors(&mut self, colors: Colors) {
@@ -140,6 +160,93 @@ impl ElicitationView {
             self._subs.push(sub);
             self.inputs.push((f.key.clone(), input));
         }
+    }
+
+    fn sync_selects(&mut self, cx: &mut Context<Self>) {
+        let enum_keys: Vec<String> = self
+            .card
+            .fields
+            .iter()
+            .filter(|f| matches!(f.kind, FieldKind::Enum { .. }))
+            .map(|f| f.key.clone())
+            .collect();
+        self.selects.retain(|(k, _)| enum_keys.contains(k));
+        if let Some(open) = &self.select_open
+            && !enum_keys.contains(open)
+        {
+            self.select_open = None;
+        }
+        let look = select::Look {
+            text_size: 14.,
+            focus_accent: true,
+            ..select::Look::default()
+        };
+        for f in &self.card.fields {
+            let FieldKind::Enum { options, .. } = &f.kind else {
+                continue;
+            };
+            let cur = match self.form.value(&f.key) {
+                Some(FieldValue::Text(t)) => t.as_str(),
+                _ => "",
+            };
+            let selected = if cur.is_empty() {
+                Some(0)
+            } else {
+                options.iter().position(|o| o.value == cur).map(|i| i + 1)
+            };
+            let labels = std::iter::once("Choose\u{2026}".to_owned())
+                .chain(options.iter().map(|o| o.label.clone()));
+            let spec = select::Spec::new(
+                select::Ids::new(format!("mcp-elicitation-field-{}", f.key))
+                    .options(format!("mcp-elicitation-option-{}", f.key)),
+                labels,
+                selected,
+            )
+            .keys((0..=options.len()).map(|i| i.to_string()))
+            .label(f.label.clone())
+            .open(self.select_open.as_deref() == Some(f.key.as_str()))
+            .look(look);
+            let slot = match self.selects.iter_mut().find(|(k, _)| k == &f.key) {
+                Some((_, slot)) => slot,
+                None => {
+                    self.selects.push((f.key.clone(), None));
+                    &mut self.selects.last_mut().expect("just pushed").1
+                }
+            };
+            select::sync(slot, Some(spec), cx);
+        }
+    }
+
+    fn select_answer(&mut self, key: &str, answer: Answer, cx: &mut Context<Self>) {
+        match answer {
+            Answer::Open => self.select_open = Some(key.to_owned()),
+            Answer::Close => {
+                if self.select_open.as_deref() == Some(key) {
+                    self.select_open = None;
+                }
+            }
+            Answer::Pick(i) => {
+                if self.select_open.as_deref() == Some(key) {
+                    self.select_open = None;
+                }
+                let value = if i == 0 {
+                    Some(String::new())
+                } else {
+                    self.card
+                        .fields
+                        .iter()
+                        .find(|f| f.key == key)
+                        .and_then(|f| f.options().get(i - 1))
+                        .map(|o| o.value.clone())
+                };
+                if let Some(v) = value {
+                    self.set(key, FieldValue::Text(v), cx);
+                    return;
+                }
+            }
+            Answer::Submit => {}
+        }
+        cx.notify();
     }
 
     fn label(&self, f: &Field) -> Div {
@@ -236,59 +343,17 @@ impl ElicitationView {
                     }
                     div().child(self.label(f)).child(list).into_any_element()
                 }
-                FieldKind::Enum { options, .. } => {
-                    // The `<select>` as option rows: "Choose…" (empty) and each
-                    // option, the picked one ticked.
-                    let cur = match self.form.value(&key) {
-                        Some(FieldValue::Text(t)) => t.clone(),
-                        _ => String::new(),
-                    };
-                    let border = if error.is_some() {
-                        a(step("red-500"), 60.)
-                    } else {
-                        h(c.border)
-                    };
-                    let mut list = div()
-                        .debug_selector({
-                            let key = key.clone();
-                            move || format!("mcp-elicitation-field-{key}")
+                FieldKind::Enum { .. } => {
+                    let k = key.clone();
+                    let select = self.select(&key).map(|s| {
+                        s.render(c.theme, cx, move |this: &mut Self, a, _, cx| {
+                            this.select_answer(&k, a, cx)
                         })
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(4.))
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(border)
-                        .bg(h(c.panel_2))
-                        .p(px(4.));
-                    let rows = std::iter::once(("Choose\u{2026}".to_owned(), String::new()))
-                        .chain(options.iter().map(|o| (o.label.clone(), o.value.clone())));
-                    for (i, (label, value)) in rows.enumerate() {
-                        let on = cur == value;
-                        let k = key.clone();
-                        list = list.child(
-                            clickable(format!("mcp-elicitation-option-{key}-{i}"))
-                                .flex()
-                                .items_center()
-                                .gap(px(6.))
-                                .rounded(px(4.))
-                                .px(px(8.))
-                                .py(px(2.))
-                                .text_size(px(13.))
-                                .when(on, |d| d.bg(a(c.accent, 15.)))
-                                .text_color(if value.is_empty() {
-                                    h(c.muted)
-                                } else {
-                                    h(c.foreground)
-                                })
-                                .child(Self::tick(on, true, &c))
-                                .child(label)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.set(&k, FieldValue::Text(value.clone()), cx)
-                                })),
-                        );
-                    }
-                    div().child(self.label(f)).child(list).into_any_element()
+                    });
+                    div()
+                        .child(self.label(f))
+                        .children(select)
+                        .into_any_element()
                 }
                 FieldKind::String { .. } | FieldKind::Number { .. } => {
                     let input = self.input(&key);
@@ -325,6 +390,7 @@ impl ElicitationView {
 impl Render for ElicitationView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.sync_selects(cx);
         let c = self.colors;
         let card = self.card.clone();
         let amber = tint(&c, "amber-300", "amber-700");

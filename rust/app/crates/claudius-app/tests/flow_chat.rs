@@ -38,7 +38,7 @@ use claudius_app::shell::Shell;
 use claudius_client::types::Role;
 use claudius_composer::model::Menu;
 use claudius_core::session_manager::session_manager;
-use claudius_ui_driver::{Drive as _, app};
+use claudius_ui_driver::{Drive as _, Role as A11yRole, app};
 use flow::{
     LIMIT, bound_session, box_text, canned_page, clear_open_tabs, close, dev_broadcast, fill,
     looks_like_a_uuid, message_role, messages_saying, now_ms, open_composer, page, ready_session,
@@ -1161,8 +1161,8 @@ fn send_all_queued_flow() {
     assert_eq!(rows, [("q-1".to_owned(), "just this one".to_owned())]);
     // :199
     assert_eq!(cx.count("queue-send-all-now"), 0);
-    // :200: one "Send now" button.
-    assert_eq!(cx.count("queue-send-now-{n}"), 1);
+    // :200: `strip.getByRole("button", { name: /Send now/ })` has count 1.
+    assert_eq!(cx.role_count(A11yRole::Button, "Send now"), 1);
     close(cx);
     w.shutdown();
 }
@@ -1418,8 +1418,8 @@ fn queue_send_now_hint_flow() {
         send_one_calls(&t).len() == 1
     });
     assert!(send_one_calls(&t)[0].contains("/queue/q-1/send-now"));
-    // :147-150: the second row's own "Send now".
-    cx.click("queue-send-now-1");
+    // :147-150: `strip.getByTestId("queue-item").nth(1).getByRole("button", { name: /Send now/ }).click()`.
+    cx.click_role_in("queue-item-1", A11yRole::Button, "Send now");
     cx.wait_until_real("the second send-now", LIMIT, |_| {
         send_one_calls(&t).len() == 2
     });

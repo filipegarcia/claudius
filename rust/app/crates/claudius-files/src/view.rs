@@ -23,7 +23,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Role, scroll};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Role, area_handle};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -262,10 +262,6 @@ pub struct FilesScreen {
     /// into view (U22k2), as a browser does in the TS's `overflow-y-auto`
     /// aside.
     aside_scroll: ScrollHandle,
-    /// Find in folder's results, the same (U22k2a). It lasts as long as
-    /// the panel is open (`scroll::area_handle`), so the results start at
-    /// their top each time it opens.
-    folder_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -334,7 +330,6 @@ impl FilesScreen {
             folder_shown: false,
             editor_sub: None,
             aside_scroll: ScrollHandle::new(),
-            folder_scroll: ScrollHandle::new(),
             _subscriptions: subs,
         }
     }
@@ -1287,7 +1282,7 @@ impl FilesScreen {
             .into_any_element()
     }
 
-    fn pane(&self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn pane(&self, c: &Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = &self.page;
         let section = div()
             .id("files-pane")
@@ -1298,7 +1293,9 @@ impl FilesScreen {
             .min_w_0()
             .overflow_hidden();
         match p.pane() {
-            Pane::FindInFolder => section.child(self.find_in_folder(c, cx)).into_any_element(),
+            Pane::FindInFolder => section
+                .child(self.find_in_folder(c, window, cx))
+                .into_any_element(),
             Pane::Empty => section
                 .items_center()
                 .justify_center()
@@ -1697,10 +1694,16 @@ impl FilesScreen {
             .into_any_element()
     }
 
-    fn find_in_folder(&self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn find_in_folder(
+        &self,
+        c: &Colors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(f) = &self.page.folder_find else {
             return div().into_any_element();
         };
+        let scroll = area_handle("files-folder-results-scroll", window, cx);
         let muted = c.muted;
         let grouped = f.grouped();
         let total = f.total();
@@ -2003,7 +2006,7 @@ impl FilesScreen {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .scroll_focus_into_view(&self.folder_scroll)
+                    .scroll_focus_into_view(&scroll)
                     .child(body),
             )
             .into_any_element()
@@ -2201,9 +2204,6 @@ fn dialog_spec(d: &Dialog) -> Spec {
 impl Render for FilesScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_widgets(window, cx);
-        if self.page.folder_find.is_some() {
-            self.folder_scroll = scroll::area_handle("files-folder-results-scroll", window, cx);
-        }
         let c = Colors::of(self.theme);
         let error = self.page.error.clone();
         let menu = self.menu(&c, window, cx);
@@ -2262,7 +2262,7 @@ impl Render for FilesScreen {
                     .min_h_0()
                     .overflow_hidden()
                     .child(self.tree_column(&c, cx))
-                    .child(self.pane(&c, cx)),
+                    .child(self.pane(&c, window, cx)),
             )
             .children(menu)
             .children(dialog)

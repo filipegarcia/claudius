@@ -31,13 +31,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_a11y::{
+    A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves,
+};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
-use gpui_kit::component::input::{
-    IndentInline, Input, InputEvent, InputState, OutdentInline, Textarea, TextareaState,
-};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -471,22 +471,6 @@ fn checkbox(checked: bool, c: &Colors) -> Div {
         .border_color(if checked { h(c.accent) } else { h(c.muted) })
         .when(checked, |d| {
             d.bg(h(c.accent)).child(icon("Check", 9., h(step("white"))))
-        })
-}
-
-/// Tab and Shift-Tab leave a `<textarea>` in the browser; gpui-base's
-/// multi-line editor binds them to indent and outdent, which would trap the
-/// keyboard in the field (U22i). The frame takes both actions first and
-/// moves the focus on.
-fn tab_leaves(frame: Div) -> Div {
-    frame
-        .capture_action(|_: &IndentInline, window, cx| {
-            window.focus_next(cx);
-            cx.stop_propagation();
-        })
-        .capture_action(|_: &OutdentInline, window, cx| {
-            window.focus_prev(cx);
-            cx.stop_propagation();
         })
 }
 

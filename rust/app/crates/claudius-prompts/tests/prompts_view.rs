@@ -9,6 +9,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_a11y::{Role, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_prompts::ask::{AskAnswer, AskKey, format_ask_as_prompt, questions_of};
 use claudius_prompts::target::samples;
@@ -537,6 +538,7 @@ fn the_elicitation_form_validates_then_submits() {
     // Typing clears that field's error.
     type_into(cx, "mcp-elicitation-field-title", "Port");
     assert!(!drawn(cx, "mcp-elicitation-error-title"));
+    click(cx, "mcp-elicitation-field-priority");
     click(cx, "mcp-elicitation-option-priority-3");
     click(cx, "mcp-elicitation-option-labels-2");
     type_into(cx, "mcp-elicitation-field-estimate", "5");
@@ -572,6 +574,7 @@ fn a_bad_number_and_a_short_title_block_the_submit() {
     let mut app = app();
     let (_, cx) = open(&mut app, t.clone());
     type_into(cx, "mcp-elicitation-field-title", "ab");
+    click(cx, "mcp-elicitation-field-priority");
     click(cx, "mcp-elicitation-option-priority-1");
     type_into(cx, "mcp-elicitation-field-estimate", "99");
     click(cx, "mcp-elicitation-submit");
@@ -677,6 +680,140 @@ fn the_elicitation_waits_while_a_permission_card_is_up() {
     assert!(!drawn(cx, "mcp-elicitation-modal"));
     click(cx, "permission-allow-once");
     assert!(drawn(cx, "mcp-elicitation-modal"));
+}
+
+#[test]
+fn the_elicitation_select_is_a_named_combobox_and_listbox() {
+    probe::enable();
+    let t = FixturePrompts::new("s1");
+    t.event(samples::elicitation_form("e1"));
+    let mut app = app();
+    let (_, cx) = open(&mut app, t.clone());
+
+    let trigger = cx
+        .update(|window, _| probe::find(window, "mcp-elicitation-field-priority"))
+        .expect("priority trigger");
+    assert_eq!(trigger.role(), Some(Role::ComboBox));
+    assert_eq!(trigger.name(), Some("Priority"));
+    assert_eq!(trigger.value(), Some("Choose\u{2026}"));
+    assert_eq!(trigger.expanded(), Some(false));
+    assert!(
+        cx.update(|window, _| probe::find(window, "mcp-elicitation-field-priority-list"))
+            .is_none(),
+        "closed: no listbox"
+    );
+
+    click(cx, "mcp-elicitation-field-priority");
+    let trigger = cx
+        .update(|window, _| probe::find(window, "mcp-elicitation-field-priority"))
+        .expect("priority trigger");
+    assert_eq!(trigger.expanded(), Some(true));
+    let list = cx
+        .update(|window, _| probe::find(window, "mcp-elicitation-field-priority-list"))
+        .expect("priority listbox");
+    assert_eq!(list.role(), Some(Role::ListBox));
+    assert_eq!(list.name(), Some("Priority"));
+
+    for (i, label) in ["Choose\u{2026}", "Low", "Medium", "High"]
+        .into_iter()
+        .enumerate()
+    {
+        let id = format!("mcp-elicitation-option-priority-{i}");
+        let opt = cx
+            .update(|window, _| probe::find(window, &id))
+            .unwrap_or_else(|| panic!("{id} drawn"));
+        assert_eq!(opt.role(), Some(Role::ListBoxOption));
+        assert_eq!(opt.name(), Some(label));
+    }
+
+    click(cx, "mcp-elicitation-option-priority-2");
+    assert!(
+        cx.update(|window, _| probe::find(window, "mcp-elicitation-field-priority-list"))
+            .is_none(),
+        "picking closes the listbox"
+    );
+    let trigger = cx
+        .update(|window, _| probe::find(window, "mcp-elicitation-field-priority"))
+        .expect("priority trigger");
+    assert_eq!(trigger.value(), Some("Medium"));
+    assert_eq!(trigger.expanded(), Some(false));
+}
+
+#[test]
+fn the_elicitation_select_supports_keyboard_navigation_and_submits() {
+    probe::enable();
+    let t = FixturePrompts::new("s1");
+    t.event(samples::elicitation_form("e1"));
+    let mut app = app();
+    let (host, cx) = open(&mut app, t.clone());
+
+    type_into(cx, "mcp-elicitation-field-title", "Port");
+
+    // Focus the Priority select trigger and open it with Down.
+    let p = prompts(&host, cx);
+    cx.update(|window, cx| {
+        let v = p.overlays.read(cx).elicitation().cloned().expect("shown");
+        let handle = v
+            .read(cx)
+            .select("priority")
+            .expect("priority select")
+            .focus_handle()
+            .clone();
+        window.focus(&handle, cx);
+    });
+    settle(cx);
+
+    // Down opens the list (active on 0 = "Choose…"); Down, Down moves to 2 = "Medium".
+    keys(cx, "down down down");
+    assert!(drawn(cx, "mcp-elicitation-field-priority-list"));
+
+    // Escape closes the open select without cancelling the elicitation modal.
+    arm(cx);
+    keys(cx, "escape");
+    assert!(!drawn(cx, "mcp-elicitation-field-priority-list"));
+    assert!(drawn(cx, "mcp-elicitation-modal"));
+    assert!(posts(&t).is_empty());
+
+    // Open again with Space, move to "Medium" (index 2) and pick with Enter.
+    keys(cx, "space down down enter");
+    assert!(!drawn(cx, "mcp-elicitation-field-priority-list"));
+    let trigger = cx
+        .update(|window, _| probe::find(window, "mcp-elicitation-field-priority"))
+        .expect("priority trigger");
+    assert_eq!(trigger.value(), Some("Medium"));
+
+    click(cx, "mcp-elicitation-submit");
+    assert_eq!(
+        posts(&t),
+        [(
+            "elicitation".into(),
+            json!({
+                "requestId": "e1",
+                "decision": {
+                    "action": "accept",
+                    "content": { "title": "Port", "priority": "medium", "notify": true }
+                }
+            })
+        )]
+    );
+}
+
+#[test]
+fn choosing_the_empty_placeholder_clears_an_enum_field() {
+    let t = FixturePrompts::new("s1");
+    t.event(samples::elicitation_form("e1"));
+    let mut app = app();
+    let (_, cx) = open(&mut app, t.clone());
+
+    type_into(cx, "mcp-elicitation-field-title", "Port");
+    click(cx, "mcp-elicitation-field-priority");
+    click(cx, "mcp-elicitation-option-priority-1");
+    // Re-open and pick "Choose…" (option 0) to clear it again.
+    click(cx, "mcp-elicitation-field-priority");
+    click(cx, "mcp-elicitation-option-priority-0");
+    click(cx, "mcp-elicitation-submit");
+    assert!(posts(&t).is_empty());
+    assert!(drawn(cx, "mcp-elicitation-error-priority"));
 }
 
 // ---- AskUserQuestion ------------------------------------------------------

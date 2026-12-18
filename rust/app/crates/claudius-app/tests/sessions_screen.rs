@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use claudius_a11y::{Role, probe};
 use claudius_app::data::{DataFuture, ShellData};
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::route::{Route, WorkspacePage};
@@ -428,6 +429,95 @@ fn delete_on_the_list_asks_first() {
     assert_eq!(ui.route(), Route::page(W1, WorkspacePage::Sessions));
 }
 
+/// The Sessions list delete confirm runs on `claudius-dialog` (U35c): modal
+/// `AlertDialog` named by the question, focus moves to OK on open, Tab /
+/// Shift-Tab stay inside the dialog, Space presses the focused button, Enter
+/// confirms even with Cancel focused, Escape cancels, and focus restores.
+#[test]
+fn list_delete_confirm_is_a_modal_dialog_with_browser_keys() {
+    probe::enable();
+    let mut app = app();
+    let mut ui = on_list(&mut app);
+    let before = ui.cx.update(|window, cx| window.focused(cx));
+
+    let third = ui.listed()[2].clone();
+    ui.click("session-delete-2");
+    let question = ui
+        .screen(|s| s.list().unwrap().delete_question())
+        .expect("delete question");
+    let card_bounds = ui.cx.debug_bounds("sessions-confirm-card").unwrap();
+    assert_eq!(f32::from(card_bounds.size.width), 380.);
+    assert!(ui.drawn("sessions-confirm-message"));
+
+    let card = ui
+        .cx
+        .update(|window, _| probe::find(window, "sessions-confirm-card"))
+        .expect("confirm card a11y node");
+    assert_eq!(card.role(), Some(Role::AlertDialog));
+    assert_eq!(card.name(), Some(question.as_str()));
+    assert!(card.modal());
+    for (id, label) in [
+        ("sessions-confirm-no", "Cancel"),
+        ("sessions-confirm-yes", "OK"),
+    ] {
+        let btn = ui.cx.update(|window, _| probe::find(window, id)).expect(id);
+        assert_eq!((btn.role(), btn.name()), (Some(Role::Button), Some(label)));
+        assert!(btn.focusable() && btn.clickable());
+    }
+
+    let ok_focus = ui.cx.update(|window, cx| window.focused(cx));
+    assert!(ok_focus.is_some() && ok_focus != before, "OK has focus");
+
+    // Tab cycles OK -> Cancel -> OK without escaping the dialog.
+    ui.keys("tab");
+    let cancel_focus = ui.cx.update(|window, cx| window.focused(cx));
+    assert!(
+        cancel_focus.is_some() && cancel_focus != before && cancel_focus != ok_focus,
+        "Tab moves to Cancel"
+    );
+    ui.keys("tab");
+    assert_eq!(
+        ui.cx.update(|window, cx| window.focused(cx)),
+        ok_focus,
+        "Tab wraps back to OK"
+    );
+    ui.keys("shift-tab");
+    assert_eq!(
+        ui.cx.update(|window, cx| window.focused(cx)),
+        cancel_focus,
+        "Shift-Tab moves back to Cancel"
+    );
+
+    // Space on Cancel dismisses without deleting and restores focus.
+    ui.keys("space");
+    assert!(!ui.drawn("sessions-confirm-card"));
+    assert!(ui.data.requests().is_empty());
+    assert_eq!(ui.cx.update(|window, cx| window.focused(cx)), before);
+
+    // Escape dismisses and restores focus.
+    ui.click("session-delete-2");
+    ui.keys("escape");
+    assert!(!ui.drawn("sessions-confirm-card"));
+    assert!(ui.data.requests().is_empty());
+    assert_eq!(ui.cx.update(|window, cx| window.focused(cx)), before);
+
+    // Enter confirms even with Cancel focused.
+    ui.click("session-delete-2");
+    ui.keys("tab");
+    ui.keys("enter");
+    assert!(!ui.drawn("sessions-confirm-card"));
+    assert!(!ui.listed().contains(&third));
+    assert_eq!(ui.cx.update(|window, cx| window.focused(cx)), before);
+
+    // Space on open presses OK (the default button).
+    let next = ui.listed()[2].clone();
+    ui.click("session-delete-2");
+    ui.keys("space");
+    assert!(!ui.drawn("sessions-confirm-card"));
+    assert!(!ui.listed().contains(&next));
+    assert_eq!(ui.cx.update(|window, cx| window.focused(cx)), before);
+}
+
 #[test]
 fn a_failed_delete_shows_the_error() {
     let mut app = app();
@@ -643,6 +733,43 @@ fn delete_on_the_session_page_asks_then_returns_to_the_list() {
             dir: Some(ROOT.into())
         }
     );
+    assert_eq!(ui.route(), Route::page(W1, WorkspacePage::Sessions));
+    assert!(!ui.listed().contains(&SHELL.to_owned()));
+}
+
+/// The one-session page's delete confirm also runs on `claudius-dialog` (U35c):
+/// modal `AlertDialog`, Tab + Space cancels and restores focus, Tab + Enter
+/// confirms and returns to the list.
+#[test]
+fn detail_delete_confirm_is_a_modal_dialog_with_browser_keys() {
+    probe::enable();
+    let mut app = app();
+    let mut ui = on_session(&mut app);
+    let before = ui.cx.update(|window, cx| window.focused(cx));
+
+    ui.click("session-delete");
+    let card = ui
+        .cx
+        .update(|window, _| probe::find(window, "sessions-confirm-card"))
+        .expect("confirm card a11y node");
+    assert_eq!(card.role(), Some(Role::AlertDialog));
+    assert!(card.modal());
+
+    let ok_focus = ui.cx.update(|window, cx| window.focused(cx));
+    assert!(ok_focus.is_some() && ok_focus != before, "OK has focus");
+
+    // Tab -> Cancel, Space cancels and restores focus.
+    ui.keys("tab");
+    ui.keys("space");
+    assert!(!ui.drawn("sessions-confirm-card"));
+    assert!(ui.data.requests().is_empty());
+    assert_eq!(ui.cx.update(|window, cx| window.focused(cx)), before);
+
+    // Tab -> Cancel, Enter still confirms (default button).
+    ui.click("session-delete");
+    ui.keys("tab");
+    ui.keys("enter");
+    assert!(!ui.drawn("sessions-confirm-card"));
     assert_eq!(ui.route(), Route::page(W1, WorkspacePage::Sessions));
     assert!(!ui.listed().contains(&SHELL.to_owned()));
 }

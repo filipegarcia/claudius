@@ -381,3 +381,65 @@ fn an_empty_menu_is_not_shown() {
     assert!(shown);
     assert_eq!(ui.shown().map(|s| s.entries.len()), Some(2));
 }
+
+#[test]
+fn chat_host_enables_new_chat_quick_actions_and_append_selection() {
+    let mut ui = open();
+    let started: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let appended: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let started_ref = started.clone();
+    let appended_ref = appended.clone();
+    ui.cx.update(|_, cx| {
+        native::set_host(claudius_context_menu::Host { chat: true }, cx);
+        cx.on_action(move |a: &native::StartNewChatWithText, _| {
+            started_ref.lock().unwrap().push(a.text.clone());
+        });
+        cx.on_action(move |a: &native::AppendToComposer, _| {
+            appended_ref.lock().unwrap().push(a.text.clone());
+        });
+    });
+
+    let b = ui.bounds("prose");
+    let y = b.origin.y + px(8.);
+    ui.select_drag(
+        point(b.origin.x + px(1.), y),
+        point(b.origin.x + px(120.), y),
+    );
+    let sel = ui.selected();
+    assert!(!sel.is_empty(), "the drag selected text");
+
+    ui.right_click(point(b.origin.x + px(30.), y));
+    let shown = ui.shown().expect("the selection menu with chat moves");
+    let new_chat_label = format!(
+        "Start New Chat With \"{}\"",
+        claudius_context_menu::rules::truncate_preview(&sel)
+    );
+    assert_eq!(
+        labels(&shown.entries),
+        [
+            "Copy",
+            "Select All",
+            "",
+            new_chat_label.as_str(),
+            "Append Selection to Current Chat",
+            "Copy as Quoted Markdown",
+            "Quick Actions",
+            "Search Web For Selection",
+        ]
+    );
+
+    ui.pick(&new_chat_label);
+    ui.pick("Explain This");
+    ui.pick("Summarize This");
+    ui.pick("Append Selection to Current Chat");
+
+    assert_eq!(
+        *started.lock().unwrap(),
+        vec![
+            sel.clone(),
+            format!("{}{sel}", claudius_context_menu::rules::EXPLAIN_TEMPLATE),
+            format!("{}{sel}", claudius_context_menu::rules::SUMMARIZE_TEMPLATE),
+        ]
+    );
+    assert_eq!(*appended.lock().unwrap(), vec![sel]);
+}

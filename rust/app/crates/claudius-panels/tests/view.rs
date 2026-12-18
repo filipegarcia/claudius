@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use claudius_a11y::{Role, probe};
 use claudius_client::state::{ChatState, GoalState};
 use claudius_gpui_theme::ThemeName;
 use claudius_panels::goal::Banner;
@@ -23,8 +24,9 @@ use claudius_panels::{FixtureRail, GoalBannerView, RailEvent, RailPanel, RailTar
 use claudius_status::view::{CARD_PICKER_MIN_W, PickerAnchor, Popup};
 use claudius_status::{FixtureStatus, StatusHost, StatusLineView, StatusTarget};
 use gpui::{
-    AppContext as _, Context, Entity, IntoElement, Modifiers, ParentElement as _, Render,
-    Styled as _, TestAppContext, TestDispatcher, VisualTestContext, Window, div, px, size,
+    AppContext as _, Context, Entity, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    ParentElement as _, Render, Styled as _, TestAppContext, TestDispatcher, VisualTestContext,
+    Window, div, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -157,6 +159,18 @@ fn click(cx: &mut VisualTestContext, selector: &str) {
         .debug_bounds(leak(selector.to_owned()))
         .unwrap_or_else(|| panic!("{selector} is drawn"));
     cx.simulate_click(b.center(), Modifiers::default());
+    settle(cx);
+}
+
+/// A key's press and release (GPUI fires keyboard clicks on key-up).
+fn press(cx: &mut VisualTestContext, key: &'static str) {
+    let keystroke = Keystroke::parse(key).unwrap();
+    cx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(KeyUpEvent { keystroke });
     settle(cx);
 }
 
@@ -637,6 +651,124 @@ fn a_self_paced_loop_the_agent_stopped_has_no_x() {
     assert!(!drawn(o.cx, &cancel));
     assert!(drawn(o.cx, &format!("scheduled-loop-cancelled-{id}")));
     assert!(chat.held().is_empty(), "nothing was asked of the agent");
+}
+
+/// U21j2: the loop rail's × is a named `claudius-a11y` pressable button
+/// (with the exact accessible name from `rows.rs`), focusable/clickable, and
+/// activates on click, Enter, and Space.
+#[gpui::test]
+fn loop_cancel_is_a_named_pressable_button_activated_by_click_enter_and_space() {
+    probe::enable();
+
+    // 1. Self-paced loop: probe Role::Button + exact aria-label, activate via click.
+    {
+        let mut app = app();
+        let chat = chat();
+        schedule_wakeup(
+            &chat,
+            1,
+            json!({ "delaySeconds": 600, "reason": "polling", "prompt": "<<autonomous-loop-dynamic>>" }),
+            0.,
+        );
+        let mut o = open(&mut app, &chat, Prefs::new());
+        let id = model(&mut o).loops.expect("the loops section").body[0]
+            .id
+            .clone();
+        let cancel_id = format!("scheduled-loop-cancel-{id}");
+
+        let node =
+            o.cx.update(|window, _| probe::find(window, &cancel_id))
+                .expect("loop cancel button probed");
+        assert_eq!(node.role(), Some(Role::Button));
+        assert_eq!(
+            node.name(),
+            Some("Ask the agent to stop this self-paced loop")
+        );
+        assert!(node.focusable(), "loop cancel button should be focusable");
+        assert!(node.clickable(), "loop cancel button should be clickable");
+
+        click(o.cx, &cancel_id);
+        let held = chat.held();
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert!(held[0].1.contains("ScheduleWakeup") && held[0].1.contains("stop: true"));
+        assert_eq!(
+            model(&mut o).loops.as_ref().unwrap().body[0].state,
+            Some("cancelling\u{2026}")
+        );
+    }
+
+    // 2. Self-paced loop: Tab focuses it and Enter / Space each trigger cancel.
+    for key in ["enter", "space"] {
+        let mut app = app();
+        let chat = chat();
+        schedule_wakeup(
+            &chat,
+            1,
+            json!({ "delaySeconds": 600, "reason": "polling", "prompt": "<<autonomous-loop-dynamic>>" }),
+            0.,
+        );
+        let mut o = open(&mut app, &chat, Prefs::new());
+        let id = model(&mut o).loops.expect("the loops section").body[0]
+            .id
+            .clone();
+        let cancel_id = format!("scheduled-loop-cancel-{id}");
+
+        let node =
+            o.cx.update(|window, _| probe::find(window, &cancel_id))
+                .expect("loop cancel button probed");
+        assert_eq!(node.role(), Some(Role::Button));
+        assert_eq!(
+            node.name(),
+            Some("Ask the agent to stop this self-paced loop")
+        );
+        assert!(node.focusable() && node.clickable());
+
+        o.cx.update(|window, cx| window.focus_next(cx));
+        settle(o.cx);
+        press(o.cx, key);
+
+        let held = chat.held();
+        assert_eq!(held.len(), 1, "{key}: {held:?}");
+        assert!(
+            held[0].1.contains("ScheduleWakeup") && held[0].1.contains("stop: true"),
+            "{key}: {}",
+            held[0].1
+        );
+        assert!(!drawn(o.cx, &cancel_id), "{key}: cancel button hidden");
+        assert_eq!(
+            model(&mut o).loops.as_ref().unwrap().body[0].state,
+            Some("cancelling\u{2026}"),
+            "{key}: cancelling state"
+        );
+    }
+
+    // 3. Regular cron loop: probe Role::Button + cron aria-label, activate via Enter.
+    {
+        let mut app = app();
+        let chat = chat();
+        update(&chat, |s| {
+            s.scheduled_loops.insert("c1".into(), a_loop("c1", "cron"));
+        });
+        let mut o = open(&mut app, &chat, Prefs::new());
+        let node =
+            o.cx.update(|window, _| probe::find(window, "scheduled-loop-cancel-c1"))
+                .expect("cron cancel button probed");
+        assert_eq!(node.role(), Some(Role::Button));
+        assert_eq!(node.name(), Some("Ask the agent to cancel this loop"));
+        assert!(node.focusable() && node.clickable());
+
+        o.cx.update(|window, cx| window.focus_next(cx));
+        settle(o.cx);
+        press(o.cx, "enter");
+
+        let held = chat.held();
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert!(held[0].1.contains("CronDelete") && held[0].1.contains("c1"));
+        assert_eq!(
+            model(&mut o).loops.as_ref().unwrap().body[0].state,
+            Some("cancelling\u{2026}")
+        );
+    }
 }
 
 fn plan(s: &mut ChatState) {

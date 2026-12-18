@@ -32,6 +32,7 @@ use gpui_kit::{
     InteractiveElement, Interactivity, IntoElement, LayoutId, ParentElement, Pixels, ScrollHandle,
     StatefulInteractiveElement, StyleRefinement, Styled, Window,
     accesskit::{self, Invalid, Live},
+    px,
 };
 
 use crate::{probe, scroll};
@@ -143,6 +144,14 @@ fn same_mut<A: 'static, B: 'static>(a: &mut A) -> &mut B {
         .expect("the observed element is a Stateful<Div>")
 }
 
+/// A scroll area's configuration on [`A11yExtra`].
+struct ScrollArea {
+    handle: ScrollHandle,
+    axes: scroll::Axes,
+    top_inset: Pixels,
+    listener: Option<scroll::Listener>,
+}
+
 /// An element whose AccessKit node also carries [`Extra`]: see the
 /// [module docs](self).
 ///
@@ -171,7 +180,7 @@ pub struct A11yExtra<E> {
     always_record: bool,
     /// The scroll area this element is, the ways it scrolls, and who
     /// hears of a reveal.
-    area: Option<(ScrollHandle, scroll::Axes, Option<scroll::Listener>)>,
+    area: Option<ScrollArea>,
 }
 
 impl<E> A11yExtra<E> {
@@ -238,8 +247,24 @@ impl<E> A11yExtra<E> {
     /// The element is the scroll area that scrolls through `handle`
     /// ([`crate::FocusScroll::scroll_focus_into_view`]).
     pub(crate) fn scroll_area(mut self, handle: &ScrollHandle, axes: scroll::Axes) -> Self {
-        let listener = self.area.take().and_then(|(_, _, listener)| listener);
-        self.area = Some((handle.clone(), axes, listener));
+        let prev = self.area.take();
+        self.area = Some(ScrollArea {
+            handle: handle.clone(),
+            axes,
+            top_inset: prev.as_ref().map_or(px(0.), |a| a.top_inset),
+            listener: prev.and_then(|a| a.listener),
+        });
+        self
+    }
+
+    /// Keeps the top `inset` of this scroll area clear when Tab's focus
+    /// reveals a control (as CSS's `scroll-padding-top` does under a
+    /// sticky header). No effect on an element that isn't a scroll area
+    /// ([`crate::FocusScroll::scroll_focus_into_view`]).
+    pub fn scroll_top_inset(mut self, inset: Pixels) -> Self {
+        if let Some(area) = self.area.as_mut() {
+            area.top_inset = inset;
+        }
         self
     }
 
@@ -252,8 +277,8 @@ impl<E> A11yExtra<E> {
         mut self,
         listener: impl Fn(&scroll::FocusScrolled, &mut Window, &mut App) + 'static,
     ) -> Self {
-        if let Some((_, _, slot)) = self.area.as_mut() {
-            *slot = Some(std::rc::Rc::new(listener));
+        if let Some(area) = self.area.as_mut() {
+            area.listener = Some(std::rc::Rc::new(listener));
         }
         self
     }
@@ -436,7 +461,7 @@ impl<E: Element> Element for A11yExtra<E> {
         let _entered = self
             .area
             .as_ref()
-            .map(|(handle, axes, listener)| scroll::enter(handle, *axes, listener.as_ref()));
+            .map(|a| scroll::enter(&a.handle, a.axes, a.top_inset, a.listener.as_ref()));
         match (&mut self.inner, prepaint) {
             #[cfg(not(feature = "test-support"))]
             (Inner::Plain(e), prepaint) => {

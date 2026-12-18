@@ -46,7 +46,7 @@ use claudius_prompts::ChatPrompts;
 use claudius_prompts::permission::{PermissionCard, PermissionForm};
 use claudius_prompts::view::{AskView, ElicitationView, PermissionView};
 use claudius_transport::Transport as _;
-use claudius_ui_driver::{Drive as _, app};
+use claudius_ui_driver::{Drive as _, Role, app};
 use flow::{
     LIMIT, canned_page, click_at, close, fill_field, goto_settings, page, ready_session,
     save_settings, search_settings, side_routes, user_draft, user_settings, user_settings_file,
@@ -734,6 +734,7 @@ fn prompt_queue_flow() {
     let fields = cx.read(|cx| view.read(cx).card().fields.clone());
     let env = fields.iter().find(|f| f.key == "env").expect("env");
     assert_eq!(env.label, "Environment");
+    cx.click("mcp-elicitation-field-env");
     cx.click("mcp-elicitation-option-env-1");
     // :294
     cx.click("mcp-elicitation-field-replicas");
@@ -1447,7 +1448,7 @@ fn wait_patch(cx: &mut VisualTestContext, last: &Arc<Mutex<Option<Value>>>, want
 /// `getByRole("radio", {name: "Account"}).click()`, then the Auto mode tab
 /// (`permissions-tab-auto-mode`), once it shows; the tab's first read.
 fn open_auto_mode_tab(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> AutoMode {
-    cx.click("permissions-scope-account");
+    cx.click_role(Role::RadioButton, "Account");
     cx.wait_until_real("the Auto mode tab", LIMIT, |cx| {
         cx.drawn("permissions-tab-auto-mode")
     });
@@ -1767,8 +1768,8 @@ fn deny_instead_of_prompting_flow() {
         cx.drawn("block-writes-outside-working-dirs")
     });
     assert!(cx.hidden("deny-instead-of-prompting"));
-    // :56-59
-    cx.click("permissions-scope-account");
+    // :56-59: `getByRole("radio", { name: "Account" }).click()`.
+    cx.click_role(Role::RadioButton, "Account");
     let p = cx.wait_until_real("the Account side's flag", LIMIT, |cx| {
         let p = permissions(&shell, cx)?;
         (cx.drawn("deny-instead-of-prompting") && !p.loading).then_some(p)

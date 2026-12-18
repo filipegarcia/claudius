@@ -254,6 +254,18 @@ impl Ui {
             .count()
     }
 
+    fn externals(&self) -> Vec<String> {
+        self.events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| match e {
+                CommunityEvent::External(url) => Some(url.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The admin calls that write (`method path body`).
     fn posts(&self) -> Vec<String> {
         self.data
@@ -978,10 +990,10 @@ fn admin_texts(ui: &mut Ui) -> Vec<String> {
 fn tab_and_shift_tab_leave_the_multi_line_fields() {
     type Scene = (&'static str, bool, &'static [&'static str], usize);
     let scenes: [Scene; 4] = [
-        ("the chat", false, &[], 13),
-        ("a DM thread", false, &["community-dm-conv-grace"], 9),
-        ("the New DM card", false, &["community-dm-new"], 17),
-        ("the admin panel", true, &["community-admin-toggle"], 56),
+        ("the chat", false, &[], 14),
+        ("a DM thread", false, &["community-dm-conv-grace"], 10),
+        ("the New DM card", false, &["community-dm-new"], 18),
+        ("the admin panel", true, &["community-admin-toggle"], 57),
     ];
     for (what, admin, clicks, expected) in scenes {
         for back in [false, true] {
@@ -1631,4 +1643,112 @@ fn the_focus_leaves_with_the_nickname_picker() {
     assert!(!ui.drawn("community-nick-modal"));
     assert!(!composer_focused(&mut ui), "disabled");
     assert_eq!(ui.focused(), None, "the focus left with the field");
+}
+
+// ---- U22k1: links inside a message's text -------------------------------------
+
+/// A URL inside a channel or DM message is a `Role::Link` control named by
+/// its URL, reachable by Tab in DOM order, and activated by Enter, Space, or
+/// a mouse click (leaving focus in the composer on click).
+#[test]
+fn message_links_are_named_tab_stops_that_open_urls() {
+    let app = &mut app();
+    let mut ui = linus(app, false);
+    assert_eq!(
+        ui.control("community-message-link-m2-0"),
+        (
+            Some(Role::Link),
+            "https://claudius.network/notes".to_owned(),
+            None,
+        )
+    );
+    // Mouse click opens the URL and leaves focus in the message box.
+    let field = ui.focused();
+    assert!(field.is_some());
+    ui.click("community-message-link-m2-0");
+    assert_eq!(ui.externals(), ["https://claudius.network/notes"]);
+    assert_eq!(ui.focused(), field);
+
+    // Tab walks from the top past the rail (7), header (2), m1's nick (1),
+    // m2's nick (1), then m2's link (12th stop); Enter and Space both open it.
+    let app = &mut self::app();
+    let mut ui = linus(app, false);
+    ui.cx.update(|window, cx| window.blur(cx));
+    ui.settle();
+    ui.tabs(12);
+    ui.press("enter");
+    assert_eq!(ui.externals(), ["https://claudius.network/notes"]);
+    ui.press("space");
+    assert_eq!(
+        ui.externals(),
+        [
+            "https://claudius.network/notes",
+            "https://claudius.network/notes",
+        ]
+    );
+
+    // DM thread messages share `message_body`: d3's link is also a Role::Link
+    // Tab stop (after 7 rail stops and the Back button: 9th stop).
+    let app = &mut self::app();
+    let mut ui = linus(app, false);
+    ui.click("community-dm-conv-grace");
+    assert_eq!(
+        ui.control("community-message-link-d3-0"),
+        (
+            Some(Role::Link),
+            "https://claudius.network/pairing".to_owned(),
+            None,
+        )
+    );
+    ui.cx.update(|window, cx| window.blur(cx));
+    ui.settle();
+    ui.tabs(9);
+    ui.press("enter");
+    assert_eq!(ui.externals(), ["https://claudius.network/pairing"]);
+}
+
+/// Multiple URLs in a single message (including across lines) each get their
+/// own `Role::Link` node and Tab stop in order.
+#[test]
+fn multiple_links_in_one_message_each_get_a_tab_stop() {
+    let app = &mut app();
+    let data = FixtureCommunityData::demo_at(NOW);
+    data.set_messages(vec![claudius_community::fixture::msg(
+        "m-multi",
+        "general",
+        "ada",
+        "Check https://one.example and https://two.example.\nAlso https://three.example!",
+        NOW - 60_000.,
+    )]);
+    let mut ui = open(app, data, local(Some(Consent::Yes), Some("linus")));
+    for (i, url) in [
+        "https://one.example",
+        "https://two.example",
+        "https://three.example",
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(
+            ui.control(&format!("community-message-link-m-multi-{i}")),
+            (Some(Role::Link), (*url).to_owned(), None)
+        );
+    }
+    // From blur: 7 rail + 2 header + 1 nick = 10 stops before the first link.
+    ui.cx.update(|window, cx| window.blur(cx));
+    ui.settle();
+    ui.tabs(11);
+    ui.press("enter");
+    ui.tabs(1);
+    ui.press("space");
+    ui.tabs(1);
+    ui.press("enter");
+    assert_eq!(
+        ui.externals(),
+        [
+            "https://one.example",
+            "https://two.example",
+            "https://three.example",
+        ]
+    );
 }

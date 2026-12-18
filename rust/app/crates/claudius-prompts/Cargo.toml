@@ -21,6 +21,7 @@ claudius-composer.workspace = true
 # The plan preview's right-click link menu (U18c).
 claudius-context-menu.workspace = true
 claudius-gpui-theme.workspace = true
+claudius-select.workspace = true
 claudius-theme.workspace = true
 futures = "0.3"
 gpui-kit.workspace = true
@@ -47,6 +48,7 @@ usvg = { version = "0.46", default-features = false, features = ["text"] }
 
 [dev-dependencies]
 anyhow = "1"
+claudius-a11y.workspace = true
 # `TestAppContext` and `VisualTestContext` (as claudius-app's tests).
 gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
 

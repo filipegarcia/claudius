@@ -93,6 +93,7 @@ pub(crate) struct Axes {
 pub(crate) struct Area {
     handle: ScrollHandle,
     axes: Axes,
+    top_inset: Pixels,
     listener: Option<Listener>,
     parent: Option<Rc<Area>>,
 }
@@ -126,13 +127,19 @@ impl Drop for Entered {
 }
 
 /// `handle`'s area is the innermost one until the result is dropped.
-pub(crate) fn enter(handle: &ScrollHandle, axes: Axes, listener: Option<&Listener>) -> Entered {
+pub(crate) fn enter(
+    handle: &ScrollHandle,
+    axes: Axes,
+    top_inset: Pixels,
+    listener: Option<&Listener>,
+) -> Entered {
     CURRENT.with(|c| {
         let mut c = c.borrow_mut();
         let parent = c.take();
         *c = Some(Rc::new(Area {
             handle: handle.clone(),
             axes,
+            top_inset,
             listener: listener.cloned(),
             parent: parent.clone(),
         }));
@@ -230,7 +237,8 @@ fn reveal(mut target: Bounds<Pixels>, area: &Rc<Area>, window: &mut Window, cx: 
             to.x = (offset.x + dx).clamp(-max.x, px(0.));
         }
         if area.axes.y && max.y > px(0.) {
-            let dy = nearest(target.top(), target.bottom(), view.top(), view.bottom());
+            let view_top = (view.top() + area.top_inset.max(px(0.))).min(view.bottom());
+            let dy = nearest(target.top(), target.bottom(), view_top, view.bottom());
             to.y = (offset.y + dy).clamp(-max.y, px(0.));
         }
         let delta = point(to.x - offset.x, to.y - offset.y);

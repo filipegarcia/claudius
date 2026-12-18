@@ -10,7 +10,7 @@
 //! while the members load; the announcement box is three rows tall (its
 //! `resize-y` handle isn't drawn).
 
-use claudius_a11y::{FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_a11y::{FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
 use claudius_gpui_theme::fonts;
 use claudius_select::{self as select, Answer, PageSelect};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -340,7 +340,7 @@ impl CommunityScreen {
                     .when(f.mono(), |d| d.font_family(fonts::MONO)),
                 f.id(),
             )
-            .when(f == Field::AnnounceBody, super::tab_leaves)
+            .when(f == Field::AnnounceBody, tab_leaves)
             .child(el),
         )
     }

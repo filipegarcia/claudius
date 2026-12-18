@@ -1930,6 +1930,29 @@ impl Composer {
         out
     }
 
+    /// An append-mode `draftInjection` (PromptInput.tsx:572): joins onto
+    /// the current draft with a `\n` unless the draft is empty or already
+    /// ends with one, leaving attached images and the cleared-draft stash
+    /// untouched.
+    pub fn append(&mut self, text: &str) -> Vec<Out> {
+        let mut out = Vec::new();
+        self.injection_applied = true;
+        let next = if self.value.is_empty() {
+            text.to_owned()
+        } else if self.value.ends_with('\n') {
+            format!("{}{text}", self.value)
+        } else {
+            format!("{}\n{text}", self.value)
+        };
+        let caret = next.len();
+        self.set_value(next.clone(), caret);
+        self.refresh_picker_state(&next, caret);
+        // The injection effect's frame (:615).
+        self.focus_request = true;
+        self.commit_into(&mut out);
+        out
+    }
+
     // ----------------------------------------------------- attachments
 
     /// `onPaste`'s text half (PromptInput.tsx:1850), before the editor

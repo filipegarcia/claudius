@@ -17,7 +17,7 @@ use claudius_core::session_manager::session_manager;
 use claudius_gpui_theme::ThemeName;
 use claudius_settings::{Scope as SettingsScope, SettingsData, TransportSettingsData};
 use claudius_transport::{CookieJar, Request};
-use claudius_ui_driver::Drive as _;
+use claudius_ui_driver::{Drive as _, Name, Role as A11yRole};
 use gpui::{
     Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase,
     VisualTestContext, point, px, size,
@@ -344,18 +344,20 @@ pub fn user_settings_file() -> Value {
     }
 }
 
-/// Playwright scrolls an element into view before it acts on it: wheels the
-/// page until `selector`'s middle is inside the shell's page scroller
-/// (`screen`). The window keeps the spec's size; a page the wheel doesn't
-/// move fails here (U21g2: the Settings page didn't scroll in the shell).
-pub fn reveal(cx: &mut VisualTestContext, selector: &str) {
+/// Scrolls the shell's page scroller (`screen`) until the bounds returned by
+/// `target` have their vertical midpoint inside the viewport.
+fn reveal_bounds(
+    cx: &mut VisualTestContext,
+    what: &str,
+    mut target: impl FnMut(&mut VisualTestContext) -> gpui::Bounds<gpui::Pixels>,
+) {
     let height = |cx: &mut VisualTestContext| {
         f32::from(cx.update(|window, _| window.viewport_size().height))
     };
     assert_eq!(height(cx), VIEWPORT.1, "the window keeps the spec's size");
     let mut last = f32::NAN;
     for _ in 0..20 {
-        let y = f32::from(cx.bounds(selector).center().y);
+        let y = f32::from(target(cx).center().y);
         let screen = cx.bounds("screen");
         let (lo, hi) = (
             f32::from(screen.top()) + 10.,
@@ -366,7 +368,7 @@ pub fn reveal(cx: &mut VisualTestContext, selector: &str) {
         }
         assert!(
             y != last,
-            "a wheel over the page doesn't move {selector} (its middle stays at y = {y})"
+            "a wheel over the page doesn't move {what} (its middle stays at y = {y})"
         );
         last = y;
         cx.simulate_event(ScrollEvent {
@@ -378,7 +380,15 @@ pub fn reveal(cx: &mut VisualTestContext, selector: &str) {
         });
         cx.settle();
     }
-    panic!("{selector} never scrolled into view");
+    panic!("{what} never scrolled into view");
+}
+
+/// Playwright scrolls an element into view before it acts on it: wheels the
+/// page until `selector`'s middle is inside the shell's page scroller
+/// (`screen`). The window keeps the spec's size; a page the wheel doesn't
+/// move fails here (U21g2: the Settings page didn't scroll in the shell).
+pub fn reveal(cx: &mut VisualTestContext, selector: &str) {
+    reveal_bounds(cx, selector, |cx| cx.bounds(selector));
 }
 
 /// A click on `selector`, scrolled into view first.
@@ -392,6 +402,34 @@ pub fn click_at(cx: &mut VisualTestContext, selector: &str) {
 pub fn fill_field(cx: &mut VisualTestContext, selector: &str, text: &str) {
     reveal(cx, selector);
     cx.fill(selector, text);
+}
+
+/// Scrolls the element matching `(role, name)` into view in `screen`.
+pub fn reveal_role<'a>(cx: &mut VisualTestContext, role: A11yRole, name: impl Into<Name<'a>>) {
+    let name = name.into();
+    let what = format!("Role::{role:?} named {name}");
+    reveal_bounds(cx, &what, |cx| cx.role_bounds(role, name));
+}
+
+/// `getByRole(role, { name }).click()`, scrolled into view first.
+pub fn click_role_at<'a>(cx: &mut VisualTestContext, role: A11yRole, name: impl Into<Name<'a>>) {
+    let name = name.into();
+    reveal_role(cx, role, name);
+    cx.click_role(role, name);
+}
+
+/// Scrolls the element labeled `name` into view in `screen`.
+pub fn reveal_label<'a>(cx: &mut VisualTestContext, name: impl Into<Name<'a>>) {
+    let name = name.into();
+    let what = format!("label {name}");
+    reveal_bounds(cx, &what, |cx| cx.label_bounds(name));
+}
+
+/// `getByLabel(name).fill(text)`, scrolled into view first.
+pub fn fill_label_at<'a>(cx: &mut VisualTestContext, name: impl Into<Name<'a>>, text: &str) {
+    let name = name.into();
+    reveal_label(cx, name);
+    cx.fill_label(name, text);
 }
 
 /// `page.goto("/settings")` on an open page: wires the Settings page over
@@ -443,7 +481,7 @@ pub fn settings_page<'a>(
 
 /// `getByLabel("Search settings").fill(text)`.
 pub fn search_settings(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext, text: &str) {
-    fill_field(cx, "settings-search", text);
+    fill_label_at(cx, "Search settings", text);
     assert_eq!(cx.read(|cx| screen.read(cx).query().to_owned()), text);
 }
 
@@ -462,5 +500,5 @@ pub fn user_draft(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext) -
 /// `getByRole("button", {name: /^Save$/}).click()`, enabled first.
 pub fn save_settings(screen: &Entity<SettingsScreen>, cx: &mut VisualTestContext) {
     assert!(cx.read(|cx| screen.read(cx).can_save()), "Save is enabled");
-    click_at(cx, "save-draft");
+    click_role_at(cx, A11yRole::Button, "Save");
 }

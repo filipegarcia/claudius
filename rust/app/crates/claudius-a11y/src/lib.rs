@@ -57,5 +57,5 @@ pub use extra::{A11yExt, A11yExtra};
 pub use gpui_kit::Role;
 pub use gpui_kit::accesskit::{Invalid, Live, Toggled};
 pub use press::{Place, Pressable, Ring};
-pub use scroll::{FocusScroll, FocusScrolled};
+pub use scroll::{FocusField, FocusScroll, FocusScrolled, area_handle, field};
 pub use tab::tab_leaves;

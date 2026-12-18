@@ -87,8 +87,9 @@ pub fn init(theme: ThemeName, cx: &mut App) {
     claudius_git::view::bind(cx);
     claudius_overlays::bind(cx);
     menu_bar::install(cx);
-    // What the right-click menu's items do (U18c).
+    // What the right-click menu's items do (U18c, U18c2).
     claudius_context_menu::init(cx);
+    claudius_context_menu::native::set_host(claudius_context_menu::Host { chat: true }, cx);
     // Outbound link-target routing preference & U18e seam (U18d).
     link_target::init(cx);
 }

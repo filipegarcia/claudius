@@ -67,6 +67,8 @@ struct State {
     edits: u64,
     /// The uploaded icons, by workspace id.
     icons: BTreeMap<String, Vec<u8>>,
+    /// Initial drafts passed to `create_session_with_draft`, by session id.
+    initial_drafts: BTreeMap<String, String>,
 }
 
 /// Clones share the data (and its subscribers).
@@ -85,6 +87,7 @@ impl FixtureShellData {
                 now_ms: 1_795_723_200_000.,
                 edits: 0,
                 icons: BTreeMap::new(),
+                initial_drafts: BTreeMap::new(),
             })),
             subscribers: Arc::default(),
         }
@@ -92,6 +95,16 @@ impl FixtureShellData {
 
     pub fn from_json(text: &str) -> anyhow::Result<Self> {
         Ok(Self::new(serde_json::from_str(text)?))
+    }
+
+    /// The `initialDraftText` passed when `session_id` was created, if any.
+    pub fn initial_draft(&self, session_id: &str) -> Option<String> {
+        self.state
+            .lock()
+            .expect("fixture lock")
+            .initial_drafts
+            .get(session_id)
+            .cloned()
     }
 
     pub fn from_path(path: &Path) -> anyhow::Result<Self> {
@@ -235,6 +248,10 @@ impl ShellData for FixtureShellData {
     }
 
     fn create_session(&self, workspace_id: &str) -> DataFuture<String> {
+        self.create_session_with_draft(workspace_id, "")
+    }
+
+    fn create_session_with_draft(&self, workspace_id: &str, draft: &str) -> DataFuture<String> {
         let made = {
             let mut s = self.state.lock().expect("fixture lock");
             Self::root_of(&s.fixture, workspace_id).map(|cwd| {
@@ -251,6 +268,9 @@ impl ShellData for FixtureShellData {
                     account_id: None,
                     account_label: None,
                 });
+                if !draft.is_empty() {
+                    s.initial_drafts.insert(id.clone(), draft.to_owned());
+                }
                 id
             })
         };

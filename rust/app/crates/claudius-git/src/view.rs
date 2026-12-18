@@ -34,7 +34,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use claudius_a11y::{
-    A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role, Toggled, scroll,
+    A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role, Toggled, scroll, tab_leaves,
 };
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
@@ -42,10 +42,10 @@ use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use gpui_kit::component::input::{
-    Editor, EditorState, GutterDecoration, GutterDecorationCollection, IndentInline, Input,
-    InputEvent, InputState, OutdentInline, OverviewRulerDecoration,
-    OverviewRulerDecorationCollection, OverviewRulerLane, RangeDecoration,
-    RangeDecorationCollection, RangeDecorationStyle, TabSize, Textarea, TextareaState,
+    Editor, EditorState, GutterDecoration, GutterDecorationCollection, Input, InputEvent,
+    InputState, OverviewRulerDecoration, OverviewRulerDecorationCollection, OverviewRulerLane,
+    RangeDecoration, RangeDecorationCollection, RangeDecorationStyle, TabSize, Textarea,
+    TextareaState,
 };
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Size};
@@ -2518,21 +2518,9 @@ impl GitScreen {
                             .child(div().font_family(fonts::MONO).text_color(fg).child(b))
                     }),
             );
-        let area = div()
+        let area = tab_leaves(div())
             .key_context(COMMIT_CONTEXT)
             .debug_selector(|| "commit-message".into())
-            // Tab and Shift-Tab leave a `<textarea>` in the browser;
-            // gpui-base's multi-line editor binds them to indent and
-            // outdent, which trapped the keyboard here (U22k7, as U22i's
-            // pages). The frame takes both actions first.
-            .capture_action(|_: &IndentInline, window, cx| {
-                window.focus_next(cx);
-                cx.stop_propagation();
-            })
-            .capture_action(|_: &OutdentInline, window, cx| {
-                window.focus_prev(cx);
-                cx.stop_propagation();
-            })
             .border_y_1()
             .border_color(h(c.border))
             .bg(h(c.background))

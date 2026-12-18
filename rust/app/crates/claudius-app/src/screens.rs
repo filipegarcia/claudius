@@ -6,12 +6,13 @@
 //! the stream and its reconnect badge (`StatusLine`'s "Reconnecting"),
 //! "Catching up…", the errors.
 
+use claudius_a11y::{FocusScroll as _, scroll};
 use claudius_gpui_theme::fonts;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, StyleRefinement,
-    Styled as _, div, px,
+    Styled as _, Window, div, px,
 };
 
 use gpui_kit::assets::IconName;
@@ -22,7 +23,12 @@ use crate::route::{Route, WorkspacePage};
 use crate::shell::{Shell, focus_label};
 use crate::ui::{Colors, icon};
 
-pub(crate) fn screen(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
+pub(crate) fn screen(
+    this: &Shell,
+    c: &Colors,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
     let route = this.state.route();
     let scrolls_itself = matches!(
         route,
@@ -124,16 +130,25 @@ pub(crate) fn screen(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEl
     };
     // The transcript scrolls itself (a virtualized list), the Files page
     // its tree and its pane.
-    div()
+    let screen = div()
         .id("screen")
         .debug_selector(|| "screen".into())
         .flex()
         .flex_col()
         .flex_1()
         .min_h_0()
-        .when(!scrolls_itself, |d| d.overflow_y_scroll())
-        .child(content)
-        .into_any_element()
+        .child(content);
+    if scrolls_itself {
+        screen.into_any_element()
+    } else {
+        // A control or field Tab focuses is scrolled into view (U22k2f),
+        // as a browser does in the shell's `overflow-y-auto` screen.
+        let scroll = scroll::area_handle("screen-scroll", window, cx);
+        screen
+            .overflow_y_scroll()
+            .scroll_focus_into_view(&scroll)
+            .into_any_element()
+    }
 }
 
 /// `StatusLine` over the chat (ChatSurface.tsx:2428): over a live chat

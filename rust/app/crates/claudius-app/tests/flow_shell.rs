@@ -45,7 +45,7 @@ use claudius_app::tab_store::TabPage;
 use claudius_app::tabs::{TabView, current_year, short_id};
 use claudius_core::session_manager::session_manager;
 use claudius_transport::{CookieJar, Request, Transport as _};
-use claudius_ui_driver::{Drive as _, app};
+use claudius_ui_driver::{Drive as _, Role, app};
 use claudius_workspaces_ui::{TransportWorkspacesData, WorkspacesData};
 use flow::{
     LIMIT, api, bound_session, canned_page, clear_open_tabs, close, dev_broadcast, goto,
@@ -150,13 +150,9 @@ fn hidden_tab_ids(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<Stri
 }
 
 /// `page.locator('button[title="New session tab"]').click()`: the strip's
-/// "+", whose `title` is its node's name.
+/// "+", queried by its accessible role and name.
 fn click_new_tab(cx: &mut VisualTestContext) {
-    assert_eq!(
-        node_name(cx, "tabs-new").as_deref(),
-        Some("New session tab")
-    );
-    cx.click("tabs-new");
+    cx.click_role(Role::Button, "New session tab");
 }
 
 /// The AccessKit node of the drawn element whose own id is `id` (its
@@ -548,11 +544,7 @@ fn session_tabs_pin_flow() {
     assert_eq!(pinned_pins(&shell, cx, &id_c), 1);
 
     // :103-104: "Close all tabs", accepting the confirm.
-    assert_eq!(
-        node_name(cx, "tabs-close-all").as_deref(),
-        Some("Close all tabs")
-    );
-    cx.click("tabs-close-all");
+    cx.click_role(Role::Button, "Close all tabs");
     cx.click("confirm-yes");
     // :106-109: only the pinned tab is left.
     cx.wait_until_real("one tab left", Duration::from_secs(10), |cx| {
@@ -719,7 +711,7 @@ fn last_visible_tab_box(
 /// `plus.x - (lastTab.x + lastTab.width)`.
 fn plus_gap(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> f32 {
     let last = last_visible_tab_box(shell, cx);
-    let plus = cx.bounds("tabs-new");
+    let plus = cx.role_bounds(Role::Button, "New session tab");
     f32::from(plus.origin.x) - f32::from(last.origin.x + last.size.width)
 }
 
@@ -754,16 +746,8 @@ fn session_tabs_new_button_position_flow() {
     assert_eq!(cx.count("session-tabs-overflow"), 0);
     // :86-92
     let last_tab = last_visible_tab_box(&shell, cx);
-    let plus = cx.bounds("tabs-new");
-    assert_eq!(
-        node_name(cx, "tabs-new").as_deref(),
-        Some("New session tab")
-    );
-    assert_eq!(
-        node_name(cx, "tabs-close-all").as_deref(),
-        Some("Close all tabs")
-    );
-    let close_all = cx.bounds("tabs-close-all");
+    let plus = cx.role_bounds(Role::Button, "New session tab");
+    let close_all = cx.role_bounds(Role::Button, "Close all tabs");
     // :98-100: "+" sits flush after the last tab.
     let gap = f32::from(plus.origin.x) - f32::from(last_tab.origin.x + last_tab.size.width);
     assert!(
@@ -806,9 +790,9 @@ fn session_tabs_new_button_position_flow() {
         |cx| plus_gap(&shell, cx) < 8.,
     );
     // :159-168
-    let plus = cx.bounds("tabs-new");
+    let plus = cx.role_bounds(Role::Button, "New session tab");
     let chevron = cx.bounds("session-tabs-overflow");
-    let close_all = cx.bounds("tabs-close-all");
+    let close_all = cx.role_bounds(Role::Button, "Close all tabs");
     let gap = plus_gap(&shell, cx);
     assert!(gap >= -1., "{gap}");
     // :171-172: "+" stays left of the chevron and of "Close all".
@@ -1496,11 +1480,10 @@ fn workspace_context_menu_flow() {
     assert_eq!(header, name);
     assert_eq!(current.as_deref(), Some(starting_color));
 
-    // :67-69: the target color's swatch (`aria-label="Use color #5588dd"`
-    // in the TS; the native swatch has its selector and no name).
-    let swatch = format!("ws-menu-color-{}", &target_color[1..]);
-    assert!(cx.drawn(&swatch));
-    cx.click(&swatch);
+    // :67-69: `menu.getByLabel("Use color #5588dd")` (`Role::MenuItem`).
+    let swatch = format!("Use color {target_color}");
+    assert!(cx.has_role(Role::MenuItem, &swatch));
+    cx.click_role(Role::MenuItem, &swatch);
     // :74: the menu closes.
     cx.wait_until_real("the menu to close", LIMIT, |cx| {
         cx.hidden(&menu_selector) && cx.read(|cx| shell.read(cx).workspace_menu().is_none())

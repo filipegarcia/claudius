@@ -29,6 +29,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_client::queue::SendOpts;
 use claudius_client::state::ChatState;
 use claudius_core::js_string::{from_units, units};
@@ -2316,7 +2317,7 @@ fn loop_row(l: &LoopRow, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement 
                 }))
                 .when(l.durable, |d| d.child(chip9(c).child("DURABLE")))
                 .children(l.noop.as_ref().map(|n| chip9(c).child(upper(n))))
-                .children(l.cancel.map(|(_, title)| {
+                .children(l.cancel.map(|(label, title)| {
                     div()
                         .id(id(format!("scheduled-loop-cancel-{}", l.id)))
                         .debug_selector(sel(format!("scheduled-loop-cancel-{}", l.id)))
@@ -2324,9 +2325,11 @@ fn loop_row(l: &LoopRow, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement 
                         .rounded(px(4.))
                         .p(px(2.))
                         .cursor_pointer()
+                        .pressable(Role::Button, label, c.accent)
                         .children(icon("X", 12., c.muted()))
                         .tooltip(tip(title))
                         .on_click(cx.listener(move |this, _, _, cx| this.cancel_loop(&lid, cx)))
+                        .a11y()
                 }))
                 .children(l.state.map(|s| {
                     div()

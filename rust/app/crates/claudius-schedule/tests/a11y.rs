@@ -620,6 +620,60 @@ fn tab_scrolls_the_focused_job_into_the_aside() {
     );
 }
 
+/// U22k2g: after scrolling past the loops so the "Durable jobs" header is
+/// pinned at the aside's top, Shift-Tab back up to a job reveals it below
+/// the header rather than covered by it.
+#[test]
+fn shift_tab_reveals_the_top_job_below_the_sticky_jobs_header() {
+    let mut app = app();
+    let mut ui = demo(&mut app);
+    ui.act(|p| p.active_id = None);
+    // Short window so the jobs list overflows past the sticky header.
+    ui.cx.simulate_resize(size(px(1400.), px(200.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("schedule-aside").unwrap();
+    let last = |ui: &mut Ui| ui.find("schedule-job-job-backup").bounds.unwrap();
+    assert!(last(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, last);
+    assert!(steps > 0);
+
+    // The header is now pinned at the aside's top, above the top job.
+    let header = ui.cx.debug_bounds("schedule-jobs-header").unwrap();
+    assert_eq!(header.top(), area.top(), "jobs header is stuck");
+    let top_job = ui.find("schedule-job-job-digest").bounds.unwrap();
+    assert!(
+        top_job.top() < header.bottom(),
+        "top job starts above or behind the sticky header"
+    );
+
+    // Shift-Tab back up through the jobs to the first job (`job-digest`).
+    // Demo has 3 jobs: `job-digest`, `job-deps`, `job-backup`.
+    ui.press("shift-tab");
+    let mid_header = ui.cx.debug_bounds("schedule-jobs-header").unwrap();
+    let mid_job = ui.find("schedule-job-job-deps").bounds.unwrap();
+    assert!(
+        mid_job.top() >= mid_header.bottom(),
+        "middle job ({:?}) is not covered by the sticky header ({:?})",
+        mid_job,
+        mid_header,
+    );
+
+    ui.press("shift-tab");
+    let top_header = ui.cx.debug_bounds("schedule-jobs-header").unwrap();
+    let revealed = ui.find("schedule-job-job-digest").bounds.unwrap();
+    assert_eq!(
+        revealed.top(),
+        top_header.bottom(),
+        "top job is revealed directly below the jobs header"
+    );
+    ui.press("enter");
+    assert_eq!(
+        ui.page(|p| p.active_id.clone()).as_deref(),
+        Some("job-digest"),
+        "the top job Shift-Tab focused"
+    );
+}
+
 /// The runs column (`overflow-auto`): the same for a job's last run.
 #[test]
 fn tab_scrolls_the_focused_run_into_the_runs_list() {

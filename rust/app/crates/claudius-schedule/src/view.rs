@@ -38,7 +38,7 @@ use std::time::Duration;
 
 use chrono::Local;
 use claudius_a11y::{
-    A11yExt as _, A11yExtra, FocusScroll as _, Live, Pressable as _, Role, scroll,
+    A11yExt as _, A11yExtra, FocusScroll as _, Live, Pressable as _, Role, scroll, tab_leaves,
 };
 use claudius_core::cron;
 use claudius_core::schedule_form::SCHEDULE_EFFORT_LEVELS;
@@ -50,9 +50,7 @@ use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
 use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::Icon;
-use gpui_kit::component::input::{
-    IndentInline, Input, InputEvent, InputState, OutdentInline, Textarea, TextareaState,
-};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -920,22 +918,6 @@ fn input_frame(sel: &str, border: Hsla, c: &Colors) -> Div {
         .bg(h(c.panel_2))
 }
 
-/// Tab and Shift-Tab leave a `<textarea>` in the browser; gpui-base's
-/// multi-line editor binds them to indent and outdent, which would trap the
-/// keyboard in the field (U22i). The frame takes both actions first and
-/// moves the focus on.
-fn tab_leaves(frame: Div) -> Div {
-    frame
-        .capture_action(|_: &IndentInline, window, cx| {
-            window.focus_next(cx);
-            cx.stop_propagation();
-        })
-        .capture_action(|_: &OutdentInline, window, cx| {
-            window.focus_prev(cx);
-            cx.stop_propagation();
-        })
-}
-
 /// A `<pre>` line: leading spaces kept.
 fn preserve_indent(line: &str) -> String {
     let indent = line.len() - line.trim_start_matches(' ').len();
@@ -997,6 +979,20 @@ impl Render for ScheduleScreen {
                 -f32::from(self.aside_scroll.offset().y),
             )
         });
+        // While pinned at the top of the aside, keep the header's height
+        // clear so Shift-Tab back up reveals jobs below it (U22k2g).
+        let sticky_inset = if stuck {
+            self.aside_scroll
+                .bounds_for_item(1)
+                .map_or(px(0.), |header| header.size.height)
+        } else {
+            px(0.)
+        };
+        let in_place = if stuck {
+            Self::jobs_header(p, &c, "schedule-jobs-header-slot").invisible()
+        } else {
+            Self::jobs_header(p, &c, "schedule-jobs-header")
+        };
         let aside = div()
             .relative()
             .flex_none()
@@ -1017,8 +1013,10 @@ impl Render for ScheduleScreen {
                     // `overflow-auto` aside. (It tracks the handle, as
                     // `track_scroll`.)
                     .scroll_focus_into_view(&self.aside_scroll)
+                    .scroll_top_inset(sticky_inset)
                     .child(self.loops_group(p, &c, cx))
-                    .child(self.jobs_list(p, now, stuck, &c, cx)),
+                    .child(in_place.flex_none())
+                    .child(self.jobs_list(p, now, &c, cx)),
             )
             .when(stuck, |d| {
                 // `z-10`: on top of the jobs for the pointer too; the wheel
@@ -1404,24 +1402,11 @@ impl ScheduleScreen {
             )
     }
 
-    /// The header in its place (hidden while its pinned copy shows) and
-    /// the jobs.
-    fn jobs_list(
-        &self,
-        p: &SchedulePage,
-        now: f64,
-        stuck: bool,
-        c: &Colors,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    /// The jobs (under the "Durable jobs" header).
+    fn jobs_list(&self, p: &SchedulePage, now: f64, c: &Colors, cx: &mut Context<Self>) -> Div {
         let muted = h(c.muted);
         let tz = Local;
-        let in_place = if stuck {
-            Self::jobs_header(p, c, "schedule-jobs-header-slot").invisible()
-        } else {
-            Self::jobs_header(p, c, "schedule-jobs-header")
-        };
-        let mut col = div().flex().flex_col().child(in_place);
+        let mut col = div().flex().flex_col();
         if p.jobs.is_empty() && !p.creating {
             return col.child(
                 tagged("schedule-jobs-empty")

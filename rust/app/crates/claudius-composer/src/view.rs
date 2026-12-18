@@ -948,6 +948,14 @@ impl ComposerView {
         self.run(outs, window, cx);
     }
 
+    /// Appends `text` to the draft (`draftInjection`'s append mode,
+    /// PromptInput.tsx:572): joins with a `\n` unless the draft is empty or
+    /// already ends with one, leaving attached images untouched.
+    pub fn append(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let outs = self.model.append(text);
+        self.run(outs, window, cx);
+    }
+
     /// `/color`'s optimistic set for the bound session (the slash
     /// command's dispatch is U07b's).
     pub fn set_prompt_color(&mut self, color: Option<PromptColor>, cx: &mut Context<Self>) {

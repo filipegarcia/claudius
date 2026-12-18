@@ -1213,8 +1213,11 @@ name = "claudius-bundle"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "claudius-core",
+ "claudius-self-update",
  "serde_json",
+ "sha2 0.11.0",
  "tempfile",
 ]
 
@@ -1724,12 +1727,14 @@ name = "claudius-prompts"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "claudius-a11y",
  "claudius-agent",
  "claudius-client",
  "claudius-composer",
  "claudius-context-menu",
  "claudius-core",
  "claudius-gpui-theme",
+ "claudius-select",
  "claudius-theme",
  "data-url",
  "futures",

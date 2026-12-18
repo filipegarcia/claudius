@@ -474,6 +474,13 @@ impl LiveChat {
         self.call(Call::Fresh)
     }
 
+    /// "Start New Chat With …" and Quick Actions (U18c2):
+    /// `createNewSessionWithDraft(draft)`.
+    pub fn start_fresh_with_draft(&self, draft: &str) -> u64 {
+        let draft = draft.to_owned();
+        self.act(move |s, env| s.create_new_session_with_draft(&draft, env))
+    }
+
     /// While the chat rests on a restored tab (U23): the tab's session and
     /// its transcript.
     pub fn resting(&self) -> Option<Resting> {

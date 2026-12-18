@@ -19,9 +19,7 @@ use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::AnimationExt as _;
 use gpui_kit::component::Icon;
-use gpui_kit::component::input::{
-    IndentInline, Input, InputEvent, InputState, OutdentInline, Textarea, TextareaState,
-};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -30,7 +28,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
 
-use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_select::{self as select, Answer, PageSelect};
 
@@ -702,22 +700,6 @@ fn input_frame(selector: String, c: &Colors) -> Div {
 /// The form's checkbox labels (page.tsx:547-549, :559-562).
 const ALWAYS_LOAD: &str = "alwaysLoad — load tools immediately at startup (don't defer behind tool search; blocks startup until connected)";
 const BARE_ELICITATION: &str = "bareElicitationCapability — only if this server won't connect: skips advertising URL sign-in prompts (MCP 2025-11-25), which some older servers reject";
-
-/// Tab and Shift-Tab leave a `<textarea>` in the browser; gpui-base's
-/// multi-line editor binds them to indent and outdent, which would trap the
-/// keyboard in the field (U22i). The frame takes both actions first and
-/// moves the focus on.
-fn tab_leaves(frame: Div) -> Div {
-    frame
-        .capture_action(|_: &IndentInline, window, cx| {
-            window.focus_next(cx);
-            cx.stop_propagation();
-        })
-        .capture_action(|_: &OutdentInline, window, cx| {
-            window.focus_prev(cx);
-            cx.stop_propagation();
-        })
-}
 
 // ---- the page -----------------------------------------------------------------
 

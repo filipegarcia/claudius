@@ -21,8 +21,9 @@ use claudius_community::page::{LS_CONSENT, LS_NICK};
 use claudius_gpui_theme::ThemeName;
 use claudius_ui_driver::Drive as _;
 use gpui::{
-    AppContext as _, Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollEvent, ScrollSource,
-    TestAppContext, TouchPhase, VisualTestContext, WindowOptions, point, px, size,
+    AppContext as _, Bounds, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Pixels,
+    ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase, VisualTestContext,
+    WindowOptions, point, px, size,
 };
 use serde_json::json;
 
@@ -75,6 +76,17 @@ fn wheel(cx: &mut VisualTestContext, over: Bounds<Pixels>, dy: f32) {
         touch_phase: TouchPhase::Moved,
         source: ScrollSource::Pointer,
     });
+    cx.settle();
+}
+
+fn press_key(cx: &mut VisualTestContext, key: &'static str) {
+    let keystroke = Keystroke::parse(key).unwrap();
+    cx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(KeyUpEvent { keystroke });
     cx.settle();
 }
 
@@ -425,5 +437,56 @@ fn every_route_under_screen_scrolls_by_wheel_when_taller_than_viewport() {
         failures.is_empty(),
         "routes that did not scroll:\n{}",
         failures.join("\n")
+    );
+}
+
+/// Tabbing to an off-screen pressable control inside `#screen` scrolls
+/// `#screen` to bring it into view (U22k2f).
+#[test]
+fn tab_scrolls_an_off_screen_focused_control_into_screen() {
+    let mut app = app();
+    let (shell, mut cx, _tmp) = open(&mut app, Mode::Default, SHORT_VIEWPORT);
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.open_url("/settings", cx)));
+    cx.settle();
+
+    assert!(cx.drawn("screen"), "screen not drawn");
+    assert!(cx.drawn("scope-tab-user"), "scope-tab-user not drawn");
+    assert!(
+        cx.drawn("settings-chat-size-buttons"),
+        "settings-chat-size-buttons not drawn"
+    );
+
+    let screen = cx.bounds("screen");
+    let search_before = cx.bounds("settings-search");
+    let before = cx.bounds("settings-chat-size-buttons");
+    assert!(
+        before.bottom() > screen.bottom(),
+        "expected settings-chat-size-buttons ({before:?}) to start below #screen ({screen:?})"
+    );
+
+    // Start focus near the top of `/settings` inside `#screen`, then Tab
+    // forward until `#screen` scrolls `settings-chat-size-buttons` into view.
+    cx.click("scope-tab-user");
+    let mut revealed = false;
+    for _ in 0..25 {
+        press_key(&mut cx, "tab");
+        let after = cx.bounds("settings-chat-size-buttons");
+        if after.top() < before.top()
+            && after.top() >= screen.top()
+            && after.bottom() <= screen.bottom()
+        {
+            revealed = true;
+            break;
+        }
+    }
+    let after = cx.bounds("settings-chat-size-buttons");
+    assert!(
+        revealed,
+        "Tab never scrolled settings-chat-size-buttons into #screen: before={before:?} after={after:?} screen={screen:?}"
+    );
+    let search_after = cx.bounds("settings-search");
+    assert!(
+        search_after.top() < search_before.top(),
+        "expected #screen to scroll settings-search up: before={search_before:?} after={search_after:?}"
     );
 }
