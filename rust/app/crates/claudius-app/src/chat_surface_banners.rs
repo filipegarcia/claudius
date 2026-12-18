@@ -623,10 +623,12 @@ pub(crate) fn sync_surface_banners(this: &mut Shell, window: &mut Window, cx: &m
         let sub = cx.subscribe_in(
             &input,
             window,
-            |this: &mut Shell, _, ev: &InputEvent, _window, cx| {
-                if let InputEvent::PressEnter { shift: false, .. } = ev {
+            |this: &mut Shell, _, ev: &InputEvent, _window, cx| match ev {
+                InputEvent::PressEnter { shift: false, .. } => {
                     this.submit_feedback_banner(cx);
                 }
+                InputEvent::Focus | InputEvent::Blur => cx.notify(),
+                _ => {}
             },
         );
         this.surface_banners.feedback_input = Some(input);
@@ -789,6 +791,7 @@ impl Shell {
                         InputEvent::Blur if this.surface_banners.recap_editing => {
                             this.commit_recap_edit(false, cx);
                         }
+                        InputEvent::Focus | InputEvent::Blur => cx.notify(),
                         _ => {}
                     },
                 );
@@ -1029,6 +1032,7 @@ pub(crate) fn session_header_el(
     this: &Shell,
     tab: &str,
     goal_el: Option<AnyElement>,
+    window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
     if this.state.effective_focus() == FocusLevel::Zen {
@@ -1088,6 +1092,7 @@ pub(crate) fn session_header_el(
     if editing {
         if let Some(input) = &this.surface_banners.recap_input {
             let err_border = this.surface_banners.recap_save_err.is_some();
+            let focused = input.read(cx).focus_handle(cx).is_focused(window);
             inner = inner.child(
                 div()
                     .debug_selector(|| "recap-title-input".into())
@@ -1097,6 +1102,8 @@ pub(crate) fn session_header_el(
                     .border_1()
                     .border_color(if err_border {
                         step_alpha("red-500", 0.6)
+                    } else if focused {
+                        c.accent
                     } else {
                         c.alpha(c.accent, 60.)
                     })
@@ -1583,7 +1590,11 @@ pub(crate) fn todos_banner_el(
 }
 
 /// 5. `FeedbackBanner` (`ChatSurface.tsx:2593`).
-pub(crate) fn feedback_banner_el(this: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+pub(crate) fn feedback_banner_el(
+    this: &Shell,
+    window: &Window,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
     this.surface_banners.feedback_active.as_ref()?;
     let c = Colors::of(this.theme);
     let phase = this.surface_banners.feedback_phase;
@@ -1880,6 +1891,7 @@ pub(crate) fn feedback_banner_el(this: &Shell, cx: &mut Context<Shell>) -> Optio
                 );
 
             if let Some(input) = &this.surface_banners.feedback_input {
+                let focused = input.read(cx).focus_handle(cx).is_focused(window);
                 row = row.child(
                     div()
                         .debug_selector(|| "feedback-comment-input".into())
@@ -1887,7 +1899,11 @@ pub(crate) fn feedback_banner_el(this: &Shell, cx: &mut Context<Shell>) -> Optio
                         .flex_1()
                         .rounded(px(4.))
                         .border_1()
-                        .border_color(c.alpha(c.accent, 30.))
+                        .border_color(if focused {
+                            c.alpha(c.accent, 60.)
+                        } else {
+                            c.alpha(c.accent, 30.)
+                        })
                         .child(Input::new(input).small().cleanable(false)),
                 );
             }

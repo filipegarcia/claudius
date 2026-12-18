@@ -2964,11 +2964,8 @@ impl SettingsScreen {
                     .py(px(4.))
                     .rounded(px(6.))
                     .border_1()
-                    .border_color(if selected {
-                        gpui_kit::hsla(0., 0., 1., 0.2)
-                    } else {
-                        gpui_kit::hsla(0., 0., 1., 0.08)
-                    })
+                    .border_color(c.border)
+                    .bg(if selected { c.panel_2 } else { c.panel })
                     .text_size(px(12.))
                     .cursor_pointer()
                     .child(scope_label(scope))
@@ -3010,8 +3007,24 @@ impl SettingsScreen {
                         div()
                             .flex()
                             .gap(px(4.))
-                            .child(div().w(px(12.)).h(px(12.)).rounded(px(3.)).bg(hex(bg)))
-                            .child(div().w(px(12.)).h(px(12.)).rounded(px(3.)).bg(hex(accent))),
+                            .child(
+                                div()
+                                    .w(px(12.))
+                                    .h(px(12.))
+                                    .rounded(px(3.))
+                                    .border_1()
+                                    .border_color(gpui_kit::hsla(0., 0., 0., 0.1))
+                                    .bg(hex(bg)),
+                            )
+                            .child(
+                                div()
+                                    .w(px(12.))
+                                    .h(px(12.))
+                                    .rounded(px(3.))
+                                    .border_1()
+                                    .border_color(gpui_kit::hsla(0., 0., 0., 0.1))
+                                    .bg(hex(accent)),
+                            ),
                     )
                     .child(theme.label())
                     // page.tsx:411-431.

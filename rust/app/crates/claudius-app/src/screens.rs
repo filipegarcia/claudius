@@ -42,7 +42,7 @@ pub(crate) fn screen(
             page: WorkspacePage::Chat { .. },
             ..
         } => {
-            let chat = with_status_line(this, chat(this, c, cx));
+            let chat = with_status_line(this, chat(this, c, window, cx));
             with_rail(this, chat, cx)
         }
         Route::Workspace {
@@ -304,7 +304,7 @@ fn placeholder(route: &Route, c: &Colors) -> AnyElement {
 }
 
 /// The chat: the bound session's id, title and status, or the empty state.
-fn chat(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
+fn chat(this: &Shell, c: &Colors, window: &Window, cx: &mut Context<Shell>) -> AnyElement {
     let state = &this.state;
     let Some(ws) = state.active_workspace() else {
         return placeholder(state.route(), c);
@@ -402,6 +402,7 @@ fn chat(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
                 this,
                 &tab.id,
                 goal_banner(this, &tab.id),
+                window,
                 cx,
             ))
             .children(crate::chat_surface_banners::todos_auto_cleared_el(
@@ -410,7 +411,9 @@ fn chat(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
             .children(crate::chat_surface_banners::todos_banner_el(
                 this, &tab.id, cx,
             ))
-            .children(crate::chat_surface_banners::feedback_banner_el(this, cx))
+            .children(crate::chat_surface_banners::feedback_banner_el(
+                this, window, cx,
+            ))
             .children(crate::chat_surface_banners::opus_overload_el(
                 this, &tab.id, cx,
             ))

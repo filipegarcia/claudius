@@ -545,8 +545,13 @@ impl SettingsScreen {
             .child(chip(shown, recording, mac, c));
         if editable {
             right = right.child(self.record_button(id, recording, c, cx).a11y());
-            let square = |name: &str, glyph: IconName, tip: &str| {
+            let square = |name: &str, glyph: IconName, tip: &str, danger: bool| {
                 let selector = format!("shortcut-{name}-{id}");
+                let red_500 = Colors::step("red-500");
+                let red_border = Hsla { a: 0.3, ..red_500 };
+                let red_bg = Hsla { a: 0.1, ..red_500 };
+                let red_fg = Colors::step("red-400");
+                let panel_2 = c.panel_2;
                 div()
                     .id(SharedString::from(selector.clone()))
                     .debug_selector(move || selector.clone())
@@ -559,14 +564,20 @@ impl SettingsScreen {
                     .border_color(c.border)
                     .bg(c.panel)
                     .cursor_pointer()
-                    .hover(|d| d.bg(c.panel_2))
+                    .hover(move |d| {
+                        if danger {
+                            d.border_color(red_border).bg(red_bg).text_color(red_fg)
+                        } else {
+                            d.bg(panel_2)
+                        }
+                    })
                     .child(icon(glyph, 12., c.muted))
                     .tooltip(tooltip(tip.to_owned()))
             };
             if binding.is_some() && !recording {
                 right = right.child(
                     // ShortcutsSection.tsx:343-352: an icon button named by its `title`.
-                    square("disable", IconName::Trash, "Disable this shortcut")
+                    square("disable", IconName::Trash, "Disable this shortcut", true)
                         .pressable(Role::Button, "Disable this shortcut", c.accent)
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(SettingsEvent::Shortcut(Edit::Set(id, None)));
@@ -577,18 +588,23 @@ impl SettingsScreen {
             if binding.is_none() && !recording && a.default.is_some() {
                 right = right.child(
                     // ShortcutsSection.tsx:355-364.
-                    square("restore", IconName::RotateCcw, "Restore default binding")
-                        .pressable(Role::Button, "Restore default binding", c.accent)
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.emit(SettingsEvent::Shortcut(Edit::Reset(id)));
-                        }))
-                        .a11y(),
+                    square(
+                        "restore",
+                        IconName::RotateCcw,
+                        "Restore default binding",
+                        false,
+                    )
+                    .pressable(Role::Button, "Restore default binding", c.accent)
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SettingsEvent::Shortcut(Edit::Reset(id)));
+                    }))
+                    .a11y(),
                 );
             }
             if custom && !recording && binding.is_some() {
                 right = right.child(
                     // ShortcutsSection.tsx:365-374.
-                    square("reset", IconName::RotateCcw, "Reset to default")
+                    square("reset", IconName::RotateCcw, "Reset to default", false)
                         .pressable(Role::Button, "Reset to default", c.accent)
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(SettingsEvent::Shortcut(Edit::Reset(id)));
@@ -712,7 +728,7 @@ fn chip(binding: Option<Binding>, recording: bool, mac: bool, c: &Colors) -> Div
     match binding {
         None if recording => base
             .border_dashed()
-            .border_color(c.accent)
+            .border_color(c.alpha(c.accent, 60.))
             .bg(c.alpha(c.accent, 5.))
             .text_color(c.accent)
             .child("Press keys\u{2026}"),
@@ -723,7 +739,11 @@ fn chip(binding: Option<Binding>, recording: bool, mac: bool, c: &Colors) -> Div
             .child(icon(IconName::CircleX, 12., c.muted))
             .child("off"),
         Some(b) => base
-            .border_color(if recording { c.accent } else { c.border })
+            .border_color(if recording {
+                c.alpha(c.accent, 60.)
+            } else {
+                c.border
+            })
             .bg(c.panel)
             .text_size(px(11.5))
             .text_color(if recording { c.accent } else { c.foreground })
