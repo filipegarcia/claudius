@@ -9,6 +9,7 @@
 //! | [`OverlayData::output_styles`] | `GET /api/sessions/<id>/output-style` (OutputStyleOverlay.tsx:30) | [`Fetched`]: raw status + body text (no `r.ok` check) |
 //! | [`OverlayData::set_output_style`] | `PATCH /api/sessions/<id>/output-style {outputStyle}` (OutputStyleOverlay.tsx:51) | [`Fetched`]: raw status + body text |
 //! | [`OverlayData::worktrees`] | `GET /api/worktrees?cwd=` (WorktreesOverlay.tsx:36-37) | [`Fetched`]: raw status + body text |
+//! | [`OverlayData::usage_behaviors`] | `GET /api/sessions/<id>/usage-behaviors` (CostOverlay.tsx:395) | [`Fetched`]: raw status + body text |
 //!
 //! [`TransportOverlayData`] sends them through a [`Transport`];
 //! [`crate::fixture::FixtureOverlayData`] answers from memory.
@@ -64,6 +65,8 @@ pub enum OverlayRequest {
     SetOutputStyle { session_id: String, style: String },
     /// WorktreesOverlay's listing (WorktreesOverlay.tsx:36-37).
     Worktrees { cwd: String },
+    /// CostOverlay's usage behaviours (CostOverlay.tsx:395).
+    UsageBehaviors { session_id: String },
 }
 
 impl OverlayRequest {
@@ -83,6 +86,12 @@ impl OverlayRequest {
                 format!("/api/sessions/{}/output-style", uri_component(session_id))
             }
             OverlayRequest::Worktrees { cwd } => format!("/api/worktrees?cwd={}", form_encode(cwd)),
+            OverlayRequest::UsageBehaviors { session_id } => {
+                format!(
+                    "/api/sessions/{}/usage-behaviors",
+                    uri_component(session_id)
+                )
+            }
         }
     }
 
@@ -133,6 +142,8 @@ pub trait OverlayData: Send + Sync + 'static {
     fn set_output_style(&self, session_id: &str, style: &str) -> BoxFuture<'static, Fetched>;
     /// `GET /api/worktrees?cwd=<cwd>`.
     fn worktrees(&self, cwd: &str) -> BoxFuture<'static, Fetched>;
+    /// `GET /api/sessions/<id>/usage-behaviors`.
+    fn usage_behaviors(&self, session_id: &str) -> BoxFuture<'static, Fetched>;
 }
 
 /// What the shell hands the overlays: their own routes and the Git page's.
@@ -327,6 +338,15 @@ impl OverlayData for TransportOverlayData {
             .to_request(),
         )
     }
+
+    fn usage_behaviors(&self, session_id: &str) -> BoxFuture<'static, Fetched> {
+        self.send_raw(
+            OverlayRequest::UsageBehaviors {
+                session_id: session_id.to_owned(),
+            }
+            .to_request(),
+        )
+    }
 }
 
 #[cfg(test)]
@@ -361,6 +381,13 @@ mod tests {
             "/api/worktrees?cwd=%2FUsers%2Fme%2FMy+Repo%2Bx%7E%C3%A9"
         );
         assert!(wt.headers().is_empty() && wt.body().is_none());
+        // CostOverlay.tsx:395: `encodeURIComponent(sessionId)`.
+        let ub = OverlayRequest::UsageBehaviors {
+            session_id: "a b/c".into(),
+        };
+        assert_eq!(ub.method(), "GET");
+        assert_eq!(ub.url(), "/api/sessions/a%20b%2Fc/usage-behaviors");
+        assert!(ub.headers().is_empty() && ub.body().is_none());
     }
 
     #[test]

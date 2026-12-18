@@ -3,6 +3,7 @@
 //! dark, after the React components' Tailwind classes.
 
 pub mod context;
+pub mod cost;
 pub mod diff;
 pub mod frame;
 pub mod help;

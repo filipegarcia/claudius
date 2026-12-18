@@ -26,6 +26,7 @@ use claudius_chat::view::TranscriptView;
 use claudius_client::state::ChatState;
 use claudius_composer::SessionCall;
 use claudius_composer::dispatch::{Action, Settled, Then, settle};
+use claudius_overlays::cost::{AccountRef, CostAccount, CostFacts, PlanRateLimits, SessionUsage};
 use claudius_overlays::diff::diff_refresh_token;
 use claudius_overlays::help::{CheatsheetModel, HelpModel};
 use claudius_overlays::palette::{build_items, workspace_id_from_pathname};
@@ -37,11 +38,12 @@ use claudius_overlays::transcript_viewer::{TranscriptBlock, TranscriptRow, Trans
 use claudius_overlays::view::help::HelpContent;
 use claudius_overlays::worktrees::opened_toast;
 use claudius_overlays::{
-    CommandPaletteView, ContextOverlayView, DiffOverlayView, FixtureOverlayData, HelpEvent,
-    HelpOverlayView, MobileEvent, MobileQrOverlayView, OutputStyleEvent, OutputStyleOverlayView,
-    OverlayData, OverlayEvent, OverlaySources, PaletteEvent, RenameEvent, RenameOverlayView,
-    SkillsOverlayView, StatusEvent, StatusOverlayView, TranscriptSearchEvent, TranscriptSearchView,
-    TranscriptViewerEvent, TranscriptViewerOverlayView, WorktreesEvent, WorktreesOverlayView,
+    CommandPaletteView, ContextOverlayView, CostEvent, CostOverlayView, DiffOverlayView,
+    FixtureOverlayData, HelpEvent, HelpOverlayView, MobileEvent, MobileQrOverlayView,
+    OutputStyleEvent, OutputStyleOverlayView, OverlayData, OverlayEvent, OverlaySources,
+    PaletteEvent, RenameEvent, RenameOverlayView, SkillsOverlayView, StatusEvent,
+    StatusOverlayView, TranscriptSearchEvent, TranscriptSearchView, TranscriptViewerEvent,
+    TranscriptViewerOverlayView, WorktreesEvent, WorktreesOverlayView,
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle,
@@ -74,6 +76,8 @@ pub enum OverlayKind {
     OutputStyle,
     /// `/mobile` (`MobileQrOverlay`, U10d1).
     Mobile,
+    /// `/cost` (`CostOverlay`, U10d2).
+    Cost,
 }
 
 impl OverlayKind {
@@ -96,6 +100,7 @@ enum OverlayView {
     Worktrees(Entity<WorktreesOverlayView>),
     OutputStyle(Entity<OutputStyleOverlayView>),
     Mobile(Entity<MobileQrOverlayView>),
+    Cost(Entity<CostOverlayView>),
 }
 
 /// Maximum older history pages the find bar will load for a single query
@@ -247,6 +252,14 @@ impl Shell {
     pub fn mobile_overlay(&self) -> Option<Entity<MobileQrOverlayView>> {
         match &self.overlay.view {
             Some((_, OverlayView::Mobile(v))) => Some(v.clone()),
+            _ => None,
+        }
+    }
+
+    /// The session cost & usage card, while it's open (U10d2).
+    pub fn cost_overlay(&self) -> Option<Entity<CostOverlayView>> {
+        match &self.overlay.view {
+            Some((_, OverlayView::Cost(v))) => Some(v.clone()),
             _ => None,
         }
     }
@@ -665,8 +678,7 @@ impl Shell {
 
     /// ChatSurface's `setOverlay(name)` for the built overlays (`context`,
     /// `skills`, `diff`, `transcript`, `status`, `rename`, `worktrees`,
-    /// `output-style`, `mobile`); false for the others (`cost` stays a seam
-    /// until U10d2).
+    /// `output-style`, `mobile`, `cost`).
     pub fn open_named_overlay(
         &mut self,
         name: &str,
@@ -842,6 +854,26 @@ impl Shell {
                 );
                 true
             }
+            "cost" => {
+                let facts = self.cost_facts(cx);
+                let data = self.overlay_data_arc();
+                self.remember_focus(window, cx);
+                let view = cx.new(|cx| CostOverlayView::new(facts, Some(data), theme, window, cx));
+                let sub = cx.subscribe_in(
+                    &view,
+                    window,
+                    |this: &mut Shell, _, e: &CostEvent, window, cx| match e {
+                        CostEvent::Close => this.close_overlay(window, cx),
+                        CostEvent::Navigate(href) => {
+                            let href = href.clone();
+                            this.close_overlay(window, cx);
+                            this.open_url(&href, cx);
+                        }
+                    },
+                );
+                self.show(OverlayKind::Cost, OverlayView::Cost(view), sub, window, cx);
+                true
+            }
             _ => false,
         }
     }
@@ -878,6 +910,11 @@ impl Shell {
     /// initial state).
     fn status_facts(&self, cx: &App) -> StatusFacts {
         self.read_chat(cx, status_facts_of).unwrap_or_default()
+    }
+
+    /// The cost overlay's facts now (ChatSurface.tsx:3027-3035).
+    fn cost_facts(&self, cx: &App) -> CostFacts {
+        self.read_chat(cx, cost_facts_of).unwrap_or_default()
     }
 
     /// The `OverlayData` for output-style / worktrees overlays: the shell's
@@ -1085,6 +1122,7 @@ impl Shell {
             Some((_, OverlayView::Worktrees(v))) => v.read(cx).focus(cx),
             Some((_, OverlayView::OutputStyle(v))) => v.read(cx).focus(cx),
             Some((_, OverlayView::Mobile(v))) => v.read(cx).focus(cx),
+            Some((_, OverlayView::Cost(v))) => v.read(cx).focus(cx),
             None => return,
         };
         window.focus(&focus, cx);
@@ -1202,6 +1240,14 @@ pub(crate) fn element(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
             v.update(cx, |v, cx| v.set_theme(theme, cx));
             Some(v.clone().into_any_element())
         }
+        Some((_, OverlayView::Cost(v))) => {
+            let facts = shell.cost_facts(cx);
+            v.update(cx, |v, cx| {
+                v.set_theme(theme, cx);
+                v.set_facts(facts, cx);
+            });
+            Some(v.clone().into_any_element())
+        }
         None => None,
     }
 }
@@ -1233,6 +1279,88 @@ pub fn status_facts_of(s: &ChatState) -> StatusFacts {
             drift_to: a.drift_to,
         }),
     }
+}
+
+/// The cost overlay's facts off a chat's state (`ChatSurface.tsx:2288-2294`,
+/// `:3027-3035`): usage, model, planUsage, account (falling back to the
+/// persisted pin in `session.sessions`), accountsConfigured, sessionId.
+pub fn cost_facts_of(s: &ChatState) -> CostFacts {
+    let usage = SessionUsage::from_json(&s.usage);
+    let model = s
+        .model
+        .as_str()
+        .filter(|m| !m.is_empty())
+        .map(str::to_owned);
+    let plan_usage = PlanRateLimits::from_json(&s.plan_usage);
+    let account = cost_account_of(s);
+    let accounts_configured = if s.accounts_configured.is_finite() && s.accounts_configured > 0.0 {
+        s.accounts_configured as usize
+    } else {
+        0
+    };
+    CostFacts {
+        usage,
+        model,
+        plan_usage,
+        account,
+        accounts_configured,
+        session_id: s.session_id.clone(),
+    }
+}
+
+fn cost_account_of(s: &ChatState) -> Option<CostAccount> {
+    if let Some(obj) = s.account.as_ref().and_then(serde_json::Value::as_object) {
+        let id = obj
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let label = obj
+            .get("label")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        if !label.is_empty() || !id.is_empty() {
+            let drift_from_active = obj
+                .get("driftFromActive")
+                .and_then(serde_json::Value::as_object)
+                .map(|d| AccountRef {
+                    id: d
+                        .get("id")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    label: d
+                        .get("label")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                });
+            return Some(CostAccount {
+                id,
+                label,
+                drift_from_active,
+            });
+        }
+    }
+    let sid = s.session_id.as_deref()?;
+    let row = s
+        .sessions
+        .iter()
+        .find(|r| r.get("id").and_then(serde_json::Value::as_str) == Some(sid))?;
+    let id = row
+        .get("accountId")
+        .and_then(serde_json::Value::as_str)
+        .filter(|v| !v.is_empty())?;
+    let label = row
+        .get("accountLabel")
+        .and_then(serde_json::Value::as_str)
+        .filter(|v| !v.is_empty())?;
+    Some(CostAccount {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        drift_from_active: None,
+    })
 }
 
 /// Extracts searchable entries from a mounted `TranscriptView` (U10b2).

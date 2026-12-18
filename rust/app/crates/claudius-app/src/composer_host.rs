@@ -44,9 +44,9 @@
 //! show (`voice.supported`). [`sync_composer_host`] wires both each render.
 //!
 //! Named seams (nothing visible yet, the request is kept for tests):
-//! the overlays U10b hasn't built (`cost`, `status`, `rename`,
-//! `worktrees`, `output-style`, `mobile`; U10b1 built `context`, `skills`
-//! and `diff`) and a page
+//! any unknown overlay name (all ChatSurface overlays are now built:
+//! `context`, `skills`, `diff`, `transcript`, `status`, `rename`,
+//! `worktrees`, `output-style`, `mobile`, `cost`) and a page
 //! that isn't a download (none today; `/export` with nothing to fetch it
 //! over).
 
@@ -491,9 +491,8 @@ impl Shell {
                 }
             }
             Host::Copy(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-            // The context, skills, diff, transcript (U10b1/U10b2) and
-            // status, rename, worktrees, output-style, mobile (U10d1)
-            // overlays; `cost` stays a seam until U10d2.
+            // All ChatSurface overlays (`context`, `skills`, `diff`, `transcript`,
+            // `status`, `rename`, `worktrees`, `output-style`, `mobile`, `cost`).
             Host::Overlay(name) => {
                 if !self.open_named_overlay(name, window, cx) {
                     self.slash.seams.push(Seam::Overlay(name))

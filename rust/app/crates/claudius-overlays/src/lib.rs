@@ -31,6 +31,7 @@
 //! registry, claudius-app's `tests/palette_golden.rs`).
 
 pub mod context;
+pub mod cost;
 pub mod data;
 pub mod diff;
 pub mod fixture;
@@ -52,6 +53,7 @@ pub use data::{OverlayData, OverlaySources, TransportOverlayData};
 pub use fixture::FixtureOverlayData;
 pub use view::OverlayEvent;
 pub use view::context::ContextOverlayView;
+pub use view::cost::{CostEvent, CostOverlayView};
 pub use view::diff::DiffOverlayView;
 pub use view::frame::{Dismiss, Overlay};
 pub use view::help::{HelpEvent, HelpOverlayView};

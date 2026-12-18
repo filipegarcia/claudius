@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# `CostOverlay`'s `fmtResetsAt` / `fmtAsOf` local timestamps (U10d2).
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Accessibility (U22h): `pressable` controls, `A11yExtra` (modal), the probe.
 claudius-a11y.workspace = true
 # `String(n)` (ECMAScript `Number::toString`) for the token counts (U10b1).

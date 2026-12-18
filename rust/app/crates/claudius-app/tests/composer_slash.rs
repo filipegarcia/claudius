@@ -12,7 +12,6 @@
 
 use std::sync::Arc;
 
-use claudius_app::composer_host::Seam;
 use claudius_app::data::ShellData;
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::nav::FocusLevel;
@@ -213,24 +212,20 @@ fn theme_light_fixes_the_appearance() {
 }
 
 #[test]
-fn an_overlay_not_built_yet_reaches_its_seam() {
+fn bare_advisor_without_rail_card_is_a_noop() {
     let mut app = app();
     let (shell, _fx, cx) = open(&mut app);
-    send(&shell, cx, "/cost");
     // A bare `/advisor` opens the rail card's picker (U09d); over the
     // fixture no card is mounted, so no one listens.
     send(&shell, cx, "/advisor");
-    assert_eq!(
-        cx.read(|cx| shell.read(cx).slash_seams().to_vec()),
-        [Seam::Overlay("cost")]
-    );
+    assert!(cx.read(|cx| shell.read(cx).slash_seams().is_empty()));
     assert_eq!(cx.read(|cx| shell.read(cx).overlay_kind()), None);
     assert!(cx.debug_bounds("model-picker-panel").is_none());
 }
 
-/// `/context`, `/skill-doctor`, `/skills`, `/diff` (U10b1) and `/status`,
-/// `/rename`, `/worktrees`, `/output-style`, `/mobile` (U10d1) open their
-/// overlays, no longer seams; Escape closes each.
+/// `/context`, `/skill-doctor`, `/skills`, `/diff` (U10b1), `/status`,
+/// `/rename`, `/worktrees`, `/output-style`, `/mobile` (U10d1), and `/cost`
+/// (U10d2) open their overlays, no longer seams; Escape closes each.
 #[test]
 fn the_context_skills_and_diff_overlays_open() {
     let mut app = app();
@@ -249,6 +244,7 @@ fn the_context_skills_and_diff_overlays_open() {
             "output-style-overlay",
         ),
         ("/mobile", OverlayKind::Mobile, "mobile-overlay"),
+        ("/cost", OverlayKind::Cost, "cost-overlay"),
     ] {
         send(&shell, cx, cmd);
         assert_eq!(

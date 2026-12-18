@@ -24,6 +24,7 @@ struct SlashAnswers {
     styles: Fetched,
     set_style: Option<Fetched>,
     worktrees: Fetched,
+    usage_behaviors: Fetched,
 }
 
 struct SlashFx {
@@ -48,6 +49,7 @@ impl SlashFx {
                 }))),
                 set_style: None,
                 worktrees: Ok(Reply::json_ok(&demo_worktrees())),
+                usage_behaviors: Ok(Reply::json_ok(&json!({ "behaviors": null }))),
             },
             requests: Vec::new(),
             held: Vec::new(),
@@ -113,6 +115,11 @@ impl FixtureOverlayData {
         self.slash.lock().unwrap().answers.worktrees = answer;
     }
 
+    /// What the usage-behaviors GET answers.
+    pub fn set_usage_behaviors(&self, answer: Fetched) {
+        self.slash.lock().unwrap().answers.usage_behaviors = answer;
+    }
+
     /// Holds every output-style / worktrees reply from now on until
     /// [`Self::release`].
     pub fn hold(&self, on: bool) {
@@ -160,6 +167,7 @@ impl FixtureOverlayData {
                 }
             },
             OverlayRequest::Worktrees { .. } => fx.answers.worktrees.clone(),
+            OverlayRequest::UsageBehaviors { .. } => fx.answers.usage_behaviors.clone(),
         };
         fx.requests.push(req);
         if fx.hold {
@@ -219,6 +227,12 @@ impl OverlayData for FixtureOverlayData {
     fn worktrees(&self, cwd: &str) -> BoxFuture<'static, Fetched> {
         self.answer_slash(OverlayRequest::Worktrees {
             cwd: cwd.to_owned(),
+        })
+    }
+
+    fn usage_behaviors(&self, session_id: &str) -> BoxFuture<'static, Fetched> {
+        self.answer_slash(OverlayRequest::UsageBehaviors {
+            session_id: session_id.to_owned(),
         })
     }
 }
