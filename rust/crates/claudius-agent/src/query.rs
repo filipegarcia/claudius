@@ -964,9 +964,11 @@ impl QueryHandle {
     }
 
     pub async fn set_model(&self, model: Option<&str>) -> Result<(), AgentError> {
-        self.request(json!({"subtype": "set_model", "model": model}))
-            .await
-            .map(|_| ())
+        let mut req = json!({"subtype": "set_model"});
+        if let Some(m) = model {
+            req["model"] = json!(m);
+        }
+        self.request(req).await.map(|_| ())
     }
 
     pub async fn set_max_thinking_tokens(

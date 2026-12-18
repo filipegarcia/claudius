@@ -496,6 +496,42 @@ async fn canned_control_responses_and_control_log() {
 }
 
 #[tokio::test]
+async fn set_model_omits_model_key_when_none() {
+    let log = tempfile::NamedTempFile::new().unwrap();
+    let q = Query::spawn(with_env(
+        base_options(),
+        &[("FAKE_CLAUDE_CONTROL_LOG", log.path().display().to_string())],
+    ))
+    .await
+    .unwrap();
+    let h = q.handle();
+    h.set_model(None).await.unwrap();
+    h.set_model(Some("claude-sonnet-4-5")).await.unwrap();
+    h.close().await;
+
+    let set_model_requests: Vec<Value> = std::fs::read_to_string(log.path())
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .filter(|m| m["request"]["subtype"] == "set_model")
+        .map(|m| m["request"].clone())
+        .collect();
+    assert_eq!(
+        set_model_requests,
+        vec![
+            json!({"subtype": "set_model"}),
+            json!({"subtype": "set_model", "model": "claude-sonnet-4-5"}),
+        ]
+    );
+    assert!(
+        !set_model_requests[0]
+            .as_object()
+            .unwrap()
+            .contains_key("model")
+    );
+}
+
+#[tokio::test]
 async fn scripted_control_overrides_errors_and_emits() {
     let script = json!({
         "control": {
