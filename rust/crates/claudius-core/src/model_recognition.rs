@@ -448,6 +448,31 @@ pub fn warning_for_cwd(
     let Some(model) = model.filter(|m| !m.is_empty()) else {
         return Ok(None);
     };
+    let (env, merged) = merge_layers(cwd, process_env)?;
+    unknown_model_warning(Some(model), models, &env, Some(&merged))
+}
+
+/// [`warning_for_cwd`] of the value `setModel` got as it came (U21c1a: the
+/// route hands over any JSON value). `if (!model) return null` lets only a
+/// truthy one through; a truthy non-string still merges the settings (so a
+/// `null` layer throws), then `unknownModelWarning`'s `typeof model !==
+/// "string"` answers `null`.
+pub fn warning_for_cwd_value(
+    cwd: &str,
+    model: Option<&Value>,
+    models: Option<&Value>,
+    process_env: JsObject,
+) -> Result<Option<String>, Thrown> {
+    match model {
+        Some(Value::String(m)) => warning_for_cwd(cwd, Some(m), models, process_env),
+        Some(m) if js::truthy(m) => merge_layers(cwd, process_env).map(|_| None),
+        _ => Ok(None),
+    }
+}
+
+/// `unrecognizedModelWarningFor`'s merge: `(env, settings)`, or the throw of
+/// a literal `null` layer.
+fn merge_layers(cwd: &str, process_env: JsObject) -> Result<(JsObject, JsObject), Thrown> {
     let layers = [Scope::User, Scope::Project, Scope::Local]
         .map(|scope| settings::read_settings_raw(scope, cwd).unwrap_or_default());
     let mut merged = JsObject::default();
@@ -464,7 +489,7 @@ pub fn warning_for_cwd(
             env.assign(&settings::spread(layer_env));
         }
     }
-    unknown_model_warning(Some(model), models, &env, Some(&merged))
+    Ok((env, merged))
 }
 
 #[cfg(test)]

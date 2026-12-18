@@ -138,14 +138,15 @@ fn a_chat_command_switch_to_an_unknown_id_warns_on_the_reply_and_the_broadcast()
         text("gwmodel1", "1m").replace("\\\"", "\"")
     );
 
-    // A `[1m]`-tagged id honours the 1M opt-in; an empty id resets; a picker
-    // switch never warns.
+    // A `[1m]`-tagged id honours the 1M opt-in; an empty id is passed on as
+    // is (the TS `setModel("")`, U21c1a) and an absent one resets, neither
+    // warning; a picker switch never warns.
     for (body, model) in [
         (
             json!({"model": "my-gateway-model[1m]", "source": "chat_command"}),
             json!("my-gateway-model[1m]"),
         ),
-        (json!({"model": "", "source": "chat_command"}), Value::Null),
+        (json!({"model": "", "source": "chat_command"}), json!("")),
         (json!({"source": "chat_command"}), Value::Null),
         (
             json!({"model": "my-gateway-model"}),

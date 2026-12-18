@@ -129,8 +129,12 @@ fn ok(v: Value) -> Response {
 /// A 200 whose body is `JSON.stringify(v)`: for bodies built from parsed
 /// CLI data, which JS re-prints (number forms, array-index keys first).
 fn js_ok(v: &Value) -> Response {
+    js_json(StatusCode::OK, v)
+}
+/// [`js_ok`] with another status.
+fn js_json(status: StatusCode, v: &Value) -> Response {
     (
-        StatusCode::OK,
+        status,
         [(header::CONTENT_TYPE, "application/json")],
         claudius_agent::js::stringify(v),
     )
@@ -778,37 +782,39 @@ async fn mode_get(State(app): State<AppState>, Path(id): Path<String>) -> Respon
     ok(json!({"mode": s.permission_mode()}))
 }
 
-/// `POST /:id/model` `{model?, source?}`. CC 2.1.316: a chat-command switch
-/// to an id the engine won't recognize answers with the warning too
-/// (`unrecognizedModelWarning`, `unrecognizedModelWarningId`, after `ok` and
-/// `model`), so the tab that typed `/model <id>` shows it whichever of the
-/// reply and the `model_changed` broadcast lands first.
+/// `POST /:id/model` `{model?, source?}`. `body?.model ?? undefined` goes to
+/// `setModel` as it came (U21c1a): `""` and a non-string (`5`, `true`, `[]`,
+/// `{}`) are switches to that value, not a reset, and the reply hands it
+/// back (`result.model ?? null`, JS number text). A body that isn't JSON is
+/// Next's empty 500; one that isn't an object has no `model` (a reset).
+/// CC 2.1.316: a chat-command switch to an id the engine won't recognize
+/// answers with the warning too (`unrecognizedModelWarning`,
+/// `unrecognizedModelWarningId`, after `ok` and `model`), so the tab that
+/// typed `/model <id>` shows it whichever of the reply and the
+/// `model_changed` broadcast lands first.
 async fn model_post(State(app): State<AppState>, Path(id): Path<String>, body: Bytes) -> Response {
     let Some(s) = session(&app, &id) else {
         return not_found();
     };
     let b = tri!(JsonBody::strict(&body));
-    let model = b["model"]
-        .as_str()
-        .filter(|m| !m.is_empty())
-        .map(str::to_owned);
+    let model = b.get("model").filter(|m| !m.is_null()).cloned();
     let source = if b["source"] == "chat_command" {
         "chat_command"
     } else {
         "picker"
     };
-    match s.set_model(model, source).await {
+    match s.set_model_value(model, source).await {
         Ok(switched) => {
             let mut out = json!({"ok": true, "model": switched.model});
             if let Some(w) = switched.warning {
                 out["unrecognizedModelWarning"] = json!(w.text);
                 out["unrecognizedModelWarningId"] = json!(w.id);
             }
-            ok(out)
+            js_ok(&out)
         }
-        Err(SetModelError::Refused { error, model }) => json(
+        Err(SetModelError::Refused { error, model }) => js_json(
             StatusCode::CONFLICT,
-            json!({"ok": false, "error": error, "model": model}),
+            &json!({"ok": false, "error": error, "model": model}),
         ),
         Err(SetModelError::Thrown(e)) => {
             tracing::error!(target: log::API, "[api/sessions/model] POST threw: {e}");

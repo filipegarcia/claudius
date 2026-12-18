@@ -4702,3 +4702,77 @@ async fn a_stop_while_idle_holds_nothing() {
     until(&mut sub, |e| assistant_text(e) == Some("echo:left over")).await;
     f.mgr.remove(&id).await;
 }
+
+/// U21c1a: `setModel` keeps a model that isn't a string as it came (what
+/// `this.model` hands back), its printed text for the readers that take a
+/// string (a falsy one reads `""`, as at create), and no catalog row for the
+/// auto checks; the engine's own switches (a `PostModelSwitch` fallback, a
+/// chat `/model` echo) replace it with their string.
+#[tokio::test]
+async fn a_model_that_is_not_a_string_is_kept_until_another_switch_replaces_it() {
+    let script = json!({"turns": [
+        {"match": "fallback-now", "steps": [
+            {"$control": {"subtype": "hook_callback", "callback_id": "$HOOK:PostModelSwitch",
+                "input": {"hook_event_name": "PostModelSwitch", "source": "auto",
+                          "from_model": "x", "to_model": "fallback-model"}}},
+        ]},
+        {"match": "chat-now", "steps": [
+            {"type": "system", "subtype": "local_command_output", "content": "Set model to chat-model"},
+        ]},
+    ]});
+    let f = fixture_with(&[("FAKE_CLAUDE_SCRIPT", script.to_string())]);
+    let s = f.create(SessionOptions::default()).await;
+    let mut sub = s.subscribe(None, None);
+    until(&mut sub, |e| {
+        e["type"] == "sdk" && e["message"]["subtype"] == "init"
+    })
+    .await;
+    for (raw, text) in [
+        (json!(5), Some("5")),
+        (json!(0), Some("")),
+        (json!(false), Some("")),
+        (json!(true), Some("true")),
+        (json!([]), Some("")),
+        (json!(["a", 1]), Some("a,1")),
+        (json!({"toString": 1}), None),
+    ] {
+        let switched = s
+            .set_model_value(Some(raw.clone()), "picker")
+            .await
+            .unwrap();
+        assert_eq!(switched.model, raw);
+        assert_eq!(s.model_value(), raw);
+        assert_eq!(s.model().as_deref(), text, "{raw}");
+        assert_eq!(s.effective_model().as_deref(), Some(""), "{raw}");
+    }
+    // A string is kept as is; a reset falls back to what the SDK resolved.
+    s.set_model_value(Some(json!("")), "picker").await.unwrap();
+    assert_eq!(
+        (s.model_value(), s.effective_model()),
+        (json!(""), Some(String::new()))
+    );
+    s.set_model_value(None, "picker").await.unwrap();
+    assert_eq!(
+        (s.model_value(), s.effective_model()),
+        (Value::Null, Some("fake-model".into()))
+    );
+
+    s.set_model_value(Some(json!(5)), "picker").await.unwrap();
+    s.send_input("fallback-now", &[], SendOptions::default());
+    until(&mut sub, |e| {
+        e["type"] == "model_changed" && e["source"] == "auto"
+    })
+    .await;
+    assert_eq!(s.model_value(), json!("fallback-model"));
+    assert_eq!(s.effective_model().as_deref(), Some("fallback-model"));
+    until(&mut sub, is("turn_status")).await;
+
+    s.set_model_value(Some(json!([1])), "picker").await.unwrap();
+    s.send_input("chat-now", &[], SendOptions::default());
+    until(&mut sub, |e| {
+        e["type"] == "model_changed" && e["source"] == "chat_command"
+    })
+    .await;
+    assert_eq!(s.model_value(), json!("chat-model"));
+    assert_eq!(s.effective_model().as_deref(), Some("chat-model"));
+}

@@ -251,7 +251,13 @@ struct State {
     /// sessions see the user's name instead of a generated one
     /// (`flushPendingTitleMirror`).
     pending_title_mirror: Option<String>,
+    /// `this.model` as the text the SDK would print it as (a falsy value
+    /// reads `""`), which every Rust reader of the model takes.
     model: Option<String>,
+    /// `this.model` itself when it isn't a string: the create body's
+    /// (S27d) or `setModel`'s (U21c1a), handed back as it came by
+    /// [`State::model_value`]. Cleared by every other model write.
+    model_raw: Option<Value>,
     sdk_model: Option<String>,
     permission_mode: String,
     /// `permissionModeSeq`: bumped on every `permission_mode` write after
@@ -404,6 +410,26 @@ struct State {
 }
 
 impl State {
+    /// `this.model` as JS holds it: the raw value when it isn't a string,
+    /// else the string, `Null` for none (`undefined`).
+    fn model_value(&self) -> Value {
+        match (&self.model_raw, &self.model) {
+            (Some(raw), _) => raw.clone(),
+            (None, Some(m)) => Value::String(m.clone()),
+            (None, None) => Value::Null,
+        }
+    }
+
+    /// `this.model ?? this.sdkModel` as the catalog lookups take it. A model
+    /// that isn't a string reads `""`: `findModelInfo`'s `===` matches no
+    /// row for it (its text could), and an empty id has none either.
+    fn effective_model(&self) -> Option<String> {
+        if self.model_raw.is_some() {
+            return Some(String::new());
+        }
+        self.model.clone().or_else(|| self.sdk_model.clone())
+    }
+
     /// `this.agent ? { agent } : {}`: an empty name counts as none.
     fn truthy_agent(&self) -> Option<&str> {
         self.agent.as_deref().filter(|a| !a.is_empty())
@@ -1494,10 +1520,11 @@ pub struct PermissionModeRefusal {
 
 /// What `setModel` resolves to on success: `{ok: true, model}`, plus
 /// `{unrecognizedModelWarning, unrecognizedModelWarningId}` when the switch
-/// warned (CC 2.1.316).
+/// warned (CC 2.1.316). `model` is the value it got, as it came (`Null`:
+/// `undefined`, a reset).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelSwitched {
-    pub model: Option<String>,
+    pub model: Value,
     pub warning: Option<UnrecognizedModelWarning>,
 }
 
@@ -1514,11 +1541,9 @@ pub struct UnrecognizedModelWarning {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SetModelError {
     /// `{ok: false, error, model}`: the engine refused the switch; `model`
-    /// is the one still in use. The route answers 409.
-    Refused {
-        error: String,
-        model: Option<String>,
-    },
+    /// is the one still in use (`this.model` as it is, `Null` for none).
+    /// The route answers 409.
+    Refused { error: String, model: Value },
     /// A throw out of `setModel` (after the engine took the switch, before
     /// the broadcast); the route answers Next's empty 500.
     Thrown(String),
@@ -1609,6 +1634,7 @@ impl Session {
         let (sub_count, _) = watch::channel(0usize);
         let state = State {
             model: opts.model.clone(),
+            model_raw: opts.odd.model.clone(),
             agent: opts.agent.clone(),
             permission_mode: mode,
             tips: events::DEFAULT_TIPS.clone(),
@@ -1684,7 +1710,7 @@ impl Session {
         self.with(|st| st.agent.clone())
     }
     pub fn effective_model(&self) -> Option<String> {
-        self.with(|st| st.model.clone().or_else(|| st.sdk_model.clone()))
+        self.with(|st| st.effective_model())
     }
     pub fn title(&self) -> Option<String> {
         self.with(|st| st.title.clone())
@@ -2594,7 +2620,10 @@ impl Session {
         {
             return;
         }
-        self.with(|st| st.model = Some(to.to_owned()));
+        self.with(|st| {
+            st.model = Some(to.to_owned());
+            st.model_raw = None;
+        });
         let off = self
             .leave_auto_if_model_unsupported(Some(to), None, false)
             .await;
@@ -2998,7 +3027,10 @@ impl Session {
         if let Some(new_model) = chat_model
             && self.model().as_deref() != Some(new_model.as_str())
         {
-            self.with(|st| st.model = Some(new_model.clone()));
+            self.with(|st| {
+                st.model = Some(new_model.clone());
+                st.model_raw = None;
+            });
             let off = self
                 .leave_auto_if_model_unsupported(Some(&new_model), None, false)
                 .await;
@@ -3164,8 +3196,14 @@ impl Session {
                 let _ = tx.send(ready);
             }
             let _ = tx.send(json!({"type": "mode_changed", "mode": st.permission_mode}));
-            if let Some(m) = st.model.clone().or_else(|| st.sdk_model.clone()) {
-                let _ = tx.send(json!({"type": "model_changed", "model": m, "source": "sdk"}));
+            // `this.model ?? this.sdkModel`, re-emitted when truthy: the raw
+            // value a switch stored (`5`, `[]`), and none for `""` / `0`.
+            let model = match st.model_value() {
+                Value::Null => st.sdk_model.clone().map_or(Value::Null, Value::String),
+                m => m,
+            };
+            if js::truthy(&model) {
+                let _ = tx.send(json!({"type": "model_changed", "model": model, "source": "sdk"}));
             }
             if let Some(e) = &st.applied_effort {
                 let _ = tx.send(json!({"type": "effort_applied", "effort": e}));
@@ -4321,34 +4359,71 @@ impl Session {
         }
     }
 
-    /// `setModel(model, source)`.
+    /// `setModel(model, source)` with a string id (`None`: `undefined`, a
+    /// reset): [`Session::set_model_value`].
     pub async fn set_model(
         &self,
         model: Option<String>,
         source: &str,
     ) -> Result<ModelSwitched, SetModelError> {
-        let previous = self.model();
-        if let Some(h) = self.handle()
-            && let Err(e) = h.set_model(model.as_deref()).await
-        {
-            return Err(SetModelError::Refused {
-                error: e.to_string(),
-                model: previous,
-            });
+        self.set_model_value(model.map(Value::String), source).await
+    }
+
+    /// `setModel(model, source)` with `model` as the route got it (`body?.model
+    /// ?? undefined`, U21c1a): any JSON value, `None` for `undefined`. TS never
+    /// looks at its type, so it goes as it came to the engine's `set_model`
+    /// request (`JSON.stringify` leaves out an `undefined` one), `this.model`,
+    /// the sessions row (bound as better-sqlite3 binds it), the sticky user
+    /// settings (`model || undefined`), the `model_changed` broadcast and the
+    /// result. Only a string can match a catalog row (`findModelInfo` uses
+    /// `===`), so the fast-mode diff and the auto check see none for any other
+    /// value, and only a truthy value reaches the warning's settings merge.
+    pub async fn set_model_value(
+        &self,
+        model: Option<Value>,
+        source: &str,
+    ) -> Result<ModelSwitched, SetModelError> {
+        let previous = self.model_value();
+        if let Some(h) = self.handle() {
+            let mut req = json!({"subtype": "set_model"});
+            if let Some(m) = &model {
+                req["model"] = m.clone();
+            }
+            if let Err(e) = h.request(req).await {
+                return Err(SetModelError::Refused {
+                    error: e.to_string(),
+                    model: previous,
+                });
+            }
         }
+        // `this.model = model`; the text form follows the create's reading
+        // (a falsy value reads `""`; no primitive form: none).
+        let text = create_options::string_option(model.as_ref()).unwrap_or(None);
         let title = self.with(|st| {
-            st.model = model.clone();
+            st.model = text;
+            st.model_raw = model.clone().filter(|m| !m.is_string() && !m.is_null());
             st.title.clone()
         });
-        let _ =
-            sessions_db::upsert_session(&self.id, &self.cwd, model.as_deref(), title.as_deref());
-        settings::persist_model_to_user_settings(&self.cwd, model.as_deref());
+        let _ = sessions_db::upsert_session_value(
+            &self.id,
+            &self.cwd,
+            model.as_ref(),
+            title.as_deref(),
+        );
+        settings::persist_model_value_to_user_settings(&self.cwd, model.as_ref());
         let models = match self.handle() {
             Some(h) => h.supported_models().await.ok(),
             None => None,
         };
+        // `model && previousModel && model !== previousModel`, then each
+        // looked up by `===`: two different non-empty strings.
+        let id = model
+            .as_ref()
+            .and_then(Value::as_str)
+            .filter(|m| !m.is_empty());
         let mut fast: Option<bool> = None;
-        if let (Some(ms), Some(m), Some(p)) = (&models, &model, &previous)
+        if let (Some(ms), Some(m), Some(p)) =
+            (&models, id, previous.as_str().filter(|p| !p.is_empty()))
             && m != p
         {
             let find = |id: &str| {
@@ -4374,9 +4449,12 @@ impl Session {
         }
         let off = match &models {
             Some(ms) => {
-                let target = model
-                    .clone()
-                    .or_else(|| self.with(|st| st.sdk_model.clone()));
+                // `model ?? this.sdkModel`: a non-string has no row.
+                let target = match &model {
+                    None => self.with(|st| st.sdk_model.clone()),
+                    Some(Value::String(m)) => Some(m.clone()),
+                    Some(_) => None,
+                };
                 self.leave_auto_if_model_unsupported(target.as_deref(), Some(ms), false)
                     .await
             }
@@ -4392,8 +4470,13 @@ impl Session {
                 Some(env) => JsObject::from_env(env.clone()),
                 None => JsObject::process_env(),
             };
-            model_recognition::warning_for_cwd(&self.cwd, model.as_deref(), models.as_ref(), env)
-                .map_err(|e| SetModelError::Thrown(e.to_string()))?
+            model_recognition::warning_for_cwd_value(
+                &self.cwd,
+                model.as_ref(),
+                models.as_ref(),
+                env,
+            )
+            .map_err(|e| SetModelError::Thrown(e.to_string()))?
         } else {
             None
         }
@@ -4404,7 +4487,7 @@ impl Session {
         // TS's `model: undefined` (a reset to the default) is left out.
         let mut ev = json!({"type": "model_changed"});
         if let Some(m) = &model {
-            ev["model"] = json!(m);
+            ev["model"] = m.clone();
         }
         ev["source"] = json!(source);
         if let Some(f) = fast {
@@ -4431,11 +4514,14 @@ impl Session {
                 "previousAdvisor": previous_advisor,
             });
             if let Some(m) = &model {
-                ev["newModel"] = json!(m);
+                ev["newModel"] = m.clone();
             }
             self.broadcast(ev);
         }
-        Ok(ModelSwitched { model, warning })
+        Ok(ModelSwitched {
+            model: model.unwrap_or(Value::Null),
+            warning,
+        })
     }
 
     /// `setAdvisorModel` — mid-session apply via the flag-settings layer.

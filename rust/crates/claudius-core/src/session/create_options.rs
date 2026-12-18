@@ -62,7 +62,7 @@ fn flag(v: Option<&Value>) -> Option<bool> {
 /// read tests before printing it, so `""` (the one text that fails that test)
 /// stands in. `Err` for a value with no primitive form (an object whose own
 /// `toString` isn't callable): TS throws where it prints it.
-fn string_option(v: Option<&Value>) -> Result<Option<String>, NoPrimitive> {
+pub(super) fn string_option(v: Option<&Value>) -> Result<Option<String>, NoPrimitive> {
     match v {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => Ok(Some(s.clone())),
@@ -237,17 +237,10 @@ fn same_text(raw: &Value, text: Option<&str>) -> bool {
 
 impl Session {
     /// `session.model` as the create route hands it back: the body's own
-    /// value while the session still runs the model it named, `Null` (an
-    /// omitted key) for no model at all.
+    /// value while the session still runs the model it named (a later
+    /// `setModel`'s, U21c1a), `Null` (an omitted key) for no model at all.
     pub fn model_value(&self) -> Value {
-        let text = self.model();
-        match &self.opts.odd.model {
-            Some(raw) if same_text(raw, text.as_deref()) => raw.clone(),
-            _ => match text {
-                Some(t) => json!(t),
-                None => Value::Null,
-            },
-        }
+        self.with(|st| st.model_value())
     }
 
     /// `{type: "ready", sessionId, …(agent ? {agent} : {}), …(fallbackModel ?

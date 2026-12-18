@@ -270,23 +270,42 @@ pub fn write_settings_value(
 /// or write failure is logged and skipped
 /// ([`try_persist_model_to_user_settings`]).
 pub fn persist_model_to_user_settings(cwd: &str, model: Option<&str>) {
-    if let Err(e) = try_persist_model_to_user_settings(cwd, model) {
+    persist_model_value_to_user_settings(cwd, model.map(|m| Value::String(m.to_owned())).as_ref());
+}
+
+/// [`persist_model_to_user_settings`] of the value `setModel` got as it came
+/// (`POST /:id/model` hands over any JSON value, U21c1a).
+pub fn persist_model_value_to_user_settings(cwd: &str, model: Option<&Value>) {
+    if let Err(e) = try_persist_model_value_to_user_settings(cwd, model) {
         tracing::error!(target: crate::log::SESSION, "[session.persistModelToUserSettings] write failed: {e}");
     }
 }
 
-/// The body of `persistModelToUserSettings`'s `try`: set (or, for `None`
-/// or `""`, remove) `model`, skipping the write when it already matches.
-/// `Err` is what TS logs: the read or write error, or the `TypeError` of
-/// reading `model` off a `null` file.
+/// [`try_persist_model_value_to_user_settings`] of a string id (`None`:
+/// `undefined`).
 pub fn try_persist_model_to_user_settings(cwd: &str, model: Option<&str>) -> Result<(), String> {
+    try_persist_model_value_to_user_settings(
+        cwd,
+        model.map(|m| Value::String(m.to_owned())).as_ref(),
+    )
+}
+
+/// The body of `persistModelToUserSettings`'s `try`: `desired = model ||
+/// undefined`, so a truthy value is written as it came (`5`, `true`, `[]`,
+/// `{}`) and a falsy one (`None`, `""`, `0`, `false`) removes `model`; the
+/// write is skipped when `current.model === desired` (an object or array
+/// never is). `Err` is what TS logs: the read or write error, or the
+/// `TypeError` of reading `model` off a `null` file.
+pub fn try_persist_model_value_to_user_settings(
+    cwd: &str,
+    model: Option<&Value>,
+) -> Result<(), String> {
     let Some(mut current) = read_settings_js(Scope::User, cwd).map_err(|e| e.to_string())? else {
         return Err(null_property_error("model"));
     };
-    // `current.model === (model || undefined)`.
-    let desired = model.filter(|m| !m.is_empty());
+    let desired = model.filter(|m| js::truthy(m));
     let unchanged = match desired {
-        Some(m) => current.get("model").and_then(Value::as_str) == Some(m),
+        Some(m) => crate::workspaces::strict_eq(current.get("model"), m),
         None => !current.contains_key("model"),
     };
     if unchanged {
@@ -294,7 +313,7 @@ pub fn try_persist_model_to_user_settings(cwd: &str, model: Option<&str>) -> Res
     }
     match desired {
         Some(m) => {
-            current.insert("model".into(), Value::String(m.to_owned()));
+            current.insert("model".into(), m.clone());
         }
         None => {
             current.shift_remove("model");

@@ -1,0 +1,1786 @@
+{
+ "sdkVersion": "0.3.327",
+ "script": {
+  "init": {
+   "model": "no-auto"
+  },
+  "initialize": {
+   "models": [
+    {
+     "value": "start-model",
+     "displayName": "Start",
+     "supportsFastMode": true
+    },
+    {
+     "value": "no-fast",
+     "displayName": "No Fast",
+     "supportsFastMode": false
+    },
+    {
+     "value": "no-auto",
+     "displayName": "No Auto",
+     "supportsAutoMode": false
+    }
+   ]
+  },
+  "control": {
+   "set_model": {
+    "$sequence": [
+     {
+      "$response": {}
+     },
+     {
+      "$error": "Model refused by the fake CLI"
+     }
+    ]
+   }
+  }
+ },
+ "cases": [
+  {
+   "name": "no model key",
+   "body": "{}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":null}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model"
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"no-auto\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{}\n",
+   "modeAfter": "default",
+   "then": {
+    "mode": "auto",
+    "status": 200,
+    "reply": "{\"ok\":true,\"mode\":\"default\"}",
+    "modeAfter": "default"
+   }
+  },
+  {
+   "name": "null model",
+   "body": "{\"model\":null}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":null}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model"
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"no-auto\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "empty model",
+   "body": "{\"model\":\"\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":\"\"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": ""
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":\"\",\"source\":\"picker\"}"
+   ],
+   "resubscribe": null,
+   "dbAfter": {
+    "model": "",
+    "type": "text"
+   },
+   "settingsAfter": "{}\n",
+   "modeAfter": "default",
+   "then": {
+    "mode": "auto",
+    "status": 200,
+    "reply": "{\"ok\":true,\"mode\":\"auto\"}",
+    "modeAfter": "auto"
+   }
+  },
+  {
+   "name": "number model",
+   "body": "{\"model\":5}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":5}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": 5
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":5,\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":5,\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "5.0",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": 5\n}\n",
+   "modeAfter": "default",
+   "then": {
+    "mode": "auto",
+    "status": 200,
+    "reply": "{\"ok\":true,\"mode\":\"auto\"}",
+    "modeAfter": "auto"
+   }
+  },
+  {
+   "name": "number model written with a fraction",
+   "body": "{\"model\":5.0}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":5}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": 5
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":5,\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":5,\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "5.0",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": 5\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "zero model",
+   "body": "{\"model\":0}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":0}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": 0
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":0,\"source\":\"picker\"}"
+   ],
+   "resubscribe": null,
+   "dbAfter": {
+    "model": "0.0",
+    "type": "text"
+   },
+   "settingsAfter": "{}\n",
+   "modeAfter": "default",
+   "then": {
+    "mode": "auto",
+    "status": 200,
+    "reply": "{\"ok\":true,\"mode\":\"auto\"}",
+    "modeAfter": "auto"
+   }
+  },
+  {
+   "name": "true model",
+   "body": "{\"model\":true}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":true}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": true
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":true,\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":true,\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": true\n}\n",
+   "modeAfter": "default",
+   "then": {
+    "mode": "auto",
+    "status": 200,
+    "reply": "{\"ok\":true,\"mode\":\"auto\"}",
+    "modeAfter": "auto"
+   }
+  },
+  {
+   "name": "false model",
+   "body": "{\"model\":false}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":false}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": false
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":false,\"source\":\"picker\"}"
+   ],
+   "resubscribe": null,
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "object model",
+   "body": "{\"model\":{}}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":{}}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": {}
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":{},\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":{},\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": {}\n}\n",
+   "modeAfter": "default",
+   "then": {
+    "mode": "auto",
+    "status": 200,
+    "reply": "{\"ok\":true,\"mode\":\"auto\"}",
+    "modeAfter": "auto"
+   }
+  },
+  {
+   "name": "empty array model",
+   "body": "{\"model\":[]}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":[]}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": []
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":[],\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":[],\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": []\n}\n",
+   "modeAfter": "default",
+   "then": {
+    "mode": "auto",
+    "status": 200,
+    "reply": "{\"ok\":true,\"mode\":\"auto\"}",
+    "modeAfter": "auto"
+   }
+  },
+  {
+   "name": "one-id array model",
+   "body": "{\"model\":[\"no-fast\"]}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":[\"no-fast\"]}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": [
+      "no-fast"
+     ]
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":[\"no-fast\"],\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":[\"no-fast\"],\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "no-fast",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": [\n    \"no-fast\"\n  ]\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "array naming a model without auto",
+   "body": "{\"model\":[\"no-auto\"]}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":[\"no-auto\"]}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": [
+      "no-auto"
+     ]
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":[\"no-auto\"],\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":[\"no-auto\"],\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "no-auto",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": [\n    \"no-auto\"\n  ]\n}\n",
+   "modeAfter": "default",
+   "then": {
+    "mode": "auto",
+    "status": 200,
+    "reply": "{\"ok\":true,\"mode\":\"auto\"}",
+    "modeAfter": "auto"
+   }
+  },
+  {
+   "name": "two-id array model",
+   "body": "{\"model\":[\"a\",\"b\"]}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":[\"a\",\"b\"]}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": [
+      "a",
+      "b"
+     ]
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":[\"a\",\"b\"],\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":[\"a\",\"b\"],\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": [\n    \"a\",\n    \"b\"\n  ]\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "catalog id",
+   "body": "{\"model\":\"no-fast\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":\"no-fast\"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": "no-fast"
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":\"no-fast\",\"source\":\"picker\",\"fastModeNowSupported\":false}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"no-fast\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "no-fast",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"no-fast\"\n}\n",
+   "modeAfter": "default",
+   "then": {
+    "mode": "auto",
+    "status": 200,
+    "reply": "{\"ok\":true,\"mode\":\"auto\"}",
+    "modeAfter": "auto"
+   }
+  },
+  {
+   "name": "catalog id without auto, then auto",
+   "body": "{\"model\":\"no-auto\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":\"no-auto\"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": "no-auto"
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":\"no-auto\",\"source\":\"picker\",\"fastModeNowSupported\":false}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"no-auto\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "no-auto",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"no-auto\"\n}\n",
+   "modeAfter": "default",
+   "then": {
+    "mode": "auto",
+    "status": 200,
+    "reply": "{\"ok\":true,\"mode\":\"default\"}",
+    "modeAfter": "default"
+   }
+  },
+  {
+   "name": "id outside the catalog",
+   "body": "{\"model\":\"claude-opus-4-5\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":\"claude-opus-4-5\"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": "claude-opus-4-5"
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":\"claude-opus-4-5\",\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"claude-opus-4-5\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "claude-opus-4-5",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"claude-opus-4-5\"\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "padded id",
+   "body": "{\"model\":\"  claude-opus-4-5  \",\"source\":\"chat_command\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":\"  claude-opus-4-5  \"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": "  claude-opus-4-5  "
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":\"  claude-opus-4-5  \",\"source\":\"chat_command\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"  claude-opus-4-5  \",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "  claude-opus-4-5  ",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"  claude-opus-4-5  \"\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "1m-tagged id",
+   "body": "{\"model\":\"my-gateway-model[1m]\",\"source\":\"chat_command\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":\"my-gateway-model[1m]\"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": "my-gateway-model[1m]"
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":\"my-gateway-model[1m]\",\"source\":\"chat_command\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"my-gateway-model[1m]\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "my-gateway-model[1m]",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"my-gateway-model[1m]\"\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "unknown id warns",
+   "body": "{\"model\":\"my-gateway-model\",\"source\":\"chat_command\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":\"my-gateway-model\",\"unrecognizedModelWarning\":\"Claude Code doesn't recognize the model \\\"my-gateway-model\\\", so it assumes a context window of 1m tokens. Update Claudius, or set the window.\",\"unrecognizedModelWarningId\":\"$UUID\"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": "my-gateway-model"
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":\"my-gateway-model\",\"source\":\"chat_command\",\"unrecognizedModelWarning\":\"Claude Code doesn't recognize the model \\\"my-gateway-model\\\", so it assumes a context window of 1m tokens. Update Claudius, or set the window.\",\"unrecognizedModelWarningId\":\"$UUID\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"my-gateway-model\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "my-gateway-model",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"my-gateway-model\"\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "unknown id from the picker",
+   "body": "{\"model\":\"my-gateway-model\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":\"my-gateway-model\"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": "my-gateway-model"
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":\"my-gateway-model\",\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"my-gateway-model\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "my-gateway-model",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"my-gateway-model\"\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "number model from a chat command",
+   "body": "{\"model\":5,\"source\":\"chat_command\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":5}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": 5
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":5,\"source\":\"chat_command\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":5,\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "5.0",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": 5\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "array model from a chat command",
+   "body": "{\"model\":[],\"source\":\"chat_command\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":[]}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": []
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":[],\"source\":\"chat_command\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":[],\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": []\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "empty model from a chat command",
+   "body": "{\"model\":\"\",\"source\":\"chat_command\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":\"\"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": ""
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":\"\",\"source\":\"chat_command\"}"
+   ],
+   "resubscribe": null,
+   "dbAfter": {
+    "model": "",
+    "type": "text"
+   },
+   "settingsAfter": "{}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "number model from a chat command over a null settings file",
+   "body": "{\"model\":5,\"source\":\"chat_command\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "null",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 500,
+   "contentType": null,
+   "reply": "",
+   "thrown": "TypeError",
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": 5
+    }
+   ],
+   "events": [],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":5,\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "5.0",
+    "type": "text"
+   },
+   "settingsAfter": "null",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "empty model from a chat command over a null settings file",
+   "body": "{\"model\":\"\",\"source\":\"chat_command\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "null",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":\"\"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": ""
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":\"\",\"source\":\"chat_command\"}"
+   ],
+   "resubscribe": null,
+   "dbAfter": {
+    "model": "",
+    "type": "text"
+   },
+   "settingsAfter": "null",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "zero model from a chat command over a null settings file",
+   "body": "{\"model\":0,\"source\":\"chat_command\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "null",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":0}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": 0
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":0,\"source\":\"chat_command\"}"
+   ],
+   "resubscribe": null,
+   "dbAfter": {
+    "model": "0.0",
+    "type": "text"
+   },
+   "settingsAfter": "null",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "number model from the picker over a null settings file",
+   "body": "{\"model\":5}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "null",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":5}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": 5
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":5,\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":5,\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "5.0",
+    "type": "text"
+   },
+   "settingsAfter": "null",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "not JSON",
+   "body": "{model:",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 500,
+   "contentType": null,
+   "reply": "",
+   "thrown": "SyntaxError",
+   "requests": [],
+   "events": [],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"start-model\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "empty body",
+   "body": "",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 500,
+   "contentType": null,
+   "reply": "",
+   "thrown": "SyntaxError",
+   "requests": [],
+   "events": [],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"start-model\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "array body",
+   "body": "[\"model\"]",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":null}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model"
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"no-auto\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "string body",
+   "body": "\"model\"",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":null}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model"
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"no-auto\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "null body",
+   "body": "null",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":null}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model"
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"no-auto\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "number model drops the advisor",
+   "body": "{\"model\":5}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\",\n  \"advisorModel\": \"opus\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\",\n  \"advisorModel\": \"opus\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":5}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": 5
+    },
+    {
+     "subtype": "apply_flag_settings",
+     "settings": {
+      "advisorModel": null
+     }
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":5,\"source\":\"picker\"}",
+    "{\"type\":\"advisor_disabled_on_model_change\",\"previousAdvisor\":\"opus\",\"newModel\":5}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":5,\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "5.0",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": 5\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "reset drops the advisor",
+   "body": "{}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\",\n  \"advisorModel\": \"opus\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\",\n  \"advisorModel\": \"opus\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":null}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model"
+    },
+    {
+     "subtype": "apply_flag_settings",
+     "settings": {
+      "advisorModel": null
+     }
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"source\":\"picker\"}",
+    "{\"type\":\"advisor_disabled_on_model_change\",\"previousAdvisor\":\"opus\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"no-auto\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "reset in auto checks the model the SDK resolved",
+   "body": "{}",
+   "mode": "auto",
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "auto",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":null}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model"
+    },
+    {
+     "subtype": "set_permission_mode",
+     "mode": "default"
+    }
+   ],
+   "events": [
+    "{\"type\":\"mode_changed\",\"mode\":\"default\"}",
+    "{\"type\":\"model_changed\",\"source\":\"picker\",\"autoModeOffFor\":\"No Auto\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"no-auto\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "empty model in auto",
+   "body": "{\"model\":\"\"}",
+   "mode": "auto",
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "auto",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":\"\"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": ""
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":\"\",\"source\":\"picker\"}"
+   ],
+   "resubscribe": null,
+   "dbAfter": {
+    "model": "",
+    "type": "text"
+   },
+   "settingsAfter": "{}\n",
+   "modeAfter": "auto",
+   "then": null
+  },
+  {
+   "name": "number model in auto",
+   "body": "{\"model\":5}",
+   "mode": "auto",
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "auto",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":5}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": 5
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":5,\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":5,\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "5.0",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": 5\n}\n",
+   "modeAfter": "auto",
+   "then": null
+  },
+  {
+   "name": "catalog id without auto",
+   "body": "{\"model\":\"no-auto\"}",
+   "mode": "auto",
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "auto",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":\"no-auto\"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": "no-auto"
+    },
+    {
+     "subtype": "set_permission_mode",
+     "mode": "default"
+    }
+   ],
+   "events": [
+    "{\"type\":\"mode_changed\",\"mode\":\"default\"}",
+    "{\"type\":\"model_changed\",\"model\":\"no-auto\",\"source\":\"picker\",\"fastModeNowSupported\":false,\"autoModeOffFor\":\"No Auto\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"no-auto\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "no-auto",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"no-auto\"\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "array naming a model without auto, in auto",
+   "body": "{\"model\":[\"no-auto\"]}",
+   "mode": "auto",
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "auto",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":[\"no-auto\"]}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": [
+      "no-auto"
+     ]
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":[\"no-auto\"],\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":[\"no-auto\"],\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "no-auto",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": [\n    \"no-auto\"\n  ]\n}\n",
+   "modeAfter": "auto",
+   "then": null
+  },
+  {
+   "name": "the same id already in the settings",
+   "body": "{\"model\":\"no-fast\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\"model\":\"no-fast\"}",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":\"no-fast\"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": "no-fast"
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":\"no-fast\",\"source\":\"picker\",\"fastModeNowSupported\":false}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"no-fast\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "no-fast",
+    "type": "text"
+   },
+   "settingsAfter": "{\"model\":\"no-fast\"}",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "the same number already in the settings",
+   "body": "{\"model\":5.0}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\"model\":5}",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":5}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": 5
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":5,\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":5,\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "5.0",
+    "type": "text"
+   },
+   "settingsAfter": "{\"model\":5}",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "the same boolean already in the settings",
+   "body": "{\"model\":true}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\"model\":true}",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":true}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": true
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":true,\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":true,\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{\"model\":true}",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "an equal array is a new value",
+   "body": "{\"model\":[]}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\"model\":[]}",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":[]}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": []
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":[],\"source\":\"picker\"}"
+   ],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":[],\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": []\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "no model already in the settings",
+   "body": "{\"model\":\"\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [],
+   "settingsBefore": "{\"other\":1}",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 200,
+   "contentType": "application/json",
+   "reply": "{\"ok\":true,\"model\":\"\"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": ""
+    }
+   ],
+   "events": [
+    "{\"type\":\"model_changed\",\"model\":\"\",\"source\":\"picker\"}"
+   ],
+   "resubscribe": null,
+   "dbAfter": {
+    "model": "",
+    "type": "text"
+   },
+   "settingsAfter": "{\"other\":1}",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "refused after a number",
+   "body": "{\"model\":\"no-fast\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [
+    {
+     "body": "{\"model\":5}",
+     "status": 200,
+     "reply": "{\"ok\":true,\"model\":5}"
+    }
+   ],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "5.0",
+    "type": "text"
+   },
+   "status": 409,
+   "contentType": "application/json",
+   "reply": "{\"ok\":false,\"error\":\"Model refused by the fake CLI\",\"model\":5}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": "no-fast"
+    }
+   ],
+   "events": [],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":5,\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "5.0",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "refused after an empty model",
+   "body": "{\"model\":\"no-fast\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [
+    {
+     "body": "{\"model\":\"\"}",
+     "status": 200,
+     "reply": "{\"ok\":true,\"model\":\"\"}"
+    }
+   ],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "",
+    "type": "text"
+   },
+   "status": 409,
+   "contentType": "application/json",
+   "reply": "{\"ok\":false,\"error\":\"Model refused by the fake CLI\",\"model\":\"\"}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": "no-fast"
+    }
+   ],
+   "events": [],
+   "resubscribe": null,
+   "dbAfter": {
+    "model": "",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "refused after a reset",
+   "body": "{\"model\":\"no-fast\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [
+    {
+     "body": "{}",
+     "status": 200,
+     "reply": "{\"ok\":true,\"model\":null}"
+    }
+   ],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "status": 409,
+   "contentType": "application/json",
+   "reply": "{\"ok\":false,\"error\":\"Model refused by the fake CLI\",\"model\":null}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": "no-fast"
+    }
+   ],
+   "events": [],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":\"no-auto\",\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "start-model",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "refused after an array",
+   "body": "{}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [
+    {
+     "body": "{\"model\":[\"x\"]}",
+     "status": 200,
+     "reply": "{\"ok\":true,\"model\":[\"x\"]}"
+    }
+   ],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "x",
+    "type": "text"
+   },
+   "status": 409,
+   "contentType": "application/json",
+   "reply": "{\"ok\":false,\"error\":\"Model refused by the fake CLI\",\"model\":[\"x\"]}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model"
+    }
+   ],
+   "events": [],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":[\"x\"],\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "x",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeAfter": "default",
+   "then": null
+  },
+  {
+   "name": "refused after a number written with a fraction",
+   "body": "{\"model\":\"no-fast\"}",
+   "mode": null,
+   "createSettings": "{\n  \"model\": \"start-model\"\n}\n",
+   "primes": [
+    {
+     "body": "{\"model\":5.0}",
+     "status": 200,
+     "reply": "{\"ok\":true,\"model\":5}"
+    }
+   ],
+   "settingsBefore": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeBefore": "default",
+   "dbBefore": {
+    "model": "5.0",
+    "type": "text"
+   },
+   "status": 409,
+   "contentType": "application/json",
+   "reply": "{\"ok\":false,\"error\":\"Model refused by the fake CLI\",\"model\":5}",
+   "thrown": null,
+   "requests": [
+    {
+     "subtype": "set_model",
+     "model": "no-fast"
+    }
+   ],
+   "events": [],
+   "resubscribe": "{\"type\":\"model_changed\",\"model\":5,\"source\":\"sdk\"}",
+   "dbAfter": {
+    "model": "5.0",
+    "type": "text"
+   },
+   "settingsAfter": "{\n  \"model\": \"start-model\"\n}\n",
+   "modeAfter": "default",
+   "then": null
+  }
+ ]
+}

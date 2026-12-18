@@ -41,6 +41,15 @@ pub struct SessionRow {
     pub last_seen_at: Cell,
 }
 
+/// `upsertSession`'s statement.
+const UPSERT_SESSION: &str =
+    "INSERT INTO sessions(id, cwd, title, model, created_at, updated_at, last_seen_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+               cwd          = excluded.cwd,
+               model        = COALESCE(excluded.model, sessions.model),
+               last_seen_at = excluded.last_seen_at";
+
 /// `upsertSession` — title is only written on INSERT; model is COALESCEd.
 pub fn upsert_session(
     id: &str,
@@ -52,14 +61,41 @@ pub fn upsert_session(
     let now = now_ms();
     db.with(|c| {
         c.execute(
-            "INSERT INTO sessions(id, cwd, title, model, created_at, updated_at, last_seen_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(id) DO UPDATE SET
-               cwd          = excluded.cwd,
-               model        = COALESCE(excluded.model, sessions.model),
-               last_seen_at = excluded.last_seen_at",
+            UPSERT_SESSION,
             js_params![id, cwd, title, model, now, now, now],
         )
+    })?;
+    Ok(())
+}
+
+/// [`upsert_session`] of the model `setModel` got as it came (U21c1a), bound
+/// as better-sqlite3 binds `opts.model ?? null` ([`sql_text::bind_js_args`]):
+/// a number is a REAL, so `5` reads back `"5.0"` from the TEXT column; an
+/// array spreads into the statement's parameters (`["x"]` stores `"x"`, and
+/// any other length miscounts them); an object binds nothing, and a
+/// boolean is a `TypeError`. A bind that fails is the `Err`, before
+/// anything is written (`setModel` swallows it, so the row keeps its model).
+pub fn upsert_session_value(
+    id: &str,
+    cwd: &str,
+    model: Option<&Value>,
+    title: Option<&str>,
+) -> anyhow::Result<()> {
+    let db = open_db(cwd, Mode::ReadWrite)?;
+    // `Date.now()`, a JS number: a REAL the INTEGER columns store as is.
+    let now = json!(now_ms());
+    let args = [
+        json!(id),
+        json!(cwd),
+        title.map_or(Value::Null, |t| json!(t)),
+        model.cloned().unwrap_or(Value::Null),
+        now.clone(),
+        now.clone(),
+        now,
+    ];
+    db.with(|c| {
+        let mut st = c.prepare(UPSERT_SESSION)?;
+        st.execute(sql_text::js_args(&st, &args)?)
     })?;
     Ok(())
 }

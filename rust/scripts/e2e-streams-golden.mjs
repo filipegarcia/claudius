@@ -35,7 +35,8 @@
 // and each test runs its `beforeEach` hooks and body with a stub `page` and
 // `context` until it navigates to a chat page: `page.goto("/")` (the root
 // redirects to the active workspace's chat, kept as /wks_00000000e2e0, with
-// the query) or a `/wks_<hex>` path. Before that, the page records
+// the query), a `/wks_<hex>` path or a customization chat
+// (`/customize/<id>/chat`, below). Before that, the page records
 // `route` / `unroute` / `unrouteAll` (on the page and the context),
 // `addInitScript` and `page.clock.setFixedTime()` (the page's `Date` reads
 // that time, its timers still run: recorded as `fixedTime`);
@@ -43,10 +44,41 @@
 // `on`, `setViewportSize` and `grantPermissions` are no-ops, and a
 // `waitFor*` never settles; anything else (an action, `evaluate`,
 // `page.request`, an assertion on the page) ends the test with that call as
-// the reason, as does a customization chat (/customize/<id>/chat mounts
-// once the page reads its src dir: not modeled). Assertions on plain values
-// pass. The body stops at the chat's `goto`: what the spec does on the page
-// afterwards is UI.
+// the reason. Assertions on plain values pass. The chat's `goto` settles
+// once its scenario (below) is recorded, and the body goes on.
+//
+// Later loads (U21e3). After a chat load the body runs on, so the streams a
+// spec feeds after a reload or a second chat `goto` (with the routes as the
+// test has re-mocked them) are captured too. Between loads, what doesn't
+// reach the hook is a no-op: an assertion on the page or a locator (the UI
+// the spec checks), locators themselves, `screenshot`, `waitForURL`,
+// `waitForLoadState`, `waitForTimeout`; `page.url()` is the URL the hook
+// left. A load is a new document in the same tab: `page.reload()` loads
+// that URL again, it starts 5 s (PAGE_LOAD_MS) after the call, its
+// `performance.timeOrigin` is the call's time (the boot guard tells loads
+// apart by it), its timers, streams, uuids and init scripts start afresh,
+// and `sessionStorage` / `localStorage` carry over as the last step left
+// them (a page that unloads runs no React cleanup). The scenario records
+// its mount time as `start`. Anything else between loads (an action,
+// `evaluate`, a `waitFor*` the test awaits) stops the capture: the hook's
+// own actions aren't modeled. The body then runs on with every page call
+// answered by an inert stand-in, only to learn whether a later chat load
+// follows: if one does, the test records why the capture stopped (`stop`).
+//
+// A customization chat (U21e2). app/customize/[id]/chat/page.tsx is a
+// client page: it takes the id from the path (page.tsx:33), asks
+// `GET /api/customizations/<id>` (page.tsx:40), sends a 404 to
+// `/customize` with `router.replace` (page.tsx:43-45), shows an error on
+// any other failure (page.tsx:47, 51-53), and otherwise mounts ChatSurface
+// with the record's `srcDir` as its cwd (page.tsx:48-49, 60-61), which
+// hands it to `useSession` as `defaultCwd` (ChatSurface.tsx:249). The real
+// page runs here (its TSX through TypeScript's `transpileModule`), under an
+// app router whose calls are recorded, with ChatSurface stubbed to that one
+// `useSession` call; its fetch goes through the spec's routes like the
+// hook's. What it did before the chat mounted is the scenario's `page`
+// (`fetches`, `history`), apart from the hook's prelude; the hook's
+// `defaultCwd` is recorded as `defaultCwd`; a page that mounts no chat
+// records `noChat` and nothing else.
 //
 // The page. The hook mounts on the chat URL (origin http://localhost:3179,
 // playwright.config.ts's baseURL) under a `PathnameContext` with its path,
@@ -61,8 +93,11 @@
 // `abort` fails it (`TypeError: Failed to fetch`), and a handler that
 // never decides leaves it pending (recorded `pending: true`). A request no
 // route answers goes to the "server" below, the answers the e2e server
-// gives for a session it never created; any other request ends the test
-// with the request as the reason.
+// gives for a session it never created, or for a customization the spec
+// wrote into the e2e HOME; any other request ends the test with the request
+// as the reason. A `POST /api/sessions` no route answers starts a real
+// session on the e2e server, whose answer and stream aren't canned: it
+// stays pending, and the scenario ends with its prelude (`noStream`).
 //
 // The stream. The browser's EventSource is emulated: each connection asks
 // the routes for `GET <stream url>`; a 200 `text/event-stream` answer is
@@ -87,8 +122,10 @@
 //
 // The fixture lists every such spec (`specs`, by file) with each test's
 // outcome: the index of its scenario (`scenarios`, deduplicated: tests that
-// feed the chat the same way share one), or the reason it can't be
-// captured. Written ASCII-only (and through scannerSafeJson) to
+// feed the chat the same way share one) with those of its later loads
+// (`later`) and the reason the capture stopped short of a later load
+// (`stop`), or the reason it can't be captured. Written ASCII-only (and
+// through scannerSafeJson) to
 // rust/crates/claudius-client/tests/fixtures/e2e_streams_golden.json and
 // replayed by crates/claudius-client/tests/e2e_streams_golden.rs.
 import { spawnSync } from "node:child_process";
@@ -108,6 +145,8 @@ const repo = resolve(rustDir, "..");
 const out = join(rustDir, "crates/claudius-client/tests/fixtures/e2e_streams_golden.json");
 const TZ = "America/New_York";
 const NOW = 1763300000000;
+/** How long a page takes from its navigation (`performance.timeOrigin`) to the chat's mount. */
+const PAGE_LOAD_MS = 5000;
 const SPEC_DIR = join(repo, "tests/e2e");
 /** The repo root and e2e HOME a spec sees, machine-independent. */
 const FAKE_CWD = "/work/claudius";
@@ -159,10 +198,13 @@ if (!process.env.E2E_STREAMS_GOLDEN_CHILD) {
   const tests = fixture.specs.flatMap((s) => s.tests);
   const captured = tests.filter((t) => t.scenario !== undefined).length;
   const specsCaptured = fixture.specs.filter((s) => s.tests.some((t) => t.scenario !== undefined)).length;
-  const steps = fixture.scenarios.reduce((n, s) => n + s.steps.length, 0);
+  const later = tests.reduce((n, t) => n + (t.later?.length ?? 0), 0);
+  const stops = tests.filter((t) => t.stop !== undefined).length;
+  const steps = fixture.scenarios.reduce((n, s) => n + (s.steps?.length ?? 0), 0);
   console.log(
     `wrote ${out.slice(repo.length + 1)}: ${fixture.specs.length} specs (${specsCaptured} captured), ` +
-      `${tests.length} tests (${captured} captured), ${fixture.scenarios.length} scenarios, ${steps} steps (stable)`,
+      `${tests.length} tests (${captured} captured; ${later} later loads, ${stops} stopped short of one), ` +
+      `${fixture.scenarios.length} scenarios, ${steps} steps (stable)`,
   );
   process.exit(0);
 }
@@ -178,24 +220,42 @@ const CHAT_PATH = "/wks_00000000e2e0";
 const STUBS = {
   [realpathSync(join(repo, "tests/helpers/test.ts"))]: "test",
   [realpathSync(join(repo, "tests/e2e/helpers/workspace.ts"))]: "workspace",
+  // The customization chat page's chat: its `useSession` call alone.
+  [realpathSync(join(repo, "components/chat/ChatSurface.tsx"))]: "chatSurface",
 };
 const STUB_SOURCES = {
   test: "const s = globalThis.__e2eStubs; export const test = s.test; export const expect = s.expect; export default s.test;",
   workspace: "export const activateClaudiusWorkspace = globalThis.__e2eStubs.activateClaudiusWorkspace;",
+  chatSurface: "export default function ChatSurface(props) { return globalThis.__e2eStubs.ChatSurface(props); }",
+  jsx:
+    "export function jsx(t, p, k) { return globalThis.__e2eStubs.jsx(t, p, k); } export const jsxs = jsx; " +
+    "export const Fragment = Symbol.for('react.fragment');",
 };
+/** The JSX runtime a `.tsx` module compiles against (STUB_SOURCES.jsx). */
+const JSX_SOURCE = "e2e-stub-jsx";
 
+// A `.tsx` module (the customization chat page) through TypeScript's
+// `transpileModule`: node strips types but doesn't compile JSX. Its JSX goes
+// to the runtime above: there is no DOM here, so a host element (`<div>`)
+// renders nothing, and a component is React's own element.
 const hook = `
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = ${JSON.stringify(pathToFileURL(repo + "/").href)};
 const STUBS = ${JSON.stringify(STUBS)};
 const STUB_SOURCES = ${JSON.stringify(STUB_SOURCES)};
+const TS = ${JSON.stringify(REAL_NM + "typescript/lib/typescript.js")};
+const JSX_RUNTIME = ${JSON.stringify(JSX_SOURCE + "/jsx-runtime")};
+let ts = null;
 function stubbed(url) {
   if (!url.startsWith("file:")) return null;
-  const name = STUBS[fileURLToPath(url)];
+  const p = fileURLToPath(url);
+  const name = STUBS[existsSync(p) ? realpathSync(p) : p];
   return name ? { url: "e2e-stub:" + name, shortCircuit: true } : null;
 }
 export async function resolve(spec, ctx, next) {
+  if (spec === JSX_RUNTIME) return { url: "e2e-stub:jsx", shortCircuit: true };
   const s = spec.startsWith("@/") ? new URL(spec.slice(2), ROOT).href : spec;
   if ((s.startsWith(".") || s.startsWith("file:")) && ctx.parentURL && !ctx.parentURL.startsWith("e2e-stub:")) {
     const p = fileURLToPath(new URL(s, ctx.parentURL));
@@ -220,6 +280,20 @@ export async function load(url, ctx, next) {
   }
   if (url.endsWith(".json")) {
     return next(url, { ...ctx, importAttributes: { ...ctx.importAttributes, type: "json" } });
+  }
+  if (url.startsWith("file:") && url.endsWith(".tsx")) {
+    ts ??= createRequire(TS)(TS);
+    const fileName = fileURLToPath(url);
+    const out = ts.transpileModule(readFileSync(fileName, "utf8"), {
+      fileName,
+      compilerOptions: {
+        jsx: ts.JsxEmit.ReactJSX,
+        jsxImportSource: ${JSON.stringify(JSX_SOURCE)},
+        module: ts.ModuleKind.ESNext,
+        target: ts.ScriptTarget.ES2022,
+      },
+    });
+    return { format: "module", source: out.outputText, shortCircuit: true };
   }
   return next(url, ctx);
 }`;
@@ -267,8 +341,9 @@ class FakeDate extends RealDate {
   }
 }
 globalThis.Date = FakeDate;
-// The boot guard stamps its marker with the page load.
-Object.defineProperty(globalThis.performance, "timeOrigin", { configurable: true, value: NOW - 5000 });
+// The boot guard stamps its marker with the page load (each load's own).
+let pageLoad = NOW - PAGE_LOAD_MS;
+Object.defineProperty(globalThis.performance, "timeOrigin", { configurable: true, get: () => pageLoad });
 let uuidN = 0;
 Object.defineProperty(globalThis.crypto, "randomUUID", {
   configurable: true,
@@ -390,7 +465,11 @@ let run = null;
  * app/api/sessions/[id]/goal-messages/route.ts GET: no cwd, no uuids;
  * app/api/sessions/[id]/recap/route.ts POST: 404. (And
  * app/api/sessions/[id]/stream/route.ts: 404, see `connect`.)
+ * app/api/customizations/[id]/route.ts GET (route.ts:22-28): the record
+ * the spec wrote, see `customizationAnswer`. app/api/sessions/route.ts
+ * POST starts a real session: `REAL`.
  */
+const REAL = "real";
 const SERVER = [
   ["GET", /^\/api\/sessions(\?.*)?$/, { status: 200, body: [] }],
   ["GET", /^\/api\/sessions\/all(\?.*)?$/, { status: 200, body: { sessions: [], accountsConfigured: 0 } }],
@@ -398,7 +477,32 @@ const SERVER = [
   ["GET", /^\/api\/sessions\/[^/]+\/(advisor|pending-prompts)$/, { status: 404, body: { error: "session not found" } }],
   ["GET", /^\/api\/sessions\/[^/]+\/(suggested-messages|goal-messages)$/, { status: 200, body: { uuids: [] } }],
   ["POST", /^\/api\/sessions\/[^/]+\/recap$/, { status: 404, body: { error: "session not found" } }],
+  ["GET", /^\/api\/customizations\/[^/?]+$/, (path) => customizationAnswer(decodeURIComponent(path.split("/")[3]))],
+  ["POST", /^\/api\/sessions$/, REAL],
 ];
+
+/**
+ * `GET /api/customizations/<id>` on the e2e server, whose HOME is the e2e
+ * HOME (playwright.config.ts:184): the record in
+ * `~/.claude/.claudius/customizations/index.json` (customizations-store.ts:
+ * 93-94, `readShape` 121-133: a missing file or another shape reads as no
+ * records; `getCustomization` 147-150), spread with its `srcDir`
+ * (`customizationSrcDir` 113-115) as route.ts:26 builds it; none: 404
+ * `{ error: "not found" }` (route.ts:25). The spec writes that index through
+ * the test process's `fs`, which keeps it in the temp dir.
+ */
+function customizationAnswer(id) {
+  const root = join(E2E_HOME, ".claude", ".claudius", "customizations");
+  let shape = { version: 1, customizations: [], publishes: [] };
+  const index = join(root, "index.json");
+  if (fs.existsSync(index)) {
+    const parsed = JSON.parse(fs.readFileSync(index, "utf8"));
+    if (parsed.version === 1 && Array.isArray(parsed.customizations) && Array.isArray(parsed.publishes)) shape = parsed;
+  }
+  const c = shape.customizations.find((x) => x.id === id);
+  if (!c) return { status: 404, body: { error: "not found" } };
+  return { status: 200, body: { ...c, srcDir: join(root, id, "src") } };
+}
 /** The NULL-body statuses `new Response` accepts. */
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
@@ -498,7 +602,9 @@ function serverAnswer(method, url) {
   const path = new URL(url).pathname + new URL(url).search;
   const hit = SERVER.find(([m, re]) => m === method && re.test(path));
   if (!hit) throw new Uncapturable(`the chat's ${method} ${new URL(url).pathname} reaches the real server`);
-  return { kind: "fulfill", status: hit[2].status, headers: { "content-type": "application/json" }, body: JSON.stringify(hit[2].body) };
+  if (hit[2] === REAL) return { kind: REAL };
+  const a = typeof hit[2] === "function" ? hit[2](new URL(url).pathname) : hit[2];
+  return { kind: "fulfill", status: a.status, headers: { "content-type": "application/json" }, body: JSON.stringify(a.body) };
 }
 
 globalThis.fetch = async (input, init = {}) => {
@@ -525,6 +631,12 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (d.kind === "pending") {
     entry.pending = true;
+    return new Promise(() => {});
+  }
+  if (d.kind === REAL) {
+    // The real session's answer: past what the capture can see.
+    entry.pending = true;
+    run.real = true;
     return new Promise(() => {});
   }
   if (d.kind === "abort") {
@@ -638,6 +750,13 @@ if (typeof act !== "function") throw new Error("React.act missing (production bu
 const { PathnameContext } = (
   await import(pathToFileURL(REAL_NM + "next/dist/shared/lib/hooks-client-context.shared-runtime.js").href)
 ).default;
+const { AppRouterContext } = (
+  await import(pathToFileURL(REAL_NM + "next/dist/shared/lib/app-router-context.shared-runtime.js").href)
+).default;
+const { jsx: reactJsx } = (await import(pathToFileURL(REAL_NM + "react/jsx-runtime.js").href)).default;
+const { default: CustomizationChatPage } = await import(
+  pathToFileURL(join(repo, "app/customize/[id]/chat/page.tsx")).href
+);
 const realSetImmediate = globalThis.setImmediate;
 
 // ------------------------------- fake timers ------------------------------
@@ -645,6 +764,8 @@ const realSetImmediate = globalThis.setImmediate;
 let timers = new Map();
 let timerSeq = 0;
 function addTimer(kind, fn, ms, args) {
+  // No page is up: the test's own timer, which the page's clock doesn't run.
+  if (!rec) throw new Uncapturable("the test sets a timer of its own");
   const id = ++timerSeq;
   const delay = Number(ms) > 0 ? Number(ms) : 0;
   timers.set(id, { id, kind, ms: delay, due: clock.now + delay, fn, args });
@@ -723,9 +844,28 @@ function snapshot(hookValue) {
 // --------------------------------- driver ---------------------------------
 
 let latest = null;
+/** A workspace chat: ChatSurface.tsx:249 with `kind: "workspace"`. */
 function Probe() {
   latest = useSession({ defaultCwd: null });
   return null;
+}
+
+/** The customization chat page's load: what its ChatSurface got, where its router went. */
+let surface = null;
+/** ChatSurface on the customization chat page (STUBS): its `useSession` call, ChatSurface.tsx:249. */
+function ChatSurfaceStub({ kind, id, cwd }) {
+  surface.onMount({ kind, id, cwd });
+  latest = useSession({ defaultCwd: kind === "customization" ? cwd : null });
+  return null;
+}
+
+/** The app router the customization chat page reads (`useRouter`): its calls are recorded. */
+function appRouter() {
+  const call = (op) => (url) => {
+    rec.history.push({ op: `router.${op}`, url: String(url) });
+    surface.routed = String(url);
+  };
+  return { push: call("push"), replace: call("replace"), back() {}, forward() {}, refresh() {}, hmrRefresh() {}, prefetch() {} };
 }
 
 /** A scenario's stream connections, at most. */
@@ -735,10 +875,31 @@ const HORIZON_MS = 60_000;
 /** A scenario's steps, at most (a runaway guard). */
 const MAX_STEPS = 2000;
 
-/** Mount the hook on `pageUrl` with the routes the test set up; feed it the stream. */
-async function simulate(pageUrl) {
-  const page = new URL(pageUrl);
+/**
+ * The test's `n`th page load (0: the first) on `load.href` (a customization
+ * chat when `load.customization`): mount the hook with the routes the test
+ * has set up and feed it the stream. Returns the scenario and the URL the
+ * page is on when it ends.
+ */
+async function simulate(load, n) {
+  const page = new URL(load.href);
   const href = page.href;
+  // A new document in the same tab: its clock origin, timers, streams and
+  // init scripts start afresh; the tab's storage stays.
+  if (n > 0) {
+    clock.now += PAGE_LOAD_MS;
+    window.EventSource = FakeEventSource;
+    Math.random = realRandom;
+  }
+  const start = clock.now;
+  pageLoad = start - PAGE_LOAD_MS;
+  timers = new Map();
+  timerSeq = 0;
+  sources = [];
+  browserQueue = [];
+  browserSeq = 0;
+  latest = null;
+  run.real = false;
   locationObj = page;
   locationObj.assign = (url) => rec.history.push({ op: "assign", url: String(url) });
   history.state = null;
@@ -786,19 +947,96 @@ async function simulate(pageUrl) {
     return r;
   };
 
+  /** What the customization chat page did before its chat mounted. */
+  const cut = () => {
+    const r = {};
+    for (const f of rec.fetches) {
+      f.recorded = true;
+      if (!f.response && !f.reject) f.pending = true;
+    }
+    for (const [k, list] of Object.entries(rec)) {
+      if (list.length > 0) r[k] = k === "fetches" ? list.map(({ recorded, ...f }) => (void recorded, f)) : list;
+    }
+    rec = freshRec();
+    return r;
+  };
+  surface = { mounted: null, routed: null, page: null };
+  surface.onMount = (props) => {
+    if (surface.mounted) return;
+    surface.mounted = props;
+    surface.page = cut();
+  };
+
   const pathname = page.pathname;
-  const el = () => React.createElement(PathnameContext.Provider, { value: pathname }, React.createElement(Probe));
+  const router = appRouter();
+  const el = load.customization
+    ? () =>
+        React.createElement(
+          PathnameContext.Provider,
+          { value: pathname },
+          React.createElement(AppRouterContext.Provider, { value: router }, React.createElement(CustomizationChatPage)),
+        )
+    : () => React.createElement(PathnameContext.Provider, { value: pathname }, React.createElement(Probe));
   const root = createRoot(container);
   const mounted = { root };
+  /** Unmount the page as it unloads: no React cleanup reaches the tab's storage. */
+  const unload = async () => {
+    const kept = [sessionStorage.dump(), localStorage.dump()];
+    rec = freshRec();
+    await act(async () => {
+      mounted.root.unmount();
+      await drain();
+    });
+    mounted.root = null;
+    rec = null;
+    for (const [store, dump] of [
+      [sessionStorage, kept[0]],
+      [localStorage, kept[1]],
+    ]) {
+      store.clear();
+      for (const [k, v] of Object.entries(dump)) store.setItem(k, v);
+    }
+  };
+  const scenario = (fields) => ({
+    url: href,
+    pathname,
+    ...(n > 0 ? { start } : {}),
+    ...(surface.page ? { page: surface.page } : {}),
+    ...(surface.mounted?.kind === "customization" && typeof surface.mounted.cwd === "string" ? { defaultCwd: surface.mounted.cwd } : {}),
+    ...(fixedTime === null ? {} : { fixedTime }),
+    ...(Object.keys(storage0).length > 0 ? { storage: storage0 } : {}),
+    ...fields,
+  });
   try {
     await act(async () => {
       root.render(el());
       await drain();
+      // The customization chat page: its fetch, then its chat.
+      for (let i = 0; load.customization && !surface.mounted && i < 4; i++) await drain();
+      if (load.customization && surface.mounted) await drain();
     });
     if (run.abort) throw new Uncapturable(run.abort);
+    if (load.customization && !surface.mounted) {
+      surface.page = cut();
+      if (surface.page.fetches?.some((f) => f.pending)) {
+        throw new Uncapturable("the customization chat page's fetch is never answered");
+      }
+      // A 404 sent the router away, another failure shows an error: no chat.
+      const left = surface.routed === null ? href : new URL(surface.routed, href).href;
+      await unload();
+      return { sc: scenario({ noChat: true }), url: left };
+    }
     const first = browserQueue.shift();
-    if (!first) throw new Uncapturable("the chat opens no stream");
+    if (!first && !run.real) throw new Uncapturable("the chat opens no stream");
     if (browserQueue.length > 0) throw new Uncapturable("the boot opens two streams");
+    if (!first) {
+      // The boot's session is a real one (see REAL): nothing past its create.
+      const prelude = record({ uuids: uuidN });
+      const left = locationObj.href;
+      await unload();
+      if (timers.size !== 0) throw new Error(`${run.name}: timers left after unmount: ${[...timers.keys()]}`);
+      return { sc: scenario({ noStream: true, prelude, steps: [] }), url: left };
+    }
     const conn = await connect(first.es);
     if (conn.kind === "server") throw new Uncapturable("no route serves the session stream");
     if (conn.kind === "pending") throw new Uncapturable("the stream route waits on the test body");
@@ -874,7 +1112,7 @@ async function simulate(pageUrl) {
       if (!next) {
         const newest = sources.at(-1);
         const due = [...timers.values()].filter((t) => t.kind === "timeout").map((t) => t.due);
-        if (newest?.readyState === 2 && due.length > 0 && Math.min(...due) <= NOW + HORIZON_MS) {
+        if (newest?.readyState === 2 && due.length > 0 && Math.min(...due) <= start + HORIZON_MS) {
           await step(Math.min(...due) - clock.now, {}, null);
           continue;
         }
@@ -901,23 +1139,10 @@ async function simulate(pageUrl) {
       if (steps.length > before) steps[before].dt = dt;
       if (connections >= MAX_CONNECTIONS) stop = true;
     }
-    rec = freshRec();
-    await act(async () => {
-      root.unmount();
-      await drain();
-    });
-    mounted.root = null;
+    const left = locationObj.href;
+    await unload();
     if (timers.size !== 0) throw new Error(`${run.name}: timers left after unmount: ${[...timers.keys()]}`);
-    rec = null;
-    return {
-      url: href,
-      pathname,
-      ...(fixedTime === null ? {} : { fixedTime }),
-      ...(Object.keys(storage0).length > 0 ? { storage: storage0 } : {}),
-      ...(conn.kind === "events" ? {} : { noOpen: true }),
-      prelude,
-      steps,
-    };
+    return { sc: scenario({ ...(conn.kind === "events" ? {} : { noOpen: true }), prelude, steps }), url: left };
   } finally {
     if (mounted.root) {
       rec = freshRec();
@@ -943,8 +1168,10 @@ let running = null;
 const expectStub = new Proxy(
   function expect(subject) {
     // A plain value is checked by the test process (and doesn't reach the
-    // page): the stub lets it pass. The page is the browser's.
-    if (subject !== run?.page) {
+    // page): the stub lets it pass, as it does a locator (only built after a
+    // chat load). The page is the browser's: after a chat load, what the
+    // spec asserts about it is the UI's (it passes).
+    if (subject !== run?.page || run.loads > 0) {
       return new Proxy({}, { get: (_t, k) => (typeof k === "symbol" || k === "then" ? undefined : k === "not" || k === "resolves" || k === "rejects" ? expectStub(subject) : () => undefined) });
     }
     return new Proxy(
@@ -1027,11 +1254,19 @@ const testStub = (() => {
   return t;
 })();
 
-/** A call the stub page can't make before the chat loads. */
+/**
+ * A call the stub page can't make: before the first chat load it ends the
+ * test with the call as the reason; after one it stops the capture there
+ * (`stop`) and the body runs on against inert stand-ins (`inert`).
+ */
 function unsupported(path) {
   const f = new Proxy(function () {}, {
     apply() {
-      throw new Uncapturable(`the test calls ${path}() ${where()}`);
+      const reason = `the test calls ${path}() ${where()}`;
+      if (!(run?.loads > 0)) throw new Uncapturable(reason);
+      run.stop ??= reason;
+      goInert(run);
+      return inert();
     },
     get(_t, k) {
       if (typeof k === "symbol" || k === "then") return undefined;
@@ -1041,27 +1276,133 @@ function unsupported(path) {
   return f;
 }
 
-/** Where the test is when it stops: before any page, or on the one it loaded. */
-const where = () => (run?.at ? `on ${run.at}, before any chat loads` : "before the chat loads");
+/** Where the test is when it stops: before any page, on the one it loaded, or after a chat load. */
+const where = () =>
+  run?.loads > 0
+    ? `after its ${ordinal(run.loads)} chat load`
+    : run?.at
+      ? `on ${run.at}, before any chat loads`
+      : "before the chat loads";
+const ordinal = (n) => `${n}${["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : Math.min(n % 10, 4) % 4]}`;
 
-/** The chat page a navigation lands on, or null (another page). */
+/** The calls that build a locator (after a chat load: a stand-in the spec asserts on). */
+const LOCATOR_CALLS = new Set([
+  "locator",
+  "getByTestId",
+  "getByText",
+  "getByRole",
+  "getByLabel",
+  "getByPlaceholder",
+  "getByTitle",
+  "getByAltText",
+  "frameLocator",
+  "contentFrame",
+  "first",
+  "last",
+  "nth",
+  "filter",
+  "and",
+  "or",
+]);
+/** A locator after a chat load: more locators, a picture, or (any other call) a stop. */
+function locator(path) {
+  return new Proxy(
+    {},
+    {
+      get(_t, k) {
+        if (typeof k === "symbol" || k === "then") return undefined;
+        if (LOCATOR_CALLS.has(k)) return () => locator(`${path}.${k}()`);
+        if (k === "screenshot") return async () => undefined;
+        return unsupported(`${path}.${k}`);
+      },
+    },
+  );
+}
+/** The page calls after a chat load that don't reach the hook. */
+const AFTER_LOAD_NOOPS = new Set(["screenshot", "waitForURL", "waitForLoadState", "waitForTimeout", "bringToFront"]);
+
+const never = () => new Promise(() => {});
+
+/** How many inert calls a body may make before the run gives up on it. */
+const INERT_BUDGET = 20_000;
+/**
+ * An inert stand-in for whatever a page call returns once the capture has
+ * stopped: callable, awaitable (to itself), empty when iterated, "" as a
+ * primitive. The body only runs on to learn whether a later chat load
+ * follows.
+ */
+function inert() {
+  return new Proxy(function () {}, {
+    apply() {
+      if (++run.inertCalls > INERT_BUDGET) throw new Error("the inert run is past its budget");
+      return inert();
+    },
+    get(_t, k) {
+      if (k === Symbol.toPrimitive) return () => "";
+      if (k === Symbol.iterator) return function* () {};
+      if (k === Symbol.asyncIterator) return async function* () {};
+      if (typeof k === "symbol" || k === "then") return undefined;
+      return inert();
+    },
+  });
+}
+/** Stop the capture of `r`: its pending waits answer with stand-ins. */
+function goInert(r) {
+  if (r.inert) return;
+  r.inert = true;
+  for (const w of r.waiters.splice(0)) w(inert());
+}
+
+/**
+ * The chat page a navigation lands on (`{ href, customization }`), or null
+ * (another page).
+ */
 function chatUrl(url) {
   const u = new URL(url, BASE_URL);
   if (u.origin !== BASE_URL) return null;
-  if (u.pathname === "/") return `${BASE_URL}${CHAT_PATH}${u.search}`;
-  if (/^\/wks_[a-f0-9]+\/?$/.test(u.pathname)) return u.href;
-  if (/^\/customize\/[^/]+\/chat\/?$/.test(u.pathname)) {
-    // ChatSurface mounts there once the page has read the customization's
-    // src dir (its `defaultCwd`): not modeled.
-    throw new Uncapturable("the test loads a customization chat (/customize/<id>/chat)");
-  }
+  if (u.pathname === "/") return { href: `${BASE_URL}${CHAT_PATH}${u.search}`, customization: false };
+  if (/^\/wks_[a-f0-9]+\/?$/.test(u.pathname)) return { href: u.href, customization: false };
+  if (/^\/customize\/[^/]+\/chat\/?$/.test(u.pathname)) return { href: u.href, customization: true };
   return null;
 }
 
 function newRun(name) {
-  const r = { name, pageRoutes: [], contextRoutes: [], initScripts: [], abort: null, fixedTime: null, at: null };
-  let loadedResolve;
-  r.loaded = new Promise((res) => (loadedResolve = res));
+  const r = {
+    name,
+    pageRoutes: [],
+    contextRoutes: [],
+    initScripts: [],
+    abort: null,
+    fixedTime: null,
+    at: null,
+    /** The page's URL (null: none yet). */
+    current: null,
+    /** The chat loads captured so far. */
+    loads: 0,
+    /** Why the capture stopped after a chat load, and whether a later one follows. */
+    stop: null,
+    later: false,
+    inert: false,
+    inertCalls: 0,
+    /** The page waits the body has asked for: they answer once the capture stops. */
+    waiters: [],
+    /** A `POST /api/sessions` went to the real server (see REAL). */
+    real: false,
+  };
+  /** The next chat load the body asks for: `{ load: { href, customization, resume } }`. */
+  r.armLoad = () => {
+    r.nextLoad = new Promise((res) => (r.onLoad = res));
+  };
+  r.armLoad();
+  /** Load a chat page: settles once its scenario is recorded. */
+  r.navigate = (chat) => {
+    if (r.inert) {
+      r.later = true;
+      r.onLoad({ load: null });
+      return never();
+    }
+    return new Promise((resume) => r.onLoad({ load: { ...chat, resume } }));
+  };
   const routeApi = (list) => ({
     route: async (url, handler, opts) => {
       list.push({ url, handler, times: opts?.times });
@@ -1077,11 +1418,11 @@ function newRun(name) {
     },
   });
   const noop = async () => {};
-  const never = () => new Promise(() => {});
   /** A wait the page would end (no page here): the test stalls on it. */
   const waits = (what) => () => {
+    if (r.inert) return Promise.resolve(inert());
     r.waiting = what;
-    return never();
+    return new Promise((res) => r.waiters.push(res));
   };
   const context = {
     ...routeApi(r.contextRoutes),
@@ -1113,7 +1454,7 @@ function newRun(name) {
     waitForResponse: waits("page.waitForResponse()"),
     waitForEvent: waits("page.waitForEvent()"),
     context: () => context,
-    url: () => "about:blank",
+    url: () => r.current ?? "about:blank",
     viewportSize: () => ({ width: 1280, height: 720 }),
     // Playwright's page clock: `install` at the current time is the clock
     // the scenario runs on anyway; `setFixedTime` pins the page's `Date`.
@@ -1140,16 +1481,24 @@ function newRun(name) {
       const chat = chatUrl(url);
       if (!chat) {
         r.at = new URL(url, BASE_URL).pathname;
+        r.current = new URL(url, BASE_URL).href;
         return Promise.resolve(null);
       }
-      loadedResolve(chat);
-      return never();
+      return r.navigate(chat);
+    },
+    // The page's URL again: a chat load if it is a chat.
+    reload: () => {
+      if (r.current === null) return unsupported("page.reload")();
+      const chat = chatUrl(r.current);
+      return chat ? r.navigate(chat) : Promise.resolve(null);
     },
   };
   r.page = new Proxy(page, {
     get(t, k) {
       if (k in t) return t[k];
       if (typeof k === "symbol" || k === "then") return undefined;
+      if (r.loads > 0 && LOCATOR_CALLS.has(k)) return () => locator(`page.${k}()`);
+      if (r.loads > 0 && AFTER_LOAD_NOOPS.has(k)) return async () => null;
       return unsupported(`page.${String(k)}`);
     },
   });
@@ -1167,6 +1516,8 @@ globalThis.__e2eStubs = {
   test: testStub,
   expect: expectStub,
   activateClaudiusWorkspace: async () => {},
+  ChatSurface: ChatSurfaceStub,
+  jsx: (type, props, key) => (typeof type === "string" ? null : reactJsx(type, props, key)),
 };
 
 /** The tests of a suite tree, in file order, with their suite chain. */
@@ -1179,7 +1530,11 @@ function flatten(suite, chain = []) {
   return outList;
 }
 
-/** Run one test up to its chat's load and record what the chat does. */
+/**
+ * Run one test, recording what the chat does on each chat page it loads:
+ * `{ scenarios, stop }` (the first load's scenario, then the later ones;
+ * why the capture stopped short of a later load), or `{ reason }`.
+ */
 async function captureTest(file, t) {
   const titles = t.chain.map((s) => s.title).filter((x) => x);
   const name = [file, ...titles, t.title].join(" > ");
@@ -1187,7 +1542,7 @@ async function captureTest(file, t) {
     if (s.skip) return { reason: `test.describe.${s.skip} in Playwright` };
   }
   if (t.skip) return { reason: `test.${t.skip} in Playwright` };
-  // A fresh world: the clock, uuids, storage and the browser's queue.
+  // A fresh world: the clock, uuids, storage, the e2e HOME and the browser's queue.
   clock.now = NOW;
   fixedTime = null;
   specRandom = 0;
@@ -1200,6 +1555,7 @@ async function captureTest(file, t) {
   browserSeq = 0;
   sessionStorage.clear();
   localStorage.clear();
+  rmSync(join(ROOT_DIR, "e2e-home"), { recursive: true, force: true });
   window.EventSource = FakeEventSource;
   Math.random = realRandom;
   locationObj = new URL("about:blank");
@@ -1241,31 +1597,58 @@ async function captureTest(file, t) {
     const body = (async () => {
       for (const s of t.chain) for (const h of s.beforeEach) await h(fixtures, info);
       await t.fn(fixtures, info);
-    })();
-    const outcome = await Promise.race([
-      body.then(
-        () => ({ done: true }),
-        (e) => ({ error: e }),
-      ),
-      run.loaded.then((url) => ({ url })),
-      // A body that awaits a page wait never settles: give it a while.
-      ticks(200).then(() => ({ stalled: true })),
-    ]);
-    if (outcome.stalled) {
-      return { reason: `the test waits for ${run.waiting ?? "something"} before the chat loads` };
+    })().then(
+      () => ({ done: true }),
+      (e) => ({ error: e }),
+    );
+    const scenarios = [];
+    for (;;) {
+      const ev = await Promise.race([
+        body,
+        run.nextLoad,
+        // A body that awaits a page wait never settles: give it a while.
+        ticks(200).then(() => ({ stalled: true })),
+      ]);
+      if (run.later) break;
+      if (ev.load) {
+        run.armLoad();
+        let out;
+        try {
+          out = await simulate(ev.load, scenarios.length);
+        } catch (e) {
+          if (!(e instanceof Uncapturable)) throw e;
+          if (scenarios.length === 0) return { reason: e.message };
+          // A later chat load the capture can't follow.
+          run.stop ??= `${e.message} (its ${ordinal(scenarios.length + 1)} chat load)`;
+          run.later = true;
+          break;
+        }
+        const n = scenarios.length;
+        scenarios.push({ name: n === 0 ? name : `${name} (load ${n + 1})`, ...out.sc });
+        run.loads = scenarios.length;
+        run.current = out.url;
+        run.at = null;
+        ev.load.resume(null);
+        continue;
+      }
+      if (scenarios.length === 0) {
+        if (ev.stalled) return { reason: `the test waits for ${run.waiting ?? "something"} before the chat loads` };
+        if (ev.error instanceof Skipped) return { reason: ev.error.message };
+        if (ev.error instanceof Uncapturable) return { reason: ev.error.message };
+        if (ev.error) return { reason: `the test throws before the chat loads: ${errText(ev.error)}` };
+        return { reason: "the test never loads a chat page" };
+      }
+      // After a chat load: the body ended, or the inert run found no later load.
+      if (ev.done || ev.error instanceof Skipped || run.inert) break;
+      if (ev.stalled) {
+        run.stop ??= `the test waits for ${run.waiting ?? "something"} ${where()}`;
+        goInert(run);
+        continue;
+      }
+      run.stop ??= ev.error instanceof Uncapturable ? `${ev.error.message} ${where()}` : `the test throws ${where()}: ${errText(ev.error)}`;
+      break;
     }
-    if (outcome.error instanceof Skipped) return { reason: outcome.error.message };
-    if (outcome.error instanceof Uncapturable) return { reason: outcome.error.message };
-    if (outcome.error) return { reason: `the test throws before the chat loads: ${errText(outcome.error)}` };
-    if (outcome.done) return { reason: "the test never loads a chat page" };
-    running = null;
-    try {
-      const sc = await simulate(outcome.url);
-      return { scenario: { name, ...sc } };
-    } catch (e) {
-      if (e instanceof Uncapturable) return { reason: e.message };
-      throw e;
-    }
+    return { scenarios, stop: run.later ? run.stop : null };
   } finally {
     running = null;
     rec = null;
@@ -1315,6 +1698,10 @@ for (const file of cannedSpecs()) {
   const rel = `tests/e2e/${file}`;
   const root = newSuite("", null);
   collecting = { suite: root };
+  // The spec loads at the mount time (a `Date.now()` at its top level reads
+  // it), however far the spec before it ran the clock.
+  clock.now = NOW;
+  fixedTime = null;
   try {
     await import(pathToFileURL(join(SPEC_DIR, file)).href);
   } catch (e) {
@@ -1330,15 +1717,22 @@ for (const file of cannedSpecs()) {
       tests.push({ title: titles.join(" > "), reason: r.reason });
       continue;
     }
-    const { name, ...body } = r.scenario;
-    const key = JSON.stringify(body);
-    let index = byKey.get(key);
-    if (index === undefined) {
-      index = scenarios.length;
-      byKey.set(key, index);
-      scenarios.push({ name, ...body });
-    }
-    tests.push({ title: titles.join(" > "), scenario: index });
+    const indices = r.scenarios.map(({ name, ...body }) => {
+      const key = JSON.stringify(body);
+      let index = byKey.get(key);
+      if (index === undefined) {
+        index = scenarios.length;
+        byKey.set(key, index);
+        scenarios.push({ name, ...body });
+      }
+      return index;
+    });
+    tests.push({
+      title: titles.join(" > "),
+      scenario: indices[0],
+      ...(indices.length > 1 ? { later: indices.slice(1) } : {}),
+      ...(r.stop ? { stop: r.stop } : {}),
+    });
   }
   specs.push({ file: rel, tests });
 }

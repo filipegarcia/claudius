@@ -27,6 +27,17 @@
 //! time from `Date` while its timers run on the step clock, as the hook's
 //! did.
 //!
+//! A test is followed past its first chat load (U21e3): a reload or a
+//! second chat `goto` is a scenario of its own (the test's `later`), mounted
+//! at its `start` on a page loaded [`PAGE_LOAD_MS`] before, with the tab's
+//! `sessionStorage` as the load before it left it (its `storage`). A
+//! customization chat (U21e2) has the page's own fetch (`page`), which
+//! [`customization_page`] reads as `app/customize/[id]/chat/page.tsx` does
+//! to decide whether a chat mounts and with which `defaultCwd`; that must
+//! agree with what the TS page did (`noChat`, `defaultCwd`). A chat whose
+//! boot creates a real session on the e2e server (`noStream`) ends with its
+//! prelude, the create left unanswered.
+//!
 //! [`KNOWN`] lists the steps where the port is known to differ from the TS
 //! (empty: every captured stream replays the same). The fixture also lists
 //! every such spec with each test's scenario or the reason it can't be
@@ -45,6 +56,9 @@ use serde_json::{Map, Value, json};
 
 const FIXTURE: &str = "e2e_streams_golden.json";
 const RECORD: &str = "node rust/scripts/e2e-streams-golden.mjs";
+/// The recorder's page load: `performance.timeOrigin` is this long before
+/// the chat mounts.
+const PAGE_LOAD_MS: f64 = 5000.0;
 
 fn fixture() -> Value {
     let path = format!("{}/tests/fixtures/{FIXTURE}", env!("CARGO_MANIFEST_DIR"));
@@ -376,16 +390,114 @@ fn rebase(state: &ChatState, want: &Value, keys: &[&str]) -> ChatState {
     s
 }
 
+fn flag(v: &Value, key: &str) -> bool {
+    v.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// `app/customize/[id]/chat/page.tsx` around a customization chat, from
+/// its recorded fetch: the id is the path's second segment (page.tsx:33,
+/// `pathSegment(pathname, 1)`), the page asks `GET /api/customizations/<id>`
+/// (page.tsx:40); a 404 sends the router to `/customize` (page.tsx:43-45),
+/// another failure shows an error (page.tsx:47, 51-53), and neither mounts a
+/// chat; a record mounts ChatSurface with its `srcDir` as the cwd
+/// (page.tsx:48-49, 60-61), which `useSession` takes as `defaultCwd`
+/// (ChatSurface.tsx:249). Returns `None` when no chat mounts, else the
+/// chat's `defaultCwd`. What the page did besides must match its record.
+fn customization_page(
+    sc: &Value,
+    name: &str,
+    failures: &mut Vec<String>,
+) -> Option<Option<String>> {
+    let at = format!("{name} / page");
+    let pathname = sc["pathname"].as_str().unwrap();
+    let seg = pathname.split('/').nth(2).unwrap_or_default();
+    // `pathSegment` re-encodes the segment, which a plain id keeps as is.
+    assert!(
+        !seg.is_empty()
+            && seg
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+        "{at}: segment {seg:?} (only plain ids are modelled)"
+    );
+    let page = &sc["page"];
+    let fetches = list(page, "fetches");
+    let [fetch] = fetches else {
+        panic!("{at}: {} fetches, not the page's one", fetches.len());
+    };
+    let got: Vec<Value> =
+        [json!({ "method": "GET", "url": format!("/api/customizations/{seg}") })].into();
+    let want: Vec<Value> = [json!({ "method": fetch["method"], "url": fetch["url"] })].into();
+    check_list(&at, "fetches", &got, &want, failures);
+    let mut history = Vec::new();
+    let outcome = match fetch.get("response") {
+        // A failed fetch: the error (page.tsx:51-53).
+        None => None,
+        Some(r) => match r["status"].as_u64().unwrap() {
+            404 => {
+                history.push(json!({ "op": "router.replace", "url": "/customize" }));
+                None
+            }
+            200..=299 => match serde_json::from_str::<Value>(r["body"].as_str().unwrap()) {
+                Ok(Value::Object(c)) => {
+                    Some(c.get("srcDir").and_then(Value::as_str).map(str::to_owned))
+                }
+                // `res.json()` or `c.id` throws: the error.
+                _ => None,
+            },
+            _ => None,
+        },
+    };
+    check_list(&at, "history", &history, list(page, "history"), failures);
+    for key in ["timers", "windowEvents", "logs", "streams"] {
+        check_list(&at, key, &[], list(page, key), failures);
+    }
+    outcome
+}
+
 /// Replay one scenario; its failures go to `failures`. Returns its step count
 /// and the [`KNOWN`] entries it met.
 fn replay(fx: &Value, sc: &Value, tab: &str, failures: &mut Vec<String>) -> (usize, usize) {
     let name = sc["name"].as_str().unwrap();
+    let default_cwd = if sc.get("page").is_some() {
+        let chat = customization_page(sc, name, failures);
+        if chat.is_some() == flag(sc, "noChat") {
+            let mounts = chat.is_some();
+            failures.push(format!("{name}: the page mounts a chat: {mounts}"));
+            return (0, 0);
+        }
+        let Some(cwd) = chat else {
+            // No chat: nothing of the hook's to replay.
+            assert!(sc.get("prelude").is_none(), "{name}");
+            return (0, 0);
+        };
+        if cwd.as_deref() != sc.get("defaultCwd").and_then(Value::as_str) {
+            failures.push(format!(
+                "{name}: the page hands the chat defaultCwd {cwd:?}, the hook got {}",
+                sc.get("defaultCwd").unwrap_or(&Value::Null)
+            ));
+        }
+        cwd
+    } else {
+        // A workspace chat: ChatSurface.tsx:249 passes `null`.
+        assert!(
+            sc.get("defaultCwd").is_none() && !flag(sc, "noChat"),
+            "{name}"
+        );
+        None
+    };
     let prelude = &sc["prelude"];
-    let url = prelude["eventSource"].as_str().unwrap();
-    assert_eq!(url.split("tabId=").nth(1), Some(tab), "{name}");
-    let now = fx["now"].as_f64().unwrap();
+    let no_stream = flag(sc, "noStream");
+    match prelude.get("eventSource").and_then(Value::as_str) {
+        Some(url) => assert_eq!(url.split("tabId=").nth(1), Some(tab), "{name}"),
+        None => assert!(no_stream, "{name}: no stream, yet not `noStream`"),
+    }
+    // A later load mounts at its own `start`.
+    let start = sc
+        .get("start")
+        .and_then(Value::as_f64)
+        .unwrap_or_else(|| fx["now"].as_f64().unwrap());
     let fixed = sc.get("fixedTime").and_then(Value::as_f64);
-    let mut env = FixedEnv::new(fixed.unwrap_or(now));
+    let mut env = FixedEnv::new(fixed.unwrap_or(start));
     let mut storage = json!({});
     if let Some(preset) = sc.get("storage").and_then(Value::as_object) {
         for (k, v) in preset {
@@ -397,11 +509,12 @@ fn replay(fx: &Value, sc: &Value, tab: &str, failures: &mut Vec<String>) -> (usi
     }
     let mut state = ChatState::new(tab.to_owned());
     state.set_message_index_tail(0);
+    state.default_cwd = default_cwd;
     state.pathname = Some(sc["pathname"].as_str().unwrap().to_owned());
     let mut h = Harness {
         state,
         env,
-        clock: now,
+        clock: start,
         fixed,
         timers: Vec::new(),
         replies: list(prelude, "fetches"),
@@ -414,7 +527,7 @@ fn replay(fx: &Value, sc: &Value, tab: &str, failures: &mut Vec<String>) -> (usi
         Mount {
             href: sc["url"].as_str().unwrap(),
             // The recorder's `performance.timeOrigin`.
-            page_load: now - 5000.0,
+            page_load: start - PAGE_LOAD_MS,
         },
         &mut h.env,
     );
@@ -434,6 +547,11 @@ fn replay(fx: &Value, sc: &Value, tab: &str, failures: &mut Vec<String>) -> (usi
 
     let mut known_seen = 0;
     let steps = sc["steps"].as_array().unwrap();
+    // The real session's create is the last thing a `noStream` chat does.
+    assert!(
+        !no_stream || steps.is_empty(),
+        "{name}: steps after `noStream`"
+    );
     for (i, step) in steps.iter().enumerate() {
         let input = step
             .get("data")
@@ -492,8 +610,9 @@ fn replays_the_spec_streams() {
     let scenarios = fx["scenarios"].as_array().unwrap();
     // Every scenario's tab id is the same (`getRandomValues` is counted
     // from 0 per page).
-    let tab = scenarios[0]["prelude"]["eventSource"]
-        .as_str()
+    let tab = scenarios
+        .iter()
+        .find_map(|sc| sc["prelude"]["eventSource"].as_str())
         .unwrap()
         .split("tabId=")
         .nth(1)
@@ -554,9 +673,11 @@ fn the_fixture_accounts_for_every_canned_stream_spec() {
     );
     assert_eq!(recorded.len(), specs.len(), "a spec is listed twice");
 
-    let scenarios = fx["scenarios"].as_array().unwrap().len();
+    let all = fx["scenarios"].as_array().unwrap();
+    let scenarios = all.len();
     let mut used = vec![false; scenarios];
     let (mut specs_captured, mut tests, mut captured) = (0, 0, 0);
+    let (mut later_loads, mut customization) = (0, 0);
     for s in specs {
         let file = s["file"].as_str().unwrap();
         let list = s["tests"].as_array().unwrap();
@@ -573,14 +694,41 @@ fn the_fixture_accounts_for_every_canned_stream_spec() {
             let title = t["title"].as_str().unwrap();
             match (t.get("scenario"), t.get("reason")) {
                 (Some(i), None) => {
-                    let i = i.as_u64().unwrap() as usize;
-                    assert!(i < scenarios, "{file} > {title}: scenario {i}");
-                    used[i] = true;
+                    // The first load, then the later ones (U21e3): each a
+                    // scenario, only a later one mounted at its own `start`.
+                    let later = t.get("later").map_or(&[][..], |l| l.as_array().unwrap());
+                    assert!(
+                        t.get("later").is_none() || !later.is_empty(),
+                        "{file} > {title}: `later` empty"
+                    );
+                    for (n, i) in std::iter::once(i).chain(later).enumerate() {
+                        let i = i.as_u64().unwrap() as usize;
+                        assert!(i < scenarios, "{file} > {title}: scenario {i}");
+                        assert_eq!(
+                            all[i].get("start").is_some(),
+                            n > 0,
+                            "{file} > {title}: load {} `start`",
+                            n + 1
+                        );
+                        customization += usize::from(all[i].get("page").is_some());
+                        used[i] = true;
+                    }
+                    later_loads += later.len();
+                    if let Some(stop) = t.get("stop") {
+                        assert!(
+                            !stop.as_str().unwrap().is_empty(),
+                            "{file} > {title}: `stop`"
+                        );
+                    }
                     any = true;
                     captured += 1;
                 }
                 (None, Some(r)) => {
                     assert!(!r.as_str().unwrap().is_empty(), "{file} > {title}");
+                    assert!(
+                        t.get("later").is_none() && t.get("stop").is_none(),
+                        "{file} > {title}"
+                    );
                 }
                 _ => panic!("{file} > {title}: a scenario or a reason, not both or neither"),
             }
@@ -588,8 +736,14 @@ fn the_fixture_accounts_for_every_canned_stream_spec() {
         specs_captured += usize::from(any);
     }
     assert!(used.iter().all(|u| *u), "a scenario no test uses");
-    // The recording on HEAD: 118 of the 120 specs and 250 of their 259
-    // tests. A re-record that captures fewer lost something.
+    // The recording on HEAD: 118 of the 120 specs and 253 of their 259
+    // tests (3 of them customization chats, U21e2), and 1 load after a
+    // test's first (U21e3). A re-record that captures fewer lost something.
     assert!(specs_captured >= 118, "{specs_captured} specs captured");
-    assert!(captured >= 250, "{captured} of {tests} tests captured");
+    assert!(captured >= 253, "{captured} of {tests} tests captured");
+    assert!(
+        customization >= 3,
+        "{customization} customization chats captured"
+    );
+    assert!(later_loads >= 1, "{later_loads} later loads captured");
 }
