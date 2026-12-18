@@ -304,6 +304,7 @@ mod older_paging {
     use claudius_app::fixture::FixtureShellData;
     use claudius_app::shell::{Appearance, Shell};
     use claudius_chat::{TranscriptChange, TranscriptSource};
+    use claudius_client::effect::{FetchOutcome, FetchRequest};
     use claudius_client::state::ChatState;
     use claudius_client::types::{DisplayBlock, DisplayMessage, Role};
     use claudius_gpui_theme::ThemeName;
@@ -325,12 +326,19 @@ mod older_paging {
         has_more_above: bool,
     }
 
+    struct PendingSearch {
+        url: String,
+        tx: oneshot::Sender<FetchOutcome>,
+    }
+
     struct PagedInner {
         session_id: Option<String>,
         state: ChatState,
         pages: VecDeque<OlderPage>,
         pending: Option<oneshot::Sender<()>>,
         load_calls: usize,
+        search_urls: Vec<String>,
+        pending_searches: VecDeque<PendingSearch>,
         subscribers: Vec<UnboundedSender<TranscriptChange>>,
     }
 
@@ -356,6 +364,8 @@ mod older_paging {
                     pages: pages.into(),
                     pending: None,
                     load_calls: 0,
+                    search_urls: Vec::new(),
+                    pending_searches: VecDeque::new(),
                     subscribers: Vec::new(),
                 })),
             }
@@ -363,6 +373,39 @@ mod older_paging {
 
         fn load_calls(&self) -> usize {
             self.inner.lock().unwrap().load_calls
+        }
+
+        fn search_urls(&self) -> Vec<String> {
+            self.inner.lock().unwrap().search_urls.clone()
+        }
+
+        /// Resolves the oldest pending `/api/sessions/<id>/search` request
+        /// with either a single hit (`Some(uuid)`) or an empty `hits` list
+        /// (`None`). Returns the request URL that was resolved.
+        fn resolve_next_search(&self, oldest_uuid: Option<&str>) -> String {
+            let pending = self
+                .inner
+                .lock()
+                .unwrap()
+                .pending_searches
+                .pop_front()
+                .expect("expected an in-flight search request");
+            let body = match oldest_uuid {
+                Some(uuid) => json!({
+                    "hits": [{
+                        "messageUuid": uuid,
+                        "role": "user",
+                        "snippet": "...",
+                        "score": 0,
+                    }]
+                })
+                .to_string(),
+                None => json!({ "hits": [] }).to_string(),
+            };
+            let _ = pending
+                .tx
+                .send(FetchOutcome::Response { status: 200, body });
+            pending.url
         }
 
         /// Resolves the currently in-flight `load_older` request by popping
@@ -413,6 +456,16 @@ mod older_paging {
             rx
         }
 
+        fn fetch(&self, req: FetchRequest) -> Option<oneshot::Receiver<FetchOutcome>> {
+            let (tx, rx) = oneshot::channel();
+            let mut inner = self.inner.lock().unwrap();
+            inner.search_urls.push(req.url.clone());
+            inner
+                .pending_searches
+                .push_back(PendingSearch { url: req.url, tx });
+            Some(rx)
+        }
+
         fn load_older(&self, session_id: &str) -> Option<oneshot::Receiver<()>> {
             let mut inner = self.inner.lock().unwrap();
             if inner.session_id.as_deref() != Some(session_id) {
@@ -436,8 +489,9 @@ mod older_paging {
         }
     }
 
-    fn open_paged(
+    fn open_paged_with_initial(
         app: &mut gpui::TestAppContext,
+        initial: Vec<Arc<DisplayMessage>>,
         pages: Vec<OlderPage>,
     ) -> (
         Entity<Shell>,
@@ -447,10 +501,6 @@ mod older_paging {
     ) {
         app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
         let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
-        let initial = vec![
-            user_msg("live-u-0", "live message zero", 3_000.0),
-            user_msg("live-u-1", "live message one", 3_001.0),
-        ];
         let paged = PagedTranscripts::new(initial, true, pages);
         let transcripts: Arc<dyn TranscriptSource> = Arc::new(paged.clone());
         let (shell, cx) = app.add_window_view(|window, cx| {
@@ -468,30 +518,128 @@ mod older_paging {
         (shell, cx, tab, paged)
     }
 
+    fn open_paged(
+        app: &mut gpui::TestAppContext,
+        pages: Vec<OlderPage>,
+    ) -> (
+        Entity<Shell>,
+        &mut VisualTestContext,
+        String,
+        PagedTranscripts,
+    ) {
+        let initial = vec![
+            user_msg("live-u-0", "live message zero", 3_000.0),
+            user_msg("live-u-1", "live message one", 3_001.0),
+        ];
+        open_paged_with_initial(app, initial, pages)
+    }
+
     #[test]
-    fn find_bar_pages_older_history_until_match_lands_and_jumps_preserving_focus() {
+    fn find_bar_pages_until_server_oldest_hit_is_loaded_counting_all_matches() {
         let mut app = app();
+        // Initial loaded page already has 1 match; older pages 1 and 2 have 3 more.
+        let initial = vec![
+            user_msg("live-u-0", "live quokka zero", 3_000.0),
+            user_msg("live-u-1", "live message one", 3_001.0),
+        ];
         let pages = vec![
-            // Page 1: no match, more history above.
+            // Page 1: contains a match, but NOT the oldest hit (older-p2-a).
+            // Must NOT stop early here!
             OlderPage {
                 messages: vec![
-                    user_msg("older-p1-a", "page one, first", 2_000.0),
+                    user_msg("older-p1-a", "page one quokka", 2_000.0),
                     user_msg("older-p1-b", "page one, second", 2_001.0),
                 ],
                 has_more_above: true,
             },
-            // Page 2: contains "quokka" twice; more history still above (must NOT be fetched).
+            // Page 2: contains the oldest hit ("older-p2-a") and another match;
+            // more history still exists above (page 3 must NOT be fetched).
+            OlderPage {
+                messages: vec![
+                    user_msg("older-p2-a", "the oldest quokka lives up here", 1_000.0),
+                    user_msg("older-p2-b", "another quokka sighting", 1_001.0),
+                ],
+                has_more_above: true,
+            },
+            // Page 3: older than the server's oldest hit -> must never be requested.
+            OlderPage {
+                messages: vec![user_msg("older-p3-a", "page three, unused", 500.0)],
+                has_more_above: false,
+            },
+        ];
+        let (shell, cx, tab, paged) = open_paged_with_initial(&mut app, initial, pages);
+
+        cx.simulate_keystrokes("cmd-f");
+        settle(cx);
+        let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+
+        cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("quokka", window, cx)));
+        settle(cx);
+
+        // Server search is in flight even though the initial page already has 1 match.
+        assert_eq!(paged.load_calls(), 0);
+        assert_eq!(
+            paged.search_urls(),
+            vec![format!("/api/sessions/{tab}/search?q=quokka&limit=1")]
+        );
+        cx.read(|cx| {
+            let m = search.read(cx).model();
+            assert!(m.loading_older());
+            assert_eq!(m.count(), 1);
+        });
+
+        // Server reports oldest hit is "older-p2-a" -> kicks off page 1.
+        paged.resolve_next_search(Some("older-p2-a"));
+        settle(cx);
+        assert_eq!(paged.load_calls(), 1);
+
+        // Resolve page 1 (adds a match, count is now 2, but "older-p2-a" is not
+        // loaded yet) -> must keep paging to page 2!
+        paged.resolve_next_page();
+        settle(cx);
+        assert_eq!(paged.load_calls(), 2);
+        cx.read(|cx| {
+            let m = search.read(cx).model();
+            assert!(m.loading_older());
+            assert_eq!(m.count(), 2);
+        });
+
+        // Resolve page 2 ("older-p2-a" lands): stops paging (page 3 not fetched),
+        // clears loading_older, counts all 4 matches across all loaded pages,
+        // and preserves focus in the find bar input.
+        paged.resolve_next_page();
+        settle(cx);
+        assert_eq!(
+            paged.load_calls(),
+            2,
+            "paging must stop once the server's oldest hit uuid is loaded"
+        );
+        cx.update(|window, cx| {
+            let v = search.read(cx);
+            let m = v.model();
+            assert!(!m.loading_older());
+            assert_eq!(m.count(), 4);
+            assert!(
+                v.focus(cx).is_focused(window),
+                "focus should remain in the find bar input after older matches land"
+            );
+        });
+    }
+
+    #[test]
+    fn find_bar_jumps_and_highlights_when_oldest_hit_lands_from_zero_initial_matches() {
+        let mut app = app();
+        let pages = vec![
+            OlderPage {
+                messages: vec![user_msg("older-p1-a", "page one, nothing", 2_000.0)],
+                has_more_above: true,
+            },
             OlderPage {
                 messages: vec![
                     user_msg("older-p2-a", "the quokka lives up here", 1_000.0),
                     user_msg("older-p2-b", "another quokka sighting", 1_001.0),
                 ],
                 has_more_above: true,
-            },
-            // Page 3: should never be requested once page 2 matches.
-            OlderPage {
-                messages: vec![user_msg("older-p3-a", "page three, unused", 500.0)],
-                has_more_above: false,
             },
         ];
         let (shell, cx, tab, paged) = open_paged(&mut app, pages);
@@ -500,12 +648,8 @@ mod older_paging {
         settle(cx);
         let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
 
-        // Type a query only present two pages up.
         cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("quokka", window, cx)));
         settle(cx);
-
-        // Page 1 is in flight: status shows "Searching…" and load_older was called once.
-        assert_eq!(paged.load_calls(), 1);
         cx.read(|cx| {
             let m = search.read(cx).model();
             assert!(m.loading_older());
@@ -513,25 +657,17 @@ mod older_paging {
             assert!(!m.is_error_tone());
         });
 
-        // Resolve page 1 (no match): automatically kicks off page 2, still "Searching…".
+        paged.resolve_next_search(Some("older-p2-a"));
+        settle(cx);
+        assert_eq!(paged.load_calls(), 1);
+
         paged.resolve_next_page();
         settle(cx);
         assert_eq!(paged.load_calls(), 2);
-        cx.read(|cx| {
-            let m = search.read(cx).model();
-            assert!(m.loading_older());
-            assert_eq!(m.status_text(), "Searching\u{2026}");
-        });
 
-        // Resolve page 2 (2 matches): stops paging, clears loading_older, shows "1 of 2 matches",
-        // jumps/highlights the matched older row, and preserves focus in the find bar input.
         paged.resolve_next_page();
         settle(cx);
-        assert_eq!(
-            paged.load_calls(),
-            2,
-            "paging must stop once a match lands (page 3 should not be loaded)"
-        );
+        assert_eq!(paged.load_calls(), 2);
         cx.update(|window, cx| {
             let v = search.read(cx);
             let m = v.model();
@@ -539,10 +675,7 @@ mod older_paging {
             assert_eq!(m.count(), 2);
             assert_eq!(m.status_text(), "1 of 2 matches");
             assert_eq!(m.current_message_uuid(), Some("older-p2-a"));
-            assert!(
-                v.focus(cx).is_focused(window),
-                "focus should remain in the find bar input after an older match lands"
-            );
+            assert!(v.focus(cx).is_focused(window));
             let highlighted = shell
                 .read(cx)
                 .chat_view(&tab)
@@ -555,7 +688,7 @@ mod older_paging {
     }
 
     #[test]
-    fn find_bar_pages_until_history_exhausted_then_shows_no_matches() {
+    fn find_bar_pages_nothing_when_server_returns_no_hit() {
         let mut app = app();
         let pages = vec![
             OlderPage {
@@ -567,33 +700,35 @@ mod older_paging {
                 has_more_above: false,
             },
         ];
-        let (shell, cx, _tab, paged) = open_paged(&mut app, pages);
+        let (shell, cx, tab, paged) = open_paged(&mut app, pages);
 
         cx.simulate_keystrokes("cmd-f");
         settle(cx);
         let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
 
         cx.update(|window, cx| {
-            search.update(cx, |v, cx| v.set_query("nonexistent-needle", window, cx))
+            search.update(cx, |v, cx| v.set_query("nonexistent needle", window, cx))
         });
         settle(cx);
-        assert_eq!(paged.load_calls(), 1);
+        assert_eq!(paged.load_calls(), 0);
+        assert_eq!(
+            paged.search_urls(),
+            vec![format!(
+                "/api/sessions/{tab}/search?q=nonexistent%20needle&limit=1"
+            )]
+        );
         cx.read(|cx| {
             assert_eq!(search.read(cx).model().status_text(), "Searching\u{2026}");
         });
 
-        // Resolve page 1 -> fetches page 2.
-        paged.resolve_next_page();
+        // Server reports no hits -> must NOT call load_older at all, and shows "No matches".
+        paged.resolve_next_search(None);
         settle(cx);
-        assert_eq!(paged.load_calls(), 2);
-        cx.read(|cx| {
-            assert_eq!(search.read(cx).model().status_text(), "Searching\u{2026}");
-        });
-
-        // Resolve page 2 (has_more_above = false) -> stops and shows "No matches".
-        paged.resolve_next_page();
-        settle(cx);
-        assert_eq!(paged.load_calls(), 2);
+        assert_eq!(
+            paged.load_calls(),
+            0,
+            "when server search returns no hit, find bar must page nothing"
+        );
         cx.read(|cx| {
             let m = search.read(cx).model();
             assert!(!m.loading_older());
@@ -601,6 +736,64 @@ mod older_paging {
             assert_eq!(m.status_text(), "No matches");
             assert!(m.is_error_tone());
         });
+    }
+
+    #[test]
+    fn find_bar_ignores_stale_search_response_after_query_change_or_close() {
+        let mut app = app();
+        let pages = vec![OlderPage {
+            messages: vec![user_msg("older-p1-a", "alpha in older history", 2_000.0)],
+            has_more_above: false,
+        }];
+        let (shell, cx, _tab, paged) = open_paged(&mut app, pages);
+
+        cx.simulate_keystrokes("cmd-f");
+        settle(cx);
+        let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+
+        // Start search for "alpha" (in flight), then change query to "beta" before it settles.
+        cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("alpha", window, cx)));
+        settle(cx);
+        cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("beta", window, cx)));
+        settle(cx);
+        assert_eq!(paged.search_urls().len(), 2);
+
+        // Stale response for "alpha" arrives with an older hit -> must be ignored (0 load_older).
+        let stale_url = paged.resolve_next_search(Some("older-p1-a"));
+        assert!(stale_url.contains("q=alpha"));
+        settle(cx);
+        assert_eq!(
+            paged.load_calls(),
+            0,
+            "stale response for previous query must not trigger load_older"
+        );
+
+        // Current response for "beta" arrives with no hit -> settles cleanly with 0 load_older.
+        let cur_url = paged.resolve_next_search(None);
+        assert!(cur_url.contains("q=beta"));
+        settle(cx);
+        assert_eq!(paged.load_calls(), 0);
+        cx.read(|cx| {
+            let m = search.read(cx).model();
+            assert!(!m.loading_older());
+            assert_eq!(m.status_text(), "No matches");
+        });
+
+        // Start a search for "gamma", then close the find bar before the server replies.
+        cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("gamma", window, cx)));
+        settle(cx);
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+        assert!(!cx.read(|cx| shell.read(cx).transcript_search_open()));
+
+        let closed_url = paged.resolve_next_search(Some("older-p1-a"));
+        assert!(closed_url.contains("q=gamma"));
+        settle(cx);
+        assert_eq!(
+            paged.load_calls(),
+            0,
+            "stale response after closing find bar must not trigger load_older"
+        );
     }
 
     #[test]
@@ -614,6 +807,11 @@ mod older_paging {
         let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
 
         cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("missing", window, cx)));
+        settle(cx);
+        assert_eq!(paged.load_calls(), 0);
+
+        // Server claims an older hit exists, kicking off load_older.
+        paged.resolve_next_search(Some("older-never-arrives"));
         settle(cx);
         assert_eq!(paged.load_calls(), 1);
 

@@ -24,6 +24,7 @@ use std::sync::Arc;
 use claudius_chat::FindHighlight;
 use claudius_chat::rows::{AssistantBlock, InlinePart, Pill, Row, ThinkingBody, UserSegment};
 use claudius_chat::view::TranscriptView;
+use claudius_client::effect::{FetchId, FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
 use claudius_composer::SessionCall;
 use claudius_composer::dispatch::{Action, Settled, Then, settle};
@@ -110,31 +111,78 @@ const MAX_SEARCH_PAGES: usize = 200;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct SearchPagingKey {
-    query: String,
-    match_case: bool,
-    use_regex: bool,
+    tab: String,
+    needle: String,
+}
+
+#[derive(Default)]
+enum SearchPagingPhase {
+    #[default]
+    Idle,
+    /// Querying `/api/sessions/<id>/search?q=<encoded>&limit=1` for the oldest
+    /// matching message uuid (`ensureFindMatchesLoaded` in `ChatSurface.tsx`).
+    SearchingServer,
+    /// Paging older history via `load_older` until `target_uuid` is loaded.
+    PagingOlder {
+        target_uuid: String,
+        /// Entry count and first entry uuid before the in-flight page load, to
+        /// detect no-progress/failed loads and avoid infinite loops.
+        baseline_len: usize,
+        baseline_first_uuid: Option<String>,
+        /// Pages loaded for `active_key` so far.
+        pages_loaded: usize,
+    },
 }
 
 #[derive(Default)]
 struct SearchPaging {
-    /// Incremented whenever paging starts or resets so stale completions are ignored.
+    /// Monotonically incremented whenever a search/page starts or resets so
+    /// stale completions are ignored.
     generation: u64,
-    /// Query + options currently being paged, if any.
+    /// Tab + trimmed query currently being searched/paged, if any.
     active_key: Option<SearchPagingKey>,
-    /// True while a `load_older` request is in flight for `active_key`.
-    in_flight: bool,
-    /// Entry count and first entry uuid before the in-flight page load, to
-    /// detect no-progress/failed loads and avoid infinite loops.
-    baseline_len: usize,
-    baseline_first_uuid: Option<String>,
-    /// Pages loaded for `active_key` so far.
-    pages_loaded: usize,
-    /// Query + options for which paging already stopped (exhausted, failed,
-    /// no progress, or page cap reached).
-    exhausted_key: Option<SearchPagingKey>,
-    /// Background task awaiting the current `load_older` oneshot; dropping it
-    /// cancels the wait when the query changes or the find bar closes.
+    /// Current phase for `active_key`.
+    phase: SearchPagingPhase,
+    /// Tab + trimmed query for which server search / paging already completed
+    /// (no hit, target loaded, history exhausted, no progress, or page cap).
+    completed_key: Option<SearchPagingKey>,
+    /// Background task awaiting the current server search or `load_older`
+    /// oneshot; dropping it cancels the wait when the query changes or the
+    /// find bar closes.
     task: Option<Task<()>>,
+}
+
+impl SearchPaging {
+    /// Cancels any in-flight search or page load and clears per-session state
+    /// while preserving the monotonic `generation` counter across close/reopen.
+    fn reset(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.active_key = None;
+        self.phase = SearchPagingPhase::Idle;
+        self.completed_key = None;
+        self.task = None;
+    }
+}
+
+/// Parses `{ hits: [{ messageUuid }] }` from `GET /api/sessions/<id>/search?q=…&limit=1`
+/// (`ChatSurface.tsx:1036-1044`). Returns `None` on non-OK status, network/JSON
+/// errors, or an empty `hits` list.
+fn parse_oldest_hit_uuid(outcome: &FetchOutcome) -> Option<String> {
+    if !outcome.ok() {
+        return None;
+    }
+    let FetchOutcome::Response { body, .. } = outcome else {
+        return None;
+    };
+    let text = body.strip_prefix('\u{feff}').unwrap_or(body);
+    let val: serde_json::Value = serde_json::from_str(text).ok()?;
+    val.get("hits")?
+        .as_array()?
+        .first()?
+        .get("messageUuid")?
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
 /// The shell's open overlay, and the focus to give back when it closes.
@@ -359,7 +407,7 @@ impl Shell {
         self.overlay.search_obs = Some(search_obs);
         self.overlay.search_chat_obs = search_chat_obs;
         self.overlay.search_tab = Some(tab.clone());
-        self.overlay.search_paging = SearchPaging::default();
+        self.overlay.search_paging.reset();
         if let Some(uuid) = initial_uuid
             && let Some(chat) = self.chat_view(&tab)
         {
@@ -386,7 +434,7 @@ impl Shell {
         self.overlay.search_sub = None;
         self.overlay.search_obs = None;
         self.overlay.search_chat_obs = None;
-        self.overlay.search_paging = SearchPaging::default();
+        self.overlay.search_paging.reset();
         if let Some(tab) = self.overlay.search_tab.take()
             && let Some(chat) = self.chat_view(&tab)
         {
@@ -405,8 +453,12 @@ impl Shell {
     }
 
     /// Keeps the open find bar's entries in sync with the active chat
-    /// transcript and drives older-history paging (`TranscriptSearch.tsx`,
-    /// U10b2a) when a valid non-empty query has no matches in the loaded rows.
+    /// transcript and drives server-assisted older-history paging
+    /// (`ensureFindMatchesLoaded` in `ChatSurface.tsx:1027-1046`, U10b2a/U21p7):
+    /// queries `/api/sessions/<id>/search?q=<encoded>&limit=1` for the oldest
+    /// hit, pages nothing when the server has no hit, and otherwise pages older
+    /// history until that oldest hit's message uuid is loaded so every match in
+    /// the session is counted.
     fn sync_transcript_search(&mut self, cx: &mut Context<Self>) {
         let (Some(search), Some(tab)) =
             (self.overlay.search.clone(), self.overlay.search_tab.clone())
@@ -436,15 +488,11 @@ impl Shell {
             .model()
             .current_message_uuid()
             .map(str::to_owned);
-        search.update(cx, |v, cx| v.set_entries(entries.clone(), cx));
-        let (key, count, has_regex_error, current_uuid, find_highlight) = {
+        search.update(cx, |v, cx| v.set_entries(entries, cx));
+        let (needle, count, has_regex_error, current_uuid, find_highlight) = {
             let m = search.read(cx).model();
             (
-                SearchPagingKey {
-                    query: m.query().to_owned(),
-                    match_case: m.match_case(),
-                    use_regex: m.use_regex(),
-                },
+                m.query().trim().to_owned(),
                 m.count(),
                 m.regex_error().is_some(),
                 m.current_message_uuid().map(str::to_owned),
@@ -464,66 +512,198 @@ impl Shell {
             chat.update(cx, |v, cx| v.set_search_highlight(None, cx));
         }
 
-        if key.query.is_empty() || has_regex_error || count > 0 {
+        if needle.is_empty() || has_regex_error {
             self.stop_search_paging(&search, cx);
-            if self.overlay.search_paging.exhausted_key.as_ref() != Some(&key) {
-                self.overlay.search_paging.exhausted_key = None;
-            }
+            self.overlay.search_paging.completed_key = None;
             return;
         }
 
+        let key = SearchPagingKey {
+            tab: tab.clone(),
+            needle,
+        };
+
         if self.overlay.search_paging.active_key.as_ref() != Some(&key) {
             self.stop_search_paging(&search, cx);
-            if self.overlay.search_paging.exhausted_key.as_ref() != Some(&key) {
-                self.overlay.search_paging.exhausted_key = None;
+            if self.overlay.search_paging.completed_key.as_ref() != Some(&key) {
+                self.overlay.search_paging.completed_key = None;
             }
         }
 
-        if self.overlay.search_paging.exhausted_key.as_ref() == Some(&key) {
+        if self.overlay.search_paging.completed_key.as_ref() == Some(&key) {
             search.update(cx, |v, cx| v.set_loading_older(false, cx));
             return;
         }
 
         if !has_more_above {
             self.stop_search_paging(&search, cx);
-            self.overlay.search_paging.exhausted_key = Some(key);
+            self.overlay.search_paging.completed_key = Some(key);
             return;
         }
 
-        if self.overlay.search_paging.in_flight {
+        if !matches!(self.overlay.search_paging.phase, SearchPagingPhase::Idle) {
             search.update(cx, |v, cx| v.set_loading_older(true, cx));
             return;
         }
 
-        self.start_search_older_page(&tab, &search, key, &entries, cx);
+        self.start_server_search(&tab, &search, key, cx);
     }
 
-    fn start_search_older_page(
+    /// True if `target_uuid` is already loaded in `tab`'s transcript (either
+    /// as a message's primary uuid or inside its `folded_sdk_uuids`, matching
+    /// `ChatState::resolve_uuid` / TS `jumpToUuid`).
+    fn transcript_contains_uuid(
+        &self,
+        tab: &str,
+        entries: &[SearchEntry],
+        target_uuid: &str,
+    ) -> bool {
+        let mut found = false;
+        self.transcripts.read(tab, &mut |state| {
+            found = state.messages.iter().any(|m| {
+                m.uuid == target_uuid
+                    || m.folded_sdk_uuids
+                        .as_ref()
+                        .is_some_and(|f| f.contains(target_uuid))
+            });
+        });
+        found || entries.iter().any(|e| e.uuid == target_uuid)
+    }
+
+    fn start_server_search(
         &mut self,
         tab: &str,
         search: &Entity<TranscriptSearchView>,
         key: SearchPagingKey,
-        entries: &[SearchEntry],
         cx: &mut Context<Self>,
     ) {
-        if self.overlay.search_paging.pages_loaded >= MAX_SEARCH_PAGES {
+        let url = format!(
+            "/api/sessions/{}/search?q={}&limit=1",
+            crate::route::encode_uri_component(tab),
+            crate::route::encode_uri_component(&key.needle),
+        );
+        let req = FetchRequest {
+            id: FetchId(0),
+            method: "GET",
+            url,
+            headers: Vec::new(),
+            body: None,
+        };
+        let Some(resp_rx) = self.transcripts.fetch(req) else {
             self.stop_search_paging(search, cx);
-            self.overlay.search_paging.exhausted_key = Some(key);
-            return;
-        }
-        let Some(done_rx) = self.transcripts.load_older(tab) else {
-            self.stop_search_paging(search, cx);
-            self.overlay.search_paging.exhausted_key = Some(key);
+            self.overlay.search_paging.completed_key = Some(key);
             return;
         };
         let paging = &mut self.overlay.search_paging;
         paging.generation = paging.generation.wrapping_add(1);
         let generation = paging.generation;
         paging.active_key = Some(key);
-        paging.in_flight = true;
-        paging.baseline_len = entries.len();
-        paging.baseline_first_uuid = entries.first().map(|e| e.uuid.clone());
-        paging.pages_loaded += 1;
+        paging.phase = SearchPagingPhase::SearchingServer;
+        search.update(cx, |v, cx| v.set_loading_older(true, cx));
+        paging.task = Some(cx.spawn(async move |this, cx| {
+            let outcome = resp_rx.await.ok();
+            let _ = this.update(cx, |shell, cx| {
+                shell.on_server_search_settled(generation, outcome, cx);
+            });
+        }));
+    }
+
+    fn on_server_search_settled(
+        &mut self,
+        generation: u64,
+        outcome: Option<FetchOutcome>,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(
+            self.overlay.search_paging.phase,
+            SearchPagingPhase::SearchingServer
+        ) || self.overlay.search_paging.generation != generation
+        {
+            return;
+        }
+        let (Some(search), Some(tab)) =
+            (self.overlay.search.clone(), self.overlay.search_tab.clone())
+        else {
+            return;
+        };
+        let Some(chat) = self.chat_view(&tab) else {
+            self.stop_search_paging(&search, cx);
+            return;
+        };
+
+        let (needle, has_regex_error) = {
+            let m = search.read(cx).model();
+            (m.query().trim().to_owned(), m.regex_error().is_some())
+        };
+        let key = SearchPagingKey {
+            tab: tab.clone(),
+            needle,
+        };
+        if self.overlay.search_paging.active_key.as_ref() != Some(&key) {
+            self.sync_transcript_search(cx);
+            return;
+        }
+        if key.needle.is_empty() || has_regex_error {
+            self.stop_search_paging(&search, cx);
+            return;
+        }
+
+        let Some(target_uuid) = outcome.as_ref().and_then(parse_oldest_hit_uuid) else {
+            self.stop_search_paging(&search, cx);
+            self.overlay.search_paging.completed_key = Some(key);
+            return;
+        };
+
+        let (entries, has_more_above) = {
+            let tv = chat.read(cx);
+            let has_more = tv
+                .transcript()
+                .rows
+                .iter()
+                .any(|r| matches!(r, Row::Older { .. }));
+            (extract_search_entries(tv), has_more)
+        };
+
+        if !has_more_above || self.transcript_contains_uuid(&tab, &entries, &target_uuid) {
+            self.stop_search_paging(&search, cx);
+            self.overlay.search_paging.completed_key = Some(key);
+            return;
+        }
+
+        self.start_search_older_page(&tab, &search, key, target_uuid, 0, &entries, cx);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_search_older_page(
+        &mut self,
+        tab: &str,
+        search: &Entity<TranscriptSearchView>,
+        key: SearchPagingKey,
+        target_uuid: String,
+        pages_loaded: usize,
+        entries: &[SearchEntry],
+        cx: &mut Context<Self>,
+    ) {
+        if pages_loaded >= MAX_SEARCH_PAGES {
+            self.stop_search_paging(search, cx);
+            self.overlay.search_paging.completed_key = Some(key);
+            return;
+        }
+        let Some(done_rx) = self.transcripts.load_older(tab) else {
+            self.stop_search_paging(search, cx);
+            self.overlay.search_paging.completed_key = Some(key);
+            return;
+        };
+        let paging = &mut self.overlay.search_paging;
+        paging.generation = paging.generation.wrapping_add(1);
+        let generation = paging.generation;
+        paging.active_key = Some(key);
+        paging.phase = SearchPagingPhase::PagingOlder {
+            target_uuid,
+            baseline_len: entries.len(),
+            baseline_first_uuid: entries.first().map(|e| e.uuid.clone()),
+            pages_loaded: pages_loaded + 1,
+        };
         search.update(cx, |v, cx| v.set_loading_older(true, cx));
         paging.task = Some(cx.spawn(async move |this, cx| {
             let _ = done_rx.await;
@@ -534,11 +714,24 @@ impl Shell {
     }
 
     fn on_search_older_settled(&mut self, generation: u64, cx: &mut Context<Self>) {
-        if !self.overlay.search_paging.in_flight
-            || self.overlay.search_paging.generation != generation
-        {
+        if self.overlay.search_paging.generation != generation {
             return;
         }
+        let (target_uuid, baseline_len, baseline_first_uuid, pages_loaded) =
+            match &self.overlay.search_paging.phase {
+                SearchPagingPhase::PagingOlder {
+                    target_uuid,
+                    baseline_len,
+                    baseline_first_uuid,
+                    pages_loaded,
+                } => (
+                    target_uuid.clone(),
+                    *baseline_len,
+                    baseline_first_uuid.clone(),
+                    *pages_loaded,
+                ),
+                _ => return,
+            };
         let (Some(search), Some(tab)) =
             (self.overlay.search.clone(), self.overlay.search_tab.clone())
         else {
@@ -566,15 +759,10 @@ impl Shell {
             .current_message_uuid()
             .map(str::to_owned);
         search.update(cx, |v, cx| v.set_entries(entries.clone(), cx));
-        let (key, count, has_regex_error, current_uuid, find_highlight) = {
+        let (needle, has_regex_error, current_uuid, find_highlight) = {
             let m = search.read(cx).model();
             (
-                SearchPagingKey {
-                    query: m.query().to_owned(),
-                    match_case: m.match_case(),
-                    use_regex: m.use_regex(),
-                },
-                m.count(),
+                m.query().trim().to_owned(),
                 m.regex_error().is_some(),
                 m.current_message_uuid().map(str::to_owned),
                 find_highlight_from_model(m),
@@ -591,29 +779,37 @@ impl Shell {
             });
         }
 
+        let key = SearchPagingKey {
+            tab: tab.clone(),
+            needle,
+        };
         if self.overlay.search_paging.active_key.as_ref() != Some(&key) {
             self.sync_transcript_search(cx);
             return;
         }
 
-        if key.query.is_empty() || has_regex_error || count > 0 {
+        if key.needle.is_empty() || has_regex_error {
             self.stop_search_paging(&search, cx);
+            return;
+        }
+
+        if self.transcript_contains_uuid(&tab, &entries, &target_uuid) {
+            self.stop_search_paging(&search, cx);
+            self.overlay.search_paging.completed_key = Some(key);
             return;
         }
 
         let first_uuid = entries.first().map(|e| e.uuid.as_str());
-        let made_progress = entries.len() > self.overlay.search_paging.baseline_len
-            || first_uuid != self.overlay.search_paging.baseline_first_uuid.as_deref();
+        let made_progress =
+            entries.len() > baseline_len || first_uuid != baseline_first_uuid.as_deref();
 
         if !has_more_above || !made_progress {
             self.stop_search_paging(&search, cx);
-            self.overlay.search_paging.exhausted_key = Some(key);
+            self.overlay.search_paging.completed_key = Some(key);
             return;
         }
 
-        self.overlay.search_paging.in_flight = false;
-        self.overlay.search_paging.task = None;
-        self.start_search_older_page(&tab, &search, key, &entries, cx);
+        self.start_search_older_page(&tab, &search, key, target_uuid, pages_loaded, &entries, cx);
     }
 
     fn stop_search_paging(
@@ -624,10 +820,7 @@ impl Shell {
         let paging = &mut self.overlay.search_paging;
         paging.generation = paging.generation.wrapping_add(1);
         paging.active_key = None;
-        paging.in_flight = false;
-        paging.baseline_len = 0;
-        paging.baseline_first_uuid = None;
-        paging.pages_loaded = 0;
+        paging.phase = SearchPagingPhase::Idle;
         paging.task = None;
         search.update(cx, |v, cx| v.set_loading_older(false, cx));
     }
