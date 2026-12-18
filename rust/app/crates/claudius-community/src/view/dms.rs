@@ -11,8 +11,8 @@ use gpui_kit::{
 };
 
 use super::{
-    Colors, CommunityScreen, Control, Finish as _, h, hit, icon, message_body, older_label, tag,
-    tip,
+    Colors, CommunityScreen, Control, Finish as _, Ringed, field_ring, h, hit, icon, message_body,
+    older_label, tag, tip,
 };
 use crate::dms::{Dm, NewDm};
 use crate::page::{Chat, CommunityPage};
@@ -429,7 +429,9 @@ impl CommunityScreen {
                     .border_color(h(c.border))
                     .bg(h(c.panel_2))
                     // (the box pads its text itself: `px-2 py-1` there)
-                    .when(!enabled, |d| d.opacity(0.5)),
+                    .when(!enabled, |d| d.opacity(0.5))
+                    // DMThread.tsx:152 (U22k5c1).
+                    .map(|d| field_ring(d, self.ringed == Some(Ringed::Dm), c)),
                 "community-dm-composer",
             )
             .map(tab_leaves)
@@ -497,14 +499,19 @@ impl CommunityScreen {
         let fg = h(c.foreground);
         let panel_2 = h(c.panel_2);
         let inputs = self.inputs.as_ref().and_then(|i| i.new_dm.as_ref());
-        let field = |d: Div, selector: &str| {
+        // NewDMModal.tsx:91, :108: each with its focus ring (U22k5c1).
+        let field = |d: Div, selector: &str, ring: Ringed| {
             tag(
-                d.mt(px(4.))
-                    .w_full()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(h(c.border))
-                    .bg(h(c.panel_2)),
+                field_ring(
+                    d.mt(px(4.))
+                        .w_full()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .bg(h(c.panel_2)),
+                    self.ringed == Some(ring),
+                    c,
+                ),
                 selector,
             )
         };
@@ -515,13 +522,17 @@ impl CommunityScreen {
                 .child(text.to_uppercase())
         };
         let peer: AnyElement = match inputs {
-            Some(n) => field(div().font_family(fonts::MONO), "community-new-dm-peer")
-                .child(Input::new(&n.peer).appearance(false).text_size(px(14.)))
-                .into_any_element(),
+            Some(n) => field(
+                div().font_family(fonts::MONO),
+                "community-new-dm-peer",
+                Ringed::NewDmPeer,
+            )
+            .child(Input::new(&n.peer).appearance(false).text_size(px(14.)))
+            .into_any_element(),
             None => div().into_any_element(),
         };
         let body: AnyElement = match inputs {
-            Some(n) => tab_leaves(field(div(), "community-new-dm-body"))
+            Some(n) => tab_leaves(field(div(), "community-new-dm-body", Ringed::NewDmBody))
                 .child(Textarea::new(&n.body).appearance(false).text_size(px(14.)))
                 .into_any_element(),
             None => div().into_any_element(),

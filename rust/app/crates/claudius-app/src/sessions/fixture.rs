@@ -21,6 +21,11 @@
 //! re-read, as the React ones do); [`FixtureSessionsData::change`] is a
 //! change made elsewhere, and notifies. The file is never written. `now` is
 //! the clock the fixture's ages were written against.
+//!
+//! `unread` is not the page's: the rows' badges read the notifications
+//! center's map (U15a1). It is what [`FixtureSessionsData::notifications`]
+//! seeds the center's fixture with, one unread row per count, so a shell
+//! over both draws the badges the file names.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -31,6 +36,9 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::{self, FutureExt as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+use claudius_notifications::fixture::{FixtureNotificationsData, row};
+use claudius_notifications::types::NotificationRow;
 
 use super::data::{Reply, SessionsChange, SessionsData, SessionsRequest, StoredSession};
 use super::search::js_lower;
@@ -149,6 +157,49 @@ impl FixtureSessionsData {
             .expect("fixture lock")
             .overrides
             .push((Box::new(matches), reply));
+    }
+
+    /// The file's `unread` counts of `workspace_id` (none: empty).
+    pub fn unread(&self, workspace_id: &str) -> BTreeMap<String, u32> {
+        self.state
+            .lock()
+            .expect("fixture lock")
+            .fixture
+            .unread
+            .get(workspace_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The unread rows the `unread` counts stand for: per workspace and
+    /// session, that many "Claude finished a turn" rows (`<session>-<n>`,
+    /// a minute apart before `now`).
+    pub fn notification_rows(&self) -> Vec<NotificationRow> {
+        let s = self.state.lock().expect("fixture lock");
+        let now = s.fixture.now;
+        let mut rows = Vec::new();
+        for (ws, sessions) in &s.fixture.unread {
+            for (session, n) in sessions {
+                for k in 1..=*n {
+                    rows.push(row(
+                        &format!("{session}-{k}"),
+                        ws,
+                        Some(session),
+                        "session_idle",
+                        "Claude finished a turn",
+                        None,
+                        now - f64::from(k) * 60_000.,
+                    ));
+                }
+            }
+        }
+        rows
+    }
+
+    /// The notifications center's fixture holding
+    /// [`Self::notification_rows`].
+    pub fn notifications(&self) -> FixtureNotificationsData {
+        FixtureNotificationsData::new(self.notification_rows())
     }
 
     /// Changes the data and notifies, as a change elsewhere would.
@@ -315,17 +366,6 @@ impl SessionsData for FixtureSessionsData {
             }
         };
         future::ready(reply.map_err(|m| anyhow::anyhow!(m))).boxed()
-    }
-
-    fn unread(&self, workspace_id: &str) -> BTreeMap<String, u32> {
-        self.state
-            .lock()
-            .expect("fixture lock")
-            .fixture
-            .unread
-            .get(workspace_id)
-            .cloned()
-            .unwrap_or_default()
     }
 
     fn subscribe(&self) -> UnboundedReceiver<SessionsChange> {

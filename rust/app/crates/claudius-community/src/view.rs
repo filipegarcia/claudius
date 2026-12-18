@@ -33,8 +33,10 @@
 //!   row's hover as `group-hover` does;
 //! - the DM thread's and the New DM modal's boxes are fixed at 1 and 3
 //!   rows (the modal's `resize-y` handle isn't drawn);
-//! - a `title` is a GPUI tooltip (`tip`, and the bell's), shown after
-//!   GPUI's hover delay rather than the browser's.
+//! - a `title` is a GPUI tooltip (`tip`), shown after GPUI's hover delay
+//!   rather than the browser's;
+//! - a text field's `focus:ring-2` is claudius-a11y's `Ring`, an unblurred
+//!   2 px shadow round the box (`field_ring`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -56,8 +58,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter,
     FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled,
-    StyledText, Subscription, Task, TextRun, Window, div, font, px, relative,
+    ParentElement as _, Render, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, StyledText, Subscription, Task, TextRun, Window, div,
+    font, px, relative,
 };
 
 mod admin;
@@ -200,6 +203,24 @@ pub struct CommunityScreen {
     tz: Option<FixedOffset>,
     /// The community notifications' bell and counts, once a host set them.
     badges: Option<Badges>,
+    /// The text field whose box draws its focus ring this frame (U22k5c1).
+    ringed: Option<Ringed>,
+}
+
+/// A text field whose box draws `focus:ring-2` while it has the focus
+/// (U22k5c1): see [`field_ring`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ringed {
+    /// The nickname picker's (NicknameModal.tsx:60).
+    Nick,
+    /// The New DM modal's "To" and "Message" (NewDMModal.tsx:91, :108).
+    NewDmPeer,
+    NewDmBody,
+    /// The DM thread's box (DMThread.tsx:152).
+    Dm,
+    /// An AdminPanel field (AdminPanel.tsx:388, :450, :477, :488, :494,
+    /// :546, :677, :684, :764).
+    Admin(crate::admin::Field),
 }
 
 impl EventEmitter<CommunityEvent> for CommunityScreen {}
@@ -228,6 +249,7 @@ impl CommunityScreen {
             clock: crate::page::now_ms,
             tz: None,
             badges: None,
+            ringed: None,
         }
     }
 
@@ -670,6 +692,29 @@ impl CommunityScreen {
             .map(|i| i.composer.read(cx).value().to_string())
     }
 
+    /// The text field with the focus, whose box draws its ring (U22k5c1).
+    /// (The DM thread's box is disabled only without a nickname, and then
+    /// the picker's field has the focus.)
+    fn focused_field(&self, window: &Window, cx: &App) -> Option<Ringed> {
+        let i = self.inputs.as_ref()?;
+        let has = |h: gpui_kit::FocusHandle| h.is_focused(window);
+        if has(gpui_kit::Focusable::focus_handle(i.nick.read(cx), cx)) {
+            return Some(Ringed::Nick);
+        }
+        if let Some(n) = &i.new_dm {
+            if has(gpui_kit::Focusable::focus_handle(n.peer.read(cx), cx)) {
+                return Some(Ringed::NewDmPeer);
+            }
+            if has(gpui_kit::Focusable::focus_handle(n.body.read(cx), cx)) {
+                return Some(Ringed::NewDmBody);
+            }
+        }
+        if has(gpui_kit::Focusable::focus_handle(i.dm.read(cx), cx)) {
+            return Some(Ringed::Dm);
+        }
+        self.focused_admin_field(window, cx).map(Ringed::Admin)
+    }
+
     fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(chat) = self.page().and_then(|p| p.chat.as_ref()) else {
             self.inputs = None;
@@ -1084,21 +1129,37 @@ fn tag(d: Div, selector: impl Into<String>) -> Div {
     d.debug_selector(move || s.clone())
 }
 
-/// A `title` tooltip (U16b1): gpui-component's `Tooltip` with the text, as
-/// the bell's, in a view whose test selector is `tooltip: {text}` (as
-/// claudius-composer's `tip` and claudius-overlays' `style::tooltip`), so a
-/// view test can see which tooltip a hover opened. GPUI shows it after its
-/// own hover delay, and on a disabled control too, as Chromium shows a
-/// disabled `<button>`'s `title`.
-pub(super) fn tip(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView {
+/// `outline-none focus:ring-2 focus:ring-[var(--accent)]` on a text
+/// field's box (U22k5c1): claudius-a11y's [`Ring`] in the accent, 2 px
+/// outside the box's edge as Tailwind's `ring-2` (every such box is
+/// opaque, `bg-panel-2`, so GPUI's outer shadow is a ring), while the field
+/// has the focus. `:focus`, not `:focus-visible`: a click's focus draws it
+/// too. A shadow, so the box keeps its size.
+fn field_ring(mut d: Div, focused: bool, c: &Colors) -> Div {
+    if focused {
+        let style = std::mem::take(d.style());
+        *d.style() = Ring::from(c.accent).outer().style(style);
+    }
+    d
+}
+
+/// A `title` tooltip (U16b1): gpui-component's `Tooltip` with the text, in
+/// a view whose test selector is `tooltip: {text}` (as claudius-composer's
+/// `tip` and claudius-overlays' `style::tooltip`), so a view test can see
+/// which tooltip a hover opened. GPUI shows it after its own hover delay,
+/// and on a disabled control too, as Chromium shows a disabled `<button>`'s
+/// `title`. The text may be built (`Direct message ${nick}`, U16b1a).
+pub(super) fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let text = text.into();
     move |window, cx| {
-        let tip = Tooltip::new(text).build(window, cx);
+        let tip = Tooltip::new(text.clone()).build(window, cx);
+        let text = text.clone();
         cx.new(|_| Tip { text, tip }).into()
     }
 }
 
 struct Tip {
-    text: &'static str,
+    text: SharedString,
     tip: AnyView,
 }
 
@@ -1193,6 +1254,7 @@ impl Render for CommunityScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.drawn = std::mem::take(&mut self.drawing);
         self.ensure_inputs(window, cx);
+        self.ringed = self.focused_field(window, cx);
         let c = Colors::of(self.theme);
         let root = div()
             .id("community-screen")
@@ -1456,6 +1518,13 @@ impl CommunityScreen {
             // No room is current while a DM thread shows.
             let active = r.slug == chat.current_room && chat.dms.thread.is_none();
             let slug = r.slug.clone();
+            // RoomList.tsx:45: `title={r.description ?? r.name}` (an empty
+            // one shows nothing).
+            let title = r
+                .description
+                .clone()
+                .or_else(|| r.name.clone())
+                .filter(|t| !t.is_empty());
             let row = hit(format!("community-room-{}", r.slug))
                 .flex()
                 .items_center()
@@ -1488,6 +1557,7 @@ impl CommunityScreen {
                         .child(r.slug.clone()),
                 )
                 .children(self.room_badge(&r.slug, c))
+                .when_some(title, |d, t| d.tooltip(tip(t)))
                 // RoomList.tsx:35-58: the slug, the badge's `aria-label`,
                 // and the `title` as the description.
                 .pressable(Role::Button, self.room_label(&r.slug), c.accent)
@@ -1774,7 +1844,7 @@ impl CommunityScreen {
                     "community-bell-off",
                 )
             })
-            .tooltip(move |window, cx| Tooltip::new(title).build(window, cx))
+            .tooltip(tip(title))
             // CommunityChat.tsx:373-395: named by its `title`, `aria-pressed`.
             .pressable(Role::Button, title, c.accent)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(CommunityEvent::ToggleNotifications)))
@@ -1846,6 +1916,8 @@ impl CommunityScreen {
             .cursor_pointer()
             .hover(|s| s.underline())
             .child(nick.to_owned())
+            // Message.tsx:82, PinnedBanner.tsx:31 (U16b1a).
+            .tooltip(tip(format!("Direct message {nick}")))
             // Message.tsx:79-92, PinnedBanner.tsx:28-35
             .pressable(Role::Button, nick.to_owned(), c.accent)
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1889,6 +1961,8 @@ impl CommunityScreen {
                 .cursor_pointer()
                 .hover(move |s| s.bg(panel))
                 .child(icon("X", 14., muted))
+                // PinnedBanner.tsx:44 (U16b1a).
+                .tooltip(tip("Unpin"))
                 // PinnedBanner.tsx:41-48
                 .pressable(Role::Button, "Unpin", c.accent)
                 .on_click(cx.listener(|this, _, _, cx| this.act(CommunityPage::unpin, cx)))
@@ -2113,6 +2187,8 @@ impl CommunityScreen {
                         .rounded(px(4.))
                         .p(px(2.))
                         .child(icon("Pin", 14., muted))
+                        // Message.tsx:135 (U16b1a), shown disabled too.
+                        .tooltip(tip(if pinned { "Already pinned" } else { "Pin" }))
                         // Message.tsx:132-140
                         .pressable(
                             Role::Button,
@@ -2138,6 +2214,8 @@ impl CommunityScreen {
                             .cursor_pointer()
                             .hover(move |s| s.bg(panel_2))
                             .child(icon("ShieldAlert", 14., muted))
+                            // Message.tsx:146 (U16b1a).
+                            .tooltip(tip(ban_label.clone()))
                             // Message.tsx:143-150
                             .pressable(Role::Button, ban_label, c.accent)
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -2161,6 +2239,8 @@ impl CommunityScreen {
                         .cursor_pointer()
                         .hover(move |s| s.bg(panel_2))
                         .child(icon("Trash2", 14., muted))
+                        // Message.tsx:156 (U16b1a).
+                        .tooltip(tip("Delete"))
                         // Message.tsx:153-160
                         .pressable(Role::Button, "Delete", c.accent)
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -2264,6 +2344,8 @@ impl CommunityScreen {
                             .bg(h(c.accent))
                             .when(send_off, |d| d.opacity(0.4))
                             .child(icon("Send", 16., h(c.background)))
+                            // Composer.tsx:121 (U16b1a), shown disabled too.
+                            .tooltip(tip("Send (Enter)"))
                             // Composer.tsx:116-124: named by its `title`.
                             .pressable(Role::Button, "Send (Enter)", c.accent)
                             .when(!send_off, |d| {
@@ -2322,21 +2404,27 @@ impl CommunityScreen {
                 .text_color(if me { h(c.accent) } else { h(c.foreground) })
                 .child(dot);
             let row: AnyElement = if me {
-                row.child(
-                    div().flex().min_w_0().truncate().child(nick.clone()).child(
-                        div()
-                            .ml(px(4.))
-                            .text_size(px(10.))
-                            .text_color(muted)
-                            .child("(you)"),
-                    ),
-                )
-                .into_any_element()
+                // MembersList.tsx:94: `title={isSelf ? "You" : nick}` on the
+                // row that isn't a button: only the own one here, since the
+                // page always passes `onSelectNick` (CommunityChat.tsx:492).
+                row.tooltip(tip("You"))
+                    .child(
+                        div().flex().min_w_0().truncate().child(nick.clone()).child(
+                            div()
+                                .ml(px(4.))
+                                .text_size(px(10.))
+                                .text_color(muted)
+                                .child("(you)"),
+                        ),
+                    )
+                    .into_any_element()
             } else {
                 let peer = nick.clone();
                 row.cursor_pointer()
                     .hover(move |s| s.bg(panel_2))
                     .child(div().min_w_0().truncate().child(nick.clone()))
+                    // MembersList.tsx:78 (U16b1a).
+                    .tooltip(tip(format!("Direct message {nick}")))
                     // MembersList.tsx:75-84
                     .pressable(Role::Button, nick.clone(), c.accent)
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -2418,7 +2506,9 @@ impl CommunityScreen {
                     .bg(h(c.panel_2))
                     .px(px(12.))
                     .py(px(4.))
-                    .font_family(fonts::MONO),
+                    .font_family(fonts::MONO)
+                    // NicknameModal.tsx:60 (U22k5c1).
+                    .map(|d| field_ring(d, self.ringed == Some(Ringed::Nick), c)),
                 "community-nick-input",
             )
             .child(Input::new(&i.nick).appearance(false).text_size(px(14.)))

@@ -13,8 +13,8 @@
 //!   actionable one (the agent is blocked on it; only the server's resolve
 //!   path clears it).
 //!
-//! The Sessions page keeps its own per-session projection of the same
-//! stream (`claudius-app`'s `sessions::unread`, which holds no totals).
+//! The Sessions page reads [`Unread::per_session`] of its own workspace too
+//! (`claudius-app`'s `sessions::unread`, U15a1): one stream, one map.
 
 use std::collections::BTreeMap;
 

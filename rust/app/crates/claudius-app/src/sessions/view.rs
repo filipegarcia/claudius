@@ -17,6 +17,7 @@ use std::time::Duration;
 use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
 use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec};
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
+use claudius_notifications::NotificationCenter;
 use claudius_theme::{color, tailwind};
 use futures::StreamExt as _;
 use gpui_kit::component::input::{Escape as InputEscape, Input, InputEvent, InputState};
@@ -36,6 +37,7 @@ use super::markdown::PageMarkdown;
 use super::transcript::{
     Block, COMPACTION_LABEL, Prose, Row, Shown, fold, prompt_prose, reply_prose, summary_parts,
 };
+use super::unread::CenterLink;
 use crate::route::{Route, WorkspacePage};
 use crate::shell::Shell;
 use crate::ui::Colors;
@@ -117,6 +119,9 @@ pub struct SessionsScreen {
     /// The transcript's texts as `<Markdown>` gets them, by block.
     prose: HashMap<String, Arc<Prose>>,
     md: PageMarkdown,
+    /// The notifications center whose map badges the list's rows (U15a1),
+    /// once the shell made it.
+    notifications: CenterLink,
     _tasks: Vec<Task<()>>,
     _subscriptions: Vec<gpui_kit::Subscription>,
 }
@@ -210,6 +215,7 @@ impl SessionsScreen {
             transcript_for: None,
             prose: HashMap::new(),
             md: PageMarkdown::default(),
+            notifications: CenterLink::default(),
             _tasks: vec![listen],
             _subscriptions: subscriptions,
         }
@@ -303,7 +309,7 @@ impl SessionsScreen {
                     return;
                 }
                 let mut list = SessionsList::new(id, root.as_deref());
-                list.set_unread(self.data.unread(id));
+                list.set_unread(self.notifications.per_session(id, cx));
                 let effects = list.start();
                 self.arrive(Page::List(Box::new(list)), cx);
                 self.restart_content_timer(cx);
@@ -376,19 +382,42 @@ impl SessionsScreen {
                     self.run_list(effects, cx);
                 }
             }
-            (Page::List(l), SessionsChange::Unread { workspace_id }) => {
-                if workspace_id == l.workspace_id() {
-                    l.set_unread(self.data.unread(&workspace_id));
-                    let effects = l.drive();
-                    self.run_list(effects, cx);
-                }
-            }
             (Page::Detail(d), SessionsChange::Session { id }) if id == d.id() => {
                 let effects = d.load();
                 self.run_detail(effects, cx);
             }
             _ => {}
         }
+    }
+
+    // ---- the unread badges (U15a1) ----------------------------------------
+
+    /// Badges the list's rows from `center`'s map from now on: the shell
+    /// hands over its notifications center when it makes it (see
+    /// [`super::unread`]); the center's first change (the host the shell
+    /// tells it in the same frame) is the first read.
+    pub(crate) fn follow_notifications(
+        &mut self,
+        center: Entity<NotificationCenter>,
+        cx: &mut Context<Self>,
+    ) {
+        let observe = cx.observe(&center, |this, _, cx| this.unread_moved(cx));
+        self.notifications = CenterLink::new(center, observe);
+    }
+
+    /// The center changed: the list takes its workspace's counts when they
+    /// moved (the provider's new context value re-rendering the page).
+    fn unread_moved(&mut self, cx: &mut Context<Self>) {
+        let Page::List(l) = &mut self.page else {
+            return;
+        };
+        let unread = self.notifications.per_session(l.workspace_id(), cx);
+        if *l.unread() == unread {
+            return;
+        }
+        l.set_unread(unread);
+        let effects = l.drive();
+        self.run_list(effects, cx);
     }
 
     // ---- effects ----------------------------------------------------------
@@ -817,6 +846,19 @@ impl Shell {
     /// The sessions browser, when the shell has one.
     pub fn sessions_screen(&self) -> Option<&Entity<SessionsScreen>> {
         self.sessions.as_ref()
+    }
+}
+
+/// The shell made its notifications center: the Sessions page reads its
+/// map (U15a1).
+pub(crate) fn follow_notifications(
+    shell: &Shell,
+    center: &Entity<NotificationCenter>,
+    cx: &mut Context<Shell>,
+) {
+    if let Some(screen) = shell.sessions.clone() {
+        let center = center.clone();
+        screen.update(cx, |s, cx| s.follow_notifications(center, cx));
     }
 }
 

@@ -11,7 +11,10 @@
 //! `title` tooltips of "change", the shield, the DM "+", the New DM modal's
 //! X and the DM thread's back arrow, each open under the pointer (U16b1);
 //! the page hydrating, its spinner stilled as reduced motion does, so the
-//! shot is the same each run (U16a1).
+//! shot is the same each run (U16a1); the DM thread's box clicked into,
+//! with its focus ring (U22k5c1; the picker's and the New DM modal's
+//! fields have theirs as they open); and the `title` tooltips of a room,
+//! Send, a message's Ban and a member's row (U16b1a).
 //!
 //! `cargo run -p claudius-community --example community_shots -- <out-dir>
 //! [scene]` (from rust/app) writes `<theme>-community-<scene>.png` at 2x
@@ -43,8 +46,8 @@ mod shots {
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext,
-        KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseMoveEvent, PlatformInput, Window,
-        WindowBounds, WindowOptions, px, size,
+        KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
+        MouseMoveEvent, MouseUpEvent, PlatformInput, Window, WindowBounds, WindowOptions, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
     use serde_json::json;
@@ -331,17 +334,95 @@ mod shots {
                 local: || with_peer("grace"),
                 steps: vec![],
             },
+            // U16b1a.
+            Scene {
+                name: "tooltip-room",
+                data: demo,
+                local: opted_in,
+                steps: vec![],
+            },
+            Scene {
+                name: "tooltip-send",
+                data: demo,
+                local: opted_in,
+                steps: vec![],
+            },
+            Scene {
+                name: "tooltip-ban",
+                data: admin,
+                local: opted_in,
+                steps: vec![],
+            },
+            Scene {
+                name: "tooltip-member",
+                data: admin,
+                local: opted_in,
+                steps: vec![],
+            },
+            // U22k5c1: see `FOCUSED`.
+            Scene {
+                name: "dm-thread-focused",
+                data: demo,
+                local: || with_peer("grace"),
+                steps: vec![step(|s, w, cx| s.type_dm("Bringing coffee", w, cx))],
+            },
         ]
     }
 
-    /// The tooltip scenes (U16b1): the control the pointer rests on.
-    const TOOLTIPS: [(&str, &str); 5] = [
+    /// The tooltip scenes (U16b1, U16b1a): the control the pointer rests
+    /// on.
+    const TOOLTIPS: [(&str, &str); 9] = [
         ("tooltip-change", "community-nick-change"),
         ("tooltip-admin", "community-admin-toggle"),
         ("tooltip-dm-new", "community-dm-new"),
         ("tooltip-new-dm-close", "community-new-dm-close"),
         ("tooltip-dm-back", "community-dm-back"),
+        ("tooltip-room", "community-room-help"),
+        ("tooltip-send", "community-send"),
+        ("tooltip-ban", "community-ban-m1"),
+        ("tooltip-member", "community-member-grace"),
     ];
+
+    /// The scenes shot with a text field clicked into (U22k5c1): the
+    /// field's name (its placeholder).
+    const FOCUSED: [(&str, &str); 1] = [("dm-thread-focused", "Message @grace\u{2026}")];
+
+    /// A click into the text field named `name` (found through
+    /// claudius-a11y's probe), as the pointer sends it.
+    fn click_field(
+        cx: &mut HeadlessAppContext,
+        handle: AnyWindowHandle,
+        name: &str,
+    ) -> anyhow::Result<()> {
+        let at = cx
+            .update_window(handle, |_, window, _| {
+                claudius_a11y::probe::field(window, name).map(|f| f.bounds)
+            })?
+            .ok_or_else(|| anyhow::anyhow!("no field {name:?} was drawn"))?
+            .center();
+        cx.update_window(handle, |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::none(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::none(),
+                    click_count: 1,
+                }),
+                cx,
+            );
+        })?;
+        draw(cx, handle)
+    }
 
     /// Rests the pointer on the control with this id (found through
     /// claudius-a11y's probe) past GPUI's tooltip delay (500 ms) and its
@@ -480,6 +561,9 @@ mod shots {
             for _ in 1..FOCUS_TABS {
                 press(&mut cx, handle, "tab")?;
             }
+        }
+        if let Some((_, field)) = FOCUSED.iter().find(|(name, _)| *name == scene.name) {
+            click_field(&mut cx, handle, field)?;
         }
         if let Some((_, id)) = TOOLTIPS.iter().find(|(name, _)| *name == scene.name) {
             hover(&mut cx, handle, id)?;

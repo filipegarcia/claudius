@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use chrono::FixedOffset;
 use claudius_community::CommunityData;
-use claudius_community::admin::Field;
+use claudius_community::admin::{BanKind, Field};
 use claudius_community::fixture::FixtureCommunityData;
 use claudius_community::page::{CommunityPage, Local};
 use claudius_community::types::Consent;
@@ -484,8 +484,8 @@ fn shaped_width(ui: &mut Ui, family: &'static str, size: f32, text: &str) -> f32
 /// U16d1: each of AdminPanel.tsx's nine fields is `border px-2 py-1
 /// text-xs` (:388, :450, :477, :488, :494, :546, :677, :684, :764): 12 px
 /// text on a 16 px line, 4 px above and below it, 8 px before it, inside a
-/// 1 px border. A line is 26 px tall; the announcement's `rows={3}` (:446)
-/// is three lines, 58 px.
+/// 1 px border. A line is 26 px tall (the ban value 28, U16d2); the
+/// announcement's `rows={3}` (:446) is three lines, 58 px.
 #[test]
 fn the_fields_are_compact_text_xs_boxes() {
     let app = &mut app();
@@ -508,13 +508,21 @@ fn the_fields_are_compact_text_xs_boxes() {
             .cx
             .read(|cx| screen.read(cx).admin_text_layout(f, cx))
             .unwrap_or_else(|| panic!("{f:?} isn't laid out"));
-        // The box: 26 px, or three 16 px lines and the same 10 px.
+        // The box: 26 px, or three 16 px lines and the same 10 px. The ban
+        // value is stretched 2 px more by its row's 28 px `<select>`, its
+        // line centered as Chromium centers an `<input>`'s (U16d2).
         let rows = if f == Field::AnnounceBody { 3. } else { 1. };
-        assert_eq!(frame.size.height, px(16. * rows + 10.), "{f:?}");
-        // The text: on a 16 px line, 1 + 4 px down and 1 + 8 px in.
+        let stretch = if f == Field::BanValue { 2. } else { 0. };
+        assert_eq!(frame.size.height, px(16. * rows + 10. + stretch), "{f:?}");
+        // The text: on a 16 px line, 1 + 4 px down (and half the stretch)
+        // and 1 + 8 px in.
         assert_eq!(line, px(16.), "{f:?}");
         assert_eq!(drawn.size.height, px(16.), "{f:?}");
-        assert_eq!(drawn.origin.y - frame.origin.y, px(5.), "{f:?}");
+        assert_eq!(
+            drawn.origin.y - frame.origin.y,
+            px(5. + stretch / 2.),
+            "{f:?}"
+        );
         assert_eq!(drawn.origin.x - frame.origin.x, px(9.), "{f:?}");
         // 12 px in its family: as wide as the text shapes at 12 px, and
         // not at 11 or 13.
@@ -564,4 +572,177 @@ fn the_members_refresh_glyph_turns_while_they_load() {
     assert!(!ui.drawn("community-admin-members-spin"));
     assert!(ui.redraws(100) <= 1);
     assert_eq!(ui.redraws(200), 0, "still again");
+}
+
+impl Ui {
+    fn bounds(&mut self, selector: &str) -> gpui::Bounds<gpui::Pixels> {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't drawn"))
+    }
+}
+
+/// U16d2: the panel's buttons, its two selects, its list rows and the
+/// purge checkbox's label are the TS's boxes. Their classes, measured in
+/// Chromium (headless, Tailwind v4's preflight, Geist):
+/// - `py-1 text-xs` on its 16 px line: 26 px with a `border` (the kill
+///   switch :395, Clear :530, Compact :553, Add ban :700), 24 px without
+///   (Re-enable :415, Send announcement :456, Open channel :505);
+/// - `p-1` round the 16 px X: 24 × 24 (:358); `p-0.5` round a 12 px glyph:
+///   16 × 16 (refresh :576, a member's DM :647, Lift ban :737, Remove :799);
+/// - the "+" (`px-2 py-1` round a 14 px glyph, :773): 30 px wide, as tall
+///   as the field beside it (26, its flex row stretches it);
+/// - a `<select>` (`border px-2 py-1 text-xs`, :437, :668): 28 px, since
+///   Chromium sets a select's line to `normal` (Geist's 16 px at 12 px) and
+///   pads it 1 px above and below. The ban row is 28 px, and its value
+///   field (:677) stretches to it. The ban kind's has no `w-full`: as wide
+///   as its widest option, 58 px;
+/// - a list row (`border px-2 py-1 text-xs`, :615, :722, :792): 26 px;
+/// - the purge label (`text-[11px]` on the page's `line-height: 1.5`,
+///   :686): 16.5 px.
+#[test]
+fn the_buttons_selects_and_rows_are_the_ts_boxes() {
+    let app = &mut app();
+    let mut ui = open(app, admin_data());
+    ui.open_panel();
+    let mut wrong = Vec::new();
+    for (sel, width, height) in [
+        ("community-admin-close", Some(24.), 24.),
+        ("community-admin-disable", None, 26.),
+        ("community-admin-room", None, 28.),
+        ("community-admin-announce-send", None, 24.),
+        ("community-admin-channel-create", None, 24.),
+        ("community-admin-clear", None, 26.),
+        ("community-admin-compact", None, 26.),
+        ("community-admin-members-refresh", Some(16.), 16.),
+        ("community-admin-member-ada", None, 26.),
+        ("community-admin-member-dm-ada", Some(16.), 16.),
+        ("community-admin-ban-kind", Some(58.), 28.),
+        ("community-admin-ban-purge", None, 16.5),
+        ("community-admin-ban-add", None, 26.),
+        ("community-admin-ban-1", None, 26.),
+        ("community-admin-ban-lift-1", Some(16.), 16.),
+        ("community-admin-word-add", Some(30.), 26.),
+        ("community-admin-word-buy followers", None, 26.),
+        ("community-admin-word-remove-buy followers", Some(16.), 16.),
+    ] {
+        let b = ui.bounds(sel);
+        if b.size.height != px(height) || width.is_some_and(|w| b.size.width != px(w)) {
+            wrong.push(format!("{sel}: {:?}, not {width:?} x {height}", b.size));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    // The ban row: the select and the value field side by side, both 28.
+    let kind = ui.bounds("community-admin-ban-kind");
+    let value = ui.bounds(Field::BanValue.id());
+    assert_eq!(value.size.height, px(28.));
+    assert_eq!(value.origin.y, kind.origin.y);
+    // Its widest option sets the kind's width, not its value: "ip" picked,
+    // still 58 px.
+    ui.click("community-admin-ban-kind");
+    ui.click("community-admin-ban-kind-option-ip");
+    assert_eq!(ui.panel(|p| p.ban_kind), BanKind::Ip);
+    assert_eq!(
+        ui.bounds("community-admin-ban-kind").size,
+        size(px(58.), px(28.))
+    );
+    // The keep field and Compact: one 26 px row.
+    let keep = ui.bounds(Field::Keep.id());
+    let compact = ui.bounds("community-admin-compact");
+    assert_eq!(
+        (keep.origin.y, keep.size.height),
+        (compact.origin.y, px(26.))
+    );
+    // A busy button keeps its box (`Disabling…`, opacity-40).
+    ui.panel_busy(|p| p.kill_busy = true);
+    assert_eq!(ui.bounds("community-admin-disable").size.height, px(26.));
+    ui.panel_busy(|p| p.kill_busy = false);
+    // The community off: Re-enable, filled, no border.
+    ui.data.push_frame(
+        "general",
+        serde_json::json!({"type": "community_state", "enabled": false, "reason": "maintenance"}),
+    );
+    ui.settle();
+    assert_eq!(ui.bounds("community-admin-enable").size.height, px(24.));
+}
+
+impl Ui {
+    /// Sets the panel's busy flags, as a call in flight does.
+    fn panel_busy(&mut self, f: impl FnOnce(&mut claudius_community::admin::AdminPanel) + 'static) {
+        let screen = self.screen.clone();
+        self.cx.update(|_, cx| {
+            screen.update(cx, |s, cx| {
+                s.act(
+                    |p| {
+                        f(p.chat.as_mut().unwrap().panel.as_mut().unwrap());
+                        Vec::new()
+                    },
+                    cx,
+                )
+            })
+        });
+        self.settle();
+    }
+}
+
+/// The AdminPanel's `title`s (U16b1a), as the TS spells them.
+const PANEL_TITLES: [&str; 9] = [
+    "Close admin panel", // AdminPanel.tsx:359
+    "Refresh",           // :575
+    "Online",            // :625
+    "Offline",
+    "Connected to #general \u{2014} has not posted yet", // :638 (:605-607)
+    "Direct message ada",                                // :646
+    "Lift ban",                                          // :736
+    "Add",                                               // :772
+    "Remove",                                            // :798
+];
+
+impl Ui {
+    /// Rests the pointer on `selector`'s center past GPUI's tooltip delay
+    /// (500 ms).
+    fn hover(&mut self, selector: &str) {
+        let b = self.bounds(selector);
+        self.cx
+            .simulate_mouse_move(b.center(), None, Modifiers::default());
+        self.settle();
+        self.cx.executor().advance_clock(Duration::from_millis(600));
+        self.settle();
+    }
+
+    /// Which of [`PANEL_TITLES`] are drawn as a tooltip now.
+    fn panel_titles(&mut self) -> Vec<&'static str> {
+        PANEL_TITLES
+            .into_iter()
+            .filter(|t| self.drawn(&format!("tooltip: {t}")))
+            .collect()
+    }
+}
+
+/// U16b1a: the panel's `title`s go through the page's `tip`, so a hover
+/// shows the one under the pointer with the TS's text.
+#[test]
+fn the_panels_titles_are_tooltips() {
+    let app = &mut app();
+    let mut ui = open(app, admin_data());
+    ui.open_panel();
+    assert!(ui.panel_titles().is_empty(), "no hover yet");
+    for (selector, title) in [
+        ("community-admin-close", "Close admin panel"),
+        ("community-admin-members-refresh", "Refresh"),
+        ("community-admin-member-dot-ada", "Online"),
+        ("community-admin-member-dot-grace", "Offline"),
+        (
+            "community-admin-member-stats-lurker",
+            "Connected to #general \u{2014} has not posted yet",
+        ),
+        ("community-admin-member-dm-ada", "Direct message ada"),
+        ("community-admin-ban-lift-1", "Lift ban"),
+        ("community-admin-word-add", "Add"),
+        ("community-admin-word-remove-buy followers", "Remove"),
+    ] {
+        ui.hover(selector);
+        assert_eq!(ui.panel_titles(), [title], "{selector}");
+    }
 }

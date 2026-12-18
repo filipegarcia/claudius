@@ -1,11 +1,12 @@
 //! The sessions browser in the shell's headless window (`TestAppContext`,
 //! CoreText): the Sessions route draws the list, typing narrows it, the
 //! keys move and open, rename and delete ask and send, and resume opens a
-//! chat tab. macOS (the CoreText text system).
+//! chat tab. The shell's notifications center is fed the fixture's unread
+//! counts (`FixtureSessionsData::notifications`), as main.rs gives the
+//! shell both. macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,6 +19,8 @@ use claudius_app::sessions::fixture::FixtureSessionsData;
 use claudius_app::sessions::view::SessionsScreen;
 use claudius_app::shell::{Appearance, Shell};
 use claudius_gpui_theme::ThemeName;
+use claudius_notifications::NotificationsData;
+use claudius_notifications::fixture::{FixtureNotificationsData, row};
 use futures::FutureExt as _;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
@@ -40,6 +43,8 @@ struct Ui {
     shell: Entity<Shell>,
     screen: Entity<SessionsScreen>,
     data: Arc<FixtureSessionsData>,
+    /// The notifications center's server.
+    notifications: FixtureNotificationsData,
     cx: VisualTestContext,
 }
 
@@ -92,10 +97,14 @@ fn open_with(
     cx.simulate_resize(size(px(1440.), px(900.)));
     let screen = cx.read(|cx| shell.read(cx).sessions_screen().cloned().unwrap());
     cx.update(|_, cx| screen.update(cx, |s, cx| s.set_clock(now, cx)));
+    let notifications = data.notifications();
+    let center: Arc<dyn NotificationsData> = Arc::new(notifications.clone());
+    cx.update(|_, cx| shell.update(cx, |s, cx| s.set_notifications_data(center, cx)));
     let mut ui = Ui {
         shell,
         screen,
         data,
+        notifications,
         cx,
     };
     ui.settle();
@@ -558,17 +567,20 @@ fn a_change_elsewhere_rereads_the_list() {
     ui.settle();
     assert_eq!(ui.data.requests().len(), 1);
     assert_eq!(ui.listed().len(), 15);
-    // New notifications: the provider's counts.
-    ui.data.change(
-        SessionsChange::Unread {
-            workspace_id: W1.into(),
-        },
-        |f| {
-            f.unread.get_mut(W1).unwrap().insert(SHELL.into(), 4);
-        },
-    );
+    // A new notification: the center's map, with no re-read.
+    assert!(!ui.drawn("session-row-unread-0"));
+    ui.notifications.push(row(
+        "n-shell",
+        W1,
+        Some(SHELL),
+        "session_idle",
+        "Claude finished a turn",
+        None,
+        ui.data.now(),
+    ));
     ui.settle();
     assert!(ui.drawn("session-row-unread-0"));
+    assert_eq!(ui.data.requests().len(), 1);
 }
 
 #[test]
@@ -882,10 +894,6 @@ impl SessionsData for Held {
             reply.await
         }
         .boxed()
-    }
-
-    fn unread(&self, workspace_id: &str) -> BTreeMap<String, u32> {
-        self.inner.unread(workspace_id)
     }
 
     fn subscribe(&self) -> UnboundedReceiver<SessionsChange> {

@@ -11,7 +11,8 @@
 //! texts through the chat's markdown ([`markdown`]).
 //! [`fixture::FixtureSessionsData`] answers from a JSON file;
 //! [`live::TransportSessionsData`] sends each request to the engine's
-//! routes, its unread counts from the notifications stream ([`unread`]).
+//! routes. The rows' unread badges read the notifications center's map
+//! ([`unread`]).
 
 pub mod data;
 pub mod detail;

@@ -12,8 +12,10 @@
 //! the listing, fork and rewind add sessions, export returns the text,
 //! delete removes a session and its file. Then the shell's sessions screen
 //! in a headless GPUI window over the same data: a rename made elsewhere
-//! re-reads its list once, and a turn's notification moves a row's badge.
-//! macOS (the CoreText text system). One test: one world per process.
+//! re-reads its list once, and a turn's notification moves a row's badge
+//! (the shell's notifications center over the same engine, as main.rs
+//! wires it: the page reads its map, U15a1). macOS (the CoreText text
+//! system). One test: one world per process.
 
 #![cfg(target_os = "macos")]
 
@@ -37,6 +39,8 @@ use claudius_app::sessions::live::TransportSessionsData;
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::store::LocalStore;
 use claudius_gpui_theme::ThemeName;
+use claudius_notifications::state::Unread;
+use claudius_notifications::{NotificationsData, TransportNotificationsData};
 use claudius_transport::CookieJar;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
@@ -152,9 +156,6 @@ impl SessionsData for Counted {
         }
         self.inner.send(request)
     }
-    fn unread(&self, workspace_id: &str) -> BTreeMap<String, u32> {
-        self.inner.unread(workspace_id)
-    }
     fn subscribe(&self) -> UnboundedReceiver<SessionsChange> {
         self.inner.subscribe()
     }
@@ -240,6 +241,11 @@ fn the_sessions_browser_runs_over_the_in_process_engine() {
     ));
     let data: &dyn SessionsData = live.as_ref();
     let mut changes = data.subscribe();
+    // The notifications center's requests (main.rs gives the shell both).
+    let notifications = Arc::new(TransportNotificationsData::new(
+        w.backend.transport(Arc::new(CookieJar::new())),
+        w.backend.handle(),
+    ));
 
     // ── the list: the three sessions the turns wrote, scoped to the root
     let mut list = SessionsList::new(&ws.id, Some(&root));
@@ -264,17 +270,17 @@ fn the_sessions_browser_runs_over_the_in_process_engine() {
         vec![("main".to_owned(), 2), ("feat/unread".to_owned(), 1)]
     );
 
-    // ── each turn's "finished a turn" notification badges its row
-    let unread = wait_for("the unread counts", LIMIT, || {
-        let u = data.unread(&ws.id);
+    // ── each turn's "finished a turn" notification badges its row (the
+    // center's counts: the page reads its map)
+    let unread: BTreeMap<String, u32> = wait_for("the unread counts", LIMIT, || {
+        let mut map = Unread::default();
+        map.apply_counts(&block_on(notifications.counts())?);
+        let u = map.per_session(&ws.id);
         seeded
             .iter()
             .all(|s| u.get(&s.id).is_some_and(|n| *n > 0))
             .then_some(u)
     });
-    assert!(drain(&mut changes).contains(&SessionsChange::Unread {
-        workspace_id: ws.id.clone()
-    }));
     list.set_unread(unread);
     assert_eq!(list.unread_summary(), (3, 3));
 
@@ -482,6 +488,8 @@ fn the_sessions_browser_runs_over_the_in_process_engine() {
         .with_sessions(sessions, window, cx)
     });
     cx.simulate_resize(size(px(1440.), px(900.)));
+    let center: Arc<dyn NotificationsData> = notifications.clone();
+    shell.update(cx, |s, cx| s.set_notifications_data(center, cx));
     let t0 = Instant::now();
     loop {
         settle(cx);

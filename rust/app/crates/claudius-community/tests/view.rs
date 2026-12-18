@@ -619,3 +619,107 @@ fn the_titles_are_tooltips() {
     ui.hover("community-dm-back");
     assert_eq!(ui.tooltips(), ["Back to channels"]);
 }
+
+// ---- U16b1a: the page's other `title`s ----------------------------------------------
+
+/// The bell's `title` while it is off (CommunityChat.tsx:376-381).
+const BELL_OFF: &str =
+    "Notifications: off (click to enable). Messages still appear in channels when you open them.";
+
+/// Every `title` the chat draws for an admin over the demo (U16b1 and
+/// U16b1a), as the TS spells them, so a hover is seen to open one tooltip.
+const ALL_TITLES: [&str; 22] = [
+    "New direct message",
+    "Back to channels",
+    "Close",
+    "Change nickname",
+    "Admin",
+    BELL_OFF,
+    "Anything Claudius \u{2014} say hi", // RoomList.tsx:45, a description
+    "Stuck? Ask here",
+    "#random", // RoomList.tsx:45, no description: the name
+    "random",
+    "#quiet", // an empty description: no tooltip
+    "",
+    "Send (Enter)",         // Composer.tsx:121
+    "Direct message ada",   // Message.tsx:82, MembersList.tsx:78
+    "Direct message grace", // Message.tsx:82, PinnedBanner.tsx:31
+    "Pin",                  // Message.tsx:135
+    "Already pinned",
+    "Ban ada", // Message.tsx:146
+    "Ban grace",
+    "Delete", // Message.tsx:156
+    "Unpin",  // PinnedBanner.tsx:44
+    "You",    // MembersList.tsx:94
+];
+
+impl Ui {
+    /// Which of [`ALL_TITLES`] are drawn as a tooltip now.
+    fn titles_shown(&mut self) -> Vec<&'static str> {
+        ALL_TITLES
+            .into_iter()
+            .filter(|t| self.drawn(&format!("tooltip: {t}")))
+            .collect()
+    }
+}
+
+/// U16b1a: the rooms (`r.description ?? r.name`), Send, a message's
+/// nickname, Pin, Ban and Delete, the pinned banner's nickname and Unpin,
+/// the members list's rows ("Direct message <nick>", the own row's "You")
+/// and the bell each show their `title` as a tooltip on hover, with the
+/// TS's text, one at a time.
+#[test]
+fn the_pages_other_titles_are_tooltips() {
+    let app = &mut app();
+    let data = FixtureCommunityData::demo_at(NOW);
+    data.set_admin(true);
+    data.set_rooms(Ok(vec![
+        claudius_community::fixture::room(
+            "general",
+            "#general",
+            Some("Anything Claudius \u{2014} say hi"),
+        ),
+        claudius_community::fixture::room("help", "#help", Some("Stuck? Ask here")),
+        claudius_community::fixture::room("random", "#random", None),
+        claudius_community::fixture::room("quiet", "#quiet", Some("")),
+    ]));
+    let mut ui = open(app, data, opted_in(Some("linus")));
+    assert!(ui.titles_shown().is_empty(), "no hover yet");
+    for (selector, title) in [
+        (
+            "community-room-general",
+            "Anything Claudius \u{2014} say hi",
+        ),
+        ("community-room-help", "Stuck? Ask here"),
+        ("community-room-random", "#random"),
+        ("community-send", "Send (Enter)"),
+        ("community-message-nick-ada", "Direct message ada"),
+        ("community-pin-m1", "Pin"),
+        ("community-ban-m1", "Ban ada"),
+        ("community-delete-m1", "Delete"),
+        ("community-member-grace", "Direct message grace"),
+        ("community-member-linus", "You"),
+        ("community-notifications-toggle", BELL_OFF),
+    ] {
+        ui.hover(selector);
+        assert_eq!(ui.titles_shown(), [title], "{selector}");
+    }
+    // `"" ?? name` is `""`: a `title` the browser doesn't show.
+    ui.hover("community-room-quiet");
+    assert!(ui.titles_shown().is_empty());
+    // m2 pinned: the banner's nickname and Unpin, and m2's own Pin.
+    ui.data.push_frame(
+        "general",
+        json!({"type": "message_pinned", "roomSlug": "general", "id": "m2"}),
+    );
+    ui.settle();
+    for (selector, title) in [
+        ("community-pinned-nick", "Direct message grace"),
+        ("community-unpin", "Unpin"),
+        ("community-pin-m2", "Already pinned"),
+        ("community-ban-m2", "Ban grace"),
+    ] {
+        ui.hover(selector);
+        assert_eq!(ui.titles_shown(), [title], "{selector}");
+    }
+}

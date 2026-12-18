@@ -23,9 +23,9 @@
 //! [`SessionsData::subscribe`] streams [`SessionsChange`]s: the screen
 //! re-reads what changed. [`super::fixture::FixtureSessionsData`] is the
 //! fixture-backed implementation; [`super::live::TransportSessionsData`]
-//! sends the requests over the engine's transport (U11b).
-
-use std::collections::BTreeMap;
+//! sends the requests over the engine's transport (U11b). The rows' unread
+//! badges are not the source's: they read the notifications center's map
+//! ([`super::unread`], U15a1).
 
 use futures::channel::mpsc::UnboundedReceiver;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -188,19 +188,11 @@ pub enum SessionsChange {
     List { dir: Option<String> },
     /// One session (renamed, its transcript grew).
     Session { id: String },
-    /// A workspace's unread notification counts.
-    Unread { workspace_id: String },
 }
 
 /// The sessions browser's data source. See the module docs for the routes.
 pub trait SessionsData: Send + Sync + 'static {
     fn send(&self, request: SessionsRequest) -> DataFuture<Reply>;
-    /// The unread notification count per session id in a workspace (the
-    /// notifications provider's `unreadBySessionByWorkspace[id]`, fed by
-    /// the SSE `state` events). Empty by default.
-    fn unread(&self, _workspace_id: &str) -> BTreeMap<String, u32> {
-        BTreeMap::new()
-    }
     /// Change notifications, from now on. Each call is a new stream.
     fn subscribe(&self) -> UnboundedReceiver<SessionsChange>;
 }

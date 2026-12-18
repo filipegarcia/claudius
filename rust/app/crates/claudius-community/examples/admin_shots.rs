@@ -2,8 +2,8 @@
 //! fixture's admin side, light and dark, drawn offscreen by gpui's headless
 //! Metal renderer: the panel as it opens (the lists in), the forms filled
 //! (the slug's error, the purge note, a server error), the community
-//! disabled (the re-enable state), a confirm (clear), and the room select
-//! open.
+//! disabled (the re-enable state), a confirm (clear), the room select
+//! open, and a field clicked into, with its focus ring (U22k5c1).
 //!
 //! `cargo run -p claudius-community --example admin_shots -- <out-dir>
 //! [scene]` (from rust/app) writes `<theme>-community-<scene>.png` at 2x
@@ -34,8 +34,9 @@ mod shots {
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use claudius_select::Answer;
     use gpui::{
-        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Window,
-        WindowBounds, WindowOptions, px, size,
+        AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, Modifiers,
+        MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, Window, WindowBounds,
+        WindowOptions, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
     use serde_json::json;
@@ -138,7 +139,54 @@ mod shots {
                     step(|s, _, cx| s.admin_select_answer(AdminSelect::Room, Answer::Open, cx)),
                 ],
             },
+            // U22k5c1: see `FOCUSED`.
+            Scene {
+                name: "admin-field-focused",
+                data: admin,
+                steps: vec![opened(), typ(Field::Slug, "release-notes")],
+            },
         ]
+    }
+
+    /// The scenes shot with a text field clicked into (U22k5c1): the
+    /// field's name (its placeholder).
+    const FOCUSED: [(&str, &str); 1] = [("admin-field-focused", "slug (e.g. announcements)")];
+
+    /// A click into the text field named `name` (found through
+    /// claudius-a11y's probe), as the pointer sends it.
+    fn click_field(
+        cx: &mut HeadlessAppContext,
+        handle: AnyWindowHandle,
+        name: &str,
+    ) -> anyhow::Result<()> {
+        let at = cx
+            .update_window(handle, |_, window, _| {
+                claudius_a11y::probe::field(window, name).map(|f| f.bounds)
+            })?
+            .ok_or_else(|| anyhow::anyhow!("no field {name:?} was drawn"))?
+            .center();
+        cx.update_window(handle, |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::none(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::none(),
+                    click_count: 1,
+                }),
+                cx,
+            );
+        })?;
+        draw(cx, handle)
     }
 
     fn draw(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> anyhow::Result<()> {
@@ -205,6 +253,9 @@ mod shots {
             })?;
             draw(&mut cx, handle)?;
         }
+        if let Some((_, field)) = FOCUSED.iter().find(|(name, _)| *name == scene.name) {
+            click_field(&mut cx, handle, field)?;
+        }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!("{}-community-{}.png", theme.id(), scene.name));
         image.save(&path)?;
@@ -217,6 +268,9 @@ mod shots {
             .map(PathBuf::from)
             .ok_or_else(|| anyhow::anyhow!("usage: admin_shots <out-dir>"))?;
         std::fs::create_dir_all(&out)?;
+        // The focused scene finds its field through the probe; it draws
+        // nothing.
+        claudius_a11y::probe::enable();
         let only = std::env::args().nth(2);
         for theme in [ThemeName::Light, ThemeName::Dark] {
             for scene in scenes()

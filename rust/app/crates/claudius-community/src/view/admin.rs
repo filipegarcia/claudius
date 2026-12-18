@@ -3,17 +3,22 @@
 //! sections in its order: "Community state" (the kill switch), "Post as
 //! admin", "Open channel", "Room ops", "Members", "Bans", "Banned words".
 //!
+//! The boxes are the TS's, as Chromium draws them (U16d1, U16d2): the
+//! fields 26 px, the buttons 24 px (26 with a border), the selects 28 px,
+//! the list rows 26 px.
+//!
 //! Where GPUI draws differently from the browser: the two `<select>`s are
-//! `claudius-select`'s drop-down; the number field is a text field whose
-//! value follows the TS's clamp (`Number(v) || 0` into 0..10000) after each
-//! change, as the controlled input does; the announcement box is three
-//! rows tall (its `resize-y` handle isn't drawn).
+//! `claudius-select`'s drop-down (its trigger's height set to Chromium's
+//! 28 px; its text keeps GPUI's line, centered); the number field is a
+//! text field whose value follows the TS's clamp (`Number(v) || 0` into
+//! 0..10000) after each change, as the controlled input does; the
+//! announcement box is three rows tall (its `resize-y` handle isn't
+//! drawn); a field's focus ring is an outer shadow (U22k5c1).
 
 use claudius_a11y::{FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
 use claudius_gpui_theme::fonts;
 use claudius_select::{self as select, Answer, PageSelect};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _,
@@ -21,11 +26,16 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
 
-use super::{Colors, CommunityScreen, Finish as _, a, compact, h, hit, icon, tag};
+use super::{
+    Colors, CommunityScreen, Finish as _, Ringed, a, compact, field_ring, h, hit, icon, tag, tip,
+};
 use crate::admin::{
     AdminPanel, BanKind, Field, RoomOp, disabled_note, room_name, stats_label, stats_title,
 };
 use crate::page::{Chat, CommunityPage};
+
+/// A `<select>`'s height in the panel (U16d2): see `sync_admin_inputs`.
+const SELECT_HEIGHT: f32 = 28.;
 
 /// One of the panel's text fields.
 enum FieldInput {
@@ -119,6 +129,18 @@ impl CommunityScreen {
                 Some((s.line_height()?, s.range_to_bounds(&(0..s.value().len()))?))
             }
         }
+    }
+
+    /// The panel field with the focus, if one has it (U22k5c1).
+    pub(super) fn focused_admin_field(&self, window: &Window, cx: &gpui_kit::App) -> Option<Field> {
+        let ai = self.inputs.as_ref()?.admin.as_ref()?;
+        ai.fields.iter().find_map(|(f, i)| {
+            let handle = match i {
+                FieldInput::Line(e) => gpui_kit::Focusable::focus_handle(e.read(cx), cx),
+                FieldInput::Area(e) => gpui_kit::Focusable::focus_handle(e.read(cx), cx),
+            };
+            handle.is_focused(window).then_some(*f)
+        })
     }
 
     /// A panel select's answer: its list opened or closed, an option picked.
@@ -277,8 +299,13 @@ impl CommunityScreen {
                 }),
             }
         }
+        // `border px-2 py-1 text-xs` (AdminPanel.tsx:437, :668): 28 px in
+        // Chromium, which draws a select's line `normal` (Geist's 16 px at
+        // 12 px) whatever its `line-height`, with 1 px of its own above and
+        // below it (U16d2).
         let look = select::Look {
             pad_y: 4.,
+            height: Some(SELECT_HEIGHT),
             list_min_width: 120.,
             priority: 2,
             ..select::Look::default()
@@ -298,7 +325,9 @@ impl CommunityScreen {
             BanKind::ALL.iter().position(|k| *k == panel.ban_kind),
         )
         .open(ai.open == Some(AdminSelect::Kind))
-        .look(look);
+        // No `w-full` (AdminPanel.tsx:668): as wide as its widest option,
+        // 58 px in Chromium as here (U16d2).
+        .look(select::Look { fit: true, ..look });
         select::sync(&mut ai.room_select, Some(room_spec), cx);
         select::sync(&mut ai.kind_select, Some(kind_spec), cx);
     }
@@ -321,7 +350,8 @@ impl CommunityScreen {
     }
 
     /// `rounded-md border bg-panel-2 px-2 py-1 text-xs` around a field
-    /// (`compact`: 26 px tall, the announcement's three rows 58 px, U16d1).
+    /// (`compact`: 26 px tall, the announcement's three rows 58 px, U16d1;
+    /// a one-line field centers its line when its row is taller, U16d2).
     /// Tab's focus scrolls the whole frame into the panel (U22k2c).
     fn admin_field(&self, f: Field, c: &Colors) -> scroll::FocusField {
         let input = self
@@ -329,6 +359,7 @@ impl CommunityScreen {
             .as_ref()
             .and_then(|i| i.admin.as_ref())
             .and_then(|a| a.field(f));
+        let line = matches!(input, Some(FieldInput::Line(_)));
         let el: AnyElement = match input {
             Some(FieldInput::Line(e)) => compact::line(Input::new(e))
                 // The one field with an `aria-label` (AdminPanel.tsx:547);
@@ -341,16 +372,23 @@ impl CommunityScreen {
             Some(FieldInput::Area(e)) => compact::area(Textarea::new(e), 3).into_any_element(),
             None => div().into_any_element(),
         };
+        let frame = if line {
+            compact::line_frame(div())
+        } else {
+            compact::frame(div())
+        };
         scroll::field(
             tag(
-                compact::frame(div())
+                frame
                     .w_full()
                     .rounded(px(6.))
                     .border_color(h(c.border))
                     .bg(h(c.panel_2))
                     .text_size(px(compact::TEXT))
                     .text_color(h(c.foreground))
-                    .when(f.mono(), |d| d.font_family(fonts::MONO)),
+                    .when(f.mono(), |d| d.font_family(fonts::MONO))
+                    // `focus:ring-2 focus:ring-[var(--accent)]` (U22k5c1).
+                    .map(|d| field_ring(d, self.ringed == Some(Ringed::Admin(f)), c)),
                 f.id(),
             )
             .when(f == Field::AnnounceBody, tab_leaves)
@@ -377,7 +415,7 @@ impl CommunityScreen {
             .cursor_pointer()
             .hover(move |s| s.bg(panel_2).text_color(fg))
             .child(icon("X", 16., muted))
-            .tooltip(|window, cx| Tooltip::new("Close admin panel").build(window, cx))
+            .tooltip(tip("Close admin panel"))
             // AdminPanel.tsx:355-362: named by its `title`.
             .pressable(Role::Button, "Close admin panel", c.accent)
             .on_click(cx.listener(|this, _, _, cx| this.act(CommunityPage::panel_close, cx)))
@@ -711,7 +749,7 @@ impl CommunityScreen {
             } else {
                 icon("RefreshCw", 12., muted)
             })
-            .tooltip(|window, cx| Tooltip::new("Refresh").build(window, cx))
+            .tooltip(tip("Refresh"))
             // AdminPanel.tsx:571-584: named by its `title`.
             .pressable(Role::Button, "Refresh", c.accent)
             .when(!busy, |d| {
@@ -747,17 +785,12 @@ impl CommunityScreen {
             }
             .into();
             let online = m.online;
-            let dot = div()
+            let dot = hit(format!("community-admin-member-dot-{}", m.nick))
                 .size(px(6.))
                 .flex_none()
                 .rounded_full()
                 .bg(if online { h(c.accent) } else { h(c.border) })
-                .id(gpui_kit::ElementId::Name(
-                    format!("community-admin-member-dot-{}", m.nick).into(),
-                ))
-                .tooltip(move |window, cx| {
-                    Tooltip::new(if online { "Online" } else { "Offline" }).build(window, cx)
-                });
+                .tooltip(tip(if online { "Online" } else { "Offline" }));
             let nick = div()
                 .min_w_0()
                 .truncate()
@@ -769,10 +802,9 @@ impl CommunityScreen {
                 .text_size(px(10.))
                 .text_color(muted)
                 .child(label)
-                .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx));
+                .tooltip(tip(title));
             let peer = m.nick.clone();
             let dm_title: SharedString = format!("Direct message {}", m.nick).into();
-            let dm_name = dm_title.clone();
             let accent = h(c.accent);
             let panel_bg = h(c.panel);
             let dm = hit(format!("community-admin-member-dm-{}", m.nick))
@@ -782,9 +814,9 @@ impl CommunityScreen {
                 .cursor_pointer()
                 .hover(move |s| s.bg(panel_bg).text_color(accent))
                 .child(icon("MessageSquare", 12., muted))
-                .tooltip(move |window, cx| Tooltip::new(dm_title.clone()).build(window, cx))
+                .tooltip(tip(dm_title.clone()))
                 // AdminPanel.tsx:643-651: named by its `title`.
-                .pressable(Role::Button, dm_name, c.accent)
+                .pressable(Role::Button, dm_title, c.accent)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(t) = this.page().and_then(|p| p.select_nick(&peer)) {
                         this.act(|p| p.open_dm(Some(t)), cx);
@@ -845,6 +877,9 @@ impl CommunityScreen {
             .gap(px(6.))
             .cursor_pointer()
             .text_size(px(11.))
+            // `text-[11px]` sets no line: the page's `line-height: 1.5`
+            // (Tailwind's preflight), 16.5 px (U16d2).
+            .line_height(px(16.5))
             .text_color(muted)
             .child(check)
             .child("Also delete this user\u{2019}s previous messages")
@@ -931,10 +966,16 @@ impl CommunityScreen {
                     .child(
                         div()
                             .flex_none()
-                            .w(px(76.))
                             .child(self.admin_select(AdminSelect::Kind, cx)),
                     )
-                    .child(div().flex_1().child(self.admin_field(Field::BanValue, c))),
+                    // A flex row stretches the field to the select's 28 px
+                    // (AdminPanel.tsx:664-678, U16d2).
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .child(self.admin_field(Field::BanValue, c)),
+                    ),
             )
             .child(
                 div()
@@ -965,7 +1006,7 @@ impl CommunityScreen {
             .px(px(8.))
             .py(px(4.))
             .child(icon("Plus", 14., h(c.background)))
-            .tooltip(|window, cx| Tooltip::new("Add").build(window, cx))
+            .tooltip(tip("Add"))
             .when(off, |d| d.opacity(0.4))
             // AdminPanel.tsx:766-776: named by its `title`.
             .pressable(Role::Button, "Add", c.accent)
@@ -1088,7 +1129,8 @@ fn room_note(before: &str, room: &str, after: &str, c: &Colors) -> Div {
 }
 
 /// A button's shape: `flex w-full items-center justify-center gap-1.5
-/// rounded-md py-1 text-xs font-medium`, `opacity-40` when disabled.
+/// rounded-md py-1 text-xs font-medium`, `opacity-40` when disabled: 24 px
+/// tall on `text-xs`'s 16 px line, 26 px with a border (U16d2).
 fn button(
     id: &str,
     icon_of: Option<(&str, gpui_kit::Hsla)>,
@@ -1104,6 +1146,7 @@ fn button(
         .rounded(px(6.))
         .py(px(4.))
         .text_size(px(12.))
+        .line_height(px(compact::LINE))
         .font_weight(FontWeight::MEDIUM)
         .when(off, |d| d.opacity(0.4))
         .when(!off, |d| d.cursor_pointer())
@@ -1119,7 +1162,7 @@ fn accent_wide(id: &str, label: &str, off: bool, c: &Colors) -> Stateful<Div> {
         .text_color(h(c.background))
 }
 
-/// `border border-border hover:bg-panel-2`.
+/// `border border-border hover:bg-panel-2`: 26 px tall (U16d2).
 fn outline(id: &str, icon_name: Option<&str>, label: &str, off: bool, c: &Colors) -> Stateful<Div> {
     let hover = h(c.panel_2);
     let fg = h(c.foreground);
@@ -1134,6 +1177,7 @@ fn outline(id: &str, icon_name: Option<&str>, label: &str, off: bool, c: &Colors
         .border_color(h(c.border))
         .py(px(4.))
         .text_size(px(12.))
+        .line_height(px(compact::LINE))
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg)
         .children(icon_name.map(|n| icon(n, 14., fg)))
@@ -1146,7 +1190,7 @@ fn outline(id: &str, icon_name: Option<&str>, label: &str, off: bool, c: &Colors
 }
 
 /// A list row: `flex items-center gap-2 rounded-md border bg-panel-2 px-2
-/// py-1 text-xs`.
+/// py-1 text-xs`, 26 px tall on its 16 px line (U16d2).
 fn row(id: String, c: &Colors) -> Stateful<Div> {
     hit(id)
         .flex()
@@ -1159,6 +1203,7 @@ fn row(id: String, c: &Colors) -> Stateful<Div> {
         .px(px(8.))
         .py(px(4.))
         .text_size(px(12.))
+        .line_height(px(compact::LINE))
 }
 
 /// A row's trash button (`ml-auto ... hover:text-accent`).
@@ -1172,5 +1217,5 @@ fn trash(id: String, title: &'static str, c: &Colors) -> Stateful<Div> {
         .cursor_pointer()
         .hover(move |s| s.bg(hover).text_color(accent))
         .child(icon("Trash2", 12., h(c.muted)))
-        .tooltip(move |window, cx| Tooltip::new(title).build(window, cx))
+        .tooltip(tip(title))
 }

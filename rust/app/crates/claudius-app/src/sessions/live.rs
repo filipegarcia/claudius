@@ -17,16 +17,18 @@
 //! broke off ([`rejection`]).
 //!
 //! **Change notifications** ([`SessionsData::subscribe`]), from what moves
-//! the React page:
-//! - [`SessionsChange::Unread`] when a workspace's unread counts move: the
-//!   notifications stream's `state` events and the counts route
-//!   ([`super::unread`]), which is what repaints the React rows' badges.
-//! - [`SessionsChange::List`] with the request's `dir` after a rename, a
-//!   fork or a delete that succeeded: `useSessionsHistory` re-reads the
-//!   listing after its own rename and delete (`refresh()`), and a fork adds
-//!   a row. The page's own model re-reads too (the list after a delete, the
-//!   session after a rename), as the React page does; the screen on the
-//!   page then re-reads once more, the newer answer winning.
+//! the React page: [`SessionsChange::List`] with the request's `dir` after a
+//! rename, a fork or a delete that succeeded: `useSessionsHistory` re-reads
+//! the listing after its own rename and delete (`refresh()`), and a fork
+//! adds a row. The page's own model re-reads too (the list after a delete,
+//! the session after a rename), as the React page does; the screen on the
+//! page then re-reads once more, the newer answer winning.
+//!
+//! **No notifications.** The rows' unread badges are the notifications
+//! center's (U15a1, [`super::unread`]): the center owns the one
+//! `/api/notifications/stream` (the provider's, mounted once for the app),
+//! so this source opens none and fetches no counts, as the React page
+//! opens no `EventSource` of its own.
 //!
 //! Nothing else the server pushes re-reads the React sessions pages: no
 //! route streams the listing, and neither page re-reads on a turn, a
@@ -37,7 +39,6 @@
 //!
 //! [`announce`]: TransportSessionsData::announce
 
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use claudius_transport::{Request, Response, Transport, TransportError};
@@ -45,7 +46,6 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::FutureExt as _;
 
 use super::data::{Reply, SessionsChange, SessionsData, SessionsRequest};
-use super::unread::{self, UnreadStates};
 use crate::data::DataFuture;
 
 type Subscribers = Arc<Mutex<Vec<UnboundedSender<SessionsChange>>>>;
@@ -53,10 +53,7 @@ type Subscribers = Arc<Mutex<Vec<UnboundedSender<SessionsChange>>>>;
 pub struct TransportSessionsData {
     transport: Arc<dyn Transport>,
     rt: tokio::runtime::Handle,
-    unread: Arc<Mutex<UnreadStates>>,
     subscribers: Subscribers,
-    /// The unread feed's task, stopped with this.
-    feed: Option<tokio::task::AbortHandle>,
 }
 
 /// `fetch(url, init)` for `r`, as the TS sends it.
@@ -159,27 +156,12 @@ fn notify(subscribers: &Subscribers, change: SessionsChange) {
 
 impl TransportSessionsData {
     /// Requests through `transport`, run on `rt` (the engine's runtime:
-    /// the routes do their disk work there); the unread counts follow the
-    /// notifications stream from now on.
+    /// the routes do their disk work there).
     pub fn new(transport: Arc<dyn Transport>, rt: tokio::runtime::Handle) -> Self {
-        let mut data = Self::requests_only(transport, rt);
-        let task = data.rt.spawn(unread::feed(
-            data.transport.clone(),
-            data.unread.clone(),
-            data.unread_moved(),
-        ));
-        data.feed = Some(task.abort_handle());
-        data
-    }
-
-    /// [`Self::new`] without the unread feed (the counts stay empty).
-    pub fn requests_only(transport: Arc<dyn Transport>, rt: tokio::runtime::Handle) -> Self {
         TransportSessionsData {
             transport,
             rt,
-            unread: Arc::default(),
             subscribers: Arc::default(),
-            feed: None,
         }
     }
 
@@ -187,38 +169,6 @@ impl TransportSessionsData {
     /// doesn't see: see the module docs).
     pub fn announce(&self, change: SessionsChange) {
         notify(&self.subscribers, change);
-    }
-
-    /// The provider's `refreshCounts()`: fetch the counts again (its
-    /// `visibilitychange` / `online` recovery), version-gated as the
-    /// stream's.
-    pub fn refresh_unread(&self) {
-        self.rt.spawn(unread::fetch_counts(
-            self.transport.clone(),
-            self.unread.clone(),
-            self.unread_moved(),
-        ));
-    }
-
-    /// Tells the subscribers a workspace's counts moved.
-    fn unread_moved(&self) -> unread::OnMoved {
-        let subscribers = self.subscribers.clone();
-        Arc::new(move |ws: &str| {
-            notify(
-                &subscribers,
-                SessionsChange::Unread {
-                    workspace_id: ws.to_owned(),
-                },
-            );
-        })
-    }
-}
-
-impl Drop for TransportSessionsData {
-    fn drop(&mut self) {
-        if let Some(feed) = self.feed.take() {
-            feed.abort();
-        }
     }
 }
 
@@ -249,13 +199,6 @@ impl SessionsData for TransportSessionsData {
         .boxed()
     }
 
-    fn unread(&self, workspace_id: &str) -> BTreeMap<String, u32> {
-        self.unread
-            .lock()
-            .expect("unread lock")
-            .per_session(workspace_id)
-    }
-
     fn subscribe(&self) -> UnboundedReceiver<SessionsChange> {
         let (tx, rx) = unbounded();
         self.subscribers.lock().expect("subscribers lock").push(tx);
@@ -266,16 +209,13 @@ impl SessionsData for TransportSessionsData {
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
-    use std::time::Duration;
 
     use async_trait::async_trait;
     use bytes::Bytes;
     use claudius_transport::StreamResponse;
-    use futures::StreamExt as _;
     use futures::executor::block_on;
     use http::HeaderMap;
     use serde_json::json;
-    use tokio::time::Instant;
 
     use super::*;
 
@@ -287,36 +227,16 @@ mod tests {
     #[derive(Clone)]
     enum Answer {
         Status(u16, &'static str, &'static str),
-        /// SSE frames, then the body ends (`hold`: stays open instead).
-        Sse(&'static str, bool),
         Down,
         BodyBreaks,
     }
 
     /// Answers each request with the first answer whose URL prefix matches
-    /// (consumed; none: down), and logs it with the (paused) clock.
+    /// (consumed; none: down), and logs it.
     #[derive(Clone, Default)]
     struct Scripted {
         answers: Arc<Mutex<VecDeque<(&'static str, Answer)>>>,
-        log: Arc<Mutex<Vec<(Instant, Request)>>>,
-        /// Held bodies still open (the client hasn't dropped them).
-        open: Arc<std::sync::atomic::AtomicUsize>,
-    }
-
-    /// Counts a held body while it's alive.
-    struct Held(Arc<std::sync::atomic::AtomicUsize>);
-
-    impl Held {
-        fn new(n: &Arc<std::sync::atomic::AtomicUsize>) -> Held {
-            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Held(n.clone())
-        }
-    }
-
-    impl Drop for Held {
-        fn drop(&mut self) {
-            self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-        }
+        log: Arc<Mutex<Vec<Request>>>,
     }
 
     impl Scripted {
@@ -325,36 +245,21 @@ mod tests {
         }
 
         fn requests(&self) -> Vec<Request> {
-            self.log
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|(_, r)| r.clone())
-                .collect()
-        }
-
-        /// `<ms since the first request> <url>` for each request.
-        fn timeline(&self) -> Vec<String> {
-            let log = self.log.lock().unwrap();
-            let t0 = log.first().map(|(t, _)| *t);
-            log.iter()
-                .map(|(t, r)| format!("{} {}", (*t - t0.unwrap()).as_millis(), r.url))
-                .collect()
+            self.log.lock().unwrap().clone()
         }
     }
 
     #[async_trait]
     impl Transport for Scripted {
         async fn send(&self, req: Request) -> Result<StreamResponse, TransportError> {
-            self.log.lock().unwrap().push((Instant::now(), req.clone()));
+            self.log.lock().unwrap().push(req.clone());
             let answer = {
                 let mut answers = self.answers.lock().unwrap();
                 let at = answers.iter().position(|(p, _)| req.url.starts_with(p));
                 at.and_then(|i| answers.remove(i)).map(|(_, a)| a)
             };
-            let (status, ct, body, hold) = match answer {
-                Some(Answer::Status(s, ct, body)) => (s, ct, body, false),
-                Some(Answer::Sse(frames, hold)) => (200, "text/event-stream", frames, hold),
+            let (status, ct, body) = match answer {
+                Some(Answer::Status(s, ct, body)) => (s, ct, body),
                 Some(Answer::BodyBreaks) => {
                     let broken: Result<Bytes, TransportError> =
                         Err(TransportError::Body("reset".into()));
@@ -377,18 +282,10 @@ mod tests {
                 );
             }
             let chunk: Result<Bytes, TransportError> = Ok(Bytes::from(body));
-            let first = futures::stream::iter([chunk]);
             Ok(StreamResponse {
                 status,
                 headers,
-                body: if hold {
-                    let held = Held::new(&self.open);
-                    Box::pin(first.chain(futures::stream::pending()).inspect(move |_| {
-                        let _ = &held;
-                    }))
-                } else {
-                    Box::pin(first)
-                },
+                body: Box::pin(futures::stream::iter([chunk])),
             })
         }
 
@@ -624,7 +521,7 @@ mod tests {
     fn a_request_without_an_answer_fails_with_the_rejection() {
         let rt = rt();
         let t = Scripted::default();
-        let data = TransportSessionsData::requests_only(Arc::new(t.clone()), rt.handle().clone());
+        let data = TransportSessionsData::new(Arc::new(t.clone()), rt.handle().clone());
         let list = || SessionsRequest::List {
             dir: None,
             limit: 200,
@@ -654,7 +551,7 @@ mod tests {
     fn a_change_that_succeeded_is_announced() {
         let rt = rt();
         let t = Scripted::default();
-        let data = TransportSessionsData::requests_only(Arc::new(t.clone()), rt.handle().clone());
+        let data = TransportSessionsData::new(Arc::new(t.clone()), rt.handle().clone());
         let mut changes = data.subscribe();
         let mut other = data.subscribe();
         let ok = Answer::Status(200, "application/json", r#"{"ok":true}"#);
@@ -755,233 +652,12 @@ mod tests {
             Some(SessionsChange::Session { id: "s9".into() })
         );
         assert_eq!(data.subscribers.lock().unwrap().len(), 1);
-        // No feed: no unread counts, no notifications requests.
-        assert!(data.unread("w1").is_empty());
+        // The unread counts are the notifications center's: no
+        // notifications request (U15a1).
         assert!(
             t.requests()
                 .iter()
                 .all(|r| !r.url.starts_with("/api/notifications"))
         );
-    }
-
-    const STATE_W1: &str = "data: {\"type\":\"state\",\"workspaceId\":\"w1\",\"version\":3,\"totalUnread\":3,\"perSession\":{\"s1\":2,\"s2\":1}}\n\n";
-    const NOTIFICATION_AND_STALE: &str = concat!(
-        ": ping\n\n",
-        "data: {\"type\":\"notification\",\"notification\":{\"id\":\"n1\"}}\n\n",
-        "event: state\ndata: {\"type\":\"state\",\"workspaceId\":\"w1\",\"version\":9,\"perSession\":{}}\n\n",
-        "data: {\"type\":\"state\",\"workspaceId\":\"w1\",\"version\":2,\"perSession\":{}}\n\n",
-        "data: not json\n\n",
-        "data: {\"type\":\"state\",\"workspaceId\":\"w2\",\"version\":1,\"perSession\":{\"s5\":4}}\n\n",
-    );
-
-    /// Waits on the paused clock until `f` holds (the runtime idles, so the
-    /// clock jumps to the next timer).
-    fn until(rt: &tokio::runtime::Runtime, what: &str, f: impl Fn() -> bool) {
-        rt.block_on(async {
-            for _ in 0..10_000 {
-                if f() {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-            panic!("never: {what}");
-        });
-    }
-
-    fn paused_rt() -> tokio::runtime::Runtime {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .start_paused(true)
-            .build()
-            .unwrap()
-    }
-
-    #[test]
-    fn the_unread_counts_follow_the_notifications_stream() {
-        let rt = paused_rt();
-        let t = Scripted::default();
-        t.answer(
-            "/api/notifications/counts",
-            Answer::Status(
-                200,
-                "application/json",
-                r#"{"states":{"w1":{"workspaceId":"w1","version":1,"totalUnread":1,"perSession":{"s1":1}}}}"#,
-            ),
-        );
-        t.answer("/api/notifications/stream", Answer::Sse(STATE_W1, true));
-        let data = TransportSessionsData::new(Arc::new(t.clone()), rt.handle().clone());
-        let mut changes = data.subscribe();
-        until(&rt, "the stream's state", || {
-            data.unread("w1").get("s1") == Some(&2)
-        });
-        assert_eq!(
-            data.unread("w1"),
-            BTreeMap::from([("s1".into(), 2), ("s2".into(), 1)])
-        );
-        // The counts moved twice (the boot fetch's, then the stream's
-        // newer one), unless the stream's came first and gated the fetch's.
-        let mut seen = Vec::new();
-        while let Ok(c) = changes.try_recv() {
-            seen.push(c);
-        }
-        assert!(!seen.is_empty() && seen.len() <= 2, "{seen:?}");
-        assert!(seen.iter().all(|c| *c
-            == SessionsChange::Unread {
-                workspace_id: "w1".into()
-            }));
-        assert_eq!(
-            t.requests()
-                .iter()
-                .map(|r| (r.method.as_str(), r.url.as_str()))
-                .collect::<Vec<_>>(),
-            vec![
-                ("GET", "/api/notifications/counts"),
-                ("GET", "/api/notifications/stream")
-            ]
-        );
-        // The stream stays open: nothing more is asked.
-        rt.block_on(async { tokio::time::sleep(Duration::from_secs(60)).await });
-        assert_eq!(t.requests().len(), 2);
-        assert_eq!(t.open.load(std::sync::atomic::Ordering::SeqCst), 1);
-        // Dropping the data stops the feed: the stream's body is dropped.
-        drop(data);
-        rt.block_on(async { tokio::time::sleep(Duration::from_secs(60)).await });
-        assert_eq!(t.requests().len(), 2);
-        assert_eq!(t.open.load(std::sync::atomic::Ordering::SeqCst), 0);
-    }
-
-    #[test]
-    fn only_newer_state_messages_move_the_counts() {
-        let rt = paused_rt();
-        let t = Scripted::default();
-        t.answer(
-            "/api/notifications/counts",
-            Answer::Status(404, "application/json", "{}"),
-        );
-        let frames: &'static str =
-            Box::leak(format!("{STATE_W1}{NOTIFICATION_AND_STALE}").into_boxed_str());
-        t.answer("/api/notifications/stream", Answer::Sse(frames, true));
-        let data = TransportSessionsData::new(Arc::new(t.clone()), rt.handle().clone());
-        let mut changes = data.subscribe();
-        until(&rt, "w2's state", || !data.unread("w2").is_empty());
-        // The `event: state` message isn't `onmessage`'s; version 2 is
-        // older than 3; the notification row and the junk are skipped.
-        assert_eq!(
-            data.unread("w1"),
-            BTreeMap::from([("s1".into(), 2), ("s2".into(), 1)])
-        );
-        assert_eq!(data.unread("w2"), BTreeMap::from([("s5".into(), 4)]));
-        let mut seen = Vec::new();
-        while let Ok(c) = changes.try_recv() {
-            seen.push(c);
-        }
-        assert_eq!(
-            seen,
-            vec![
-                SessionsChange::Unread {
-                    workspace_id: "w1".into()
-                },
-                SessionsChange::Unread {
-                    workspace_id: "w2".into()
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn a_broken_stream_refetches_the_counts_and_reopens_with_backoff() {
-        let rt = paused_rt();
-        let t = Scripted::default();
-        // Down twice, a stream that opens and ends, down five times (past
-        // the cap), then one that holds.
-        for _ in 0..2 {
-            t.answer("/api/notifications/stream", Answer::Down);
-        }
-        t.answer("/api/notifications/stream", Answer::Sse(": hi\n\n", false));
-        for _ in 0..5 {
-            t.answer("/api/notifications/stream", Answer::Down);
-        }
-        t.answer("/api/notifications/stream", Answer::Sse(STATE_W1, true));
-        for _ in 0..9 {
-            t.answer(
-                "/api/notifications/counts",
-                Answer::Status(200, "application/json", r#"{"states":{}}"#),
-            );
-        }
-        let data = TransportSessionsData::new(Arc::new(t.clone()), rt.handle().clone());
-        until(&rt, "the last stream's state", || {
-            !data.unread("w1").is_empty()
-        });
-        let streams: Vec<String> = t
-            .timeline()
-            .into_iter()
-            .filter(|l| l.ends_with("stream"))
-            .collect();
-        // 1 s, 2 s, then the open resets it: 1, 2, 4, 8, then 15 (not 16),
-        // 15.
-        assert_eq!(
-            streams,
-            vec![
-                "0 /api/notifications/stream",
-                "1000 /api/notifications/stream",
-                "3000 /api/notifications/stream",
-                "4000 /api/notifications/stream",
-                "6000 /api/notifications/stream",
-                "10000 /api/notifications/stream",
-                "18000 /api/notifications/stream",
-                "33000 /api/notifications/stream",
-                "48000 /api/notifications/stream",
-            ]
-        );
-        // The counts on start and after each error.
-        let counts = t
-            .timeline()
-            .into_iter()
-            .filter(|l| l.ends_with("counts"))
-            .count();
-        assert_eq!(counts, 9);
-    }
-
-    #[test]
-    fn refresh_unread_fetches_the_counts_again() {
-        let rt = paused_rt();
-        let t = Scripted::default();
-        let data = TransportSessionsData::requests_only(Arc::new(t.clone()), rt.handle().clone());
-        let mut changes = data.subscribe();
-        t.answer(
-            "/api/notifications/counts",
-            Answer::Status(
-                200,
-                "application/json",
-                "\u{feff}{\"states\":{\"w1\":{\"workspaceId\":\"w1\",\"version\":1,\"perSession\":{\"s1\":1}}}}",
-            ),
-        );
-        data.refresh_unread();
-        until(&rt, "the counts", || !data.unread("w1").is_empty());
-        assert_eq!(
-            changes.try_recv().ok(),
-            Some(SessionsChange::Unread {
-                workspace_id: "w1".into()
-            })
-        );
-        // Not ok, or not JSON: nothing changes.
-        t.answer(
-            "/api/notifications/counts",
-            Answer::Status(
-                500,
-                "application/json",
-                r#"{"states":{"w1":{"workspaceId":"w1","version":5,"perSession":{}}}}"#,
-            ),
-        );
-        data.refresh_unread();
-        t.answer(
-            "/api/notifications/counts",
-            Answer::Status(200, "text/plain", "nope"),
-        );
-        data.refresh_unread();
-        rt.block_on(async { tokio::time::sleep(Duration::from_secs(1)).await });
-        assert_eq!(t.requests().len(), 3);
-        assert_eq!(data.unread("w1"), BTreeMap::from([("s1".into(), 1)]));
-        assert_eq!(changes.try_recv().ok(), None);
     }
 }

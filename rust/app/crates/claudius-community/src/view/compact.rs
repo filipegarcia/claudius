@@ -14,7 +14,9 @@
 //!
 //! So both fields are made `xsmall` (4 px either side, none above or
 //! below), with a 16 px line and 12 px text, and [`frame`] adds the
-//! border, 4 px above and below and the other 4 px either side. Only
+//! border, 4 px above and below and the other 4 px either side
+//! ([`line_frame`] also centers a one-line field's line in a taller box,
+//! as a browser does). Only
 //! geometry is set here: the frame's colours, rounding and font are the
 //! caller's.
 //!
@@ -36,6 +38,13 @@ const PAD_X: f32 = 8. - 4.;
 /// The box around a field: a 1 px border, `py-1`, and the rest of `px-2`.
 pub(crate) fn frame(d: Div) -> Div {
     d.border_1().px(px(PAD_X)).py(px(PAD_Y))
+}
+
+/// A one-line field's box: [`frame`], its line centered when its row
+/// makes it taller than 26 px, as Chromium centers an `<input>`'s line (the
+/// AdminPanel's ban value, stretched to its 28 px `<select>`, U16d2).
+pub(crate) fn line_frame(d: Div) -> Div {
+    frame(d).flex().flex_col().justify_center()
 }
 
 /// A one-line field: 12 px text on its 16 px line, no box of its own.

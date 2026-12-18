@@ -1,6 +1,7 @@
 //! Screenshots of the sessions browser (U11) over the bundled fixtures,
 //! light and dark, drawn offscreen by gpui's headless Metal renderer (no
-//! window on screen, no Screen Recording grant).
+//! window on screen, no Screen Recording grant). The shell's notifications
+//! center holds the fixture's unread rows, whose map badges the list (U15a1).
 //!
 //! `cargo run -p claudius-app --example sessions_shots -- <out-dir> [scene]`
 //! (from rust/app) writes `<theme>-sessions-<scene>.png` at 2x, every scene
@@ -29,6 +30,7 @@ mod shots {
     use claudius_app::sessions::view::SessionsScreen;
     use claudius_app::shell::{Appearance, Shell};
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
+    use claudius_notifications::NotificationsData;
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Entity, HeadlessAppContext, WindowBounds,
         WindowOptions, px, size,
@@ -165,6 +167,7 @@ mod shots {
             FixtureSessionsData::builtin()
         };
         let now = fixture.now();
+        let notifications: Arc<dyn NotificationsData> = Arc::new(fixture.notifications());
         let sessions: Arc<dyn SessionsData> = Arc::new(fixture);
         let (handle, shell): (AnyWindowHandle, Entity<Shell>) = cx.update(|cx| {
             gpui_kit::open_window(
@@ -186,6 +189,7 @@ mod shots {
                 },
             )
         })?;
+        cx.update(|cx| shell.update(cx, |s, cx| s.set_notifications_data(notifications, cx)));
         draw(&mut cx, handle)?;
         let screen = cx
             .update(|cx| shell.read(cx).sessions_screen().cloned())

@@ -9,7 +9,9 @@
 //!   (`BackgroundTasksPanel`'s `data-pane-name="notifications"`).
 //! - The badges read its one state map: the workspace tiles
 //!   (`counts[w.id]`), the tabs (`unreadBySession`), the narrow window's
-//!   hamburger (every workspace but the active one), the drawer header.
+//!   hamburger (every workspace but the active one), the drawer header, and
+//!   the Sessions page's rows (`unreadBySessionByWorkspace[id]`, U15a1:
+//!   handed to the page when made, which observes it; no second stream).
 //! - `markSessionRead` runs where `ChatSurface` runs it: when the session
 //!   on screen changes (a tab click, a jump, boot), when a tab closes, and
 //!   when the window regains attention.
@@ -209,6 +211,8 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
                 cx.observe_window_activation(window, |_, _, cx| cx.notify()),
             ];
             shell.notifications.center = Some(center.clone());
+            // The Sessions page reads the same map (U15a1).
+            crate::sessions::view::follow_notifications(shell, &center, cx);
             center
         }
     };

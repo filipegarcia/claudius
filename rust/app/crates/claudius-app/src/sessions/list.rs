@@ -547,8 +547,15 @@ impl SessionsList {
         self.fetch()
     }
 
+    /// The unread count per session id: the notifications center's
+    /// `unreadBySessionByWorkspace[workspaceId]` (U15a1).
     pub fn set_unread(&mut self, unread: BTreeMap<String, u32>) {
         self.unread = unread;
+    }
+
+    /// The counts [`Self::set_unread`] last gave.
+    pub fn unread(&self) -> &BTreeMap<String, u32> {
+        &self.unread
     }
 
     /// What the older search asks for: the next page while a no-match

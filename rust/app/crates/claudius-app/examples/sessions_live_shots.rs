@@ -7,8 +7,9 @@
 //! `claude`): a workspace with a few sessions made by real turns (their
 //! scripts write the transcripts, `tests/support/sessions_seed.rs`),
 //! renamed through the rename route, their files aged. The unread badges are
-//! the turns' own "finished a turn" notifications. Each theme draws the list
-//! and one session's page.
+//! the turns' own "finished a turn" notifications, read off the shell's
+//! notifications center (U15a1). Each theme draws the list and one
+//! session's page.
 //!
 //! `cargo run -p claudius-app --example sessions_live_shots -- <out-dir>`
 //! (from rust/app) writes `<theme>-sessions-live-<scene>.png` at 2x. macOS
@@ -46,6 +47,8 @@ mod shots {
     use claudius_app::shell::{Appearance, Shell};
     use claudius_app::store::LocalStore;
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
+    use claudius_notifications::state::Unread;
+    use claudius_notifications::{NotificationsData, TransportNotificationsData};
     use claudius_transport::CookieJar;
     use futures::executor::block_on;
     use gpui::{
@@ -169,7 +172,11 @@ mod shots {
     }
 
     /// Makes the sessions; their ids, newest first.
-    fn seed_all(w: &World, data: &TransportSessionsData) -> anyhow::Result<Vec<String>> {
+    fn seed_all(
+        w: &World,
+        data: &TransportSessionsData,
+        notifications: &TransportNotificationsData,
+    ) -> anyhow::Result<Vec<String>> {
         let ws = &w.workspaces[0];
         let mut ids = Vec::new();
         for (n, (title, spec, ago)) in specs().into_iter().enumerate() {
@@ -193,7 +200,9 @@ mod shots {
         // A second turn: two notifications on the first session.
         w.input(&ws.id, &ids[0], "one more pass");
         wait_for("the badges", LIMIT, || {
-            let u = data.unread(&ws.id);
+            let mut map = Unread::default();
+            map.apply_counts(&block_on(notifications.counts())?);
+            let u = map.per_session(&ws.id);
             (u.get(&ids[0]) == Some(&2) && ids.iter().all(|id| u.contains_key(id))).then_some(())
         });
         age(&ws.root_path, &ids[0], Duration::from_secs(4 * 60));
@@ -213,6 +222,7 @@ mod shots {
     fn shoot(
         w: &World,
         sessions: Arc<dyn SessionsData>,
+        notifications: Arc<dyn NotificationsData>,
         ids: &[String],
         theme: ThemeName,
         out: &Path,
@@ -250,6 +260,7 @@ mod shots {
                 },
             )
         })?;
+        cx.update(|cx| shell.update(cx, |s, cx| s.set_notifications_data(notifications, cx)));
         wait(&mut cx, handle, &shell, "the workspace", |s, _| {
             s.state().active_workspace().is_some()
         })?;
@@ -306,10 +317,16 @@ mod shots {
             w.backend.transport(Arc::new(CookieJar::new())),
             w.backend.handle(),
         ));
-        let result = seed_all(&w, &data).and_then(|ids| {
+        let notifications = Arc::new(TransportNotificationsData::new(
+            w.backend.transport(Arc::new(CookieJar::new())),
+            w.backend.handle(),
+        ));
+        let result = seed_all(&w, &data, &notifications).and_then(|ids| {
             [ThemeName::Light, ThemeName::Dark]
                 .into_iter()
-                .try_for_each(|theme| shoot(&w, data.clone(), &ids, theme, &out))
+                .try_for_each(|theme| {
+                    shoot(&w, data.clone(), notifications.clone(), &ids, theme, &out)
+                })
         });
         w.shutdown();
         result
