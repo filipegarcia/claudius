@@ -15,11 +15,16 @@
 //!   fills the ring, and a dot is cut by the inner curve (U08k6).
 //! - Round dots sit at Chromium's centres, not on device pixels, and are
 //!   as round as its (U08k4).
+//! - A mark keeps its antialiased end pixels, however little of them it
+//!   covers (U08k11).
 //! - A dotted collapsed table edge is dotted, and a dashed one beats it.
 //! - Double lines are two stripes a third wide; the 3-D styles shade each
 //!   side (and a groove's or ridge's halves) in Blink's dark and light
 //!   shades, square or rounded; a collapsed double or 3-D edge draws on its
 //!   own (even when a cell's four edges agree), `inset` as `ridge`.
+//! - A collapsed table paints its cells' backgrounds, out to the middle of
+//!   each line, then its edges, then the cells' content (U08k12, U08k14);
+//!   a column only spans cross adds no line of its own (U08k15).
 //! - Only boxes GPUI can't draw get the layer, and it covers the border
 //!   box.
 //!
@@ -1606,6 +1611,152 @@ fn a_corner_between_widths_fills_the_ring_as_chromium_s() {
     }
 }
 
+/// Chromium's 2x shot of a fragment is cropped to the canvas, which starts
+/// 20 px into the window here: its device px `v` is this frame's
+/// `v + 40`.
+const SHOT: usize = 40;
+
+/// The collapsed borders paint over the cells' backgrounds and under their
+/// content (U08k14), as Chromium paints them (`box_fragment_painter.cc`:873:
+/// the descendants' backgrounds, the collapsed borders, then their
+/// foreground), each cell's background over its box, out to the middle of
+/// each line (U08k12). Every value is Chromium's, in device px of its 2x
+/// shot of the same tables (`k14-under-text`): a 12 px double's gap shows
+/// the cell before it for 4 px and the one after it for 4; a 9 px dashed
+/// bottom's gaps show the cell down to the line's middle (snapped to 58
+/// px, as Chromium's shot snaps it), the canvas below; text that overflows
+/// its cell draws over the 10 and 12 px lines beside it.
+#[test]
+fn collapsed_borders_paint_between_the_cells_backgrounds_and_text() {
+    if !metal() {
+        return;
+    }
+    let f = frame(concat!(
+        r#"<table><tr><td style="padding:10px 15px;background:#fc0;border-right:12px double #22d">a</td>"#,
+        r#"<td style="padding:10px 15px;background:#0cf;border-bottom:9px dashed #e11">b</td></tr></table>"#,
+        r#"<table style="margin-top:10px"><tr><td style="padding:4px;border:10px solid #22d">"#,
+        r#"<div style="width:30px;white-space:nowrap;color:#e11">overflowing text</div></td>"#,
+        r#"<td style="padding:4px 4px 4px 60px;border:10px solid #22d">b</td></tr></table>"#,
+        r#"<table style="margin-top:10px"><tr><td style="padding:4px;border:12px solid #22d">"#,
+        r#"<div style="margin-left:-14px;font-size:20px;color:#e11">overflow</div></td>"#,
+        r#"<td style="padding:4px;border:12px solid #22d"><div style="margin-top:-12px;color:#e11">up</div></td></tr></table>"#,
+    ));
+    assert_eq!(f.scale, 2.0);
+    // The double between the cells, along device row 40: its stripes
+    // (102 .. 110, 118 .. 126), the yellow cell's half of the gap, the
+    // cyan one's.
+    for (x0, x1, want) in [
+        (102, 110, 0x2222dd),
+        (110, 114, 0xffcc00),
+        (114, 118, 0x00ccff),
+        (118, 126, 0x2222dd),
+    ] {
+        for x in x0..x1 {
+            assert_rgb(
+                f.device(SHOT + x, SHOT + 40),
+                want,
+                &format!("the double's gap at {x}"),
+            );
+        }
+    }
+    // The dashed bottom (106 .. 124): a gap down column 165 is cyan to 116,
+    // white after; a dash down column 140 red all the way.
+    for y in 100..124 {
+        let want = if y < 116 { 0x00ccff } else { WHITE };
+        assert_rgb(
+            f.device(SHOT + 165, SHOT + y),
+            want,
+            &format!("the dashes' gap at {y}"),
+        );
+        if y >= 106 {
+            assert_rgb(
+                f.device(SHOT + 140, SHOT + y),
+                0xee1111,
+                &format!("a dash at {y}"),
+            );
+        }
+    }
+    // The 10 px line between the nowrap cells (124 .. 144) along row 190:
+    // blue broken by the red text's strokes (Chromium: red from 128, 137
+    // and 143).
+    let runs = f.families(false, SHOT + 190, SHOT + 124, SHOT + 144, "rb");
+    let reds: Vec<usize> = runs
+        .iter()
+        .filter(|r| r.2 == 'r')
+        .map(|r| r.0 - SHOT)
+        .collect();
+    assert_eq!(runs.first().map(|r| r.2), Some('b'), "{runs:?}");
+    assert_eq!(reds.len(), 3, "the text over the line: {runs:?}");
+    for (got, want) in reds.iter().zip([128, 137, 143]) {
+        assert!(
+            got.abs_diff(want) <= 1,
+            "a stroke at {got}, not {want}: {runs:?}"
+        );
+    }
+    // The 12 px table line (26 .. 50) left of the `o` that overflows into
+    // it, along row 318: the glyph's two strokes over it (Chromium: red
+    // from 33 and 47).
+    let runs = f.families(false, SHOT + 318, SHOT + 26, SHOT + 50, "rb");
+    let reds: Vec<usize> = runs
+        .iter()
+        .filter(|r| r.2 == 'r')
+        .map(|r| r.0 - SHOT)
+        .collect();
+    assert_eq!(reds.len(), 2, "the `o` over the line: {runs:?}");
+    for (got, want) in reds.iter().zip([33, 47]) {
+        assert!(
+            got.abs_diff(want) <= 1,
+            "a stroke at {got}, not {want}: {runs:?}"
+        );
+    }
+}
+
+/// A column no cell starts in is as narrow as it can be, so the line
+/// before it lies on the next one, and a table ends at its last column a
+/// cell starts in (U08k15, Blink's mergeable columns): a dashed line under
+/// a two-column span runs as one side, its dashes from end to end, not
+/// two halves that start over; a span past the last column ends there, no
+/// zero-wide sides doubling its dots at the corner. Chromium's 2x shot of
+/// the same tables (`k15-spans`).
+#[test]
+fn a_column_only_spans_cross_draws_no_line_of_its_own() {
+    if !metal() {
+        return;
+    }
+    let f = frame(concat!(
+        r#"<table><tr><td colspan="2" style="padding:6px 10px;border:4px dashed #e11"><div>xxxxxxxxxxxxxxxxxxxxxxxxxxxxx</div></td>"#,
+        r#"<td style="padding:6px 10px;border:4px dashed #e11"><div>yy</div></td></tr>"#,
+        r#"<tr><td colspan="2" style="padding:6px 10px;border:4px dashed #22d"><div>z</div></td>"#,
+        r#"<td style="padding:6px 10px;border:4px dashed #22d"><div>w</div></td></tr></table>"#,
+        r#"<table style="margin-top:10px"><tr><td style="padding:6px 10px;border:4px dotted #e11">a</td>"#,
+        r#"<td colspan="3" style="padding:6px 10px;border:4px dotted #22d">bbbbbbbbbbbb</td></tr>"#,
+        r#"<tr><td colspan="4" style="padding:6px 10px;border:4px dotted #0a0">c</td></tr></table>"#,
+    ));
+    assert_eq!(f.scale, 2.0);
+    // Along the span's top (row 30) and the table's bottom (row 174): 20
+    // dashes 16 long, 24 apart from 26, then the 36 that runs through the
+    // junction at 506.
+    let mut want: Vec<(usize, usize)> = (0..20).map(|k| (26 + 24 * k, 16)).collect();
+    want.push((506, 36));
+    for (row, keep) in [(30, "r"), (174, "b")] {
+        let got: Vec<(usize, usize)> = f
+            .families(false, SHOT + row, SHOT + 26, SHOT + 542, keep)
+            .iter()
+            .map(|r| (r.0 - SHOT, r.1))
+            .collect();
+        assert_eq!(got, want, "the dashes along row {row}");
+    }
+    // The span past the last column: 16 dots along its top (row 202, from
+    // 98), 20 along the bottom (row 346), as many as Chromium's, none
+    // doubled at the right corner.
+    for (row, from, keep, n) in [(202, 98, "b", 16), (346, 26, "g", 20)] {
+        let dots = f.families(false, SHOT + row, SHOT + from, SHOT + 360, keep);
+        assert_eq!(dots.len(), n, "the dots along row {row}: {dots:?}");
+        let last = dots.last().expect("a dot");
+        assert!(last.1 <= 8, "a doubled dot at the corner: {dots:?}");
+    }
+}
+
 /// Not (near) white.
 fn ink(c: [u8; 3]) -> bool {
     c.iter().any(|v| *v < 200)
@@ -1798,5 +1949,159 @@ fn round_dots_sit_where_chromium_puts_them() {
             }
         }
         assert!(t / n <= 0.02, "{what}: {} off an exact disc", t / n);
+    }
+}
+
+/// Two full-width rounded boxes (U08k11): 3 px dashed and 3 px dotted,
+/// r12, as on the `ask-preview-dashed` and `ask-preview-dotted` scenes,
+/// whose dashes and square dots are path triangles ending part way into
+/// a device px.
+const EDGES: &str = concat!(
+    r#"<div style="border:3px dashed #000;border-radius:12px;padding:8px">3px dashed, radius 12px</div>"#,
+    r#"<div style="margin-top:8px;border:3px dotted #000;border-radius:12px;padding:8px">3px dotted, radius 12px</div>"#,
+);
+
+/// Marks' end pixels in Chromium's 2x shot of [`EDGES`]
+/// (`par/cl-U08k11/scratch/py/edgetable.py`): the device px centred at
+/// (x, y) px from the canvas's content, its ink (0.15 to 0.45: the dash
+/// or dot covers that much of it), and the step out past the mark's end
+/// to the next device px, which Chromium leaves blank. Along the dashed
+/// box's top (the pattern drifts a fiftieth of a device px a dash, so the
+/// ends cover all of 0.15 to 0.45; right ends, then left ones), and down
+/// the dotted box's right side (dots starting a quarter px in).
+const ENDS_IN_CHROMIUM: [(f32, f32, f32, (i32, i32)); 21] = [
+    (99.25, 1.75, 0.165, (1, 0)),
+    (117.25, 1.75, 0.200, (1, 0)),
+    (135.25, 1.75, 0.239, (1, 0)),
+    (153.25, 1.75, 0.275, (1, 0)),
+    (171.25, 1.75, 0.314, (1, 0)),
+    (189.25, 1.75, 0.349, (1, 0)),
+    (207.25, 1.75, 0.388, (1, 0)),
+    (225.25, 1.75, 0.427, (1, 0)),
+    (282.25, 1.75, 0.439, (-1, 0)),
+    (300.25, 1.75, 0.400, (-1, 0)),
+    (318.25, 1.75, 0.365, (-1, 0)),
+    (336.25, 1.75, 0.325, (-1, 0)),
+    (354.25, 1.75, 0.290, (-1, 0)),
+    (372.25, 1.75, 0.251, (-1, 0)),
+    (390.25, 1.75, 0.216, (-1, 0)),
+    (408.25, 1.75, 0.176, (-1, 0)),
+    (452.75, 58.75, 0.255, (0, -1)),
+    (452.75, 64.75, 0.251, (0, -1)),
+    (452.75, 70.75, 0.251, (0, -1)),
+    (452.75, 76.75, 0.251, (0, -1)),
+    (452.75, 82.75, 0.369, (0, -1)),
+];
+
+/// A dash or square dot keeps the device px at its end that it covers
+/// less than half of (U08k11). GPUI copies each path out of the texture it
+/// rasterizes paths into over its bounds, only the device px whose centres
+/// lie inside them, so those pixels, antialiased in the texture, were
+/// left there (blank on screen); the border layer rounds each path's
+/// bounds out to whole device px. Each of Chromium's end pixels in
+/// [`ENDS_IN_CHROMIUM`] has ink (GPUI's 4x multisampling covers a quarter
+/// or a half of it), within 0.2 of Chromium's, and the device px past it
+/// stays blank.
+#[test]
+fn a_mark_keeps_the_edge_pixels_it_partly_covers() {
+    if !metal() {
+        return;
+    }
+    let f = frame(EDGES);
+    for (x, y, want, (dx, dy)) in ENDS_IN_CHROMIUM {
+        let (i, j) = ((X0 + x) * f.scale, (Y0 + y) * f.scale);
+        let (i, j) = (i as usize, j as usize);
+        let what = format!("the end at ({x}, {y})");
+        let got = ink_of(f.device(i, j));
+        assert!(got > 0.1, "{what}: {got} ink, Chromium's {want}");
+        assert!(
+            (got - want).abs() <= 0.2,
+            "{what}: {got} ink, Chromium's {want}"
+        );
+        let past = f.device((i as i32 + dx) as usize, (j as i32 + dy) as usize);
+        assert!(ink_of(past) < 0.02, "{what}: {past:?} past it");
+    }
+}
+
+/// The top dots between the corners of [`DOT_SIZES`]' 5 px r12 box (at
+/// (116, 65) from the canvas's content), in Chromium's 2x shot: each
+/// one's centre along the edge, px from the content (the ink-weighted
+/// mean, which a cut along the edge doesn't move;
+/// `par/cl-U08k11/scratch/py/cutcentres.py`). Blink centres them 2 px
+/// below the top (its path runs whole px in), so each reaches half a px
+/// past the outer edge, which cuts it.
+const CUT_DOTS_IN_CHROMIUM: [f32; 7] = [
+    137.853, 147.699, 157.549, 167.406, 177.256, 187.107, 196.961,
+];
+
+/// How far below the box's top Chromium's cut dots' ink is centred (the
+/// same for all seven: 2.098 to 2.099).
+const CUT_DOT_DEPTH_IN_CHROMIUM: f32 = 2.099;
+
+/// How much of the device px (i, j) a disc of radius `r` device px at
+/// device (cx, cy) covers below device row `top`, 16 x 16 samples to the
+/// px.
+fn cut_disc_cover(cx: f32, cy: f32, r: f32, top: f32, i: usize, j: usize) -> f32 {
+    let mut n = 0;
+    for a in 0..16 {
+        for b in 0..16 {
+            let x = i as f32 + (a as f32 + 0.5) / 16.0;
+            let y = j as f32 + (b as f32 + 0.5) / 16.0;
+            if y >= top && (x - cx).powi(2) + (y - cy).powi(2) <= r * r {
+                n += 1;
+            }
+        }
+    }
+    n as f32 / 256.0
+}
+
+/// A round dot that the outer edge cuts keeps an antialiased rim where
+/// it isn't cut (U08k13): the cut dot is what the cut leaves of its
+/// wedges (`preview_border::dot_wedges`), whose rim GPUI's path shader
+/// antialiases as on a whole dot, not a 24-gon with 4x multisampled
+/// edges. Seven of them: each one's ink is centred within a quarter of a
+/// device px of Chromium's, and its pixels are within 0.005 on average of
+/// the exact disc's, cut at the edge, at Chromium's centre (the 24-gon's:
+/// 0.0086 to 0.0116; Chromium's own: 0.0076 to 0.0084, its rim being
+/// Skia's coverage rather than a one-device-px ramp); nothing is drawn
+/// past the edge.
+#[test]
+fn a_cut_dot_keeps_an_antialiased_rim() {
+    if !metal() {
+        return;
+    }
+    let f = frame(DOT_SIZES);
+    let top = Y0 + 65.0;
+    for x in CUT_DOTS_IN_CHROMIUM {
+        let (x, y) = (X0 + x, top + 2.0);
+        let [i0, j0, i1, j1] = dot_square(&f, 5.0, x, y);
+        let (mut m, mut sx, mut sy) = (0.0, 0.0, 0.0);
+        for j in j0..j1 {
+            for i in i0..i1 {
+                let v = ink_of(f.device(i, j));
+                m += v;
+                sx += (i as f32 + 0.5) * v;
+                sy += (j as f32 + 0.5) * v;
+            }
+        }
+        let what = format!("the cut dot at ({x}, {y})");
+        assert!(m > 0.0, "{what}: no ink");
+        let (gx, gy) = (sx / m, sy / m);
+        let want = (x * f.scale, (top + CUT_DOT_DEPTH_IN_CHROMIUM) * f.scale);
+        let off = (gx - want.0).hypot(gy - want.1);
+        assert!(off <= 0.25, "{what}: centred {off} device px off");
+        let (cx, cy, r, edge) = (x * f.scale, y * f.scale, 2.5 * f.scale, top * f.scale);
+        let (mut t, mut n) = (0.0, 0.0);
+        for j in j0..j1 {
+            for i in i0..i1 {
+                let v = ink_of(f.device(i, j));
+                t += (v - cut_disc_cover(cx, cy, r, edge, i, j)).abs();
+                n += 1.0;
+                if (j as f32) < edge {
+                    assert!(v < 0.02, "{what}: {v} ink at ({i}, {j}), past the edge");
+                }
+            }
+        }
+        assert!(t / n <= 0.005, "{what}: {} off the cut disc", t / n);
     }
 }

@@ -1,9 +1,9 @@
 //! The page's rules without GPUI: the JSON reads (usePermissions'
 //! normalization, `autoMode ?? {}`, the denials, the session pick), the
 //! requests' exact bodies, and `PermissionsPage`'s state machine (mount,
-//! the scope toggle and tabs, add / remove with `ruleDelta` and the merged
-//! list, the flags, `settle`'s banner and rollback read, the Auto mode
-//! tab's drafts, commits and reset).
+//! a new root's session lookup, the scope toggle and tabs, add / remove
+//! with `ruleDelta` and the merged list, the flags, `settle`'s banner and
+//! rollback read, the Auto mode tab's drafts, commits and reset).
 
 use bytes::Bytes;
 use claudius_permissions::data::{
@@ -301,7 +301,13 @@ fn mounting_reads_the_rules_and_the_sessions() {
     let (p, outs) = PermissionsPage::mount("/w");
     assert_eq!(
         outs,
-        [Out::Rules { ticket: 1 }, Out::Sessions { cwd: "/w".into() }]
+        [
+            Out::Rules { ticket: 1 },
+            Out::Sessions {
+                cwd: "/w".into(),
+                ticket: 1
+            }
+        ]
     );
     assert!(p.loading);
     assert_eq!(p.scope, Scope::Project);
@@ -337,10 +343,10 @@ fn reads_land_in_order_and_errors_keep_the_rules() {
 #[test]
 fn the_session_s_denials_are_read_and_shown_newest_first() {
     let (mut p, _) = PermissionsPage::mount("/w");
-    assert_eq!(p.session_settled(None), []);
-    assert_eq!(p.session_settled(Some(String::new())), []);
+    assert_eq!(p.session_settled(1, None), []);
+    assert_eq!(p.session_settled(1, Some(String::new())), []);
     assert_eq!(
-        p.session_settled(Some("s1".into())),
+        p.session_settled(1, Some("s1".into())),
         [Out::Denials {
             session_id: "s1".into()
         }]
@@ -362,6 +368,93 @@ fn the_session_s_denials_are_read_and_shown_newest_first() {
     // An error isn't shown and leaves the list.
     p.denials_settled("s1", Err("HTTP 500".into()));
     assert_eq!(p.denials.len(), 2);
+}
+
+/// A new root under the page (U21p6i2) re-runs only the TS's `[cwd]`
+/// effect, the session lookup (page.tsx:64-79): the rules read
+/// (usePermissions.ts:41-98, `[refetchTrigger]`) and the Auto mode read
+/// (useAutoMode.ts:23-44) take no cwd. A lookup for a root the page left
+/// is dropped (`cancelled`); the same session again reads no denials
+/// (`setSessionId` keeps the state); a root with no session keeps the last
+/// session's denials (`useRecentDenials`' effect returns early).
+#[test]
+fn a_new_root_looks_the_session_up_again_and_keeps_the_rest() {
+    let mut p = mounted();
+    assert_eq!(
+        p.session_settled(1, Some("s1".into())),
+        [Out::Denials {
+            session_id: "s1".into()
+        }]
+    );
+    let d = |t: &str| RecentDenial {
+        tool_name: t.into(),
+        reason_type: "auto_deny".into(),
+        at: Some(0.0),
+    };
+    p.denials_settled("s1", Ok(vec![d("A")]));
+    p.set_ia_scope(IaScope::Account);
+    p.set_tab(Tab::AutoMode);
+    p.set_tab(Tab::Rules);
+    p.set_draft(RuleKind::Deny, "Bash(rm *)");
+    let kept = |p: &PermissionsPage| {
+        (
+            p.scope,
+            p.ia_scope,
+            p.tab,
+            p.draft(RuleKind::Deny).to_owned(),
+            p.list(RuleKind::Allow).clone(),
+            p.loading,
+        )
+    };
+    let before = kept(&p);
+
+    // The same root: nothing.
+    assert_eq!(p.set_cwd("/w"), []);
+    // A new one: only the lookup, for it.
+    assert_eq!(
+        p.set_cwd("/v"),
+        [Out::Sessions {
+            cwd: "/v".into(),
+            ticket: 2
+        }]
+    );
+    assert_eq!(p.cwd(), "/v");
+    assert_eq!(kept(&p), before);
+    // The last session and its denials stay until the lookup lands.
+    assert_eq!(p.session_id.as_deref(), Some("s1"));
+    assert_eq!(p.denials.len(), 1);
+    // The old root's lookup, landing late, is dropped.
+    assert_eq!(p.session_settled(1, Some("s9".into())), []);
+    assert_eq!(p.session_id.as_deref(), Some("s1"));
+    // The session moved with the root: the same id, no denials read.
+    assert_eq!(p.session_settled(2, Some("s1".into())), []);
+    assert_eq!(p.denials.len(), 1);
+
+    // A root with no live session: none, and the denials stay.
+    assert_eq!(
+        p.set_cwd("/u"),
+        [Out::Sessions {
+            cwd: "/u".into(),
+            ticket: 3
+        }]
+    );
+    assert_eq!(p.session_settled(3, None), []);
+    assert_eq!(p.session_id, None);
+    assert_eq!(p.denials.len(), 1);
+
+    // A root with another session: its denials, once read.
+    p.set_cwd("/t");
+    assert_eq!(
+        p.session_settled(4, Some("s2".into())),
+        [Out::Denials {
+            session_id: "s2".into()
+        }]
+    );
+    p.denials_settled("s1", Ok(vec![d("X"), d("Y")]));
+    assert_eq!(p.denials.len(), 1);
+    p.denials_settled("s2", Ok(vec![d("B"), d("C")]));
+    assert_eq!(p.denials_newest_first()[0].tool_name, "C");
+    assert_eq!(kept(&p), before);
 }
 
 #[test]

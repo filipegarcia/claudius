@@ -127,6 +127,13 @@ fn assert_px(got: Pixels, want: f32) {
     assert!(close(got, px(want)), "{got:?} != {want}");
 }
 
+/// `got` is `want` to a hundredth of a pixel: for half-pixel layout, which
+/// [`close`] can't tell apart.
+#[track_caller]
+fn assert_at(got: Pixels, want: f32) {
+    assert!((got - px(want)).abs() < px(0.01), "{got:?} != {want}");
+}
+
 #[test]
 fn a_flex_row_lays_out_side_by_side_with_gap_padding_and_border() {
     let mut app = app();
@@ -481,25 +488,27 @@ fn a_styled_table_lays_out_its_cells_with_padding_and_borders() {
     assert!(close(h1.size.width, d1.size.width), "{h1:?} {d1:?}");
     assert!(close(h1.size.height, h2.size.height));
     assert!(close(d1.size.height, d2.size.height));
-    // Side by side, filling the table.
+    // Side by side, filling the table but for the outer halves of its
+    // 1 px lines (U08k12; Chromium: the table 222.06 px wide at 33, the
+    // cells 164.33 + 56.73 from 33.5).
     assert!(close(h2.origin.x, h1.origin.x + h1.size.width));
-    assert!(close(t0.origin.x, h1.origin.x));
-    assert!(
-        close(t0.size.width, h1.size.width + h2.size.width),
-        "{t0:?}"
-    );
+    assert_at(h1.origin.x - t0.origin.x, 0.5);
+    assert_at(h1.origin.y - t0.origin.y, 0.5);
+    assert_at(t0.size.width - (h1.size.width + h2.size.width), 1.);
     // An auto table is as wide as its content, not the canvas.
     assert!(
         t0.size.width < canvas.size.width - px(100.),
         "{t0:?} in {canvas:?}"
     );
-    // Each cell draws its bottom and right edges (and its top / left on the
-    // table's edge), collapsed: the head row is 20 + 12 padding + the
-    // table's 1 px top + the 1 px edge it shares with the body row (the
-    // body cells' `border-top`); the body row two lines (`<br>`) + 12 + the
-    // table's 1 px bottom.
-    assert_px(h1.size.height, 20. + 12. + 1. + 1.);
-    assert_px(d1.size.height, 40. + 12. + 1.);
+    // Each cell lays out with half of each collapsed line around it
+    // (U08k12, Blink's `GetCellBorders`): the head row is 20 + 12 padding
+    // + half the table's 1 px top + half the 1 px line it shares with the
+    // body row (the body cells' `border-top`); the body row two lines
+    // (`<br>`) + 12 + the other half of that line + half the table's
+    // bottom. Chromium: 33 and 53, the table 87.
+    assert_at(h1.size.height, 20. + 12. + 0.5 + 0.5);
+    assert_at(d1.size.height, 40. + 12. + 0.5 + 0.5);
+    assert_at(t0.size.height, 87.);
     // The edges come from several boxes (the table's #ccc, the body
     // cells' #ddd) and draw as one layer over the whole table, from its
     // grid, as Chromium paints them (U08k8; the pixels are
@@ -507,16 +516,18 @@ fn a_styled_table_lays_out_its_cells_with_padding_and_borders() {
     let layer = bounds(cx, "ask-preview-table-0-borders");
     assert!(close(layer.origin.x, t0.origin.x) && close(layer.origin.y, t0.origin.y));
     assert!(close(layer.size.width, t0.size.width) && close(layer.size.height, t0.size.height));
-    // The text sits inside the padding and border: the first cell's
-    // paragraph starts 1 px (table border) + 10 px (padding) in.
+    // The text sits inside the padding and the half border: the first
+    // cell's paragraph starts 0.5 px (half the table's line) + 10 px
+    // (padding) in, 0.5 + 6 down (Chromium: 44, 40 from 33.5, 33.5).
     let name = bounds(cx, "ask-preview-para-0");
-    assert_px(name.origin.x - h1.origin.x, 11.);
-    assert_px(name.origin.y - h1.origin.y, 7.);
+    assert_at(name.origin.x - h1.origin.x, 10.5);
+    assert_at(name.origin.y - h1.origin.y, 6.5);
     // `vertical-align: middle` (the UA's on rows, inherited by cells): the
-    // one-line cell's text centres beside the two-line one, 6 px padding
-    // plus half the 20 px it's short.
+    // one-line cell's text centres beside the two-line one, half the line
+    // above + 6 px padding + half the 20 px it's short (Chromium: 83,
+    // from 66.5).
     let port = bounds(cx, "ask-preview-para-2");
-    assert_px(port.origin.y - d1.origin.y, 6. + 10.);
+    assert_at(port.origin.y - d1.origin.y, 0.5 + 6. + 10.);
     // The full-width table spans the canvas's content box, its columns
     // in proportion to their content (4 : 12).
     let t1 = bounds(cx, "ask-preview-table-1");
@@ -528,6 +539,154 @@ fn a_styled_table_lays_out_its_cells_with_padding_and_borders() {
     let ratio = b.size.width / a.size.width;
     assert!((ratio - 3.0).abs() < 0.15, "{ratio}: {a:?} {b:?}");
     assert!(close(a.size.width + b.size.width, t1.size.width));
+}
+
+/// A selector built at run time (the debug selectors are `'static`).
+fn nth(prefix: &str, k: usize) -> &'static str {
+    Box::leak(format!("{prefix}-{k}").into_boxed_str())
+}
+
+/// Collapsed borders lay out as Chromium's half-borders (U08k12): each
+/// cell box holds half the widest edge along each of its sides, the
+/// table's box the outer halves of its outer lines (Blink's
+/// `GetCellBorders` and `UpdateTableBorder`). Every number is Chromium's,
+/// in px from the table's corner, for the same tables (`m01-2468`: 2, 4,
+/// 6 and 8 px cells; `m04-odd`: 1 to 8 px, the boxes half a px off):
+/// (cell x, cell y, cell height, content x, content y in the cell).
+#[test]
+fn collapsed_borders_lay_the_cells_out_on_half_lines() {
+    const M01: [[f32; 5]; 4] = [
+        [3., 2., 46., 16., 12.],
+        [55.9375, 2., 46., 17., 12.],
+        [3., 48., 48., 18., 14.],
+        [55.9375, 48., 48., 19., 14.],
+    ];
+    const M04: [[f32; 5]; 9] = [
+        [3.5, 2.5, 45., 15.5, 11.],
+        [56.4375, 2.5, 45., 16.5, 12.5],
+        [109.375, 2.5, 45., 17.5, 12.5],
+        [3.5, 47.5, 47., 18.5, 13.5],
+        [56.4375, 47.5, 47., 18.5, 13.5],
+        [109.375, 47.5, 47., 17., 12.75],
+        [3.5, 94.5, 48., 18., 14.25],
+        [56.4375, 94.5, 48., 18., 14.],
+        [109.375, 94.5, 48., 19., 14.],
+    ];
+    let cell = |w: &str| {
+        format!("<td style=\"padding:10px 15px;border:{w}px solid #e11\"><div>ab</div></td>")
+    };
+    let row = |ws: &[&str]| {
+        format!(
+            "<tr>{}</tr>",
+            ws.iter().map(|w| cell(w)).collect::<String>()
+        )
+    };
+    let html = format!(
+        "<table>{}{}</table><table style=\"margin-top:8px\">{}{}{}</table>",
+        row(&["2", "4"]),
+        row(&["6", "8"]),
+        row(&["1", "3", "5"]),
+        row(&["7", "2", "4"]),
+        row(&["6", "3", "8"]),
+    );
+    let mut app = app();
+    let (_view, cx) = open(&mut app, &[&html]);
+    let mut k = 0;
+    for (n, (want, height)) in [(&M01[..], 100.), (&M04[..], 146.5)]
+        .into_iter()
+        .enumerate()
+    {
+        let t = bounds(cx, nth("ask-preview-table", n));
+        assert_at(t.size.height, height);
+        for [x, y, h, ix, iy] in want.iter().copied() {
+            let (c, div) = (
+                bounds(cx, nth("ask-preview-cell", k)),
+                bounds(cx, nth("ask-preview-box", k)),
+            );
+            let what = format!("table {n}, cell {k}: {c:?}, its content {div:?}");
+            // The columns are whole px wide here, Chromium's up to 1/16 px
+            // narrower (U08m): the cells after them as much further right.
+            let off = c.origin.x - t.origin.x - px(x);
+            assert!(off.abs() < px(0.13), "{what}: x off by {off:?}");
+            assert!((c.origin.y - t.origin.y - px(y)).abs() < px(0.01), "{what}");
+            assert!((c.size.height - px(h)).abs() < px(0.01), "{what}");
+            assert!(
+                (div.origin.x - c.origin.x - px(ix)).abs() < px(0.01),
+                "{what}"
+            );
+            // `vertical-align: middle` centres in 1/64 px in Chromium, on
+            // the device's px here (a quarter off where 20.5 px hold 20).
+            let dy = div.origin.y - c.origin.y - px(iy);
+            assert!(dy.abs() <= px(0.25), "{what}: y off by {dy:?}");
+            k += 1;
+        }
+    }
+}
+
+/// At 1x a collapsed line of an odd width can't split in halves (U08k12):
+/// the side after it (a cell's top and left, the table's bottom and right)
+/// takes the extra px, where the layer's edge (centred on the line, snapped
+/// half up) lies, so no content sits under it; the columns are measured
+/// with the same split, so the text still fits on its line. Moving the
+/// window to a 1x display lays the table out again.
+#[test]
+fn at_1x_an_odd_collapsed_line_gives_its_extra_px_to_the_side_after_it() {
+    let mut app = app();
+    let (_view, cx) = open(
+        &mut app,
+        &[
+            "<table><tr><td style=\"padding:10px 15px;border:3px solid #e11\"><div>ab</div></td>\
+             <td style=\"padding:10px 15px;border:1px solid #e11\"><div>ab</div></td></tr></table>\
+             <table style=\"margin-top:8px\"><tr><td style=\"padding:10px 15px;border-left:2px solid #e11;\
+             border-right:3px solid #e11\"><div>ab</div></td></tr></table>",
+        ],
+    );
+    let (c0, d0) = (
+        bounds(cx, "ask-preview-cell-0"),
+        bounds(cx, "ask-preview-box-0"),
+    );
+    assert_at(d0.origin.x - c0.origin.x, 1.5 + 15.);
+    // `ab` (15.94 px) + 30 + half of 2 + half of 3: 48.44, a 49 px column.
+    assert_at(bounds(cx, "ask-preview-cell-2").size.width, 49.);
+    cx.simulate_scale_factor_change(1.0);
+    settle(cx);
+    // At 1x its lines take 1 (after the 2 px line) and 1 (before the 3 px
+    // one): measured again, a 48 px column.
+    let (c2, d2) = (
+        bounds(cx, "ask-preview-cell-2"),
+        bounds(cx, "ask-preview-box-2"),
+    );
+    assert_at(c2.size.width, 48.);
+    assert_at(d2.origin.x - c2.origin.x, 1. + 15.);
+    assert_at(d2.size.height, 20.);
+    let t = bounds(cx, "ask-preview-table-0");
+    let (c0, c1) = (
+        bounds(cx, "ask-preview-cell-0"),
+        bounds(cx, "ask-preview-cell-1"),
+    );
+    let (d0, d1) = (
+        bounds(cx, "ask-preview-box-0"),
+        bounds(cx, "ask-preview-box-1"),
+    );
+    // The table holds 1 px of the 3 px left and top lines, 2 of the 3 px
+    // bottom one (cell 0's), and the 1 px right line whole.
+    assert_at(c0.origin.x - t.origin.x, 1.);
+    assert_at(c0.origin.y - t.origin.y, 1.);
+    assert_at(t.size.width - (c0.size.width + c1.size.width), 1. + 1.);
+    // Cell 0: 2 px of its 3 px top and left lines, 1 of the 3 px line
+    // after it and of its bottom one: 2 + 10 + 20 + 10 + 1.
+    assert_at(c0.size.height, 43.);
+    assert_at(t.size.height, 1. + 43. + 2.);
+    assert_at(d0.origin.x - c0.origin.x, 2. + 15.);
+    assert_at(d0.origin.y - c0.origin.y, 2. + 10.);
+    // Cell 1: 2 px of the 3 px line before it, 1 of its 1 px top, none of
+    // its right and bottom ones; centred in the 22 px left.
+    assert_at(c1.origin.x - (c0.origin.x + c0.size.width), 0.);
+    assert_at(d1.origin.x - c1.origin.x, 2. + 15.);
+    assert_at(d1.origin.y - c1.origin.y, 1. + 10. + 1.);
+    // One line each.
+    assert_at(d0.size.height, 20.);
+    assert_at(d1.size.height, 20.);
 }
 
 /// Lists (U08m): preflight's `ul` / `ol` have no bullets or indent, so the

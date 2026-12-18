@@ -52,7 +52,7 @@ use std::time::{Duration, Instant};
 use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role as AxRole};
 use claudius_client::{DisplayBlock, Role};
 use claudius_context_menu::MenuKeys as _;
-use claudius_gpui_theme::clamp::{Drawn, clamped_text};
+use claudius_gpui_theme::clamp::{Drawn, clamped_text, wrapped_text};
 use claudius_gpui_theme::thin_scroll::{thin_scroll, thin_scroll_y};
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons};
 use claudius_theme::chat::ChatSize;
@@ -526,9 +526,10 @@ pub struct TranscriptView {
     on_row_action: Option<RowActionHandler>,
     /// Every row action so far (the tests read them).
     row_actions: Vec<RowAction>,
-    /// The closed hook reasons as their last frame drew them, by pill uuid
-    /// (what [`Self::drawn_hook_reason`] reads).
-    hook_reasons: HashMap<String, Drawn>,
+    /// The hook reasons as their last frame drew them, by pill uuid, and
+    /// whether each was open (what [`Self::drawn_hook_reason`] and
+    /// [`Self::opened_hook_reason`] read).
+    hook_reasons: HashMap<String, (bool, Drawn)>,
     /// Monotonic token for [`Self::pending_center`].
     center_gen: u64,
     /// Whether a live `AskUserQuestion` waits (`!state.pending_asks.is_empty()`):
@@ -654,7 +655,21 @@ impl TranscriptView {
     /// them, the last ending in "…" when cut. `None` while it is open or
     /// before it is drawn.
     pub fn drawn_hook_reason(&self, uuid: &str) -> Option<String> {
-        self.hook_reasons.get(uuid)?.text()
+        match self.hook_reasons.get(uuid)? {
+            (false, drawn) => drawn.text(),
+            (true, _) => None,
+        }
+    }
+
+    /// A failed hook's opened reason (pill `uuid`) as the last frame drew
+    /// it (U36c2e): every line, set as the closed one sets them (Chromium's
+    /// breaks and tab stops). `None` while it is closed or before it is
+    /// drawn.
+    pub fn opened_hook_reason(&self, uuid: &str) -> Option<Drawn> {
+        match self.hook_reasons.get(uuid)? {
+            (true, drawn) => Some(drawn.clone()),
+            (false, _) => None,
+        }
     }
 
     pub fn list_state(&self) -> &ListState {
@@ -3185,20 +3200,22 @@ impl TranscriptView {
                         // counts the text's line breaks nor lets go of a
                         // clamped wrap: `tests/gpui_line_clamp.rs`.)
                         // Opened, the whole text is in a `max-h-60
-                        // overflow-auto` box.
+                        // overflow-auto` box, laid out by the same element
+                        // unclamped (U36c2e): the closed box's lines, a tab
+                        // at Chromium's 8 columns (GPUI's text would set it
+                        // at CoreText's 28 px stop) and Chromium's breaks.
                         let open = *expanded;
                         let id = SharedString::from(format!("{reason_id}-reason"));
                         let stderr = stderr.as_deref().unwrap_or_default();
-                        let text = if open {
-                            self.hook_reasons.remove(&s.uuid);
-                            stderr.to_owned().into_any_element()
+                        let reason = if open {
+                            wrapped_text(stderr.to_owned())
                         } else {
-                            let clamp =
-                                clamped_text(stderr.to_owned(), HOOK_REASON_LINES).pre_wrap();
-                            self.hook_reasons
-                                .insert(s.uuid.clone(), clamp.drawn().clone());
-                            clamp.into_any_element()
-                        };
+                            clamped_text(stderr.to_owned(), HOOK_REASON_LINES)
+                        }
+                        .pre_wrap();
+                        self.hook_reasons
+                            .insert(s.uuid.clone(), (open, reason.drawn().clone()));
+                        let text = reason.into_any_element();
                         // Its text (U22f4a): the whole stderr, as the DOM
                         // holds it under `line-clamp-3`.
                         let reason_text = self.text_a11y(

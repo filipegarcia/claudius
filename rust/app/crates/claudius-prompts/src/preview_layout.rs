@@ -48,8 +48,10 @@ pub enum Node {
 /// of `columns`, the borders collapsed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableNode {
-    /// The table's box: margins, width, background. Its border collapsed
-    /// into the edge cells, and a collapsing table has no padding or radius.
+    /// The table's box: margins, width, background. Its border widths are
+    /// the outer halves of its collapsed outer lines (U08k12; drawn by the
+    /// borders layer, not as its own border), and a collapsing table has
+    /// no padding or radius.
     pub style: Computed,
     pub columns: usize,
     /// In drawing order: the first `<thead>`'s rows first, the first
@@ -73,19 +75,18 @@ pub struct TableCell {
     pub colspan: usize,
     pub rowspan: usize,
     /// The cell (`th` / `td`): its style, with the row's (or row group's)
-    /// background under it, its collapsed borders (its right and bottom
-    /// edges, its top / left on the table's edge), and its content.
+    /// background under it, its collapsed borders (half of each side's
+    /// widest edge: U08k12), and its content.
     pub cell: BoxNode,
     /// Its CSS or `width` attribute width (px or percent).
     pub width: PxSize,
     /// Where a cell of an earlier row spans down: no content of its own.
     pub placeholder: bool,
     /// Each side's collapsed edge, its line and colour (top, right,
-    /// bottom, left; the widths are the cell style's): the widest one
-    /// painted along the side (the first on a tie), the top and left only
-    /// on the table's edge. The edges between cells come from different
-    /// boxes, so unlike a box's border they may differ; the view draws
-    /// them from [`TableNode::borders`].
+    /// bottom, left; half its width is the cell style's): the widest one
+    /// painted along the side (the first on a tie). The edges between
+    /// cells come from different boxes, so unlike a box's border they may
+    /// differ; the view draws them from [`TableNode::borders`].
     pub edges: [Edge; 4],
 }
 
@@ -1954,6 +1955,16 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
     let n = placed.len();
     rows.truncate(n);
     group_of.truncate(n);
+    // Columns past the last one a cell starts in are dropped and the
+    // spans into them cut short (U08k15): an auto-layout table counts
+    // `current_column + 1` per cell (Blink's `ComputeMaxColumn`,
+    // `table_layout_utils.h`:155) and trims the mergeable columns off its
+    // end (`table_layout_utils.cc`:109).
+    let started = placed.iter().flatten().map(|(c, _)| c + 1).max();
+    columns = columns.min(started.unwrap_or(0));
+    for (col, raw) in placed.iter_mut().flatten() {
+        raw.colspan = raw.colspan.min(columns - *col);
+    }
     // The collapsed borders on the grid (U08k8, U08k9), merged as Blink's
     // `TableBorders::ComputeTableBorders` merges them (`table_borders.cc`):
     // the cells in tree order, then the rows, the row groups and the
@@ -1988,10 +1999,10 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
         line: Line::None,
         color: None,
     };
-    // A side's widest painted edge (the first on a tie): the cell's
-    // border there, as Blink's `GetCellBorders` takes the widest along a
-    // side (the whole width here: a cell owns its right and bottom edges,
-    // and its top and left on the table's edge).
+    // A side's widest painted edge (the first on a tie): the cell lays out
+    // with half of it there (U08k12), as Blink's `GetCellBorders` gives
+    // each cell box half the widest edge along each side
+    // (`table_borders.cc`:335), so the halves meet on the grid lines.
     let widest = |edges: &mut dyn Iterator<Item = GridEdge>| -> (f32, Edge) {
         edges.filter(|e| e.paints()).fold((0.0, none), |best, e| {
             if e.width > best.0 {
@@ -2013,25 +2024,20 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
         for (col, raw) in &placed[r] {
             let (col, span) = (*col, raw.colspan);
             let last_row = (r + raw.rowspan).min(n) - 1;
-            let mut sides = [
+            let sides = [
                 widest(&mut (col..col + span).map(|c| grid.h(r, c))),
                 widest(&mut (r..=last_row).map(|rr| grid.v(rr, col + span))),
                 widest(&mut (col..col + span).map(|c| grid.h(last_row + 1, c))),
                 widest(&mut (r..=last_row).map(|rr| grid.v(rr, col))),
             ];
-            if r > 0 {
-                sides[0] = (0.0, none);
-            }
-            if col > 0 {
-                sides[3] = (0.0, none);
-            }
             let lines = sides.map(|s| s.1);
             let mut cell = raw.cell.clone();
             let s = &mut cell.style;
-            // Each side is its collapsed edge's: its width lays the cell
-            // out; the table's layer draws the edges ([`TableNode::borders`]).
+            // Each side is its collapsed edge's: half its width lays the
+            // cell out; the table's layer draws the edges
+            // ([`TableNode::borders`]).
             for (k, (w, e)) in sides.iter().enumerate() {
-                s.border_width[k] = *w;
+                s.border_width[k] = *w / 2.0;
                 s.border_lines[k] = e.line;
                 s.border_colors[k] = e.color;
             }
@@ -2076,9 +2082,21 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
     for row in &mut out_rows {
         row.cells.sort_by_key(|c| c.col);
     }
-    // The table's own border went into its edge cells; a collapsing table
-    // has no padding and no rounded corners.
-    st.border_width = [0.0; 4];
+    // The table's box holds the outer halves of its outer lines, each half
+    // the widest painted edge along its side (Blink's `UpdateTableBorder`:
+    // `GetCellBorders` over the whole grid, U08k12); the layer draws them,
+    // the table's own border colour never. A collapsing table has no
+    // padding and no rounded corners.
+    let half = |lines: &[f32], last: bool| {
+        let w = if last { lines.last() } else { lines.first() };
+        w.copied().unwrap_or(0.0) / 2.0
+    };
+    st.border_width = [
+        half(&grid.row_lines, false),
+        half(&grid.column_lines, true),
+        half(&grid.row_lines, true),
+        half(&grid.column_lines, false),
+    ];
     st.padding = [Px::Px(0.0); 4];
     st.radius = [Px::Px(0.0); 4];
     TableNode {
@@ -2652,14 +2670,21 @@ mod tests {
         assert_eq!(tb.rows[1].cells[1].rowspan, 2);
         // innerText: tabs between cells, rows on their lines.
         assert_eq!(t.plain_text(), "h\na\tr\nb\tc\nf");
-        // Spans past HTML's caps, or zero, are clamped.
+        // Spans past HTML's caps, or zero, are clamped (and a span past the
+        // last column a cell starts in cut to it, U08k15).
         let t = tree(
             "<table><tr><td colspan=\"5000\" rowspan=\"0\">a</td></tr><tr><td>b</td></tr></table>",
         );
         let tb = table_of(&t);
-        assert_eq!(tb.columns, MAX_COLSPAN);
+        assert_eq!((tb.columns, tb.rows[0].cells[0].colspan), (1, 1));
         assert_eq!(tb.rows[0].cells[0].rowspan, 2);
         assert!(tb.rows[1].cells.iter().any(|c| c.placeholder));
+        let t = tree(
+            "<table><tr><td colspan=\"5000\">a</td><td>z</td></tr><tr><td>b</td></tr></table>",
+        );
+        let tb = table_of(&t);
+        assert_eq!(tb.columns, 1);
+        assert_eq!(tb.rows[0].cells.len(), 1);
         // A slot a cell above spans down into is skipped (HTML's table
         // forming: a cell starts at the first slot not yet covered).
         let t = tree(
@@ -2725,14 +2750,16 @@ mod tests {
              <tr><td style=\"border-top:4px dashed #00f\">c</td><td style=\"border:1px solid #f00\">d</td></tr></table>",
         );
         let tb = table_of(&t);
-        // The table's border and padding went into the cells.
-        assert_eq!(tb.style.border_width, [0.0; 4]);
+        // No padding; the table's box holds the outer halves of its outer
+        // lines (U08k12: Blink's `UpdateTableBorder`).
+        assert_eq!(tb.style.border_width, [1.5; 4]);
         assert_eq!(tb.style.padding, [Px::Px(0.0); 4]);
         assert_eq!(tb.style.radius, [Px::Px(0.0); 4]);
         let w = |r: usize, c: usize| tb.rows[r].cells[c].cell.style.border_width;
-        // a: top and left are the table's (3 beats 1); right is its own 1
-        // (b has none); bottom: c's dashed 4 beats the row's 2 and a's 1.
-        assert_eq!(w(0, 0), [3.0, 1.0, 4.0, 3.0]);
+        // Each cell lays out with half of each side's edge (U08k12). a: top
+        // and left are the table's (3 beats 1); right is its own 1 (b has
+        // none); bottom: c's dashed 4 beats the row's 2 and a's 1.
+        assert_eq!(w(0, 0), [1.5, 0.5, 2.0, 1.5]);
         let a = &tb.rows[0].cells[0].cell.style;
         // Each side of the cell's own style is its collapsed edge's (U08k).
         let (k, r, b) = (
@@ -2746,12 +2773,13 @@ mod tests {
             [Line::Solid, Line::Solid, Line::Dashed, Line::Solid]
         );
         assert_eq!(a.radius, [Px::Px(0.0); 4]);
-        // b: top the table's, right the table's, bottom the row's 2 over d's 1.
-        assert_eq!(w(0, 1), [3.0, 3.0, 2.0, 0.0]);
-        // c: no top (a draws it), left and bottom the table's, right its
+        // b: top the table's, right the table's, bottom the row's 2 over d's
+        // 1, left a's 1.
+        assert_eq!(w(0, 1), [1.5, 1.5, 1.0, 0.5]);
+        // c: its own dashed top, left and bottom the table's, right its
         // neighbour's 1.
-        assert_eq!(w(1, 0), [0.0, 1.0, 3.0, 3.0]);
-        assert_eq!(w(1, 1), [0.0, 3.0, 3.0, 0.0]);
+        assert_eq!(w(1, 0), [2.0, 0.5, 1.5, 1.5]);
+        assert_eq!(w(1, 1), [1.0, 1.5, 1.5, 0.5]);
         // Each edge keeps the winner's own line and colour (CSS 2
         // §17.6.2.1: the winning border is drawn as declared).
         let black = Edge {
@@ -2767,15 +2795,12 @@ mod tests {
             color: Some([0, 0, 255, 255]),
         };
         assert_eq!(tb.rows[0].cells[0].edges, [black, red, blue, black]);
-        let none = Edge {
-            line: Line::None,
-            color: None,
-        };
         let green = Edge {
             line: Line::Solid,
             color: Some([0, 255, 0, 255]),
         };
-        assert_eq!(tb.rows[0].cells[1].edges, [black, black, green, none]);
+        assert_eq!(tb.rows[0].cells[1].edges, [black, black, green, red]);
+        assert_eq!(tb.rows[1].cells[0].edges, [blue, red, black, black]);
         // The same width and style, only the colour differs: the cell's
         // wins over the row's, wherever each sits (§17.6.2.1, rule 4).
         let t = tree(
@@ -2963,8 +2988,10 @@ mod tests {
         );
         assert_eq!(tb.borders.row_lines, vec![8.0, 8.0]);
         assert_eq!(tb.borders.column_lines, vec![8.0, 8.0]);
-        // The cell lays out with the whole of its four edges.
-        assert_eq!(tb.rows[0].cells[0].cell.style.border_width, [8.0; 4]);
+        // The cell lays out with half of each of its four edges, the
+        // table's box with the outer halves (U08k12).
+        assert_eq!(tb.rows[0].cells[0].cell.style.border_width, [4.0; 4]);
+        assert_eq!(tb.style.border_width, [4.0; 4]);
 
         // Four double cells (`j05`): a tie goes to the box that came first,
         // in the conflicts and at the junctions. The middle junction is the
@@ -3067,14 +3094,56 @@ mod tests {
                 .any(|e| e.horizontal && e.line == 1 && e.along == 0)
         );
         // A spanning cell's side is the widest edge along it, the first on a
-        // tie (its width lays the cell out).
+        // tie (half its width lays the cell out, U08k12).
+        let t = tree(
+            "<table><tr><td colspan=\"2\">a</td></tr><tr><td style=\"border-top:4px solid #f00\">b</td>\
+             <td style=\"border-top:6px solid #00f\">c</td></tr></table>",
+        );
+        let a = &table_of(&t).rows[0].cells[0];
+        assert_eq!(a.cell.style.border_width[2], 3.0);
+        assert_eq!(a.edges[2].color, rgb(0x0000ff));
         let t = tree(
             "<table><tr><td colspan=\"2\">a</td></tr><tr><td style=\"border-top:4px solid #f00\">b</td>\
              <td style=\"border-top:4px solid #00f\">c</td></tr></table>",
         );
         let a = &table_of(&t).rows[0].cells[0];
-        assert_eq!(a.cell.style.border_width[2], 4.0);
+        assert_eq!(a.cell.style.border_width[2], 2.0);
         assert_eq!(a.edges[2].color, rgb(0xff0000));
+    }
+
+    /// U08k15: the grid ends at the last column a cell starts in (Blink's
+    /// `ComputeMaxColumn` and the trim of mergeable columns off the end),
+    /// spans into the dropped columns cut short; a column inside the grid
+    /// that no cell starts in stays (`t01`, `t02`: Chromium draws the
+    /// outer line once, where the last started column ends).
+    #[test]
+    fn the_grid_ends_at_the_last_column_a_cell_starts_in() {
+        let t = tree(
+            "<table><tr><td>a</td><td colspan=\"3\">b</td></tr><tr><td colspan=\"4\">c</td></tr></table>",
+        );
+        let tb = table_of(&t);
+        assert_eq!(tb.columns, 2);
+        let spans: Vec<Vec<(usize, usize)>> = tb
+            .rows
+            .iter()
+            .map(|r| r.cells.iter().map(|c| (c.col, c.colspan)).collect())
+            .collect();
+        assert_eq!(spans, [vec![(0, 1), (1, 1)], vec![(0, 2)]]);
+        assert_eq!(tb.borders.column_lines.len(), 3);
+        // A row span's placeholders take the cut span too.
+        let t = tree(
+            "<table><tr><td>a</td><td colspan=\"3\" rowspan=\"2\">b</td></tr><tr><td>c</td></tr></table>",
+        );
+        let tb = table_of(&t);
+        assert_eq!(tb.columns, 2);
+        assert_eq!(
+            (tb.rows[1].cells[1].col, tb.rows[1].cells[1].colspan),
+            (1, 1)
+        );
+        assert!(tb.rows[1].cells[1].placeholder);
+        // Inside the grid a column only spans cross stays.
+        let t = tree("<table><tr><td colspan=\"2\">a</td><td>b</td></tr></table>");
+        assert_eq!(table_of(&t).columns, 3);
     }
 
     /// U08k9: a `hidden` side wins every collapsed conflict at its edge
@@ -3132,8 +3201,13 @@ mod tests {
         assert_eq!(tb.borders.column_lines, vec![0.0, 6.0, 0.0]);
         assert_eq!(
             tb.rows[0].cells[0].cell.style.border_width,
-            [0.0, 6.0, 0.0, 0.0]
+            [0.0, 3.0, 0.0, 0.0]
         );
+        assert_eq!(
+            tb.rows[0].cells[1].cell.style.border_width,
+            [0.0, 0.0, 0.0, 3.0]
+        );
+        assert_eq!(tb.style.border_width, [0.0; 4]);
         // From a row, too.
         let t = tree(
             "<table><tr style=\"border-bottom:hidden\"><td style=\"border:8px solid #f00\">a</td></tr></table>",

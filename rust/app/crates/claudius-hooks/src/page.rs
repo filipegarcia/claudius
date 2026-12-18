@@ -9,6 +9,11 @@
 //!   only by a read that lands, and kept (with the old scopes) by one that
 //!   fails. A newer read aborts the one in flight: only the latest reply
 //!   counts (the effect's `AbortController`);
+//! - a new root under the page (the workspace's `rootPath` moved, U21p6i2)
+//!   reads the scopes again for it, and that is all (the effect's `[cwd]`,
+//!   :42): no "loading…", and the search, the scope, the rows, the form and
+//!   the confirm stay. Writes go to the root shown when they are made: a
+//!   remove to the one its `confirm()` was asked over;
 //! - the page shows one settings scope (`useState("project")`); the header
 //!   toggle snaps it into the toggle's side (`setIaScopeWithSnap`,
 //!   page.tsx:55): `account` is the user scope, `workspace` keeps project
@@ -37,11 +42,14 @@ use crate::types::{
 };
 
 /// The remove `confirm()`: the row's event and group index, and the scope
-/// shown when it was asked.
+/// and root shown when it was asked. The browser's `confirm()` blocks the
+/// page, so no new root can land before the `DELETE` it answers is sent
+/// (page.tsx:277, useHooks.ts:62-73): it goes to the root it was asked over.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Confirm {
     pub message: String,
     pub scope: SettingsScope,
+    pub cwd: String,
     pub event: &'static str,
     pub index: usize,
 }
@@ -135,6 +143,23 @@ impl HooksPage {
 
     pub fn cwd(&self) -> &str {
         &self.cwd
+    }
+
+    /// `useActiveCwd()` changed under the mounted page: the workspace's
+    /// root moved (another client's save, another window's move), and the
+    /// page stays, as the TS's does once `useWorkspaces`' re-read lands
+    /// (U21p6i2). `useHooks`' effect runs again for the new root
+    /// (useHooks.ts:19-42): a new read, the one in flight aborted, and no
+    /// "loading…" (only `refresh` sets it). The scopes shown, the error, the
+    /// search, the rows, the form and the confirm stay until it lands; a
+    /// write in flight still re-reads when it answers ok. The same root does
+    /// nothing.
+    pub fn set_cwd(&mut self, cwd: &str) -> Vec<Out> {
+        if self.cwd == cwd {
+            return Vec::new();
+        }
+        self.cwd = cwd.to_owned();
+        self.fetch()
     }
 
     /// The effect's fetch: a new read (aborting the one in flight).
@@ -364,6 +389,7 @@ impl HooksPage {
         self.confirm = Some(Confirm {
             message: types::remove_message(event),
             scope: self.scope,
+            cwd: self.cwd.clone(),
             event,
             index,
         });
@@ -379,7 +405,7 @@ impl HooksPage {
         }
         vec![Out::Remove {
             scope: c.scope,
-            cwd: self.cwd.clone(),
+            cwd: c.cwd,
             event: c.event,
             index: c.index,
         }]

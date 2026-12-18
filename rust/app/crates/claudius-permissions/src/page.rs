@@ -8,6 +8,12 @@
 //!   lands) and the live sessions, to find the workspace's one and read its
 //!   recent denials (page.tsx:66-81). A later read replaces an earlier one
 //!   still in flight (the effect's abort);
+//! - a new root under the page (the workspace's `rootPath` moved, U21p6i2)
+//!   looks the session up again, and that is all: the lookup is the page's
+//!   only `[cwd]` effect (page.tsx:64-79), the rules and Auto mode reads
+//!   take no cwd. The denials are read again only for another session
+//!   (`useRecentDenials`' `[sessionId]`), and a root with none keeps the
+//!   last session's denials (its effect returns early and leaves them);
 //! - the header's toggle picks the files: Account shows the user file and
 //!   the Rules / Auto mode tabs, Workspace the project and local files
 //!   (`setIaScopeWithSnap`, page.tsx:83-94); "Project" is selected first;
@@ -39,9 +45,9 @@ pub enum Out {
     /// `POST /api/settings/permissions`, answered through
     /// [`PermissionsPage::save_settled`].
     Save(Save),
-    /// `GET /api/sessions`, answered through
-    /// [`PermissionsPage::session_settled`].
-    Sessions { cwd: String },
+    /// `GET /api/sessions` for the root `cwd`, answered through
+    /// [`PermissionsPage::session_settled`] with its ticket.
+    Sessions { cwd: String, ticket: u64 },
     /// `GET /api/sessions/<id>/denials`, answered through
     /// [`PermissionsPage::denials_settled`].
     Denials { session_id: String },
@@ -131,6 +137,9 @@ pub struct PermissionsPage {
     /// Each `RuleColumn`'s `draft`, by [`RuleKind::ALL`]'s order.
     pub drafts: [String; 3],
     pub session_id: Option<String>,
+    /// The latest session lookup's ticket: a lookup for a root the page
+    /// has left is dropped (the `[cwd]` effect's `cancelled`).
+    lookup_ticket: u64,
     pub denials: Vec<RecentDenial>,
     pub auto: Option<AutoMode>,
     auto_generation: u64,
@@ -160,6 +169,7 @@ impl PermissionsPage {
             tab: Tab::Rules,
             drafts: Default::default(),
             session_id: None,
+            lookup_ticket: 1,
             denials: Vec::new(),
             auto: None,
             auto_generation: 0,
@@ -168,6 +178,7 @@ impl PermissionsPage {
             Out::Rules { ticket: 1 },
             Out::Sessions {
                 cwd: page.cwd.clone(),
+                ticket: 1,
             },
         ];
         (page, outs)
@@ -175,6 +186,25 @@ impl PermissionsPage {
 
     pub fn cwd(&self) -> &str {
         &self.cwd
+    }
+
+    /// `useActiveCwd()` changed under the mounted page: the workspace's
+    /// root moved (another client's save, another window's move), and the
+    /// page stays, as the TS's does once `useWorkspaces`' re-read lands
+    /// (U21p6i2). Only the `[cwd]` effect runs again: the session lookup
+    /// (page.tsx:64-79), whose earlier lookup still in flight is dropped.
+    /// The rules, the scope, the tab, the drafts, the denials shown and
+    /// whatever is in flight stay. The same root does nothing.
+    pub fn set_cwd(&mut self, cwd: &str) -> Vec<Out> {
+        if self.cwd == cwd {
+            return Vec::new();
+        }
+        self.cwd = cwd.to_owned();
+        self.lookup_ticket += 1;
+        vec![Out::Sessions {
+            cwd: self.cwd.clone(),
+            ticket: self.lookup_ticket,
+        }]
     }
 
     /// `refresh()` (usePermissions.ts:100): "loading…" and a new read; an
@@ -204,8 +234,15 @@ impl PermissionsPage {
     }
 
     /// The sessions read landed: the workspace's live session, whose
-    /// denials are read next (`if (!sessionId) return`).
-    pub fn session_settled(&mut self, session_id: Option<String>) -> Vec<Out> {
+    /// denials are read next (`if (!sessionId) return`). A lookup for a
+    /// root the page has left is dropped (`if (cancelled) return`). The
+    /// same session again (a root moved with its sessions) reads nothing:
+    /// `setSessionId` keeps the state, so `useRecentDenials`' effect
+    /// doesn't run.
+    pub fn session_settled(&mut self, ticket: u64, session_id: Option<String>) -> Vec<Out> {
+        if ticket != self.lookup_ticket || session_id == self.session_id {
+            return Vec::new();
+        }
         self.session_id = session_id.clone();
         match session_id.filter(|s| !s.is_empty()) {
             Some(session_id) => vec![Out::Denials { session_id }],

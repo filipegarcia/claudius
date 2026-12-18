@@ -1,8 +1,9 @@
 //! [`FixturePermissionsData`]: the page's data from memory, for the tests
 //! and the screenshots. It keeps the three files' `permissions`, the user
 //! file's `autoMode`, the live sessions and their denials, and every call.
-//! Reads and writes can be made to fail, the rules list, a save and the
-//! auto-mode read held back (to see "loading…" and the optimistic state),
+//! Reads and writes can be made to fail, the rules list, a save, the
+//! auto-mode read and the session lookup held back (to see "loading…", the
+//! optimistic state, and a lookup for a root the page has left land late),
 //! and a rule "hand-added" to a file behind the page's back (to see a save
 //! show the server's merged list).
 
@@ -52,6 +53,8 @@ pub enum Gate {
     Rules,
     Save,
     AutoMode,
+    /// `GET /api/sessions` (the session lookup).
+    Sessions,
 }
 
 struct State {
@@ -273,6 +276,18 @@ impl FixturePermissionsData {
         }
     }
 
+    /// Lets only the latest held answer of `gate` through: the earlier ones
+    /// stay held, and the gate keeps holding (a newer reply landing first).
+    pub fn release_newest(&self, gate: Gate) {
+        let tx = self.with(|s| {
+            let i = s.held.iter().rposition(|(g, _)| *g == gate)?;
+            Some(s.held.remove(i).1)
+        });
+        if let Some(tx) = tx {
+            let _ = tx.send(());
+        }
+    }
+
     pub fn calls(&self) -> Vec<Call> {
         self.with(|s| s.calls.clone())
     }
@@ -432,7 +447,14 @@ impl PermissionsData for FixturePermissionsData {
             );
             types::pick_session(&arr, cwd)
         });
-        async move { found }.boxed()
+        let gate = self.gate(Gate::Sessions);
+        async move {
+            if let Some(g) = gate {
+                let _ = g.await;
+            }
+            found
+        }
+        .boxed()
     }
 
     fn denials(&self, session_id: &str) -> BoxFuture<'static, Result<Vec<RecentDenial>, String>> {

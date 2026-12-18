@@ -31,31 +31,43 @@
 //!
 //! [`ClampedText`] does this at layout time, in the element's measure
 //! function, with the window's text system: it shapes each hard line,
-//! breaks it at UAX #14 opportunities (`icu_segmenter`, [`wrap_line`])
-//! with trailing spaces hanging (U36c2c) and unbreakable runs wider than
-//! the box overflowing rather than splitting mid-word (U36c2d), finds the
-//! last allowed line's graphemes (the boundaries `LineWrapper` breaks a
-//! word too long for its line at, [`grapheme_boundaries`]) and their x on
-//! the shaped line, cuts with [`last_line_keep`], and draws the kept
-//! lines, one shaped line each. Every layout measures again, so the cut
-//! follows the width on the frame it changes (no frame of lag). The box
-//! clips what it draws, as the browser's `overflow: hidden` does.
+//! breaks it where Chromium may ([`break_opportunities`], U36c2f) with
+//! trailing spaces hanging (U36c2c) and unbreakable runs wider than the
+//! box overflowing rather than splitting mid-word (U36c2d) ([`wrap_line`]),
+//! finds the last allowed line's graphemes (the boundaries `LineWrapper`
+//! breaks a word too long for its line at, [`grapheme_boundaries`]) and
+//! their x on the shaped line, cuts with [`last_line_keep`], and draws the
+//! kept lines, one shaped line each (a line with tabs in pieces, U36c2e).
+//! Every layout measures again, so the cut follows the width on the frame
+//! it changes (no frame of lag). The box clips what it draws, as the
+//! browser's `overflow: hidden` does.
+//!
+//! Chromium's lines, measured in headless Chromium
+//! (`tests/fixtures/clamp_text_golden.json`):
+//! - a line breaks where Blink's own breaker allows, not where UAX #14
+//!   alone does ([`break_opportunities`], U36c2f): between two ASCII
+//!   characters only after `-` and `?` and before an opening bracket
+//!   after some punctuation, so a path or a URL breaks after neither `/`
+//!   nor `.`; ICU's UAX #14 decides only next to other non-ASCII text;
+//! - a tab advances to the next stop of `tab-size: 8`, every eight space
+//!   advances from its line's start, skipping a stop nearer than half a
+//!   space ([`tab_stop`], U36c2e; CoreText's own stops are every 28 px);
+//! - a lone `\r` set through the DOM (as React sets the text) is no line
+//!   break in `pre-wrap`: it takes no room, CoreText draws nothing for it,
+//!   and no line breaks next to it unless it sits in a run of spaces
+//!   (U36c2h); in `normal` it is white space, so it collapses.
 //!
 //! By default [`clamped_text`] collapses white space as CSS
 //! `white-space: normal` does ([`collapse_white_space`]: `\r\n`, `\n`,
-//! `\t`, and runs of ASCII spaces become a single space, trimmed at both
-//! ends; U36c2d). Call [`ClampedText::pre_wrap`] for a
+//! `\t`, `\r`, and runs of ASCII spaces become a single space, trimmed at
+//! both ends; U36c2d). Call [`ClampedText::pre_wrap`] for a
 //! `whitespace-pre-wrap` box: it keeps hard line breaks and every space
 //! and tab, and ends its last line by the pre-wrap rule above (U36c2b).
 //! `pre-line` (which keeps the breaks but collapses the spaces and drops
 //! those at a line's end) has no mode of its own; text with no spaces
-//! around its breaks draws the same with `.pre_wrap()`.
-//!
-//! Where pre-wrap still differs from the browser, the lines are set
-//! otherwise, not cut otherwise (`tests/clamp_view.rs` pins both): UAX #14
-//! breaks after a `/` before a letter ("(/Users/me/" ends a line) where
-//! Chromium doesn't (U36c2f), and a tab is CoreText's 28 px stop, not
-//! Chromium's 8 columns (U36c2e).
+//! around its breaks draws the same with `.pre_wrap()`. [`wrapped_text`]
+//! is the same element with no clamp, for a pre-wrap box that shows all of
+//! its text (the opened hook reason).
 //!
 //! The element has no accessibility node, as a `StyledText` has none: the
 //! page names its controls from the data (an Agents row is described by
@@ -69,12 +81,133 @@ use std::rc::Rc;
 use gpui_kit::{
     App, AvailableSpace, Bounds, ContentMask, Element, ElementId, GlobalElementId,
     IndentAdjustment, InspectorElementId, IntoElement, LayoutId, LineFragment, LineWrapper, Pixels,
-    ShapedLine, SharedString, Size, Style, TextStyle, WhiteSpace, Window, px,
+    ShapedLine, SharedString, Size, Style, TextAlign, TextStyle, WhiteSpace, Window, point, px,
 };
 use icu_segmenter::LineSegmenter;
 
 /// The "…" that ends a cut box (U+2026, as Chromium's `line-clamp`).
 pub const ELLIPSIS: &str = "\u{2026}";
+
+/// CSS `tab-size`'s initial value: a tab stop every 8 space advances.
+pub const TAB_SIZE: f32 = 8.;
+
+/// Where the pen goes after a tab at `pen` (px from its line's start), in
+/// a font whose space advances `space` (U36c2e): Chromium's `tab-size: 8`
+/// (Blink's `Font::TabWidth`) stops every [`TAB_SIZE`] spaces from the
+/// line's start, and skips a stop nearer than half a space. Measured in
+/// `tests/fixtures/clamp_text_golden.json`: Geist Mono 10.5px stops every
+/// 50.4 px, Geist 10px every 20 px (18.78 px goes to 40, 18.73 px to 20).
+/// CoreText, as GPUI shapes a tab, stops every 28 px.
+pub fn tab_stop(pen: f32, space: f32) -> f32 {
+    let interval = TAB_SIZE * space;
+    if interval <= 0. {
+        return pen;
+    }
+    let mut advance = interval - pen.rem_euclid(interval);
+    if advance < space / 2. {
+        advance += interval;
+    }
+    pen + advance
+}
+
+/// The advance of `text[range]` set as a line that starts at
+/// `range.start` (U36c2e): each tab goes to its [`tab_stop`], counted from
+/// that start, and the runs between tabs advance as shaped. `x(i)` is byte
+/// `i`'s pen position on the shaped text (CoreText's own tab stops in it
+/// don't matter: only the runs between tabs are read); `space` is the
+/// font's space advance.
+pub fn line_advance(text: &str, range: Range<usize>, x: impl Fn(usize) -> f32, space: f32) -> f32 {
+    let mut pen = 0.;
+    let mut at = range.start;
+    for (t, _) in text[range.clone()].match_indices('\t') {
+        let t = range.start + t;
+        pen = tab_stop(pen + x(t) - x(at), space);
+        at = t + 1;
+    }
+    pen + x(range.end) - x(at)
+}
+
+/// The printable ASCII characters Blink's break table covers.
+fn in_ascii_table(c: char) -> bool {
+    ('!'..='~').contains(&c)
+}
+
+/// Blink's line-break table for two printable ASCII characters
+/// (`kAsciiLineBreakTable` in `text_break_iterator.cc`, as measured in
+/// `tests/fixtures/clamp_text_golden.json`'s `pairs`): whether a line may
+/// break between `prev` and `next`. After `-`, before anything but
+/// `!$),./:;?]}` (and a digit, which [`break_opportunities`] decides from
+/// the character before the `-`); after `?`, before anything but
+/// `!"'),./:;?]}`; before `(`, `<`, `[`, `{` after `!"#%&)*+,.:;=>\]|}~`;
+/// nowhere else, so never after `/`, `.` or `:` before a letter.
+pub fn ascii_break(prev: char, next: char) -> bool {
+    match prev {
+        '-' => !"!$),./:;?]}".contains(next) && !next.is_ascii_digit(),
+        '?' => !"!\"'),./:;?]}".contains(next),
+        '!' | '"' | '#' | '%' | '&' | ')' | '*' | '+' | ',' | '.' | ':' | ';' | '=' | '>'
+        | '\\' | ']' | '|' | '}' | '~' => "(<[{".contains(next),
+        _ => false,
+    }
+}
+
+/// Where Chromium may break one hard line of `text` (no `\n`), U36c2f:
+/// the byte offsets a line may end at, ascending, the text's end last.
+/// Blink's own breaker (`LazyLineBreakIterator::NextBreakablePosition`,
+/// `word-break: normal`), measured in headless Chromium
+/// (`tests/fixtures/clamp_text_golden.json`), not UAX #14 alone:
+///
+/// - after a run of spaces and tabs, before whatever follows it (even a
+///   `)` or a `.`), never inside it;
+/// - never next to a `\r` (U36c2h), unless it ends a run of spaces;
+/// - between two printable ASCII characters, Blink's table
+///   ([`ascii_break`]); a `-` before a digit only after an ASCII letter or
+///   digit ("x-1" breaks, "-1" and "é-1" don't);
+/// - next to any other non-ASCII character but U+00A0, UAX #14
+///   (`icu_segmenter`, as Blink asks ICU): after the `/` of "a/é", between
+///   CJK ideographs, around an em dash;
+/// - nowhere else (other ASCII controls, U+00A0 beside ASCII).
+pub fn break_opportunities(text: &str) -> Vec<usize> {
+    let uax: Vec<usize> = if text.is_ascii() {
+        Vec::new()
+    } else {
+        LineSegmenter::new_for_non_complex_scripts(Default::default())
+            .segment_str(text)
+            .collect()
+    };
+    let space = |c: char| c == ' ' || c == '\t';
+    let needs_icu = |c: char| c > '\u{7f}' && c != '\u{a0}';
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut out = Vec::new();
+    for k in 1..chars.len() {
+        let (i, next) = chars[k];
+        let p = chars[k - 1].1;
+        let pp = k.checked_sub(2).map(|j| chars[j].1);
+        let opportunity = if space(next) || next == '\r' {
+            false
+        } else if p == '\r' {
+            // A `\r` in a run of spaces continues it; otherwise it holds
+            // on to both its neighbours.
+            text[..i].trim_end_matches('\r').ends_with([' ', '\t'])
+        } else if space(p) {
+            true
+        } else if p == '-' && next.is_ascii_digit() {
+            pp.is_some_and(|c| c.is_ascii_alphanumeric())
+        } else if in_ascii_table(p) && in_ascii_table(next) {
+            ascii_break(p, next)
+        } else if needs_icu(p) || needs_icu(next) {
+            uax.binary_search(&i).is_ok()
+        } else {
+            false
+        };
+        if opportunity {
+            out.push(i);
+        }
+    }
+    if !text.is_empty() {
+        out.push(text.len());
+    }
+    out
+}
 
 /// The white space CSS collapses (`white-space: normal` / `pre-line`):
 /// space, tab, line feed, carriage return, form feed. Not U+00A0.
@@ -140,19 +273,14 @@ pub fn laid_out(text: &str, spaces: Spaces) -> &str {
     }
 }
 
-/// A pre-wrap box's text as it lays it out: `\r\n` and `\r` segment breaks
-/// normalized to `\n`, then [`laid_out`]'s end dropped (U36c2b: only what
-/// makes no line, a blank last line or a last line of spaces kept).
+/// A pre-wrap box's text as it lays it out: [`laid_out`]'s end dropped
+/// (U36c2b: only what makes no line, a blank last line or a last line of
+/// spaces kept). A `\r` stays (U36c2h): Chromium draws a lone `\r` set
+/// through the DOM as nothing, on the line it is on (no line break), and
+/// so does CoreText; a `\r\n` ends its line at the `\n`.
 fn prepare_pre_wrap(text: &SharedString) -> SharedString {
-    let normalized;
-    let s: &str = if text.contains('\r') {
-        normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-        &normalized
-    } else {
-        text.as_ref()
-    };
-    let kept = laid_out(s, Spaces::PreWrap);
-    if !text.contains('\r') && kept.len() == text.len() {
+    let kept = laid_out(text, Spaces::PreWrap);
+    if kept.len() == text.len() {
         text.clone()
     } else {
         SharedString::from(kept.to_owned())
@@ -160,27 +288,37 @@ fn prepare_pre_wrap(text: &SharedString) -> SharedString {
 }
 
 /// Where one hard line of `text` breaks at `wrap` wide (U36c2c, U36c2d):
-/// UAX #14 break opportunities (`icu_segmenter`) with trailing spaces and
-/// tabs hanging (excluded from the fit check against `wrap`), and an
-/// unbreakable run wider than `wrap` staying whole on its own line rather
-/// than splitting mid-word.
+/// Chromium's break opportunities ([`break_opportunities`], U36c2f) with
+/// trailing spaces and tabs hanging (excluded from the fit check against
+/// `wrap`), and an unbreakable run wider than `wrap` staying whole on its
+/// own line rather than splitting mid-word.
 ///
 /// Returns each visual line's byte range (keeping the breaking spaces at
 /// the end of the line before, as Chromium's line boxes hold them) and
 /// its ink width without those trailing spaces. `x(i)` is the pen
 /// position at byte `i` (`0` at `0`). An empty line is one empty visual
-/// line.
+/// line. A line with tabs needs [`wrap_line_by`].
 pub fn wrap_line(text: &str, wrap: f32, x: impl Fn(usize) -> f32) -> Vec<(Range<usize>, f32)> {
+    wrap_line_by(text, wrap, |r| x(r.end) - x(r.start))
+}
+
+/// [`wrap_line`] with `advance(range)`, the width of `text[range]` set as
+/// a line that starts at `range.start` ([`line_advance`]: a tab's stop
+/// counts from its line's start, U36c2e).
+pub fn wrap_line_by(
+    text: &str,
+    wrap: f32,
+    advance: impl Fn(Range<usize>) -> f32,
+) -> Vec<(Range<usize>, f32)> {
     let mut out = Vec::new();
     let mut start = 0;
     // The last break opportunity the current line can end at.
     let mut fits: Option<usize> = None;
     let ink_end = |from: usize, to: usize| -> usize {
-        from + text[from..to].trim_end_matches([' ', '\t']).len()
+        from + text[from..to].trim_end_matches([' ', '\t', '\r']).len()
     };
-    let width = |from: usize, to: usize| x(ink_end(from, to)) - x(from);
-    let segmenter = LineSegmenter::new_for_non_complex_scripts(Default::default());
-    for b in segmenter.segment_str(text).filter(|&b| b > 0) {
+    let width = |from: usize, to: usize| advance(from..ink_end(from, to));
+    for b in break_opportunities(text) {
         if width(start, b) <= wrap {
             fits = Some(b);
             continue;
@@ -318,6 +456,15 @@ pub fn clamped_text(text: impl Into<SharedString>, lines: usize) -> ClampedText 
     }
 }
 
+/// `text` with no clamp: every line, broken and set as [`clamped_text`]
+/// does (Chromium's break opportunities, hanging spaces, its tab stops),
+/// for a box that shows all of its text (U36c2e: the opened hook reason,
+/// with [`ClampedText::pre_wrap`]), so it draws the same lines as the
+/// clamped box it opens from.
+pub fn wrapped_text(text: impl Into<SharedString>) -> ClampedText {
+    clamped_text(text, usize::MAX)
+}
+
 /// The [`clamped_text`] element.
 pub struct ClampedText {
     text: SharedString,
@@ -347,9 +494,60 @@ impl ClampedText {
 pub struct Drawn(Rc<RefCell<Option<Layout>>>);
 
 struct Layout {
-    lines: Vec<ShapedLine>,
+    lines: Vec<DrawnLine>,
     line_height: Pixels,
     text: String,
+}
+
+/// One drawn line: its shaped pieces, each at its x from the line's start
+/// and from its byte in the line, and the line's advance. A line without
+/// a tab is one piece; a tab ends a piece, and the next starts at the
+/// tab's [`tab_stop`] (U36c2e).
+struct DrawnLine {
+    pieces: Vec<(Pixels, usize, ShapedLine)>,
+    width: Pixels,
+}
+
+impl DrawnLine {
+    /// The x of byte `index` of the line.
+    fn x_for_index(&self, index: usize) -> Pixels {
+        let k = self
+            .pieces
+            .partition_point(|(_, start, _)| *start <= index)
+            .max(1);
+        let (x, start, piece) = &self.pieces[k - 1];
+        *x + piece.x_for_index(index - start)
+    }
+}
+
+/// `line` (shaped whole, CoreText's tab stops in it) set with Chromium's
+/// tab stops from its start, `space` the font's space advance: split after
+/// each tab ([`ShapedLine::split_at`] keeps each run's glyphs as shaped,
+/// the kerning into the tab's glyph too), each piece after a tab moved to
+/// the tab's [`tab_stop`]. The tab's own glyph (CoreText's space) ends
+/// the piece before it.
+fn set_tabs(line: ShapedLine, space: f32) -> DrawnLine {
+    let text = line.text.clone();
+    if !text.contains('\t') {
+        let width = line.width();
+        return DrawnLine {
+            pieces: vec![(px(0.), 0, line)],
+            width,
+        };
+    }
+    let x = |i: usize| f32::from(line.x_for_index(i));
+    let mut pieces = Vec::new();
+    let mut rest = line.clone();
+    let (mut at, mut pen) = (0, 0.);
+    for (t, _) in text.match_indices('\t') {
+        let (head, tail) = rest.split_at(t + 1 - at);
+        pieces.push((px(pen), at, head));
+        pen = tab_stop(pen + x(t) - x(at), space);
+        (rest, at) = (tail, t + 1);
+    }
+    let width = px(pen) + rest.width();
+    pieces.push((px(pen), at, rest));
+    DrawnLine { pieces, width }
 }
 
 impl Drawn {
@@ -357,6 +555,15 @@ impl Drawn {
     /// ending in "…" when cut. `None` before the first layout.
     pub fn text(&self) -> Option<String> {
         self.0.borrow().as_ref().map(|l| l.text.clone())
+    }
+
+    /// Where the last layout set byte `index` of drawn line `line` (a line
+    /// of [`Self::text`], its "…" included): px from the box's left, before
+    /// `text-align`. `None` before the first layout or past the lines.
+    pub fn x_for(&self, line: usize, index: usize) -> Option<f32> {
+        let state = self.0.borrow();
+        let l = state.as_ref()?.lines.get(line)?;
+        Some(f32::from(l.x_for_index(index)))
     }
 }
 
@@ -394,8 +601,16 @@ fn layout(
             None,
         )
     };
-    // Shape each hard line whole, then break with UAX #14 hanging trailing
-    // spaces and overflowing unbreakable runs (U36c2c, U36c2d).
+    // A tab advances to Chromium's stops (U36c2e), so its line needs the
+    // font's space advance: pre-wrap keeps tabs, `normal` has none left.
+    let space = if text.contains('\t') {
+        f32::from(shape(" ").width())
+    } else {
+        0.
+    };
+    // Shape each hard line whole, then break where Chromium may (U36c2f),
+    // hanging trailing spaces and overflowing unbreakable runs (U36c2c,
+    // U36c2d), tabs at their stops from each line's start (U36c2e).
     let mut hard_starts = Vec::new();
     let mut hard_lens = Vec::new();
     let mut hard_shaped: Vec<ShapedLine> = Vec::new();
@@ -404,7 +619,8 @@ fn layout(
     for hard in text.split('\n') {
         let whole = shape(hard);
         if let Some(w) = wrap_width {
-            let visual = wrap_line(hard, f32::from(w), |i| f32::from(whole.x_for_index(i)));
+            let x = |i: usize| f32::from(whole.x_for_index(i));
+            let visual = wrap_line_by(hard, f32::from(w), |r| line_advance(hard, r, x, space));
             for (r, _) in visual.into_iter().skip(1) {
                 wraps.push(at + r.start);
             }
@@ -422,21 +638,22 @@ fn layout(
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let shape_visual = |r: &Range<usize>| -> ShapedLine {
+    let shape_visual = |r: &Range<usize>| -> DrawnLine {
         let body = text[r.clone()].trim_end_matches('\n');
         let h = hard_starts.partition_point(|&s| s <= r.start) - 1;
-        if r.start == hard_starts[h] && body.len() == hard_lens[h] {
+        let line = if r.start == hard_starts[h] && body.len() == hard_lens[h] {
             hard_shaped[h].clone()
         } else {
             shape(body.trim_end_matches([' ', '\t']))
-        }
+        };
+        set_tabs(line, space)
     };
     if !is_cut(text, &lines, max, spaces) {
         let mut shaped = Vec::with_capacity(lines.len());
         let mut max_w = px(0.);
         for r in &lines {
             let line = shape_visual(r);
-            max_w = max_w.max(line.width());
+            max_w = max_w.max(line.width);
             shaped.push(line);
         }
         let mut size = Size {
@@ -456,12 +673,14 @@ fn layout(
             size,
         );
     }
-    // The last allowed line, on its hard line's shaped layout.
+    // The last allowed line, on its hard line's shaped layout, its tabs at
+    // their stops from the line's start.
     let last = lines[max - 1].clone();
     let h = hard_starts.partition_point(|&s| s <= last.start) - 1;
     let (hs, whole) = (hard_starts[h], &hard_shaped[h]);
-    let origin = whole.x_for_index(last.start - hs);
-    let x = |b: usize| f32::from(whole.x_for_index(b - hs) - origin);
+    let hard = &text[hs..hs + hard_lens[h]];
+    let x_whole = |i: usize| f32::from(whole.x_for_index(i));
+    let x = |b: usize| line_advance(hard, last.start - hs..b - hs, x_whole, space);
     let body = text[last.clone()].trim_end_matches('\n');
     let mut wrapper = cx.text_system().line_wrapper(style.font(), font_size);
     let graphemes = grapheme_boundaries(&mut wrapper, body, last.start);
@@ -485,11 +704,11 @@ fn layout(
     let mut max_w = px(0.);
     for r in &lines[..max - 1] {
         let line = shape_visual(r);
-        max_w = max_w.max(line.width());
+        max_w = max_w.max(line.width);
         shaped.push(line);
     }
-    let last_line = shape(&last_drawn);
-    max_w = max_w.max(last_line.width());
+    let last_line = set_tabs(shape(&last_drawn), space);
+    max_w = max_w.max(last_line.width);
     shaped.push(last_line);
     let mut size = Size {
         width: max_w.ceil(),
@@ -594,15 +813,33 @@ impl Element for ClampedText {
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             let mut origin = bounds.origin;
             for line in &l.lines {
-                line.paint(
-                    origin,
-                    l.line_height,
-                    align,
-                    Some(bounds.size.width),
-                    window,
-                    cx,
-                )
-                .ok();
+                if let [(_, _, whole)] = line.pieces.as_slice() {
+                    whole
+                        .paint(
+                            origin,
+                            l.line_height,
+                            align,
+                            Some(bounds.size.width),
+                            window,
+                            cx,
+                        )
+                        .ok();
+                } else {
+                    // A line set in pieces (its tabs, U36c2e) is aligned
+                    // whole, as `ShapedLine::paint` aligns one.
+                    let free = bounds.size.width - line.width;
+                    let offset = match align {
+                        TextAlign::Left => px(0.),
+                        TextAlign::Center => free / 2.,
+                        TextAlign::Right => free,
+                    };
+                    for (x, _, piece) in &line.pieces {
+                        let at = point(origin.x + offset + *x, origin.y);
+                        piece
+                            .paint(at, l.line_height, TextAlign::Left, None, window, cx)
+                            .ok();
+                    }
+                }
                 origin.y += l.line_height;
             }
         });

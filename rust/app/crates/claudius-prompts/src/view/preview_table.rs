@@ -14,6 +14,12 @@
 //! their minima in proportion to what they can give up (`max - min`), and
 //! grow in proportion to their maxima: the same numbers in every row, so
 //! the columns line up, and the distribution Chromium makes ([`cell_flex`]).
+//!
+//! The collapsed borders are laid out as halves (U08k12): each cell box
+//! holds half of each side's widest edge, the table's box the outer halves
+//! of its outer lines. On the device's pixels a line of an odd width can't
+//! split evenly; the side after it takes the extra pixel ([`border_share`]),
+//! the same at measure and at layout.
 
 use crate::preview_css::{Computed, Px, PxSize};
 use crate::preview_layout::{
@@ -100,14 +106,57 @@ pub fn cell_flex(t: &TableLayout, col: usize, span: usize) -> CellFlex {
 }
 
 /// The table's width rule: its own px or percent width (never under its
-/// columns' minima), else its columns' maxima capped to the line.
-pub fn table_width(t: &TableNode, l: &TableLayout) -> (PxSize, f32) {
-    let min = l.min();
+/// columns' minima), else its columns' maxima capped to the line; each
+/// with the outer halves of its collapsed side lines (its border box).
+pub fn table_width(t: &TableNode, l: &TableLayout, scale: f32) -> (PxSize, f32) {
+    let b = table_borders(&t.style, scale);
+    let edge = b[1] + b[3];
+    let min = l.min() + edge;
     match t.style.width {
         PxSize::Px(w) => (PxSize::Px(w.max(min)), min),
         PxSize::Pct(p) => (PxSize::Pct(p), min),
-        PxSize::Auto => (PxSize::Px(l.max().max(min)), min),
+        PxSize::Auto => (PxSize::Px((l.max() + edge).max(min)), min),
     }
+}
+
+/// One side's share of a collapsed border line at `scale` device px per
+/// px (U08k12): `half` is half the line's width, what the layout gives
+/// each side of it (Blink's `GetCellBorders`). The line covers a whole
+/// number of device px; when that number is odd, the side `after` the
+/// line takes the extra one, where the layer's edge, centred on the line
+/// and snapped half up (Blink's `ToPixelSnappedRect`), lies. At 2x a
+/// whole-px line splits evenly.
+pub fn border_share(half: f32, after: bool, scale: f32) -> f32 {
+    if half <= 0.0 || scale <= 0.0 {
+        return half.max(0.0);
+    }
+    let whole = (2.0 * half * scale).round();
+    let before = (whole / 2.0).floor();
+    (if after { whole - before } else { before }) / scale
+}
+
+/// A table cell's collapsed border widths at `scale` ([`border_share`]):
+/// its top and left come after their lines, its right and bottom before.
+pub fn cell_borders(st: &Computed, scale: f32) -> [f32; 4] {
+    let w = st.border_width;
+    [
+        border_share(w[0], true, scale),
+        border_share(w[1], false, scale),
+        border_share(w[2], false, scale),
+        border_share(w[3], true, scale),
+    ]
+}
+
+/// A table's own border widths at `scale`: the outer halves of its first
+/// lines come before them, of its last ones after.
+pub fn table_borders(st: &Computed, scale: f32) -> [f32; 4] {
+    let w = st.border_width;
+    [
+        border_share(w[0], false, scale),
+        border_share(w[1], true, scale),
+        border_share(w[2], true, scale),
+        border_share(w[3], false, scale),
+    ]
 }
 
 fn px(p: Px) -> f32 {
@@ -132,16 +181,29 @@ fn extras(st: &Computed) -> (f32, f32) {
     )
 }
 
-/// The columns of `t`, from its cells.
-pub fn measure_table(t: &TableNode, m: Measure) -> TableLayout {
+/// The columns of `t`, from its cells, at `scale` device px per px (the
+/// cells' collapsed borders split on the device's pixels: [`cell_borders`]).
+pub fn measure_table(t: &TableNode, m: Measure, scale: f32) -> TableLayout {
     let mut cols = vec![Col::default(); t.columns];
     let mut spans = Vec::new();
+    // The columns some cell starts in. One no cell starts in (Blink's
+    // mergeable column, `table_layout_utils.cc`:32) takes nothing from the
+    // cells spanning it: it stays as narrow as it can be (U08k15).
+    let mut starts = vec![false; t.columns];
     for row in &t.rows {
         for c in row.cells.iter().filter(|c| !c.placeholder) {
+            if let Some(s) = starts.get_mut(c.col) {
+                *s = true;
+            }
             // A cell's own width doesn't raise its column's minimum: a
             // fixed column wider than the line shrinks to its content, as
             // Chromium's auto layout (U08p: else the pane would scroll).
-            let (mn, mut mx) = boxed_with(&c.cell, m, false);
+            let (mn, mx) = boxed_with(&c.cell, m, false, scale);
+            // Its side borders as the layout splits them, not the halves.
+            let st = &c.cell.style;
+            let b = cell_borders(st, scale);
+            let split = b[1] + b[3] - st.border_width[1] - st.border_width[3];
+            let (mn, mut mx) = (mn + split, mx + split);
             if let PxSize::Px(w) = c.width {
                 mx = w.max(mn);
             }
@@ -161,34 +223,34 @@ pub fn measure_table(t: &TableNode, m: Measure) -> TableLayout {
             }
         }
     }
-    // A spanning cell spreads what its columns lack over them, in
-    // proportion to their maxima (evenly when they have none).
+    // A spanning cell spreads what its columns lack over the ones cells
+    // start in, in proportion to their maxima (evenly when they have none).
     for (col, span, mn, mx) in spans {
         let end = (col + span).min(cols.len());
-        let Some(range) = cols.get_mut(col..end) else {
+        let (Some(range), Some(open)) = (cols.get_mut(col..end), starts.get(col..end)) else {
             continue;
         };
-        let n = range.len().max(1) as f32;
+        let n = open.iter().filter(|o| **o).count().max(1) as f32;
         let have_max: f32 = range.iter().map(|c| c.max).sum();
-        let share = |c: &Col| {
-            if have_max > 0.0 {
-                c.max / have_max
-            } else {
-                1.0 / n
-            }
-        };
+        let shares: Vec<f32> = range
+            .iter()
+            .zip(open)
+            .map(|(c, open)| match (*open, have_max > 0.0) {
+                (false, _) => 0.0,
+                (true, true) => c.max / have_max,
+                (true, false) => 1.0 / n,
+            })
+            .collect();
         let have_min: f32 = range.iter().map(|c| c.min).sum();
         if mn > have_min {
             let extra = mn - have_min;
-            let shares: Vec<f32> = range.iter().map(share).collect();
-            for (c, s) in range.iter_mut().zip(shares) {
+            for (c, s) in range.iter_mut().zip(&shares) {
                 c.min += extra * s;
             }
         }
         if mx > have_max {
             let extra = mx - have_max;
-            let shares: Vec<f32> = range.iter().map(share).collect();
-            for (c, s) in range.iter_mut().zip(shares) {
+            for (c, s) in range.iter_mut().zip(&shares) {
                 c.max += extra * s;
             }
         }
@@ -202,17 +264,20 @@ pub fn measure_table(t: &TableNode, m: Measure) -> TableLayout {
     TableLayout { cols }
 }
 
-/// A node's (min-content, max-content) width, margins included.
-pub fn measure(n: &Node, m: Measure) -> (f32, f32) {
+/// A node's (min-content, max-content) width, margins included, at
+/// `scale` device px per px (a table's collapsed borders: [`border_share`]).
+pub fn measure(n: &Node, m: Measure, scale: f32) -> (f32, f32) {
     match n {
-        Node::Box(b) => boxed(b, m),
-        Node::Para(p) => para(p, m),
+        Node::Box(b) => boxed(b, m, scale),
+        Node::Para(p) => para(p, m, scale),
         Node::Table(t) => {
-            let l = measure_table(t, m);
+            let l = measure_table(t, m, scale);
             let (_, margin) = extras(&t.style);
+            let b = table_borders(&t.style, scale);
+            let (min, max) = (l.min() + b[1] + b[3], l.max() + b[1] + b[3]);
             let (min, max) = match t.style.width {
-                PxSize::Px(w) => (w.max(l.min()), w.max(l.min())),
-                _ => (l.min(), l.max()),
+                PxSize::Px(w) => (w.max(min), w.max(min)),
+                _ => (min, max),
             };
             (min + margin, max + margin)
         }
@@ -243,13 +308,13 @@ pub fn measure(n: &Node, m: Measure) -> (f32, f32) {
     }
 }
 
-fn boxed(b: &BoxNode, m: Measure) -> (f32, f32) {
-    boxed_with(b, m, true)
+fn boxed(b: &BoxNode, m: Measure, scale: f32) -> (f32, f32) {
+    boxed_with(b, m, true, scale)
 }
 
 /// [`boxed`], its own px width counted or not (a table cell's isn't its
 /// minimum).
-fn boxed_with(b: &BoxNode, m: Measure, own_width: bool) -> (f32, f32) {
+fn boxed_with(b: &BoxNode, m: Measure, own_width: bool, scale: f32) -> (f32, f32) {
     let st = &b.style;
     let (inner, margin) = extras(st);
     if own_width && let PxSize::Px(w) = st.width {
@@ -257,7 +322,7 @@ fn boxed_with(b: &BoxNode, m: Measure, own_width: bool) -> (f32, f32) {
         // padding and border.
         return (w + margin, w + margin);
     }
-    let kids: Vec<(f32, f32)> = b.children.iter().map(|c| measure(c, m)).collect();
+    let kids: Vec<(f32, f32)> = b.children.iter().map(|c| measure(c, m, scale)).collect();
     let row = st.display.is_flex()
         && matches!(
             st.direction,
@@ -288,7 +353,7 @@ fn boxed_with(b: &BoxNode, m: Measure, own_width: bool) -> (f32, f32) {
     (min + inner + margin, max.max(min) + inner + margin)
 }
 
-fn para(p: &Para, m: Measure) -> (f32, f32) {
+fn para(p: &Para, m: Measure, scale: f32) -> (f32, f32) {
     let mut max: f32 = 0.0;
     let mut line: f32 = 0.0;
     let mut min: f32 = 0.0;
@@ -315,7 +380,7 @@ fn para(p: &Para, m: Measure) -> (f32, f32) {
                 word = 0.0;
             }
             Inline::Atom(n) => {
-                let (amin, amax) = measure(n, m);
+                let (amin, amax) = measure(n, m, scale);
                 line += amax;
                 min = min.max(word).max(amin);
                 word = 0.0;
@@ -358,7 +423,7 @@ mod tests {
         let t = first_table(
             "<table><tr><td>ab cdef</td><td style=\"padding:0 4px\">x</td></tr><tr><td>abcdefgh</td><td><b>yy</b> z</td></tr></table>",
         );
-        let l = measure_table(&t, &seven);
+        let l = measure_table(&t, &seven, 2.0);
         assert_eq!(
             l.cols,
             [
@@ -385,7 +450,7 @@ mod tests {
         let t = first_table(
             "<table><tr><td width=\"100\">a</td><td style=\"width:30%\">b</td><td>long words here</td></tr></table>",
         );
-        let l = measure_table(&t, &seven);
+        let l = measure_table(&t, &seven, 2.0);
         assert_eq!(
             (l.cols[0].min, l.cols[0].max, l.cols[0].fixed),
             (7.0, 100.0, true)
@@ -406,7 +471,7 @@ mod tests {
         let t = first_table(
             "<table><tr><td colspan=\"2\">abcdefghijklmnopqrst</td></tr><tr><td>ab</td><td>abcdef</td></tr></table>",
         );
-        let l = measure_table(&t, &seven);
+        let l = measure_table(&t, &seven, 2.0);
         // 140 over 14 + 42: in proportion to the maxima (1 : 3).
         assert_eq!((l.cols[0].max, l.cols[1].max), (35.0, 105.0));
         assert_eq!((l.cols[0].min, l.cols[1].min), (35.0, 105.0));
@@ -417,16 +482,16 @@ mod tests {
     #[test]
     fn the_table_is_its_maxima_capped_or_its_own_width() {
         let t = first_table("<table><tr><td>abc</td><td>de</td></tr></table>");
-        let l = measure_table(&t, &seven);
-        assert_eq!(table_width(&t, &l), (PxSize::Px(35.0), 35.0));
+        let l = measure_table(&t, &seven, 2.0);
+        assert_eq!(table_width(&t, &l, 2.0), (PxSize::Px(35.0), 35.0));
         let t = first_table("<table style=\"width:100%\"><tr><td>abc</td></tr></table>");
         assert_eq!(
-            table_width(&t, &measure_table(&t, &seven)).0,
+            table_width(&t, &measure_table(&t, &seven, 2.0), 2.0).0,
             PxSize::Pct(100.0)
         );
         let t = first_table("<table style=\"width:10px\"><tr><td>abc</td></tr></table>");
         assert_eq!(
-            table_width(&t, &measure_table(&t, &seven)).0,
+            table_width(&t, &measure_table(&t, &seven, 2.0), 2.0).0,
             PxSize::Px(21.0)
         );
     }
@@ -439,10 +504,92 @@ mod tests {
              <td><div style=\"display:flex;gap:4px\"><span style=\"color:red\">ab</span><span style=\"color:red\">cd</span></div></td>\
              <td style=\"white-space:nowrap\">a b</td></tr></table>",
         );
-        let l = measure_table(&t, &seven);
+        let l = measure_table(&t, &seven, 2.0);
         assert_eq!(l.cols[0].max, 21.0 + 10.0 + 2.0 + 6.0);
         assert_eq!((l.cols[1].min, l.cols[1].max), (50.0, 50.0));
         assert_eq!((l.cols[2].min, l.cols[2].max), (32.0, 32.0));
         assert_eq!((l.cols[3].min, l.cols[3].max), (21.0, 21.0));
+    }
+
+    /// U08k12: a collapsed line splits between the sides beside it, half
+    /// each where the device's pixels allow; an odd number of device px
+    /// leaves the extra one to the side after the line (a cell's top and
+    /// left, the table's bottom and right), so the two shares always make
+    /// the whole line.
+    #[test]
+    fn a_collapsed_line_splits_on_the_device_pixels() {
+        assert_eq!(border_share(1.5, false, 2.0), 1.5);
+        assert_eq!(border_share(1.5, true, 2.0), 1.5);
+        assert_eq!(border_share(1.5, false, 1.0), 1.0);
+        assert_eq!(border_share(1.5, true, 1.0), 2.0);
+        assert_eq!(border_share(0.5, false, 1.0), 0.0);
+        assert_eq!(border_share(0.5, true, 1.0), 1.0);
+        assert_eq!(border_share(4.0, false, 1.0), 4.0);
+        assert_eq!(border_share(0.0, true, 1.0), 0.0);
+        // 5 px at 3x: 15 device px, 7 before and 8 after.
+        let device = |after| (border_share(2.5, after, 3.0) * 3.0).round();
+        assert_eq!((device(false), device(true)), (7.0, 8.0));
+        // A cell takes the share after its top and left lines and before
+        // its right and bottom ones; the table the other way round.
+        let t = first_table("<table><tr><td style=\"border:3px solid red\">a</td></tr></table>");
+        let cell = &t.rows[0].cells[0].cell.style;
+        assert_eq!(cell_borders(cell, 1.0), [2.0, 1.0, 1.0, 2.0]);
+        assert_eq!(table_borders(&t.style, 1.0), [1.0, 2.0, 2.0, 1.0]);
+        assert_eq!(cell_borders(cell, 2.0), [1.5; 4]);
+        assert_eq!(table_borders(&t.style, 2.0), [1.5; 4]);
+    }
+
+    /// U08k12: a cell's columns hold half of each collapsed line beside it
+    /// and the table the outer halves (Chromium's `m01-2468`: 2, 4, 6 and
+    /// 8 px cells), split as the layout splits them at 1x.
+    #[test]
+    fn collapsed_lines_measure_as_halves() {
+        let t = first_table(
+            "<table><tr><td style=\"border:8px solid red\">abc</td><td style=\"border:2px solid red\">de</td></tr></table>",
+        );
+        let l = measure_table(&t, &seven, 2.0);
+        // 21 + the 8 px left line's half + the 8 px middle one's; 14 + the
+        // middle's half + the 2 px right line's.
+        assert_eq!((l.cols[0].max, l.cols[1].max), (29.0, 19.0));
+        assert_eq!(table_width(&t, &l, 2.0), (PxSize::Px(53.0), 53.0));
+        let t = first_table("<table><tr><td style=\"border:3px solid red\">abc</td></tr></table>");
+        let l = measure_table(&t, &seven, 1.0);
+        assert_eq!(l.cols[0].max, 21.0 + 2.0 + 1.0);
+        assert_eq!(table_width(&t, &l, 1.0).0, PxSize::Px(21.0 + 3.0 + 3.0));
+        let (mn, mx) = measure(&Node::Table(t.clone()), &seven, 1.0);
+        assert_eq!((mn, mx), (27.0, 27.0));
+        // An even line before the cell and an odd one after it: at 1x it
+        // holds 1 of each (not 1 and 1.5), as the layout gives it.
+        let t = first_table(
+            "<table><tr><td style=\"border-left:2px solid red;border-right:3px solid red\">abc</td></tr></table>",
+        );
+        assert_eq!(measure_table(&t, &seven, 1.0).cols[0].max, 21.0 + 1.0 + 1.0);
+        assert_eq!(measure_table(&t, &seven, 2.0).cols[0].max, 24.0);
+    }
+
+    /// U08k15: a column no cell starts in (one only spanning cells cross:
+    /// Blink's mergeable column) takes nothing from the spans; the
+    /// columns cells start in share what they lack.
+    #[test]
+    fn a_column_only_spans_cross_takes_nothing_from_them() {
+        let t = first_table(
+            "<table><tr><td colspan=\"2\">abcdefghij</td><td>x</td></tr><tr><td colspan=\"3\">y</td></tr></table>",
+        );
+        assert_eq!(t.columns, 3);
+        let l = measure_table(&t, &seven, 2.0);
+        assert_eq!(
+            l.cols.iter().map(|c| c.max).collect::<Vec<_>>(),
+            [70.0, 0.0, 7.0]
+        );
+        // Empty columns share a span evenly, but for the one no cell
+        // starts in.
+        let t = first_table(
+            "<table><tr><td colspan=\"3\">abcdefghijklmn</td><td>x</td></tr><tr><td colspan=\"2\"></td><td></td></tr></table>",
+        );
+        let l = measure_table(&t, &seven, 2.0);
+        assert_eq!(
+            l.cols.iter().map(|c| c.max).collect::<Vec<_>>(),
+            [49.0, 0.0, 49.0, 7.0]
+        );
     }
 }

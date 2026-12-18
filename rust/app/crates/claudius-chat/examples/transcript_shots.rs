@@ -159,6 +159,7 @@ mod shots {
         src.insert("u21c2c", &u21c2c_turn(t));
         src.insert("u21c2k", &u21c2k_turn(t));
         src.insert("u21j1", &u21j1_turn(t));
+        src.insert("u36c2e", &u36c2e_turn(t));
         src.insert("jump", &jump_turns(t));
         src.insert(
             "cards-running",
@@ -509,6 +510,41 @@ mod shots {
         s.lines()
     }
 
+    /// U36c2e, U36c2f: failed hooks whose stderr is a Go trace (its paths
+    /// indented by a tab, Chromium's 8 columns, not CoreText's 28 px) and
+    /// a Node trace whose long path wraps after its last "-" that fits
+    /// (Chromium never breaks after a "/" before a letter; UAX #14 did).
+    fn u36c2e_turn(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
+        let mut s = Script::new("u36c2e", t);
+        s.ready().replay_done();
+        s.user("Run the hooks against the staging config.");
+        s.hook(
+            "PreToolUse:Bash",
+            "PreToolUse",
+            Some(concat!(
+                "goroutine 1 [running]:\n",
+                "main.main()\n",
+                "\t/Users/me/projects/claudius-hooks/pre-tool-use/check_token.go:120 +0x1d\n",
+                "main.run(0x1400012c000)\n",
+                "\t/Users/me/projects/claudius-hooks/pre-tool-use/main.go:31 +0x44\n",
+                "exit status 2",
+            )),
+        );
+        s.hook(
+            "PreToolUse:WebFetch",
+            "PreToolUse",
+            Some(concat!(
+                "TypeError: fetch failed\n",
+                "    at Object.<anonymous> (/Users/me/projects/claudius-hooks/node_modules/",
+                "some-package/dist/lib/deep/path/index.js:120:7)\n",
+                "    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)",
+            )),
+        );
+        s.text("msg_1", "Both hooks refused the call.");
+        s.result();
+        s.lines()
+    }
+
     /// Both cards open, at the automatic chat size.
     fn open_plan(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
         open_cards(view, cx, &["toolu_plan_300", "toolu_feedback"], &[]);
@@ -667,6 +703,18 @@ mod shots {
                 name: "u21j1-reason-open",
                 session: "u21j1",
                 height: 760.,
+                setup: expand_hook_failures,
+            },
+            Scene {
+                name: "u36c2e-reason",
+                session: "u36c2e",
+                height: 520.,
+                setup: |_, _| {},
+            },
+            Scene {
+                name: "u36c2e-reason-open",
+                session: "u36c2e",
+                height: 640.,
                 setup: expand_hook_failures,
             },
             Scene {

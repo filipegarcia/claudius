@@ -11,8 +11,9 @@
 //!   rail follows, a new root moves the sessions, a delete the page's route
 //!   left in flight still lands on the chat, a save it left stops at a
 //!   switch (U21p6b3), create, rename, reorder and delete through the
-//!   dialogs update the rail, and two workspaces created over one root have
-//!   a Permissions and a Hooks page each (U21p6i1).
+//!   dialogs update the rail, two workspaces created over one root have a
+//!   Permissions and a Hooks page each (U21p6i1), and a root another client
+//!   moves keeps the workspace's Permissions and Hooks pages (U21p6i2).
 //!
 //! macOS (the CoreText text system) for the shell half.
 
@@ -350,8 +351,8 @@ mod shell {
     use claudius_app::route::{Route, WorkspacePage};
     use claudius_app::shell::{Appearance, Shell};
     use claudius_gpui_theme::ThemeName;
-    use claudius_hooks::fixture::FixtureHooksData;
-    use claudius_permissions::fixture::FixturePermissionsData;
+    use claudius_hooks::fixture::{Call as HooksCall, FixtureHooksData};
+    use claudius_permissions::fixture::{Call as PermissionsCall, FixturePermissionsData};
     use claudius_permissions::types::IaScope;
     use claudius_workspace_page::page::Field as PageField;
     use claudius_workspaces_ui::form::Field as FormField;
@@ -795,6 +796,95 @@ mod shell {
         );
         assert_eq!(shown(cx), None);
         assert!(!drawn(cx, "permissions-header"));
+    }
+
+    /// A root another client moves keeps the workspace's Permissions and
+    /// Hooks pages (U21p6i2): its `PATCH /api/workspaces/<id>` (another
+    /// window's Save, or its move's) reaches the shell's list, and the TS's
+    /// page stays mounted once `useWorkspaces`' re-read lands
+    /// (useWorkspaces.ts:119-136; `WorkspaceIdGuard` keeps a known id's
+    /// children, WorkspaceRedirects.tsx:150-152). Each re-runs only its
+    /// `[cwd]` effect: Permissions looks the session up for the new root
+    /// (page.tsx:64-79), Hooks reads its hooks (page.tsx:61).
+    #[test]
+    fn a_root_another_client_moves_keeps_the_permissions_and_the_hooks_page() {
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        let permissions = FixturePermissionsData::demo();
+        let hooks_data = FixtureHooksData::demo();
+        shell.update(cx, |s, cx| {
+            s.set_permissions_data(Arc::new(permissions.clone()), cx);
+            s.set_hooks_data(Arc::new(hooks_data.clone()), cx);
+        });
+        // Another client's data over the same store.
+        let other = fixture.workspaces_data();
+        let move_root = |cx: &mut VisualTestContext, root: &str| {
+            assert!(now(other.update(W1, json!({ "rootPath": root }))));
+            settle(cx);
+            assert_eq!(entry(&fixture, W1).root_path, root);
+        };
+
+        // ── Permissions on the Account side: kept, the session looked up
+        // for the new root, nothing else read
+        let perms = cx
+            .read(|cx| shell.read(cx).permissions_screen())
+            .expect("the Permissions screen");
+        let shown = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                perms
+                    .read(cx)
+                    .page()
+                    .map(|p| (p.cwd().to_owned(), p.ia_scope))
+            })
+        };
+        go(cx, &shell, W1, WorkspacePage::Permissions);
+        click(cx, "permissions-scope-account");
+        permissions.clear_calls();
+        move_root(cx, "/Users/demo/projects/claudius");
+        assert_eq!(
+            route(cx, &shell),
+            Route::page(W1, WorkspacePage::Permissions)
+        );
+        assert_eq!(
+            shown(cx),
+            Some(("/Users/demo/projects/claudius".into(), IaScope::Account))
+        );
+        assert_eq!(
+            permissions.calls(),
+            [PermissionsCall::Sessions {
+                cwd: "/Users/demo/projects/claudius".into()
+            }]
+        );
+
+        // ── Hooks with a search: kept, the hooks read for the new root
+        let hooks = cx
+            .read(|cx| shell.read(cx).hooks_screen())
+            .expect("the Hooks screen");
+        let query = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                hooks
+                    .read(cx)
+                    .page()
+                    .map(|p| (p.cwd().to_owned(), p.query.clone()))
+            })
+        };
+        go(cx, &shell, W1, WorkspacePage::Hooks);
+        cx.update(|window, cx| hooks.update(cx, |s, cx| s.search("session", window, cx)));
+        settle(cx);
+        hooks_data.clear_calls();
+        move_root(cx, "/Users/demo/projects/claudius-2");
+        assert_eq!(route(cx, &shell), Route::page(W1, WorkspacePage::Hooks));
+        assert_eq!(
+            query(cx),
+            Some(("/Users/demo/projects/claudius-2".into(), "session".into()))
+        );
+        assert_eq!(
+            hooks_data.calls(),
+            [HooksCall::List {
+                cwd: "/Users/demo/projects/claudius-2".into()
+            }]
+        );
+        assert!(drawn(cx, "hooks-search-clear"));
     }
 
     #[test]

@@ -252,12 +252,22 @@ pub enum Shape {
     /// A round dot: its centre and diameter.
     Dot(Pt, f32),
     /// Triangles that tile a piece of the border (a mitered end, a ring
-    /// piece, a clipped dot).
+    /// piece).
     Tris(Vec<[Pt; 3]>),
+    /// The part of a round dot left where something cuts it (a miter, an
+    /// edge of the ring: U08k13): its [`dot_wedges`] cut there, each
+    /// corner with its position and its `st`, so the rim left keeps its
+    /// antialiasing.
+    DotPart(Vec<[(Pt, Pt); 3]>),
 }
 
 /// How many wedges [`dot_wedges`] draws a round dot in.
 pub const DOT_WEDGES: usize = 16;
+
+/// How far past a round dot's rim its wedges reach (px): past the
+/// antialiased ramp, half a device px wide outside the rim at any scale
+/// from 1.
+pub const DOT_PAD: f32 = 1.0;
 
 /// A round dot at `c`, `d` across, as path triangles, each corner with
 /// its position and its `st` (U08k4). Skia draws the dot antialiased at
@@ -818,12 +828,14 @@ fn polygon(shape: &Shape) -> Vec<Pt> {
                 [x + d / 2.0 * a.cos(), y + d / 2.0 * a.sin()]
             })
             .collect(),
-        Shape::Tris(_) => Vec::new(),
+        Shape::Tris(_) | Shape::DotPart(_) => Vec::new(),
     }
 }
 
 /// `shape` cut to the half-planes (each a miter): itself when wholly
-/// inside, `None` when wholly outside, else the part inside as triangles.
+/// inside, `None` when wholly outside, else the part inside as triangles
+/// (a dot's as its wedges' part, [`Shape::DotPart`]; whether any of it is
+/// left is judged on its outline, [`polygon`]).
 fn clip(shape: Shape, clips: &[Half]) -> Option<Shape> {
     if clips.is_empty() {
         return Some(shape);
@@ -835,6 +847,10 @@ fn clip(shape: Shape, clips: &[Half]) -> Option<Shape> {
                 .flat_map(|t| fan(&clip_polygon(t.to_vec(), clips)))
                 .collect();
             return (!tris.is_empty()).then_some(Shape::Tris(tris));
+        }
+        Shape::DotPart(wedges) => {
+            let wedges = clip_wedges(wedges, clips);
+            return (!wedges.is_empty()).then_some(Shape::DotPart(wedges));
         }
         _ => polygon(&shape),
     };
@@ -852,11 +868,50 @@ fn clip(shape: Shape, clips: &[Half]) -> Option<Shape> {
         return Some(shape);
     }
     let tris = fan(&clip_polygon(pts, clips));
-    (!tris.is_empty()).then_some(Shape::Tris(tris))
+    if tris.is_empty() {
+        return None;
+    }
+    match shape {
+        // U08k13: the dot's wedges, cut, keep its rim's antialiasing.
+        Shape::Dot(c, d) => {
+            let wedges = clip_wedges(&dot_wedges(c, d, DOT_PAD), clips);
+            (!wedges.is_empty()).then_some(Shape::DotPart(wedges))
+        }
+        _ => Some(Shape::Tris(tris)),
+    }
+}
+
+/// A corner of a polygon [`clip_polygon`] cuts: a point, or a point and
+/// its `st` (a dot's wedge), which a cut interpolates along the side as
+/// GPUI interpolates it across a triangle.
+trait Corner: Copy {
+    fn at(&self) -> Pt;
+    /// The corner `t` of the way to `to`.
+    fn toward(&self, to: &Self, t: f32) -> Self;
+}
+
+impl Corner for Pt {
+    fn at(&self) -> Pt {
+        *self
+    }
+
+    fn toward(&self, to: &Self, t: f32) -> Self {
+        lerp(*self, *to, t)
+    }
+}
+
+impl Corner for (Pt, Pt) {
+    fn at(&self) -> Pt {
+        self.0
+    }
+
+    fn toward(&self, to: &Self, t: f32) -> Self {
+        (lerp(self.0, to.0, t), lerp(self.1, to.1, t))
+    }
 }
 
 /// Sutherland-Hodgman: `pts` (convex) cut to each half-plane in turn.
-fn clip_polygon(mut pts: Vec<Pt>, clips: &[Half]) -> Vec<Pt> {
+fn clip_polygon<V: Corner>(mut pts: Vec<V>, clips: &[Half]) -> Vec<V> {
     for h in clips {
         if pts.is_empty() {
             break;
@@ -864,13 +919,12 @@ fn clip_polygon(mut pts: Vec<Pt>, clips: &[Half]) -> Vec<Pt> {
         let mut next = Vec::with_capacity(pts.len() + 2);
         for k in 0..pts.len() {
             let (a, b) = (pts[k], pts[(k + 1) % pts.len()]);
-            let (fa, fb) = (h.eval(a), h.eval(b));
+            let (fa, fb) = (h.eval(a.at()), h.eval(b.at()));
             if fa >= 0.0 {
                 next.push(a);
             }
             if (fa >= 0.0) != (fb >= 0.0) {
-                let t = fa / (fa - fb);
-                next.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+                next.push(a.toward(&b, fa / (fa - fb)));
             }
         }
         pts = next;
@@ -879,10 +933,20 @@ fn clip_polygon(mut pts: Vec<Pt>, clips: &[Half]) -> Vec<Pt> {
 }
 
 /// A convex polygon as a triangle fan (degenerate triangles dropped).
-fn fan(pts: &[Pt]) -> Vec<[Pt; 3]> {
+fn fan<V: Corner>(pts: &[V]) -> Vec<[V; 3]> {
     (1..pts.len().saturating_sub(1))
         .map(|k| [pts[0], pts[k], pts[k + 1]])
-        .filter(|t| area(t).abs() > 1e-6)
+        .filter(|t| area(&t.map(|v| v.at())).abs() > 1e-6)
+        .collect()
+}
+
+/// A dot's wedges ([`dot_wedges`]) cut to the half-planes, `st` and all
+/// (U08k13): GPUI's path shader then antialiases what is left of the rim
+/// as on a whole dot, and the cuts are the triangles' edges.
+fn clip_wedges(wedges: &[[(Pt, Pt); 3]], clips: &[Half]) -> Vec<[(Pt, Pt); 3]> {
+    wedges
+        .iter()
+        .flat_map(|w| fan(&clip_polygon(w.to_vec(), clips)))
         .collect()
 }
 
@@ -904,7 +968,8 @@ fn halves_of(poly: &[Pt]) -> Vec<Half> {
 /// The sides of the convex polygon `edge` (clockwise) that `shape`
 /// reaches past, as the half-planes to clip it to: a dot by more than 0.1
 /// px (the edge's chords may cut into a dot that only touches the curve),
-/// anything else by any corner.
+/// anything else by any corner (a dot's part by its wedges', which reach
+/// past its rim: the edge cuts the ramp there, as Chromium's clip does).
 fn reaching(edge: &[Pt], shape: &Shape) -> Vec<Half> {
     halves_of(edge)
         .into_iter()
@@ -914,6 +979,7 @@ fn reaching(edge: &[Pt], shape: &Shape) -> Vec<Half> {
                 Shape::Dot(c, d) => h.eval(*c) / len < d / 2.0 - 0.1,
                 Shape::Rect(..) => polygon(shape).iter().any(|p| h.eval(*p) / len < -1e-4),
                 Shape::Tris(t) => t.iter().flatten().any(|p| h.eval(*p) / len < -1e-4),
+                Shape::DotPart(t) => t.iter().flatten().any(|(p, _)| h.eval(*p) / len < -1e-4),
             }
         })
         .collect()
@@ -1738,16 +1804,19 @@ impl Loop {
     }
 
     /// The part in the ring of a dot `d` across at `c`, `at` along this
-    /// loop, cut by `clips` too: its part of each tile it meets.
-    fn ring_dot(&self, c: Pt, d: f32, at: f32, clips: &[Half]) -> Vec<[Pt; 3]> {
-        let dot = polygon(&Shape::Dot(c, d));
-        let meets = |q: &[Pt; 4]| !fan(&clip_polygon(dot.clone(), &halves_of(q))).is_empty();
+    /// loop, cut by `clips` too: its wedges' part of each tile its rim or
+    /// the ramp half a px outside it meets (U08k13: `st` and all, so the
+    /// rim left keeps its antialiasing).
+    fn ring_dot(&self, c: Pt, d: f32, at: f32, clips: &[Half]) -> Vec<[(Pt, Pt); 3]> {
+        let reach = polygon(&Shape::Dot(c, d + DOT_PAD));
+        let wedges = dot_wedges(c, d, DOT_PAD);
+        let meets = |q: &[Pt; 4]| !fan(&clip_polygon(reach.clone(), &halves_of(q))).is_empty();
         self.tiles(at - d / 2.0, at + d / 2.0, meets)
             .iter()
             .flat_map(|q| {
                 let mut hs = halves_of(q);
                 hs.extend_from_slice(clips);
-                fan(&clip_polygon(dot.clone(), &hs))
+                clip_wedges(&wedges, &hs)
             })
             .collect()
     }
@@ -1930,9 +1999,9 @@ fn path_shapes(
         // tiles.
         let c = path.skia.pos(s);
         if path.reaches_in(c, t) {
-            let tris = path.ring_dot(c, t, at, &clips);
-            if !tris.is_empty() {
-                out.push(Shape::Tris(tris));
+            let part = path.ring_dot(c, t, at, &clips);
+            if !part.is_empty() {
+                out.push(Shape::DotPart(part));
             }
             continue;
         }
@@ -1999,7 +2068,57 @@ mod tests {
             Shape::Rect(_, [w, h]) => w * h,
             Shape::Dot(_, d) => std::f32::consts::PI * d * d / 4.0,
             Shape::Tris(t) => t.iter().map(|t| area(t).abs()).sum(),
+            Shape::DotPart(t) => ink_area(t),
         }
+    }
+
+    /// `st` at `p` in the triangle `t` (corners and their `st`), as GPUI
+    /// interpolates it; `None` outside the triangle.
+    fn st_at(t: &[(Pt, Pt); 3], p: Pt) -> Option<Pt> {
+        let [(a, sa), (b, sb), (c, sc)] = *t;
+        let det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+        if det.abs() < 1e-12 {
+            return None;
+        }
+        let wb = ((p[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (p[1] - a[1])) / det;
+        let wc = ((b[0] - a[0]) * (p[1] - a[1]) - (p[0] - a[0]) * (b[1] - a[1])) / det;
+        let wa = 1.0 - wb - wc;
+        let e = -1e-6;
+        (wa >= e && wb >= e && wc >= e)
+            .then(|| std::array::from_fn(|k| sa[k] * wa + sb[k] * wb + sc[k] * wc))
+    }
+
+    /// The area of a dot's wedges, whole or cut, inside its rim: where
+    /// GPUI's path shader puts the middle of its ramp or in (`s^2 <= t`).
+    /// In each triangle's `st`, the part above the parabola (64 chords),
+    /// scaled to the triangle's area.
+    fn ink_area(wedges: &[[(Pt, Pt); 3]]) -> f32 {
+        wedges
+            .iter()
+            .map(|w| {
+                let st = w.map(|v| v.1);
+                let whole = area(&st).abs();
+                if whole < 1e-12 {
+                    return 0.0;
+                }
+                let (lo, hi) = st
+                    .iter()
+                    .fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[0]), h.max(p[0])));
+                let n = 64;
+                let s = |k: usize| lo + (hi - lo) * k as f32 / n as f32;
+                let above: Vec<Half> = (0..n)
+                    .map(|k| Half {
+                        line: ([s(k), s(k) * s(k)], [s(k + 1), s(k + 1) * s(k + 1)]),
+                        sign: 1.0,
+                    })
+                    .collect();
+                let inside: f32 = fan(&clip_polygon(st.to_vec(), &above))
+                    .iter()
+                    .map(|t| area(t).abs())
+                    .sum();
+                inside / whole * area(&w.map(|v| v.0)).abs()
+            })
+            .sum()
     }
 
     /// Whether `p` is covered by `m`.
@@ -2015,6 +2134,10 @@ mod tests {
                 let (d1, d2, d3) = (s(t[0], t[1]), s(t[1], t[2]), s(t[2], t[0]));
                 !((d1 < 0.0 || d2 < 0.0 || d3 < 0.0) && (d1 > 0.0 || d2 > 0.0 || d3 > 0.0))
             }),
+            // Inside the rim.
+            Shape::DotPart(t) => t
+                .iter()
+                .any(|t| st_at(t, p).is_some_and(|st| st[0] * st[0] <= st[1])),
         }
     }
 
@@ -2308,7 +2431,7 @@ mod tests {
         let ms = marks(&b);
         // The top's first dot is centred on the diagonal: half of it.
         let first = ms.iter().find(|m| m.side == TOP).expect("a top dot");
-        assert!(matches!(first.shape, Shape::Tris(_)));
+        assert!(matches!(first.shape, Shape::DotPart(_)));
         let half = std::f32::consts::PI * 9.0 / 2.0;
         assert!(
             (mark_area(first) - half).abs() < 0.3,
@@ -2596,15 +2719,17 @@ mod tests {
         for (line, colors) in [
             (Line::Dotted, [RED; 4]),
             (Line::Dashed, [RED, BLUE, GREEN, BLUE]),
+            // Corner dots cut on the miter, then by the curve (U08k13).
+            (Line::Dotted, [RED, BLUE, RED, BLUE]),
         ] {
             let sides = colors.map(|c| side(6.0, line, c));
-            // Dots as the polygons the clipped ones are cut from.
+            // Dots as the wedges the clipped ones are cut from (U08k13).
             let drawn = |b: BoxBorder<C>| -> Vec<Mark<C>> {
                 marks(&b)
                     .into_iter()
                     .map(|m| match m.shape {
-                        Shape::Dot(..) => Mark {
-                            shape: Shape::Tris(fan(&polygon(&m.shape))),
+                        Shape::Dot(c, d) => Mark {
+                            shape: Shape::DotPart(dot_wedges(c, d, DOT_PAD)),
                             ..m
                         },
                         _ => m,
@@ -2767,8 +2892,14 @@ mod tests {
                     continue;
                 }
                 cut += 1;
-                let got = area_of(&path.ring_dot(c, d, path.along(s), &[]));
-                let dot = polygon(&Shape::Dot(c, d));
+                let got = ink_area(&path.ring_dot(c, d, path.along(s), &[]));
+                // The disc, finer than `polygon`'s.
+                let dot: Vec<Pt> = (0..256)
+                    .map(|k| {
+                        let a = k as f32 / 256.0 * std::f32::consts::TAU;
+                        [c[0] + d / 2.0 * a.cos(), c[1] + d / 2.0 * a.sin()]
+                    })
+                    .collect();
                 let part =
                     |edge: &[Pt]| area_of(&fan(&clip_polygon(dot.clone(), &halves_of(edge))));
                 let want = part(&path.outer) - part(&path.inner);
@@ -3386,15 +3517,23 @@ mod tests {
         // so cut by the outer edge.
         let ms = at(5.0, Line::Dotted, 24.0, 2.0);
         assert_eq!(ms.len(), 28);
-        // A cut dot about `c`: every corner within its radius, the uncut
-        // rim on it.
+        // A cut dot about `c`: its rim, where it isn't cut, on the circle
+        // of radius 2.5 about it (the wedges' part, U08k13).
         let dot_at = |m: &Mark<C>, c: Pt| {
-            let Shape::Tris(t) = &m.shape else {
-                panic!("not cut: {:?}", m.shape)
-            };
-            let far = t.iter().flatten().map(|p| dist(*p, c));
-            let far = far.fold(0.0f32, f32::max);
-            assert!((far - 2.5).abs() < 2e-3, "{c:?}: {far}");
+            assert!(
+                matches!(m.shape, Shape::DotPart(_)),
+                "not cut: {:?}",
+                m.shape
+            );
+            let n = 64;
+            let mut kept = 0;
+            for k in 0..n {
+                let a = k as f32 / n as f32 * std::f32::consts::TAU;
+                let at = |r: f32| [c[0] + r * a.cos(), c[1] + r * a.sin()];
+                kept += usize::from(covers(m, at(2.49)));
+                assert!(!covers(m, at(2.51)), "{c:?}: ink past the rim at {a}");
+            }
+            assert!((40..n).contains(&kept), "{c:?}: {kept} of {n}");
         };
         // On the top-right curve (radius 22 about (80, 24)), the right
         // edge, the bottom, the first and the last.
@@ -3576,5 +3715,136 @@ mod tests {
         // No dot, no wedges.
         assert!(dot_wedges([1.0, 1.0], 0.0, pad).is_empty());
         assert!(dot_wedges([1.0, 1.0], f32::NAN, pad).is_empty());
+    }
+
+    /// U08k13: what a cut leaves of a round dot keeps its wedges' rim.
+    /// Through GPUI's path shader ([`shader_cover`]) the coverage across
+    /// the rim left is an exact circle's one-device-px ramp, as on a whole
+    /// dot; nothing is drawn past the cut; the part's area is the disc's.
+    /// Cut by a miter (a half-plane, at any offset from the centre) and by
+    /// the ring's inner curve (U08k6); the outer edge's cut is
+    /// `a_rounded_pattern_follows_blink_s_path_and_skia_s_lengths`'.
+    #[test]
+    fn a_cut_dot_keeps_its_rim_where_it_isn_t_cut() {
+        let scale = 2.0;
+        // GPUI's coverage of `part` at `p`: none off its triangles.
+        let cover = |part: &[[(Pt, Pt); 3]], p: Pt| {
+            part.iter()
+                .find(|t| st_at(t, p).is_some())
+                .map_or(0.0, |t| shader_cover(t, p, scale))
+        };
+        // Across the rim, at each degree where `kept` holds for a device
+        // px either side of it: the ramp of the circle of diameter `d`
+        // about `c`. How many degrees that was.
+        let ramp = |part: &[[(Pt, Pt); 3]], c: Pt, d: f32, kept: &dyn Fn(Pt) -> bool| {
+            let mut n = 0;
+            for deg in 0..360 {
+                let a = (deg as f32 + 0.37).to_radians();
+                let at = |o: f32| {
+                    let l = d / 2.0 + o / scale;
+                    [c[0] + l * a.cos(), c[1] + l * a.sin()]
+                };
+                if !(-8..=8).all(|k| kept(at(k as f32 / 8.0))) {
+                    continue;
+                }
+                n += 1;
+                for k in -8..=8 {
+                    let o = k as f32 / 8.0;
+                    let (got, want) = (cover(part, at(o)), (0.5 - o).clamp(0.0, 1.0));
+                    assert!(
+                        (got - want).abs() < 0.01,
+                        "{c:?} at {deg} deg, {o} device px out: {got} vs {want}"
+                    );
+                }
+            }
+            n
+        };
+        // A miter `off` px from a 6 px dot's centre (the centre on the
+        // side kept when positive), square to the angle `deg`.
+        let (c, r) = ([10.37, 4.81], 3.0);
+        for (deg, off) in [
+            (45.0f32, 0.0f32),
+            (30.0, 1.3),
+            (200.0, -1.1),
+            (90.0, 2.4),
+            (300.0, -1.9),
+        ] {
+            let n = [deg.to_radians().cos(), deg.to_radians().sin()];
+            let o = [c[0] - n[0] * off, c[1] - n[1] * off];
+            // `eval` is the distance along `n` past the line.
+            let h = Half {
+                line: (o, [o[0] - n[1], o[1] + n[0]]),
+                sign: -1.0,
+            };
+            let what = format!("cut at {deg} deg, {off} px");
+            let Some(Shape::DotPart(part)) = clip(Shape::Dot(c, 2.0 * r), &[h]) else {
+                panic!("{what}: not a dot's part");
+            };
+            let kept = |p: Pt| h.eval(p) >= 0.05;
+            let seen = ramp(&part, c, 2.0 * r, &kept);
+            assert!(seen > 20, "{what}: {seen} degrees");
+            // Nothing past the cut.
+            for j in 0..80 {
+                for i in 0..80 {
+                    let p = [
+                        c[0] - r - 1.0 + i as f32 / 10.0,
+                        c[1] - r - 1.0 + j as f32 / 10.0,
+                    ];
+                    if h.eval(p) <= -0.01 {
+                        assert_eq!(cover(&part, p), 0.0, "{what}: {p:?}");
+                    }
+                }
+            }
+            // The disc less the cap past the cut.
+            let cap = r * r * (off / r).acos() - off * (r * r - off * off).sqrt();
+            let want = std::f32::consts::PI * r * r - cap;
+            let got = ink_area(&part);
+            assert!((got - want).abs() < 0.03, "{what}: {got} vs {want}");
+        }
+        // Clear of the miter, the dot is whole; past it, gone.
+        let h = |off: f32| Half {
+            line: ([c[0], c[1] + off], [c[0] + 1.0, c[1] + off]),
+            sign: 1.0,
+        };
+        assert_eq!(
+            clip(Shape::Dot(c, 6.0), &[h(-3.01)]),
+            Some(Shape::Dot(c, 6.0))
+        );
+        assert_eq!(clip(Shape::Dot(c, 6.0), &[h(3.01)]), None);
+        // Round an 8px 3px r16 ring's corners, a dot that reaches past
+        // the inner curve: the rim left, kept off the inner edge and in
+        // the outer one.
+        let w = [8.0, 3.0, 8.0, 3.0];
+        let [outer, inner, centre] = rrects([104.0, 56.0], w, [16.0; 4]);
+        let path = Loop::new(&centre, &outer, &inner, w, scale);
+        let past = |poly: &[Pt], p: Pt| {
+            halves_of(poly)
+                .iter()
+                .map(|h| h.eval(p) / dist(h.line.0, h.line.1))
+                .fold(f32::MAX, f32::min)
+        };
+        let mut cut = 0;
+        for k in 0..(path.skia.len() / 2.0) as usize {
+            let s = k as f32 * 2.0;
+            let c = path.skia.pos(s);
+            if !path.reaches_in(c, 8.0) {
+                continue;
+            }
+            cut += 1;
+            let part = path.ring_dot(c, 8.0, path.along(s), &[]);
+            let kept = |p: Pt| past(&path.outer, p) >= 0.15 && past(&path.inner, p) <= -0.15;
+            assert!(ramp(&part, c, 8.0, &kept) > 30, "{s}");
+            for j in 0..50 {
+                for i in 0..50 {
+                    let p = [c[0] - 5.0 + i as f32 / 5.0, c[1] - 5.0 + j as f32 / 5.0];
+                    // (The ring's tiles sample the inner curve apart
+                    // from `path.inner`: 0.15 px, as U08k6's tests.)
+                    if past(&path.inner, p) >= 0.15 {
+                        assert_eq!(cover(&part, p), 0.0, "{s}: {p:?}");
+                    }
+                }
+            }
+        }
+        assert!(cut > 5, "{cut}");
     }
 }

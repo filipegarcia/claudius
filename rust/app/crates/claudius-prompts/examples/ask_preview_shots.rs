@@ -126,7 +126,7 @@ mod shots {
 
     /// Fragments shot as the preview box alone (U08l, U08m, U08o, U08k):
     /// `(name, html)`.
-    const CANVAS_SCENES: [(&str, &str); 16] = [
+    const CANVAS_SCENES: [(&str, &str); 17] = [
         (
             "ask-preview-border-sides",
             concat!(
@@ -453,6 +453,28 @@ mod shots {
                 r#"<div style="flex:none;width:104px;height:56px;border-style:dashed;border-color:#000;border-width:3px 1px;border-radius:8px"></div>"#,
                 r#"<div style="flex:none;width:104px;height:56px;border-style:dotted;border-color:#000;border-width:2px 4px;border-radius:12px"></div>"#,
                 r#"</div>"#,
+            ),
+        ),
+        (
+            // U08k12, U08k14, U08k15: collapsed borders as Chromium's
+            // half-borders, under the cells' text and over their
+            // backgrounds; no line of its own for a column only spans cross,
+            // none past the last column a cell starts in.
+            "ask-preview-collapsed-halves",
+            concat!(
+                r#"<table><tr><td style="padding:10px 15px;border:2px solid #e11">ab</td><td style="padding:10px 15px;border:4px solid #0a0">ab</td></tr>"#,
+                r#"<tr><td style="padding:10px 15px;border:6px solid #22d">ab</td><td style="padding:10px 15px;border:8px solid #f80">ab</td></tr></table>"#,
+                r#"<table style="margin-top:10px"><tr><td style="padding:10px 15px;background:#fc0;border-right:12px double #22d">a</td>"#,
+                r#"<td style="padding:10px 15px;background:#0cf;border-bottom:9px dashed #e11">b</td></tr></table>"#,
+                r#"<table style="margin-top:10px"><tr><td style="padding:4px;border:10px solid #22d">"#,
+                r#"<div style="width:30px;white-space:nowrap;color:#e11">overflowing text</div></td>"#,
+                r#"<td style="padding:4px 4px 4px 60px;border:10px solid #22d">b</td></tr></table>"#,
+                r#"<table style="margin-top:10px"><tr><td colspan="2" style="padding:6px 10px;border:4px dashed #e11">xxxxxxxxxxxxxxxxxxxx</td>"#,
+                r#"<td style="padding:6px 10px;border:4px dashed #e11">yy</td></tr>"#,
+                r#"<tr><td colspan="2" style="padding:6px 10px;border:4px dashed #22d">z</td><td style="padding:6px 10px;border:4px dashed #22d">w</td></tr></table>"#,
+                r#"<table style="margin-top:10px"><tr><td style="padding:6px 10px;border:4px dotted #e11">a</td>"#,
+                r#"<td colspan="3" style="padding:6px 10px;border:4px dotted #22d">bbbbbbbbbbbb</td></tr>"#,
+                r#"<tr><td colspan="4" style="padding:6px 10px;border:4px dotted #0a0">c</td></tr></table>"#,
             ),
         ),
     ];

@@ -4,9 +4,12 @@
 //! placeholder without). Each frame the screen is told the route's
 //! workspace and its root (`useActiveCwd`, which the page uses to find the
 //! live session whose denials it shows): another workspace is a new page,
-//! even over the same root (U21p6i1). `None` elsewhere unmounts the page,
-//! as leaving the React route does, and so does a workspace the list
-//! doesn't hold, for which `WorkspaceIdGuard` renders nothing
+//! even over the same root (U21p6i1), and a new root under the same
+//! workspace (its `rootPath` moved by another client, seen at the shell's
+//! next list read) keeps the page and looks the session up again
+//! (U21p6i2). `None` elsewhere unmounts the page, as leaving the React
+//! route does, and so does a workspace the list doesn't hold, for which
+//! `WorkspaceIdGuard` renders nothing
 //! (components/nav/WorkspaceRedirects.tsx:183). Its "Chat" link goes
 //! through the shell's router.
 

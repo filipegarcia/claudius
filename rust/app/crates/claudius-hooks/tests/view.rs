@@ -5,8 +5,9 @@
 //! and its empty result, `disableAllHooks`, remove with its confirm, the add
 //! form (its checks, the Event and Handler type selects with the browser's
 //! keys, the hints, the POST, "Saving…"), loading, the error, the Chat
-//! link, the unmount, and the header and its scope toggle on the TS's lines
-//! (U13e3). macOS (the CoreText text system).
+//! link, the unmount, a new root under the page (U21p6i2), and the header
+//! and its scope toggle on the TS's lines (U13e3). macOS (the CoreText text
+//! system).
 
 #![cfg(target_os = "macos")]
 
@@ -15,10 +16,12 @@ use std::sync::{Arc, Mutex};
 use claudius_gpui_theme::ThemeName;
 use claudius_hooks::HooksData;
 use claudius_hooks::data::Reply;
-use claudius_hooks::fixture::{Call, DEMO_CWD, FixtureHooksData, Gate, demo_route};
+use claudius_hooks::fixture::{
+    Call, DEMO_CWD, DEMO_WORKSPACE, FixtureHooksData, Gate, demo_route, scoped,
+};
 use claudius_hooks::form::Select;
 use claudius_hooks::page::HooksPage;
-use claudius_hooks::types::{HOOK_EVENTS, HandlerType, SettingsScope};
+use claudius_hooks::types::{HOOK_EVENTS, HandlerType, ScopedHooks, SettingsScope};
 use claudius_hooks::view::{Field, HooksEvent, HooksScreen, RouteInfo};
 use gpui::{
     AppContext as _, Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
@@ -803,6 +806,154 @@ fn another_workspace_over_the_same_root_is_a_new_page() {
 
 /// A second workspace over the demo workspace's root.
 const TWIN_WORKSPACE: &str = "wks_00000000a7e2";
+
+/// The demo workspace's root, moved by another client (U21p6i2).
+const MOVED_CWD: &str = "/Users/demo/projects/claudius";
+
+/// The demo workspace over `cwd`.
+fn moved_route(cwd: &str) -> RouteInfo {
+    RouteInfo {
+        workspace: DEMO_WORKSPACE.into(),
+        cwd: cwd.into(),
+    }
+}
+
+/// The moved root's own settings: one Stop hook in its project file.
+fn moved_scopes() -> Vec<ScopedHooks> {
+    vec![scoped(
+        SettingsScope::Project,
+        false,
+        json!({"Stop": [{"hooks": [{"type": "command", "command": "./done.sh"}]}]}),
+    )]
+}
+
+/// The same workspace over a new root keeps its page (U21p6i2): another
+/// client's save or another window's move changes the `rootPath`, and the
+/// TS's page stays mounted once `useWorkspaces`' re-read lands
+/// (useWorkspaces.ts:119-136; `WorkspaceIdGuard` keeps a known id's
+/// children, WorkspaceRedirects.tsx:150-152). Only `useHooks(cwd)` runs
+/// again (page.tsx:61, useHooks.ts:19-42): a read for the new root, with no
+/// "loading…". The search, the open row, the form and its typed command,
+/// and the scroll stay; a save made now goes to the new root.
+#[test]
+fn the_same_workspace_over_a_new_root_keeps_the_page() {
+    let mut app = app();
+    let data = FixtureHooksData::demo();
+    data.set_root_scopes(MOVED_CWD, moved_scopes());
+    let mut ui = open(&mut app, data);
+    ui.cx.simulate_resize(size(px(1280.), px(300.)));
+    ui.settle();
+    ui.screen(|s, w, cx| {
+        s.act(
+            |p| {
+                p.toggle_row("SessionStart");
+                p.toggle_add();
+                Vec::new()
+            },
+            cx,
+        );
+        s.search("session", w, cx);
+    });
+    ui.fill(Field::Command, "./notify.sh");
+    let top = |ui: &mut Ui| {
+        ui.cx
+            .debug_bounds("hook-row-SessionStart")
+            .unwrap()
+            .origin
+            .y
+    };
+    let fresh = top(&mut ui);
+    ui.wheel(-120.);
+    ui.wheel(-120.);
+    let scrolled = top(&mut ui);
+    assert!(scrolled < fresh, "{scrolled:?} from {fresh:?}");
+    let command = |ui: &mut Ui| {
+        let screen = ui.screen.clone();
+        ui.cx.read(|cx| screen.read(cx).texts(cx).command)
+    };
+
+    // The root moves: one read, for it; the page stays.
+    ui.data.clear_calls();
+    ui.sync(Some(moved_route(MOVED_CWD)));
+    assert_eq!(
+        ui.data.calls(),
+        [Call::List {
+            cwd: MOVED_CWD.into()
+        }]
+    );
+    assert_eq!(ui.page(|p| p.cwd().to_owned()), MOVED_CWD);
+    assert!(ui.page(|p| p.query == "session" && p.form.is_some() && p.is_open("SessionStart")));
+    assert_eq!(command(&mut ui), "./notify.sh");
+    assert!(ui.drawn("hook-form") && ui.drawn("hooks-search-clear"));
+    assert_eq!(top(&mut ui), scrolled);
+    assert!(!ui.drawn("hooks-loading"));
+    // The moved root's hooks.
+    assert_eq!(ui.page(|p| p.total_configured()), 1);
+    assert_eq!(ui.page(|p| p.count("Stop")), 1);
+
+    // Its frames keep it and read nothing.
+    ui.sync(Some(moved_route(MOVED_CWD)));
+    assert_eq!(ui.lists(), 1);
+    assert_eq!(top(&mut ui), scrolled);
+
+    // A save now posts to the new root, and its ok re-reads it.
+    ui.screen(|s, _, cx| s.submit(cx));
+    assert_eq!(
+        ui.data.calls()[1..],
+        [
+            Call::Add {
+                scope: SettingsScope::Project,
+                cwd: MOVED_CWD.into(),
+                event: "PostToolUse".into(),
+                group: json!({"hooks": [{"type": "command", "command": "./notify.sh"}]}),
+            },
+            Call::List {
+                cwd: MOVED_CWD.into()
+            }
+        ]
+    );
+    assert!(ui.page(|p| p.form.is_none()));
+}
+
+/// A read for a root the page has left is dropped (U21p6i2): the TS's
+/// `[cwd]` effect aborts the read in flight (useHooks.ts:21, :41). Here the
+/// demo root's first read is still out when the root moves, and lands after
+/// the moved root's; the page keeps the moved root's hooks. "loading…"
+/// stays from the mount until a read lands (the aborted one doesn't clear
+/// it, useHooks.ts:38).
+#[test]
+fn a_read_for_a_root_the_page_left_is_dropped() {
+    let mut app = app();
+    let data = FixtureHooksData::demo();
+    data.set_root_scopes(MOVED_CWD, moved_scopes());
+    data.hold(Gate::List);
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("hooks-loading"));
+    ui.sync(Some(moved_route(MOVED_CWD)));
+    assert_eq!(
+        ui.data.calls(),
+        [
+            Call::List {
+                cwd: DEMO_CWD.into()
+            },
+            Call::List {
+                cwd: MOVED_CWD.into()
+            }
+        ]
+    );
+    assert!(ui.drawn("hooks-loading"));
+
+    // The moved root's read lands first.
+    ui.data.release_newest(Gate::List);
+    ui.settle();
+    assert!(!ui.drawn("hooks-loading"));
+    assert_eq!(ui.page(|p| p.total_configured()), 1);
+    // The demo root's, late, is dropped.
+    ui.data.release(Gate::List);
+    ui.settle();
+    assert_eq!(ui.page(|p| p.total_configured()), 1);
+    assert_eq!(ui.page(|p| p.count("PreToolUse")), 0);
+}
 
 /// `sdk-update-0.3.251-model-switch-hooks`: a "ModelSwitch" search leaves
 /// the "Model switching" section on screen with both events, and only

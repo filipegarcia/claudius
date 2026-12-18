@@ -27,7 +27,11 @@ use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
 use world::world;
 
-const LIMIT: Duration = Duration::from_secs(30);
+/// Bounds a hang only: every wait returns once its condition holds. 60 s,
+/// as schedule_live.rs's: under a merge gate's load (about 125) the first
+/// scripted turn took more than 30 s, where the binary alone takes 7-13 s
+/// for the whole test (I43).
+const LIMIT: Duration = Duration::from_secs(60);
 
 fn settle(cx: &mut VisualTestContext) {
     for _ in 0..3 {

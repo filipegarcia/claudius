@@ -23,21 +23,38 @@
 //! after spaces, which a copy doesn't show), and `box_height`, the clamped
 //! box's height (its lines).
 //!
-//! Each test feeds Chromium's own lines and advances to the rule, so the
-//! rule is checked apart from the line breaking (`wrap_line`, U36c2c) and
-//! GPUI's shaping; `tests/clamp_view.rs` checks them together.
+//! U36c2e/f/h (`par/cl-U36c2e/scratch/chrome/golden.mjs`, the same
+//! recorder, which re-records every earlier case byte for byte) appended
+//! cases with tabs, with Blink's breaks in a URL, a path and ASCII
+//! punctuation, and with a lone `\r` set through the DOM (`dom` cases: as
+//! React sets the text; a static page's parser would turn it into `\n`),
+//! and one `\r` case to the normal golden.
+//!
+//! `tests/fixtures/clamp_text_golden.json` (U36c2e/f/h,
+//! `par/cl-U36c2e/scratch/chrome/text-golden.mjs`, recorded twice byte
+//! for byte) holds the text rules apart from any clamp: Blink's break
+//! opportunities between every two printable ASCII characters in six
+//! contexts (`pairs`), every opportunity in some realistic and non-ASCII
+//! strings (`sweeps`, UTF-8 byte offsets), and lines with tabs in Geist
+//! Mono and Geist (`tabs`: each char's x, the font's space advance).
+//!
+//! Each clamp test feeds Chromium's own lines and advances to the rule,
+//! so the rule is checked apart from the line breaking (`wrap_line`,
+//! U36c2c) and GPUI's shaping; `tests/clamp_view.rs` checks them together.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
 use claudius_gpui_theme::clamp::{
-    ELLIPSIS, Spaces, collapse_white_space, is_cut, laid_out, last_line_keep, visual_lines,
-    wrap_line,
+    ELLIPSIS, Spaces, TAB_SIZE, ascii_break, break_opportunities, collapse_white_space, is_cut,
+    laid_out, last_line_keep, line_advance, tab_stop, visual_lines, wrap_line, wrap_line_by,
 };
+use icu_segmenter::LineSegmenter;
 use serde_json::Value;
 
 const NORMAL: &str = include_str!("fixtures/clamp_golden.json");
 const PRE_WRAP: &str = include_str!("fixtures/clamp_pre_wrap_golden.json");
+const TEXT: &str = include_str!("fixtures/clamp_text_golden.json");
 
 struct Case {
     name: String,
@@ -216,6 +233,7 @@ const CASES: &[&str] = &[
     "a_grapheme_at_the_cut",
     "nothing_fits_keeps_one_grapheme",
     "schedule_loop_prompt_at_the_aside_width",
+    "a_lone_cr_is_a_space",
 ];
 
 macro_rules! golden_case {
@@ -245,6 +263,7 @@ golden_case!(
     a_grapheme_at_the_cut,
     nothing_fits_keeps_one_grapheme,
     schedule_loop_prompt_at_the_aside_width,
+    a_lone_cr_is_a_space,
 );
 
 const PRE_WRAP_CASES: &[&str] = &[
@@ -267,6 +286,19 @@ const PRE_WRAP_CASES: &[&str] = &[
     "pre_wrap_a_line_too_long_before_its_break",
     "pre_wrap_a_run_wider_than_the_box",
     "hook_reason_at_the_chat_width",
+    "pre_wrap_tabs_set_at_8_columns",
+    "pre_wrap_a_tab_on_a_wrapped_line",
+    "pre_wrap_a_tab_hangs_at_the_wrap",
+    "pre_wrap_two_tabs_after_a_stop",
+    "pre_wrap_a_url_breaks_after_its_query",
+    "pre_wrap_a_path_breaks_after_its_dashes",
+    "pre_wrap_pipes_and_equals_do_not_break",
+    "pre_wrap_a_lone_cr_is_no_line_break",
+    "pre_wrap_crlf_ends_a_line",
+    "pre_wrap_a_lone_cr_blocks_a_break",
+    "hook_reason_with_tabs_at_the_chat_width",
+    "pre_wrap_a_tab_stops_from_its_wrapped_line_s_start",
+    "pre_wrap_a_wrapped_line_s_tab_sets_the_next_wrap",
 ];
 
 macro_rules! pre_wrap_case {
@@ -300,6 +332,19 @@ pre_wrap_case!(
     pre_wrap_a_line_too_long_before_its_break,
     pre_wrap_a_run_wider_than_the_box,
     hook_reason_at_the_chat_width,
+    pre_wrap_tabs_set_at_8_columns,
+    pre_wrap_a_tab_on_a_wrapped_line,
+    pre_wrap_a_tab_hangs_at_the_wrap,
+    pre_wrap_two_tabs_after_a_stop,
+    pre_wrap_a_url_breaks_after_its_query,
+    pre_wrap_a_path_breaks_after_its_dashes,
+    pre_wrap_pipes_and_equals_do_not_break,
+    pre_wrap_a_lone_cr_is_no_line_break,
+    pre_wrap_crlf_ends_a_line,
+    pre_wrap_a_lone_cr_blocks_a_break,
+    hook_reason_with_tabs_at_the_chat_width,
+    pre_wrap_a_tab_stops_from_its_wrapped_line_s_start,
+    pre_wrap_a_wrapped_line_s_tab_sets_the_next_wrap,
 );
 
 fn names(json: &str) -> Vec<String> {
@@ -355,6 +400,12 @@ fn the_golden_reads_as_chromium_drew_it() {
         "schedule_loop_prompt_at_the_aside_width",
         "report back with a shor\u{2026}",
     );
+    // U36c2h: a `\r` in `normal` is white space: a wrap's (the second line
+    // starts with the collapsed "\r "), and a space between two words.
+    assert_eq!(
+        last("a_lone_cr_is_a_space").as_deref(),
+        Some("\r writes a summary of what changed\rto\u{2026}")
+    );
 }
 
 /// The pre-wrap golden in words: the spaces that end the third line stay
@@ -401,6 +452,75 @@ fn the_pre_wrap_golden_reads_as_chromium_drew_it() {
         "pre_wrap_a_run_wider_than_the_box",
         &format!("ab{}\u{2026}", " ".repeat(28)),
     );
+    // U36c2e: tab stops every 8 columns from the line's start (a line
+    // after a soft wrap too); a tab that hangs past the box at a wrap is
+    // cut like the spaces that end a line.
+    is(
+        "pre_wrap_tabs_set_at_8_columns",
+        "ab\tcdef\tgh\tij \u{2026}",
+    );
+    is("pre_wrap_a_tab_on_a_wrapped_line", "ab\tcd efgh\u{2026}");
+    is(
+        "pre_wrap_a_tab_hangs_at_the_wrap",
+        "abcdefghijklmnopqrstuvwxyz012\u{2026}",
+    );
+    is("pre_wrap_two_tabs_after_a_stop", "abcdefgh\t\tij\u{2026}");
+    // U36c2f: no break after "/" or "." ("see " and "  at " are lines of
+    // their own), nor around "|" and "=".
+    is("pre_wrap_a_url_breaks_after_its_query", "see \u{2026}");
+    is("pre_wrap_a_path_breaks_after_its_dashes", "  at \u{2026}");
+    is(
+        "pre_wrap_pipes_and_equals_do_not_break",
+        "key=value|other=thing|third=en\u{2026}",
+    );
+    // U36c2h: a lone "\r" is no line break, nor a break opportunity; a
+    // "\r\n" keeps its "\r" (it takes no room) before the "…".
+    is("pre_wrap_a_lone_cr_is_no_line_break", "more\u{2026}");
+    is("pre_wrap_crlf_ends_a_line", "three\r\u{2026}");
+    is(
+        "pre_wrap_a_lone_cr_blocks_a_break",
+        "abcdefghijklmnopqrstu-\rvwxyzabc\u{2026}",
+    );
+    // A Go trace at the chat's width: its tab-indented path breaks after a
+    // "-", not after a "/".
+    is(
+        "hook_reason_with_tabs_at_the_chat_width",
+        "\t/Users/me/projects/claudius-hooks/pre-tool-\u{2026}",
+    );
+    // A tab on a line that starts at a soft wrap: its stop is one column
+    // on from that line's 23 letters (from the hard line's start it would
+    // be two, and "abcdefg" would not fit).
+    is(
+        "pre_wrap_a_tab_stops_from_its_wrapped_line_s_start",
+        "abcdefghijklmnopqrstuvw\tabcdef\u{2026}",
+    );
+    is(
+        "pre_wrap_a_wrapped_line_s_tab_sets_the_next_wrap",
+        "more\u{2026}",
+    );
+    let lines = |name: &str| {
+        let c = pre_wrap_case(name);
+        c.lines
+            .iter()
+            .map(|l| c.text[l.clone()].to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        lines("pre_wrap_a_url_breaks_after_its_query")[3],
+        "https://example.com/docs/hooks/configure?"
+    );
+    assert_eq!(
+        lines("pre_wrap_a_path_breaks_after_its_dashes")[3],
+        "/usr/local/lib/node_modules/some-"
+    );
+    assert_eq!(
+        lines("pre_wrap_a_wrapped_line_s_tab_sets_the_next_wrap")[1],
+        "abcdefghijklmnopqrstuvw\tabcdefg "
+    );
+    assert_eq!(
+        lines("pre_wrap_a_lone_cr_is_no_line_break")[0],
+        "10%\r50%\r100%\n"
+    );
     for name in [
         "pre_wrap_a_final_break_makes_no_line",
         "pre_wrap_final_spaces_hang",
@@ -412,11 +532,11 @@ fn the_pre_wrap_golden_reads_as_chromium_drew_it() {
     }
 }
 
-/// The normal rule on the pre-wrap golden: it drops the spaces (and tabs)
-/// that end the last line, so its "…" comes too soon after a break's
-/// spaces, a wrap's, a run cut in two and a line of spaces; and it reads
-/// a final blank line or line of spaces as no text, so it draws no "…".
-/// It agrees on the rest.
+/// The normal rule on the pre-wrap golden: it drops the spaces (and tabs,
+/// and a `\r`) that end the last line, so its "…" comes too soon after a
+/// break's spaces, a wrap's, a run cut in two and a line of spaces; and it
+/// reads a final blank line or line of spaces as no text, so it draws no
+/// "…". It agrees on the rest.
 #[test]
 fn the_normal_rule_misses_pre_wrap() {
     let mut missed = Vec::new();
@@ -439,6 +559,10 @@ fn the_normal_rule_misses_pre_wrap() {
             "pre_wrap_a_tab_before_a_break",
             "pre_wrap_a_run_wider_than_the_box",
             "hook_reason_at_the_chat_width",
+            "pre_wrap_tabs_set_at_8_columns",
+            "pre_wrap_a_url_breaks_after_its_query",
+            "pre_wrap_a_path_breaks_after_its_dashes",
+            "pre_wrap_crlf_ends_a_line",
         ]
     );
 }
@@ -505,32 +629,31 @@ fn an_unbounded_line_keeps_its_words() {
 }
 
 /// U36c2c's breaker on the pre-wrap golden, apart from GPUI's shaping:
-/// each hard line of what the box lays out, wrapped by [`wrap_line`] at
-/// the case's width with Geist Mono's 6.3 px column a char, starts its
-/// lines where Chromium did. A wrap's space, and a run of spaces at a
-/// wrap, hang (`pre_wrap_keeps_the_wrap_space`,
+/// each hard line of what the box lays out, wrapped by [`wrap_line_by`]
+/// at the case's width with Geist Mono's 6.3 px column a char (a `\r`
+/// takes none) and each tab at its [`tab_stop`] from its line's start
+/// ([`line_advance`]), starts its lines where Chromium did, in every case.
+/// A wrap's space, and a run of spaces at a wrap, hang
+/// (`pre_wrap_keeps_the_wrap_space`,
 /// `pre_wrap_cuts_in_a_run_of_spaces_at_a_wrap`); blank lines and lines
-/// of spaces are lines. The cases with a tab are left out (a tab advances
-/// to a stop, not a column). One differs: UAX #14 breaks after the "/" of
-/// "(/Users/me/" where Chromium breaks before the "(" (U36c2f).
+/// of spaces are lines. Before U36c2f, UAX #14 broke after the "/" of
+/// "(/Users/me/" where Chromium breaks before the "("
+/// (`pre_wrap_an_indented_line_cut`), and the tab cases were left out.
 #[test]
 fn wrap_line_breaks_the_pre_wrap_golden_as_chromium() {
     const COLUMN: f32 = 6.3;
-    let mut checked = Vec::new();
+    let all = names(PRE_WRAP);
     let mut differ = Vec::new();
-    for name in names(PRE_WRAP) {
-        let c = pre_wrap_case(&name);
-        if c.text.contains('\t') {
-            continue;
-        }
+    for name in &all {
+        let c = pre_wrap_case(name);
         let (text, lines) = laid_out_lines(&c);
         let chromium: Vec<usize> = lines.iter().map(|l| l.start).collect();
         let mut ours = Vec::new();
         let mut at = 0;
         for hard in text.split('\n') {
-            let x = |i: usize| COLUMN * hard[..i].chars().count() as f32;
+            let x = |i: usize| COLUMN * hard[..i].chars().filter(|&c| c != '\r').count() as f32;
             ours.extend(
-                wrap_line(hard, c.width, x)
+                wrap_line_by(hard, c.width, |r| line_advance(hard, r, x, COLUMN))
                     .into_iter()
                     .map(|(r, _)| at + r.start),
             );
@@ -539,11 +662,9 @@ fn wrap_line_breaks_the_pre_wrap_golden_as_chromium() {
         if ours != chromium {
             differ.push((name.clone(), ours, chromium));
         }
-        checked.push(name);
     }
-    assert_eq!(checked.len(), 17, "{checked:?}");
-    let names: Vec<&str> = differ.iter().map(|(n, ..)| n.as_str()).collect();
-    assert_eq!(names, ["pre_wrap_an_indented_line_cut"], "{differ:?}");
+    assert_eq!(all.len(), 32, "{all:?}");
+    assert!(differ.is_empty(), "{differ:?}");
 }
 
 #[test]
@@ -577,4 +698,186 @@ fn collapse_white_space_matches_css_normal() {
     assert_eq!(collapse_white_space(" \t\r\n "), "");
     // U+00A0 is non-breaking and not collapsible.
     assert_eq!(collapse_white_space(" a\u{a0}b "), "a\u{a0}b");
+}
+
+fn text_golden() -> Value {
+    golden(TEXT)
+}
+
+/// U36c2f: Blink's line-break table, measured between every two printable
+/// ASCII characters in six contexts (`pairs`: the text before and after
+/// the pair; pre-wrap, and normal for two): [`break_opportunities`] breaks
+/// between the two exactly where Chromium does, 53,016 pairs. The context
+/// changes one thing: a "-" before a digit breaks only after a letter or
+/// a digit.
+#[test]
+fn ascii_pairs_break_where_chromium_breaks() {
+    let g = text_golden();
+    let pairs = g["pairs"].as_array().unwrap();
+    assert_eq!(pairs.len(), 6);
+    let (mut checked, mut wrong) = (0, Vec::new());
+    for ctx in pairs {
+        let (pre, post) = (ctx["pre"].as_str().unwrap(), ctx["post"].as_str().unwrap());
+        let rows = ctx["rows"].as_object().unwrap();
+        assert_eq!(rows.len(), 94, "{pre:?} {post:?}");
+        for (a, row) in rows {
+            let row = row.as_str().unwrap();
+            for b in '!'..='~' {
+                let text = format!("{pre}{a}{b}{post}");
+                let ours = break_opportunities(&text).contains(&(pre.len() + a.len()));
+                if ours != row.contains(b) {
+                    wrong.push(format!("{pre}{a}|{b}{post}: ours {ours}"));
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 6 * 94 * 94);
+    assert!(wrong.is_empty(), "{} pairs: {wrong:?}", wrong.len());
+    // The table in words: after "-" and "?", before an opening bracket
+    // after some punctuation, and nowhere after "/", "." or ":".
+    assert!(ascii_break('-', 'a') && ascii_break('?', 'a') && ascii_break('.', '('));
+    assert!(!ascii_break('/', 'a') && !ascii_break('.', 'a') && !ascii_break(':', '/'));
+    assert!(!ascii_break('a', '(') && !ascii_break('-', '/') && !ascii_break('?', ')'));
+}
+
+/// U36c2f: every opportunity Chromium has in the `sweeps` strings (stack
+/// traces, a URL, ASCII punctuation, spaces before closing punctuation,
+/// accented Latin, dashes and quotes, CJK, emoji, U+00A0, U+200B, and
+/// U36c2h's lone `\r`s): [`break_opportunities`] has the same, and the
+/// text's end.
+#[test]
+fn break_opportunities_are_chromium_s() {
+    let g = text_golden();
+    let sweeps = g["sweeps"].as_array().unwrap();
+    assert_eq!(sweeps.len(), 14);
+    let mut wrong = Vec::new();
+    for s in sweeps {
+        let text = s["text"].as_str().unwrap();
+        let want: Vec<usize> = s["breaks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b.as_u64().unwrap() as usize)
+            .collect();
+        let mut ours = break_opportunities(text);
+        assert_eq!(ours.pop(), Some(text.len()), "{text:?}");
+        if ours != want {
+            wrong.push((text, ours, want));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// What U36c2f changed, against UAX #14 alone (`icu_segmenter`, as the
+/// clamp broke before and GPUI's own wrapper still does): UAX #14 breaks
+/// after a "/" before a letter, after a "|" and after a `\r`, where
+/// Chromium doesn't, and not after the spaces before a ")", where
+/// Chromium does.
+#[test]
+fn uax14_alone_is_not_chromium_s_breaker() {
+    let uax = |t: &str| -> Vec<usize> {
+        LineSegmenter::new_for_non_complex_scripts(Default::default())
+            .segment_str(t)
+            .filter(|&b| b > 0)
+            .collect()
+    };
+    let t = "(/Users/me/x";
+    assert_eq!(uax(t), [2, 8, 11, 12]);
+    assert_eq!(break_opportunities(t), [12]);
+    let t = "x|y";
+    assert_eq!(uax(t), [2, 3]);
+    assert_eq!(break_opportunities(t), [3]);
+    let t = "a ) b";
+    assert_eq!(uax(t), [4, 5]);
+    assert_eq!(break_opportunities(t), [2, 4, 5]);
+    // UAX #14's `\r` is a mandatory break; Chromium's holds its
+    // neighbours together.
+    let t = "a-\rbc";
+    assert_eq!(uax(t), [3, 5]);
+    assert_eq!(break_opportunities(t), [5]);
+}
+
+/// U36c2e: Chromium's tab stops on every `tabs` line (Geist Mono 10.5, 11
+/// and 12px, Geist 10 and 13px): the text after each tab starts at
+/// [`tab_stop`] of the pen before it, within Chromium's 1/64 px rounding;
+/// a stop nearer than half a space is skipped (Geist 10px: from 18.78 px
+/// to 40, from 18.73 px to 20).
+#[test]
+fn tabs_stop_where_chromium_stops() {
+    let g = text_golden();
+    let tabs = g["tabs"].as_array().unwrap();
+    assert_eq!(tabs.len(), 39);
+    let mut seen = 0;
+    for t in tabs {
+        let text = t["text"].as_str().unwrap();
+        let space = t["space"].as_f64().unwrap() as f32;
+        let x: HashMap<usize, f32> = t["x"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                (
+                    p[0].as_u64().unwrap() as usize,
+                    p[1].as_f64().unwrap() as f32,
+                )
+            })
+            .collect();
+        for (i, _) in text.match_indices('\t') {
+            let (pen, want) = (x[&i], x[&(i + 1)]);
+            let got = tab_stop(pen, space);
+            assert!(
+                (got - want).abs() <= 1. / 64.,
+                "{text:?} at {pen}: Chromium {want}, ours {got}"
+            );
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 42);
+}
+
+#[test]
+fn a_tab_stops_every_8_spaces_from_the_line_s_start() {
+    assert_eq!(TAB_SIZE, 8.);
+    // Geist Mono 10.5px: 6.3 px a space, a stop every 50.4 px.
+    assert!((tab_stop(0., 6.3) - 50.4).abs() < 1e-4);
+    assert!((tab_stop(12.6, 6.3) - 50.4).abs() < 1e-4);
+    assert!((tab_stop(50.4, 6.3) - 100.8).abs() < 1e-4);
+    // Geist 10px: 2.5 px a space; half a space short of a stop moves on.
+    assert_eq!(tab_stop(18.7, 2.5), 20.);
+    assert_eq!(tab_stop(18.8, 2.5), 40.);
+    assert_eq!(tab_stop(5., 0.), 5.);
+    // From the line's start: "abcdefghij\tx" at 10 px a char, 10 px a
+    // space (a stop every 80 px) sets the "x" at 160 from byte 0, at 80
+    // from byte 5 (a line that starts there).
+    let text = "abcdefghij\tx";
+    let x = |i: usize| i as f32 * 10.;
+    assert_eq!(line_advance(text, 0..text.len(), x, 10.), 170.);
+    assert_eq!(line_advance(text, 5..text.len(), x, 10.), 90.);
+    assert_eq!(line_advance(text, 5..10, x, 10.), 50.);
+    // A line without a tab is its shaped advance.
+    assert_eq!(line_advance("abc", 1..3, x, 10.), 20.);
+}
+
+/// [`wrap_line_by`] measures each candidate line from its own start, so a
+/// tab on a line that starts at a soft wrap stops 8 columns from there
+/// (golden `pre_wrap_a_tab_on_a_wrapped_line`); a tab that ends a line
+/// hangs (golden `pre_wrap_a_tab_hangs_at_the_wrap`).
+#[test]
+fn wrap_line_by_sets_tabs_from_each_line_s_start() {
+    let text = "abcdefghij ab\tcd";
+    let x = |i: usize| i as f32 * 10.;
+    let lines: Vec<(&str, f32)> = wrap_line_by(text, 105., |r| line_advance(text, r, x, 10.))
+        .into_iter()
+        .map(|(r, w)| (&text[r], w))
+        .collect();
+    // "ab" 20, the tab to 80, "cd" to 100: it fits 105 from its own line's
+    // start (from the hard line's, the tab would stop at 160).
+    assert_eq!(lines, [("abcdefghij ", 100.), ("ab\tcd", 100.)]);
+    let text = "abcdefgh\tx";
+    let lines: Vec<&str> = wrap_line_by(text, 85., |r| line_advance(text, r, x, 10.))
+        .into_iter()
+        .map(|(r, _)| &text[r])
+        .collect();
+    assert_eq!(lines, ["abcdefgh\t", "x"]);
 }

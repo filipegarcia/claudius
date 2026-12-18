@@ -1026,6 +1026,87 @@ fn reads_keep_the_error_until_one_lands_and_drop_aborted_replies() {
     assert_eq!(p.total_configured(), 0);
 }
 
+/// A new root under the page (U21p6i2) re-runs `useHooks`' effect for it
+/// (useHooks.ts:19-42, `[cwd, refetchTrigger]`) and nothing else: a read
+/// with no "loading…", the older read dropped, and the search, the scope,
+/// the rows, the form and the confirm kept. A write goes to the root shown
+/// when it is made; the `confirm()`'s to the root it was asked over (the
+/// browser's dialog blocks the page, page.tsx:277). A write that answers
+/// ok after the move re-reads the new root (`refresh`).
+#[test]
+fn a_new_root_reads_the_hooks_again_and_keeps_the_rest() {
+    let mut p = mounted();
+    p.set_query("tool");
+    p.toggle_row("PreToolUse");
+    p.set_scope(SettingsScope::Local);
+    p.toggle_add();
+    p.with_form(|f| f.once = true);
+    p.set_scope(SettingsScope::Project);
+    p.ask_remove("PreToolUse", 1);
+    let kept = |p: &HooksPage| {
+        (
+            p.query.clone(),
+            p.scope,
+            p.is_open("PreToolUse"),
+            p.form.clone(),
+            p.confirm.clone(),
+            p.total_configured(),
+            p.error.clone(),
+        )
+    };
+    let before = kept(&p);
+
+    // The same root: nothing.
+    assert!(p.set_cwd(CWD).is_empty());
+    // A new one: a read for it, no "loading…".
+    assert_eq!(
+        p.set_cwd("/v"),
+        [Out::List {
+            cwd: "/v".into(),
+            read: 2
+        }]
+    );
+    assert_eq!(p.cwd(), "/v");
+    assert!(!p.loading);
+    assert_eq!(kept(&p), before);
+
+    // The confirm asked over the old root removes from it.
+    assert_eq!(
+        p.answer_remove(true),
+        [Out::Remove {
+            scope: SettingsScope::Project,
+            cwd: CWD.into(),
+            event: "PreToolUse",
+            index: 1
+        }]
+    );
+    // A write made now goes to the new root.
+    assert_eq!(
+        p.toggle_disabled(),
+        [Out::SetDisabled {
+            scope: SettingsScope::Project,
+            cwd: "/v".into(),
+            disabled: true
+        }]
+    );
+    // The old root's read, landing late, is dropped; the new one's lands.
+    p.list_settled(1, Ok(Vec::new()));
+    assert_eq!(p.total_configured(), 5);
+    p.list_settled(2, Ok(listing()[..1].to_vec()));
+    assert_eq!(p.total_configured(), 1);
+    assert!(p.is_open("PreToolUse"));
+    assert_eq!(p.query, "tool");
+    assert!(p.form.is_some());
+    // A write answering ok re-reads the root shown.
+    assert_eq!(
+        p.write_settled(Reply::Ok),
+        [Out::List {
+            cwd: "/v".into(),
+            read: 3
+        }]
+    );
+}
+
 #[test]
 fn add_posts_for_the_shown_scope_and_closes_on_ok() {
     let mut p = mounted();
@@ -1134,6 +1215,7 @@ fn remove_asks_first_and_re_reads_on_ok() {
         Some(Confirm {
             message: "Remove this hook for PreToolUse?".into(),
             scope: SettingsScope::Project,
+            cwd: CWD.into(),
             event: "PreToolUse",
             index: 1,
         })

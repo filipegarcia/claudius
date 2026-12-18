@@ -41,7 +41,9 @@ use icu_segmenter::LineSegmenter;
 
 use super::preview_scroll::ExtentProbe;
 use super::preview_select::{Group, SelectDoc};
-use super::preview_table::{TableLayout, cell_flex, measure_table, table_width};
+use super::preview_table::{
+    TableLayout, cell_borders, cell_flex, measure_table, table_borders, table_width,
+};
 use super::style::{Colors, h};
 use crate::preview_border::{BoxBorder, LEFT, Mark, Shape, Side, TOP, Tone, marks_at};
 use crate::preview_css::{
@@ -188,8 +190,14 @@ impl HtmlPreview {
     /// (the TS memoizes the content the same way). The old images leave
     /// the atlas and the asset cache.
     pub fn sync(slot: &mut Option<HtmlPreview>, raw: &str, window: &mut Window, cx: &mut App) {
-        if let Some(p) = slot.as_ref().filter(|p| p.raw == raw) {
-            p.scale.set(window.scale_factor());
+        if let Some(p) = slot.as_mut().filter(|p| p.raw == raw) {
+            let scale = window.scale_factor();
+            if p.scale.get() != scale && !p.tables.is_empty() {
+                // The tables' collapsed borders split on the new device
+                // pixels (U08k12): measure them again.
+                p.tables = table_layouts(&p.tree, window, scale);
+            }
+            p.scale.set(scale);
             return;
         }
         let tree = build(&sanitize(raw));
@@ -209,7 +217,8 @@ impl HtmlPreview {
         }
         let mut svg_docs = Vec::new();
         let mut images = Vec::new();
-        let mut tables = Vec::new();
+        let scale = window.scale_factor();
+        let tables = table_layouts(&tree, window, scale);
         let ts = window.text_system().clone();
         let measure = |s: &str, r: &Run| -> f32 {
             if s.is_empty() {
@@ -308,10 +317,8 @@ impl HtmlPreview {
                 gpui_format(i.format),
                 i.bytes.clone(),
             ))),
-            Node::Table(t) => tables.push(measure_table(t, &measure)),
             _ => {}
         });
-        let scale = window.scale_factor();
         let svgs = svg_docs.iter().map(|s| svg_image(s, scale)).collect();
         let old = slot.take();
         // The same pane: last frame's extent holds until the new one is
@@ -522,7 +529,8 @@ impl HtmlPreview {
         let n = cur.table;
         cur.table += 1;
         let layout = self.tables.get(n).cloned().unwrap_or_default();
-        let (width, min) = table_width(t, &layout);
+        let scale = self.scale.get();
+        let (width, min) = table_width(t, &layout, scale);
         // Each cell's border box as laid out this frame, in row order, for
         // the collapsed borders' layer (U08k8).
         let slots: Vec<usize> = t
@@ -585,6 +593,9 @@ impl HtmlPreview {
                 }
             })
             .collect();
+        // Its border box holds the outer halves of its collapsed lines,
+        // split on the device's pixels (U08k12); the layer draws them.
+        let rim = table_borders(&t.style, scale);
         let mut el = self.extent.listen(apply_box(div(), &t.style, border));
         {
             let s = el.style();
@@ -594,10 +605,16 @@ impl HtmlPreview {
                 // As wide as its content, never wider than its line.
                 s.max_size.width = Some(Length::Definite(relative(1.0)));
             }
+            set_border_widths(s, rim);
+            if rim.iter().any(|w| *w > 0.0) {
+                s.border_color = Some(gpui_kit::transparent_black());
+            }
         }
+        // The layer before the rows: the cells' backgrounds, then the
+        // edges, then the cells' content over them (U08k14).
         el.debug_selector(move || format!("ask-preview-table-{n}"))
+            .child(collapsed_borders(t, &layout, boxes, border, n, rim))
             .children(rows)
-            .child(collapsed_borders(t, boxes, border, n))
             .into_any_element()
     }
 
@@ -621,9 +638,16 @@ impl HtmlPreview {
             .collect();
         cur.flex = outer;
         let st = &c.cell.style;
+        // Its halves of the collapsed lines around it, split on the
+        // device's pixels as the columns were measured (U08k12).
+        let w = cell_borders(st, self.scale.get());
         let mut el = self.extent.listen(apply_box(div(), st, border));
         {
             let s = el.style();
+            set_border_widths(s, w);
+            // The table's layer paints the background, under the edges
+            // (U08k14).
+            s.background = None;
             // The column sizes the cell; a cell has no margins.
             s.size.width = None;
             s.max_size.width = None;
@@ -641,8 +665,8 @@ impl HtmlPreview {
             // the content-box basis: make that what the cell can give up.
             let inner = match f.basis {
                 PxSize::Px(b) => {
-                    b - st.border_width[1]
-                        - st.border_width[3]
+                    b - w[1]
+                        - w[3]
                         - match (st.padding[1], st.padding[3]) {
                             (Px::Px(a), Px::Px(b)) => a + b,
                             (Px::Px(a), _) | (_, Px::Px(a)) => a,
@@ -659,7 +683,6 @@ impl HtmlPreview {
         }
         // The table's layer draws the collapsed edges (U08k8); the cell's
         // border only lays them out, and its box is measured for the layer.
-        let w = st.border_width;
         if w.iter().any(|w| *w > 0.0) {
             el.style().border_color = Some(gpui_kit::transparent_black());
         }
@@ -1667,14 +1690,26 @@ fn border_marks(sides: [Side<Hsla>; 4], radii: [f32; 4]) -> impl IntoElement {
 /// order (U08k8).
 type CellBoxes = Rc<RefCell<Vec<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>>;
 
-/// A table's collapsed borders (U08k8): one layer over its rows that paints
-/// every edge as Chromium does (`TablePainter::PaintCollapsedBorders`,
-/// `table_painters.cc`:518), after all the cells' backgrounds, edge by edge
-/// in its order ([`CollapsedBorders::painted`]), each a side drawn on its
-/// own ([`marks_at`]: Blink's `DrawBoxSide` draws a row line's edge as a
-/// top side, a column line's as a left one), its grid lines placed from
-/// the cells' boxes ([`grid_lines`], [`centres`]).
-fn collapsed_borders(t: &TableNode, boxes: CellBoxes, page_border: Hsla, n: usize) -> AnyElement {
+/// A table's collapsed borders (U08k8): one layer under its rows that
+/// paints the cells' backgrounds (each over its border box: [`snapped`]),
+/// then every edge as Chromium does (`TablePainter::PaintCollapsedBorders`,
+/// `table_painters.cc`:518), edge by edge in its order
+/// ([`CollapsedBorders::painted`]), each a side drawn on its own
+/// ([`marks_at`]: Blink's `DrawBoxSide` draws a row line's edge as a top
+/// side, a column line's as a left one), centred on its grid line
+/// ([`grid_lines`]: the cells' boxes meet there, each holding its half of
+/// the line, U08k12). The cells' content paints over it: Chromium paints
+/// the collapsed borders after the descendants' backgrounds and before
+/// their foreground (`box_fragment_painter.cc`:873, U08k14). The layer
+/// covers the table's border box (`rim`: the table's own border widths).
+fn collapsed_borders(
+    t: &TableNode,
+    layout: &TableLayout,
+    boxes: CellBoxes,
+    page_border: Hsla,
+    n: usize,
+    rim: [f32; 4],
+) -> AnyElement {
     let borders: Arc<CollapsedBorders> = t.borders.clone();
     let cells: Vec<(usize, usize, usize)> = t
         .rows
@@ -1682,13 +1717,33 @@ fn collapsed_borders(t: &TableNode, boxes: CellBoxes, page_border: Hsla, n: usiz
         .enumerate()
         .flat_map(|(r, row)| row.cells.iter().map(move |c| (r, c.col, c.colspan)))
         .collect();
+    // Each cell's background (the row's or group's under one without its
+    // own), through the cell's own opacity: the cell draws everything else.
+    let fills: Vec<Option<Hsla>> = t
+        .rows
+        .iter()
+        .flat_map(|row| row.cells.iter())
+        .map(|c| {
+            let st = &c.cell.style;
+            st.background.map(|bg| {
+                let mut f = color(bg);
+                f.a *= st.opacity;
+                f
+            })
+        })
+        .collect();
+    let widths: Vec<f32> = layout.cols.iter().map(|c| c.max).collect();
     let layer = gpui_kit::canvas(
         |_, _, _| {},
         move |_, (), window, _| {
-            let lines = grid_lines(&cells, &boxes.borrow(), borders.rows, borders.columns);
+            let boxes = boxes.borrow();
+            for (b, f) in boxes.iter().zip(&fills) {
+                if let (Some(b), Some(f)) = (b, f) {
+                    window.paint_quad(gpui_kit::fill(snapped(*b), *f));
+                }
+            }
+            let lines = grid_lines(&cells, &boxes, borders.rows, &widths);
             let Some((xs, ys)) = lines else { return };
-            let xs = centres(&xs, &borders.column_lines);
-            let ys = centres(&ys, &borders.row_lines);
             let scale = window.scale_factor();
             for e in &borders.painted {
                 let Some([x0, y0, x1, y1]) = edge_rect(e, &xs, &ys) else {
@@ -1725,9 +1780,10 @@ fn collapsed_borders(t: &TableNode, boxes: CellBoxes, page_border: Hsla, n: usiz
     .size_full();
     div()
         .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
+        .top(px(-rim[0]))
+        .right(px(-rim[1]))
+        .bottom(px(-rim[2]))
+        .left(px(-rim[3]))
         .debug_selector(move || format!("ask-preview-table-{n}-borders"))
         .child(layer)
         .into_any_element()
@@ -1735,17 +1791,22 @@ fn collapsed_borders(t: &TableNode, boxes: CellBoxes, page_border: Hsla, n: usiz
 
 /// The grid lines of a table laid out as `boxes` (each of `cells`' border
 /// box: its row, first column and span), window px: the column lines
-/// (`columns + 1`) from the cells' left and right edges, the row lines
-/// (`rows + 1`) from their tops and bottoms. A column line no cell edge
-/// marks (inside every row's spanning cell) is placed evenly between its
-/// neighbours, an empty row's lines where the rows around it put them.
-/// `None` before the cells are laid out.
+/// (`widths.len() + 1`) from the cells' left and right edges, the row
+/// lines (`rows + 1`) from their tops and bottoms. A column line no cell
+/// edge marks (one only spanning cells cross) is placed from the columns'
+/// `widths` between its marked neighbours (U08k15): a column no cell
+/// starts in is as narrow as it can be ([`measure_table`]: Blink's
+/// mergeable column), so the line lies on the next one, where Chromium
+/// starts the next segment of a dashed or dotted row line under a spanning
+/// cell. An empty row's lines lie evenly where the rows around it put
+/// them. `None` before the cells are laid out.
 fn grid_lines(
     cells: &[(usize, usize, usize)],
     boxes: &[Option<gpui_kit::Bounds<gpui_kit::Pixels>>],
     rows: usize,
-    columns: usize,
+    widths: &[f32],
 ) -> Option<(Vec<f32>, Vec<f32>)> {
+    let columns = widths.len();
     let mut xs: Vec<Option<f32>> = vec![None; columns + 1];
     let mut ys: Vec<Option<f32>> = vec![None; rows + 1];
     for (&(r, c, span), b) in cells.iter().zip(boxes) {
@@ -1765,13 +1826,23 @@ fn grid_lines(
             y.get_or_insert(y1);
         }
     }
-    let fill = |v: Vec<Option<f32>>| -> Option<Vec<f32>> {
+    // Where an unmarked line `i` lies between marked ones `a` and `b`, as a
+    // share of the way: by the columns' widths, or evenly (rows).
+    let fill = |v: Vec<Option<f32>>, widths: Option<&[f32]>| -> Option<Vec<f32>> {
         let known: Vec<(usize, f32)> = v
             .iter()
             .enumerate()
             .filter_map(|(i, x)| x.map(|x| (i, x)))
             .collect();
         let (&(i0, x0), &(i1, x1)) = (known.first()?, known.last()?);
+        let share = |a: usize, i: usize, b: usize| match widths {
+            Some(w) => {
+                let sum = |p: usize, q: usize| w.get(p..q).map_or(0.0, |s| s.iter().sum::<f32>());
+                let whole = sum(a, b);
+                if whole > 0.0 { sum(a, i) / whole } else { 1.0 }
+            }
+            None => (i - a) as f32 / (b - a) as f32,
+        };
         Some(
             (0..v.len())
                 .map(|i| match v[i] {
@@ -1790,35 +1861,21 @@ fn grid_lines(
                             .find(|(k, _)| *k > i)
                             .copied()
                             .unwrap_or((i1, x1));
-                        a.1 + (b.1 - a.1) * (i - a.0) as f32 / (b.0 - a.0) as f32
+                        a.1 + (b.1 - a.1) * share(a.0, i, b.0)
                     }
                 })
                 .collect(),
         )
     };
-    Some((fill(xs)?, fill(ys)?))
+    Some((fill(xs, Some(widths))?, fill(ys, None)?))
 }
 
-/// Where Chromium centres each collapsed edge, from the grid `lines` the
-/// cells' boxes give and each line's widest edge (`widest`): a cell's box
-/// holds the whole of its right and bottom edges (and its top and left on
-/// the table's edge), so the widest edge along a line sits between the
-/// line and its width before it (after it, on the first line); every edge
-/// along the line is centred where that one is (`row_start_offset -
-/// width / 2`, `table_painters.cc`:653).
-fn centres(lines: &[f32], widest: &[f32]) -> Vec<f32> {
-    lines
-        .iter()
-        .zip(widest)
-        .enumerate()
-        .map(|(i, (l, w))| if i == 0 { l + w / 2.0 } else { l - w / 2.0 })
-        .collect()
-}
-
-/// A painted edge's rectangle `[x0, y0, x1, y1]` on the grid's centre lines
-/// `xs` / `ys` (window px), each side rounded to a whole px as Blink's
-/// `ToPixelSnappedRect` rounds it (half up); `None` when it's empty
-/// (`DrawLineForBoxSide` draws nothing).
+/// A painted edge's rectangle `[x0, y0, x1, y1]` on the grid lines `xs` /
+/// `ys` (window px), centred across its own line, each side rounded to a
+/// whole px as Blink's `ToPixelSnappedRect` rounds it (half up); `None`
+/// when it's empty (`DrawLineForBoxSide` draws nothing). Whole CSS px, not
+/// device px: Chromium's 2x shots snap collapsed edges to CSS px (a 12 px
+/// row line at 79.5 paints from 74, not 73.5).
 fn edge_rect(e: &PaintedEdge, xs: &[f32], ys: &[f32]) -> Option<[f32; 4]> {
     let snap = |v: f32| (v + 0.5).floor();
     let (along, across) = if e.horizontal { (xs, ys) } else { (ys, xs) };
@@ -1834,9 +1891,34 @@ fn edge_rect(e: &PaintedEdge, xs: &[f32], ys: &[f32]) -> Option<[f32; 4]> {
     (r[2] > r[0] && r[3] > r[1]).then_some(r)
 }
 
+/// A cell's border box with each side rounded to a whole px as
+/// [`edge_rect`] rounds an edge's: Chromium's 2x shots paint a cell's
+/// background so, its box ending on a line's centre (a 9 px bottom line's
+/// at 57.5 fills to 58, under its dashes' gaps).
+fn snapped(b: gpui_kit::Bounds<gpui_kit::Pixels>) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    let snap = |v: f32| (v + 0.5).floor();
+    let (x0, y0) = (f32::from(b.origin.x), f32::from(b.origin.y));
+    let (x1, y1) = (x0 + f32::from(b.size.width), y0 + f32::from(b.size.height));
+    let (x0, y0, x1, y1) = (snap(x0), snap(y0), snap(x1), snap(y1));
+    gpui_kit::Bounds {
+        origin: gpui_kit::point(px(x0), px(y0)),
+        size: gpui_kit::size(px(x1 - x0), px(y1 - y0)),
+    }
+}
+
 fn paint_marks(ms: &[Mark<Hsla>], origin: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window) {
     let at = |p: [f32; 2]| gpui_kit::point(origin.x + px(p[0]), origin.y + px(p[1]));
     let solid = gpui_kit::point(0.0f32, 1.0f32);
+    // Triangles each corner of which has its `st`.
+    let paint_wedges = |wedges: &[[([f32; 2], [f32; 2]); 3]], color: Hsla, window: &mut Window| {
+        let st = |p: [f32; 2]| gpui_kit::point(p[0], p[1]);
+        let Some(first) = wedges.first() else { return };
+        let mut path = gpui_kit::Path::new(at(first[0].0));
+        for [a, b, e] in wedges {
+            path.push_triangle((at(a.0), at(b.0), at(e.0)), (st(a.1), st(b.1), st(e.1)));
+        }
+        paint_whole(path, color, window);
+    };
     for m in ms {
         match &m.shape {
             Shape::Rect(o, s) => window.paint_quad(gpui_kit::fill(
@@ -1850,23 +1932,76 @@ fn paint_marks(ms: &[Mark<Hsla>], origin: gpui_kit::Point<gpui_kit::Pixels>, win
             // bounds are (U08k4): wedges whose rim GPUI's path shader
             // antialiases ([`crate::preview_border::dot_wedges`]).
             Shape::Dot(c, d) => {
-                let st = |p: [f32; 2]| gpui_kit::point(p[0], p[1]);
-                let mut path = gpui_kit::Path::new(at(*c));
-                for [a, b, e] in crate::preview_border::dot_wedges(*c, *d, 1.0) {
-                    path.push_triangle((at(a.0), at(b.0), at(e.0)), (st(a.1), st(b.1), st(e.1)));
-                }
-                window.paint_path(path, m.color);
+                let wedges =
+                    crate::preview_border::dot_wedges(*c, *d, crate::preview_border::DOT_PAD);
+                paint_wedges(&wedges, m.color, window);
             }
+            // What a cut leaves of those wedges (U08k13).
+            Shape::DotPart(wedges) => paint_wedges(wedges, m.color, window),
             Shape::Tris(tris) => {
                 let Some(first) = tris.first() else { continue };
                 let mut path = gpui_kit::Path::new(at(first[0]));
                 for t in tris {
                     path.push_triangle((at(t[0]), at(t[1]), at(t[2])), (solid, solid, solid));
                 }
-                window.paint_path(path, m.color);
+                paint_whole(path, m.color, window);
             }
         }
     }
+}
+
+/// Paints `path` with its bounds rounded out to the whole device pixels
+/// they touch (U08k11). GPUI rasterizes a frame's paths into a texture and
+/// copies each one out over its bounds (gpui-pre-apple 0.3.12
+/// `metal_renderer.rs` `draw_paths_from_intermediate`: a sprite of
+/// `Path::clipped_bounds`, `shaders.metal` `path_sprite_vertex`), and that
+/// copy takes only the device pixels whose centres lie inside them. A
+/// mark's antialiased edge pixel at its bounds, under half covered (at
+/// half, by the float bits), was left behind in the texture. The pixels
+/// rounding adds hold none of this path's ink and blend as transparent;
+/// GPUI orders and batches paths by these bounds too, so no other path's
+/// ink in them is copied twice.
+fn paint_whole(mut path: gpui_kit::Path<gpui_kit::Pixels>, color: Hsla, window: &mut Window) {
+    let b = path.bounds;
+    let [x0, y0, x1, y1] = device_cover(
+        [
+            f32::from(b.origin.x),
+            f32::from(b.origin.y),
+            f32::from(b.origin.x + b.size.width),
+            f32::from(b.origin.y + b.size.height),
+        ],
+        window.scale_factor(),
+    );
+    path.bounds = gpui_kit::Bounds::from_corners(
+        gpui_kit::point(px(x0), px(y0)),
+        gpui_kit::point(px(x1), px(y1)),
+    );
+    window.paint_path(path, color);
+}
+
+/// The box `[x0, y0, x1, y1]` (window px) rounded out to whole device
+/// pixels at `scale`: every pixel a shape inside it can cover any part of.
+/// Unchanged at a scale that isn't positive.
+fn device_cover(b: [f32; 4], scale: f32) -> [f32; 4] {
+    if scale.is_nan() || scale <= 0.0 {
+        return b;
+    }
+    let out = |v: f32, round: fn(f32) -> f32| round(v * scale) / scale;
+    [
+        out(b[0], f32::floor),
+        out(b[1], f32::floor),
+        out(b[2], f32::ceil),
+        out(b[3], f32::ceil),
+    ]
+}
+
+/// A box's four border widths (top, right, bottom, left), px.
+fn set_border_widths(s: &mut gpui_kit::StyleRefinement, w: [f32; 4]) {
+    let bw = |v: f32| Some(AbsoluteLength::Pixels(px(v)));
+    s.border_widths.top = bw(w[0]);
+    s.border_widths.right = bw(w[1]);
+    s.border_widths.bottom = bw(w[2]);
+    s.border_widths.left = bw(w[3]);
 }
 
 /// `el` with the box, flex and text properties of `st`.
@@ -2024,6 +2159,34 @@ fn gpui_format(f: image::ImageFormat) -> ImageFormat {
     }
 }
 
+/// Every table's columns (U08m), in tree order, measured with the window's
+/// text system at `scale` device px per px (U08k12: [`measure_table`]).
+fn table_layouts(tree: &BoxNode, window: &Window, scale: f32) -> Vec<TableLayout> {
+    let ts = window.text_system().clone();
+    let measure = |s: &str, r: &Run| -> f32 {
+        if s.is_empty() {
+            return 0.0;
+        }
+        let run = text_run(r, s.len());
+        f32::from(
+            ts.shape_line(
+                SharedString::from(s.to_owned()),
+                px(r.style.font_size),
+                &[run],
+                None,
+            )
+            .width,
+        )
+    };
+    let mut tables = Vec::new();
+    tree.walk(&mut |n| {
+        if let Node::Table(t) = n {
+            tables.push(measure_table(t, &measure, scale));
+        }
+    });
+    tables
+}
+
 /// The SVG rasterized for its box at `scale` device px per logical px, as
 /// gpui's image (straight-alpha BGRA).
 fn svg_image(s: &SvgNode, scale: f32) -> Option<Arc<RenderImage>> {
@@ -2048,23 +2211,11 @@ fn svg_image(s: &SvgNode, scale: f32) -> Option<Arc<RenderImage>> {
 mod tests {
     use super::*;
 
-    /// U08k8: Chromium centres every collapsed edge where the widest one on
-    /// its line sits: inside the table on its first line, before the line
-    /// (in the cell box that holds it) on the others.
-    #[test]
-    fn collapsed_edges_centre_on_the_widest_along_their_line() {
-        assert_eq!(
-            centres(&[10.0, 60.0, 110.0], &[8.0, 2.0, 6.0]),
-            vec![14.0, 59.0, 107.0]
-        );
-        assert_eq!(centres(&[10.0, 60.0], &[0.0, 0.0]), vec![10.0, 60.0]);
-    }
-
-    /// U08k8: a painted edge runs between its two grid lines' centres,
-    /// reaching `start` / `end` past them, its width across its own line's
-    /// centre, each side snapped half up to a whole px (Blink's
-    /// `ToPixelSnappedRect`); one that stops short of itself, or lies off
-    /// the grid, draws nothing.
+    /// U08k8: a painted edge runs between its two grid lines, reaching
+    /// `start` / `end` past them, its width centred across its own line
+    /// (where the cells' halves of it meet, U08k12), each side snapped
+    /// half up to a whole px (Blink's `ToPixelSnappedRect`); one
+    /// that stops short of itself, or lies off the grid, draws nothing.
     #[test]
     fn a_painted_edge_spans_its_grid_cell_and_its_junction_reaches() {
         let e = PaintedEdge {
@@ -2095,11 +2246,36 @@ mod tests {
         assert_eq!(edge_rect(&short, &xs, &ys), None);
         assert_eq!(edge_rect(&PaintedEdge { line: 2, ..e }, &xs, &ys), None);
         assert_eq!(edge_rect(&PaintedEdge { along: 2, ..e }, &xs, &ys), None);
+        // U08k12: the grid lines are where the cells' halves meet, half a
+        // px off a whole one beside an odd line; a 2 px edge there snaps
+        // half up, as Chromium's 2x shots do.
+        let two = PaintedEdge { width: 2.0, ..e };
+        assert_eq!(
+            edge_rect(&two, &xs, &[5.0, 30.5]),
+            Some([6.0, 30.0, 49.0, 32.0])
+        );
     }
 
-    /// U08k8: the grid lines come from the cells' border boxes; a column
-    /// line only spanning cells cross lies evenly between its neighbours;
-    /// nothing before the cells are laid out.
+    /// U08k14: a cell's background (the borders layer paints it) fills its
+    /// border box with each side snapped as an edge's is, so beside an odd
+    /// line it meets the edge where Chromium's 2x shot does (`o02`: to 58,
+    /// not 57.5).
+    #[test]
+    fn a_cell_background_snaps_as_its_edges_do() {
+        let b = gpui_kit::Bounds {
+            origin: gpui_kit::point(px(13.25), px(13.0)),
+            size: gpui_kit::size(px(43.75), px(44.5)),
+        };
+        let s = snapped(b);
+        let got = [s.origin.x, s.origin.y, s.size.width, s.size.height].map(f32::from);
+        assert_eq!(got, [13.0, 13.0, 44.0, 45.0]);
+    }
+
+    /// U08k8: the grid lines come from the cells' border boxes; nothing
+    /// before the cells are laid out. U08k15: a column line only spanning
+    /// cells cross is placed from the columns' widths: a column no cell
+    /// starts in has none, so its line lies on the next one (Chromium's
+    /// merged column), not halfway.
     #[test]
     fn grid_lines_come_from_the_cells_boxes() {
         let b = |x: f32, y: f32, w: f32, h: f32| {
@@ -2109,7 +2285,7 @@ mod tests {
             })
         };
         // Row 0: one cell over the three columns; row 1: two columns, then
-        // one.
+        // one. No cell starts in column 1.
         let cells = [(0, 0, 3), (1, 0, 2), (1, 2, 1)];
         let boxes = [
             b(10.0, 5.0, 90.0, 20.0),
@@ -2117,10 +2293,31 @@ mod tests {
             b(70.0, 25.0, 30.0, 20.0),
         ];
         assert_eq!(
-            grid_lines(&cells, &boxes, 2, 3),
-            Some((vec![10.0, 40.0, 70.0, 100.0], vec![5.0, 25.0, 45.0]))
+            grid_lines(&cells, &boxes, 2, &[60.0, 0.0, 30.0]),
+            Some((vec![10.0, 70.0, 70.0, 100.0], vec![5.0, 25.0, 45.0]))
         );
-        assert_eq!(grid_lines(&cells, &[None, None, None], 2, 3), None);
+        // From the widths, whatever they are.
+        assert_eq!(
+            grid_lines(&cells, &boxes, 2, &[20.0, 40.0, 30.0]),
+            Some((vec![10.0, 30.0, 70.0, 100.0], vec![5.0, 25.0, 45.0]))
+        );
+        // No widths at all: on the next line too.
+        assert_eq!(
+            grid_lines(&cells, &boxes, 2, &[0.0, 0.0, 0.0]).map(|l| l.0),
+            Some(vec![10.0, 70.0, 70.0, 100.0])
+        );
+        assert_eq!(
+            grid_lines(&cells, &[None, None, None], 2, &[60.0, 0.0, 30.0]),
+            None
+        );
+        // Between two empty rows a line lies evenly between the rows'
+        // lines around it.
+        let cells = [(0, 0, 1), (3, 0, 1)];
+        let boxes = [b(10.0, 5.0, 50.0, 20.0), b(10.0, 45.0, 50.0, 20.0)];
+        assert_eq!(
+            grid_lines(&cells, &boxes, 4, &[50.0]).map(|l| l.1),
+            Some(vec![5.0, 25.0, 35.0, 45.0, 65.0])
+        );
     }
 
     #[test]
@@ -2785,5 +2982,44 @@ mod tests {
         let (ranges, urls) = slice_links(&links, 4..12);
         assert_eq!(ranges, vec![0..1, 4..8]);
         assert_eq!(urls, vec!["https://a.example", "https://b.example"]);
+    }
+
+    /// U08k11: a path's bounds round out to the device pixels they touch,
+    /// at the window's scale: no further, and never in.
+    #[test]
+    fn a_path_s_bounds_round_out_to_whole_device_pixels() {
+        let b = [10.3, 4.74, 20.6, 9.25];
+        assert_eq!(device_cover(b, 2.0), [10.0, 4.5, 21.0, 9.5]);
+        assert_eq!(device_cover(b, 1.0), [10.0, 4.0, 21.0, 10.0]);
+        assert_eq!(
+            device_cover([10.7, 0.0, 10.8, 0.1], 2.0),
+            [10.5, 0.0, 11.0, 0.5]
+        );
+        // Already on the grid: unchanged.
+        let on = [10.5, 3.0, 20.0, 9.5];
+        assert_eq!(device_cover(on, 2.0), on);
+        // No scale to round at.
+        for s in [0.0, -2.0, f32::NAN] {
+            assert_eq!(device_cover(b, s), b);
+        }
+        // Any box at 1x, 1.5x, 2x and 3x: it holds the box, each side on
+        // the device grid and under a device px out.
+        for s in [1.0f32, 1.5, 2.0, 3.0] {
+            for k in 0..200 {
+                let v = |m: u32| ((k * m) % 997) as f32 * 0.37 + 0.013 * m as f32;
+                let (x0, y0) = (v(7), v(13));
+                let b = [x0, y0, x0 + v(17) / 3.0, y0 + v(29) / 5.0];
+                let c = device_cover(b, s);
+                for (side, (got, was)) in c.iter().zip(b).enumerate() {
+                    let out = if side < 2 { was - got } else { got - was };
+                    assert!(
+                        (-1e-4..1.0 / s + 1e-4).contains(&out),
+                        "{b:?} at {s}: {c:?}"
+                    );
+                    let d = got * s;
+                    assert!((d - d.round()).abs() < 1e-3, "{b:?} at {s}: {c:?}");
+                }
+            }
+        }
     }
 }

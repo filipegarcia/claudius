@@ -1,7 +1,9 @@
 //! [`FixtureHooksData`]: the page's data from memory, for the tests and the
 //! screenshots. It keeps the three settings scopes and every call; the
 //! list and the writes can be made to fail, and the list and add answers
-//! held back (to see "loading…" and "Saving…").
+//! held back (to see "loading…" and "Saving…", and a read for a root the
+//! page has left land late). A root can have scopes of its own (another
+//! root's settings files).
 
 use std::sync::{Arc, Mutex};
 
@@ -65,6 +67,8 @@ pub enum Gate {
 
 struct State {
     scopes: Vec<ScopedHooks>,
+    /// Roots whose read answers scopes of their own.
+    roots: Vec<(String, Vec<ScopedHooks>)>,
     list_error: Option<String>,
     add_reply: Option<Reply>,
     remove_reply: Option<Reply>,
@@ -114,6 +118,7 @@ impl FixtureHooksData {
                     .into_iter()
                     .map(|s| scoped(s, false, json!({})))
                     .collect(),
+                roots: Vec::new(),
                 list_error: None,
                 add_reply: None,
                 remove_reply: None,
@@ -202,6 +207,15 @@ impl FixtureHooksData {
         self.with(|s| s.scopes.clone())
     }
 
+    /// What a read for `cwd` answers from now on, in place of the shared
+    /// scopes (the writes keep changing the shared ones).
+    pub fn set_root_scopes(&self, cwd: &str, scopes: Vec<ScopedHooks>) {
+        self.with(|s| {
+            s.roots.retain(|(c, _)| c != cwd);
+            s.roots.push((cwd.to_owned(), scopes));
+        });
+    }
+
     /// Makes the list answer this error (`None`: answer again).
     pub fn fail_list(&self, e: Option<&str>) {
         self.with(|s| s.list_error = e.map(str::to_owned));
@@ -237,6 +251,18 @@ impl FixtureHooksData {
             go
         });
         for (_, tx) in senders {
+            let _ = tx.send(());
+        }
+    }
+
+    /// Lets only the latest held answer of `gate` through: the earlier ones
+    /// stay held, and the gate keeps holding (a newer reply landing first).
+    pub fn release_newest(&self, gate: Gate) {
+        let tx = self.with(|s| {
+            let i = s.held.iter().rposition(|(g, _)| *g == gate)?;
+            Some(s.held.remove(i).1)
+        });
+        if let Some(tx) = tx {
             let _ = tx.send(());
         }
     }
@@ -278,13 +304,18 @@ impl HooksData for FixtureHooksData {
                 cwd: cwd.to_owned(),
             })
         });
+        let cwd = cwd.to_owned();
         async move {
             if let Some(rx) = gate {
                 let _ = rx.await;
             }
             me.with(|s| match &s.list_error {
                 Some(e) => Err(e.clone()),
-                None => Ok(s.scopes.clone()),
+                None => Ok(s
+                    .roots
+                    .iter()
+                    .find(|(c, _)| *c == cwd)
+                    .map_or_else(|| s.scopes.clone(), |(_, own)| own.clone())),
             })
         }
         .boxed()

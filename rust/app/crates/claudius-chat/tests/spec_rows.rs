@@ -458,6 +458,84 @@ fn the_clamped_hook_reason_draws_chromium_s_three_lines() {
     assert_eq!(drawn(cx), Some(chromium));
 }
 
+/// U36c2e: the opened reason is laid out by the closed one's element,
+/// unclamped (`wrapped_text(..).pre_wrap()`): a Go trace at the reason's
+/// 410 px (golden `hook_reason_with_tabs_at_the_chat_width`) draws every
+/// line Chromium's unclamped twin has, its tab-indented paths set at
+/// Chromium's 8-column stop (50.4 px; GPUI's own text set them at
+/// CoreText's 28 px) and broken after a "-", not after a "/" (U36c2f).
+/// Closed, its first three lines, the third cut with "…".
+#[test]
+fn the_opened_hook_reason_sets_tabs_and_breaks_as_chromium() {
+    let golden: Value = serde_json::from_str(include_str!(
+        "../../claudius-gpui-theme/tests/fixtures/clamp_pre_wrap_golden.json"
+    ))
+    .unwrap();
+    let case = golden["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "hook_reason_with_tabs_at_the_chat_width")
+        .expect("the Go trace's case");
+    let stderr = case["text"].as_str().unwrap();
+    let lines: Vec<&str> = case["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            stderr[l["start"].as_u64().unwrap() as usize..l["end"].as_u64().unwrap() as usize]
+                .trim_end_matches('\n')
+        })
+        .collect();
+    assert_eq!(lines.len(), 8);
+    assert_eq!(lines[2], "\t/Users/me/projects/claudius-hooks/pre-tool-");
+    let mut app = app();
+    let (view, cx) = open(&mut app, &failed_hook(stderr));
+    let (uuid, _) = hook_pill(&view, cx);
+    let closed = format!(
+        "{}\n{}\n{}",
+        lines[0],
+        lines[1],
+        case["drawn_last_line"].as_str().unwrap()
+    );
+    let read = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let v = view.read(cx);
+            (v.drawn_hook_reason(&uuid), v.opened_hook_reason(&uuid))
+        })
+    };
+    let (shut, opened) = read(cx);
+    assert_eq!(shut, Some(closed.clone()));
+    assert!(opened.is_none(), "closed");
+    click_hook_toggle(cx);
+    let (shut, opened) = read(cx);
+    assert_eq!(shut, None, "opened");
+    let opened = opened.expect("the opened reason");
+    assert_eq!(opened.text().as_deref(), Some(lines.join("\n").as_str()));
+    assert_eq!(reason_text(cx).size.height, px(8. * 20.));
+    for (i, l) in lines.iter().enumerate() {
+        if l.starts_with('\t') {
+            let x = opened.x_for(i, 1).unwrap();
+            assert!((x - 50.4).abs() < 1e-3, "line {i}: {x}");
+        }
+    }
+    // The third line char by char, as Chromium set it.
+    let start = case["lines"][2]["start"].as_u64().unwrap() as usize;
+    for p in case["x"].as_array().unwrap() {
+        let (b, want) = (
+            p[0].as_u64().unwrap() as usize,
+            p[1].as_f64().unwrap() as f32,
+        );
+        let got = opened.x_for(2, b - start).unwrap();
+        assert!(
+            (got - want).abs() <= 1. / 32.,
+            "byte {b}: {got}, Chromium {want}"
+        );
+    }
+    click_hook_toggle(cx);
+    assert_eq!(read(cx).0, Some(closed));
+}
+
 /// A wheel turn of `dy` px over the opened reason.
 fn wheel_reason(cx: &mut VisualTestContext, dy: f32) {
     let at = bounds(cx, "hook-failure-reason-expanded").center();

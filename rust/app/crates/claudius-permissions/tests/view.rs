@@ -5,9 +5,9 @@
 //! "loading…", a failed save's banner through the rollback read, the
 //! scope toggle and file buttons, the Auto mode tab (its read, typing and
 //! blur, Keep built-in rules, classify-all-shell, the reset confirm), the
-//! recent denials, the error state, the Chat link, the unmount, and the
-//! header and its scope toggle on the TS's lines (U13g5). macOS (the
-//! CoreText text system).
+//! recent denials, the error state, the Chat link, the unmount, a new root
+//! under the page (U21p6i2), and the header and its scope toggle on the
+//! TS's lines (U13g5). macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -17,10 +17,10 @@ use claudius_gpui_theme::ThemeName;
 use claudius_permissions::PermissionsData;
 use claudius_permissions::data::{Delta, Save, SaveReply};
 use claudius_permissions::fixture::{
-    Call, DEMO_CWD, DEMO_SESSION, FixturePermissionsData, Gate, demo_route,
+    Call, DEMO_CWD, DEMO_SESSION, DEMO_WORKSPACE, FixturePermissionsData, Gate, demo_route,
 };
 use claudius_permissions::page::PermissionsPage;
-use claudius_permissions::types::{Flag, IaScope, RuleKind, Scope, Section, Tab};
+use claudius_permissions::types::{Flag, IaScope, RecentDenial, RuleKind, Scope, Section, Tab};
 use claudius_permissions::view::{PermissionsEvent, PermissionsScreen, RouteInfo};
 use gpui::{
     AppContext as _, Entity, Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
@@ -802,6 +802,186 @@ fn another_workspace_over_the_same_root_is_a_new_page() {
 
 /// A second workspace over the demo workspace's root.
 const TWIN_WORKSPACE: &str = "wks_00000000a7e2";
+
+/// The demo workspace's root, moved by another client (U21p6i2), and moved
+/// again.
+const MOVED_CWD: &str = "/Users/demo/projects/claudius";
+const NEWER_CWD: &str = "/Users/demo/projects/claudius-2";
+/// Live sessions over those roots.
+const MOVED_SESSION: &str = "9b41d7e3-moved";
+const NEWER_SESSION: &str = "c2e8a150-newer";
+
+/// The demo workspace over `cwd`.
+fn moved_route(cwd: &str) -> RouteInfo {
+    RouteInfo {
+        workspace: DEMO_WORKSPACE.into(),
+        cwd: cwd.into(),
+    }
+}
+
+fn one_denial(tool: &str) -> Vec<RecentDenial> {
+    vec![RecentDenial {
+        tool_name: tool.into(),
+        reason_type: "auto_deny".into(),
+        at: Some(1_796_000_000_000.),
+    }]
+}
+
+impl Ui {
+    fn session(&mut self) -> Option<String> {
+        self.page(|p| p.session_id.clone())
+    }
+
+    fn newest_denial(&mut self) -> String {
+        self.page(|p| p.denials_newest_first()[0].tool_name.clone())
+    }
+}
+
+/// The same workspace over a new root keeps its page (U21p6i2): another
+/// client's save or another window's move changes the `rootPath`, and the
+/// TS's page stays mounted once `useWorkspaces`' re-read lands
+/// (useWorkspaces.ts:119-136; `WorkspaceIdGuard` keeps a known id's
+/// children, WorkspaceRedirects.tsx:150-152). Only its `[cwd]` effect runs
+/// again, the session lookup (page.tsx:64-79): the rules
+/// (usePermissions.ts:41-98) and the Auto mode list (useAutoMode.ts:23-44)
+/// aren't keyed on the cwd. The scope, the tab, Auto mode's typed list and
+/// dragged height, a typed rule and the scroll stay; another session's
+/// denials are read, the same session's (a root moved with its sessions)
+/// aren't.
+#[test]
+fn the_same_workspace_over_a_new_root_keeps_the_page() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    // The Account side's Auto mode tab, a list typed and a corner dragged.
+    ui.click("permissions-scope-account");
+    ui.click("permissions-tab-auto-mode");
+    ui.drag_by("auto-mode-environment-resize", 40.);
+    ui.act(|p| p.edit_section(Section::Allow, "Reading the repo"));
+    let allow_draft = |ui: &mut Ui| {
+        ui.page(|p| {
+            p.auto
+                .as_ref()
+                .map(|a| a.section(Section::Allow).draft.clone())
+        })
+    };
+
+    // The root moves, to a folder with another live session.
+    ui.data
+        .set_sessions(vec![(MOVED_SESSION.into(), MOVED_CWD.into())]);
+    ui.data.set_denials(MOVED_SESSION, one_denial("Glob"));
+    ui.data.clear_calls();
+    ui.sync(Some(moved_route(MOVED_CWD)));
+    assert_eq!(
+        ui.data.calls(),
+        [
+            Call::Sessions {
+                cwd: MOVED_CWD.into()
+            },
+            Call::Denials {
+                session_id: MOVED_SESSION.into()
+            }
+        ]
+    );
+    assert_eq!(ui.page(|p| p.cwd().to_owned()), MOVED_CWD);
+    assert_eq!(
+        ui.page(|p| (p.ia_scope, p.scope, p.tab)),
+        (IaScope::Account, Scope::User, Tab::AutoMode)
+    );
+    assert_eq!(ui.page(|p| p.auto.as_ref().map(|a| a.generation)), Some(1));
+    assert_eq!(allow_draft(&mut ui).as_deref(), Some("Reading the repo"));
+    assert_eq!(ui.height("auto-mode-environment"), 120.);
+    assert!(!ui.drawn("permissions-loading"));
+    // The Rules tab shows the new session's denial.
+    ui.click("permissions-tab-rules");
+    assert_eq!(ui.session().as_deref(), Some(MOVED_SESSION));
+    assert_eq!(ui.newest_denial(), "Glob");
+    assert!(ui.drawn("recent-denial-entry-0") && !ui.drawn("recent-denial-entry-1"));
+
+    // In a short window: a typed rule, the body scrolled.
+    ui.cx.simulate_resize(size(px(1280.), px(300.)));
+    ui.settle();
+    ui.act(|p| p.set_draft(RuleKind::Deny, "Bash(rm *)"));
+    let top = |ui: &mut Ui| ui.cx.debug_bounds("permissions-syntax").unwrap().origin.y;
+    let fresh = top(&mut ui);
+    ui.wheel(-120.);
+    ui.wheel(-120.);
+    let scrolled = top(&mut ui);
+    assert!(scrolled < fresh - px(100.), "{scrolled:?} from {fresh:?}");
+
+    // Moved again, with its session: the same session, no denials read.
+    ui.data
+        .set_sessions(vec![(MOVED_SESSION.into(), NEWER_CWD.into())]);
+    ui.data.clear_calls();
+    ui.sync(Some(moved_route(NEWER_CWD)));
+    assert_eq!(
+        ui.data.calls(),
+        [Call::Sessions {
+            cwd: NEWER_CWD.into()
+        }]
+    );
+    assert_eq!(top(&mut ui), scrolled);
+    assert_eq!(
+        ui.page(|p| p.draft(RuleKind::Deny).to_owned()),
+        "Bash(rm *)"
+    );
+    assert_eq!(ui.newest_denial(), "Glob");
+    // The frames of the moved page keep it and read nothing.
+    ui.sync(Some(moved_route(NEWER_CWD)));
+    assert_eq!(ui.data.calls().len(), 1);
+    assert_eq!(top(&mut ui), scrolled);
+    assert_eq!(ui.page(|p| p.ia_scope), IaScope::Account);
+}
+
+/// A session lookup for a root the page has left is dropped (U21p6i2): the
+/// TS's `[cwd]` effect sets `cancelled` on the lookup in flight
+/// (page.tsx:68, :72, :78). Here the root moves twice before either lookup
+/// lands, and the first lands last. Until a lookup lands the demo session's
+/// denials stay (the TS keeps `sessionId` until `setSessionId`).
+#[test]
+fn a_lookup_for_a_root_the_page_left_is_dropped() {
+    let mut app = app();
+    let data = FixturePermissionsData::demo();
+    data.set_sessions(vec![
+        (DEMO_SESSION.into(), DEMO_CWD.into()),
+        (MOVED_SESSION.into(), MOVED_CWD.into()),
+        (NEWER_SESSION.into(), NEWER_CWD.into()),
+    ]);
+    data.set_denials(MOVED_SESSION, one_denial("Glob"));
+    data.set_denials(NEWER_SESSION, one_denial("Grep"));
+    let mut ui = open(&mut app, data);
+    ui.data.hold(Gate::Sessions);
+    ui.data.clear_calls();
+    ui.sync(Some(moved_route(MOVED_CWD)));
+    ui.sync(Some(moved_route(NEWER_CWD)));
+    let lookups = [
+        Call::Sessions {
+            cwd: MOVED_CWD.into(),
+        },
+        Call::Sessions {
+            cwd: NEWER_CWD.into(),
+        },
+    ];
+    assert_eq!(ui.data.calls(), lookups);
+    assert_eq!(ui.session().as_deref(), Some(DEMO_SESSION));
+    assert!(ui.drawn("recent-denial-entry-2"));
+
+    // The newer root's lookup lands first: its session's denial.
+    ui.data.release_newest(Gate::Sessions);
+    ui.settle();
+    assert_eq!(ui.session().as_deref(), Some(NEWER_SESSION));
+    assert_eq!(ui.newest_denial(), "Grep");
+    // The first root's, late, is dropped: no read of its denials.
+    ui.data.release(Gate::Sessions);
+    ui.settle();
+    assert_eq!(ui.session().as_deref(), Some(NEWER_SESSION));
+    assert_eq!(ui.newest_denial(), "Grep");
+    let mut all = lookups.to_vec();
+    all.push(Call::Denials {
+        session_id: NEWER_SESSION.into(),
+    });
+    assert_eq!(ui.data.calls(), all);
+    assert!(ui.drawn("recent-denial-entry-0") && !ui.drawn("recent-denial-entry-1"));
+}
 
 #[test]
 fn a_narrow_window_stacks_the_columns() {
