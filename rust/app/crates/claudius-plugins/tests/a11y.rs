@@ -16,7 +16,8 @@ use claudius_gpui_theme::ThemeName;
 use claudius_plugins::PluginsData;
 use claudius_plugins::data::Reply;
 use claudius_plugins::fixture::{
-    Call, DEMO_CWD, DEMO_HOME, DEMO_SESSION, FixturePluginsData, extra_view, installed, source_view,
+    Call, DEMO_CWD, DEMO_HOME, DEMO_SESSION, FixturePluginsData, entry, extra_view, installed,
+    source_view,
 };
 use claudius_plugins::marketplaces::{Op, Policy};
 use claudius_plugins::page::PluginsPage;
@@ -781,4 +782,254 @@ fn an_option_s_field_is_named_by_its_label() {
     assert_eq!(names.len(), before + 2);
     assert!(names.contains(&"API token".to_owned()), "{names:?}");
     assert!(names.contains(&"Retries".to_owned()), "{names:?}");
+}
+
+// ---- U22k2d1: the body and the catalog's list follow Tab's focus --------------
+
+impl Ui {
+    fn bounds(&mut self, selector: &str) -> gpui::Bounds<gpui::Pixels> {
+        self.cx
+            .debug_bounds(sel(selector))
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+    }
+
+    /// A window that ends just above what `selector` draws (measured in
+    /// the tall one): it starts below the body's fold.
+    fn cut_above(&mut self, selector: &str) {
+        let top = self.bounds(selector).top();
+        self.cx.simulate_resize(size(px(1280.), top - px(8.)));
+        self.settle();
+        assert!(self.below("plugins-body", selector), "below the fold");
+    }
+
+    /// Whether what `selector` draws starts below `area`'s end.
+    fn below(&mut self, area: &str, selector: &str) -> bool {
+        let a = self.bounds(area);
+        self.bounds(selector).top() > a.bottom()
+    }
+
+    /// Whether what `selector` draws ends at `area`'s end: shown by the
+    /// least scroll from below.
+    fn shown_at_end(&mut self, area: &str, selector: &str) -> bool {
+        let a = self.bounds(area);
+        self.bounds(selector).bottom() == a.bottom()
+    }
+
+    /// Tab `n` times without a release (Root's Tab moves the focus on the
+    /// press; nothing is scrolled), then once more, pressed and released.
+    fn tab_then_press(&mut self, n: usize) {
+        self.tab(n);
+        self.press("tab");
+    }
+
+    /// The wheel over the body's left margin (beside the column, so no
+    /// field takes it): `dy > 0` scrolls towards its start.
+    fn wheel(&mut self, dy: f32) {
+        let a = self.bounds("plugins-body");
+        self.cx.simulate_event(gpui::ScrollEvent {
+            position: gpui::point(a.left() + px(4.), a.center().y),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(dy))),
+            modifiers: Modifiers::default(),
+            touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
+        });
+        self.settle();
+    }
+
+    fn text(&mut self, field: Field) -> String {
+        let screen = self.screen.clone();
+        self.cx
+            .read(|cx| screen.read(cx).text(field, cx))
+            .expect("the inputs")
+    }
+}
+
+/// One extra marketplace: from the top of the page (no session, no
+/// catalog entries) 1 Chat, 2 Refresh, 3-5 the scope tabs, 6-7 the install
+/// fields, 8 its Refresh, 9 "What can I install?", 10 the catalog's
+/// Refresh, 11 its search, 12 "all", 13 the marketplace's Remove, 14 the
+/// add form's name, 15 its select, 16 its source (Add is `disabled`).
+fn one_market() -> FixturePluginsData {
+    let f = FixturePluginsData::empty();
+    f.edit_scope(Scope::User, |s| {
+        s.extra_known_marketplaces =
+            vec![extra_view("acme-tools", "github", "acme/claude-plugins")];
+    });
+    f
+}
+
+/// page.tsx:192's `overflow-y-auto` body: the marketplace's Remove (the
+/// 13th stop), below the fold, comes into view by its end when Tab
+/// reaches it, and is the control Enter then presses.
+#[test]
+fn tab_scrolls_the_focused_control_into_the_body() {
+    let mut app = app();
+    let mut ui = open(&mut app, one_market());
+    ui.cut_above("marketplace-remove-0");
+    ui.tab(12);
+    assert!(ui.below("plugins-body", "marketplace-remove-0"));
+    ui.press("tab");
+    assert!(ui.shown_at_end("plugins-body", "marketplace-remove-0"));
+    ui.data.clear_calls();
+    ui.press("enter");
+    assert_eq!(
+        ui.data.calls().first(),
+        Some(&Call::Marketplace {
+            scope: Scope::User,
+            cwd: DEMO_CWD.into(),
+            op: Op::RemoveExtra {
+                name: "acme-tools".into(),
+            },
+        }),
+        "the Remove Tab focused"
+    );
+}
+
+/// The install form's two fields (page.tsx:359, :366, in their frames;
+/// the 6th and 7th stops, on one line): each, below the fold, comes into
+/// view by its end when Tab reaches it, and takes what is typed.
+#[test]
+fn tab_scrolls_the_install_form_s_fields_into_the_body() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePluginsData::empty());
+    ui.cut_above("plugin-install-input");
+    ui.tab_then_press(5);
+    assert!(ui.shown_at_end("plugins-body", "plugin-install-input"));
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(ui.text(Field::Ref), "x", "the field Tab focused");
+    // The line back below the fold: the next field shows itself.
+    ui.wheel(60.);
+    assert!(ui.below("plugins-body", "plugin-install-marketplace-source"));
+    ui.press("tab");
+    assert!(ui.shown_at_end("plugins-body", "plugin-install-marketplace-source"));
+    ui.cx.simulate_input("y");
+    ui.settle();
+    assert_eq!(ui.text(Field::Source), "y", "the field Tab focused");
+    assert_eq!(ui.text(Field::Ref), "x");
+}
+
+/// The catalog's search (page.tsx:518, the 11th stop): the same.
+#[test]
+fn tab_scrolls_the_catalog_search_into_the_body() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePluginsData::empty());
+    ui.cut_above("plugin-catalog-search");
+    ui.tab_then_press(10);
+    assert!(ui.shown_at_end("plugins-body", "plugin-catalog-search"));
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(ui.text(Field::Search), "x", "the field Tab focused");
+    assert_eq!(ui.text(Field::Ref), "");
+}
+
+/// The marketplace add form's name and source (page.tsx:1199, :1215, the
+/// 14th and 16th stops, on one line): the same, each.
+#[test]
+fn tab_scrolls_the_marketplace_form_s_fields_into_the_body() {
+    let mut app = app();
+    let mut ui = open(&mut app, one_market());
+    ui.cut_above("marketplace-name-input");
+    ui.tab_then_press(13);
+    assert!(ui.shown_at_end("plugins-body", "marketplace-name-input"));
+    ui.cx.simulate_input("tools");
+    ui.settle();
+    assert_eq!(ui.text(Field::MarketName), "tools", "the field Tab focused");
+    // The line back below the fold; the select between them is passed
+    // without a release.
+    ui.wheel(60.);
+    assert!(ui.below("plugins-body", "marketplace-source-input"));
+    ui.tab_then_press(1);
+    assert!(ui.shown_at_end("plugins-body", "marketplace-source-input"));
+    ui.cx.simulate_input("someone/repo");
+    ui.settle();
+    assert_eq!(
+        ui.text(Field::MarketRef),
+        "someone/repo",
+        "the field Tab focused"
+    );
+    assert_eq!(ui.text(Field::MarketName), "tools");
+}
+
+/// An installed plugin's text option (page.tsx:1010, in its frame): from
+/// the row's head, its "enabled here" box and then the field, below the
+/// fold until Tab reaches it, then in view by its end; it takes what is
+/// typed.
+#[test]
+fn tab_scrolls_the_focused_option_field_into_the_body() {
+    let mut app = app();
+    let data = optbot(json!([
+        {"name": "token", "type": "string", "title": "API token"}
+    ]));
+    let mut ui = open(&mut app, data);
+    ui.click("plugin-row-head-optbot@test-mkt");
+    let opt = option_selector("optbot@test-mkt", "token");
+    ui.cut_above(&opt);
+    ui.tab_then_press(1);
+    assert!(ui.shown_at_end("plugins-body", &opt));
+    ui.cx.simulate_input("x");
+    ui.settle();
+    let screen = ui.screen.clone();
+    let text = ui
+        .cx
+        .read(|cx| screen.read(cx).option_text("optbot@test-mkt", "token", cx));
+    assert_eq!(text.as_deref(), Some("x"), "the field Tab focused");
+}
+
+/// page.tsx:563's `max-h-[480px] overflow-y-auto` catalog list, in a
+/// window that shows all of it: the last entry's Install, below the
+/// list's fold, comes into view in the list by its end when Tab reaches
+/// it, and is the button Enter then presses.
+#[test]
+fn tab_scrolls_the_focused_install_into_the_catalog_list() {
+    let mut app = app();
+    let data = FixturePluginsData::demo();
+    data.set_available(
+        (0..30)
+            .map(|i| entry("acme-tools", &format!("p{i:02}"), Some("development")))
+            .collect(),
+    );
+    let mut ui = open(&mut app, data);
+    let list = "plugin-catalog-list";
+    let id = ui
+        .cx
+        .update(|window, _| probe::all(window))
+        .iter()
+        .filter(|s| {
+            s.path
+                .last()
+                .is_some_and(|id| id.starts_with("plugin-catalog-install-"))
+        })
+        .max_by(|a, b| {
+            let top = |s: &probe::Snapshot| f32::from(s.bounds.unwrap().top());
+            top(a).total_cmp(&top(b))
+        })
+        .and_then(|s| s.path.last().cloned())
+        .expect("an Install");
+    let body = ui.bounds("plugins-body");
+    assert!(ui.bounds(list).bottom() < body.bottom(), "the list shows");
+    assert!(ui.below(list, &id), "below the list's fold");
+    // From the first stop (nothing is focused yet), Tab, pressed and
+    // released, until it ends at the list's end; until then it stays
+    // below.
+    ui.tab(1);
+    let mut steps = 0;
+    while !ui.shown_at_end(list, &id) {
+        assert!(ui.below(list, &id), "step {steps}: above?");
+        assert!(steps < 120, "never came into view");
+        ui.press("tab");
+        steps += 1;
+    }
+    assert!(steps > 0);
+    let r = id.trim_start_matches("plugin-catalog-install-").to_owned();
+    ui.data.clear_calls();
+    ui.press("enter");
+    assert_eq!(
+        ui.data.calls(),
+        [Call::Install {
+            session_id: DEMO_SESSION.into(),
+            text: format!("/plugin install {r}"),
+        }],
+        "the Install Tab focused"
+    );
 }

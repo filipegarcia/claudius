@@ -2,9 +2,7 @@
 //! list and its "+" (CommunityChat.tsx:254-327), `DMThread` in place of the
 //! room's column, and `NewDMModal`.
 
-use claudius_a11y::{
-    A11yExt as _, A11yExtra, FocusScroll as _, FocusScrolled, Pressable as _, Role, tab_leaves,
-};
+use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, tab_leaves};
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -256,17 +254,13 @@ impl CommunityScreen {
         peer: &str,
         c: &Colors,
         cx: &mut Context<Self>,
-    ) -> A11yExtra<Stateful<Div>> {
-        // Follow new DMs at the bottom unless scrolled up (DMThread.tsx:39).
-        if self.dm_check_intent {
-            self.dm_check_intent = false;
-            let max = self.dm_scroll.max_offset().y;
-            let off = -self.dm_scroll.offset().y;
-            self.dm_follow = f32::from(max - off) < 80.;
+    ) -> super::stick::List {
+        // DMThread.tsx:39-62, as the channel's list (U16a1): a thread that
+        // opens follows its bottom; another peer keeps the mounted thread.
+        if !self.drawn.dm {
+            self.dm_stick.reset();
         }
-        if self.dm_follow {
-            self.dm_scroll.scroll_to_bottom();
-        }
+        self.drawing.dm = true;
         let muted = h(c.muted);
         let fg = h(c.foreground);
         let panel_2 = h(c.panel_2);
@@ -323,27 +317,17 @@ impl CommunityScreen {
             }
             content = content.child(rows);
         }
-        hit("community-dm-messages")
+        let list = hit("community-dm-messages")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
             .px(px(16.))
             .py(px(12.))
-            .on_scroll(cx.listener(|this, _, _, cx| {
-                this.dm_check_intent = true;
-                cx.notify();
-            }))
             // As the channel's list (U22k2, U22k2a): a control Tab focuses
-            // is scrolled into view, and the thread keeps following its
-            // bottom only when that is where the reveal left it.
+            // is scrolled into view, a `scroll` event the stick reads too.
             .scroll_focus_into_view(&self.dm_scroll)
-            .on_focus_scroll(cx.listener(|this, _: &FocusScrolled, _, cx| {
-                let left = this.dm_scroll.max_offset().y + this.dm_scroll.offset().y;
-                this.dm_follow = f32::from(left) < 1.;
-                this.dm_check_intent = false;
-                cx.notify();
-            }))
-            .child(content)
+            .child(self.dm_stick.content(content));
+        self.dm_stick.list(&self.dm_scroll, list)
     }
 
     /// `DMRow`: own DMs to the right, a deleted one dashed with "deleted".

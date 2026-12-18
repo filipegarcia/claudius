@@ -1523,8 +1523,8 @@ fn sidenav_reorder() {
 }
 
 /// "saved navOrder is honored on reload" (sidenav-reorder.spec.ts:20-114).
-/// The spec leaves the drag itself out, and the native rail has none yet
-/// (U21h3).
+/// The spec leaves the drag itself out; `nav_drag.rs` drives the native
+/// one over the fixture (U21h3).
 fn sidenav_reorder_flow() {
     let w = world_env(test_bins::fake_claude(), &["claudius"], false, &[]);
     let seeded = w.workspaces[0].id.clone();

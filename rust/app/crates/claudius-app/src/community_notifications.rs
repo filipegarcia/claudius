@@ -6,7 +6,11 @@
 //! - it is made on the first frame, over the shell's `localStorage`, and
 //!   told each frame what the page knows: the consent in the store, and
 //!   while `CommunityChat` is mounted its nick and the room and DM peer in
-//!   view (none while the window is hidden, `document.hidden`);
+//!   view (none while the window is hidden, `document.hidden`). The window
+//!   hidden or shown is told at once, without a frame: macOS draws no
+//!   frame for a hidden window (it stops its display link), where the
+//!   TS's `visibilitychange` listeners run anyway (CommunityChat.tsx:81-115,
+//!   U16c1);
 //! - its counts go to the Community page (the rooms' and the DM rows'
 //!   badges, the header's bell) and to the rail's Community tile
 //!   (`community-notification-badge`, "Community (N unread)");
@@ -35,6 +39,8 @@ use crate::shell::Shell;
 pub(crate) struct CommunityNotificationsSlot {
     data: Option<Arc<dyn CommunityData>>,
     notifier: Option<(Entity<CommunityNotifier>, Vec<Subscription>)>,
+    /// `Shell::window_hidden` as last told the notifier.
+    told_hidden: bool,
 }
 
 impl Shell {
@@ -47,7 +53,7 @@ impl Shell {
     ) {
         self.community_notifications = CommunityNotificationsSlot {
             data: Some(data),
-            notifier: None,
+            ..Default::default()
         };
         cx.notify();
     }
@@ -122,10 +128,20 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         None => {
             let local = NotifyLocal::read(|k| shell.store.get(k).map(str::to_owned));
             let notifier = cx.new(|cx| CommunityNotifier::new(data, local, cx));
+            let shell_entity = cx.entity();
             let subs = vec![
                 cx.observe(&notifier, |_, _, cx| cx.notify()),
                 cx.subscribe(&notifier, |this: &mut Shell, _, ev: &NotifierEvent, cx| {
                     on_event(this, ev, cx)
+                }),
+                // The window hidden or shown (`Shell::set_window_hidden`
+                // notifies): told now, not on the next frame, which a
+                // hidden window doesn't get (the module docs). Weak both
+                // ways, unlike `observe_self`.
+                cx.observe(&shell_entity, |this: &mut Shell, _, cx| {
+                    if this.community_notifications.told_hidden != this.window_hidden {
+                        sync(this, cx);
+                    }
                 }),
             ];
             shell.community_notifications.notifier = Some((notifier.clone(), subs));
@@ -134,6 +150,7 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     };
     let consent = Consent::parse(shell.store.get(LS_CONSENT));
     let visible = !shell.window_hidden;
+    shell.community_notifications.told_hidden = shell.window_hidden;
     let screen = shell.community_screen();
     let chat = screen.as_ref().and_then(|s| {
         let page = s.read(cx).page()?;

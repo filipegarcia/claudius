@@ -15,7 +15,7 @@ use claudius_permissions::PermissionsData;
 use claudius_permissions::data::{Save, SaveReply};
 use claudius_permissions::fixture::{Call, DEMO_CWD, FixturePermissionsData, Gate};
 use claudius_permissions::page::PermissionsPage;
-use claudius_permissions::types::{Flag, IaScope, RuleKind, Scope, Tab};
+use claudius_permissions::types::{Flag, IaScope, RuleKind, Scope, Section, Tab};
 use claudius_permissions::view::{PermissionsEvent, PermissionsScreen};
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
@@ -694,4 +694,109 @@ fn tab_laps_the_ring_both_ways_through_the_auto_mode_textareas() {
     let back = ui.lap("shift-tab");
     assert_mirrored(&forth, &back);
     assert!(ui.saves().is_empty(), "neither key wrote a rule");
+}
+
+// ---- U22k2d1: the page's body follows Tab's focus -----------------------------
+
+impl Ui {
+    fn bounds(&mut self, selector: &str) -> gpui::Bounds<gpui::Pixels> {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+    }
+
+    /// A window `width` wide (under `lg`, so the rule columns stack, as
+    /// in a narrow browser) that ends just above what `selector` draws,
+    /// measured in a tall one: it starts below the body's fold.
+    fn cut_above(&mut self, width: f32, selector: &str) {
+        self.cx.simulate_resize(size(px(width), px(1400.)));
+        self.settle();
+        let top = self.bounds(selector).top();
+        self.cx.simulate_resize(size(px(width), top - px(8.)));
+        self.settle();
+        let area = self.bounds("permissions-scroll");
+        assert!(
+            self.bounds(selector).top() > area.bottom(),
+            "below the fold"
+        );
+    }
+
+    /// Tab, pressed and released, until what `selector` draws has its end
+    /// at the body's end: how many it took. Until then it stays below.
+    fn tab_until_shown(&mut self, selector: &str) -> usize {
+        let mut steps = 0;
+        loop {
+            let area = self.bounds("permissions-scroll");
+            let b = self.bounds(selector);
+            if b.bottom() == area.bottom() {
+                return steps;
+            }
+            assert!(b.bottom() > area.bottom(), "step {steps}: above the end?");
+            assert!(steps < 80, "never came into view");
+            self.press("tab");
+            steps += 1;
+        }
+    }
+}
+
+/// page.tsx:142's `overflow-y-auto` body: the last deny rule's Remove,
+/// below the fold, comes into view by its end when Tab reaches it, and is
+/// the control Enter then presses.
+#[test]
+fn tab_scrolls_the_focused_control_into_the_body() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    let last = ui.page(|p| p.list(RuleKind::Deny).last().cloned().expect("a deny rule"));
+    let id = format!(
+        "permission-rule-remove-deny-{}",
+        ui.page(|p| p.list(RuleKind::Deny).len()) - 1
+    );
+    ui.cut_above(800., &id);
+    assert!(ui.tab_until_shown(&id) > 0);
+    ui.press("enter");
+    assert!(
+        !ui.page(|p| p.list(RuleKind::Deny).contains(&last)),
+        "the Remove Tab focused"
+    );
+}
+
+/// The deny column's "add rule" field (page.tsx:646, in its frame): the
+/// same, and it takes what is typed.
+#[test]
+fn tab_scrolls_the_focused_rule_field_into_the_body() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.cut_above(800., "permission-rule-input-deny");
+    assert!(ui.tab_until_shown("permission-rule-input-deny") > 0);
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(ui.page(|p| p.draft(RuleKind::Deny).to_owned()), "x");
+    assert_eq!(ui.page(|p| p.draft(RuleKind::Allow).to_owned()), "");
+    assert_eq!(ui.page(|p| p.draft(RuleKind::Ask).to_owned()), "");
+}
+
+/// The auto-mode tab's last textarea (page.tsx:516, "Hard deny"): the
+/// same, and it takes what is typed.
+#[test]
+fn tab_scrolls_the_focused_auto_mode_textarea_into_the_body() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+    ui.click("permissions-scope-account");
+    ui.click("permissions-tab-auto-mode");
+    ui.cut_above(1280., "auto-mode-hard-deny");
+    assert!(ui.tab_until_shown("auto-mode-hard-deny") > 0);
+    let before = ui.page(|p| {
+        let a = p.auto.as_ref().expect("the auto-mode tab");
+        Section::ALL.map(|s| a.section(s).draft.clone())
+    });
+    ui.cx.simulate_input("x");
+    ui.settle();
+    let after = ui.page(|p| {
+        let a = p.auto.as_ref().expect("the auto-mode tab");
+        Section::ALL.map(|s| a.section(s).draft.clone())
+    });
+    assert_eq!(after[3].len(), before[3].len() + 1, "the field Tab focused");
+    assert!(after[3].contains('x'));
+    assert_eq!(after[..3], before[..3]);
 }

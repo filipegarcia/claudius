@@ -4,8 +4,9 @@
 //! refusal) and the read-only notices, the resolved view, the scope
 //! toggle, the auto-memory and rule files (open, edit, save, create with
 //! its derived filename, the rule name hint, delete and its confirm), the
-//! type selects with the browser's keys, the search, and the Chat link.
-//! macOS (the CoreText text system).
+//! type selects with the browser's keys, the search, and the Chat link;
+//! a long raw file scrolling in its view (U22k2d1a) and every kind of
+//! field at the TS's size (U13f4). macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -736,4 +737,327 @@ fn the_chat_link_navigates_home() {
         *ui.events.lock().unwrap(),
         vec![MemoryEvent::Navigate("/".into())]
     );
+}
+
+// ---- U22k2d1a: a long raw file scrolls in its view ---------------------------
+
+impl Ui {
+    fn bounds(&mut self, selector: &str) -> gpui::Bounds<gpui::Pixels> {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+    }
+
+    /// A wheel turn of `dy` px over what `selector` draws.
+    fn wheel(&mut self, selector: &str, dy: f32) {
+        let at = self.bounds(selector).center();
+        self.cx.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(dy))),
+            modifiers: Modifiers::default(),
+            touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
+        });
+        self.settle();
+    }
+}
+
+/// page.tsx:616-625: a memory file without frontmatter shows its raw text
+/// in a `<pre className="overflow-x-auto p-3 …">` under the amber notice,
+/// in a `flex h-full flex-col` box. `overflow-x: auto` makes the `<pre>`'s
+/// overflow-y `auto` too, so it is a scroll container: as a flex item its
+/// least height is 0, it shrinks to what the notice leaves of the pane, and
+/// a long file scrolls inside it while the notice and the pane stay put
+/// (Chromium: the pane's `scrollHeight` is its height, the `<pre>`'s
+/// `scrollTop` runs to its end). It holds no Tab stop.
+#[test]
+fn a_long_raw_file_scrolls_to_its_end_under_the_notice() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let raw: String = (1..=80)
+        .map(|i| format!("Raw line {i} of a long note.\n"))
+        .collect();
+    data.put_file(Kind::Auto, "notes.md", &raw, 1.0);
+    let mut ui = open(&mut app, data);
+    ui.click("auto-row-notes.md");
+    let pane = ui.bounds("auto-detail");
+    let view = ui.bounds("auto-edit-unparsed");
+    let pre = ui.bounds("auto-edit-raw");
+    // `h-full`: the view is the pane; the `<pre>` takes what the notice
+    // leaves, down to the pane's end.
+    assert_eq!(view, pane);
+    assert!(pre.top() > view.top() + px(20.), "the notice above it");
+    assert_eq!(pre.bottom(), pane.bottom());
+    // `p-3`: the text starts 12 px in, and runs past the end.
+    let text = ui.bounds("auto-edit-raw-text");
+    assert_eq!(text.top(), pre.top() + px(12.));
+    assert!(text.bottom() > pre.bottom() + px(400.), "a long file");
+    let height = text.size.height;
+
+    // A wheel over it turns it to its end: the last line 12 px above the
+    // `<pre>`'s end. The notice, the view and the pane don't move.
+    ui.wheel("auto-edit-raw", -100_000.);
+    let end = ui.bounds("auto-edit-raw-text");
+    assert_eq!(end.bottom(), pre.bottom() - px(12.));
+    assert_eq!(end.size.height, height);
+    assert_eq!(ui.bounds("auto-edit-raw"), pre);
+    assert_eq!(ui.bounds("auto-edit-unparsed"), view);
+    assert_eq!(ui.bounds("auto-detail"), pane);
+
+    // And back to its start.
+    ui.wheel("auto-edit-raw", 100_000.);
+    assert_eq!(ui.bounds("auto-edit-raw-text").top(), pre.top() + px(12.));
+}
+
+// ---- U13f4: the fields at the TS's size ---------------------------------------
+
+/// How wide `text` shapes at `size` in `family` (CoreText, the bundled
+/// faces).
+fn shaped_width(ui: &mut Ui, family: &'static str, size: f32, text: &str) -> f32 {
+    let text: gpui::SharedString = text.to_owned().into();
+    ui.cx.update(|window, _| {
+        let run = gpui::TextRun {
+            len: text.len(),
+            font: gpui::font(family),
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        f32::from(
+            window
+                .text_system()
+                .shape_line(text.clone(), px(size), &[run], None)
+                .width(),
+        )
+    })
+}
+
+/// A field as the TS draws it: its box, and its text's size, line and
+/// place in the box.
+struct Want {
+    slot: Slot,
+    selector: &'static str,
+    /// The box's height (`None`: it grows with the page).
+    height: Option<f32>,
+    /// The text's size and line.
+    text: f32,
+    line: f32,
+    /// Where the text starts in the box: the border, the padding.
+    inset: (f32, f32),
+    mono: bool,
+}
+
+impl Ui {
+    /// `want.slot` typed into, and drawn as `want` says.
+    #[track_caller]
+    fn assert_field(&mut self, want: &Want, text: &str) {
+        let slot = want.slot;
+        self.type_into(slot, text);
+        assert_eq!(self.field(slot).as_deref(), Some(text), "{slot:?}");
+        let frame = self.bounds(want.selector);
+        let screen = self.screen.clone();
+        let (line, drawn) = self
+            .cx
+            .read(|cx| screen.read(cx).field_text_layout(slot, cx))
+            .unwrap_or_else(|| panic!("{slot:?} isn't laid out"));
+        match want.height {
+            Some(hh) => assert_eq!(frame.size.height, px(hh), "{slot:?}"),
+            // `min-h-[200px] flex-1`.
+            None => assert!(frame.size.height >= px(200.), "{slot:?}"),
+        }
+        // The editor fills its box between the padding above and below (a
+        // textarea scrolls its text in all of it).
+        let editors: Vec<_> = self
+            .cx
+            .update(|window, _| claudius_a11y::probe::fields(window))
+            .into_iter()
+            .filter(|f| frame.contains(&f.bounds.center()))
+            .collect();
+        assert_eq!(editors.len(), 1, "{slot:?}");
+        let editor = editors[0].bounds;
+        assert_eq!(editor.top() - frame.top(), px(want.inset.1), "{slot:?}");
+        assert_eq!(
+            frame.bottom() - editor.bottom(),
+            px(want.inset.1),
+            "{slot:?}"
+        );
+        // As far from the box's left as from its right, but the search's
+        // `pl-8` is 4 px more than its `pr-7`.
+        let skew = if slot == Slot::Search { 4. } else { 0. };
+        assert_eq!(
+            (editor.left() - frame.left()) - (frame.right() - editor.right()),
+            px(skew),
+            "{slot:?}"
+        );
+        assert_eq!(line, px(want.line), "{slot:?}");
+        assert_eq!(drawn.size.height, px(want.line), "{slot:?}");
+        assert_eq!(
+            drawn.origin.x - frame.origin.x,
+            px(want.inset.0),
+            "{slot:?}"
+        );
+        assert_eq!(
+            drawn.origin.y - frame.origin.y,
+            px(want.inset.1),
+            "{slot:?}"
+        );
+        // `want.text` px in its family: as wide as the text shapes at that
+        // size, and not 1 px smaller or larger.
+        let family = if want.mono {
+            claudius_gpui_theme::fonts::MONO
+        } else {
+            claudius_gpui_theme::fonts::SANS
+        };
+        let width = f32::from(drawn.size.width);
+        let want_w = shaped_width(self, family, want.text, text);
+        assert!(
+            (width - want_w).abs() < 0.01,
+            "{slot:?}: {width} != {want_w}"
+        );
+        for other in [want.text - 1., want.text + 1.] {
+            let w = shaped_width(self, family, other, text);
+            assert!(
+                (width - w).abs() > 1.,
+                "{slot:?}: {width} ~ {w} at {other} px"
+            );
+        }
+    }
+}
+
+/// U13f4: page.tsx's fields at their Tailwind size, as Chromium draws
+/// them (measured in headless Chromium over the TS classes):
+/// - the search (:53) is `py-1 pl-8 pr-7 text-xs`: 26 px, its 12 px text
+///   on a 16 px line, 1 + 32 px in and 1 + 4 px down;
+/// - the form fields (:495, :505, :518, :699, :918) are `px-2 py-1.5
+///   text-xs`: 30 px, 12 px text on a 16 px line, 1 + 8 px in and 1 + 6 px
+///   down; the read-only ones (:661, :670, :1007) and the type selects
+///   (:481, :686) are the same 30 px boxes;
+/// - the textareas (:530, :708, :935, :1016) are `px-2 py-1.5 font-mono
+///   text-[11px] leading-5`: 11 px text on 20 px lines, `rows={5}` 114 px
+///   and `rows={6}` 134 px (:528, :933), the edit bodies at least 200 px
+///   (`min-h-[200px] flex-1`);
+/// - the CLAUDE.md editor (:216) is `p-4 font-mono text-xs leading-5`: 12
+///   px text on 20 px lines, 16 px in and down.
+#[test]
+fn the_fields_are_the_ts_s_text_xs_boxes() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    let line = |slot, selector, mono| Want {
+        slot,
+        selector,
+        height: Some(30.),
+        text: 12.,
+        line: 16.,
+        inset: (9., 7.),
+        mono,
+    };
+    let area = |slot, selector, height| Want {
+        slot,
+        selector,
+        height,
+        text: 11.,
+        line: 20.,
+        inset: (9., 7.),
+        mono: true,
+    };
+    ui.assert_field(
+        &Want {
+            slot: Slot::Search,
+            selector: "memory-search",
+            height: Some(26.),
+            text: 12.,
+            line: 16.,
+            inset: (33., 5.),
+            mono: false,
+        },
+        "Hello Mx",
+    );
+    ui.type_into(Slot::Search, "");
+    ui.assert_field(
+        &Want {
+            slot: Slot::ClaudeMd,
+            selector: "claudemd-editor",
+            height: None,
+            text: 12.,
+            line: 20.,
+            inset: (16., 16.),
+            mono: true,
+        },
+        "Hello Mx",
+    );
+
+    // The create forms.
+    ui.click("auto-add");
+    ui.click("rules-add");
+    for (want, text) in [
+        (line(Slot::AutoName, "auto-create-name", false), "Hello Mx"),
+        (
+            line(Slot::AutoDescription, "auto-create-description", false),
+            "Hello Mx",
+        ),
+        (
+            line(Slot::AutoFilename, "auto-create-filename", true),
+            "user_role.md",
+        ),
+        (
+            area(Slot::AutoBody, "auto-create-body", Some(114.)),
+            "Hello Mx",
+        ),
+        (
+            line(Slot::RulesFilename, "rules-create-filename", true),
+            "style.md",
+        ),
+        (
+            area(Slot::RulesBody, "rules-create-body", Some(134.)),
+            "Hello Mx",
+        ),
+    ] {
+        ui.assert_field(&want, text);
+    }
+    // `rows` stay with more lines in them (they scroll).
+    ui.type_into(Slot::AutoBody, "1\n2\n3\n4\n5\n6\n7\n8");
+    assert_eq!(ui.bounds("auto-create-body").size.height, px(114.));
+    ui.type_into(Slot::RulesBody, "1\n2\n3\n4\n5\n6\n7\n8");
+    assert_eq!(ui.bounds("rules-create-body").size.height, px(134.));
+    // The type select: the Name field's box, on its row, its text 1 + 8 px
+    // in as the fields' (`px-2`).
+    let select = ui.bounds("auto-create-type");
+    let name = ui.bounds("auto-create-name");
+    assert_eq!((select.top(), select.size.height), (name.top(), px(30.)));
+    assert_eq!(1. + MemoryScreen::type_look().pad_x, 9.);
+    ui.click("auto-create-cancel");
+    ui.click("rules-create-cancel");
+
+    // The edit forms.
+    ui.click("auto-row-user_role.md");
+    ui.click("rules-row-testing.md");
+    for (want, text) in [
+        (
+            line(Slot::AutoEditDescription, "auto-edit-description", false),
+            "Hello Mx",
+        ),
+        (area(Slot::AutoEditBody, "auto-edit-body", None), "Hello Mx"),
+        (
+            area(Slot::RulesEditBody, "rules-edit-body", None),
+            "Hello Mx",
+        ),
+    ] {
+        ui.assert_field(&want, text);
+    }
+    assert_eq!(ui.bounds("auto-edit-type").size.height, px(30.));
+    for read_only in [
+        "auto-edit-filename",
+        "auto-edit-name",
+        "rules-edit-filename",
+    ] {
+        assert_eq!(ui.bounds(read_only).size.height, px(30.), "{read_only}");
+    }
+    // An edit body fills its box and scrolls a long text: the box doesn't
+    // grow with it.
+    let body = ui.bounds("auto-edit-body");
+    let long: String = (1..=60).map(|i| format!("line {i}\n")).collect();
+    ui.type_into(Slot::AutoEditBody, &long);
+    assert_eq!(ui.bounds("auto-edit-body"), body);
 }

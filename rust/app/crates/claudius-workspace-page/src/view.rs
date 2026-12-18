@@ -33,13 +33,15 @@
 //! it), the mode and click RadioButtons with their `aria-checked` (U21k2;
 //! named by the button's whole text, its label then its description), and
 //! the CheckBoxes, each named by its `<label>`'s whole text. The text
-//! fields carry their `aria-label` or their label's title.
+//! fields carry their `aria-label` or their label's title. A control or
+//! field Tab focuses is scrolled into the body, as a browser scrolls the
+//! `overflow-y-auto` body (U22k2d1).
 
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::{ThemeName, fonts, icons};
 use claudius_status::modes::MODE_META;
 use claudius_theme::{Rgba, color, tailwind};
@@ -714,21 +716,23 @@ impl WorkspaceScreen {
         self.inputs.get(&field)
     }
 
-    fn field_box(&self, field: Field, mono: bool, c: &Colors) -> Div {
+    /// A field in its frame. Tab's focus scrolls the frame into the body
+    /// (U22k2d1).
+    fn field_box(&self, field: Field, mono: bool, c: &Colors) -> scroll::FocusField {
         let size = if mono { 12. } else { 14. };
         // The root keeps its `data-testid` (page.tsx:459).
         let selector = match field {
             Field::Root => "workspace-root-input".to_owned(),
             _ => format!("ws-page-{}", field.slug()),
         };
-        input_box(
+        scroll::field(input_box(
             selector,
             self.input(field),
             field_name(field),
             mono,
             size,
             c,
-        )
+        ))
     }
 
     /// The header (page.tsx:387).
@@ -1408,12 +1412,15 @@ impl Render for WorkspaceScreen {
             .text_color(h(c.foreground))
             .font_family(fonts::SANS)
             .child(self.header(&c, cx));
+        // `flex-1 overflow-y-auto` (page.tsx:423): a control or field Tab
+        // focuses is scrolled into view, as a browser does (U22k2d1).
         let body = div()
             .id("ws-page-scroll")
-            .track_scroll(&self.scroll)
+            .debug_selector(|| "ws-page-scroll".into())
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .scroll_focus_into_view(&self.scroll);
         if self.page.active.is_none() {
             return root.child(
                 body.child(

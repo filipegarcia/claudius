@@ -12,12 +12,13 @@ use gpui_kit::component::{Icon, tooltip::Tooltip};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{AnimationExt as _, CursorStyle, MouseDownEvent, SpringAnimation, SpringConfig};
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, Div, ElementId, FontWeight, Hsla, InteractiveElement,
-    IntoElement, MouseButton, ParentElement as _, StatefulInteractiveElement as _, StyleRefinement,
-    Styled, Window, WindowControlArea, assets::IconName, deferred, div, px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, ElementId, Entity,
+    FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement as _, Pixels,
+    Point, Render, StatefulInteractiveElement as _, StyleRefinement, Styled, Window,
+    WindowControlArea, assets::IconName, deferred, div, px,
 };
 
-use crate::data::TabStatus;
+use crate::data::{TabStatus, WorkspaceList};
 use crate::nav::{
     self, HIDDEN_TABS_CONTEXT, MAIN_CONTEXT, SESSION_TABS_CONTEXT, SIDE_NAV_CONTEXT,
     WORKSPACE_RAIL_CONTEXT,
@@ -812,19 +813,28 @@ fn parse_hex(s: &str) -> Option<Hsla> {
 /// nav" (its `data-pane-name`, SideNav.tsx:428); each tile a Link named by
 /// its tooltip's label (`title={tooltip}`, :546), its chord as the
 /// keyboard shortcut rather than in the name.
+///
+/// A tile dragged onto another takes its place (U21h3, SideNav.tsx:356-404,
+/// the draggable wrapper :531-575): GPUI starts the drag once the pressed
+/// pointer moves 2 px, so a press that doesn't move stays a click. While it
+/// drags, the tile under the pointer is the tile as pressed
+/// ([`DraggedNavItem`]), the others dim, the dragged one shrinks, and the
+/// tile the pointer was last over has the accent ring ([`nav::drag_look`]).
 fn nav_rail(this: &Shell, c: &Colors, narrow: bool, cx: &mut Context<Shell>) -> AnyElement {
     let toggle = narrow.then(|| drawer_toggle(this, c, cx));
     let route = this.state.route().clone();
     let items = this.state.nav_items();
+    let drag = nav::in_flight(cx);
     let tiles = items.into_iter().map(|it| {
         let active = nav::is_active(&it, &route);
         let key = chord(it.action_id, cx);
-        let tip = match &key {
-            Some(k) => format!("{}  {k}", it.label),
-            None => it.label.into(),
-        };
+        let tip = nav::tile_tooltip(it.label, key.as_deref());
         let action = it.action_id;
         let selector = format!("nav-{}", it.action_id);
+        let look = nav::drag_look(action, drag);
+        // `scale-95`, GPUI having no transforms: the tile and what it
+        // draws shrink about its centre, a margin keeping its 36 px slot.
+        let k = look.scale;
         div()
             .id(ElementId::Name(format!("nav-{}", it.action_id).into()))
             .debug_selector(move || selector.clone())
@@ -833,8 +843,9 @@ fn nav_rail(this: &Shell, c: &Colors, narrow: bool, cx: &mut Context<Shell>) -> 
             .flex_none()
             .items_center()
             .justify_center()
-            .size(px(36.))
-            .rounded(px(6.))
+            .size(px(36. * k))
+            .when(k < 1., |d| d.m(px(18. * (1. - k))))
+            .rounded(px(6. * k))
             .border_1()
             .border_color(if active {
                 c.alpha(c.accent, 40.)
@@ -845,19 +856,44 @@ fn nav_rail(this: &Shell, c: &Colors, narrow: bool, cx: &mut Context<Shell>) -> 
                 d.bg(c.alpha(c.accent, 15.)).child(
                     div()
                         .absolute()
-                        .left(px(-12.))
-                        .top(px(7.))
-                        .w(px(4.))
-                        .h(px(20.))
-                        .rounded_r(px(4.))
+                        .left(px(-12. * k))
+                        .top(px(7. * k))
+                        .w(px(4. * k))
+                        .h(px(20. * k))
+                        .rounded_r(px(4. * k))
                         .bg(c.accent),
                 )
             })
             .when(!active, |d| d.hover(|d| d.bg(c.panel_2)))
-            .child(icon(it.icon, 18., if active { c.accent } else { c.muted }))
+            .child(icon(
+                it.icon,
+                18. * k,
+                if active { c.accent } else { c.muted },
+            ))
+            .when(look.ring, |d| d.child(drop_ring(c)))
+            .when(look.opacity < 1., |d| d.opacity(look.opacity))
             .tooltip(tooltip(tip))
             .pressable(Role::Link, it.label, c.accent)
             .when_some(key, |d, k| d.aria_keyshortcuts(k))
+            .on_drag(
+                DraggedNavItem {
+                    id: action,
+                    icon: it.icon,
+                    active,
+                    colors: *c,
+                },
+                DraggedNavItem::view,
+            )
+            // `onDragOver` (:369-375): the pointer, dragging a tile, is
+            // over this one.
+            .on_drag_move(move |e: &DragMoveEvent<DraggedNavItem>, _, cx| {
+                if e.bounds.contains(&e.event.position) {
+                    nav::dragged_over(cx, action);
+                }
+            })
+            .on_drop(cx.listener(move |this, d: &DraggedNavItem, _, cx| {
+                this.drop_nav_item(d.id, action, cx);
+            }))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.update_state(cx, |s| s.nav(action));
             }))
@@ -886,6 +922,128 @@ fn nav_rail(this: &Shell, c: &Colors, narrow: bool, cx: &mut Context<Shell>) -> 
         .children(tiles)
         .a11y()
         .into_any_element()
+}
+
+/// The drop target's `ring-2 ring-[var(--accent)] rounded-md`
+/// (SideNav.tsx:543): a box shadow 2 px out from the tile's edge, so 40 px
+/// across with 8 px corners. The insets count from inside the tile's 1 px
+/// border, so -3 px is 2 px out from its edge.
+fn drop_ring(c: &Colors) -> Div {
+    div()
+        .debug_selector(|| "nav-drop-ring".into())
+        .absolute()
+        .left(px(-3.))
+        .top(px(-3.))
+        .size(px(40.))
+        .rounded(px(8.))
+        .border_2()
+        .border_color(c.accent)
+}
+
+/// A side-nav tile in flight (`draggingId`): the drop's payload, and the
+/// tile drawn under the pointer where it was grabbed, as the browser's drag
+/// image is: the tile as the press found it (hovered, or active), see
+/// through (the workspace tiles' 80 %).
+#[derive(Clone)]
+struct DraggedNavItem {
+    id: &'static str,
+    icon: IconName,
+    active: bool,
+    colors: Colors,
+}
+
+impl DraggedNavItem {
+    /// `on_drag`'s constructor: the drag starts (`onDragStart`, :362-368).
+    fn view(
+        d: &DraggedNavItem,
+        _: Point<Pixels>,
+        _: &mut Window,
+        cx: &mut App,
+    ) -> Entity<DraggedNavItem> {
+        let preview = cx.new(|_| d.clone());
+        nav::drag_started(cx, d.id, preview.downgrade().into());
+        preview
+    }
+}
+
+impl Render for DraggedNavItem {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let c = &self.colors;
+        div()
+            .debug_selector(|| "nav-drag-preview".into())
+            .opacity(0.8)
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(36.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(if self.active {
+                c.alpha(c.accent, 40.)
+            } else {
+                gpui_kit::transparent_black()
+            })
+            .bg(if self.active {
+                c.alpha(c.accent, 15.)
+            } else {
+                c.panel_2
+            })
+            .child(icon(
+                self.icon,
+                18.,
+                if self.active { c.accent } else { c.foreground },
+            ))
+    }
+}
+
+impl Shell {
+    /// A side-nav tile dropped on `target`'s (`onDrop`, SideNav.tsx:376-400):
+    /// the rail takes the new order at once (`setLocalOrder`), `PATCH
+    /// /api/workspaces/<id>` `{navOrder}` saves it on the active workspace,
+    /// and the list is re-read once that answers ok (`useWorkspaces.update`
+    /// refreshes only then; a refused save leaves the rail as dropped).
+    fn drop_nav_item(&mut self, source: &str, target: &str, cx: &mut Context<Self>) {
+        let Some(data) = self.workspaces_data() else {
+            return;
+        };
+        let Some(ws) = self.state.active_workspace() else {
+            return;
+        };
+        let id = ws.id.clone();
+        let items = self.state.nav_items();
+        let visible: Vec<&str> = items.iter().map(|it| it.action_id).collect();
+        let Some(next) = nav::drop_order(&visible, ws.nav_order.as_deref(), source, target) else {
+            return;
+        };
+        let workspaces = self
+            .state
+            .workspaces()
+            .iter()
+            .map(|w| {
+                let mut w = w.clone();
+                if w.id == id {
+                    w.nav_order = Some(next.clone());
+                }
+                w
+            })
+            .collect();
+        // The list as it was, with the new order: the active workspace
+        // stays the same.
+        let effects = self.state.workspaces_loaded(WorkspaceList {
+            workspaces,
+            active_id: Some(id.clone()),
+        });
+        self.run(effects, cx);
+        cx.notify();
+        let fut = data.update(&id, serde_json::json!({ "navOrder": next }));
+        cx.spawn(async move |this, cx| {
+            if fut.await {
+                this.update(cx, |this, cx| this.reload_workspaces_then(None, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
 }
 
 /// The hamburger (`sidenav-workspaces-toggle`, `lg:hidden`): `h-9 w-9

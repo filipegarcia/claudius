@@ -1,9 +1,9 @@
 //! Screenshots of the shell's chrome polish (U04c) over the bundled
 //! fixture, light and dark, drawn offscreen by gpui's headless Metal
 //! renderer: a tab mid-drag (its clone under the pointer, the slot it
-//! would drop into open), the labels widened by their handle, and the
-//! workspaces drawer in a narrow window. The drags are real pointer
-//! events.
+//! would drop into open), the labels widened by their handle, the
+//! workspaces drawer in a narrow window, and a side-nav tile mid-drag
+//! (U21h3). The drags are real pointer events.
 //!
 //! `cargo run -p claudius-app --example chrome_shots -- <out-dir>` (from
 //! rust/app) writes `<theme>-<scene>.png` at 2x. macOS only.
@@ -93,6 +93,24 @@ mod shots {
                 height: 640.,
                 act: |cx, _, shell| {
                     cx.update(|cx| shell.update(cx, |s, cx| s.toggle_drawer(cx)));
+                    Ok(())
+                },
+            },
+            Scene {
+                name: "nav-drag",
+                width: 1280.,
+                height: 800.,
+                act: |cx, handle, _| {
+                    // The side nav's Files tile lifted (U21h3) and held over
+                    // Git, then dragged on into the page: Git keeps the ring
+                    // (`overId`), the tile follows the pointer. The rail's
+                    // tiles: 36 px from x 65.5, the n-th from y 88 + 40 n.
+                    let tile = |n: f32| point(px(83.5), px(106. + 40. * n));
+                    let files = tile(3.);
+                    input(cx, handle, down(files))?;
+                    input(cx, handle, moved(files - point(px(0.), px(6.))))?;
+                    input(cx, handle, moved(tile(1.)))?;
+                    input(cx, handle, moved(point(px(150.), px(150.))))?;
                     Ok(())
                 },
             },

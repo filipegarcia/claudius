@@ -4,7 +4,8 @@
 
 use claudius_app::data::{Workspace, WorkspaceIcon};
 use claudius_app::nav::{
-    FocusLevel, apply_nav_order, is_active, items, system_tiles, visible_items,
+    DragLook, FocusLevel, NavDrag, apply_nav_order, drag_look, drop_order, is_active, items,
+    merge_reorder_with_hidden, system_tiles, tile_tooltip, visible_items,
 };
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::shortcuts::{
@@ -89,6 +90,138 @@ fn a_saved_order_goes_first_then_the_rest_in_place() {
     let empty: Vec<String> = Vec::new();
     assert_eq!(apply_nav_order(items(), Some(&empty)), items());
     assert_eq!(apply_nav_order(items(), None), items());
+}
+
+/// `onDrop` (SideNav.tsx:376-400): the dragged tile takes the target's
+/// place, so it lands above a target it came from below and under one it
+/// came from above.
+#[test]
+fn a_dropped_tile_takes_the_targets_place() {
+    let visible = ["a", "b", "c", "d"];
+    assert_eq!(
+        drop_order(&visible, None, "d", "b"),
+        Some(s(&["a", "d", "b", "c"]))
+    );
+    assert_eq!(
+        drop_order(&visible, None, "a", "c"),
+        Some(s(&["b", "c", "a", "d"]))
+    );
+    assert_eq!(
+        drop_order(&visible, None, "c", "d"),
+        Some(s(&["a", "b", "d", "c"]))
+    );
+    assert_eq!(
+        drop_order(&visible, None, "b", "a"),
+        Some(s(&["b", "a", "c", "d"]))
+    );
+    // An empty saved order is none (`!prevPersisted ||
+    // prevPersisted.length === 0`).
+    let empty: Vec<String> = Vec::new();
+    assert_eq!(
+        drop_order(&visible, Some(&empty), "d", "a"),
+        Some(s(&["d", "a", "b", "c"]))
+    );
+    // Nothing moves: on itself, an id the rail doesn't show, no source.
+    assert_eq!(drop_order(&visible, None, "b", "b"), None);
+    assert_eq!(drop_order(&visible, None, "x", "b"), None);
+    assert_eq!(drop_order(&visible, None, "b", "x"), None);
+    assert_eq!(drop_order(&visible, None, "", "b"), None);
+}
+
+/// `mergeReorderWithHidden` (SideNav.tsx:685-722): a saved id the rail
+/// doesn't show (a gated tile, an id no tile has) keeps its slot; the
+/// shown ones take the new order's, in turn.
+#[test]
+fn saved_ids_the_rail_does_not_show_keep_their_slots() {
+    let visible = ["a", "b", "c"];
+    let saved = s(&["h1", "a", "zz", "b", "c", "h2"]);
+    assert_eq!(
+        drop_order(&visible, Some(&saved), "c", "a"),
+        Some(s(&["h1", "c", "zz", "a", "b", "h2"]))
+    );
+    // Shown ids the saved order lacks go at the end, in the new order.
+    let short = s(&["h1", "b"]);
+    assert_eq!(
+        drop_order(&visible, Some(&short), "c", "a"),
+        Some(s(&["h1", "c", "a", "b"]))
+    );
+    // A shown id saved twice takes two slots; repeats go after the first.
+    let twice = s(&["b", "h1", "b", "a"]);
+    assert_eq!(
+        merge_reorder_with_hidden(&s(&["c", "a", "b"]), Some(&twice), &visible),
+        s(&["c", "h1", "a", "b"])
+    );
+    // A hidden id saved twice keeps its first slot.
+    let hidden_twice = s(&["h1", "a", "h1", "b", "c"]);
+    assert_eq!(
+        merge_reorder_with_hidden(&s(&["b", "c", "a"]), Some(&hidden_twice), &visible),
+        s(&["h1", "b", "c", "a"])
+    );
+    // No saved order: the new visible order as it is.
+    assert_eq!(
+        merge_reorder_with_hidden(&s(&["c", "a", "b"]), None, &visible),
+        s(&["c", "a", "b"])
+    );
+}
+
+/// The wrapper's classes while a tile drags (SideNav.tsx:536-544).
+#[test]
+fn a_drag_dims_the_others_shrinks_the_dragged_and_rings_the_target() {
+    assert_eq!(drag_look("nav.git", None), DragLook::REST);
+    assert_eq!(
+        DragLook::REST,
+        DragLook {
+            opacity: 1.,
+            scale: 1.,
+            ring: false
+        }
+    );
+    let drag = |over| {
+        Some(NavDrag {
+            dragging: "nav.files",
+            over,
+        })
+    };
+    // The dragged tile: `scale-95`, not dimmed, never ringed.
+    for over in [None, Some("nav.files"), Some("nav.git")] {
+        assert_eq!(
+            drag_look("nav.files", drag(over)),
+            DragLook {
+                opacity: 1.,
+                scale: 0.95,
+                ring: false
+            }
+        );
+    }
+    // Another: `opacity-40`, and the ring while it's `overId`.
+    assert_eq!(
+        drag_look("nav.git", drag(Some("nav.git"))),
+        DragLook {
+            opacity: 0.4,
+            scale: 1.,
+            ring: true
+        }
+    );
+    for over in [None, Some("nav.files"), Some("nav.chat")] {
+        assert_eq!(
+            drag_look("nav.git", drag(over)),
+            DragLook {
+                opacity: 0.4,
+                scale: 1.,
+                ring: false
+            }
+        );
+    }
+}
+
+/// The tile's `title` (SideNav.tsx:511-512).
+#[test]
+fn a_tiles_tooltip_names_its_chord_and_the_drag() {
+    assert_eq!(
+        tile_tooltip("Git", Some("\u{2318}\u{2325}G")),
+        "Git  \u{2318}\u{2325}G\nDrag to reorder"
+    );
+    assert_eq!(tile_tooltip("Git", None), "Git\nDrag to reorder");
 }
 
 #[test]

@@ -23,6 +23,10 @@ struct State {
     rooms: Result<Vec<Room>, String>,
     messages: Vec<Message>,
     prefs: Option<Prefs>,
+    /// The prefs GET waits (the page stays hydrating) while set...
+    prefs_held: bool,
+    /// ...and these are the GETs waiting.
+    prefs_waiting: Vec<futures::channel::oneshot::Sender<()>>,
     admin: bool,
     presence: Vec<String>,
     /// The stream's open connections: room and sender.
@@ -120,6 +124,8 @@ impl FixtureCommunityData {
                 rooms: Ok(Vec::new()),
                 messages: Vec::new(),
                 prefs: None,
+                prefs_held: false,
+                prefs_waiting: Vec::new(),
                 admin: false,
                 presence: Vec::new(),
                 streams: Vec::new(),
@@ -411,6 +417,19 @@ impl FixtureCommunityData {
         self.with(|s| s.prefs = prefs)
     }
 
+    /// The prefs GET waits while `held` (the page stays on its hydrating
+    /// spinner); released, the GETs waiting answer what is set then.
+    pub fn hold_prefs(&self, held: bool) -> &Self {
+        self.with(|s| {
+            s.prefs_held = held;
+            if !held {
+                for tx in s.prefs_waiting.drain(..) {
+                    let _ = tx.send(());
+                }
+            }
+        })
+    }
+
     /// What the admin check answers.
     pub fn set_admin(&self, admin: bool) -> &Self {
         self.with(|s| s.admin = admin)
@@ -512,7 +531,18 @@ impl CommunityData for FixtureCommunityData {
 
     fn prefs(&self) -> BoxFuture<'static, Option<Prefs>> {
         self.note("prefs", String::new());
-        let p = self.state.lock().unwrap().prefs.clone();
+        let mut s = self.state.lock().unwrap();
+        if s.prefs_held {
+            let (tx, rx) = futures::channel::oneshot::channel();
+            s.prefs_waiting.push(tx);
+            let state = self.state.clone();
+            return async move {
+                let _ = rx.await;
+                state.lock().unwrap().prefs.clone()
+            }
+            .boxed();
+        }
+        let p = s.prefs.clone();
         async move { p }.boxed()
     }
 

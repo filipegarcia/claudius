@@ -59,6 +59,16 @@ fn app() -> TestAppContext {
 }
 
 fn open(app: &mut TestAppContext, data: FixtureCommunityData, local: Local) -> Ui {
+    open_in(app, data, local, (1440., 2400.))
+}
+
+/// `open` in a window of `w`×`h`, the size it has when the page mounts.
+fn open_in(
+    app: &mut TestAppContext,
+    data: FixtureCommunityData,
+    local: Local,
+    (w, h): (f32, f32),
+) -> Ui {
     probe::enable();
     let d: Arc<dyn CommunityData> = Arc::new(data.clone());
     let (handle, screen) = app
@@ -69,7 +79,7 @@ fn open(app: &mut TestAppContext, data: FixtureCommunityData, local: Local) -> U
         })
         .unwrap();
     let mut cx = VisualTestContext::from_window(handle, app);
-    cx.simulate_resize(size(px(1440.), px(2400.)));
+    cx.simulate_resize(size(px(w), px(h)));
     let events = Arc::new(Mutex::new(Vec::new()));
     let sink = events.clone();
     cx.update(|_, cx| {
@@ -1287,7 +1297,9 @@ fn tab_scrolls_the_focused_control_and_field_into_the_admin_panel() {
         }
     }
     // The fields among them (U22k2c); the others were in view already,
-    // beside or under a stop shown before them.
+    // beside or under a stop shown before them. The ban's value (stop 20)
+    // is among those: the fields are `py-1 text-xs` boxes, 26 px (U16d1),
+    // so the area that shows the last word's button reaches it.
     let fields: Vec<Field> = shown_from_outside
         .iter()
         .filter_map(|i| match PANEL[*i] {
@@ -1298,7 +1310,6 @@ fn tab_scrolls_the_focused_control_and_field_into_the_admin_panel() {
     assert_eq!(
         fields,
         [
-            Field::BanValue,
             Field::Desc,
             Field::Name,
             Field::Slug,
@@ -1308,7 +1319,7 @@ fn tab_scrolls_the_focused_control_and_field_into_the_admin_panel() {
     );
     assert_eq!(
         shown_from_outside,
-        [28, 20, 18, 17, 16, 15, 13, 12, 10, 9, 8, 7, 6, 5, 4, 2, 1]
+        [28, 18, 17, 16, 15, 13, 12, 10, 9, 8, 7, 6, 5, 4, 2, 1]
     );
     // The focus is where the walk says: the stop before these, in the
     // panel's header, closes it.
@@ -1429,7 +1440,9 @@ fn the_message_box_has_the_focus_on_arrival() {
     assert_eq!(composer_text(&mut ui), "hi");
 
     // A short window: the list overflows and sits at its end, as it does
-    // with nothing focused.
+    // with nothing focused. Short when the page mounts: the list's first
+    // pin (MessageList.tsx:105-111) takes it there; a window shortened
+    // later leaves it where it was (`overflowAnchor: none`, U16a1).
     let at = |ui: &mut Ui| ui.find("community-message-list").bounds.unwrap();
     // The top of the first control in the list and the end of the last.
     let span = |ui: &mut Ui| {
@@ -1448,9 +1461,12 @@ fn the_message_box_has_the_focus_on_arrival() {
             })
     };
     let app = &mut self::app();
-    let mut ui = linus(app, false);
-    ui.cx.simulate_resize(size(px(1440.), px(420.)));
-    ui.settle();
+    let mut ui = open_in(
+        app,
+        FixtureCommunityData::demo_at(NOW),
+        local(Some(Consent::Yes), Some("linus")),
+        (1440., 420.),
+    );
     assert!(composer_focused(&mut ui));
     let focused = span(&mut ui);
     let list = at(&mut ui);

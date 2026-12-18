@@ -4,8 +4,9 @@
 //! open, a dirty draft, the resolved view, the account side, the AGENTS.md
 //! fallback, the read-only notices and a refused save, the create forms
 //! (and their errors, and the type select's list open, U37), a rule open,
-//! the unparseable memory file, the search, the delete confirm, and the
-//! empty, loading and error states.
+//! the unparseable memory file (and a long one, at its top and turned by
+//! the wheel to its end, U22k2d1a), the search, the delete confirm, and
+//! the empty, loading and error states.
 //!
 //! `cargo run -p claudius-memory --example memory_shots -- <out-dir>` (from
 //! rust/app) writes `<theme>-memory-<scene>.png` at 2x. macOS only.
@@ -35,8 +36,8 @@ mod shots {
     use claudius_select::Answer;
     use gpui::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext,
-        KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, Window, WindowBounds, WindowOptions,
-        px, size,
+        KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, PlatformInput, ScrollDelta, ScrollEvent,
+        ScrollSource, TouchPhase, Window, WindowBounds, WindowOptions, point, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -232,6 +233,24 @@ mod shots {
                 },
                 steps: vec![open(Section::Auto, "notes.md")],
             },
+            // A long file without frontmatter: its raw view (U22k2d1a).
+            Scene {
+                name: "unparseable-long",
+                data: || {
+                    let f = FixtureMemoryData::demo();
+                    let raw: String = (1..=80)
+                        .map(|i| format!("Raw line {i} of a long note without frontmatter.\n"))
+                        .collect();
+                    f.put_file(
+                        Kind::Auto,
+                        "notes.md",
+                        &raw,
+                        claudius_memory::types::now_ms() - 120_000.0,
+                    );
+                    f
+                },
+                steps: vec![open(Section::Auto, "notes.md")],
+            },
             Scene {
                 name: "edit-dirty",
                 data: FixtureMemoryData::demo,
@@ -336,6 +355,29 @@ mod shots {
         ("focus-row", "resolved", 10),
     ];
 
+    /// The wheel shots (U22k2d1a): the name, the scene it is shot over,
+    /// where the wheel turns (in the 1280x760 window) and by how much.
+    const WHEEL: [(&str, &str, (f32, f32), f32); 1] = [
+        // The long raw file turned to its end: the middle of the auto-memory
+        // pane, under the banner (the pane spans x 656..896).
+        (
+            "unparseable-long-end",
+            "unparseable-long",
+            (776., 420.),
+            -4000.,
+        ),
+    ];
+
+    /// What a shot does after its scene's steps.
+    #[derive(Clone, Copy)]
+    enum Then {
+        Nothing,
+        /// Tab to the page's `n`-th tab stop.
+        Tab(&'static str, usize),
+        /// A wheel turn of `dy` px at the point.
+        Wheel(&'static str, (f32, f32), f32),
+    }
+
     /// A key's press and release, as the keyboard sends them (so a focus it
     /// moves is a keyboard focus, and draws its ring).
     fn press(
@@ -386,12 +428,7 @@ mod shots {
         Ok(())
     }
 
-    fn shoot(
-        theme: ThemeName,
-        scene: &Scene,
-        focus: Option<(&str, usize)>,
-        out: &Path,
-    ) -> anyhow::Result<PathBuf> {
+    fn shoot(theme: ThemeName, scene: &Scene, then: Then, out: &Path) -> anyhow::Result<PathBuf> {
         let mut cx = HeadlessAppContext::with_platform(
             Arc::new(AppleTextSystem::new()),
             Arc::new(IconAssets),
@@ -425,11 +462,30 @@ mod shots {
             })?;
             draw(&mut cx, handle)?;
         }
-        if let Some((_, tabs)) = focus {
-            tab_to(&mut cx, handle, tabs)?;
-        }
+        let name = match then {
+            Then::Nothing => scene.name,
+            Then::Tab(name, tabs) => {
+                tab_to(&mut cx, handle, tabs)?;
+                name
+            }
+            Then::Wheel(name, (x, y), dy) => {
+                cx.update_window(handle, |_, window, cx| {
+                    window.dispatch_event(
+                        PlatformInput::Scroll(ScrollEvent {
+                            position: point(px(x), px(y)),
+                            delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+                            modifiers: Modifiers::none(),
+                            touch_phase: TouchPhase::Moved,
+                            source: ScrollSource::Pointer,
+                        }),
+                        cx,
+                    );
+                })?;
+                draw(&mut cx, handle)?;
+                name
+            }
+        };
         let image = cx.capture_screenshot(handle)?;
-        let name = focus.map_or(scene.name, |(name, _)| name);
         let path = out.join(format!("{}-memory-{name}.png", theme.id()));
         image.save(&path)?;
         Ok(path)
@@ -447,18 +503,28 @@ mod shots {
                 if !only.is_empty() && !only.iter().any(|o| o == scene.name) {
                     continue;
                 }
-                let path = shoot(theme, &scene, None, &out)?;
+                let path = shoot(theme, &scene, Then::Nothing, &out)?;
                 println!("{}", path.display());
             }
-            for (name, base, tabs) in FOCUS {
+            let focus = FOCUS
+                .iter()
+                .map(|&(name, base, tabs)| (base, Then::Tab(name, tabs)));
+            let wheel = WHEEL
+                .iter()
+                .map(|&(name, base, at, dy)| (base, Then::Wheel(name, at, dy)));
+            for (base, then) in focus.chain(wheel) {
+                let name = match then {
+                    Then::Tab(name, _) | Then::Wheel(name, _, _) => name,
+                    Then::Nothing => base,
+                };
                 if !only.is_empty() && !only.iter().any(|o| o == name) {
                     continue;
                 }
                 let scene = scenes()
                     .into_iter()
                     .find(|s| s.name == base)
-                    .expect("the focus shot's scene");
-                let path = shoot(theme, &scene, Some((name, tabs)), &out)?;
+                    .expect("the shot's scene");
+                let path = shoot(theme, &scene, then, &out)?;
                 println!("{}", path.display());
             }
         }

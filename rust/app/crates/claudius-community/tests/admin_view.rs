@@ -5,12 +5,16 @@
 //! the slug's error, clear and compact with their confirms and the keep
 //! clamp, a ban with the purge note and a lift, a banned word added and
 //! removed), the room select reloading the members, a server error under
-//! its section, and a member's DM button opening the thread. macOS (the
-//! CoreText text system).
+//! its section, a member's DM button opening the thread, and the fields'
+//! compact `px-2 py-1 text-xs` boxes (U16d1), and the members' refresh
+//! glyph turning while they load (U16a1). macOS (the CoreText text
+//! system).
 
 #![cfg(target_os = "macos")]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use chrono::FixedOffset;
 use claudius_community::CommunityData;
@@ -19,7 +23,7 @@ use claudius_community::fixture::FixtureCommunityData;
 use claudius_community::page::{CommunityPage, Local};
 use claudius_community::types::Consent;
 use claudius_community::view::CommunityScreen;
-use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::{ThemeName, fonts};
 use gpui::{
     AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
     WindowOptions, px, size,
@@ -139,6 +143,48 @@ impl Ui {
             .into_iter()
             .filter(|l| gets || !l.starts_with("GET "))
             .collect()
+    }
+
+    /// How often the page asks to be drawn again while the clock runs
+    /// `ms` in 10 ms steps, each drawn (as view.rs's `redraws`).
+    fn redraws(&mut self, ms: u64) -> usize {
+        let count = Arc::new(AtomicUsize::new(0));
+        let c = count.clone();
+        let screen = self.screen.clone();
+        let sub = self.cx.update(|_, cx| {
+            cx.observe(&screen, move |_, _| {
+                c.fetch_add(1, Ordering::SeqCst);
+            })
+        });
+        for _ in 0..ms / 10 {
+            self.cx.executor().advance_clock(Duration::from_millis(10));
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+        drop(sub);
+        count.load(Ordering::SeqCst)
+    }
+
+    /// `membersBusy`, as a members fetch in flight sets it.
+    fn members_busy(&mut self, busy: bool) {
+        let screen = self.screen.clone();
+        self.cx.update(|_, cx| {
+            screen.update(cx, |s, cx| {
+                s.act(
+                    |p| {
+                        let chat = p.chat.as_mut().unwrap();
+                        chat.panel.as_mut().unwrap().members_busy = busy;
+                        Vec::new()
+                    },
+                    cx,
+                )
+            })
+        });
+        self.settle();
     }
 
     fn open_panel(&mut self) {
@@ -411,4 +457,111 @@ fn a_members_dm_button_opens_the_thread() {
     );
     // The panel stays (CommunityChat keeps it beside the thread).
     assert!(ui.drawn("community-admin-panel"));
+}
+
+/// How wide `text` shapes at `size` in `family` (CoreText, the bundled
+/// faces).
+fn shaped_width(ui: &mut Ui, family: &'static str, size: f32, text: &str) -> f32 {
+    let text: gpui::SharedString = text.to_owned().into();
+    ui.cx.update(|window, _| {
+        let run = gpui::TextRun {
+            len: text.len(),
+            font: gpui::font(family),
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        f32::from(
+            window
+                .text_system()
+                .shape_line(text.clone(), px(size), &[run], None)
+                .width(),
+        )
+    })
+}
+
+/// U16d1: each of AdminPanel.tsx's nine fields is `border px-2 py-1
+/// text-xs` (:388, :450, :477, :488, :494, :546, :677, :684, :764): 12 px
+/// text on a 16 px line, 4 px above and below it, 8 px before it, inside a
+/// 1 px border. A line is 26 px tall; the announcement's `rows={3}` (:446)
+/// is three lines, 58 px.
+#[test]
+fn the_fields_are_compact_text_xs_boxes() {
+    let app = &mut app();
+    let mut ui = open(app, admin_data());
+    ui.open_panel();
+    for f in Field::ALL {
+        let text = match f {
+            Field::Keep => "4096",
+            Field::Slug => "release-notes",
+            _ => "Hello Mx",
+        };
+        ui.typ(f, text);
+        assert_eq!(ui.text(f).as_deref(), Some(text), "{f:?}");
+        let frame = ui
+            .cx
+            .debug_bounds(f.id())
+            .unwrap_or_else(|| panic!("{f:?} isn't drawn"));
+        let screen = ui.screen.clone();
+        let (line, drawn) = ui
+            .cx
+            .read(|cx| screen.read(cx).admin_text_layout(f, cx))
+            .unwrap_or_else(|| panic!("{f:?} isn't laid out"));
+        // The box: 26 px, or three 16 px lines and the same 10 px.
+        let rows = if f == Field::AnnounceBody { 3. } else { 1. };
+        assert_eq!(frame.size.height, px(16. * rows + 10.), "{f:?}");
+        // The text: on a 16 px line, 1 + 4 px down and 1 + 8 px in.
+        assert_eq!(line, px(16.), "{f:?}");
+        assert_eq!(drawn.size.height, px(16.), "{f:?}");
+        assert_eq!(drawn.origin.y - frame.origin.y, px(5.), "{f:?}");
+        assert_eq!(drawn.origin.x - frame.origin.x, px(9.), "{f:?}");
+        // 12 px in its family: as wide as the text shapes at 12 px, and
+        // not at 11 or 13.
+        let family = if f.mono() { fonts::MONO } else { fonts::SANS };
+        let width = f32::from(drawn.size.width);
+        let at = |ui: &mut Ui, size: f32| shaped_width(ui, family, size, text);
+        let want = at(&mut ui, 12.);
+        assert!((width - want).abs() < 0.01, "{f:?}: {width} != {want}");
+        for other in [11., 13.] {
+            let w = at(&mut ui, other);
+            assert!((width - w).abs() > 1., "{f:?}: {width} ~ {w} at {other} px");
+        }
+    }
+    // The keep field is `w-20`.
+    let keep = ui.cx.debug_bounds(Field::Keep.id()).unwrap();
+    assert_eq!(keep.size.width, px(80.));
+    // `rows={3}` stays three rows with more lines in it (it scrolls).
+    ui.typ(Field::AnnounceBody, "one\ntwo\nthree\nfour\nfive");
+    let area = ui.cx.debug_bounds(Field::AnnounceBody.id()).unwrap();
+    assert_eq!(area.size.height, px(58.));
+}
+
+/// AdminPanel.tsx:579-583: the members' refresh glyph is
+/// `animate-spin` while they load, still otherwise (U16a1).
+#[test]
+fn the_members_refresh_glyph_turns_while_they_load() {
+    let app = &mut app();
+    let mut ui = open(app, admin_data());
+    ui.open_panel();
+    assert!(!ui.panel(|p| p.members_busy));
+    assert!(ui.drawn("community-admin-members-refresh"));
+    assert!(!ui.drawn("community-admin-members-spin"));
+    // The panel's first members fetch turned it for a frame: that frame's
+    // timer may still be due.
+    assert!(ui.redraws(100) <= 1);
+    assert_eq!(ui.redraws(200), 0, "a still glyph");
+
+    ui.members_busy(true);
+    let spin = ui.cx.debug_bounds("community-admin-members-spin").unwrap();
+    assert_eq!(spin.size, size(px(12.), px(12.)), "h-3 w-3");
+    assert!(ui.redraws(200) > 0, "it turns");
+    ui.cx.executor().advance_clock(Duration::from_millis(1_100));
+    ui.settle();
+    assert!(ui.redraws(200) > 0, "past its first turn");
+
+    ui.members_busy(false);
+    assert!(!ui.drawn("community-admin-members-spin"));
+    assert!(ui.redraws(100) <= 1);
+    assert_eq!(ui.redraws(200), 0, "still again");
 }

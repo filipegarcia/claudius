@@ -309,3 +309,41 @@ fn the_modal_draws_no_text_field() {
     let mut ui = open(&mut app, Some(FixturePriming::first_run()));
     assert!(ui.cx.update(|window, _| probe::fields(window)).is_empty());
 }
+
+// ---- U22k2d1: the frame's body follows Tab's focus ---------------------------
+
+/// The modal's choices sit in the shared frame's scrolling body
+/// (Overlay.tsx's `overflow-y-auto`, marked by `claudius-overlays`, U22k2a;
+/// the modal has no scroll area of its own). In a window whose `max-h`
+/// leaves "Allow & set up" below the body's fold, the third Tab brings it
+/// into view by its end, and Enter presses it.
+#[test]
+fn tab_scrolls_the_focused_choice_into_the_frame_s_body() {
+    let mut app = app();
+    let f = FixturePriming::first_run();
+    let mut ui = open(&mut app, Some(f.clone()));
+    ui.cx.simulate_resize(size(px(1000.), px(240.)));
+    ui.settle();
+    let bounds = |ui: &mut Ui, s: &'static str| {
+        ui.cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{s} isn't on screen"))
+    };
+    let body = bounds(&mut ui, "file-permissions-body");
+    assert!(
+        bounds(&mut ui, "file-permissions-allow").top() > body.bottom(),
+        "below the fold"
+    );
+    // The X and "Not now" without a release (nothing is scrolled), then
+    // Tab pressed and released.
+    ui.tab(2);
+    assert!(bounds(&mut ui, "file-permissions-allow").top() > body.bottom());
+    ui.press("tab");
+    assert_eq!(
+        bounds(&mut ui, "file-permissions-allow").bottom(),
+        bounds(&mut ui, "file-permissions-body").bottom()
+    );
+    ui.press("enter");
+    assert_eq!(f.scans(), 1, "the button Tab focused");
+    assert_eq!(ui.closes(), 0);
+}

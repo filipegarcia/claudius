@@ -53,6 +53,12 @@ impl Shell {
         cx.notify();
     }
 
+    /// The dialogs' data, once wired: the side nav saves its order through
+    /// it too (`update(id, {navOrder})`, U21h3).
+    pub(crate) fn workspaces_data(&self) -> Option<Arc<dyn WorkspacesData>> {
+        self.workspaces_ui.data.clone()
+    }
+
     /// The open new-workspace form.
     pub fn workspace_form(&self) -> Option<Entity<WorkspaceForm>> {
         self.workspaces_ui.form.as_ref().map(|(f, _)| f.clone())

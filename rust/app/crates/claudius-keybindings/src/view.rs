@@ -21,7 +21,9 @@
 //! Save and each row's Remove are `claudius-a11y` pressables with the role
 //! and name the React page gives them (the citations are at each site); a
 //! `disabled` Add or Save is marked and leaves the Tab order. The page's
-//! inputs have no label in the TS (placeholders only), so none here.
+//! inputs have no label in the TS (placeholders only), so none here. A
+//! control or field Tab focuses is scrolled into the page's body, as a
+//! browser scrolls the `overflow-y-auto` body (U22k2d1).
 
 use std::sync::Arc;
 
@@ -37,7 +39,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
 
 use crate::data::KeybindingsData;
 use crate::page::{KeybindingsPage, Out};
@@ -456,12 +458,17 @@ impl Render for KeybindingsScreen {
         } else {
             self.form(p, &c, cx)
         };
+        // A control or field Tab focuses is scrolled into view (U22k2d1),
+        // as a browser does in the TS's `overflow-y-auto` body
+        // (page.tsx:146).
+        let body_scroll = scroll::area_handle("keybindings-body-scroll", window, cx);
         let body = div()
             .id("keybindings-body")
             .debug_selector(|| "keybindings-body".into())
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .scroll_focus_into_view(&body_scroll)
             .child(
                 div()
                     .mx_auto()
@@ -638,30 +645,33 @@ impl KeybindingsScreen {
         // `rows={28}` at `leading-5`, `p-3`, the border.
         let height = types::RAW_ROWS as f32 * 20. + 24. + 2.;
         // Tab and Shift-Tab leave the field, as the `<textarea>`
-        // (page.tsx:149, U22i1).
-        tab_leaves(tag(div(), "keybindings-raw".into()))
-            .flex()
-            .flex_col()
-            .w_full()
-            .h(px(height))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(h(c.panel_2))
-            .font_family(fonts::MONO)
-            .text_size(px(12.))
-            .line_height(px(20.))
-            .when_some(area, |d, t| {
-                // The textarea's editor pads its text by about the `p-3`.
-                d.child(
-                    Textarea::new(&t)
-                        .appearance(false)
-                        .h_full()
-                        .text_size(px(12.))
-                        .line_height(px(20.)),
-                )
-            })
-            .into_any_element()
+        // (page.tsx:149, U22i1); Tab's focus scrolls its frame into view
+        // (U22k2d1).
+        scroll::field(
+            tab_leaves(tag(div(), "keybindings-raw".into()))
+                .flex()
+                .flex_col()
+                .w_full()
+                .h(px(height))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .bg(h(c.panel_2))
+                .font_family(fonts::MONO)
+                .text_size(px(12.))
+                .line_height(px(20.))
+                .when_some(area, |d, t| {
+                    // The textarea's editor pads its text by about the `p-3`.
+                    d.child(
+                        Textarea::new(&t)
+                            .appearance(false)
+                            .h_full()
+                            .text_size(px(12.))
+                            .line_height(px(20.)),
+                    )
+                }),
+        )
+        .into_any_element()
     }
 
     /// The bindings' list (page.tsx:161).
@@ -695,7 +705,7 @@ impl KeybindingsScreen {
 
     /// A binding's card (page.tsx:168).
     fn row(&self, p: &KeybindingsPage, i: usize, c: &Colors, cx: &mut Context<Self>) -> Div {
-        let field = |f: Field| self.field(p, i, f, c);
+        let field = |f: Field, size: fn(Div) -> Div| self.field(p, i, f, c, size);
         let red = step("red-300");
         let red_500 = step("red-500");
         let amber = h(step("amber-300"));
@@ -721,9 +731,9 @@ impl KeybindingsScreen {
         let top = div()
             .flex()
             .gap(px(8.))
-            .child(field(Field::Chord).w(px(180.)).flex_none())
-            .child(field(Field::Key).w(px(180.)).flex_none())
-            .child(field(Field::Command).flex_1().min_w_0())
+            .child(field(Field::Chord, |d| d.w(px(180.)).flex_none()))
+            .child(field(Field::Key, |d| d.w(px(180.)).flex_none()))
+            .child(field(Field::Command, |d| d.flex_1().min_w_0()))
             .child(remove);
         let mut card = tag(div(), format!("keybinding-row-{i}"))
             .flex()
@@ -752,42 +762,52 @@ impl KeybindingsScreen {
                 .mt(px(8.))
                 .flex()
                 .gap(px(8.))
-                .child(field(Field::When).flex_1().min_w_0())
-                .child(field(Field::Args).flex_1().min_w_0()),
+                .child(field(Field::When, |d| d.flex_1().min_w_0()))
+                .child(field(Field::Args, |d| d.flex_1().min_w_0())),
         )
     }
 
-    /// One of a row's inputs.
-    fn field(&self, p: &KeybindingsPage, i: usize, f: Field, c: &Colors) -> Div {
+    /// One of a row's inputs, in its frame sized by `size`. Tab's focus
+    /// scrolls the frame into the page's body (U22k2d1).
+    fn field(
+        &self,
+        p: &KeybindingsPage,
+        i: usize,
+        f: Field,
+        c: &Colors,
+        size: fn(Div) -> Div,
+    ) -> scroll::FocusField {
         let state = self
             .inputs
             .as_ref()
             .and_then(|n| n.rows.get(i))
             .map(|r| r[field_index(f)].state.clone());
-        tag(div(), format!("keybinding-{}-{i}", f.prop()))
-            .flex()
-            .items_center()
-            .h(px(30.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(h(c.panel_2))
-            .font_family(fonts::MONO)
-            .text_size(px(12.))
-            .child(match state {
-                // The input's own padding is the `px-2`.
-                Some(s) => Input::new(&s)
-                    .appearance(false)
-                    .w_full()
-                    .h(px(18.))
-                    .px(px(8.))
-                    .text_size(px(12.))
-                    .into_any_element(),
-                None => div()
-                    .px(px(8.))
-                    .truncate()
-                    .child(p.text(i, f))
-                    .into_any_element(),
-            })
+        scroll::field(size(
+            tag(div(), format!("keybinding-{}-{i}", f.prop()))
+                .flex()
+                .items_center()
+                .h(px(30.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(h(c.border))
+                .bg(h(c.panel_2))
+                .font_family(fonts::MONO)
+                .text_size(px(12.))
+                .child(match state {
+                    // The input's own padding is the `px-2`.
+                    Some(s) => Input::new(&s)
+                        .appearance(false)
+                        .w_full()
+                        .h(px(18.))
+                        .px(px(8.))
+                        .text_size(px(12.))
+                        .into_any_element(),
+                    None => div()
+                        .px(px(8.))
+                        .truncate()
+                        .child(p.text(i, f))
+                        .into_any_element(),
+                }),
+        ))
     }
 }

@@ -9,7 +9,9 @@
 //! notifications (U16c): the bell on, the rooms' and a DM row's badges;
 //! the nickname picker as it opens, its field focused (U22k5c); and the
 //! `title` tooltips of "change", the shield, the DM "+", the New DM modal's
-//! X and the DM thread's back arrow, each open under the pointer (U16b1).
+//! X and the DM thread's back arrow, each open under the pointer (U16b1);
+//! the page hydrating, its spinner stilled as reduced motion does, so the
+//! shot is the same each run (U16a1).
 //!
 //! `cargo run -p claudius-community --example community_shots -- <out-dir>
 //! [scene]` (from rust/app) writes `<theme>-community-<scene>.png` at 2x
@@ -148,6 +150,16 @@ mod shots {
                     step(|s, w, cx| s.type_new_dm("Linus", "Note to self", w, cx)),
                     page(CommunityPage::submit_new_dm),
                 ],
+            },
+            Scene {
+                name: "hydrating",
+                data: || {
+                    let f = demo();
+                    f.hold_prefs(true);
+                    f
+                },
+                local: Local::default,
+                steps: vec![],
             },
             Scene {
                 name: "consent",
@@ -408,6 +420,8 @@ mod shots {
         cx.update(|cx| {
             gpui_kit::init(cx);
             claudius_gpui_theme::init(theme, cx);
+            // The spinner at its start: the same shot each run.
+            cx.set_reduce_motion(scene.name == "hydrating");
         });
         let fixture = (scene.data)();
         let data: Arc<dyn CommunityData> = Arc::new(fixture.clone());

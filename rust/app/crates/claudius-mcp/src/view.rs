@@ -14,6 +14,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, Tracked, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -23,9 +24,10 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, ElementId, Entity, EventEmitter,
+    FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
+    Subscription, Window, div, px,
 };
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
@@ -89,8 +91,18 @@ struct Inputs {
     url: Entity<InputState>,
     headers: Entity<TextareaState>,
     env: Entity<TextareaState>,
+    /// The `<textarea>`'s `resize-y` height (U14c5b), and whether it is
+    /// Env's (stdio) or Headers' (http and sse share one: page.tsx's
+    /// `transport === "stdio" ? .. : ..`, :509, :529). A switch between the
+    /// two mounts a new `<textarea>`, which starts over.
+    area: (bool, Heights),
     _subscriptions: Vec<Subscription>,
 }
+
+/// The form's `<textarea>` until a drag of its corner (page.tsx:509, :529,
+/// `rows={2}`): two `text-xs` lines of 16 px, `py-1.5` and a 1 px border.
+/// Tailwind's preflight makes it `resize: vertical`.
+pub const AREA_PX: f32 = 2. * 16. + 2. * 6. + 2.;
 
 struct Mounted {
     page: McpPage,
@@ -167,6 +179,44 @@ impl McpScreen {
     /// The mounted page.
     pub fn page(&self) -> Option<&McpPage> {
         self.mounted.as_ref().map(|m| &m.page)
+    }
+
+    /// The form's textarea height: [`AREA_PX`] until a drag of its corner
+    /// (U14c5b).
+    pub fn area_height(&self) -> f32 {
+        self.inputs
+            .as_ref()
+            .map_or(AREA_PX, |i| i.area.1.height(0, AREA_PX))
+    }
+
+    /// The form's textarea (Env or Headers, as the transport has it), for
+    /// tests.
+    pub fn area_editor(&self) -> Option<&Entity<TextareaState>> {
+        let i = self.inputs.as_ref()?;
+        Some(match self.page()?.form.transport {
+            Transport::Stdio => &i.env,
+            _ => &i.headers,
+        })
+    }
+
+    /// A press on the textarea's resizer at `y`: a drag starts there.
+    fn press_area_resizer(&mut self, y: f32) {
+        if let Some(i) = self.inputs.as_mut() {
+            i.area.1.press(0, y, AREA_PX);
+        }
+    }
+
+    /// A switch to or from stdio draws the other `<textarea>`: a new one,
+    /// at its own height.
+    fn forget_unmounted_area(&mut self) {
+        let Some(stdio) = self.page().map(|p| p.form.transport == Transport::Stdio) else {
+            return;
+        };
+        if let Some(i) = self.inputs.as_mut()
+            && i.area.0 != stdio
+        {
+            i.area = (stdio, Heights::default());
+        }
     }
 
     /// Runs `f` on the page and carries out what it asks for.
@@ -514,6 +564,9 @@ impl McpScreen {
                 })
             })
             .collect();
+        let stdio = self
+            .page()
+            .is_none_or(|p| p.form.transport == Transport::Stdio);
         self.inputs = Some(Inputs {
             form,
             name,
@@ -522,6 +575,7 @@ impl McpScreen {
             url,
             headers,
             env,
+            area: (stdio, Heights::default()),
             _subscriptions: subscriptions,
         });
     }
@@ -706,6 +760,7 @@ const BARE_ELICITATION: &str = "bareElicitationCapability — only if this serve
 impl Render for McpScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.forget_unmounted_area();
         self.sync_selects(cx);
         let confirm = self
             .page()
@@ -725,7 +780,19 @@ impl Render for McpScreen {
             .overflow_hidden()
             .bg(h(c.background))
             .text_color(h(c.foreground))
-            .font_family(fonts::SANS);
+            .font_family(fonts::SANS)
+            // The textarea corner's drag follows the pointer anywhere
+            // (U14c5b). GPUI sends it only while the drag is on and drops
+            // the drag at the mouse-up; a press left behind is replaced by
+            // the next one, the only press there is.
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizeY>, _, cx| {
+                let y = f32::from(e.event.position.y);
+                if let Some(i) = this.inputs.as_mut()
+                    && i.area.1.drag(y)
+                {
+                    cx.notify();
+                }
+            }));
         let Some(m) = &self.mounted else {
             return root;
         };
@@ -1383,10 +1450,33 @@ impl McpScreen {
                 ),
             )
         };
-        let area = |sel: &str, label: &'static str, input: &Entity<TextareaState>| {
+        // `resize-y` through Tailwind's preflight: the corner drags the
+        // box's height (U14c5b).
+        let area_px = self.area_height();
+        let area = |sel: &str,
+                    label: &'static str,
+                    input: &Entity<TextareaState>,
+                    cx: &mut Context<Self>| {
             scroll::field(
                 tab_leaves(input_frame(format!("mcp-form-{sel}"), c))
-                    .child(Textarea::new(input).aria_label(label).text_size(px(12.))),
+                    .relative()
+                    .h(px(area_px))
+                    .child(
+                        Textarea::new(input)
+                            .aria_label(label)
+                            .h_full()
+                            .text_size(px(12.))
+                            // `text-xs`: 16 px lines.
+                            .line_height(px(16.)),
+                    )
+                    .child(
+                        resize::resizer(format!("mcp-form-{sel}-resize")).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, e: &MouseDownEvent, _, _| {
+                                this.press_area_resizer(f32::from(e.position.y))
+                            }),
+                        ),
+                    ),
             )
         };
         let fields = if f.transport == Transport::Stdio {
@@ -1403,7 +1493,7 @@ impl McpScreen {
                 ))
                 .child(field(
                     "Env (JSON object)",
-                    area("env", "Env (JSON object)", &i.env),
+                    area("env", "Env (JSON object)", &i.env, cx),
                     c,
                 ))
         } else {
@@ -1415,7 +1505,7 @@ impl McpScreen {
                 .child(field("URL", line("url", "URL", &i.url), c))
                 .child(field(
                     "Headers (JSON object)",
-                    area("headers", "Headers (JSON object)", &i.headers),
+                    area("headers", "Headers (JSON object)", &i.headers, cx),
                     c,
                 ))
         };

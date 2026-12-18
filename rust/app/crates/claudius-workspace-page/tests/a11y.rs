@@ -594,3 +594,102 @@ fn the_text_fields_are_named_by_their_labels() {
         "top to bottom"
     );
 }
+
+// ---- U22k2d1: the body follows Tab's focus ------------------------------------
+
+impl Ui {
+    fn bounds(&mut self, selector: &str) -> gpui::Bounds<gpui::Pixels> {
+        self.cx
+            .debug_bounds(sel(selector))
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+    }
+
+    /// A window that ends just above what `selector` draws (measured in
+    /// the tall one): it starts below the body's fold.
+    fn cut_above(&mut self, selector: &str) {
+        let top = self.bounds(selector).top();
+        self.cx.simulate_resize(size(px(1280.), top - px(8.)));
+        self.settle();
+        let area = self.bounds("ws-page-scroll");
+        assert!(
+            self.bounds(selector).top() > area.bottom(),
+            "below the fold"
+        );
+    }
+
+    /// Tab to the `n`th stop (the DOM order above): the presses before it
+    /// move the focus without a release, so nothing is scrolled until the
+    /// last, which is pressed and released. What `selector` draws is still
+    /// below the fold before it.
+    fn tab_to(&mut self, n: usize, selector: &str) {
+        self.tab(n - 1);
+        let area = self.bounds("ws-page-scroll");
+        assert!(self.bounds(selector).top() > area.bottom(), "still below");
+        self.press("tab");
+    }
+}
+
+/// page.tsx:423's `overflow-y-auto` body: the last notification kind's
+/// checkbox (the 38th stop), below the fold, comes into view by its end
+/// when Tab reaches it, and is the control Space then presses.
+#[test]
+fn tab_scrolls_the_focused_control_into_the_body() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let last = *opt_in_kinds().last().expect("an opt-in kind");
+    let id = format!("ws-page-kind-{last}");
+    ui.cut_above(&id);
+    ui.tab_to(38, &id);
+    let area = ui.bounds("ws-page-scroll");
+    assert_eq!(ui.bounds(&id).bottom(), area.bottom());
+    ui.press("space");
+    let checked = ui.read(|v| v.page().kind_checked(last));
+    assert!(!checked, "the checkbox Tab focused");
+}
+
+/// "Test against a branch" (page.tsx:768, in its frame, the 29th stop):
+/// the same, and it takes what is typed.
+#[test]
+fn tab_scrolls_the_focused_field_into_the_body() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.cut_above("ws-page-sample");
+    ui.tab_to(29, "ws-page-sample");
+    let area = ui.bounds("ws-page-scroll");
+    assert_eq!(ui.bounds("ws-page-sample").bottom(), area.bottom());
+    let (sample, template) = (ui.value(Field::Sample), ui.value(Field::Template));
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(
+        ui.value(Field::Sample).len(),
+        sample.len() + 1,
+        "the field Tab focused"
+    );
+    assert_eq!(ui.value(Field::Template), template);
+}
+
+/// The icon's letter field (the 8th stop; `claudius-workspaces-ui` wraps
+/// its frame, U22k2e), in a window that ends above it: the same.
+#[test]
+fn tab_scrolls_the_icon_s_letter_field_into_the_body() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.cut_above("icon-letter");
+    ui.tab_to(8, "icon-letter");
+    let area = ui.bounds("ws-page-scroll");
+    assert_eq!(ui.bounds("icon-letter").bottom(), area.bottom());
+    let (letter, name) = (ui.value(Field::Letter), ui.value(Field::Name));
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_ne!(ui.value(Field::Letter), letter, "the field Tab focused");
+    assert_eq!(ui.value(Field::Name), name);
+}
+
+impl Ui {
+    fn value(&mut self, field: Field) -> String {
+        let view = self.view.clone();
+        self.cx
+            .read(|cx| view.read(cx).field_value(field, cx))
+            .unwrap_or_default()
+    }
+}

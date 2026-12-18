@@ -874,3 +874,97 @@ fn uppercase_badges_use_tracking_wide() {
     assert!(ui_width > ui_shaped.ceil() + chrome + px(14.));
     assert_eq!(ui_width, ui_expected);
 }
+
+impl Ui {
+    fn height(&mut self, selector: &str) -> f32 {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        f32::from(b.size.height)
+    }
+
+    /// A left-button drag from the centre of `selector` by `dy`, in steps.
+    fn drag_by(&mut self, selector: &str, dy: f32) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let from = self.cx.debug_bounds(s).unwrap().center();
+        self.cx
+            .simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
+        for step in 1..=4 {
+            let at = from + gpui::point(px(0.), px(dy * step as f32 / 4.));
+            self.cx
+                .simulate_mouse_move(at, Some(gpui::MouseButton::Left), Modifiers::none());
+            self.settle();
+        }
+        let to = from + gpui::point(px(0.), px(dy));
+        self.cx
+            .simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::none());
+        self.settle();
+    }
+
+    fn transport(&mut self, value: &str) {
+        self.click("mcp-form-transport");
+        self.click(&format!("mcp-form-transport-{value}"));
+    }
+}
+
+/// The form's `<textarea>` is `resize: vertical` (Tailwind's preflight):
+/// its corner drags its height. Env (stdio) and Headers (http, sse) are
+/// two `<textarea>`s; http and sse share Headers.
+#[test]
+fn the_textarea_s_corner_drags_its_height() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMcpData::demo());
+    ui.click("mcp-add");
+    // page.tsx:509 `rows={2}`, `text-xs` (16 px lines), `py-1.5` and a
+    // 1 px border: 46 px, its lines 16 px.
+    assert_eq!(ui.height("mcp-form-env"), 46.);
+    let screen = ui.screen.clone();
+    let line = |ui: &mut Ui| {
+        ui.cx.read(|cx| {
+            let i = screen.read(cx).area_editor().unwrap();
+            i.read(cx).line_height().map(f32::from)
+        })
+    };
+    assert_eq!(line(&mut ui), Some(16.));
+    // The browser's 15 px resizer, in the box's bottom right (inside its
+    // 1 px border).
+    let area = ui.cx.debug_bounds("mcp-form-env").unwrap();
+    let corner = ui.cx.debug_bounds("mcp-form-env-resize").unwrap();
+    assert_eq!(f32::from(corner.size.width), 15.);
+    assert_eq!(f32::from(corner.size.height), 15.);
+    assert_eq!(
+        corner.bottom_right(),
+        area.bottom_right() - gpui::point(px(1.), px(1.))
+    );
+    // Down, far up (Chromium's 15 px floor), down again.
+    ui.drag_by("mcp-form-env-resize", 30.);
+    assert_eq!(ui.height("mcp-form-env"), 76.);
+    ui.drag_by("mcp-form-env-resize", -500.);
+    assert_eq!(ui.height("mcp-form-env"), 15.);
+    ui.drag_by("mcp-form-env-resize", 25.);
+    assert_eq!(ui.height("mcp-form-env"), 40.);
+    // A drag types nothing.
+    let texts = ui.cx.read(|cx| ui.screen.read(cx).texts(cx));
+    assert_eq!(texts, Default::default());
+    // http: Headers, a new `<textarea>` at its own height.
+    ui.transport("http");
+    assert_eq!(ui.height("mcp-form-headers"), 46.);
+    assert_eq!(line(&mut ui), Some(16.));
+    ui.drag_by("mcp-form-headers-resize", 20.);
+    assert_eq!(ui.height("mcp-form-headers"), 66.);
+    // sse keeps it.
+    ui.transport("sse");
+    assert_eq!(ui.height("mcp-form-headers"), 66.);
+    // Back to stdio: a new Env.
+    ui.transport("stdio");
+    assert_eq!(ui.height("mcp-form-env"), 46.);
+    // A new form starts over.
+    ui.drag_by("mcp-form-env-resize", 10.);
+    assert_eq!(ui.height("mcp-form-env"), 56.);
+    ui.click("mcp-add");
+    assert!(!ui.drawn("mcp-form-env"));
+    ui.click("mcp-add");
+    assert_eq!(ui.height("mcp-form-env"), 46.);
+}

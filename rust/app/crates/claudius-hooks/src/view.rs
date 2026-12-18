@@ -28,6 +28,7 @@
 
 use std::sync::Arc;
 
+use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::base::TestTextExt as _;
@@ -36,9 +37,10 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FontWeight,
-    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, ElementId, Entity, EventEmitter,
+    FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
+    Subscription, Window, div, px,
 };
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
@@ -96,6 +98,10 @@ struct FormInputs {
     if_rule: Entity<InputState>,
     /// The placeholders that follow the form's choices, as last set.
     placeholders: (&'static str, &'static str, &'static str, &'static str),
+    /// The `<textarea>`'s `resize-y` height (U14c5b) and which one it is
+    /// ([`area_kind`]): a handler type that draws another one mounts a new
+    /// `<textarea>`, which starts over.
+    area: (Option<HandlerType>, Heights),
     /// The Event, Handler type and Method selects (the Method one only
     /// while the handler is `http`).
     event: Option<PageSelect>,
@@ -179,6 +185,52 @@ impl HooksScreen {
     /// The mounted page.
     pub fn page(&self) -> Option<&HooksPage> {
         self.mounted.as_ref().map(|m| &m.page)
+    }
+
+    /// The `<textarea>` the form's handler type draws, if any
+    /// ([`area_kind`]).
+    fn shown_area(&self) -> Option<HandlerType> {
+        area_kind(self.page()?.form.as_ref()?.handler)
+    }
+
+    /// The form's textarea height: [`area_px`] until a drag of its corner
+    /// (U14c5b).
+    pub fn area_height(&self) -> f32 {
+        let default = area_px(self.shown_area());
+        self.inputs
+            .as_ref()
+            .and_then(|i| i.form.as_ref())
+            .map_or(default, |f| f.area.1.height(0, default))
+    }
+
+    /// The form's textarea (Headers, the prompt or Arguments, as the handler
+    /// type has it), for tests.
+    pub fn area_editor(&self) -> Option<&Entity<TextareaState>> {
+        let f = self.inputs.as_ref()?.form.as_ref()?;
+        Some(match self.shown_area()? {
+            HandlerType::Http => &f.headers,
+            HandlerType::McpTool => &f.args,
+            _ => &f.prompt,
+        })
+    }
+
+    /// A press on the textarea's resizer at `y`: a drag starts there.
+    fn press_area_resizer(&mut self, y: f32) {
+        let default = area_px(self.shown_area());
+        if let Some(f) = self.inputs.as_mut().and_then(|i| i.form.as_mut()) {
+            f.area.1.press(0, y, default);
+        }
+    }
+
+    /// Another handler type draws another `<textarea>` (or none): the next
+    /// one starts at its own height.
+    fn forget_unmounted_area(&mut self) {
+        let shown = self.shown_area();
+        if let Some(f) = self.inputs.as_mut().and_then(|i| i.form.as_mut())
+            && f.area.0 != shown
+        {
+            f.area = (shown, Heights::default());
+        }
     }
 
     /// Runs `f` on the page and carries out what it asks for.
@@ -510,6 +562,7 @@ impl HooksScreen {
                 timeout,
                 if_rule,
                 placeholders,
+                area: (area_kind(form.handler), Heights::default()),
                 event: None,
                 handler: None,
                 method: None,
@@ -726,6 +779,29 @@ fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
 }
 
 /// An input's frame (`rounded-md border bg-[var(--panel-2)] text-xs`).
+/// Which `<textarea>` handler type `h` draws (page.tsx:626 Headers for
+/// http, :640 the prompt for prompt and agent, one element that a switch
+/// between the two keeps, :682 Arguments for mcp_tool); none for command.
+fn area_kind(h: HandlerType) -> Option<HandlerType> {
+    match h {
+        HandlerType::Command => None,
+        HandlerType::Prompt | HandlerType::Agent => Some(HandlerType::Prompt),
+        other => Some(other),
+    }
+}
+
+/// A textarea's height until a drag of its corner: its `rows` (3 for the
+/// prompt, 2 for Headers and Arguments) of `text-xs` 16 px lines, `py-1.5`
+/// and a 1 px border.
+pub fn area_px(kind: Option<HandlerType>) -> f32 {
+    let rows = if kind == Some(HandlerType::Prompt) {
+        3.
+    } else {
+        2.
+    };
+    rows * 16. + 2. * 6. + 2.
+}
+
 fn input_frame(selector: String, mono: bool, c: &Colors) -> Div {
     div()
         .debug_selector(move || selector.clone())
@@ -759,6 +835,7 @@ fn warn_badge(text: String) -> Div {
 impl Render for HooksScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.forget_unmounted_area();
         let c = Colors::of(self.theme);
         let root = div()
             .id("hooks-screen")
@@ -772,7 +849,19 @@ impl Render for HooksScreen {
             .overflow_hidden()
             .bg(h(c.background))
             .text_color(h(c.foreground))
-            .font_family(fonts::SANS);
+            .font_family(fonts::SANS)
+            // The textarea corner's drag follows the pointer anywhere
+            // (U14c5b). GPUI sends it only while the drag is on and drops
+            // the drag at the mouse-up; a press left behind is replaced by
+            // the next one, the only press there is.
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizeY>, _, cx| {
+                let y = f32::from(e.event.position.y);
+                if let Some(f) = this.inputs.as_mut().and_then(|i| i.form.as_mut())
+                    && f.area.1.drag(y)
+                {
+                    cx.notify();
+                }
+            }));
         let Some(m) = &self.mounted else {
             return root;
         };
@@ -1486,12 +1575,36 @@ impl HooksScreen {
                 ),
             )
         };
-        let area = |sel: &str, input: &Entity<TextareaState>, mono: bool, name: &'static str| {
+        let area_px = self.area_height();
+        let area = |sel: &str,
+                    input: &Entity<TextareaState>,
+                    mono: bool,
+                    name: &'static str,
+                    cx: &mut Context<Self>| {
             // Tab and Shift-Tab leave the field, as the `<textarea>`s
-            // (page.tsx:626, :640, :682; U22i1).
+            // (page.tsx:626, :640, :682; U22i1). `resize-y` through
+            // Tailwind's preflight: the corner drags the box's height
+            // (U14c5b).
             scroll::field(
                 tab_leaves(input_frame(format!("hook-form-{sel}"), mono, c))
-                    .child(Textarea::new(input).text_size(px(12.)).aria_label(name)),
+                    .relative()
+                    .h(px(area_px))
+                    .child(
+                        Textarea::new(input)
+                            .h_full()
+                            .text_size(px(12.))
+                            // `text-xs`: 16 px lines.
+                            .line_height(px(16.))
+                            .aria_label(name),
+                    )
+                    .child(
+                        resize::resizer(format!("hook-form-{sel}-resize")).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, e: &MouseDownEvent, _, _| {
+                                this.press_area_resizer(f32::from(e.position.y))
+                            }),
+                        ),
+                    ),
             )
         };
         let code = |s: &str| div().font_family(fonts::MONO).child(s.to_owned());
@@ -1560,7 +1673,7 @@ impl HooksScreen {
                 )
                 .child(field(
                     "Headers (JSON)",
-                    area("headers", &i.headers, true, "Headers (JSON)"),
+                    area("headers", &i.headers, true, "Headers (JSON)", cx),
                     c,
                 )),
             HandlerType::Prompt | HandlerType::Agent => {
@@ -1577,6 +1690,7 @@ impl HooksScreen {
                             &i.prompt,
                             false,
                             if agent { "What to verify" } else { "Prompt" },
+                            cx,
                         ),
                         c,
                     ))
@@ -1614,7 +1728,7 @@ impl HooksScreen {
                 ))
                 .child(field(
                     "Arguments (JSON)",
-                    area("args", &i.args, true, "Arguments (JSON)"),
+                    area("args", &i.args, true, "Arguments (JSON)", cx),
                     c,
                 )),
         };

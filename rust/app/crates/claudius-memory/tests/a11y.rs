@@ -12,10 +12,10 @@ use std::sync::{Arc, Mutex};
 use claudius_a11y::{Live, Role, Toggled, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_memory::MemoryData;
-use claudius_memory::data::Reply;
+use claudius_memory::data::{Kind, Reply};
 use claudius_memory::fixture::{Call, DEMO_CWD, FixtureMemoryData, Gate};
 use claudius_memory::page::{MemoryPage, Section};
-use claudius_memory::types::{self, IaScope, Scope};
+use claudius_memory::types::{self, IaScope, RuleScope, Scope};
 use claudius_memory::view::{MemoryEvent, MemoryScreen, Slot};
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
@@ -843,4 +843,142 @@ fn tab_laps_the_ring_both_ways_through_the_edit_forms() {
     );
     let back = ui.lap("shift-tab");
     assert_mirrored(&forth, &back);
+}
+
+// ---- U22k2d1: the file lists and panes follow Tab's focus --------------------
+
+impl Ui {
+    fn bounds(&mut self, selector: &str) -> gpui::Bounds<gpui::Pixels> {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+    }
+
+    /// A window that ends just above what `selector` draws (measured in
+    /// the one it has): it starts below `area`'s fold.
+    fn cut_above(&mut self, area: &str, selector: &str) {
+        let top = self.bounds(selector).top();
+        self.cx.simulate_resize(size(px(1440.), top - px(8.)));
+        self.settle();
+        let a = self.bounds(area);
+        assert!(self.bounds(selector).top() > a.bottom(), "below the fold");
+    }
+
+    /// Tab, pressed and released, until what `selector` draws is shown in
+    /// `area` by the least scroll: its end at the area's end, or its start
+    /// at the area's start when it is the taller. How many it took. Until
+    /// then it stays below the area.
+    fn tab_until_shown(&mut self, area: &str, selector: &str) -> usize {
+        let mut steps = 0;
+        loop {
+            let a = self.bounds(area);
+            let b = self.bounds(selector);
+            let taller = b.size.height > a.size.height;
+            if b.bottom() == a.bottom() || (taller && b.top() == a.top()) {
+                return steps;
+            }
+            assert!(b.top() > a.top(), "step {steps}: above the area?");
+            assert!(steps < 120, "never came into view");
+            self.press("tab");
+            steps += 1;
+        }
+    }
+
+    /// The row drawn lowest in a section's list.
+    fn last_row(&mut self, section: &str) -> String {
+        let prefix = format!("{section}-row-");
+        self.cx
+            .update(|window, _| probe::all(window))
+            .iter()
+            .filter(|s| s.path.last().is_some_and(|id| id.starts_with(&prefix)))
+            .max_by(|a, b| {
+                let top = |s: &probe::Snapshot| f32::from(s.bounds.unwrap().top());
+                top(a).total_cmp(&top(b))
+            })
+            .and_then(|s| s.path.last().cloned())
+            .expect("a row")
+    }
+}
+
+/// `kind` with `n` more files than the demo's.
+fn with_files(kind: Kind, n: usize) -> FixtureMemoryData {
+    let data = FixtureMemoryData::demo();
+    for i in 0..n {
+        data.put_file(
+            kind,
+            &format!("zz-note-{i:02}.md"),
+            "Extra file for the scroll test.\n",
+            1_796_572_800_000.,
+        );
+    }
+    data
+}
+
+/// page.tsx:329's `overflow-y-auto` file list: its last row, below the
+/// fold, comes into view by its end when Tab reaches it, and is the row
+/// Enter then opens.
+#[test]
+fn tab_scrolls_the_focused_memory_row_into_its_list() {
+    let mut app = app();
+    let mut ui = open(&mut app, with_files(Kind::Auto, 40));
+    let area = ui.bounds("auto-list");
+    let id = ui.last_row("auto");
+    assert!(ui.bounds(&id).top() > area.bottom(), "below the fold");
+    assert!(ui.tab_until_shown("auto-list", &id) > 0);
+    ui.press("enter");
+    let name = id.trim_start_matches("auto-row-").to_owned();
+    assert_eq!(ui.page(|p| p.auto.active.clone()), Some(name));
+}
+
+/// page.tsx:810's rule list: the same.
+#[test]
+fn tab_scrolls_the_focused_rule_row_into_its_list() {
+    let mut app = app();
+    let mut ui = open(&mut app, with_files(Kind::Rules(RuleScope::Project), 40));
+    let area = ui.bounds("rules-list");
+    let id = ui.last_row("rules");
+    assert!(ui.bounds(&id).top() > area.bottom(), "below the fold");
+    assert!(ui.tab_until_shown("rules-list", &id) > 0);
+    ui.press("enter");
+    let name = id.trim_start_matches("rules-row-").to_owned();
+    assert_eq!(ui.page(|p| p.rules.active.clone()), Some(name));
+}
+
+/// page.tsx:358's memory pane: the edit form's Description (page.tsx:696,
+/// in its frame), below the fold, comes into view by its end when Tab
+/// reaches it, and takes what is typed.
+#[test]
+fn tab_scrolls_the_focused_memory_field_into_its_pane() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    ui.click("auto-row-user_role.md");
+    ui.cut_above("auto-detail", "auto-edit-description");
+    assert!(ui.tab_until_shown("auto-detail", "auto-edit-description") > 0);
+    let before = ui.page(|p| p.auto.edit.as_ref().map(|e| e.description.clone()));
+    ui.cx.simulate_input("x");
+    ui.settle();
+    let after = ui.page(|p| p.auto.edit.as_ref().map(|e| e.description.clone()));
+    let (before, after) = (before.expect("a form"), after.expect("a form"));
+    assert_eq!(after.len(), before.len() + 1, "the field Tab focused");
+    assert!(after.contains('x'));
+}
+
+/// page.tsx:836's rule pane: the rule's Body (page.tsx:1012, a textarea
+/// taller than what shows of the pane) comes into view by its start, and
+/// takes what is typed.
+#[test]
+fn tab_scrolls_the_focused_rule_body_into_its_pane() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    ui.click("rules-row-testing.md");
+    ui.cut_above("rules-detail", "rules-edit-body");
+    assert!(ui.tab_until_shown("rules-detail", "rules-edit-body") > 0);
+    let before = ui.page(|p| p.rules.edit.as_ref().map(|e| e.body.clone()));
+    ui.cx.simulate_input("x");
+    ui.settle();
+    let after = ui.page(|p| p.rules.edit.as_ref().map(|e| e.body.clone()));
+    let (before, after) = (before.expect("a form"), after.expect("a form"));
+    assert_eq!(after.len(), before.len() + 1, "the field Tab focused");
+    assert!(after.contains('x'));
 }

@@ -13,6 +13,7 @@ use claudius_gpui_theme::ThemeName;
 use claudius_keybindings::KeybindingsData;
 use claudius_keybindings::fixture::{Call, FixtureKeybindingsData, Gate};
 use claudius_keybindings::page::KeybindingsPage;
+use claudius_keybindings::types::Field;
 use claudius_keybindings::view::{KeybindingsEvent, KeybindingsScreen};
 use gpui::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
@@ -484,4 +485,129 @@ fn tab_laps_the_ring_both_ways_through_the_raw_json() {
     // Neither key indented the text.
     assert_eq!(ui.cx.read(|cx| ui.screen.read(cx).raw_text(cx)), before);
     assert!(!ui.page(|p| p.dirty));
+}
+
+// ---- U22k2d1: the page's body follows Tab's focus -----------------------------
+
+impl Ui {
+    fn bounds(&mut self, selector: &str) -> gpui::Bounds<gpui::Pixels> {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+    }
+
+    /// A window that ends just above what `selector` draws (measured in
+    /// the one it has): it starts below the body's fold.
+    fn cut_above(&mut self, selector: &str) {
+        let top = self.bounds(selector).top();
+        self.cx.simulate_resize(size(px(1280.), top - px(8.)));
+        self.settle();
+        let area = self.bounds("keybindings-body");
+        assert!(
+            self.bounds(selector).top() > area.bottom(),
+            "below the fold"
+        );
+    }
+}
+
+/// page.tsx:146's `overflow-y-auto` body: the last binding's Remove,
+/// below the fold, is in view by its end when Tab reaches it, and is the
+/// control Enter then presses. Chat, Raw JSON and Add, then six stops a
+/// row (chord, key, command, Remove, when, args; page.tsx:169-215): row
+/// `r`'s Remove is the `7 + 6r`th. (The row's fields before it, on its
+/// line, are shown with it: without them it is shown by itself.)
+#[test]
+fn tab_scrolls_the_focused_remove_into_the_body() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureKeybindingsData::demo());
+    let last = ui.page(|p| p.total()) - 1;
+    let id = format!("keybinding-remove-{last}");
+    ui.cut_above(&id);
+    let stop = 7 + 6 * last;
+    for _ in 1..stop {
+        ui.press("tab");
+    }
+    ui.press("tab");
+    let area = ui.bounds("keybindings-body");
+    assert_eq!(ui.bounds(&id).bottom(), area.bottom());
+    ui.press("enter");
+    assert_eq!(ui.page(|p| p.total()), last, "the Remove Tab focused");
+}
+
+/// The last binding's "when" field (page.tsx:209, in its frame, the
+/// first on the row's second line: the `8 + 6r`th stop), below the fold
+/// until Tab reaches it: then in view by its end, and it takes what is
+/// typed.
+#[test]
+fn tab_scrolls_the_focused_field_into_the_body() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureKeybindingsData::demo());
+    let last = ui.page(|p| p.total()) - 1;
+    let id = format!("keybinding-when-{last}");
+    ui.cut_above(&id);
+    for _ in 1..8 + 6 * last {
+        ui.press("tab");
+    }
+    let area = ui.bounds("keybindings-body");
+    assert!(ui.bounds(&id).top() > area.bottom(), "still below");
+    ui.press("tab");
+    assert_eq!(ui.bounds(&id).bottom(), area.bottom());
+    let text = |ui: &mut Ui, field: Field| {
+        let screen = ui.screen.clone();
+        ui.cx
+            .read(|cx| screen.read(cx).input_text(last, field, cx))
+            .expect("the row's field")
+    };
+    let (when, args) = (text(&mut ui, Field::When), text(&mut ui, Field::Args));
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(
+        text(&mut ui, Field::When).len(),
+        when.len() + 1,
+        "the field Tab focused"
+    );
+    assert_eq!(text(&mut ui, Field::Args), args);
+}
+
+/// The raw JSON's textarea (page.tsx:149, `rows={28}`), taller than the
+/// body and scrolled past its start: Tab's focus brings its start back
+/// to the body's start, and it takes what is typed.
+#[test]
+fn tab_scrolls_the_focused_raw_json_into_the_body() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureKeybindingsData::demo());
+    ui.click("keybindings-toggle-raw");
+    assert!(ui.page(|p| p.show_raw));
+    ui.cx.simulate_resize(size(px(1280.), px(320.)));
+    ui.settle();
+    let area = ui.bounds("keybindings-body");
+    // Over the body beside the column (the textarea scrolls itself).
+    ui.cx.simulate_event(gpui::ScrollEvent {
+        position: gpui::point(area.left() + px(4.), area.center().y),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-2000.))),
+        modifiers: Modifiers::default(),
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    });
+    ui.settle();
+    let raw = ui.bounds("keybindings-raw");
+    assert!(raw.top() < area.top(), "scrolled past its start");
+    assert!(raw.bottom() <= area.bottom(), "its end shows");
+    let screen = ui.screen.clone();
+    let before = ui
+        .cx
+        .read(|cx| screen.read(cx).raw_text(cx))
+        .expect("the raw view");
+    // The toggle, clicked, holds the focus: Tab goes on to the textarea
+    // (Add and Save are `disabled`).
+    ui.press("tab");
+    assert_eq!(ui.bounds("keybindings-raw").top(), area.top());
+    ui.cx.simulate_input("x");
+    ui.settle();
+    let after = ui
+        .cx
+        .read(|cx| screen.read(cx).raw_text(cx))
+        .expect("the raw view");
+    assert_eq!(after.len(), before.len() + 1, "the field Tab focused");
 }

@@ -6,9 +6,8 @@
 //! Where GPUI draws differently from the browser: the two `<select>`s are
 //! `claudius-select`'s drop-down; the number field is a text field whose
 //! value follows the TS's clamp (`Number(v) || 0` into 0..10000) after each
-//! change, as the controlled input does; the refresh glyph doesn't spin
-//! while the members load; the announcement box is three rows tall (its
-//! `resize-y` handle isn't drawn).
+//! change, as the controlled input does; the announcement box is three
+//! rows tall (its `resize-y` handle isn't drawn).
 
 use claudius_a11y::{FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
 use claudius_gpui_theme::fonts;
@@ -22,7 +21,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
 
-use super::{Colors, CommunityScreen, Finish as _, a, h, hit, icon, tag};
+use super::{Colors, CommunityScreen, Finish as _, a, compact, h, hit, icon, tag};
 use crate::admin::{
     AdminPanel, BanKind, Field, RoomOp, disabled_note, room_name, stats_label, stats_title,
 };
@@ -99,6 +98,27 @@ impl CommunityScreen {
             FieldInput::Line(e) => e.read(cx).value().to_string(),
             FieldInput::Area(e) => e.read(cx).value().to_string(),
         })
+    }
+
+    /// A panel field's editor as last laid out (tests, U16d1): its line
+    /// height and where its whole text was drawn.
+    #[doc(hidden)]
+    pub fn admin_text_layout(
+        &self,
+        f: Field,
+        cx: &gpui_kit::App,
+    ) -> Option<(gpui_kit::Pixels, gpui_kit::Bounds<gpui_kit::Pixels>)> {
+        let i = self.inputs.as_ref()?.admin.as_ref()?.field(f)?;
+        match i {
+            FieldInput::Line(e) => {
+                let s = e.read(cx);
+                Some((s.line_height()?, s.range_to_bounds(&(0..s.value().len()))?))
+            }
+            FieldInput::Area(e) => {
+                let s = e.read(cx);
+                Some((s.line_height()?, s.range_to_bounds(&(0..s.value().len()))?))
+            }
+        }
     }
 
     /// A panel select's answer: its list opened or closed, an option picked.
@@ -300,8 +320,9 @@ impl CommunityScreen {
         }
     }
 
-    /// `rounded-md border bg-panel-2 px-2 py-1 text-xs` around a field. Tab's
-    /// focus scrolls the whole frame into the panel (U22k2c).
+    /// `rounded-md border bg-panel-2 px-2 py-1 text-xs` around a field
+    /// (`compact`: 26 px tall, the announcement's three rows 58 px, U16d1).
+    /// Tab's focus scrolls the whole frame into the panel (U22k2c).
     fn admin_field(&self, f: Field, c: &Colors) -> scroll::FocusField {
         let input = self
             .inputs
@@ -309,33 +330,25 @@ impl CommunityScreen {
             .and_then(|i| i.admin.as_ref())
             .and_then(|a| a.field(f));
         let el: AnyElement = match input {
-            Some(FieldInput::Line(e)) => Input::new(e)
-                .appearance(false)
-                .h(px(16.))
-                .text_size(px(12.))
+            Some(FieldInput::Line(e)) => compact::line(Input::new(e))
                 // The one field with an `aria-label` (AdminPanel.tsx:547);
                 // the others are named by their placeholders.
                 .when(f == Field::Keep, |i| {
                     i.aria_label("keep most-recent N messages")
                 })
                 .into_any_element(),
-            Some(FieldInput::Area(e)) => Textarea::new(e)
-                .appearance(false)
-                .text_size(px(12.))
-                .into_any_element(),
+            // `rows={3}` (AdminPanel.tsx:446).
+            Some(FieldInput::Area(e)) => compact::area(Textarea::new(e), 3).into_any_element(),
             None => div().into_any_element(),
         };
         scroll::field(
             tag(
-                div()
+                compact::frame(div())
                     .w_full()
                     .rounded(px(6.))
-                    .border_1()
                     .border_color(h(c.border))
                     .bg(h(c.panel_2))
-                    // (gpui-kit's field pads its text itself)
-                    .py(px(4.))
-                    .text_size(px(12.))
+                    .text_size(px(compact::TEXT))
                     .text_color(h(c.foreground))
                     .when(f.mono(), |d| d.font_family(fonts::MONO)),
                 f.id(),
@@ -692,7 +705,12 @@ impl CommunityScreen {
             .rounded(px(4.))
             .p(px(2.))
             .when(busy, |d| d.opacity(0.4))
-            .child(icon("RefreshCw", 12., muted))
+            // `animate-spin` while the members load (AdminPanel.tsx:579-583).
+            .child(if busy {
+                super::spinning_icon("RefreshCw", 12., muted, "community-admin-members-spin")
+            } else {
+                icon("RefreshCw", 12., muted)
+            })
             .tooltip(|window, cx| Tooltip::new("Refresh").build(window, cx))
             // AdminPanel.tsx:571-584: named by its `title`.
             .pressable(Role::Button, "Refresh", c.accent)

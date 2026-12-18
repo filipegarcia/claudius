@@ -4,10 +4,12 @@
 //! connection glyph), a send through the stream, a room switch, the empty
 //! room, the rooms error, the nickname picker, the kill-switch and pinned
 //! banners, the admin's members list and ban confirm, the cache write, and
-//! the unmount closing the stream. macOS (the CoreText text system).
+//! the unmount closing the stream, and the hydrating spinner turning
+//! (U16a1). macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -127,6 +129,31 @@ impl Ui {
         self.settle();
     }
 
+    /// How often the page asks to be drawn again while the clock runs
+    /// `ms` in 10 ms steps, each drawn as a frame loop would (as
+    /// claudius-chat's row_actions `redraws`, a frame a step).
+    fn redraws(&mut self, ms: u64) -> usize {
+        let count = Arc::new(AtomicUsize::new(0));
+        let c = count.clone();
+        let screen = self.screen.clone();
+        let sub = self.cx.update(|_, cx| {
+            cx.observe(&screen, move |_, _| {
+                c.fetch_add(1, Ordering::SeqCst);
+            })
+        });
+        for _ in 0..ms / 10 {
+            self.cx.executor().advance_clock(Duration::from_millis(10));
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+        drop(sub);
+        count.load(Ordering::SeqCst)
+    }
+
     fn page<T>(&mut self, f: impl FnOnce(&claudius_community::page::CommunityPage) -> T) -> T {
         self.cx
             .read(|cx| f(self.screen.read(cx).page().expect("mounted")))
@@ -166,6 +193,43 @@ fn hydrating_then_the_consent_prompt() {
     // Nothing went to the chat server.
     assert!(ui.logged("rooms").is_empty() && ui.logged("stream").is_empty());
     assert_eq!(ui.logged("prefs").len(), 1);
+}
+
+/// page.tsx:47-55: while the prefs load, `Loader2 h-5 w-5 animate-spin`
+/// turns (1 s a turn, again and again) in the middle of the page; reduced
+/// motion stills it (globals.css); once the prefs answer it is gone, and
+/// nothing asks for frames any more (U16a1).
+#[test]
+fn the_hydrating_spinner_turns_until_the_prefs_answer() {
+    let app = &mut app();
+    let data = FixtureCommunityData::demo_at(NOW);
+    data.hold_prefs(true);
+    let mut ui = open(app, data, Local::default());
+    assert!(ui.drawn("community-hydrating"));
+    let spin = ui.cx.debug_bounds("community-hydrating-spinner").unwrap();
+    assert_eq!(spin.size, size(px(20.), px(20.)), "h-5 w-5");
+    let page = ui.cx.debug_bounds("community-hydrating").unwrap();
+    assert_eq!(spin.center(), page.center(), "centered");
+    assert!(ui.redraws(200) > 0, "it turns");
+    ui.cx.executor().advance_clock(Duration::from_millis(1_100));
+    ui.settle();
+    assert!(ui.redraws(200) > 0, "past its first turn");
+
+    ui.cx.update(|_, cx| cx.set_reduce_motion(true));
+    ui.settle();
+    assert!(ui.drawn("community-hydrating-spinner"));
+    assert!(ui.redraws(100) <= 1);
+    assert_eq!(ui.redraws(200), 0, "reduced motion stills it");
+    ui.cx.update(|_, cx| cx.set_reduce_motion(false));
+    ui.settle();
+    assert!(ui.redraws(200) > 0, "and lets it turn again");
+
+    ui.data.hold_prefs(false);
+    ui.settle();
+    assert!(!ui.drawn("community-hydrating-spinner"));
+    assert!(ui.drawn("community-consent-prompt"));
+    assert!(ui.redraws(100) <= 1);
+    assert_eq!(ui.redraws(200), 0, "gone, and its frames with it");
 }
 
 #[test]

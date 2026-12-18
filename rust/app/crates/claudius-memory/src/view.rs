@@ -17,6 +17,12 @@
 //!   either way, no resize handle);
 //! - Enter in a form's one-line field submits it, as the browser's form.
 //!
+//! The fields are the TS's boxes (U13f4, through [`compact`]): the search
+//! 26 px, the form fields, read-only fields and type selects 30 px, with
+//! 12 px text on a 16 px line; the textareas 11 px text on 20 px lines,
+//! the create forms' `rows={5}` / `rows={6}` 114 / 134 px; the CLAUDE.md
+//! editor 12 px text on 20 px lines, 16 px in.
+//!
 //! Accessibility (U22j): every clickable is a `claudius-a11y` pressable
 //! with the role and name the React page gives it (the citations are at
 //! each site): the scope radios in their radio group, the Chat link, the
@@ -25,7 +31,14 @@
 //! the Tab order. The fields carry their `<label>`'s text (the search its
 //! `aria-label`), the type selects theirs through `Spec::label`, and the
 //! CLAUDE.md save error is an alert. The CLAUDE.md editor has no label in
-//! the TS, so none here.
+//! the TS, so none here. A row, control or field Tab focuses is scrolled
+//! into its file list or its file's pane, as a browser scrolls those
+//! `overflow-y-auto` boxes (U22k2d1); the resolved view holds no Tab stop
+//! and is not marked, nor is an unparsed file's raw `<pre>`, which scrolls
+//! a long file on its own under its notice, as the browser's does
+//! (U22k2d1a).
+
+mod compact;
 
 use std::sync::Arc;
 
@@ -41,7 +54,9 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px, relative,
 };
 
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role, tab_leaves};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, Live, Pressable as _, Role, scroll, tab_leaves,
+};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_select::{self as select, Answer, PageSelect};
 
@@ -461,6 +476,34 @@ impl MemoryScreen {
         }
     }
 
+    /// A field's editor as last laid out (tests, U13f4): its line height
+    /// and where its whole text was drawn.
+    #[doc(hidden)]
+    pub fn field_text_layout(
+        &self,
+        slot: Slot,
+        cx: &App,
+    ) -> Option<(gpui_kit::Pixels, gpui_kit::Bounds<gpui_kit::Pixels>)> {
+        let i = self.inputs.as_ref()?;
+        match i.line(slot) {
+            Some(e) => {
+                let s = e.read(cx);
+                Some((s.line_height()?, s.range_to_bounds(&(0..s.value().len()))?))
+            }
+            None => {
+                let e = i.area(slot)?;
+                let s = e.read(cx);
+                Some((s.line_height()?, s.range_to_bounds(&(0..s.value().len()))?))
+            }
+        }
+    }
+
+    /// The type selects' look (tests, U13f4).
+    #[doc(hidden)]
+    pub fn type_look() -> select::Look {
+        type_look()
+    }
+
     /// The search field.
     pub fn search(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.type_into(Slot::Search, text, window, cx);
@@ -631,10 +674,7 @@ impl MemoryScreen {
     }
 }
 
-/// A type select: `user`, `feedback`, `project`, `reference` (page.tsx:483),
-/// as tall as the page's fields next to it, its text where theirs starts
-/// (the TS's are all `px-2 py-1.5 text-xs`; the native `frame` around
-/// gpui-kit's `Input` is 42px tall, its text 18px in).
+/// A type select: `user`, `feedback`, `project`, `reference` (page.tsx:483).
 fn type_spec(which: TypeSelect, value: MemoryType, open: bool) -> select::Spec {
     let ids = select::Ids::new(which.id()).options(which.id());
     let options = MemoryType::ALL.map(|t| t.as_str());
@@ -643,11 +683,19 @@ fn type_spec(which: TypeSelect, value: MemoryType, open: bool) -> select::Spec {
         .open(open)
         // page.tsx:476-488, :681-693: the `<label>`'s text.
         .label("Type")
-        .look(select::Look {
-            pad_x: 17.,
-            height: Some(42.),
-            ..select::Look::default()
-        })
+        .look(type_look())
+}
+
+/// The type selects' box: `px-2 py-1.5 text-xs` (page.tsx:481, :686), as
+/// tall as the fields next to it (30 px), its text where theirs starts
+/// (1 + 8 px in). The trigger's text keeps GPUI's line, centered in the
+/// box, where a 16 px line's would be.
+fn type_look() -> select::Look {
+    select::Look {
+        pad_x: compact::Pad::FORM.left,
+        height: Some(compact::Pad::FORM.height()),
+        ..select::Look::default()
+    }
 }
 
 // ---- colors and small pieces ------------------------------------------------
@@ -737,21 +785,18 @@ fn label(text: &str, c: &Colors) -> Div {
         .child(text.to_uppercase())
 }
 
-/// An `<input>`'s frame (`rounded-md border bg-panel-2 px-2 py-1.5`).
+/// An `<input>`'s or `<textarea>`'s frame (`rounded-md border
+/// bg-panel-2 px-2 py-1.5`), its box [`compact::frame`]'s.
 fn frame(c: &Colors, amber: bool) -> Div {
-    div()
+    compact::frame(div(), compact::Pad::FORM)
         .w_full()
         .rounded(px(6.))
-        .border_1()
         .border_color(if amber {
             a(step("amber-500"), 50.)
         } else {
             h(c.border)
         })
         .bg(h(c.panel_2))
-        .px(px(8.))
-        .py(px(4.))
-        .text_size(px(12.))
 }
 
 /// A red box under a form (`rounded-md border-red-500/30 bg-red-500/10`).
@@ -840,13 +885,17 @@ fn danger(selector: String, text: &'static str, enabled: bool) -> Stateful<Div> 
 
 /// Plain text in a monospace block (`<pre … whitespace-pre-wrap>`).
 fn pre_text(selector: String, text: String, c: &Colors) -> Div {
+    pre_box(selector, c).child(text)
+}
+
+/// [`pre_text`]'s block, empty.
+fn pre_box(selector: String, c: &Colors) -> Div {
     tag(selector)
         .p(px(12.))
         .font_family(fonts::MONO)
         .text_size(px(11.))
         .line_height(px(20.))
         .text_color(h(c.foreground))
-        .child(text)
 }
 
 // ---- the page -----------------------------------------------------------------
@@ -879,8 +928,8 @@ impl Render for MemoryScreen {
             .min_h_0()
             .overflow_hidden()
             .child(self.claude_md_section(&p, &c, cx))
-            .child(self.files_section(&p, Section::Auto, &c, cx))
-            .child(self.files_section(&p, Section::Rules, &c, cx));
+            .child(self.files_section(&p, Section::Auto, &c, window, cx))
+            .child(self.files_section(&p, Section::Rules, &c, window, cx));
         let dialog = self.confirm(cx);
         root.child(header).child(body).children(dialog)
     }
@@ -933,8 +982,10 @@ impl MemoryScreen {
             .a11y();
         let search = self.inputs.as_ref().and_then(|i| i.line(Slot::Search));
         let query_set = !p.query.is_empty();
+        // page.tsx:53: `rounded-md border py-1 pl-8 pr-7 text-xs`, 26 px
+        // (U13f4).
         let search_box = div().flex_1().min_w_0().px(px(12.)).child(
-            div()
+            compact::frame(div(), compact::Pad::SEARCH)
                 .debug_selector(|| "memory-search".into())
                 .relative()
                 .mx_auto()
@@ -942,13 +993,9 @@ impl MemoryScreen {
                 .w_full()
                 .flex()
                 .items_center()
-                .h(px(26.))
                 .rounded(px(6.))
-                .border_1()
                 .border_color(h(c.border))
                 .bg(panel_2)
-                .pl(px(32.))
-                .pr(px(28.))
                 .child(
                     div()
                         .absolute()
@@ -959,10 +1006,7 @@ impl MemoryScreen {
                 .when_some(search, |d, s| {
                     d.child(
                         div().flex_1().min_w_0().child(
-                            Input::new(&s)
-                                .appearance(false)
-                                .h(px(20.))
-                                .text_size(px(12.))
+                            compact::line(Input::new(&s))
                                 // page.tsx:52.
                                 .aria_label("Search memory files"),
                         ),
@@ -1253,12 +1297,11 @@ impl MemoryScreen {
                 .bg(h(c.background))
                 .font_family(fonts::MONO)
                 .child(match area {
-                    Some(t) => Textarea::new(&t)
-                        .appearance(false)
-                        .h_full()
-                        .p(px(16.))
-                        .text_size(px(12.))
-                        .line_height(px(20.))
+                    // page.tsx:216: `p-4 font-mono text-xs leading-5`, the
+                    // text 16 px in (U13f4).
+                    Some(t) => compact::area(Textarea::new(&t), compact::TEXT, 20., None)
+                        .px(px(16. - compact::KIT_PAD_X))
+                        .py(px(16.))
                         .into_any_element(),
                     None => div()
                         .p(px(16.))
@@ -1407,6 +1450,7 @@ impl MemoryScreen {
         p: &MemoryPage,
         section: Section,
         c: &Colors,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let muted = h(c.muted);
@@ -1536,14 +1580,25 @@ impl MemoryScreen {
             .as_ref()
             .map(|form| self.create_form(section, form, c, cx));
         let shown = p.shown(section);
+        // The file list (page.tsx:329, :810, `overflow-y-auto`): a row Tab
+        // focuses is scrolled into view, as a browser does (U22k2d1). Its
+        // handle lives while the list is drawn: the auto-memory list is
+        // not in the account scope.
+        let list_scroll = scroll::area_handle(
+            SharedString::from(format!("{}-list-scroll", pre(section))),
+            window,
+            cx,
+        );
         let mut list = div()
             .id(ElementId::Name(format!("{}-list", pre(section)).into()))
+            .debug_selector(move || format!("{}-list", pre(section)))
             .flex()
             .flex_col()
             .flex_none()
             .w(px(144.))
             .h_full()
             .overflow_y_scroll()
+            .scroll_focus_into_view(&list_scroll)
             .border_r_1()
             .border_color(h(c.border));
         if shown.is_empty() {
@@ -1561,7 +1616,7 @@ impl MemoryScreen {
                 list = list.child(self.row(f, section, file, now, c, cx));
             }
         }
-        let detail = self.detail(f, section, c, cx);
+        let detail = self.detail(f, section, c, window, cx);
         let split = div()
             .flex()
             .flex_1()
@@ -1643,17 +1698,28 @@ impl MemoryScreen {
         f: &Files,
         section: Section,
         c: &Colors,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = h(c.muted);
+        // `flex-1 overflow-y-auto` (page.tsx:358, :836): a control or field
+        // of the edit form that Tab focuses is scrolled into view
+        // (U22k2d1).
+        let pane_scroll = scroll::area_handle(
+            SharedString::from(format!("{}-detail-scroll", pre(section))),
+            window,
+            cx,
+        );
         let pane = div()
             .id(ElementId::Name(format!("{}-detail", pre(section)).into()))
+            .debug_selector(move || format!("{}-detail", pre(section)))
             .flex()
             .flex_col()
             .flex_1()
             .min_w_0()
             .h_full()
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .scroll_focus_into_view(&pane_scroll);
         let Some(active) = f.active.as_ref() else {
             return pane
                 .child(
@@ -1713,7 +1779,17 @@ impl MemoryScreen {
         }
     }
 
-    fn line_input(&self, slot: Slot, selector: String, mono: bool, amber: bool, c: &Colors) -> Div {
+    /// A one-line field in its frame. Tab's focus scrolls the frame into
+    /// the scroll area around it (U22k2d1; the edit form's pane: the create
+    /// forms sit in none, page.tsx:313, :794).
+    fn line_input(
+        &self,
+        slot: Slot,
+        selector: String,
+        mono: bool,
+        amber: bool,
+        c: &Colors,
+    ) -> scroll::FocusField {
         let input = self.inputs.as_ref().and_then(|i| i.line(slot));
         // A rule's Filename label also holds the hint under the field
         // while it shows (page.tsx:911-927).
@@ -1729,44 +1805,50 @@ impl MemoryScreen {
             ),
             _ => slot.label().map(Into::into),
         };
-        frame(c, amber)
-            .debug_selector(move || selector.clone())
-            .when(mono, |d| d.font_family(fonts::MONO))
-            .when_some(input, |d, s| {
-                d.child(
-                    Input::new(&s)
-                        .appearance(false)
-                        .h(px(18.))
-                        .text_size(px(12.))
-                        .when_some(name, |i, name| i.aria_label(name)),
-                )
-            })
+        // `px-2 py-1.5 text-xs` (page.tsx:495, :505, :518, :699, :918):
+        // 30 px (U13f4).
+        scroll::field(
+            frame(c, amber)
+                .debug_selector(move || selector.clone())
+                .when(mono, |d| d.font_family(fonts::MONO))
+                .when_some(input, |d, s| {
+                    d.child(
+                        compact::line(Input::new(&s)).when_some(name, |i, name| i.aria_label(name)),
+                    )
+                }),
+        )
     }
 
-    fn area_input(&self, slot: Slot, selector: String, height: Option<f32>, c: &Colors) -> Div {
+    /// A textarea in its frame, scrolled into view as
+    /// [`Self::line_input`]'s: `rows` lines tall (`<textarea rows>`), or
+    /// `min-h-[200px] flex-1` (the edit forms').
+    fn area_input(
+        &self,
+        slot: Slot,
+        selector: String,
+        rows: Option<u8>,
+        c: &Colors,
+    ) -> scroll::FocusField {
         let input = self.inputs.as_ref().and_then(|i| i.area(slot));
         // Tab and Shift-Tab leave the field, as the `<textarea>`s
-        // (page.tsx:525, :704, :930, :1012; U22i1).
-        tab_leaves(frame(c, false))
-            .debug_selector(move || selector.clone())
-            .flex()
-            .flex_col()
-            .font_family(fonts::MONO)
-            .text_size(px(11.))
-            .map(|d| match height {
-                Some(hh) => d.h(px(hh)),
-                None => d.flex_1().min_h(px(200.)),
-            })
-            .when_some(input, |d, s| {
-                d.child(
-                    Textarea::new(&s)
-                        .appearance(false)
-                        .h_full()
-                        .text_size(px(11.))
-                        .line_height(px(20.))
-                        .when_some(slot.label(), |t, name| t.aria_label(name)),
-                )
-            })
+        // (page.tsx:525, :704, :930, :1012; U22i1). `px-2 py-1.5 font-mono
+        // text-[11px] leading-5` (:530, :708, :935, :1016): 11 px text on
+        // 20 px lines, `rows * 20 + 14` px (U13f4).
+        scroll::field(
+            tab_leaves(frame(c, false))
+                .debug_selector(move || selector.clone())
+                .flex()
+                .flex_col()
+                .font_family(fonts::MONO)
+                .text_size(px(11.))
+                .when(rows.is_none(), |d| d.flex_1().min_h(px(200.)))
+                .when_some(input, |d, s| {
+                    d.child(
+                        compact::area(Textarea::new(&s), 11., 20., rows)
+                            .when_some(slot.label(), |t, name| t.aria_label(name)),
+                    )
+                }),
+        )
     }
 
     /// CreateMemoryForm (page.tsx:418) / CreateRuleForm (page.tsx:874).
@@ -1841,7 +1923,8 @@ impl MemoryScreen {
                             .child(self.area_input(
                                 Slot::AutoBody,
                                 "auto-create-body".into(),
-                                Some(112.),
+                                // page.tsx:528: `rows={5}`.
+                                Some(5),
                                 c,
                             )),
                     );
@@ -1884,7 +1967,8 @@ impl MemoryScreen {
                             .child(self.area_input(
                                 Slot::RulesBody,
                                 "rules-create-body".into(),
-                                Some(132.),
+                                // page.tsx:933: `rows={6}`.
+                                Some(6),
                                 c,
                             )),
                     );
@@ -1939,6 +2023,14 @@ impl MemoryScreen {
         let sp = pre(section);
         let muted = h(c.muted);
         if section == Section::Auto && e.parsed.is_none() {
+            // page.tsx:616-625: `flex h-full flex-col`, as tall as the pane,
+            // the notice over a `<pre className="overflow-x-auto p-3 …">`.
+            // `overflow-x: auto` makes the `<pre>`'s overflow-y `auto` too:
+            // a scroll container, whose least height as a flex item is 0.
+            // So it shrinks to what the notice leaves and a long file
+            // scrolls in it, under the notice; the pane never scrolls
+            // (Chromium: the pane's `scrollHeight` is its height). It holds
+            // no Tab stop (U22k2d1a).
             return tag("auto-edit-unparsed")
                 .flex()
                 .flex_col()
@@ -1954,7 +2046,17 @@ impl MemoryScreen {
                         .text_color(h(step("amber-200")))
                         .child(types::UNPARSEABLE),
                 )
-                .child(pre_text("auto-edit-raw".into(), e.raw.clone(), c));
+                .child(
+                    pre_box("auto-edit-raw".into(), c)
+                        .id("auto-edit-raw")
+                        // Taffy gives a scroll container the least height
+                        // 0 too: it shrinks.
+                        .overflow_y_scroll()
+                        // The text in a box of its own: a GPUI scroll area
+                        // measures its children's boxes (gpui-pre `div.rs`
+                        // ~2035-2062), and a test reads where it went.
+                        .child(tag("auto-edit-raw-text").child(e.raw.clone())),
+                );
         }
         let read_only = |text: String, mono: bool, selector: String| {
             tag(selector)
@@ -1965,16 +2067,28 @@ impl MemoryScreen {
                 .bg(a(c.panel, 40.))
                 .px(px(8.))
                 .py(px(6.))
-                .text_size(px(12.))
+                // `px-2 py-1.5 text-xs` (page.tsx:661, :670, :1007): on
+                // `text-xs`'s 16 px line, 30 px as the fields (U13f4).
+                .text_size(px(compact::TEXT))
+                .line_height(px(compact::LINE))
                 .text_color(muted)
                 .truncate()
                 .when(mono, |d| d.font_family(fonts::MONO))
                 .child(text)
         };
+        // `flex h-full flex-col` (page.tsx:653, :1000): at least the pane's
+        // height, and taller when its fields need more, so the pane can
+        // scroll it (it doesn't shrink in the pane's flex column). A
+        // browser scrolls the form's overflow inside the pane; GPUI's
+        // scroll area measures only its own children's boxes (gpui-pre
+        // `div.rs` ~2035-2062), so a form held to the pane's height never
+        // scrolled (U22k2d1).
         let mut d = tag(format!("{sp}-edit"))
             .flex()
             .flex_col()
-            .size_full()
+            .flex_none()
+            .w_full()
+            .min_h_full()
             .p(px(12.));
         if let Some(parsed) = e.parsed.as_ref() {
             let modified = parsed.modified.clone();

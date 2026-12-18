@@ -719,3 +719,107 @@ fn a_model_switch_search_shows_the_model_switching_section() {
     );
     assert_eq!(ui.drawn_text("hook-can-block-PreModelSwitch"), "can block");
 }
+
+impl Ui {
+    fn height(&mut self, selector: &str) -> f32 {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        f32::from(b.size.height)
+    }
+
+    /// A left-button drag from the centre of `selector` by `dy`, in steps.
+    fn drag_by(&mut self, selector: &str, dy: f32) {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let from = self.cx.debug_bounds(s).unwrap().center();
+        self.cx
+            .simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
+        for step in 1..=4 {
+            let at = from + gpui::point(px(0.), px(dy * step as f32 / 4.));
+            self.cx
+                .simulate_mouse_move(at, Some(gpui::MouseButton::Left), Modifiers::none());
+            self.settle();
+        }
+        let to = from + gpui::point(px(0.), px(dy));
+        self.cx
+            .simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::none());
+        self.settle();
+    }
+
+    fn handler(&mut self, value: &str) {
+        self.click("hook-form-type");
+        self.click(&format!("hook-form-type-option-{value}"));
+    }
+
+    fn area_line(&mut self) -> Option<f32> {
+        let screen = self.screen.clone();
+        self.cx.read(|cx| {
+            let i = screen.read(cx).area_editor()?;
+            i.read(cx).line_height().map(f32::from)
+        })
+    }
+}
+
+/// The form's `<textarea>`s are `resize: vertical` (Tailwind's
+/// preflight): the corner drags the shown one's height. Headers (http),
+/// the prompt (prompt and agent share it) and Arguments (mcp_tool) are
+/// three `<textarea>`s, one at a time.
+#[test]
+fn the_textareas_corners_drag_their_heights() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.click("hooks-add");
+    // page.tsx:640 `rows={3}`, `text-xs` (16 px lines), `py-1.5` and a
+    // 1 px border: 62 px.
+    ui.handler("prompt");
+    assert_eq!(ui.height("hook-form-prompt"), 62.);
+    assert_eq!(ui.area_line(), Some(16.));
+    // The browser's 15 px resizer, in the box's bottom right (inside its
+    // 1 px border).
+    let area = ui.cx.debug_bounds("hook-form-prompt").unwrap();
+    let corner = ui.cx.debug_bounds("hook-form-prompt-resize").unwrap();
+    assert_eq!(f32::from(corner.size.width), 15.);
+    assert_eq!(f32::from(corner.size.height), 15.);
+    assert_eq!(
+        corner.bottom_right(),
+        area.bottom_right() - gpui::point(px(1.), px(1.))
+    );
+    // Down, far up (Chromium's 15 px floor), down again.
+    ui.drag_by("hook-form-prompt-resize", 30.);
+    assert_eq!(ui.height("hook-form-prompt"), 92.);
+    ui.drag_by("hook-form-prompt-resize", -500.);
+    assert_eq!(ui.height("hook-form-prompt"), 15.);
+    ui.drag_by("hook-form-prompt-resize", 25.);
+    assert_eq!(ui.height("hook-form-prompt"), 40.);
+    // A drag types nothing.
+    let texts = ui.cx.read(|cx| ui.screen.read(cx).texts(cx));
+    assert_eq!(texts, Default::default());
+    // agent keeps the prompt's `<textarea>`.
+    ui.handler("agent");
+    assert_eq!(ui.height("hook-form-prompt"), 40.);
+    // http: Headers (:626, `rows={2}`), a new one at 46 px.
+    ui.handler("http");
+    assert_eq!(ui.height("hook-form-headers"), 46.);
+    assert_eq!(ui.area_line(), Some(16.));
+    ui.drag_by("hook-form-headers-resize", 20.);
+    assert_eq!(ui.height("hook-form-headers"), 66.);
+    // mcp_tool: Arguments (:682, `rows={2}`), new.
+    ui.handler("mcp_tool");
+    assert_eq!(ui.height("hook-form-args"), 46.);
+    ui.drag_by("hook-form-args-resize", 4.);
+    assert_eq!(ui.height("hook-form-args"), 50.);
+    // command draws none; back to prompt: new.
+    ui.handler("command");
+    assert!(!ui.drawn("hook-form-prompt"));
+    ui.handler("prompt");
+    assert_eq!(ui.height("hook-form-prompt"), 62.);
+    // A new form starts over.
+    ui.drag_by("hook-form-prompt-resize", 10.);
+    assert_eq!(ui.height("hook-form-prompt"), 72.);
+    ui.click("hook-form-cancel");
+    ui.click("hooks-add");
+    ui.handler("prompt");
+    assert_eq!(ui.height("hook-form-prompt"), 62.);
+}

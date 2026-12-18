@@ -37,13 +37,17 @@
 //!   TS marks `role="alert"` are Alerts named by their text. The
 //!   marketplace name field's `aria-invalid` is on the field's box, which
 //!   is a Group only while the name lint speaks: the text input's own node
-//!   is gpui-base's, which has no hook for it.
+//!   is gpui-base's, which has no hook for it. A control or field Tab
+//!   focuses is scrolled into the page's body and the catalog's list, as a
+//!   browser scrolls those `overflow-y-auto` boxes (U22k2d1).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, A11yExtra, Invalid, Live, Pressable as _, Role};
+use claudius_a11y::{
+    A11yExt as _, A11yExtra, FocusScroll as _, Invalid, Live, Pressable as _, Role, scroll,
+};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_select::{self as select, Answer, Ids, Look, PageSelect, Spec};
@@ -930,37 +934,40 @@ fn option_field(
     cx: &mut Context<PluginsScreen>,
 ) -> AnyElement {
     let focus = input.as_ref().map(|i| i.read(cx).focus_handle(cx));
-    tag(selector)
-        .flex()
-        .flex_none()
-        .items_center()
-        .w(px(160.))
-        .h(px(26.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(h(c.border))
-        .bg(h(c.panel_2))
-        // No padding of its own: the input's is 10 px (the TS's `px-2`: 8).
-        .font_family(fonts::MONO)
-        .when_some(focus, |d, focus| {
-            d.on_mouse_down_out(move |_, window, cx| {
-                if focus.is_focused(window) {
-                    window.blur(cx);
-                }
+    // Tab's focus scrolls the field's frame into the page's body (U22k2d1).
+    scroll::field(
+        tag(selector)
+            .flex()
+            .flex_none()
+            .items_center()
+            .w(px(160.))
+            .h(px(26.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel_2))
+            // No padding of its own: the input's is 10 px (the TS's `px-2`: 8).
+            .font_family(fonts::MONO)
+            .when_some(focus, |d, focus| {
+                d.on_mouse_down_out(move |_, window, cx| {
+                    if focus.is_focused(window) {
+                        window.blur(cx);
+                    }
+                })
             })
-        })
-        .when_some(input, |d, s| {
-            d.child(
-                div().flex_1().min_w_0().child(
-                    Input::new(&s)
-                        .appearance(false)
-                        .aria_label(label.to_owned())
-                        .h(px(20.))
-                        .text_size(px(11.)),
-                ),
-            )
-        })
-        .into_any_element()
+            .when_some(input, |d, s| {
+                d.child(
+                    div().flex_1().min_w_0().child(
+                        Input::new(&s)
+                            .appearance(false)
+                            .aria_label(label.to_owned())
+                            .h(px(20.))
+                            .text_size(px(11.)),
+                    ),
+                )
+            }),
+    )
+    .into_any_element()
 }
 
 fn set_field(p: &mut PluginsPage, field: Field, text: &str) {
@@ -1254,15 +1261,21 @@ impl Render for PluginsScreen {
         }
         inner = inner
             .child(self.install_section(p, &c, cx))
-            .child(self.available_section(p, &rows, &c, cx))
+            .child(self.available_section(p, &rows, &c, window, cx))
             .children(load_errors(p, &c))
             .child(self.installed_section(p, &rows, &c, cx))
             .children(self.marketplaces_section(p, &c, cx));
+        // A control or field Tab focuses is scrolled into view (U22k2d1),
+        // as a browser does in the TS's `overflow-y-auto` body
+        // (page.tsx:192).
+        let body_scroll = scroll::area_handle("plugins-body-scroll", window, cx);
         let body = div()
             .id("plugins-body")
+            .debug_selector(|| "plugins-body".into())
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .scroll_focus_into_view(&body_scroll)
             .child(inner);
         root.child(header).child(tabs).child(body)
     }
@@ -1613,10 +1626,13 @@ impl PluginsScreen {
             .items_center()
             .gap(px(8.))
             .child(
-                // page.tsx:359-365: no name but its placeholder.
-                field_box("plugin-install-input", reference, None, c)
-                    .flex_1()
-                    .min_w(px(280.)),
+                // page.tsx:359-365: no name but its placeholder. (Tab's
+                // focus scrolls a field's frame into view, U22k2d1.)
+                scroll::field(
+                    field_box("plugin-install-input", reference, None, c)
+                        .flex_1()
+                        .min_w(px(280.)),
+                ),
             )
             .child(
                 div()
@@ -1625,12 +1641,12 @@ impl PluginsScreen {
                     .min_w(px(220.))
                     .tooltip(tooltip(SOURCE_TITLE))
                     // page.tsx:366-374: named by its `title`.
-                    .child(field_box(
+                    .child(scroll::field(field_box(
                         "plugin-install-marketplace-source",
                         source,
                         Some(SOURCE_TITLE),
                         c,
-                    )),
+                    ))),
             )
             .child(
                 accent_button("plugin-install-submit", can, c)
@@ -1795,6 +1811,7 @@ impl PluginsScreen {
         p: &PluginsPage,
         rows: &[Row],
         c: &Colors,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let muted = h(c.muted);
@@ -1861,7 +1878,9 @@ impl PluginsScreen {
             .border_color(h(c.border))
             .px(px(16.))
             .py(px(8.))
-            .child(
+            .child(scroll::field(
+                // page.tsx:517-524. (Tab's focus scrolls the box into view,
+                // U22k2d1.)
                 tag("plugin-catalog-search")
                     .relative()
                     .flex_1()
@@ -1892,7 +1911,7 @@ impl PluginsScreen {
                             ),
                         )
                     }),
-            )
+            ))
             .child(
                 chip(
                     "plugin-category-all".into(),
@@ -1945,13 +1964,19 @@ impl PluginsScreen {
                 .child("No marketplaces cached yet. Add one in the Marketplaces section below, then refresh.")
                 .into_any_element()
         } else {
+            // `max-h-[480px] overflow-y-auto` (page.tsx:563): a row's
+            // button Tab focuses is scrolled into the list, then the list
+            // into the page (U22k2d1). The handle lives while the list is
+            // drawn.
+            let list_scroll = scroll::area_handle("plugin-catalog-list-scroll", window, cx);
             let mut list = div()
                 .id("plugin-catalog-list")
                 .debug_selector(|| "plugin-catalog-list".into())
                 .flex()
                 .flex_col()
                 .max_h(px(480.))
-                .overflow_y_scroll();
+                .overflow_y_scroll()
+                .scroll_focus_into_view(&list_scroll);
             for (i, e) in p.filtered().into_iter().enumerate() {
                 let here = installed.iter().any(|r| *r == e.install_ref());
                 list = list.child(self.catalog_row(p, e, here, i > 0, c, cx));
@@ -2684,19 +2709,24 @@ impl PluginsScreen {
                 // gpui-base's own and takes no such property, so the field's
                 // box carries it, as a Group while the lint speaks and as
                 // nothing otherwise.
-                field_box("marketplace-name-input", name, None, c)
-                    .id("marketplace-name-input")
-                    .flex_none()
-                    .w(px(112.))
-                    .when(invalid, |d| d.role(Role::Group))
-                    .a11y_invalid(invalid.then_some(Invalid::True)),
+                // (Tab's focus scrolls a field's frame into view, U22k2d1.)
+                scroll::field(
+                    field_box("marketplace-name-input", name, None, c)
+                        .id("marketplace-name-input")
+                        .flex_none()
+                        .w(px(112.))
+                        .when(invalid, |d| d.role(Role::Group))
+                        .a11y_invalid(invalid.then_some(Invalid::True)),
+                ),
             )
             .child(div().flex_none().children(select))
             .child(
                 // page.tsx:1215-1221: no name but its placeholder.
-                field_box("marketplace-source-input", reference, None, c)
-                    .flex_1()
-                    .min_w_0(),
+                scroll::field(
+                    field_box("marketplace-source-input", reference, None, c)
+                        .flex_1()
+                        .min_w_0(),
+                ),
             )
             .child(
                 accent_button("marketplace-add-button", can, c)

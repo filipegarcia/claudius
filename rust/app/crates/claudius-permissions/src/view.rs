@@ -25,7 +25,9 @@
 //! text), each rule's Remove, the add button (no name in the TS) and the
 //! reset. A `disabled` control is marked and leaves the Tab order. The
 //! failed save's banner is an alert. A rule's Remove hides until its row
-//! is hovered; a keyboard focus shows it.
+//! is hovered; a keyboard focus shows it. A control or text field Tab
+//! focuses is scrolled into the page's body, as a browser scrolls the
+//! `overflow-y-auto` body (U22k2d1).
 
 use std::sync::Arc;
 
@@ -44,7 +46,9 @@ use gpui_kit::{
     StyledText, Subscription, TextRun, Window, div, font, px,
 };
 
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role, tab_leaves};
+use claudius_a11y::{
+    A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role, scroll, tab_leaves,
+};
 use claudius_dialog::{Ids, PageDialog, Spec};
 
 use crate::data::PermissionsData;
@@ -606,6 +610,10 @@ impl Render for PermissionsScreen {
                 .child(denials(&p, &c)),
         };
         let dialog = self.dialog(cx);
+        // A control or field Tab focuses is scrolled into view (U22k2d1),
+        // as a browser does in the TS's `overflow-y-auto` body
+        // (page.tsx:142).
+        let body_scroll = scroll::area_handle("permissions-scroll-handle", window, cx);
         root.child(self.header(&p, &c, cx))
             .children(p.save_error.clone().map(save_banner))
             .child(
@@ -615,6 +623,7 @@ impl Render for PermissionsScreen {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .scroll_focus_into_view(&body_scroll)
                     .child(content),
             )
             .children(dialog)
@@ -1145,7 +1154,8 @@ impl PermissionsScreen {
                 .items_center()
                 .gap(px(4.))
                 .pt(px(4.))
-                .child(field)
+                // (Tab's focus scrolls the field's frame into view, U22k2d1.)
+                .child(scroll::field(field))
                 .child(
                     hit(format!("permission-rule-add-{k}"))
                         .flex_none()
@@ -1412,9 +1422,10 @@ impl PermissionsScreen {
                     .text_color(muted)
                     .child(s.description()),
             )
-            .child(
+            .child(scroll::field(
                 // Tab and Shift-Tab leave the field, as the `<textarea>`
-                // (page.tsx:516, U22i1).
+                // (page.tsx:516, U22i1); Tab's focus scrolls its frame into
+                // view (U22k2d1).
                 tab_leaves(tag(div(), format!("auto-mode-{id}")))
                     .relative()
                     .w_full()
@@ -1451,7 +1462,7 @@ impl PermissionsScreen {
                             }),
                         ),
                     ),
-            )
+            ))
     }
 
     /// The reset `confirm()` (page.tsx:386-390), `claudius-dialog`'s.

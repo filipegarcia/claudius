@@ -25,10 +25,12 @@
 //! Where GPUI draws differently from the browser:
 //! - the page has no SideNav of its own: the shell's rail is around it;
 //! - `alert()` / `confirm()` are `claudius-dialog`'s dialog;
-//! - the message list sticks to the bottom unless scrolled up past 80 px
-//!   (the TS's ResizeObserver pinning), read after each wheel scroll;
-//! - the hydrating spinner doesn't spin; hover-only controls (a message's
-//!   moderation buttons) show on the row's hover as `group-hover` does;
+//! - the message list and the DM thread stick to their bottom as the TS's
+//!   do (`stick`: the intent from each scroll's real offset, the pin on
+//!   each change of the content's size), the pin landing in the frame that
+//!   lays the new content out;
+//! - hover-only controls (a message's moderation buttons) show on the
+//!   row's hover as `group-hover` does;
 //! - the DM thread's and the New DM modal's boxes are fixed at 1 and 3
 //!   rows (the modal's `resize-y` handle isn't drawn);
 //! - a `title` is a GPUI tooltip (`tip`, and the bell's), shown after
@@ -40,13 +42,13 @@ use std::time::Duration;
 
 use chrono::FixedOffset;
 use claudius_a11y::{
-    A11yExt as _, A11yExtra, FocusScroll as _, FocusScrolled, Live, Pressable as _, Ring, Role,
-    scroll,
+    A11yExt as _, A11yExtra, FocusScroll as _, Live, Pressable as _, Ring, Role, scroll,
 };
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
 use futures::StreamExt as _;
+use gpui_kit::AnimationExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::tooltip::Tooltip;
@@ -59,7 +61,18 @@ use gpui_kit::{
 };
 
 mod admin;
+mod compact;
 mod dms;
+mod stick;
+
+use stick::Stick;
+
+/// Which of the page's two lists a render drew.
+#[derive(Clone, Copy, Debug, Default)]
+struct Lists {
+    room: bool,
+    dm: bool,
+}
 
 pub use admin::AdminSelect;
 
@@ -172,16 +185,16 @@ pub struct CommunityScreen {
     dm_stream: Option<Task<()>>,
     inputs: Option<Inputs>,
     scroll: ScrollHandle,
-    /// The list's scroll intent: stick to the bottom.
-    follow: bool,
-    /// Re-read the intent on the next frame (after a wheel scroll).
-    check_intent: bool,
-    /// The DM thread's list: its scroll, intent and re-read flag.
+    /// The message list's stick to the bottom (U16a1).
+    stick: Stick,
+    /// The DM thread's list: its scroll and stick to the bottom.
     dm_scroll: ScrollHandle,
-    dm_follow: bool,
-    dm_check_intent: bool,
-    /// A DM thread showed on the last frame (a new one starts at the bottom).
-    dm_thread_shown: bool,
+    dm_stick: Stick,
+    /// The lists the last render drew, and this one: a list drawn after a
+    /// render without it mounts again (MessageList comes back when a DM
+    /// thread closes; a thread opens).
+    drawn: Lists,
+    drawing: Lists,
     clock: fn() -> f64,
     /// The zone for the timestamps (`None`: the machine's).
     tz: Option<FixedOffset>,
@@ -207,12 +220,11 @@ impl CommunityScreen {
             dm_stream: None,
             inputs: None,
             scroll: ScrollHandle::new(),
-            follow: true,
-            check_intent: false,
+            stick: Stick::default(),
             dm_scroll: ScrollHandle::new(),
-            dm_follow: true,
-            dm_check_intent: false,
-            dm_thread_shown: false,
+            dm_stick: Stick::default(),
+            drawn: Lists::default(),
+            drawing: Lists::default(),
             clock: crate::page::now_ms,
             tz: None,
             badges: None,
@@ -316,8 +328,9 @@ impl CommunityScreen {
                     page,
                     generation: self.generation,
                 });
-                self.follow = true;
-                self.dm_follow = true;
+                // A new page: its lists mount anew. The screen isn't drawn
+                // off the route, so the last render's lists are forgotten.
+                self.drawing = Lists::default();
                 self.run(out, cx);
                 cx.notify();
             }
@@ -1005,6 +1018,32 @@ fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
     }
 }
 
+/// [`icon`] turning as Tailwind's `animate-spin` (`spin 1s linear
+/// infinite`), tagged `id`, at 30 frames a second at most (a timer, as
+/// claudius-chat's `spinning_icon`); GPUI stills it under reduced motion,
+/// as `globals.css` does (U16a1).
+fn spinning_icon(name: &str, size: f32, color: Hsla, id: &'static str) -> AnyElement {
+    let el = match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .with_animation(
+                id,
+                gpui_kit::Animation::new(Duration::from_secs(1))
+                    .repeat()
+                    .with_max_fps(claudius_gpui_theme::motion::PULSE_FPS),
+                |icon, delta| {
+                    icon.transform(gpui_kit::Transformation::rotate(gpui_kit::percentage(
+                        delta,
+                    )))
+                },
+            )
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    };
+    tag(div().flex_none().child(el), id).into_any_element()
+}
+
 /// A clickable element with a test selector.
 fn hit(id: impl Into<String>) -> Stateful<Div> {
     let id: String = id.into();
@@ -1152,6 +1191,7 @@ fn rich(parts: &[(&str, bool)], color: Hsla) -> StyledText {
 
 impl Render for CommunityScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.drawn = std::mem::take(&mut self.drawing);
         self.ensure_inputs(window, cx);
         let c = Colors::of(self.theme);
         let root = div()
@@ -1191,6 +1231,7 @@ impl Render for CommunityScreen {
     }
 }
 
+/// page.tsx:47-55: `Loader2 h-5 w-5 animate-spin text-muted` (U16a1).
 fn hydrating(c: &Colors) -> Stateful<Div> {
     hit("community-hydrating")
         .flex()
@@ -1199,7 +1240,12 @@ fn hydrating(c: &Colors) -> Stateful<Div> {
         .items_center()
         .justify_center()
         .p(px(32.))
-        .child(icon("Loader2", 20., h(c.muted)))
+        .child(spinning_icon(
+            "Loader2",
+            20.,
+            h(c.muted),
+            "community-hydrating-spinner",
+        ))
 }
 
 fn not_configured(c: &Colors) -> Stateful<Div> {
@@ -1346,10 +1392,6 @@ impl CommunityScreen {
         let rail = self.rail(p, chat, c, cx);
         // The DM thread replaces the room's column (CommunityChat.tsx:342).
         let thread = chat.dms.thread.is_some();
-        if thread && !self.dm_thread_shown {
-            self.dm_follow = true;
-        }
-        self.dm_thread_shown = thread;
         let main = if thread {
             self.dm_thread(p, chat, c, cx).into_any_element()
         } else {
@@ -1449,9 +1491,10 @@ impl CommunityScreen {
                 // RoomList.tsx:35-58: the slug, the badge's `aria-label`,
                 // and the `title` as the description.
                 .pressable(Role::Button, self.room_label(&r.slug), c.accent)
+                // The list keeps its intent and offset (MessageList isn't
+                // remounted for another room).
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let s = slug.clone();
-                    this.follow = true;
                     this.act(|p| p.select_room(&s), cx)
                 }))
                 .when_some(r.description.clone().or_else(|| r.name.clone()), |d, t| {
@@ -1882,17 +1925,12 @@ impl CommunityScreen {
         chat: &Chat,
         c: &Colors,
         cx: &mut Context<Self>,
-    ) -> A11yExtra<Stateful<Div>> {
-        // Stick to the bottom unless the user scrolled up (MessageList.tsx).
-        if self.check_intent {
-            self.check_intent = false;
-            let max = self.scroll.max_offset().y;
-            let off = -self.scroll.offset().y;
-            self.follow = f32::from(max - off) < 80.;
+    ) -> stick::List {
+        // MessageList.tsx:66-110: a list that mounts follows its bottom.
+        if !self.drawn.room {
+            self.stick.reset();
         }
-        if self.follow {
-            self.scroll.scroll_to_bottom();
-        }
+        self.drawing.room = true;
         let muted = h(c.muted);
         let fg = h(c.foreground);
         let panel_2 = h(c.panel_2);
@@ -1946,29 +1984,18 @@ impl CommunityScreen {
             }
             content = content.child(rows);
         }
-        hit("community-message-list")
+        let list = hit("community-message-list")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
             .px(px(16.))
             .py(px(12.))
-            .on_scroll(cx.listener(|this, _, _, cx| {
-                this.check_intent = true;
-                cx.notify();
-            }))
             // A control Tab focuses is scrolled into view (U22k2), as a
-            // browser does. The list must not pull it back out: it keeps
-            // following the bottom only when that is where the reveal
-            // left it (the wheel's 80 px slack would hide a control
-            // again that was shown by a shorter scroll).
+            // browser does. That scroll, a wheel's and GPUI's own are the
+            // `scroll` events the stick reads at the next frame.
             .scroll_focus_into_view(&self.scroll)
-            .on_focus_scroll(cx.listener(|this, _: &FocusScrolled, _, cx| {
-                let left = this.scroll.max_offset().y + this.scroll.offset().y;
-                this.follow = f32::from(left) < 1.;
-                this.check_intent = false;
-                cx.notify();
-            }))
-            .child(content)
+            .child(self.stick.content(content));
+        self.stick.list(&self.scroll, list)
     }
 
     fn message_row(
