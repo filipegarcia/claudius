@@ -1530,24 +1530,24 @@ fn layout_op(
         }
     }
 
-    // For user-defined \mathop{content} (e.g. \vcentcolon), center the content
-    // on the math axis via a RaiseBox so the glyph physically moves up/down.
-    // The HBox emit pass keeps all children at the same baseline, so adjusting
-    // height/depth alone doesn't move the glyph.
-    if !suppress_base_shift && !symbol && body.is_some() {
-        let axis = options.metrics().axis_height;
-        let delta = (base_box.height - base_box.depth) / 2.0 - axis;
+    // A user-defined \mathop{content} (e.g. \vcentcolon) is centred on the
+    // math axis only when KaTeX builds its body as one symbol (`op.js`:
+    // "If content of op is a single symbol, shift it vertically"); a longer
+    // body (`\mathop{\rm rank}`) stays on the baseline. KaTeX moves it with
+    // CSS `top`, so the glyph moves (a RaiseBox: the HBox emit pass keeps
+    // all children on one baseline) and the box keeps the body's height and
+    // depth.
+    if !suppress_base_shift && !symbol && body.is_some_and(op_body_is_symbol) {
+        let delta = compute_op_base_shift(&base_box, options);
         if delta.abs() > 0.001 {
-            let w = base_box.width;
             // delta < 0 → center is below axis → raise (positive RaiseBox shift)
-            let raise = -delta;
             base_box = LayoutBox {
-                width: w,
-                height: (base_box.height + raise).max(0.0),
-                depth: (base_box.depth - raise).max(0.0),
+                width: base_box.width,
+                height: base_box.height,
+                depth: base_box.depth,
                 content: BoxContent::RaiseBox {
                     body: Box::new(base_box),
-                    shift: raise,
+                    shift: -delta,
                 },
                 color: options.color,
             };
@@ -1647,10 +1647,66 @@ fn layout_op_text(name: &str, options: &LayoutOptions) -> LayoutBox {
     make_hbox(children)
 }
 
+/// Whether KaTeX builds a `\mathop` body as one `SymbolNode`, the only
+/// base `op.js` shifts onto the axis besides a symbol operator:
+/// `buildExpression` flattens the fragments `\color`, the style commands
+/// and the sizing commands return, and a font command builds its body
+/// itself, so `\mathop{x}`, `\mathop{\mathrm{x}}` and `\mathop{\color{red}x}`
+/// are one symbol; an ordgroup (`\mathop{{x}}`), `\text`, a class command
+/// or several symbols (`\mathop{\rm rank}`) build a span.
+fn op_body_is_symbol(body: &[ParseNode]) -> bool {
+    fn flatten<'a>(body: &'a [ParseNode], out: &mut Vec<&'a ParseNode>) {
+        for node in body {
+            match node {
+                ParseNode::Color { body, .. }
+                | ParseNode::Styling { body, .. }
+                | ParseNode::Sizing { body, .. } => flatten(body, out),
+                _ => out.push(node),
+            }
+        }
+    }
+    fn is_symbol(node: &ParseNode) -> bool {
+        match node {
+            ParseNode::MathOrd { .. } | ParseNode::TextOrd { .. } | ParseNode::Atom { .. } => true,
+            // `\oiint` / `\oiiint` are an integral with an oval laid over it.
+            ParseNode::Op {
+                symbol: true, name, ..
+            } => !matches!(name.as_deref(), Some("\\oiint" | "\\oiiint")),
+            ParseNode::Font { body, .. } => is_symbol(body),
+            _ => false,
+        }
+    }
+    let mut nodes = Vec::new();
+    flatten(body, &mut nodes);
+    matches!(nodes.as_slice(), [node] if is_symbol(node))
+}
+
+/// The height and depth KaTeX measures `baseShift` on: the symbol's own,
+/// not those of the hbox `layout_expression` wraps a `\mathop` body in (an
+/// hbox clamps a negative depth to zero: `=`'s -0.133 would put
+/// `\stackrel{a}{=}` 0.067 em low), scaled by a sizing command's ratio as
+/// KaTeX's `sizingGroup` scales the symbol's.
+fn op_symbol_extent(base: &LayoutBox) -> (f64, f64) {
+    let mut symbol = base;
+    let mut scale = 1.0;
+    loop {
+        match &symbol.content {
+            BoxContent::HBox(children) if children.len() == 1 => symbol = &children[0],
+            BoxContent::Scaled { body, child_scale } => {
+                scale *= child_scale;
+                symbol = body;
+            }
+            _ => break,
+        }
+    }
+    (symbol.height * scale, symbol.depth * scale)
+}
+
 /// Compute the vertical shift to center an op symbol on the math axis (Rule 13).
 fn compute_op_base_shift(base: &LayoutBox, options: &LayoutOptions) -> f64 {
     let metrics = options.metrics();
-    (base.height - base.depth) / 2.0 - metrics.axis_height
+    let (height, depth) = op_symbol_extent(base);
+    (height - depth) / 2.0 - metrics.axis_height
 }
 
 /// Resolve an op command name to its Unicode character.
@@ -1704,8 +1760,11 @@ fn layout_op_with_limits(
     } else {
         build_op_base(name, symbol, body, options)
     };
-    // baseShift only applies to symbol operators (KaTeX: base instanceof SymbolNode)
-    let base_shift = if symbol && !suppress_base_shift {
+    // baseShift only applies to a symbol base (KaTeX: base instanceof
+    // SymbolNode): a symbol operator or a one-symbol \mathop body (not
+    // \operatorname*, whose base is always a span).
+    let base_is_symbol = symbol || (!is_operator_name && body.is_some_and(op_body_is_symbol));
+    let base_shift = if base_is_symbol && !suppress_base_shift {
         compute_op_base_shift(&base_box, options)
     } else {
         0.0
@@ -1985,99 +2044,49 @@ fn padded_to_width(body: LayoutBox, width: f64) -> LayoutBox {
     ])
 }
 
-/// Dedicated geometry for AMSMath's triple/quadruple dot accents.
-///
-/// KaTeX exposes these commands through an `\overset` macro whose payload is a
-/// run of text periods. Keeping that expansion in the AST makes the result
-/// depend on text shaping, sizing resets, and operator-limit layout. Build the
-/// actual dot disks here instead: their advance and clearance are stable math
-/// geometry and no longer inherit text-run behavior.
-fn layout_multidot_accent(body: LayoutBox, dot_count: usize, options: &LayoutOptions) -> LayoutBox {
-    // The KaTeX macro wraps its dot payload in \normalsize. Math style and
-    // explicit \tiny...\Huge sizing both scale this entire box later, so
-    // compensate for both to keep only the mark at normal text size.
-    let normal_size_scale = 1.0 / options.size_multiplier();
-    let advance = get_char_metrics(FontId::MainRegular, '.' as u32)
-        .map(|metrics| metrics.width)
-        .unwrap_or(0.27778)
-        * normal_size_scale;
-    let radius = 0.07_f64 * normal_size_scale;
-    let mark_width = advance * dot_count as f64;
-    let mark_height = radius * 2.0;
-    let bezier = 0.552_284_749_8_f64;
-    let mut commands = Vec::with_capacity(dot_count * 6);
-
-    for index in 0..dot_count {
-        let cx = advance * (index as f64 + 0.5);
-        let cy = -radius;
-        commands.extend([
-            PathCommand::MoveTo {
-                x: cx + radius,
-                y: cy,
-            },
-            PathCommand::CubicTo {
-                x1: cx + radius,
-                y1: cy - bezier * radius,
-                x2: cx + bezier * radius,
-                y2: cy - radius,
-                x: cx,
-                y: cy - radius,
-            },
-            PathCommand::CubicTo {
-                x1: cx - bezier * radius,
-                y1: cy - radius,
-                x2: cx - radius,
-                y2: cy - bezier * radius,
-                x: cx - radius,
-                y: cy,
-            },
-            PathCommand::CubicTo {
-                x1: cx - radius,
-                y1: cy + bezier * radius,
-                x2: cx - bezier * radius,
-                y2: cy + radius,
-                x: cx,
-                y: cy + radius,
-            },
-            PathCommand::CubicTo {
-                x1: cx + bezier * radius,
-                y1: cy + radius,
-                x2: cx + radius,
-                y2: cy + bezier * radius,
-                x: cx + radius,
-                y: cy,
-            },
-            PathCommand::Close,
-        ]);
-    }
-
-    let body = padded_to_width(body, mark_width);
-    let mark = LayoutBox {
-        width: mark_width,
-        height: mark_height,
-        depth: 0.0,
-        content: BoxContent::SvgPath {
-            commands,
-            fill: true,
-        },
-        color: options.color,
+/// AMSMath's triple / quadruple dot accents as KaTeX defines them
+/// (`macros.ts`): `\dddot{#1}` is
+/// `{\overset{\raisebox{-0.1ex}{\normalsize ...}}{#1}}`, so the mark is a
+/// run of `.` glyphs at the normal size, `\overset`'s limit
+/// (`assembleSupSub`: `bigOpSpacing3` less its depth above the body, then
+/// `bigOpSpacing5`). The macro's outer group makes it an ord, as the accent
+/// node already is to `node_math_class`. RaTeX 0.1.16 drew 0.14 em disks
+/// 3r above the body instead, its box 0.102 em short of KaTeX's
+/// (`\dddot{x}` 0.691, KaTeX 0.793).
+fn layout_multidot_accent(
+    base: &ParseNode,
+    dot_count: usize,
+    options: &LayoutOptions,
+) -> LayoutBox {
+    let mark = format!(
+        r"\raisebox{{-0.1ex}}{{\normalsize {}}}",
+        ".".repeat(dot_count)
+    );
+    let Some(mark) = ratex_parser::parser::parse(&mark)
+        .ok()
+        .and_then(|nodes| nodes.into_iter().next())
+    else {
+        return layout_node(base, options);
     };
-    let clearance = body.height + 3.0 * options.metrics().default_rule_thickness;
-
-    LayoutBox {
-        width: body.width,
-        height: clearance + mark_height,
-        depth: body.depth,
-        content: BoxContent::Accent {
-            base: Box::new(body),
-            accent: Box::new(mark),
-            clearance,
-            skew: 0.0,
-            is_below: false,
-            under_gap_em: 0.0,
-        },
-        color: options.color,
-    }
+    let mode = Mode::Math;
+    let overset = ParseNode::SupSub {
+        mode,
+        base: Some(Box::new(ParseNode::Op {
+            mode,
+            limits: true,
+            always_handle_sup_sub: Some(true),
+            suppress_base_shift: Some(true),
+            parent_is_sup_sub: false,
+            symbol: false,
+            name: None,
+            body: Some(ParseNode::ord_argument(base.clone())),
+            loc: None,
+        })),
+        sup: Some(Box::new(mark)),
+        sub: None,
+        loc: None,
+    };
+    layout_node(&overset, options)
 }
 
 /// Place a top-origin stretchy path with a shared clearance model.
@@ -2127,16 +2136,16 @@ fn layout_accent(
     is_below: bool,
     options: &LayoutOptions,
 ) -> LayoutBox {
+    if matches!(label, "\\dddot" | "\\ddddot") {
+        return layout_multidot_accent(base, if label == "\\dddot" { 3 } else { 4 }, options);
+    }
+
     let body_box = layout_node(base, options);
     let base_w = body_box.width.max(0.5);
 
     // Special handling for \textcircled: draw a circle around the content
     if label == "\\textcircled" {
         return layout_textcircled(body_box, options);
-    }
-
-    if matches!(label, "\\dddot" | "\\ddddot") {
-        return layout_multidot_accent(body_box, if label == "\\dddot" { 3 } else { 4 }, options);
     }
 
     // Try KaTeX exact SVG paths first (widehat, widetilde, overgroup, etc.).
@@ -4564,10 +4573,13 @@ impl RuleGeometry {
 
     fn underline(options: &LayoutOptions) -> Self {
         let thickness = options.metrics().default_rule_thickness;
+        // KaTeX `underline.js`, the vlist mirrored: 3r clearance under the
+        // body, the r-thick rule, then a kern of r at the outer edge (the
+        // box's depth is the body's plus 5r, the rule centred 3.5r down).
         Self {
             thickness,
-            line_center_offset: 4.0 * thickness,
-            total_extent: 4.5 * thickness,
+            line_center_offset: 3.5 * thickness,
+            total_extent: 5.0 * thickness,
         }
     }
 }
@@ -7062,53 +7074,56 @@ mod shared_stretchy_geometry_tests {
     use ratex_parser::parser::parse;
     use ratex_types::display_item::DisplayItem;
 
-    fn test_box(width: f64, height: f64, depth: f64) -> LayoutBox {
-        LayoutBox {
-            width,
-            height,
-            depth,
-            content: BoxContent::Empty,
-            color: Color::BLACK,
-        }
+    /// The `.` glyphs of a laid-out `\dddot` / `\ddddot`: how many, and their
+    /// size against the normal text size (one for all of them).
+    fn multidot_marks(lbox: &LayoutBox, size_multiplier: f64) -> (usize, f64) {
+        let display = to_display_list(lbox);
+        let scales: Vec<f64> = display
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                DisplayItem::GlyphPath {
+                    char_code, scale, ..
+                } if *char_code == '.' as u32 => Some(*scale * size_multiplier),
+                _ => None,
+            })
+            .collect();
+        assert!(!scales.is_empty(), "no dots");
+        assert!(scales.iter().all(|s| (s - scales[0]).abs() < 1e-9));
+        (scales.len(), scales[0])
     }
 
-    fn physical_multidot_dimensions(
-        style: MathStyle,
-        explicit_size_multiplier: f64,
-    ) -> (f64, f64, f64) {
+    /// `\dddot{x}` laid out in `style` under an explicit sizing multiplier.
+    fn physical_multidot_marks(style: MathStyle, explicit_size_multiplier: f64) -> (usize, f64) {
         let options = LayoutOptions::default()
             .with_style(style)
             .with_explicit_size_multiplier(explicit_size_multiplier);
-        let scale = options.size_multiplier();
-        let accent =
-            layout_multidot_accent(test_box(0.4 / scale, 0.4 / scale, 0.1 / scale), 3, &options);
-        let mark = match &accent.content {
-            BoxContent::Accent { accent, .. } => accent,
-            other => panic!("expected accent box, got {other:?}"),
-        };
-        (
-            mark.width * scale,
-            mark.height * scale,
-            accent.width * scale,
-        )
+        let ast = parse(r"\dddot{x}").unwrap();
+        let lbox = layout_node(&ast[0], &options);
+        multidot_marks(&lbox, options.size_multiplier())
+    }
+
+    fn rendered_multidot_marks(latex: &str) -> (usize, f64) {
+        let ast = parse(latex).unwrap();
+        multidot_marks(&layout(&ast, &LayoutOptions::default()), 1.0)
     }
 
     #[test]
     fn multidot_marks_keep_normal_size_in_script_styles() {
-        let display = physical_multidot_dimensions(MathStyle::Display, 1.0);
-
-        for style in [MathStyle::Script, MathStyle::ScriptScript] {
-            let actual = physical_multidot_dimensions(style, 1.0);
-            assert!((actual.0 - display.0).abs() < 1e-9);
-            assert!((actual.1 - display.1).abs() < 1e-9);
-            assert!((actual.2 - display.2).abs() < 1e-9);
+        for style in [
+            MathStyle::Display,
+            MathStyle::Text,
+            MathStyle::Script,
+            MathStyle::ScriptScript,
+        ] {
+            let (dots, scale) = physical_multidot_marks(style, 1.0);
+            assert_eq!(dots, 3, "{style:?}");
+            assert!((scale - 1.0).abs() < 1e-9, "{style:?}: {scale}");
         }
     }
 
     #[test]
     fn multidot_marks_keep_normal_size_under_explicit_sizing() {
-        let normal = physical_multidot_dimensions(MathStyle::Display, 1.0);
-
         for (style, explicit_size_multiplier) in [
             (MathStyle::Display, 0.5),
             (MathStyle::Display, 0.9),
@@ -7116,109 +7131,61 @@ mod shared_stretchy_geometry_tests {
             (MathStyle::Display, 2.488),
             (MathStyle::Script, 0.9),
             (MathStyle::Script, 2.488),
-        ] {
-            let actual = physical_multidot_dimensions(style, explicit_size_multiplier);
-            assert!((actual.0 - normal.0).abs() < 1e-9);
-            assert!((actual.1 - normal.1).abs() < 1e-9);
-            assert!((actual.2 - normal.2).abs() < 1e-9);
-        }
-    }
-
-    fn rendered_multidot_path_dimensions(latex: &str) -> (f64, f64) {
-        let ast = parse(latex).unwrap();
-        let display = to_display_list(&layout(&ast, &LayoutOptions::default()));
-        let paths: Vec<&[PathCommand]> = display
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                DisplayItem::Path { commands, .. } => Some(commands.as_slice()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(paths.len(), 1, "{latex}");
-
-        let mut min_x = f64::INFINITY;
-        let mut max_x = f64::NEG_INFINITY;
-        let mut min_y = f64::INFINITY;
-        let mut max_y = f64::NEG_INFINITY;
-        let mut include = |x: f64, y: f64| {
-            min_x = min_x.min(x);
-            max_x = max_x.max(x);
-            min_y = min_y.min(y);
-            max_y = max_y.max(y);
-        };
-        for command in paths[0] {
-            match command {
-                PathCommand::MoveTo { x, y } | PathCommand::LineTo { x, y } => include(*x, *y),
-                PathCommand::CubicTo {
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                    x,
-                    y,
-                } => {
-                    include(*x1, *y1);
-                    include(*x2, *y2);
-                    include(*x, *y);
-                }
-                PathCommand::QuadTo { x1, y1, x, y } => {
-                    include(*x1, *y1);
-                    include(*x, *y);
-                }
-                PathCommand::Close => {}
-            }
-        }
-        (max_x - min_x, max_y - min_y)
-    }
-
-    #[test]
-    fn multidot_explicit_size_commands_reset_the_rendered_mark_to_normal() {
-        let normal_triple = rendered_multidot_path_dimensions(r"\dddot{x}");
-        for latex in [
-            r"\tiny\dddot{x}",
-            r"\Large\dddot{x}",
-            r"\small x_{\dddot{y}}",
-        ] {
-            let actual = rendered_multidot_path_dimensions(latex);
-            assert!((actual.0 - normal_triple.0).abs() < 1e-9, "{latex}");
-            assert!((actual.1 - normal_triple.1).abs() < 1e-9, "{latex}");
-        }
-
-        let normal_quadruple = rendered_multidot_path_dimensions(r"\ddddot{x}");
-        for latex in [
-            r"\small\ddddot{x}",
-            r"\Huge\ddddot{x}",
-            r"\Huge x_{\ddddot{y}}",
-        ] {
-            let actual = rendered_multidot_path_dimensions(latex);
-            assert!((actual.0 - normal_quadruple.0).abs() < 1e-9, "{latex}");
-            assert!((actual.1 - normal_quadruple.1).abs() < 1e-9, "{latex}");
-        }
-    }
-
-    #[test]
-    fn nested_explicit_sizing_replaces_the_outer_multiplier() {
-        let normal = rendered_multidot_path_dimensions(r"\dddot{x}");
-        let actual = rendered_multidot_path_dimensions(r"\small{\Large\dddot{x}}");
-        assert!((actual.0 - normal.0).abs() < 1e-9);
-        assert!((actual.1 - normal.1).abs() < 1e-9);
-    }
-
-    #[test]
-    fn multidot_marks_keep_normal_size_in_combined_style_and_sizing() {
-        let display = physical_multidot_dimensions(MathStyle::Display, 1.0);
-        for (style, multiplier) in [
             (MathStyle::Script, 0.5),
             (MathStyle::ScriptScript, 0.9),
             (MathStyle::Script, 1.44),
             (MathStyle::ScriptScript, 2.488),
         ] {
-            let actual = physical_multidot_dimensions(style, multiplier);
-            assert!((actual.0 - display.0).abs() < 1e-9);
-            assert!((actual.1 - display.1).abs() < 1e-9);
-            assert!((actual.2 - display.2).abs() < 1e-9);
+            let (dots, scale) = physical_multidot_marks(style, explicit_size_multiplier);
+            assert_eq!(dots, 3);
+            assert!(
+                (scale - 1.0).abs() < 1e-9,
+                "{style:?} x {explicit_size_multiplier}: {scale}"
+            );
         }
+    }
+
+    #[test]
+    fn multidot_explicit_size_commands_reset_the_rendered_mark_to_normal() {
+        for (latex, dots) in [
+            (r"\dddot{x}", 3),
+            (r"\tiny\dddot{x}", 3),
+            (r"\Large\dddot{x}", 3),
+            (r"\small x_{\dddot{y}}", 3),
+            (r"x_{y_{\dddot{z}}}", 3),
+            (r"\ddddot{x}", 4),
+            (r"\small\ddddot{x}", 4),
+            (r"\Huge\ddddot{x}", 4),
+            (r"\Huge x_{\ddddot{y}}", 4),
+        ] {
+            let (count, scale) = rendered_multidot_marks(latex);
+            assert_eq!(count, dots, "{latex}");
+            assert!((scale - 1.0).abs() < 1e-9, "{latex}: {scale}");
+        }
+    }
+
+    #[test]
+    fn nested_explicit_sizing_replaces_the_outer_multiplier() {
+        let (dots, scale) = rendered_multidot_marks(r"\small{\Large\dddot{x}}");
+        assert_eq!(dots, 3);
+        assert!((scale - 1.0).abs() < 1e-9, "{scale}");
+    }
+
+    #[test]
+    fn multidot_is_katex_overset_macro() {
+        // KaTeX 0.16.47 (`.strut`): `\dddot{x}` 0.793 / 0, the dots `\overset`'s
+        // limit at the normal size; the box is as wide as the dots.
+        let ast = parse(r"\dddot{x}").unwrap();
+        let lbox = layout(&ast, &LayoutOptions::default());
+        assert!((lbox.height - 0.793).abs() < 1e-3, "{}", lbox.height);
+        assert!(lbox.depth.abs() < 1e-9);
+        let period = get_char_metrics(FontId::MainRegular, '.' as u32).unwrap();
+        assert!((lbox.width - 3.0 * period.width).abs() < 1e-9);
+        // The macro's outer group makes it an ord: no space between it and
+        // an ord (an op would take a thin space on each side).
+        let width = |tex: &str| layout(&parse(tex).unwrap(), &LayoutOptions::default()).width;
+        let between = width(r"a\dddot{x}b") - width("ab");
+        assert!((between - lbox.width).abs() < 1e-9, "{between}");
     }
 
     #[test]
@@ -7248,6 +7215,35 @@ mod shared_stretchy_geometry_tests {
         assert_eq!(geometry.thickness, rule);
         assert!((geometry.line_center_offset - 3.5 * rule).abs() < 1e-9);
         assert!((geometry.total_extent - 5.0 * rule).abs() < 1e-9);
+    }
+
+    #[test]
+    fn underline_geometry_mirrors_katex_vlist_rule_units() {
+        // KaTeX `underline.js`: kern r, the r-thick line, kern 3r, the body.
+        let options = LayoutOptions::default();
+        let rule = options.metrics().default_rule_thickness;
+        let geometry = RuleGeometry::underline(&options);
+        assert_eq!(geometry.thickness, rule);
+        assert!((geometry.line_center_offset - 3.5 * rule).abs() < 1e-9);
+        assert!((geometry.total_extent - 5.0 * rule).abs() < 1e-9);
+
+        // `\underline{y}`: KaTeX's box is 0.4306 / 0.3944, the line's ink
+        // from 0.3144 to 0.3544 below the baseline.
+        let ast = parse(r"\underline{y}").unwrap();
+        let lbox = layout(&ast, &LayoutOptions::default());
+        assert!((lbox.depth - 0.3944).abs() < 1e-4, "{}", lbox.depth);
+        let list = to_display_list(&lbox);
+        let line = list
+            .items
+            .iter()
+            .find_map(|item| match item {
+                DisplayItem::Line { y, thickness, .. } => Some((*y, *thickness)),
+                _ => None,
+            })
+            .expect("the underline");
+        let baseline = list.height;
+        assert!((line.0 - baseline - 0.3344).abs() < 1e-4, "{line:?}");
+        assert!((line.1 - rule).abs() < 1e-9);
     }
 }
 

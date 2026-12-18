@@ -3,7 +3,8 @@
 //! rail mounts beside the live chat, a turn whose tool call is
 //! `TodoWrite` fills its To-dos, the add form's prompt goes through the
 //! composer's queue and closes the form once sent, the goal banner sets a
-//! goal on the server, and the focus levels hide the rail (focus) and the
+//! goal on the server, Settings' goal-prompt checkbox reaches the mounted
+//! goal row (U21p10), and the focus levels hide the rail (focus) and the
 //! goal row (zen). macOS (the CoreText text system). One test: one world
 //! per process.
 
@@ -17,12 +18,15 @@ mod world;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use claudius_a11y::{Toggled, probe};
 use claudius_app::data::ShellData;
 use claudius_app::nav::FocusLevel;
+use claudius_app::route::Route;
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::store::LocalStore;
 use claudius_gpui_theme::ThemeName;
 use claudius_panels::rail::RailModel;
+use claudius_settings::fixture::FixtureSettingsData;
 use claudius_transport::Request;
 use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use gpui_apple::AppleTextSystem;
@@ -124,6 +128,93 @@ fn set_focus(cx: &mut VisualTestContext, shell: &Entity<Shell>, level: FocusLeve
     settle(cx);
 }
 
+/// The stored `claudius.goalBannerHidden`.
+fn goal_hidden_stored(cx: &mut VisualTestContext, shell: &Entity<Shell>) -> Option<String> {
+    cx.read(|cx| {
+        shell
+            .read(cx)
+            .store()
+            .get(claudius_panels::goal::GOAL_HIDDEN_KEY)
+            .map(str::to_owned)
+    })
+}
+
+/// Settings' "Show the session goal prompt", clicked on the page (the
+/// window made tall enough to hold it), then back to the chat.
+fn toggle_goal_prompt_in_settings(cx: &mut VisualTestContext, shell: &Entity<Shell>) -> Toggled {
+    let chat = cx.read(|cx| shell.read(cx).state().route().clone());
+    shell.update(cx, |s, cx| s.navigate(Route::Settings, cx));
+    cx.simulate_resize(size(px(1440.), px(9000.)));
+    settle(cx);
+    let toggle = cx
+        .update(|window, _| probe::find(window, "goal-banner-toggle"))
+        .expect("the Settings checkbox");
+    cx.simulate_click(toggle.bounds.unwrap().center(), Modifiers::none());
+    settle(cx);
+    let now = cx
+        .update(|window, _| probe::find(window, "goal-banner-toggle"))
+        .and_then(|t| t.toggled())
+        .expect("its state");
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    shell.update(cx, |s, cx| s.navigate(chat, cx));
+    settle(cx);
+    now
+}
+
+/// U21p10, goal.spec.ts "hide: the × dismisses the empty goal prompt and
+/// Settings restores it" (:133-171) over the mounted chat: the × hides the
+/// empty prompt (`"1"` stored, on disk for the next launch; the title row
+/// stays and offers "show goal"); checking Settings' box brings it back on
+/// the same goal row (the key removed, as `setHidden(false)`'s
+/// `removeItem`; `useGoalBannerHidden` re-reads on its same-tab event),
+/// and unchecking hides it again. Then "show-goal" (:174-193): the title
+/// row's button un-hides the prompt and opens its editor.
+fn goal_prompt_follows_settings(
+    cx: &mut VisualTestContext,
+    shell: &Entity<Shell>,
+    store_file: &std::path::Path,
+) {
+    click(cx, "goal-banner-hide");
+    assert!(!drawn(cx, "goal-banner-empty"));
+    assert!(drawn(cx, "recap-banner"));
+    assert!(drawn(cx, "recap-show-goal"));
+    assert_eq!(goal_hidden_stored(cx, shell).as_deref(), Some("1"));
+    // :151-155: what a reload reads (the goal row is made from it).
+    assert_eq!(
+        LocalStore::open(store_file).get(claudius_panels::goal::GOAL_HIDDEN_KEY),
+        Some("1")
+    );
+
+    assert_eq!(toggle_goal_prompt_in_settings(cx, shell), Toggled::True);
+    assert_eq!(goal_hidden_stored(cx, shell), None);
+    assert!(drawn(cx, "goal-banner-empty"), "the prompt is back");
+    assert!(!drawn(cx, "recap-show-goal"));
+
+    assert_eq!(toggle_goal_prompt_in_settings(cx, shell), Toggled::False);
+    assert_eq!(goal_hidden_stored(cx, shell).as_deref(), Some("1"));
+    assert!(!drawn(cx, "goal-banner-empty"), "hidden again");
+    assert!(drawn(cx, "recap-show-goal"));
+
+    assert_eq!(toggle_goal_prompt_in_settings(cx, shell), Toggled::True);
+    assert!(drawn(cx, "goal-banner-empty"));
+
+    // show-goal: dismissed again, the title row's button un-hides the
+    // prompt and opens the editor (ChatSurface.tsx:2536-2545); its × closes
+    // the editor and the un-hidden prompt remains.
+    click(cx, "goal-banner-hide");
+    assert_eq!(goal_hidden_stored(cx, shell).as_deref(), Some("1"));
+    click(cx, "recap-show-goal");
+    assert_eq!(goal_hidden_stored(cx, shell), None);
+    assert!(drawn(cx, "goal-prompt-input"));
+    assert!(!drawn(cx, "recap-show-goal"));
+    click(cx, "goal-banner-cancel");
+    assert!(drawn(cx, "goal-banner-empty"));
+    assert_eq!(
+        LocalStore::open(store_file).get(claudius_panels::goal::GOAL_HIDDEN_KEY),
+        None
+    );
+}
+
 #[test]
 fn the_rail_runs_over_the_in_process_engine() {
     let w = world(test_bins::fake_claude(), &["Alpha"]);
@@ -134,6 +225,8 @@ fn the_rail_runs_over_the_in_process_engine() {
         Arc::new(AppleTextSystem::new()),
     );
     app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    // The Settings checkbox is clicked through its node (U21p10).
+    probe::enable();
     let data: Arc<dyn ShellData> = w.data.clone();
     let mut store = LocalStore::open(w.root.path().join("local-storage.json"));
     // U21c2: a saved Settings → Chat size column (40rem).
@@ -142,6 +235,14 @@ fn the_rail_runs_over_the_in_process_engine() {
         Shell::with_store(data, Appearance::Fixed(ThemeName::Dark), store, window, cx)
     });
     cx.simulate_resize(size(px(1440.), px(900.)));
+    // The Settings page (its browser-local goal section, U21p10).
+    shell.update(cx, |s, cx| {
+        s.set_settings_data(
+            Arc::new(FixtureSettingsData::demo()),
+            "/launch/dir".into(),
+            cx,
+        )
+    });
 
     // ── boot: the rail beside the chat, its to-dos empty
     let sid = wait(cx, &shell, "the session ready", |s, _| {
@@ -220,6 +321,7 @@ fn the_rail_runs_over_the_in_process_engine() {
         (!s.live_chat()?.state().pending).then_some(())
     });
     assert!(drawn(cx, "goal-banner-empty"));
+    goal_prompt_follows_settings(cx, &shell, &w.root.path().join("local-storage.json"));
     click(cx, "goal-banner-set");
     let goal = cx.read(|cx| shell.read(cx).goal_view()).unwrap();
     // U21c2: its rows sit in the saved chat column (GoalBanner.tsx:117).

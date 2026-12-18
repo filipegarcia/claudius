@@ -409,6 +409,15 @@ const formulas = [
   "x^{\\Big\\|}",
   "\\large \\big( x \\big)",
   "\\tiny \\bigg\\langle x \\bigg\\rangle",
+  // Gaps unrelated to sizing (U05z6): underline's vlist, the \dddot macro
+  // (\overset), op.js's baseShift for a one-symbol \mathop, \smash, and a
+  // stacked paren's SVG past its viewBox.
+  "\\underline{x}",
+  "\\large \\underline{x}",
+  "\\dddot{x}",
+  "\\mathop{x}\\limits_a^b",
+  "\\smash{x^2}",
+  "x_{\\left( \\begin{matrix} a \\\\ b \\\\ c \\\\ d \\end{matrix} \\right)}",
 ];
 
 // Display-only formulas (KaTeX rejects them inline): their display box.

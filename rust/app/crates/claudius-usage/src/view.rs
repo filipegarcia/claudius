@@ -36,7 +36,9 @@
 //! hash scroll does (`scrollIntoView()`, `block: "start"`, under the
 //! section's `scroll-mt-12`; `next/dist/client/components/layout-router.js`
 //! :88-96, :156-158). Any other fragment names no element and scrolls
-//! nothing.
+//! nothing. Coming back to the route mounts a new page with its body at
+//! the top, as the browser's fresh `/usage` (U21p6), unless that hash
+//! scroll places it.
 //!
 //! Accessibility (U22i), through claudius-a11y: every `<button>` is a
 //! Button and every `<Link>` / `<a>` a Link, named by its text or its
@@ -271,6 +273,9 @@ pub struct UsageScreen {
     hash: Option<String>,
     /// The hash scroll to the Accounts section is due.
     hash_scroll: bool,
+    /// A new page is mounted and not yet drawn: its first frame puts the
+    /// body at the top (U21p6).
+    arriving: bool,
     /// Where the Accounts section was last laid out: its top, and the
     /// body's scroll offset then (`None` until this mount lays it out).
     accounts_at: Rc<Cell<Option<(Pixels, Pixels)>>>,
@@ -378,6 +383,7 @@ impl UsageScreen {
             scroll: ScrollHandle::new(),
             hash: None,
             hash_scroll: false,
+            arriving: false,
             accounts_at: Rc::default(),
             kind_select: None,
             auth_select: None,
@@ -551,7 +557,7 @@ impl UsageScreen {
     }
 
     /// The route showed (`true`) or left (`false`) the page: showing it
-    /// again mounts a new one (every fetch again).
+    /// again mounts a new one (every fetch again, the body at the top).
     pub fn sync(&mut self, shown: bool, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
@@ -571,6 +577,7 @@ impl UsageScreen {
             (true, false) => {
                 self.generation += 1;
                 self.accounts_at.set(None);
+                self.arriving = true;
                 let (page, out) = UsagePage::new();
                 self.mounted = Some(Mounted {
                     page,
@@ -3184,6 +3191,12 @@ impl Render for UsageScreen {
             return root;
         };
         let page = m.page.clone();
+        // A new page's body opens at the top, as the browser mounts a fresh
+        // `/usage` (U21p6): the screen's handle outlives the page it
+        // scrolled. Arriving with `#accounts`, the hash scroll places it.
+        if std::mem::take(&mut self.arriving) && self.hash.as_deref() != Some(ACCOUNTS_HASH) {
+            self.scroll.set_offset(point(px(0.), px(0.)));
+        }
         if self.hash_scroll {
             match self.accounts_at.get() {
                 Some(at) => {

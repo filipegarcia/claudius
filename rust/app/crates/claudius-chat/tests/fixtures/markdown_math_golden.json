@@ -17912,6 +17912,90 @@
     "error": false
    },
    {
+    "tex": "\\underline{x}",
+    "display": true,
+    "height": 0.4306,
+    "depth": 0.2,
+    "error": false
+   },
+   {
+    "tex": "\\underline{x}",
+    "display": false,
+    "height": 0.4306,
+    "depth": 0.2,
+    "error": false
+   },
+   {
+    "tex": "\\large \\underline{x}",
+    "display": true,
+    "height": 0.5167,
+    "depth": 0.24,
+    "error": false
+   },
+   {
+    "tex": "\\large \\underline{x}",
+    "display": false,
+    "height": 0.5167,
+    "depth": 0.24,
+    "error": false
+   },
+   {
+    "tex": "\\dddot{x}",
+    "display": true,
+    "height": 0.793,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\dddot{x}",
+    "display": false,
+    "height": 0.793,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\mathop{x}\\limits_a^b",
+    "display": true,
+    "height": 1.2514,
+    "depth": 0.6653,
+    "error": false
+   },
+   {
+    "tex": "\\mathop{x}\\limits_a^b",
+    "display": false,
+    "height": 1.2514,
+    "depth": 0.6653,
+    "error": false
+   },
+   {
+    "tex": "\\smash{x^2}",
+    "display": true,
+    "height": 0,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "\\smash{x^2}",
+    "display": false,
+    "height": 0,
+    "depth": 0,
+    "error": false
+   },
+   {
+    "tex": "x_{\\left( \\begin{matrix} a \\\\ b \\\\ c \\\\ d \\end{matrix} \\right)}",
+    "display": true,
+    "height": 0.4306,
+    "depth": 3.2552,
+    "error": false
+   },
+   {
+    "tex": "x_{\\left( \\begin{matrix} a \\\\ b \\\\ c \\\\ d \\end{matrix} \\right)}",
+    "display": false,
+    "height": 0.4306,
+    "depth": 3.2552,
+    "error": false
+   },
+   {
     "tex": "\\begin{CD} A @>a>> B \\end{CD}",
     "display": true,
     "height": 1.7021,

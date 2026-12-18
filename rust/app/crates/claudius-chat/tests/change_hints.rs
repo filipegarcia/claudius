@@ -527,6 +527,48 @@ fn inputs() -> Vec<Input> {
             }
             Some(())
         }),
+        // U05y1: more ways a badge moves, each the source's badges part.
+        ("a goal badge on the first prompt", |s, _| {
+            let u = s
+                .messages
+                .iter()
+                .find(|m| m.role == Role::User)?
+                .uuid
+                .clone();
+            if !s.goal_uuids.shift_remove(&u) {
+                s.goal_uuids.insert(u);
+            }
+            Some(())
+        }),
+        ("a goal over a suggestion", |s, _| {
+            let u = prompt(s)?;
+            s.goal_uuids.insert(u.clone());
+            s.suggested_uuids.insert(u);
+            Some(())
+        }),
+        ("every prompt a goal", |s, _| {
+            let before = s.goal_uuids.len();
+            s.goal_uuids.extend(
+                s.messages
+                    .iter()
+                    .filter(|m| m.role == Role::User)
+                    .map(|m| m.uuid.clone()),
+            );
+            (s.goal_uuids.len() > before).then_some(())
+        }),
+        ("a badge on a reply", |s, _| {
+            let u = s
+                .messages
+                .iter()
+                .rev()
+                .find(|m| m.role == Role::Assistant)?;
+            s.suggested_uuids.insert(u.uuid.clone());
+            Some(())
+        }),
+        ("a badge for no message", |s, _| {
+            s.goal_uuids.insert("no-such-message".into());
+            Some(())
+        }),
         ("the live question", |s, _| {
             if !s.pending_asks.is_empty() {
                 s.pending_asks.clear();
@@ -650,6 +692,27 @@ fn inject(
                 }
             }
             assert_eq!(*t, rows(to, o), "{name} at {at}");
+            // A badge patch remakes at most the prompts whose badge moved
+            // (U05y1): none for a reply's or a missing message's.
+            let prompts = |s: &ChatState| {
+                s.messages
+                    .iter()
+                    .filter(|m| m.role == Role::User)
+                    .map(|m| &m.uuid)
+                    .filter(|u| {
+                        state.goal_uuids.contains(*u) != s.goal_uuids.contains(*u)
+                            || state.suggested_uuids.contains(*u) != s.suggested_uuids.contains(*u)
+                    })
+                    .count()
+            };
+            let badge = name.contains("badge") || name.contains("goal");
+            if list && badge && !matches!(u, Updated::Built(_)) {
+                assert!(
+                    b.rebuilt() <= prompts(&s),
+                    "{name} at {at}: {}",
+                    b.rebuilt()
+                );
+            }
         }
     }
 }
@@ -741,8 +804,8 @@ fn hinted_rows_are_a_fresh_builds_over_every_log() {
     assert!(patched > 1200, "{patched} patched, {built} built");
     assert!(built_listed.is_empty(), "{built_listed:?}");
     // Each input, changed and changed back: a new level or fold size and
-    // what the source says is everything (a rewind, the badges) build;
-    // the rest patch.
+    // what the source says is everything (a rewind) build; the rest patch
+    // (U05y1: the badges too).
     for (name, e) in &tally {
         println!(
             "  {name}: changed {} patched / {} built, back {} patched / {} built",
@@ -753,10 +816,9 @@ fn hinted_rows_are_a_fresh_builds_over_every_log() {
         match *name {
             // Every row reads these.
             "verbose" | "fold_bytes" => assert_eq!(e.patched, [0, 0], "{name}"),
-            // A shorter list (and the badges, U05y1) is everything to the
-            // source; the way back is an append.
+            // A shorter list is everything to the source; the way back is
+            // an append.
             "the pin (rewound to the prompt before)" => assert_eq!(e.patched[0], 0, "{name}"),
-            "a goal badge" | "a suggestion badge" => assert_eq!(e.patched, [0, 0], "{name}"),
             _ => assert_eq!(e.built, [0, 0], "{name}"),
         }
     }

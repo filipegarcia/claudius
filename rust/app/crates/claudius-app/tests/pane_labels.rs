@@ -13,16 +13,19 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use claudius_a11y::pane::{OpenPaneLabels, PaneRect};
 use claudius_a11y::{Role, probe};
 use claudius_app::chat_banners::NoticeKind;
 use claudius_app::data::ShellData;
 use claudius_app::fixture::FixtureShellData;
+use claudius_app::menu_bar::{Quit, quit_hud_shown};
 use claudius_app::nav::FocusLevel;
 use claudius_app::pane_labels::{
-    CLOSE, CLOSE_LABEL, Hover, LABEL_H, OVERLAY, PINNED, box_selector, hover_at, is_toggle_chord,
-    is_typing, label_opacity, label_selector, page_pane, paint_order, pinned_at, same_hover,
+    CLOSE, CLOSE_LABEL, Hover, LABEL_FADE, LABEL_H, OVERLAY, PINNED, box_selector, hover_at,
+    is_toggle_chord, is_typing, label_key, label_opacity, label_selector, page_pane, paint_order,
+    pinned_at, same_hover,
 };
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::sessions::fixture::FixtureSessionsData;
@@ -35,6 +38,7 @@ use claudius_client::event::JsObject;
 use claudius_client::state::{ChatState, RecapStatus, SessionRecap};
 use claudius_composer::fixture::FixtureComposer;
 use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::motion::cubic_bezier;
 use claudius_ui_driver::Drive as _;
 use futures::channel::mpsc;
 use gpui::{
@@ -500,6 +504,117 @@ fn the_ui_under_it_still_takes_the_pointer() {
     assert!(is_open(&shell, cx));
 }
 
+// ---- regions drawn after it (U32a) ------------------------------------------
+
+/// The quit chord's first press: the warning shows.
+fn quit_once(cx: &mut VisualTestContext) {
+    cx.update(|window, _| window.activate_window());
+    cx.cx.update(|cx| cx.dispatch_action(&Quit));
+    cx.settle();
+    assert!(cx.cx.update(|cx| quit_hud_shown(cx)));
+}
+
+#[test]
+fn the_drawer_and_the_quit_warning_drawn_after_it_are_boxed() {
+    let mut app = app();
+    let (shell, cx, _) = open(&mut app);
+    // Below `lg` the workspace rail is the drawer's (`deferred`), and the
+    // quit warning is drawn last: both after the overlay.
+    cx.simulate_resize(size(px(900.), px(700.)));
+    cx.settle();
+    shell.update(cx, |s, cx| s.toggle_drawer(cx));
+    cx.settle();
+    quit_once(cx);
+    open_labels(&shell, cx);
+    let drawer = cx.bounds("workspace-drawer");
+    let toast = cx.bounds("quit-warning-toast");
+    assert_eq!(rect(&shell, cx, "workspace-switcher"), drawer);
+    assert_eq!(cx.bounds(&box_selector("workspace-switcher")), drawer);
+    assert_eq!(
+        cx.bounds(&label_selector("workspace-switcher")).origin,
+        drawer.origin + point(px(6.), px(6.))
+    );
+    assert_eq!(rect(&shell, cx, "quit-warning-toast"), toast);
+    assert_eq!(cx.bounds(&box_selector("quit-warning-toast")), toast);
+    // Last in paint order: the drawer's backdrop (a cover, unboxed), the
+    // drawer, and the warning over them (`z-[200]`).
+    let all = names(&shell, cx);
+    assert_eq!(
+        all[all.len() - 3..],
+        ["", "workspace-switcher", "quit-warning-toast"]
+    );
+    assert_eq!(all.iter().filter(|n| *n == "workspace-switcher").count(), 1);
+    assert!(cx.hidden(&box_selector("")));
+    // The cover isn't a region: the labels' React keys count the boxed
+    // regions only (U32b).
+    let keys: Vec<String> = cx
+        .read(|cx| shell.read(cx).pane_label_opacities())
+        .into_iter()
+        .map(|(k, _)| k)
+        .collect();
+    let n = all.iter().filter(|n| !n.is_empty()).count();
+    assert_eq!(keys.len(), n);
+    assert_eq!(
+        keys[n - 2..],
+        [
+            label_key("workspace-switcher", n - 2),
+            label_key("quit-warning-toast", n - 1)
+        ]
+    );
+    // Over the drawer, the drawer; over its backdrop, nothing (a button in
+    // no region); the warning is seen through (`pointer-events: none`), to
+    // the backdrop under it.
+    cx.hover(drawer.center());
+    assert_eq!(hover(&shell, cx).unwrap().name, "workspace-switcher");
+    cx.hover(point(drawer.right() + px(40.), drawer.top() + px(40.)));
+    assert_eq!(hover(&shell, cx), None);
+    cx.hover(toast.center());
+    assert_eq!(hover(&shell, cx), None);
+    // The backdrop still takes a click under the overlay: the drawer
+    // closes, and its box and cover go with it.
+    cx.click("workspace-drawer-backdrop");
+    assert!(!cx.read(|cx| shell.read(cx).drawer_open()));
+    assert!(is_open(&shell, cx));
+    let all = names(&shell, cx);
+    assert!(
+        !all.iter()
+            .any(|n| n.is_empty() || n == "workspace-switcher"),
+        "{all:?}"
+    );
+    assert!(cx.hidden(&box_selector("workspace-switcher")));
+    // Without the backdrop, the warning is seen through to the chat.
+    cx.hover(toast.center());
+    let under = hover(&shell, cx).expect("a region under the warning").name;
+    assert_ne!(under, "quit-warning-toast");
+    assert!(rect(&shell, cx, &under).contains(&toast.center()));
+    // Closed with the drawer open, then opened again after it has gone:
+    // the first frame hands on nothing from the last opening.
+    shell.update(cx, |s, cx| s.toggle_drawer(cx));
+    cx.settle();
+    assert!(names(&shell, cx).iter().any(|n| n == "workspace-switcher"));
+    shell.update(cx, |s, cx| s.close_pane_labels(cx));
+    shell.update(cx, |s, cx| s.close_drawer(cx));
+    cx.settle();
+    cx.update(|window, cx| {
+        shell.update(cx, |s, cx| s.open_pane_labels(cx));
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    let first = names(&shell, cx);
+    assert!(
+        !first
+            .iter()
+            .any(|n| n.is_empty() || n == "workspace-switcher"),
+        "{first:?}"
+    );
+    assert!(
+        !first.iter().any(|n| n == "quit-warning-toast"),
+        "a frame late"
+    );
+    cx.settle();
+    assert!(names(&shell, cx).iter().any(|n| n == "quit-warning-toast"));
+}
+
 // ---- hover ------------------------------------------------------------------
 
 #[test]
@@ -755,6 +870,175 @@ fn it_redraws_its_boxes_as_the_layout_moves() {
     go(&shell, cx, page(WorkspacePage::Git));
     assert!(cx.hidden(&box_selector("session-tabs")));
     assert!(!names(&shell, cx).iter().any(|n| n == "session-tabs"));
+}
+
+// ---- the labels' fade (U32b) -------------------------------------------------
+
+/// The opacity `name`'s own label painted with in the last frame.
+fn alpha(shell: &Entity<Shell>, cx: &mut VisualTestContext, name: &str) -> f32 {
+    let prefix = format!("{name}:");
+    cx.read(|cx| shell.read(cx).pane_label_opacities())
+        .into_iter()
+        .find(|(k, _)| k.starts_with(&prefix))
+        .unwrap_or_else(|| panic!("{name} has no label"))
+        .1
+}
+
+/// Tailwind's `cubic-bezier(0.4, 0, 0.2, 1)` at `t` of 150 ms.
+fn ease(ms: f32) -> f32 {
+    cubic_bezier(0.4, 0., 0.2, 1., ms / 150.)
+}
+
+fn close(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-3
+}
+
+/// The shell with motion on (the fixture's [`app`] stills it).
+fn moving(app: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
+    let (shell, cx, _) = open(app);
+    cx.update(|_, cx| cx.set_reduce_motion(false));
+    open_labels(&shell, cx);
+    (shell, cx)
+}
+
+#[test]
+fn each_label_is_keyed_as_the_ts_keys_it() {
+    let mut app = app();
+    let (shell, cx, _) = open(&mut app);
+    open_labels(&shell, cx);
+    let keys: Vec<String> = cx
+        .read(|cx| shell.read(cx).pane_label_opacities())
+        .into_iter()
+        .map(|(k, _)| k)
+        .collect();
+    let want: Vec<String> = drawn(&shell, cx)
+        .iter()
+        .filter(|r| !r.is_cover())
+        .enumerate()
+        .map(|(i, r)| label_key(&r.name, i))
+        .collect();
+    assert!(want.len() > 5, "{want:?}");
+    assert_eq!(keys, want);
+    // No two regions share a name here, so a box finds its label's
+    // opacity by name as well as by identity.
+    let mut unique = names(&shell, cx);
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), want.len());
+    assert_eq!(label_key("composer", 3), "composer:3");
+}
+
+#[test]
+fn a_label_fades_over_150ms_from_what_it_painted() {
+    let mut app = app();
+    let (shell, cx) = moving(&mut app);
+    assert_eq!(LABEL_FADE, Duration::from_millis(150));
+    // Mounting shows every label at once.
+    assert_eq!(alpha(&shell, cx, "composer"), 1.);
+    assert_eq!(alpha(&shell, cx, "message-list"), 1.);
+    let composer = rect(&shell, cx, "composer");
+    cx.hover(composer.center());
+    assert_eq!(hover(&shell, cx).unwrap().name, "composer");
+    // The instant the hover changed: what they painted.
+    assert_eq!(alpha(&shell, cx, "composer"), 1.);
+    assert_eq!(alpha(&shell, cx, "message-list"), 1.);
+    // Halfway: eased, toward 0 (hovered) and 0.2 (the others).
+    cx.advance(Duration::from_millis(75));
+    let e = ease(75.);
+    assert!(e > 0.5, "ease-out at the middle: {e}");
+    let (c, m) = (
+        alpha(&shell, cx, "composer"),
+        alpha(&shell, cx, "message-list"),
+    );
+    assert!(close(c, 1. - e), "composer {c}, want {}", 1. - e);
+    assert!(
+        close(m, 1. - 0.8 * e),
+        "message-list {m}, want {}",
+        1. - 0.8 * e
+    );
+    // Settled at 150 ms, and the labels stay put.
+    cx.advance(Duration::from_millis(75));
+    assert_eq!(alpha(&shell, cx, "composer"), 0.);
+    assert_eq!(alpha(&shell, cx, "message-list"), 0.2);
+    cx.advance(Duration::from_millis(500));
+    assert_eq!(alpha(&shell, cx, "composer"), 0.);
+    assert_eq!(alpha(&shell, cx, "message-list"), 0.2);
+    for (k, a) in cx.read(|cx| shell.read(cx).pane_label_opacities()) {
+        let want = if k.starts_with("composer:") { 0. } else { 0.2 };
+        assert_eq!(a, want, "{k}");
+    }
+}
+
+#[test]
+fn a_reversed_fade_runs_back_from_where_it_was() {
+    let mut app = app();
+    let (shell, cx) = moving(&mut app);
+    let composer = rect(&shell, cx, "composer");
+    cx.hover(composer.center());
+    cx.advance(Duration::from_millis(75));
+    let mid = alpha(&shell, cx, "composer");
+    assert!(close(mid, 1. - ease(75.)));
+    // Off every region (the close pill): back toward 1 from `mid`.
+    let pill = cx.bounds(CLOSE);
+    cx.hover(pill.center());
+    assert_eq!(hover(&shell, cx), None);
+    assert!(close(alpha(&shell, cx, "composer"), mid));
+    cx.advance(Duration::from_millis(40));
+    let back = alpha(&shell, cx, "composer");
+    assert!(back > mid && back < 1., "{mid} -> {back}");
+    // CSS's reversing shortening: the way back takes 150 ms times the
+    // part of the way it had come (ease(75) of it), so it lands before
+    // a full 150 ms.
+    let short = (150. * ease(75.)).ceil() as u64;
+    assert!(short < 150);
+    cx.advance(Duration::from_millis(short - 40));
+    assert_eq!(alpha(&shell, cx, "composer"), 1.);
+    assert_eq!(alpha(&shell, cx, "message-list"), 1.);
+}
+
+#[test]
+fn under_reduced_motion_the_labels_switch_at_once() {
+    // The fixture's app runs with reduced motion.
+    let mut app = app();
+    let (shell, cx, _) = open(&mut app);
+    open_labels(&shell, cx);
+    let composer = rect(&shell, cx, "composer");
+    cx.hover(composer.center());
+    assert_eq!(alpha(&shell, cx, "composer"), 0.);
+    assert_eq!(alpha(&shell, cx, "message-list"), 0.2);
+    let pill = cx.bounds(CLOSE);
+    cx.hover(pill.center());
+    assert_eq!(alpha(&shell, cx, "composer"), 1.);
+}
+
+#[test]
+fn a_label_that_mounts_shows_at_once() {
+    let mut app = app();
+    let (shell, cx) = moving(&mut app);
+    let composer = rect(&shell, cx, "composer");
+    cx.hover(composer.center());
+    cx.advance(LABEL_FADE);
+    assert_eq!(alpha(&shell, cx, "composer"), 0.);
+    // Off the chat the composer's label unmounts; the pointer leaves
+    // every region; back on the chat it mounts at 1, not fading up from
+    // the 0 it last painted.
+    go(&shell, cx, page(WorkspacePage::Git));
+    assert!(!names(&shell, cx).iter().any(|n| n == "composer"));
+    let pill = cx.bounds(CLOSE);
+    cx.hover(pill.center());
+    assert_eq!(hover(&shell, cx), None);
+    go(&shell, cx, chat());
+    assert_eq!(alpha(&shell, cx, "composer"), 1.);
+    // Closing unmounts them all: reopened over a hover-dimmed frame, each
+    // shows at once.
+    let composer = rect(&shell, cx, "composer");
+    cx.hover(composer.center());
+    cx.advance(LABEL_FADE);
+    assert_eq!(alpha(&shell, cx, "message-list"), 0.2);
+    cx.press("escape");
+    open_labels(&shell, cx);
+    assert_eq!(alpha(&shell, cx, "message-list"), 1.);
+    assert_eq!(alpha(&shell, cx, "composer"), 1.);
 }
 
 // ---- the pure parts ---------------------------------------------------------

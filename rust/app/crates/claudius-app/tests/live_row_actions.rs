@@ -195,11 +195,55 @@ fn the_rows_actions_reach_the_server_the_composer_and_the_store() {
     assert_eq!(r.skipped_links, Some(2.0));
     click(cx, "restore-done");
     assert!(cx.debug_bounds("restore-files-dialog").is_none());
+
     let sent = rewinds(&root);
     assert_eq!(sent.len(), 2, "{sent:?}");
     assert!(sent.iter().all(|r| r["user_message_id"] == uuid.as_str()));
     assert_eq!(sent[0]["dry_run"], true, "the preview's dry run");
     assert_ne!(sent[1]["dry_run"], true, "the real rewind");
+
+    // ── One Escape with the dialog over the find bar closes both: the
+    // dialog's and ChatSurface's `keydown` listeners are both on `window`
+    // and neither stops it (U27c)
+    let find_open =
+        |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).transcript_search_open());
+    cx.simulate_keystrokes("cmd-f");
+    settle(cx);
+    assert!(find_open(cx));
+    hover(cx);
+    click(cx, "restore-files-button");
+    wait(cx, "the preview, over the find bar", |cx| {
+        cx.debug_bounds("restore-files-preview").map(|_| ())
+    });
+    assert!(find_open(cx));
+    assert!(cx.update(|window, cx| v.read(cx).restore_dialog_has_focus(window, cx)));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(cx.debug_bounds("restore-files-dialog").is_none());
+    assert!(!find_open(cx), "the find bar closes with the dialog");
+    let focus_both = cx.update(|window, cx| window.focused(cx));
+    // Without the find bar, Escape still just closes the dialog.
+    hover(cx);
+    click(cx, "restore-files-button");
+    wait(cx, "the preview", |cx| {
+        cx.debug_bounds("restore-files-preview").map(|_| ())
+    });
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(cx.debug_bounds("restore-files-dialog").is_none());
+    assert!(!find_open(cx));
+    // The focus goes back where the dialog alone leaves it.
+    let focus_dialog = cx.update(|window, cx| window.focused(cx));
+    assert!(focus_dialog.is_some());
+    assert_eq!(focus_both, focus_dialog);
+    // The find bar alone: its Escape (unchanged).
+    cx.simulate_keystrokes("cmd-f");
+    settle(cx);
+    assert!(find_open(cx));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!find_open(cx));
+    assert_eq!(rewinds(&root).len(), 4, "two more previews, each a dry run");
 
     // ── a turn that runs until its gate opens: the working row's tip
     // (the roll lands on /skills); its command opens the overlay through

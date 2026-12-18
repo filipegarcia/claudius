@@ -927,6 +927,43 @@ mod screen {
         );
     }
 
+    /// Leaving the page and coming back to the same session opens its
+    /// transcript at the top, as the browser mounts `/sessions/[id]` afresh
+    /// (its viewer has no scroll restore); the list page in between, too
+    /// (U21p6g). A scroll is kept only while the page stays.
+    #[test]
+    fn leaving_and_coming_back_opens_at_the_top() {
+        let mut app = app(ThemeName::Dark);
+        let mut f = FixtureSessionsData::builtin().snapshot();
+        f.transcripts
+            .insert(RICH.into(), turns(30, |i| format!("Answer {i}.")));
+        let data = Arc::new(FixtureSessionsData::new(f));
+        let mut ui = open(&mut app, ThemeName::Dark, data);
+        let url = format!("/{W1}/sessions/{RICH}?dir=%2FUsers%2Fdemo%2Fsrc%2Fclaudius");
+        let top = |ui: &mut Ui| ui.screen(|s| s.transcript_list().logical_scroll_top().item_ix);
+        scroll_top(&mut ui, 40);
+        assert_eq!(top(&mut ui), 40);
+        // A re-render on the page keeps it.
+        ui.settle();
+        assert_eq!(top(&mut ui), 40);
+        // Off to the chat and back.
+        ui.open_url(&format!("/{W1}"));
+        assert!(!ui.drawn("session-transcript"));
+        ui.open_url(&url);
+        assert!(ui.drawn("session-transcript"));
+        assert_eq!(top(&mut ui), 0);
+        assert!(ui.drawn("transcript-user-0"));
+        assert!(!ui.drawn("transcript-user-40"));
+        // Through the list page (`/sessions`) and back.
+        scroll_top(&mut ui, 40);
+        assert_eq!(top(&mut ui), 40);
+        ui.open_url(&format!("/{W1}/sessions"));
+        assert!(!ui.drawn("session-transcript"));
+        ui.open_url(&url);
+        assert_eq!(top(&mut ui), 0);
+        assert!(ui.drawn("transcript-user-0"));
+    }
+
     /// A new theme lays the rows out again (the markdown's style changes
     /// with it) and the texts keep their states.
     #[test]

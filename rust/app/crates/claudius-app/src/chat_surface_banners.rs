@@ -986,13 +986,21 @@ impl Shell {
         }
     }
 
-    /// Sets `claudius.goalBannerHidden` in the store (and syncs `goal_view` if
-    /// mounted).
+    /// `useGoalBannerHidden`'s `setHidden` (useGoalBannerHidden.ts:44-53),
+    /// the one write of `claudius.goalBannerHidden`: hiding stores `"1"`,
+    /// showing removes the key. Every writer comes here: the banner's ×
+    /// (its [`claudius_panels::RailEvent::Pref`]), the title row's "show
+    /// goal" and Settings' checkbox (GoalBannerSection.tsx:36). Then the
+    /// readers re-read, as the hook's same-tab event makes them: the
+    /// mounted goal row (`goal_view`, made once per shell), and the title
+    /// row on this render.
     pub fn set_goal_banner_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
-        self.store.set(
-            claudius_panels::goal::GOAL_HIDDEN_KEY,
-            if hidden { "1" } else { "0" },
-        );
+        let key = claudius_panels::goal::GOAL_HIDDEN_KEY;
+        if hidden {
+            self.store.set(key, "1");
+        } else {
+            self.store.remove(key);
+        }
         if let Some(g) = self.goal_view() {
             g.update(cx, |g, cx| g.set_hidden(hidden, cx));
         }
@@ -1000,18 +1008,14 @@ impl Shell {
     }
 
     /// Click on `RecapBanner`'s "show goal" button: un-hides the goal banner
-    /// and opens its inline editor immediately.
+    /// and opens its inline editor immediately (ChatSurface.tsx:2536-2545).
     pub fn show_goal_from_recap(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.surface_banners.recap_reveal.goal_hovered = false;
         self.surface_banners.recap_reveal.goal = TransitionState::default();
-        self.store.set(claudius_panels::goal::GOAL_HIDDEN_KEY, "0");
+        self.set_goal_banner_hidden(false, cx);
         if let Some(g) = self.goal_view() {
-            g.update(cx, |g, cx| {
-                g.set_hidden(false, cx);
-                g.open_editor(window, cx);
-            });
+            g.update(cx, |g, cx| g.open_editor(window, cx));
         }
-        cx.notify();
     }
 
     /// Toggles `TodosBanner` expanded/collapsed state in `localStorage`.

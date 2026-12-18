@@ -39,13 +39,13 @@
 
 use std::time::{Duration, Instant};
 
-use claudius_a11y::{A11yExt as _, Live, Role};
+use claudius_a11y::{A11yExt as _, Live, PaneExt as _, Role};
 use gpui_kit::component::input;
 use gpui_kit::{
     Action, AnyElement, App, Context, Div, FontWeight, Global, InteractiveElement as _,
     IntoElement as _, KeyBinding, KeyBindingContextPredicate, Menu as GpuiMenu, MenuItem, OsAction,
     ParentElement as _, PromptLevel, StatefulInteractiveElement as _, Styled as _, SystemMenuType,
-    div, px,
+    deferred, div, px,
 };
 
 use crate::shell::Shell;
@@ -922,56 +922,68 @@ pub fn quit_requests(cx: &App) -> usize {
     cx.try_global::<QuitState>().map_or(0, |q| q.quits)
 }
 
-/// `QuitWarningToast`: centred over the window, clicks pass through.
+/// The quit warning's paint layer: over every other deferred one (the
+/// menus' 1, the dialogs' 2 and 3), as the TS's `z-[200]` is over the
+/// `z-50` drawer and dialogs.
+pub const QUIT_HUD_PRIORITY: usize = 200;
+
+/// `QuitWarningToast`: centred over the window, clicks pass through, drawn
+/// over everything (`z-[200]`, [`QUIT_HUD_PRIORITY`]).
 pub(crate) fn quit_hud(theme: claudius_gpui_theme::ThemeName, cx: &App) -> Option<AnyElement> {
     if !quit_hud_shown(cx) {
         return None;
     }
     let c = crate::ui::Colors::of(theme);
     Some(
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .id("quit-warning-toast")
-                    .role(Role::Status)
-                    .aria_value("\u{2318}Q Press again to quit Claudius")
-                    .debug_selector(|| "quit-warning-toast".into())
-                    .flex()
-                    .items_center()
-                    .gap(px(20.))
-                    .rounded(px(16.))
-                    .border_1()
-                    .border_color(c.border)
-                    // `bg-[var(--panel)]/95 backdrop-blur`: GPUI has no
-                    // backdrop blur, and at 95% the page reads through, so
-                    // the panel is opaque.
-                    .bg(c.panel)
-                    .px(px(40.))
-                    .py(px(28.))
-                    .text_size(px(24.))
-                    .text_color(c.foreground)
-                    .shadow_2xl()
-                    .child(
-                        div()
-                            .font_family(claudius_gpui_theme::fonts::MONO)
-                            .text_size(px(30.))
-                            .text_color(c.accent)
-                            .child("\u{2318}Q"),
-                    )
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child("Press again to quit Claudius"),
-                    )
-                    .a11y_live(Live::Polite),
-            )
-            .into_any_element(),
+        deferred(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .id("quit-warning-toast")
+                        .role(Role::Status)
+                        .aria_value("\u{2318}Q Press again to quit Claudius")
+                        .debug_selector(|| "quit-warning-toast".into())
+                        .flex()
+                        .items_center()
+                        .gap(px(20.))
+                        .rounded(px(16.))
+                        .border_1()
+                        .border_color(c.border)
+                        // `bg-[var(--panel)]/95 backdrop-blur`: GPUI has no
+                        // backdrop blur, and at 95% the page reads through, so
+                        // the panel is opaque.
+                        .bg(c.panel)
+                        .px(px(40.))
+                        .py(px(28.))
+                        .text_size(px(24.))
+                        .text_color(c.foreground)
+                        .shadow_2xl()
+                        .child(
+                            div()
+                                .font_family(claudius_gpui_theme::fonts::MONO)
+                                .text_size(px(30.))
+                                .text_color(c.accent)
+                                .child("\u{2318}Q"),
+                        )
+                        .child(
+                            div()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child("Press again to quit Claudius"),
+                        )
+                        .a11y_live(Live::Polite)
+                        // Drawn after the pane-name overlay, it is boxed a
+                        // frame late (U32a).
+                        .pane("quit-warning-toast"),
+                ),
+        )
+        .with_priority(QUIT_HUD_PRIORITY)
+        .into_any_element(),
     )
 }

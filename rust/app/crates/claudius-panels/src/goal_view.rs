@@ -136,7 +136,8 @@ impl GoalBannerView {
     }
 
     /// `setHidden(next)`: the × hides the empty prompt; Settings (or the
-    /// title row) shows it again. `removeItem` is a `"0"` here.
+    /// title row) shows it again. `removeItem` is a `"0"` on the event (the
+    /// host's store removes the key).
     pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
         if self.hidden == hidden {
             return;

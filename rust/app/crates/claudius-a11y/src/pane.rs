@@ -7,32 +7,44 @@
 //!   view, `status.pane("chat-header")`. The [`Pane`] it returns is the
 //!   element and its name, with no layout node, id, focus stop or
 //!   accessibility node of its own (as [`crate::A11yExtra`]): put it last
-//!   in a builder chain.
-//! - [`collect`] is the element that reads them: drawn after the named
-//!   elements, it hands the ones this frame drew before it to a closure, in
-//!   paint order, and draws what the closure returns over its own bounds.
+//!   in a builder chain. [`PaneExt::pane_cover`] records an unnamed
+//!   element that hides the regions under it from the pointer: a modal
+//!   backdrop outside every named region, where `elementFromPoint(…)
+//!   .closest("[data-pane-name]")` finds nothing ([`PaneRect::is_cover`]).
+//! - [`collect`] is the element that reads them: it hands a closure the
+//!   ones this frame drew before it, then the ones the window's last
+//!   collector frame drew after it (see below), in paint order, and draws
+//!   what the closure returns over its own bounds.
 //!
 //! A frame records only while a [`collect`] is drawn: its layout (which
 //! GPUI runs for the whole tree before any prepaint) turns recording on for
 //! its window, each [`Pane`]'s prepaint then adds its bounds, and the
-//! collector's own prepaint takes the list and turns recording off. A frame
-//! without one costs each pane one global lookup. Two things a collector
-//! can't see:
-//! - a pane prepainted after it: one later in the tree, or inside a
-//!   `deferred` element (GPUI prepaints those after the tree);
-//! - a pane inside a cached view (`Entity::cached`) whose prepaint GPUI
-//!   reuses from an earlier frame: the pane's prepaint doesn't run, so it
-//!   isn't recorded. Draw such a view uncached while a collector is drawn.
+//! collector's own prepaint takes the list. Recording goes on, for the
+//! panes prepainted after the collector (later in the tree, or inside a
+//! `deferred` element, which GPUI prepaints after the tree), until the
+//! frame is drawn: those are the frame's late panes. The collector of the
+//! next frame hands them on after its own, so they arrive a frame late;
+//! when they differ from the ones the collector last handed on, the window
+//! is refreshed once, so a region that appears, moves or goes away after
+//! the collector is boxed in the frame after it. (A collector drawn after
+//! them would paint over them: the pane-name overlay must stay under the
+//! deferred drawer and the dialogs, as the TS's `z-40` is.) A frame without
+//! a collector costs each pane one global lookup. A collector can't see a
+//! pane inside a cached view (`Entity::cached`) whose prepaint GPUI reuses
+//! from an earlier frame: the pane's prepaint doesn't run, so it isn't
+//! recorded. Draw such a view uncached while a collector is drawn.
 //!
 //! [`OpenPaneLabels`] is the `claudius:open-pane-labels` event
 //! (`PANE_LABELS_EVENT`, PaneLabelsHost.tsx:15) as a GPUI action: any view
 //! dispatches it (`window.dispatch_action(Box::new(OpenPaneLabels), cx)`),
 //! and the app's shell opens the overlay.
 
+use std::collections::HashMap;
+
 use gpui_kit::{
     AnyElement, App, AvailableSpace, Bounds, Element, ElementId, Global, GlobalElementId,
     InspectorElementId, IntoElement, LayoutId, Pixels, Point, Refineable as _, SharedString, Style,
-    StyleRefinement, Styled as _, Window, accesskit,
+    StyleRefinement, Styled as _, Window, WindowId, accesskit,
 };
 
 gpui_kit::actions!(
@@ -57,6 +69,12 @@ pub struct PaneRect {
 }
 
 impl PaneRect {
+    /// Whether it is a cover ([`PaneExt::pane_cover`]): no region of its
+    /// own, it hides the ones under it from the pointer.
+    pub fn is_cover(&self) -> bool {
+        self.name.is_empty()
+    }
+
     /// Whether `point` is on the visible part of it.
     pub fn hit(&self, point: Point<Pixels>) -> bool {
         self.visible.is_some_and(|v| v.contains(&point))
@@ -72,11 +90,34 @@ pub fn innermost(panes: &[PaneRect], point: Point<Pixels>) -> Option<usize> {
     panes.iter().rposition(|p| p.hit(point))
 }
 
-/// The panes the frame being drawn has prepainted so far, while a
-/// [`collect`] is being drawn (a window draws its whole frame, layout to
-/// paint, before another window draws).
+/// The panes being recorded, and each window's late panes.
 #[derive(Default)]
-struct Panes(Option<Vec<PaneRect>>);
+struct Panes {
+    /// The panes the frame being drawn has prepainted so far, before its
+    /// [`collect`]: from the collector's layout to its prepaint (a window
+    /// draws its whole frame, layout to paint, before another window draws).
+    early: Option<Vec<PaneRect>>,
+    /// The panes prepainted after the collector, from its prepaint until
+    /// the frame is drawn, and the window that draws them (other windows
+    /// may draw before the frame's end is seen).
+    late: Option<(WindowId, Vec<PaneRect>)>,
+    /// Each window's late panes of its last collector frame: what its next
+    /// collector hands on after its own.
+    last_late: HashMap<WindowId, Vec<PaneRect>>,
+}
+
+impl Panes {
+    /// Ends the late recording: the late panes become their window's.
+    /// Whether they differ from the ones its collector last handed on.
+    fn end_late(&mut self) -> bool {
+        let Some((window, late)) = self.late.take() else {
+            return false;
+        };
+        let changed = self.last_late.get(&window) != Some(&late);
+        self.last_late.insert(window, late);
+        changed
+    }
+}
 
 impl Global for Panes {}
 
@@ -94,6 +135,12 @@ pub trait PaneExt: IntoElement + Sized {
             name: name.into(),
             inner: self.into_element(),
         }
+    }
+
+    /// The element, recorded as a cover (an empty name): see
+    /// [`PaneRect::is_cover`].
+    fn pane_cover(self) -> Pane<Self::Element> {
+        self.pane(SharedString::default())
     }
 }
 
@@ -176,20 +223,38 @@ impl<E: Element> Element for Pane<E> {
     }
 }
 
-/// Whether a frame is being recorded now: only between a [`collect`]'s
-/// layout and its prepaint.
+/// Whether a frame is being recorded now: from a [`collect`]'s layout until
+/// the frame it is in has been drawn.
 pub fn recording(cx: &App) -> bool {
-    cx.try_global::<Panes>().is_some_and(|p| p.0.is_some())
+    cx.try_global::<Panes>()
+        .is_some_and(|p| p.early.is_some() || p.late.is_some())
 }
 
-/// Adds a pane to the frame being recorded, if one is.
+/// Forgets every window's late panes, so a collector drawn again hands on
+/// none until its own frame has drawn some: call it when a collector stops
+/// being drawn (the overlay closes), so a reopened one doesn't box, for its
+/// first frame, a region that went away meanwhile.
+pub fn forget_late(cx: &mut App) {
+    if cx.try_global::<Panes>().is_some() {
+        let p = cx.global_mut::<Panes>();
+        p.late = None;
+        p.last_late.clear();
+    }
+}
+
+/// Adds a pane to the frame being recorded, if one is: before the
+/// collector, or after it in the collector's window.
 fn record(name: &SharedString, bounds: Bounds<Pixels>, window: &Window, cx: &mut App) {
     if !recording(cx) {
         return;
     }
     let seen = bounds.intersect(&window.content_mask().bounds);
-    let Some(panes) = cx.global_mut::<Panes>().0.as_mut() else {
-        return;
+    let id = window.window_handle().window_id();
+    let p = cx.global_mut::<Panes>();
+    let panes = match (&mut p.early, &mut p.late) {
+        (Some(early), _) => early,
+        (None, Some((w, late))) if *w == id => late,
+        _ => return,
     };
     panes.push(PaneRect {
         name: name.clone(),
@@ -204,7 +269,8 @@ type Draw = Box<dyn FnOnce(Vec<PaneRect>, Bounds<Pixels>, &mut Window, &mut App)
 
 /// An element that fills its parent (`absolute inset-0`) and draws
 /// `draw(panes, bounds, …)` over it, `panes` being the named regions this
-/// frame drew before it, in paint order: see the [module docs](self).
+/// frame drew before it, in paint order, then the ones the window's last
+/// collector frame drew after it: see the [module docs](self).
 pub fn collect(
     draw: impl FnOnce(Vec<PaneRect>, Bounds<Pixels>, &mut Window, &mut App) -> AnyElement + 'static,
 ) -> Collect {
@@ -246,8 +312,12 @@ impl Element for Collect {
         cx: &mut App,
     ) -> (LayoutId, ()) {
         // Every element's layout comes before any prepaint: from here on,
-        // this frame's panes record.
-        cx.default_global::<Panes>().0 = Some(Vec::new());
+        // this frame's panes record. A late recording the last frame's end
+        // didn't close (no frame callback ran: a headless test) ends here,
+        // before this frame records any.
+        let p = cx.default_global::<Panes>();
+        p.end_late();
+        p.early = Some(Vec::new());
         let mut style = Style::default();
         style.refine(&StyleRefinement::default().absolute().inset_0());
         (window.request_layout(style, [], cx), ())
@@ -262,7 +332,17 @@ impl Element for Collect {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<AnyElement> {
-        let panes = cx.default_global::<Panes>().0.take().unwrap_or_default();
+        let id = window.window_handle().window_id();
+        let p = cx.default_global::<Panes>();
+        let mut panes = p.early.take().unwrap_or_default();
+        panes.extend(p.last_late.get(&id).cloned().unwrap_or_default());
+        // From here to the frame's end, the panes drawn after this one.
+        p.late = Some((id, Vec::new()));
+        window.on_next_frame(|window, cx| {
+            if cx.try_global::<Panes>().is_some() && cx.global_mut::<Panes>().end_late() {
+                window.refresh();
+            }
+        });
         let draw = self.draw.take()?;
         let mut element = draw(panes, bounds, window, cx);
         element.prepaint_as_root(

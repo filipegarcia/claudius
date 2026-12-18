@@ -15,7 +15,8 @@
 //! system entry appended or edited, the turn starting or ending, a card's
 //! task or progress moving are [`Changed::Parts`], which the rows patch
 //! rather than rebuild ([`changed_between`] tells them apart from two
-//! states that share their messages' `Arc`s).
+//! states that share their messages' `Arc`s). So is a goal or suggestion
+//! badge moving (U05y1), which remakes the prompts whose badge moved.
 //!
 //! **The rows' own requests (U27):** a prompt's "Restore files" and
 //! "Rewind here" post over the session's transport
@@ -63,8 +64,7 @@ pub enum Changed {
 /// A change that names its pieces (U05w): messages edited in place or
 /// appended, system entries likewise, and which of the other fields the
 /// rows read moved. Any other change (a message removed or moved, the
-/// session, the paging, the badges, the transcript path) is
-/// [`Changed::Everything`].
+/// session, the paging, the transcript path) is [`Changed::Everything`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Parts {
     /// Messages edited in place: indices into `ChatState::messages`,
@@ -89,6 +89,10 @@ pub struct Parts {
     /// `tasks`, `tool_progress` or `subagent_messages` (what the cards
     /// read besides their block).
     pub cards: bool,
+    /// `goal_uuids` or `suggested_uuids` (the prompts' badges,
+    /// `MessageList.tsx:699-700`; the rows compare the sets to find the
+    /// prompts whose badge moved, U05y1).
+    pub badges: bool,
 }
 
 /// The union of two sorted index lists, keeping those below `bound`.
@@ -124,6 +128,7 @@ impl Parts {
             replaying: self.replaying || next.replaying,
             stream_status: self.stream_status || next.stream_status,
             cards: self.cards || next.cards,
+            badges: self.badges || next.badges,
         }
     }
 
@@ -133,7 +138,7 @@ impl Parts {
         let only_messages = self.appended_from.is_none()
             && self.entries.is_empty()
             && self.entries_appended_from.is_none()
-            && !(self.pending || self.replaying || self.stream_status || self.cards);
+            && !(self.pending || self.replaying || self.stream_status || self.cards || self.badges);
         match only_messages {
             true if self.messages.is_empty() => Changed::Nothing,
             true => Changed::Messages(self.messages),
@@ -191,11 +196,12 @@ impl Changed {
 /// - **System entries:** the same, by value; an edited entry must keep its
 ///   uuid and the message it follows.
 /// - **Fields** the rows read (`rows.rs`, `cards.rs`): `pending` /
-///   `pending_asks`, `replaying`, `stream_status`, and `tasks` /
+///   `pending_asks`, `replaying`, `stream_status`, `tasks` /
 ///   `tool_progress` / `subagent_messages` (a trail is unchanged when it
-///   holds the same `Arc`s) are flagged in [`Parts`]; a change to
-///   `session_id`, `has_more_above`, `loading_older`, `transcript_path`,
-///   `goal_uuids` or `suggested_uuids` is everything.
+///   holds the same `Arc`s), and `goal_uuids` / `suggested_uuids` (U05y1;
+///   order included, as for the cards' maps) are flagged in [`Parts`]; a
+///   change to `session_id`, `has_more_above`, `loading_older` or
+///   `transcript_path` is everything.
 ///
 /// A field the rows start reading must join this, or its change goes
 /// unseen by a hinted update (`claudius-app/tests/live_transcript_*.rs` and
@@ -205,9 +211,7 @@ pub fn changed_between(prev: &ChatState, next: &ChatState) -> Changed {
     let unhinted = prev.session_id == next.session_id
         && prev.has_more_above == next.has_more_above
         && prev.loading_older == next.loading_older
-        && prev.transcript_path == next.transcript_path
-        && prev.goal_uuids.iter().eq(&next.goal_uuids)
-        && prev.suggested_uuids.iter().eq(&next.suggested_uuids);
+        && prev.transcript_path == next.transcript_path;
     let (a, b) = (&prev.messages, &next.messages);
     let (x, y) = (&prev.system_entries, &next.system_entries);
     if !unhinted || b.len() < a.len() || y.len() < x.len() {
@@ -248,6 +252,8 @@ pub fn changed_between(prev: &ChatState, next: &ChatState) -> Changed {
     parts.cards = !same_trails
         || !prev.tool_progress.iter().eq(&next.tool_progress)
         || !prev.tasks.iter().eq(&next.tasks);
+    parts.badges = !prev.goal_uuids.iter().eq(&next.goal_uuids)
+        || !prev.suggested_uuids.iter().eq(&next.suggested_uuids);
     parts.into_changed()
 }
 
@@ -383,6 +389,28 @@ mod tests {
                 p.cards = true;
             })
         );
+        // The badges too (U05y1), from either side, with the edits.
+        let badges = parts(|p| p.badges = true);
+        assert_eq!(
+            badges.clone().then(Messages(vec![2])),
+            parts(|p| {
+                p.messages = vec![2];
+                p.badges = true;
+            })
+        );
+        assert_eq!(
+            Messages(vec![2]).then(badges.clone()),
+            badges.clone().then(Messages(vec![2]))
+        );
+        assert_eq!(
+            parts(|p| p.pending = true).then(badges.clone()),
+            parts(|p| {
+                p.pending = true;
+                p.badges = true;
+            })
+        );
+        assert_eq!(badges.clone().then(Nothing), badges);
+        assert_eq!(badges.then(Everything), Everything);
         assert_eq!(append.clone().then(Everything), Everything);
         assert_eq!(Nothing.then(append.clone()), append);
     }
@@ -404,6 +432,13 @@ mod tests {
             ..Parts::default()
         };
         assert_eq!(flagged.clone().into_changed(), Changed::Parts(flagged));
+        // A badge is more than an edit (U05y1): the rows look at prompts.
+        let badged = Parts {
+            messages: vec![1],
+            badges: true,
+            ..Parts::default()
+        };
+        assert_eq!(badged.clone().into_changed(), Changed::Parts(badged));
     }
 
     #[test]
@@ -494,6 +529,68 @@ mod tests {
         ] {
             assert_eq!(changed_between(&prev, &next), Changed::Everything, "{name}");
         }
+    }
+
+    /// `fromGoal` / `suggested` (`MessageList.tsx:699-700`, U05y1): a goal
+    /// or suggestion badge put on, taken off or reordered is the badges
+    /// part, beside the messages' own changes; it doesn't hide a change
+    /// that is everything.
+    #[test]
+    fn a_goal_or_suggestion_badge_moving_is_the_badges_part() {
+        let mut prev = state(&["a", "b", "c"]);
+        prev.goal_uuids.insert("a".into());
+        prev.suggested_uuids
+            .extend(["b".to_owned(), "c".to_owned()]);
+        let badges = parts(|p| p.badges = true);
+        type Change = fn(&mut ChatState);
+        let moves: [(&str, Change); 7] = [
+            ("a goal on", |s| {
+                s.goal_uuids.insert("b".into());
+            }),
+            ("a goal off", |s| {
+                s.goal_uuids.shift_remove("a");
+            }),
+            ("a suggestion on", |s| {
+                s.suggested_uuids.insert("a".into());
+            }),
+            ("a suggestion off", |s| {
+                s.suggested_uuids.shift_remove("c");
+            }),
+            ("a badge for no message", |s| {
+                s.goal_uuids.insert("gone".into());
+            }),
+            ("the goals swapped for others", |s| {
+                s.goal_uuids = ["c".to_owned()].into_iter().collect();
+            }),
+            ("the suggestions reordered", |s| {
+                s.suggested_uuids.swap_indices(0, 1)
+            }),
+        ];
+        for (name, change) in moves {
+            let mut next = prev.clone();
+            change(&mut next);
+            assert_eq!(changed_between(&prev, &next), badges, "{name}");
+            // With a reply's delta and an append, all three are named.
+            Arc::make_mut(&mut next.messages[1]).streaming = Some(true);
+            next.messages
+                .push(Arc::new(DisplayMessage::new("d", Role::User, vec![])));
+            assert_eq!(
+                changed_between(&prev, &next),
+                parts(|p| {
+                    p.messages = vec![1];
+                    p.appended_from = Some(3);
+                    p.badges = true;
+                }),
+                "{name}, with a delta and an append"
+            );
+            // A shorter list is still everything.
+            next.messages.truncate(2);
+            assert_eq!(changed_between(&prev, &next), Changed::Everything, "{name}");
+        }
+        // The same badges in a new copy of the sets are nothing.
+        let mut next = prev.clone();
+        next.goal_uuids = prev.goal_uuids.iter().cloned().collect();
+        assert_eq!(changed_between(&prev, &next), Changed::Nothing);
     }
 
     #[test]

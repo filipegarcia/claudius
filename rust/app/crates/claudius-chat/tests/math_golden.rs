@@ -188,10 +188,11 @@ fn edge_tex_is_an_error_as_katex_says() {
 }
 
 /// How far RaTeX's height and depth may be from KaTeX's, in em. Since the
-/// vendored RaTeX patch (U05i, U05j, U05p, U05q, U05z) every box outside
-/// [`NON_LAYOUT_GAPS`] is within 0.002 em (the 3x3 `bmatrix`'s depth and
-/// the script-size 4-row `\left[`'s, as before the patch); 0.005 leaves
-/// room for rounding, not for a rule.
+/// vendored RaTeX patch (U05i, U05j, U05p, U05q, U05z, U05z6) every box
+/// outside [`NON_LAYOUT_GAPS`] is within 0.0011 em (the display `\int`'s;
+/// the 3x3 `bmatrix`'s depth and the script-size 4-row `\left[`'s were
+/// 0.002 em deep until U05z6 clipped tall delimiters to their SVG
+/// viewport); 0.005 leaves room for rounding, not for a rule.
 const TOLERANCE_EM: f64 = 0.005;
 
 /// Formulas past the tolerance for a layout rule RaTeX doesn't follow yet,
@@ -203,7 +204,10 @@ const TOLERANCE_EM: f64 = 0.005;
 /// 0.78056 em strut, no macron exception), `\xrightarrow` labels (the
 /// baseline 2mu above the arrow), script-size surds (`makeSqrtImage`), `em`
 /// in scripts (`calculateSize`), sizing commands (`sizeAtStyle`, delimiters
-/// at the base size) and `\big` (`makeSizedDelim`): see the tests below.
+/// at the base size), `\big` (`makeSizedDelim`), `\underline` (KaTeX's
+/// `underline.js` vlist), `\dddot` (KaTeX's `\overset` macro), the axis shift
+/// of a one-symbol `\mathop` (`op.js`) and tall delimiters (clipped to
+/// their SVG viewport): see the tests below.
 const BOX_GAPS: &[(&str, bool)] = &[];
 
 /// Formulas whose box differs from KaTeX's for a reason that isn't a
@@ -218,7 +222,10 @@ const BOX_GAPS: &[(&str, bool)] = &[];
 ///   (`vlist.height = inner.height`). A CJK character's box is an `M`'s in
 ///   KaTeX (0.683 / 0, `getCharacterMetrics`' text-mode fallback), its
 ///   system-font ink taller; RaTeX boxes the fallback glyph as its ink
-///   (0.92 em) so the raster doesn't clip it.
+///   (0.92 em) so the raster doesn't clip it. `\smash` zeroes the box in
+///   both (`smash.js`, the layout box is KaTeX's 0 / 0), but RaTeX's
+///   display list grows to the body's ink (`to_display_list`), or a
+///   formula that is all `\smash` would rasterize to nothing.
 /// - `trust: false` (`Markdown.tsx`): KaTeX draws the command's name in
 ///   `errorColor` (`formatUnsupportedCmd`, 0.75 / 0.25); RaTeX has no trust
 ///   setting and draws the link text (`\href`, `\url`) or, for
@@ -277,6 +284,20 @@ const NON_LAYOUT_GAPS: &[(&str, bool, f64, f64, &str)] = &[
         -0.0556,
         -0.25,
         "trust: `\\htmlClass`",
+    ),
+    (
+        r"\smash{x^2}",
+        true,
+        0.8641,
+        0.0,
+        "ink: `\\smash`'s body past its zero box",
+    ),
+    (
+        r"\smash{x^2}",
+        false,
+        0.8141,
+        0.0,
+        "ink: `\\smash`'s body past its zero box",
     ),
     (r"a \\ b", true, 0.9362, 0.0, "lines: a strut per line"),
     (r"a \\ b", false, 0.9362, 0.0, "lines: a strut per line"),
@@ -429,13 +450,15 @@ fn make_left_right_delim_asks_by_the_distance_from_the_axis() {
 
 /// KaTeX `makeStackedDelim`: a stacked delimiter is its end pieces (and a
 /// brace's middle) plus whole repeat pieces, `realHeightTotal`, so it is
-/// never shorter than the ends and steps by a repeat (two for a brace). The
-/// paren's tall SVG reaches 0.018 em under its box (ink), hence 0.02.
+/// never shorter than the ends and steps by a repeat (two for a brace).
+/// The paren's `tallDelim` path reaches 0.018 em past its viewBox, which
+/// the `<svg>` viewport cuts off (it was drawn, and held within 0.02,
+/// until U05z6).
 #[test]
 fn make_stacked_delim_steps_by_whole_repeat_pieces() {
     assert_katex_boxes(
         "makeStackedDelim",
-        0.02,
+        0.001,
         &[
             (r"\left\{ \rule{1pt}{3.9em} \right.", true, 3.9, 3.35),
             (r"\left\{ \rule{1pt}{2.6em} \right.", true, 2.65, 2.15),
@@ -793,4 +816,132 @@ fn stacked_delimiters_draw_the_requested_ends_and_shafts() {
         assert_eq!(glyphs, ends, "{tex}");
         assert_eq!(strips, strokes, "{tex}");
     }
+}
+
+/// KaTeX `underline.js`: under the body a kern of 3r, the r-thick line and
+/// a kern of r, so the box is the body's depth plus 5r (RaTeX 0.1.16 ended
+/// it at the line, 4.5r, with the line 0.5r lower).
+#[test]
+fn underline_is_katex_underline_vlist() {
+    assert_katex_boxes(
+        "underline",
+        0.001,
+        &[
+            (r"\underline{x}", false, 0.4306, 0.2),
+            (r"\underline{y}", true, 0.4306, 0.3944),
+            (r"\underline{\underline{x}}", false, 0.4306, 0.4),
+            (r"\large \underline{x}", true, 0.5167, 0.24),
+            (r"x_{\underline{y}}", false, 0.4306, 0.4576),
+            (r"\underline{\frac{a}{b}}", true, 1.1076, 0.886),
+        ],
+    );
+}
+
+/// KaTeX's `\dddot` / `\ddddot` macros (`macros.ts`):
+/// `{\overset{\raisebox{-0.1ex}{\normalsize ...}}{#1}}`, the periods at
+/// the normal size whatever the style or size around them, set as
+/// `\overset`'s limit (RaTeX 0.1.16 drew 0.14 em disks 3r above the body:
+/// `\dddot{x}` 0.102 em short).
+#[test]
+fn dddot_is_the_overset_macro() {
+    assert_katex_boxes(
+        "\\dddot",
+        0.001,
+        &[
+            (r"\dddot{x}", true, 0.793, 0.0),
+            (r"\ddddot{A}", false, 1.0458, 0.0),
+            (r"x^{\dddot{x}}", false, 0.967, 0.0),
+            (r"\Large\dddot{x}", false, 1.0955, 0.0),
+            (r"\tiny\dddot{x}", true, 0.4708, 0.0),
+            (r"\small x_{\dddot{y}}", true, 0.3875, 0.3373),
+            (r"\dddot{\frac{a}{b}}", true, 1.47, 0.686),
+        ],
+    );
+}
+
+/// KaTeX `op.js`: an operator's base is centred on the axis (`baseShift`)
+/// only when it is a `SymbolNode`, a symbol operator or a `\mathop` whose
+/// body is one symbol (through `\mathrm`, `\color`, a style or a sizing
+/// command; an integral with an oval is a vlist, not a symbol),
+/// measured on the symbol itself (`=`'s depth is negative). With limits the
+/// shift moves the whole stack; without, the glyph moves and its box
+/// doesn't (CSS `top`). RaTeX 0.1.16 never shifted a `\mathop` body with
+/// limits (`\mathop{x}\limits_a^b` 0.035 em low) and, without limits,
+/// shifted every body and grew its box (`\mathop{\rm rank}` 0.097 em low).
+#[test]
+fn op_base_shift_moves_only_a_symbol_base() {
+    assert_katex_boxes(
+        "baseShift",
+        0.001,
+        &[
+            (r"\mathop{x}\limits_a^b", true, 1.2514, 0.6653),
+            (r"\mathop{1}\limits_a^b", false, 1.3583, 0.7722),
+            (r"\mathop{\mathrm{x}}\limits_a^b", false, 1.2514, 0.6653),
+            (r"\mathop{\color{red}x}\limits_a^b", true, 1.2514, 0.6653),
+            (r"\mathop{\large =}\limits_a^b", false, 1.1764, 0.75),
+            (r"\mathop{\scriptstyle x}\limits_a^b", false, 1.1868, 0.6007),
+            (r"\mathop{\large\sum}\limits_a^b", false, 1.6361, 1.05),
+            (r"\stackrel{a}{=}", false, 0.9683, 0.0),
+            (r"\stackrel{a}{x}", true, 1.0667, 0.0),
+            // Not one symbol: no shift.
+            (r"\mathop{{x}}\limits_a^b", false, 1.2167, 0.7),
+            // KaTeX lays an oval over the integral in a vlist.
+            (r"\mathop{\large\oiint}\limits_a^b", true, 2.4181, 1.7344),
+            (r"\mathop{xy}\limits_a^b", true, 1.2167, 0.8944),
+            (r"\operatorname*{x}_a^b", true, 1.2167, 0.7),
+            (r"\mathop{\rm rank} A", false, 0.6944, 0.0),
+            (r"\mathop{\mathrm{argmax}}_x f", true, 0.6945, 0.2441),
+            (r"\mathop{xy}", false, 0.4306, 0.1944),
+            // Without limits the box keeps the body's height and depth.
+            (r"\sqrt{\vcentcolon}", true, 0.8492, 0.1908),
+        ],
+    );
+}
+
+/// RaTeX's own layout box (before `to_display_list` grows it to hold ink).
+fn layout_box(tex: &str, display: bool) -> (f64, f64) {
+    let nodes = ratex_parser::parse(tex).unwrap_or_else(|e| panic!("{tex}: {e}"));
+    let opts = ratex_layout::LayoutOptions {
+        style: if display {
+            ratex_types::MathStyle::Display
+        } else {
+            ratex_types::MathStyle::Text
+        },
+        ..Default::default()
+    };
+    let lbox = ratex_layout::layout(&nodes, &opts);
+    (lbox.height, lbox.depth)
+}
+
+/// Ink KaTeX draws past its box: `\smash`'s body (`smash.js` zeroes the
+/// box) and a one-symbol `\mathop` without limits (moved by CSS `top`).
+/// RaTeX's layout box is KaTeX's; the display list (the raster) grows to
+/// hold the ink, so the formula's measured box is the ink's
+/// ([`NON_LAYOUT_GAPS`]).
+#[test]
+fn ink_past_katexs_box_grows_the_raster_not_the_layout() {
+    let mut bad = Vec::new();
+    for &(tex, display, kh, kd) in &[
+        (r"\smash{x^2}", true, 0.0, 0.0),
+        (r"\smash[t]{y}", false, 0.0, 0.1944),
+        (r"\smash[b]{x^2}", true, 0.8641, 0.0),
+        (r"a\smash{y}", false, 0.4306, 0.0),
+        (r"x^{\smash{y}}", true, 0.4306, 0.0),
+        (r"\left( \smash{\frac{a}{b}} \right)", true, 0.75, 0.25),
+        (r"\mathop{x}", false, 0.4306, 0.0),
+        (r"\vcentcolon", true, 0.4306, 0.0),
+    ] {
+        let (h, d) = layout_box(tex, display);
+        if (h - kh).abs() > 0.001 || (d - kd).abs() > 0.001 {
+            bad.push(format!(
+                "  {tex:?} display {display}: {h:.4} / {d:.4}, KaTeX {kh} / {kd}"
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "layout box:\n{}", bad.join("\n"));
+    // The raster holds the ink: `x^2` whole, the colon 0.035 em up.
+    let m = math::layout(r"\smash{x^2}", false).expect("lays out");
+    assert!((m.height - 0.8141).abs() < 0.001, "{m:?}");
+    let m = math::layout(r"\vcentcolon", false).expect("lays out");
+    assert!((m.height - 0.4653).abs() < 0.001, "{m:?}");
 }

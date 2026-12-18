@@ -2,10 +2,13 @@
 //! in each frame a `pane::collect` draws after it, in paint order (a region
 //! before the regions inside it), with the part its ancestors' clipping
 //! leaves visible; a pane that stops drawing is gone from the next frame;
-//! nothing records without a collector, or after it; the collector covers
-//! its parent out of the flow; the wrapper keeps the element's id and
-//! AccessKit node; `innermost` is the last region in paint order under a
-//! point. macOS (the CoreText text system, as the other view tests).
+//! nothing records without a collector; the panes drawn after the
+//! collector come after its own in the next collector frame, and a change
+//! to them refreshes the window once (U32a), only from the collector's
+//! window, and none after `forget_late`; the collector covers its parent
+//! out of the flow; the wrapper keeps the element's id and AccessKit node;
+//! `innermost` is the last region in paint order under a point. macOS (the
+//! CoreText text system, as the other view tests).
 
 #![cfg(target_os = "macos")]
 
@@ -35,6 +38,8 @@ impl Render for Leaf {
 struct Scene {
     inner: bool,
     collector: bool,
+    /// The left of the pane drawn after the collector.
+    late_at: f32,
     leaf: Option<Entity<Leaf>>,
     /// Each collector frame's panes.
     seen: Rc<RefCell<Vec<Vec<PaneRect>>>>,
@@ -97,8 +102,8 @@ impl Render for Scene {
                     .w(px(10.))
                     .h(px(10.)),
             )
-            // After the collector: never in its frame.
-            .child(rect(600., 0., 5., 5.).pane("late"))
+            // After the collector: in the next collector frame.
+            .child(rect(self.late_at, 0., 5., 5.).pane("late"))
     }
 }
 
@@ -121,6 +126,7 @@ fn open(app: &mut TestAppContext, collector: bool) -> (Entity<Scene>, VisualTest
                 cx.new(|_| Scene {
                     inner: true,
                     collector,
+                    late_at: 600.,
                     leaf: None,
                     seen: Rc::default(),
                 })
@@ -133,10 +139,31 @@ fn open(app: &mut TestAppContext, collector: bool) -> (Entity<Scene>, VisualTest
     (scene, cx)
 }
 
-/// A frame drawn from scratch (no cached view reused).
+/// A frame drawn from scratch (no cached view reused), then its frame
+/// callbacks, as the platform runs them before the next frame.
 fn draw(cx: &mut VisualTestContext) {
     cx.run_until_parked();
     cx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+        window.simulate_next_frame(cx);
+    });
+}
+
+/// A frame drawn only as far as the window asked: a cached view is reused
+/// unless the window was refreshed.
+fn draw_as_asked(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// A change to the scene and one frame drawn from scratch, with nothing in
+/// between (no frame callback, no other frame).
+fn frame(scene: &Entity<Scene>, cx: &mut VisualTestContext, change: impl FnOnce(&mut Scene)) {
+    cx.update(|window, cx| {
+        scene.update(cx, |s, cx| {
+            change(s);
+            cx.notify();
+        });
         window.refresh();
         window.draw(cx).clear(cx);
     });
@@ -160,8 +187,12 @@ fn names_and_bounds_as_drawn_in_paint_order() {
     let mut app = app();
     let (scene, mut cx) = open(&mut app, true);
     let panes = last(&scene, &mut cx);
-    // Document order: a region before the ones inside it; never "late".
-    assert_eq!(names(&panes), ["outer", "inner", "side", "half", "hidden"]);
+    // Document order: a region before the ones inside it; then the one
+    // drawn after the collector, from the frame before.
+    assert_eq!(
+        names(&panes),
+        ["outer", "inner", "side", "half", "hidden", "late"]
+    );
     let by = |n: &str| panes.iter().find(|p| p.name == n).unwrap().clone();
     assert_eq!(by("outer").bounds, b(10., 20., 300., 200.));
     // Window coordinates: the parent's origin plus its own offset.
@@ -175,6 +206,7 @@ fn names_and_bounds_as_drawn_in_paint_order() {
     assert_eq!(by("half").visible, Some(b(50., 350., 50., 50.)));
     assert_eq!(by("hidden").bounds, b(200., 300., 20., 20.));
     assert_eq!(by("hidden").visible, None);
+    assert_eq!(by("late").bounds, b(600., 0., 5., 5.));
     // The collector drew what its closure returned, over its bounds (its
     // parent's, here the window's, out of the flow), and stopped recording.
     assert_eq!(cx.debug_bounds("collected"), Some(b(0., 0., 800., 500.)));
@@ -195,7 +227,7 @@ fn a_pane_that_stops_drawing_is_gone_from_the_next_frame() {
     draw(&mut cx);
     assert_eq!(
         names(&last(&scene, &mut cx)),
-        ["outer", "side", "half", "hidden"]
+        ["outer", "side", "half", "hidden", "late"]
     );
     // And back: each frame has its own list, none carried over.
     scene.update(&mut cx, |s, cx| {
@@ -205,7 +237,7 @@ fn a_pane_that_stops_drawing_is_gone_from_the_next_frame() {
     draw(&mut cx);
     assert_eq!(
         names(&last(&scene, &mut cx)),
-        ["outer", "inner", "side", "half", "hidden"]
+        ["outer", "inner", "side", "half", "hidden", "late"]
     );
 }
 
@@ -223,7 +255,14 @@ fn nothing_records_without_a_collector() {
         cx.notify();
     });
     draw(&mut cx);
-    assert_eq!(last(&scene, &mut cx).len(), 5);
+    assert_eq!(
+        names(&last(&scene, &mut cx))[..5],
+        ["outer", "inner", "side", "half", "hidden"]
+    );
+    assert!(
+        !cx.update(|_, cx| pane::recording(cx)),
+        "the frame's end stops it"
+    );
     let frames = |cx: &mut VisualTestContext| cx.read(|cx| scene.read(cx).seen.borrow().len());
     let before = frames(&mut cx);
     scene.update(&mut cx, |s, cx| {
@@ -248,13 +287,120 @@ fn a_reused_cached_view_reports_no_panes() {
     // Drawn from scratch: the leaf's pane is there.
     draw(&mut cx);
     let panes = last(&scene, &mut cx);
-    assert_eq!(names(&panes).last(), Some(&"leaf"));
-    assert_eq!(panes.last().unwrap().bounds, b(500., 300., 10., 10.));
+    let leaf = panes.iter().find(|p| p.name == "leaf").expect("the leaf");
+    assert_eq!(leaf.bounds, b(500., 300., 10., 10.));
     // A frame that only the scene asked for reuses the leaf's prepaint:
     // its pane's prepaint doesn't run (the module's documented limit).
     scene.update(&mut cx, |_, cx| cx.notify());
-    cx.update(|window, cx| window.draw(cx).clear(cx));
+    draw_as_asked(&mut cx);
     assert!(!names(&last(&scene, &mut cx)).contains(&"leaf"));
+}
+
+/// The scene with a cached leaf before the collector: drawn again only on
+/// a refresh, so its pane shows whether the window was refreshed.
+fn with_leaf(app: &mut TestAppContext) -> (Entity<Scene>, VisualTestContext) {
+    let (scene, mut cx) = open(app, true);
+    let leaf = cx.update(|_, cx| cx.new(|_| Leaf));
+    scene.update(&mut cx, |s, cx| {
+        s.leaf = Some(leaf);
+        cx.notify();
+    });
+    draw(&mut cx);
+    (scene, cx)
+}
+
+#[test]
+fn a_pane_drawn_after_the_collector_comes_a_frame_late_with_one_refresh() {
+    let mut app = app();
+    let (scene, mut cx) = with_leaf(&mut app);
+    let late = |scene: &Entity<Scene>, cx: &mut VisualTestContext| {
+        last(scene, cx)
+            .into_iter()
+            .find(|p| p.name == "late")
+            .map(|p| p.bounds)
+    };
+    let frames = |scene: &Entity<Scene>, cx: &mut VisualTestContext| {
+        cx.read(|cx| scene.read(cx).seen.borrow().len())
+    };
+    // The frame's end, as the platform delivers it: its callbacks, then a
+    // frame if the window is dirty.
+    let frame_end = |cx: &mut VisualTestContext| {
+        let ran = cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+        ran
+    };
+    assert_eq!(late(&scene, &mut cx), Some(b(600., 0., 5., 5.)));
+    // It moves: the frame that moves it still hands on where it was, and
+    // records until its end.
+    frame(&scene, &mut cx, |s| s.late_at = 700.);
+    assert_eq!(late(&scene, &mut cx), Some(b(600., 0., 5., 5.)));
+    assert!(
+        cx.update(|_, cx| pane::recording(cx)),
+        "until the frame's end"
+    );
+    // The frame's end sees the change and refreshes the window: one more
+    // frame, which draws every view again (the cached leaf too) and hands
+    // on where it is now.
+    let before = frames(&scene, &mut cx);
+    assert_eq!(frame_end(&mut cx), 1, "one callback per collector frame");
+    assert_eq!(frames(&scene, &mut cx), before + 1, "refreshed");
+    assert_eq!(late(&scene, &mut cx), Some(b(700., 0., 5., 5.)));
+    assert!(names(&last(&scene, &mut cx)).contains(&"leaf"));
+    // Unchanged: that frame's end refreshes nothing, so no frame follows.
+    let before = frames(&scene, &mut cx);
+    assert_eq!(frame_end(&mut cx), 1);
+    assert_eq!(frames(&scene, &mut cx), before, "not refreshed");
+    assert!(!cx.update(|_, cx| pane::recording(cx)));
+    // A frame the scene asks for reuses the leaf: no refresh in it either.
+    scene.update(&mut cx, |_, cx| cx.notify());
+    draw_as_asked(&mut cx);
+    assert!(!names(&last(&scene, &mut cx)).contains(&"leaf"));
+    frame_end(&mut cx);
+    // Moved again: handed on once more from where it was, then from where
+    // it is in the frame the refresh brings.
+    frame(&scene, &mut cx, |s| s.late_at = 900.);
+    assert_eq!(late(&scene, &mut cx), Some(b(700., 0., 5., 5.)));
+    frame_end(&mut cx);
+    assert_eq!(late(&scene, &mut cx), Some(b(900., 0., 5., 5.)));
+}
+
+#[test]
+fn forget_late_drops_them_until_a_collector_frame_draws_some() {
+    let mut app = app();
+    let (scene, mut cx) = open(&mut app, true);
+    assert!(names(&last(&scene, &mut cx)).contains(&"late"));
+    cx.update(|_, cx| pane::forget_late(cx));
+    frame(&scene, &mut cx, |_| {});
+    assert_eq!(
+        names(&last(&scene, &mut cx)),
+        ["outer", "inner", "side", "half", "hidden"]
+    );
+    draw(&mut cx);
+    assert!(names(&last(&scene, &mut cx)).contains(&"late"));
+}
+
+#[test]
+fn another_windows_panes_are_never_late_ones() {
+    let mut app = app();
+    let (scene, mut cx) = open(&mut app, true);
+    let (_other, mut other) = open(&mut app, false);
+    // The collector's frame, then another window's, before its end; then
+    // the collector's next frame, which hands on its late panes (no
+    // refresh frame in between).
+    frame(&scene, &mut cx, |_| {});
+    other.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    assert!(
+        cx.update(|_, cx| pane::recording(cx)),
+        "still the collector's frame"
+    );
+    frame(&scene, &mut cx, |_| {});
+    assert_eq!(
+        names(&last(&scene, &mut cx)),
+        ["outer", "inner", "side", "half", "hidden", "late"]
+    );
 }
 
 #[test]

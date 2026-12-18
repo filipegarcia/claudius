@@ -16,10 +16,11 @@
 //! nothing else the transcript reads changed → [`Changed::Messages`] of the
 //! indices whose `Arc` differs (a stream delta names its reply alone); a
 //! message appended, a system entry appended or edited, the turn's start
-//! or end, a card's task or progress → [`Changed::Parts`]; anything else
-//! (a message removed or moved, a session switch) →
-//! [`Changed::Everything`]. A reader that saw an older revision gets the
-//! union of the changes since, while the log reaches back ([`CHANGE_LOG`]).
+//! or end, a card's task or progress, a goal or suggestion badge (U05y1) →
+//! [`Changed::Parts`]; anything else (a message removed or moved, a session
+//! switch) → [`Changed::Everything`]. A reader that saw an older revision
+//! gets the union of the changes since, while the log reaches back
+//! ([`CHANGE_LOG`]).
 //!
 //! **A resting chat (U23).** While the chat rests on a restored tab
 //! ([`LiveChat::resting`]), the tab's session reads the picture of its
@@ -435,22 +436,12 @@ mod tests {
             .system_entries
             .push(SystemEntry::new("e0", "m0", SystemEntryKind::Info, "note"));
         type Change = fn(&mut ChatState);
-        let everything: [(&str, Change); 10] = [
+        let everything: [(&str, Change); 6] = [
             ("session_id", |s| s.session_id = Some("s2".into())),
             ("loading_older", |s| s.loading_older = true),
             ("has_more_above", |s| s.has_more_above = Some(json!(true))),
             ("transcript_path", |s| {
                 s.transcript_path = Some("/t.jsonl".into())
-            }),
-            ("goal_uuids", |s| {
-                s.goal_uuids.insert("m1".into());
-            }),
-            ("suggested_uuids", |s| {
-                s.suggested_uuids.insert("m1".into());
-            }),
-            ("goal_uuids order", |s| s.goal_uuids.swap_indices(0, 1)),
-            ("suggested_uuids order", |s| {
-                s.suggested_uuids.swap_indices(0, 1)
             }),
             ("an entry removed", |s| s.system_entries.clear()),
             ("an entry moved to another message", |s| {
@@ -476,7 +467,7 @@ mod tests {
             Changed::Parts(p)
         };
         type Placed = (&'static str, Change, fn(&mut Parts));
-        let placed: [Placed; 16] = [
+        let placed: [Placed; 22] = [
             (
                 "stream_status",
                 |s| s.stream_status = "reconnecting",
@@ -579,6 +570,46 @@ mod tests {
                     s.messages.push(message("m4", "new"));
                 },
                 |p| p.appended_from = Some(4),
+            ),
+            // The prompts' badges (U05y1: the rows find the prompts whose
+            // badge moved).
+            (
+                "goal_uuids",
+                |s| {
+                    s.goal_uuids.insert("m1".into());
+                },
+                |p| p.badges = true,
+            ),
+            (
+                "suggested_uuids",
+                |s| {
+                    s.suggested_uuids.insert("m1".into());
+                },
+                |p| p.badges = true,
+            ),
+            (
+                "a goal taken off",
+                |s| {
+                    s.goal_uuids.shift_remove("a");
+                },
+                |p| p.badges = true,
+            ),
+            (
+                "a suggestion taken off",
+                |s| {
+                    s.suggested_uuids.shift_remove("b");
+                },
+                |p| p.badges = true,
+            ),
+            (
+                "goal_uuids order",
+                |s| s.goal_uuids.swap_indices(0, 1),
+                |p| p.badges = true,
+            ),
+            (
+                "suggested_uuids order",
+                |s| s.suggested_uuids.swap_indices(0, 1),
+                |p| p.badges = true,
             ),
         ];
         for (name, change, expect) in placed {

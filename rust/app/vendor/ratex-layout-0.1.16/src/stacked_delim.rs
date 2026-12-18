@@ -325,6 +325,222 @@ fn scale_path_to_em(cmds: &[PathCommand]) -> Vec<PathCommand> {
         .collect()
 }
 
+/// A path segment from `from`: a line or a cubic (a quadratic is raised to
+/// one), the shapes `tallDelim` and `parse_svg_path_data` produce.
+#[derive(Clone, Copy, Debug)]
+enum Segment {
+    Line([f64; 2], [f64; 2]),
+    Cubic([f64; 2], [f64; 2], [f64; 2], [f64; 2]),
+}
+
+impl Segment {
+    fn start(&self) -> [f64; 2] {
+        match *self {
+            Segment::Line(p, _) | Segment::Cubic(p, ..) => p,
+        }
+    }
+
+    fn y_at(&self, t: f64) -> f64 {
+        let u = 1.0 - t;
+        match *self {
+            Segment::Line(a, b) => u * a[1] + t * b[1],
+            Segment::Cubic(a, b, c, d) => {
+                u * u * u * a[1]
+                    + 3.0 * u * u * t * b[1]
+                    + 3.0 * u * t * t * c[1]
+                    + t * t * t * d[1]
+            }
+        }
+    }
+
+    /// The part of the segment from `t0` to `t1` (de Casteljau).
+    fn part(&self, t0: f64, t1: f64) -> Segment {
+        let lerp =
+            |a: [f64; 2], b: [f64; 2], t: f64| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        match *self {
+            Segment::Line(a, b) => Segment::Line(lerp(a, b, t0), lerp(a, b, t1)),
+            Segment::Cubic(a, b, c, d) => {
+                // Split at t1 and keep the head, then split the head at t0 / t1.
+                let split = |a, b, c, d, t| {
+                    let (ab, bc, cd) = (lerp(a, b, t), lerp(b, c, t), lerp(c, d, t));
+                    let (abc, bcd) = (lerp(ab, bc, t), lerp(bc, cd, t));
+                    let m = lerp(abc, bcd, t);
+                    ([a, ab, abc, m], [m, bcd, cd, d])
+                };
+                let [a, b, c, d] = split(a, b, c, d, t1).0;
+                let s = if t1 > 0.0 { t0 / t1 } else { 0.0 };
+                let [a, b, c, d] = split(a, b, c, d, s).1;
+                Segment::Cubic(a, b, c, d)
+            }
+        }
+    }
+
+    /// The parameters in (0, 1) where the segment crosses `y = limit`.
+    fn crossings(&self, limit: f64) -> Vec<f64> {
+        let f = |t: f64| self.y_at(t) - limit;
+        // Monotone pieces between the extrema of y(t), each bisected.
+        let mut knots = vec![0.0];
+        if let Segment::Cubic(a, b, c, d) = *self {
+            // y'(t) / 3 = A t^2 + B t + C.
+            let (p, q, r) = (b[1] - a[1], c[1] - b[1], d[1] - c[1]);
+            let (qa, qb, qc) = (p - 2.0 * q + r, 2.0 * (q - p), p);
+            let mut roots = Vec::new();
+            if qa.abs() < 1e-12 {
+                if qb.abs() > 1e-12 {
+                    roots.push(-qc / qb);
+                }
+            } else {
+                let disc = qb * qb - 4.0 * qa * qc;
+                if disc >= 0.0 {
+                    let sq = disc.sqrt();
+                    roots.push((-qb - sq) / (2.0 * qa));
+                    roots.push((-qb + sq) / (2.0 * qa));
+                }
+            }
+            roots.retain(|t| *t > 0.0 && *t < 1.0);
+            roots.sort_by(f64::total_cmp);
+            knots.extend(roots);
+        }
+        knots.push(1.0);
+        let mut out = Vec::new();
+        for w in knots.windows(2) {
+            let (mut lo, mut hi) = (w[0], w[1]);
+            let (flo, fhi) = (f(lo), f(hi));
+            if flo == 0.0 || fhi == 0.0 || (flo < 0.0) == (fhi < 0.0) {
+                continue;
+            }
+            for _ in 0..64 {
+                let mid = 0.5 * (lo + hi);
+                if (f(mid) < 0.0) == (flo < 0.0) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            out.push(0.5 * (lo + hi));
+        }
+        out
+    }
+
+    fn command(&self) -> PathCommand {
+        match *self {
+            Segment::Line(_, [x, y]) => PathCommand::LineTo { x, y },
+            Segment::Cubic(_, [x1, y1], [x2, y2], [x, y]) => PathCommand::CubicTo {
+                x1,
+                y1,
+                x2,
+                y2,
+                x,
+                y,
+            },
+        }
+    }
+}
+
+/// `cmds` clipped to the half-plane `y <= limit` (`below`) or `y >= limit`:
+/// each closed subpath keeps its parts inside, and a run outside becomes a
+/// straight edge along `y = limit` from where it left to where it came back.
+fn clip_path_y(cmds: &[PathCommand], limit: f64, below: bool) -> Vec<PathCommand> {
+    let inside = |y: f64| if below { y <= limit } else { y >= limit };
+    let mut subpaths: Vec<Vec<Segment>> = Vec::new();
+    let (mut start, mut at) = ([0.0, 0.0], [0.0, 0.0]);
+    let close = |subpaths: &mut Vec<Vec<Segment>>, at: [f64; 2], start: [f64; 2]| {
+        if let Some(sub) = subpaths.last_mut() {
+            if !sub.is_empty() && at != start {
+                sub.push(Segment::Line(at, start));
+            }
+        }
+    };
+    for cmd in cmds {
+        match *cmd {
+            PathCommand::MoveTo { x, y } => {
+                close(&mut subpaths, at, start);
+                subpaths.push(Vec::new());
+                start = [x, y];
+                at = start;
+            }
+            PathCommand::LineTo { x, y } => {
+                if let Some(sub) = subpaths.last_mut() {
+                    sub.push(Segment::Line(at, [x, y]));
+                }
+                at = [x, y];
+            }
+            PathCommand::QuadTo { x1, y1, x, y } => {
+                let c = [x1, y1];
+                let b = [
+                    at[0] + 2.0 / 3.0 * (c[0] - at[0]),
+                    at[1] + 2.0 / 3.0 * (c[1] - at[1]),
+                ];
+                let d = [x + 2.0 / 3.0 * (c[0] - x), y + 2.0 / 3.0 * (c[1] - y)];
+                if let Some(sub) = subpaths.last_mut() {
+                    sub.push(Segment::Cubic(at, b, d, [x, y]));
+                }
+                at = [x, y];
+            }
+            PathCommand::CubicTo {
+                x1,
+                y1,
+                x2,
+                y2,
+                x,
+                y,
+            } => {
+                if let Some(sub) = subpaths.last_mut() {
+                    sub.push(Segment::Cubic(at, [x1, y1], [x2, y2], [x, y]));
+                }
+                at = [x, y];
+            }
+            PathCommand::Close => {
+                close(&mut subpaths, at, start);
+                at = start;
+            }
+        }
+    }
+    close(&mut subpaths, at, start);
+
+    let mut out = Vec::new();
+    for sub in subpaths {
+        let first = out.len();
+        let mut started = false;
+        let mut left = false;
+        for seg in sub {
+            let mut ts = seg.crossings(limit);
+            ts.insert(0, 0.0);
+            ts.push(1.0);
+            for w in ts.windows(2) {
+                let part = seg.part(w[0], w[1]);
+                if !inside(part.y_at(0.5)) {
+                    left = true;
+                    continue;
+                }
+                let [x, y] = part.start();
+                if !started {
+                    out.push(PathCommand::MoveTo { x, y });
+                    started = true;
+                } else if left {
+                    out.push(PathCommand::LineTo { x, y });
+                }
+                left = false;
+                out.push(part.command());
+            }
+        }
+        if started {
+            // The closing edge back to the start is the `Close` itself.
+            if let (
+                Some(&PathCommand::MoveTo { x, y }),
+                Some(&PathCommand::LineTo { x: lx, y: ly }),
+            ) = (out.get(first), out.last())
+            {
+                if (x, y) == (lx, ly) {
+                    out.pop();
+                }
+            }
+            out.push(PathCommand::Close);
+        }
+    }
+    out
+}
+
 fn make_tall_svg_delim(
     kind: StackDelimKind,
     height_total: f64,
@@ -371,6 +587,13 @@ fn make_tall_svg_delim(
     // LayoutBox dimensions (height=height_total, depth=0).
     let cmds_raw = scale_path_to_em(&raw);
     let cmds = shift_path_y(cmds_raw, -height_total);
+    // KaTeX draws the path in an `<svg>` as tall as the stack, and an inline
+    // svg clips to its viewport (the UA stylesheet's `svg:not(:root) {
+    // overflow: hidden }`): the paren's tip, which `tallDelim` takes 0.018
+    // em past the bottom of its viewBox, is cut off there, so the ink stays
+    // in the box KaTeX gives it (RaTeX drew the tip and grew the formula's
+    // depth by it). No path crosses the top of its viewBox.
+    let cmds = clip_path_y(&cmds, 0.0, true);
     let w = width_em_for_label(label);
     let inner = LayoutBox {
         width: w,
@@ -514,5 +737,199 @@ mod tests {
     fn real_height_total_without_a_repeat_piece_keeps_the_request() {
         assert_eq!(real_height_total(4.2, MIN, 0.0, 1.0), 4.2);
         assert_eq!(real_height_total(2.0, MIN, 0.0, 2.0), 3.0);
+    }
+}
+
+#[cfg(test)]
+mod svg_viewport_clip_tests {
+    use super::*;
+
+    /// Every point of `cmds`, control points included: a Bezier lies in
+    /// the hull of its points, so these bound the ink.
+    fn points(cmds: &[PathCommand]) -> Vec<(f64, f64)> {
+        let mut out = Vec::new();
+        for cmd in cmds {
+            match *cmd {
+                PathCommand::MoveTo { x, y } | PathCommand::LineTo { x, y } => out.push((x, y)),
+                PathCommand::CubicTo {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    x,
+                    y,
+                } => out.extend([(x1, y1), (x2, y2), (x, y)]),
+                PathCommand::QuadTo { x1, y1, x, y } => out.extend([(x1, y1), (x, y)]),
+                PathCommand::Close => {}
+            }
+        }
+        out
+    }
+
+    fn y_range(cmds: &[PathCommand]) -> (f64, f64) {
+        points(cmds)
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &(_, y)| {
+                (lo.min(y), hi.max(y))
+            })
+    }
+
+    /// Twice the signed area of a polygon (lines only).
+    fn area2(cmds: &[PathCommand]) -> f64 {
+        let p = points(cmds);
+        (0..p.len())
+            .map(|i| {
+                let (a, b) = (p[i], p[(i + 1) % p.len()]);
+                a.0 * b.1 - b.0 * a.1
+            })
+            .sum()
+    }
+
+    #[test]
+    fn a_contour_crossing_the_limit_is_cut_along_it() {
+        // A 2 x 2 square from y = -1 to y = 1, clipped to y <= 0 and y >= 0.
+        let square = [
+            PathCommand::MoveTo { x: 0.0, y: -1.0 },
+            PathCommand::LineTo { x: 2.0, y: -1.0 },
+            PathCommand::LineTo { x: 2.0, y: 1.0 },
+            PathCommand::LineTo { x: 0.0, y: 1.0 },
+            PathCommand::Close,
+        ];
+        let upper = clip_path_y(&square, 0.0, true);
+        assert_eq!(y_range(&upper), (-1.0, 0.0));
+        assert!((area2(&upper).abs() - 4.0).abs() < 1e-9);
+        let lower = clip_path_y(&square, 0.0, false);
+        assert_eq!(y_range(&lower), (0.0, 1.0));
+        assert!((area2(&lower).abs() - 4.0).abs() < 1e-9);
+        // Wholly inside: unchanged, closed.
+        assert_eq!(clip_path_y(&square, 2.0, true), square.to_vec());
+        // Wholly outside: nothing.
+        assert!(clip_path_y(&square, -2.0, true).is_empty());
+    }
+
+    #[test]
+    fn a_cubic_is_split_where_it_crosses_the_limit() {
+        // A bump below y = 0 (y down), closed along the x axis.
+        let bump = [
+            PathCommand::MoveTo { x: 0.0, y: 0.0 },
+            PathCommand::CubicTo {
+                x1: 0.0,
+                y1: 1.0,
+                x2: 1.0,
+                y2: 1.0,
+                x: 1.0,
+                y: 0.0,
+            },
+            PathCommand::Close,
+        ];
+        let clipped = clip_path_y(&bump, 0.5, true);
+        let (lo, hi) = y_range(&clipped);
+        assert_eq!(lo, 0.0);
+        assert!((hi - 0.5).abs() < 1e-9, "{hi}");
+        // The bump peaks at 0.75 (t = 0.5) and crosses 0.5 at t = 1/2 -+
+        // sqrt(3)/6: the curve's pieces meet the cut there.
+        let t = 0.5 - 3f64.sqrt() / 6.0;
+        let x = 3.0 * (1.0 - t) * t * t + t * t * t;
+        let on_cut: Vec<f64> = points(&clipped)
+            .iter()
+            .filter(|p| (p.1 - 0.5).abs() < 1e-9)
+            .map(|p| p.0)
+            .collect();
+        assert!(on_cut.iter().any(|&cx| (cx - x).abs() < 1e-9), "{on_cut:?}");
+        assert!(
+            on_cut.iter().any(|&cx| (cx - (1.0 - x)).abs() < 1e-9),
+            "{on_cut:?}"
+        );
+        // The other side keeps the middle piece, the bump's cap: from the
+        // first crossing to the second, through the peak.
+        let cap = clip_path_y(&bump, 0.5, false);
+        let [PathCommand::MoveTo { x: x0, y: y0 }, PathCommand::CubicTo {
+            x1,
+            y1,
+            x2,
+            y2,
+            x: x3,
+            y: y3,
+        }, PathCommand::Close] = cap[..]
+        else {
+            panic!("{cap:?}");
+        };
+        assert!((x0 - x).abs() < 1e-9 && (y0 - 0.5).abs() < 1e-9, "{cap:?}");
+        assert!(
+            (x3 - (1.0 - x)).abs() < 1e-9 && (y3 - 0.5).abs() < 1e-9,
+            "{cap:?}"
+        );
+        let mid = Segment::Cubic([x0, y0], [x1, y1], [x2, y2], [x3, y3]);
+        assert!((mid.y_at(0.5) - 0.75).abs() < 1e-9, "{cap:?}");
+    }
+
+    #[test]
+    fn a_quadratic_is_clipped_as_its_cubic() {
+        // y = 2t(1 - t) peaks at 0.5; x = t. It crosses 0.25 at
+        // t = (1 -+ sqrt(1/2)) / 2.
+        let bump = [
+            PathCommand::MoveTo { x: 0.0, y: 0.0 },
+            PathCommand::QuadTo {
+                x1: 0.5,
+                y1: 1.0,
+                x: 1.0,
+                y: 0.0,
+            },
+            PathCommand::Close,
+        ];
+        let clipped = clip_path_y(&bump, 0.25, true);
+        let on_cut: Vec<f64> = points(&clipped)
+            .iter()
+            .filter(|p| (p.1 - 0.25).abs() < 1e-9)
+            .map(|p| p.0)
+            .collect();
+        let t = (1.0 - 0.5f64.sqrt()) / 2.0;
+        for x in [t, 1.0 - t] {
+            assert!(
+                on_cut.iter().any(|&cx| (cx - x).abs() < 1e-9),
+                "{x}: {on_cut:?}"
+            );
+        }
+    }
+
+    /// KaTeX's `tallDelim` paren reaches 0.018 em past the bottom of its
+    /// viewBox; the `<svg>` viewport cuts it off, so the ink keeps to the
+    /// stack's box (`realHeightTotal`, centred on the axis). No path
+    /// crosses the top of its viewBox.
+    #[test]
+    fn a_tall_paren_is_clipped_to_its_svg_viewport() {
+        let options = LayoutOptions::default();
+        for kind in [
+            StackDelimKind::Paren { open: true },
+            StackDelimKind::Paren { open: false },
+            StackDelimKind::Bracket { open: true },
+            StackDelimKind::Bracket { open: false },
+            StackDelimKind::LFloor,
+            StackDelimKind::RFloor,
+            StackDelimKind::LCeil,
+            StackDelimKind::RCeil,
+        ] {
+            for request in [3.7, 5.0, 7.3] {
+                let stack = make_tall_svg_delim(kind, request, &options).unwrap();
+                let BoxContent::RaiseBox { body, .. } = &stack.content else {
+                    panic!("a raised stack");
+                };
+                let BoxContent::SvgPath { commands, .. } = &body.content else {
+                    panic!("one svg path");
+                };
+                let (top, bottom) = y_range(commands);
+                let label = svg_label_for(kind);
+                assert!(top >= -body.height - 1e-9, "{label} {request}: top {top}");
+                assert!(bottom <= 1e-9, "{label} {request}: bottom {bottom}");
+                if matches!(kind, StackDelimKind::Paren { .. }) {
+                    // Both ends reach the box: the tip is cut at its bottom.
+                    assert!(
+                        (top + body.height).abs() < 1e-9,
+                        "{label} {request}: top {top}"
+                    );
+                    assert!(bottom.abs() < 1e-9, "{label} {request}: bottom {bottom}");
+                }
+            }
+        }
     }
 }

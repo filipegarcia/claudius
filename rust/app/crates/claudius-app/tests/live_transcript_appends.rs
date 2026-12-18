@@ -7,7 +7,12 @@
 //! the rows patch from the hints, and after every read they are a fresh
 //! build's: at every level with folds closed and open (U05x: ultra-compact
 //! patches too), and, on two of those, after each session-wide input
-//! changes and changes back on the state read (U05y).
+//! changes and changes back on the state read (U05y). A goal or suggestion
+//! badge is the source's badges part, so it patches (U05y1): injected, and
+//! sent with a prompt (`fromGoal` / `fromSuggestion`).
+//!
+//! The tool turn's CLI holds after each step until a read has shown it
+//! (U05y1a), so what its hints say doesn't hang on how fast the reads are.
 //!
 //! One test: one world per process.
 
@@ -16,9 +21,10 @@ mod test_bins;
 #[path = "support/world.rs"]
 mod world;
 
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use claudius_app::chat::LiveChat;
+use claudius_app::chat::{ChatSnapshot, LiveChat};
 use claudius_app::data::ShellData as _;
 use claudius_app::transcripts::LiveTranscripts;
 use claudius_chat::TranscriptSource as _;
@@ -28,6 +34,7 @@ use claudius_chat::verbose::Verbose;
 use claudius_client::state::ChatState;
 use futures::executor::block_on;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 use world::{wait_for, world};
 
 const LIMIT: Duration = Duration::from_secs(30);
@@ -49,105 +56,192 @@ fn tool_result(id: &str, content: &str, parent: Value) -> Value {
             {"type": "tool_result", "tool_use_id": id, "content": content, "is_error": false}]}})
 }
 
-const PAUSE: Value = Value::Null;
+/// A step of the tool turn: what the CLI writes, then the state that shows
+/// it, which the test reads before it opens the step's gate.
+struct Step {
+    what: String,
+    emit: Vec<Value>,
+    shown: Box<dyn Fn(&ChatState) -> bool>,
+}
+
+fn step(what: &str, emit: Vec<Value>, shown: impl Fn(&ChatState) -> bool + 'static) -> Step {
+    Step {
+        what: what.into(),
+        emit,
+        shown: Box::new(shown),
+    }
+}
+
+/// Whether `uuid`'s tool call `id` has its result.
+fn tool_done(s: &ChatState, uuid: &str, id: &str) -> bool {
+    has(s, uuid).is_some_and(|i| {
+        s.messages[i].blocks.iter().any(|b| {
+            matches!(b, claudius_client::DisplayBlock::ToolUse { id: t, result: Some(_), .. } if t == id)
+        })
+    })
+}
+
+/// The gate the CLI holds on after step `k` of the tool turn.
+fn gate(gates: &Path, k: usize) -> PathBuf {
+    gates.join(format!("step-{k}"))
+}
 
 /// A turn of tool calls (two messages, the first one's result landing
 /// after the second was added), a subagent, a streamed text block, then a
-/// reply that supersedes the second message. Each step in its own snapshot
-/// (the chat publishes every 16 ms at most).
-fn tool_turn() -> String {
+/// reply that supersedes the second message; `before`: the message count
+/// before its prompt. The CLI holds after each step on a gate
+/// (`$wait_file`) that the test opens once a read has shown the step, so
+/// every step is a snapshot read of its own, however slow the reads
+/// (U05y1a: with 40 ms pauses instead, a loaded reader saw a few steps at
+/// once, and their hints merged). Two steps write more than one line: the
+/// stream's start with its first block (the start alone shows nothing),
+/// and its block stop, final message and stop (edits of the last message
+/// only, read together or apart).
+fn tool_turn(gates: &Path, before: usize) -> (String, Vec<Step>) {
+    let a4 = |s: &ChatState| has(s, "msg_A4").map(|i| s.messages[i].clone());
     let mut steps = vec![
-        assistant(
+        step("the prompt", vec![], move |s| s.messages.len() > before),
+        step(
             "msg_A1",
-            json!([{"type": "text", "text": "Looking."},
-            {"type": "tool_use", "id": "toolu_A", "name": "Bash", "input": {"command": "ls"}}]),
-            Value::Null,
+            vec![assistant(
+                "msg_A1",
+                json!([{"type": "text", "text": "Looking."},
+                {"type": "tool_use", "id": "toolu_A", "name": "Bash", "input": {"command": "ls"}}]),
+                Value::Null,
+            )],
+            |s| has(s, "msg_A1").is_some(),
         ),
-        PAUSE,
-        assistant(
+        step(
             "msg_A2",
-            json!([{"type": "tool_use", "id": "toolu_B", "name": "Read", "input": {"file_path": "/x"}}]),
-            Value::Null,
+            vec![assistant(
+                "msg_A2",
+                json!([{"type": "tool_use", "id": "toolu_B", "name": "Read", "input": {"file_path": "/x"}}]),
+                Value::Null,
+            )],
+            |s| has(s, "msg_A2").is_some(),
         ),
-        PAUSE,
         // Lands in msg_A1, before the last message.
-        tool_result("toolu_A", "a.txt", Value::Null),
-        PAUSE,
-        tool_result("toolu_B", "1\tx", Value::Null),
-        PAUSE,
-        assistant(
+        step(
+            "toolu_A's result",
+            vec![tool_result("toolu_A", "a.txt", Value::Null)],
+            |s| tool_done(s, "msg_A1", "toolu_A"),
+        ),
+        step(
+            "toolu_B's result",
+            vec![tool_result("toolu_B", "1\tx", Value::Null)],
+            |s| tool_done(s, "msg_A2", "toolu_B"),
+        ),
+        step(
             "msg_A3",
-            json!([{"type": "tool_use", "id": "toolu_T", "name": "Task",
-                "input": {"description": "Look around", "prompt": "Look.", "subagent_type": "Explore"}}]),
-            Value::Null,
+            vec![assistant(
+                "msg_A3",
+                json!([{"type": "tool_use", "id": "toolu_T", "name": "Task",
+                    "input": {"description": "Look around", "prompt": "Look.", "subagent_type": "Explore"}}]),
+                Value::Null,
+            )],
+            |s| has(s, "msg_A3").is_some(),
         ),
-        PAUSE,
-        json!({"type": "system", "subtype": "task_started", "task_id": "task_1",
-            "tool_use_id": "toolu_T", "description": "Look around", "task_type": "local_agent"}),
-        PAUSE,
-        assistant(
+        step(
+            "task_started",
+            vec![
+                json!({"type": "system", "subtype": "task_started", "task_id": "task_1",
+                "tool_use_id": "toolu_T", "description": "Look around", "task_type": "local_agent"}),
+            ],
+            |s| s.tasks.contains_key("task_1"),
+        ),
+        step(
             "msg_S1",
-            json!([{"type": "text", "text": "Inside the subagent."}]),
-            json!("toolu_T"),
+            vec![assistant(
+                "msg_S1",
+                json!([{"type": "text", "text": "Inside the subagent."}]),
+                json!("toolu_T"),
+            )],
+            |s| {
+                s.subagent_messages
+                    .get("toolu_T")
+                    .is_some_and(|t| t.iter().any(|m| m.uuid == "msg_S1"))
+            },
         ),
-        PAUSE,
-        json!({"type": "system", "subtype": "task_notification", "task_id": "task_1",
-            "tool_use_id": "toolu_T", "status": "completed", "summary": "Looked",
-            "usage": {"total_tokens": 100, "tool_uses": 1, "duration_ms": 900}}),
-        PAUSE,
-        tool_result("toolu_T", "Looked around.", Value::Null),
-        PAUSE,
-        stream_event(
-            json!({"type": "message_start", "message": {"id": "msg_A4", "type": "message",
-            "role": "assistant", "model": "claude-opus-4-5", "content": [],
-            "usage": {"input_tokens": 12, "output_tokens": 1}}}),
+        step(
+            "task_notification",
+            vec![
+                json!({"type": "system", "subtype": "task_notification", "task_id": "task_1",
+                "tool_use_id": "toolu_T", "status": "completed", "summary": "Looked",
+                "usage": {"total_tokens": 100, "tool_uses": 1, "duration_ms": 900}}),
+            ],
+            |s| {
+                s.tasks
+                    .get("task_1")
+                    .is_some_and(|t| t.status == "completed")
+            },
         ),
-        PAUSE,
-        stream_event(
-            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+        step(
+            "toolu_T's result",
+            vec![tool_result("toolu_T", "Looked around.", Value::Null)],
+            |s| tool_done(s, "msg_A3", "toolu_T"),
         ),
-        PAUSE,
+        step(
+            "msg_A4's stream",
+            vec![
+                stream_event(
+                    json!({"type": "message_start", "message": {"id": "msg_A4", "type": "message",
+                    "role": "assistant", "model": "claude-opus-4-5", "content": [],
+                    "usage": {"input_tokens": 12, "output_tokens": 1}}}),
+                ),
+                stream_event(
+                    json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+                ),
+            ],
+            move |s| a4(s).is_some(),
+        ),
     ];
     let mut full = String::new();
     for i in 0..4 {
         let chunk = format!("part{i} ");
         full.push_str(&chunk);
-        steps.push(stream_event(
-            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": chunk}}),
+        let text = full.clone();
+        steps.push(step(
+            &format!("delta {i}"),
+            vec![stream_event(
+                json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": chunk}}),
+            )],
+            move |s| a4(s).is_some_and(|m| m.blocks.first().and_then(|b| b.as_text()) == Some(&text)),
         ));
-        steps.push(PAUSE);
     }
-    steps.push(stream_event(
-        json!({"type": "content_block_stop", "index": 0}),
+    steps.push(step(
+        "msg_A4's stop",
+        vec![
+            stream_event(json!({"type": "content_block_stop", "index": 0})),
+            assistant(
+                "msg_A4",
+                json!([{"type": "text", "text": full}]),
+                Value::Null,
+            ),
+            stream_event(json!({"type": "message_stop"})),
+        ],
+        move |s| a4(s).is_some_and(|m| m.streaming == Some(false)),
     ));
-    steps.push(PAUSE);
-    steps.push(assistant(
-        "msg_A4",
-        json!([{"type": "text", "text": full}]),
-        Value::Null,
-    ));
-    steps.push(PAUSE);
-    steps.push(stream_event(json!({"type": "message_stop"})));
-    steps.push(PAUSE);
-    // A reply that replaces msg_A2 (SDK 0.3.323 `supersedes`).
+    // A reply that replaces msg_A2 (SDK 0.3.323 `supersedes`), then the
+    // turn's result.
     let mut last = assistant(
         "msg_A5",
         json!([{"type": "text", "text": "All done."}]),
         Value::Null,
     );
     last["supersedes"] = json!(["msg_A2"]);
-    steps.push(last);
-    let steps: Vec<Value> = steps
-        .into_iter()
-        .map(|s| {
-            if s.is_null() {
-                json!({"$delay_ms": 40})
-            } else {
-                s
-            }
-        })
-        .collect();
-    format!("script:{}", json!({"steps": steps, "result": "done"}))
+    steps.push(step("msg_A5", vec![last], |s| {
+        has(s, "msg_A5").is_some() && has(s, "msg_A2").is_none() && !s.pending
+    }));
+    let mut script = Vec::new();
+    for (k, st) in steps.iter().enumerate() {
+        script.extend(st.emit.iter().cloned());
+        if k + 1 < steps.len() {
+            let gate = gate(gates, k).display().to_string();
+            script.push(json!({ "$wait_file": gate }));
+        }
+    }
+    let script = format!("script:{}", json!({"steps": script, "result": "done"}));
+    (script, steps)
 }
 
 /// What the reads saw.
@@ -156,8 +250,27 @@ struct Seen {
     hints: Vec<Changed>,
     /// The message count at each hint.
     lens: Vec<usize>,
+    /// The revision each hint brought the reader to.
+    revs: Vec<Revision>,
+    /// The tool turn's steps, each with the revision of the read that
+    /// showed it.
+    steps: Vec<(String, Revision)>,
     patched: usize,
     built: usize,
+}
+
+impl Seen {
+    /// The hint, and the message count, of the read that showed `step`.
+    fn showing(&self, step: &str) -> (&Changed, usize) {
+        let rev = self
+            .steps
+            .iter()
+            .find(|(what, _)| what == step)
+            .unwrap_or_else(|| panic!("no read showed {step}"))
+            .1;
+        let i = self.revs.iter().position(|&r| r == rev).expect("read");
+        (&self.hints[i], self.lens[i])
+    }
 }
 
 /// One reader's rows, at one level with folds closed or all open.
@@ -168,6 +281,8 @@ struct Lane {
     t: Option<Transcript>,
     /// Also change each session-wide input on every state read (U05y).
     inject: bool,
+    /// Per injected input, over a list: (patched, built), both ways.
+    injected: std::collections::BTreeMap<&'static str, (usize, usize)>,
     patched: usize,
     built: usize,
 }
@@ -177,6 +292,9 @@ struct Lane {
 struct Reader {
     lanes: Vec<Lane>,
     since: Option<Revision>,
+    /// The reads the ultra-compact lane with folds closed built on while
+    /// the normal one patched (U05x: none), with their hints.
+    ultra_only: Vec<String>,
 }
 
 /// A session-wide input changed on copies of the state and the options
@@ -186,7 +304,7 @@ type Input = (
     fn(&mut ChatState, &mut ViewOptions) -> Option<()>,
 );
 
-fn inputs() -> [Input; 12] {
+fn inputs() -> [Input; 15] {
     [
         ("the pin (rewound)", |s, _| {
             let last = s
@@ -204,6 +322,24 @@ fn inputs() -> [Input; 12] {
         ("a suggestion badge", |s, _| {
             let u = s.messages.first()?.uuid.clone();
             s.suggested_uuids.insert(u);
+            Some(())
+        }),
+        ("a goal over a suggestion badge", |s, _| {
+            let u = s.messages.first()?.uuid.clone();
+            s.goal_uuids.insert(u.clone());
+            s.suggested_uuids.insert(u);
+            Some(())
+        }),
+        ("a badge on a reply", |s, _| {
+            let m = s
+                .messages
+                .iter()
+                .rfind(|m| m.role == claudius_client::Role::Assistant)?;
+            s.suggested_uuids.insert(m.uuid.clone());
+            Some(())
+        }),
+        ("a badge for no message", |s, _| {
+            s.goal_uuids.insert("no-such-message".into());
             Some(())
         }),
         ("the live question", |s, _| {
@@ -288,8 +424,16 @@ impl Lane {
                 continue;
             }
             for (from, to, o) in [(state, &s, &o), (&s, state, &self.opts)] {
-                self.builder.update(t, to, o, &changed_between(from, to));
+                let list = t.placeholder == claudius_chat::rows::Placeholder::List;
+                let u = self.builder.update(t, to, o, &changed_between(from, to));
                 assert_eq!(*t, rows(to, o), "{name} at {at} ({level:?})");
+                if list {
+                    let e = self.injected.entry(name).or_default();
+                    match u {
+                        Updated::Built(_) => e.1 += 1,
+                        _ => e.0 += 1,
+                    }
+                }
             }
         }
     }
@@ -316,12 +460,38 @@ impl Reader {
                     t: None,
                     inject: (level, open) == (Verbose::Normal, false)
                         || (level, open) == (Verbose::UltraCompact, true),
+                    injected: Default::default(),
                     patched: 0,
                     built: 0,
                 });
             }
         }
-        Reader { lanes, since: None }
+        Reader {
+            lanes,
+            since: None,
+            ultra_only: Vec::new(),
+        }
+    }
+
+    /// The badge inputs injected on the injecting lanes: each patched,
+    /// never built (U05y1).
+    fn badges_patched(&self) {
+        for lane in self.lanes.iter().filter(|l| l.inject) {
+            let level = lane.opts.verbose;
+            let badges: Vec<_> = lane
+                .injected
+                .iter()
+                .filter(|(name, _)| name.contains("badge"))
+                .collect();
+            assert_eq!(badges.len(), 5, "{level:?}: {:?}", lane.injected);
+            for (name, &(patched, built)) in badges {
+                eprintln!("{level:?} {name}: {patched} patched, {built} built");
+                assert!(
+                    patched > 0 && built == 0,
+                    "{level:?} {name}: {patched} / {built}"
+                );
+            }
+        }
     }
 
     /// The ultra-compact lane with folds closed: (patched, built).
@@ -332,8 +502,9 @@ impl Reader {
     }
 
     /// One read of `sid` through `src`, rows from its hint checked against
-    /// a fresh build in every lane; `done` on the state read. `None` when
-    /// the chat isn't on `sid`.
+    /// a fresh build in every lane; `done` on the state read, before the
+    /// lanes (the snapshot and its hint are taken by then). `None` when the
+    /// chat isn't on `sid`.
     fn read(
         &mut self,
         src: &LiveTranscripts,
@@ -343,20 +514,25 @@ impl Reader {
     ) -> Option<bool> {
         let mut finished = false;
         let found = src.read_since(sid, self.since, &mut |state, rev, changed| {
+            finished = done(state);
             let same = self.since == Some(rev);
             self.since = Some(rev);
             let first = (self.lanes[0].patched, self.lanes[0].built);
+            let ultra = self.ultra().1;
             let at = format!("{rev:?}");
             for lane in &mut self.lanes {
                 lane.read(state, changed, &at);
             }
             seen.patched += self.lanes[0].patched - first.0;
             seen.built += self.lanes[0].built - first.1;
+            if self.ultra().1 > ultra && self.lanes[0].built == first.1 {
+                self.ultra_only.push(format!("{at}: {changed:?}"));
+            }
             if !same {
                 seen.hints.push(changed.clone());
                 seen.lens.push(state.messages.len());
+                seen.revs.push(rev);
             }
-            finished = done(state);
         });
         found.then_some(finished)
     }
@@ -369,34 +545,55 @@ fn follow(
     src: &LiveTranscripts,
     sid: &str,
     reader: &mut Reader,
-    mut done: impl FnMut(&claudius_client::state::ChatState) -> bool,
+    done: impl FnMut(&claudius_client::state::ChatState) -> bool,
 ) -> Seen {
     let mut seen = Seen::default();
-    let mut changes = chat.changes();
+    follow_into(w, src, sid, reader, &mut seen, &mut chat.changes(), done);
+    seen
+}
+
+/// [`follow`], adding to `seen`, waiting on `changes` (a receiver the
+/// caller keeps, so it wakes only for snapshots it hasn't seen).
+fn follow_into(
+    w: &world::World,
+    src: &LiveTranscripts,
+    sid: &str,
+    reader: &mut Reader,
+    seen: &mut Seen,
+    changes: &mut watch::Receiver<ChatSnapshot>,
+    mut done: impl FnMut(&claudius_client::state::ChatState) -> bool,
+) {
     let t0 = Instant::now();
     loop {
         let finished = reader
-            .read(src, sid, &mut seen, &mut done)
+            .read(src, sid, seen, &mut done)
             .unwrap_or_else(|| panic!("the chat left {sid}"));
         if finished {
-            return seen;
+            return;
         }
         if t0.elapsed() >= LIMIT {
-            let s = chat.state();
+            let s = changes.borrow().state.clone();
             let ms: Vec<String> = s
                 .messages
                 .iter()
                 .map(|m| format!("{} {:?} {}", m.uuid, m.role, m.blocks.len()))
                 .collect();
+            // A tool turn's step: the one after the last shown.
+            let shown = seen.steps.last().map(|(what, _)| what);
             panic!(
-                "timed out following the chat: pending {}, {ms:?}",
+                "timed out following the chat: pending {}, {ms:?}, step shown last {shown:?}",
                 s.pending
             );
         }
-        let _ = w.backend.handle().block_on(async {
-            tokio::time::timeout(Duration::from_millis(500), changes.changed()).await
-        });
+        next_snapshot(w, changes);
     }
+}
+
+/// Waits for a snapshot `changes` hasn't seen, half a second at most.
+fn next_snapshot(w: &world::World, changes: &mut watch::Receiver<ChatSnapshot>) {
+    let _ = w.backend.handle().block_on(async {
+        tokio::time::timeout(Duration::from_millis(500), changes.changed()).await
+    });
 }
 
 fn has(state: &claudius_client::state::ChatState, uuid: &str) -> Option<usize> {
@@ -430,35 +627,88 @@ fn a_replys_other_events_patch_the_rows_and_stay_a_fresh_build() {
     });
     assert!(seen.hints.iter().any(appended), "{:?}", seen.hints);
 
-    // ── tool calls, a result in an earlier message, a subagent, a stream,
-    // a superseded message
-    w.input(&ws, &sid, &tool_turn());
-    let mut a1_edited_behind = false;
+    // ── a prompt sent from a goal and a suggestion (U05y1): the bubble and
+    // its badges land in one snapshot, an append with the badges part
+    let before = chat.state().messages.len();
+    let opts = claudius_client::queue::SendOpts {
+        from_goal: true,
+        from_suggestion: true,
+        ..Default::default()
+    };
+    chat.act(move |s, env| s.send("a goal's prompt", None, &opts, env));
     let seen = follow(&w, &chat, &src, &sid, &mut reader, |s| {
-        // msg_A1's result lands while msg_A2 follows it.
-        if let (Some(a1), Some(a2)) = (has(s, "msg_A1"), has(s, "msg_A2"))
-            && a1 < a2
-            && s.messages[a1].blocks.iter().any(|b| {
-                matches!(b, claudius_client::DisplayBlock::ToolUse { id, result: Some(_), .. } if id == "toolu_A")
-            })
-        {
-            a1_edited_behind = true;
-        }
-        has(s, "msg_A5").is_some() && has(s, "msg_A2").is_none() && !s.pending
+        !s.pending && s.messages.len() >= before + 2
     });
+    assert!(
+        seen.hints
+            .iter()
+            .any(|c| matches!(c, Changed::Parts(p) if p.badges && p.appended_from.is_some())),
+        "{:?}",
+        seen.hints
+    );
+    let state = chat.state();
+    let goal = state.goal_uuids.last().expect("the goal's prompt").clone();
+    let shown = rows(&state, &ViewOptions::default())
+        .rows
+        .iter()
+        .any(|r| matches!(r, claudius_chat::rows::Row::User(u) if u.uuid == goal && u.goal_badge));
+    assert!(shown, "the goal's prompt shows its badge");
+
+    // ── tool calls, a result in an earlier message, a subagent, a stream,
+    // a superseded message: each step read on its own (U05y1a)
+    let gates = w.root.path().join("tool-turn");
+    std::fs::create_dir(&gates).unwrap();
+    let (script, steps) = tool_turn(&gates, chat.state().messages.len());
+    let mut changes = chat.changes();
+    changes.borrow_and_update();
+    w.input(&ws, &sid, &script);
+    let mut a1_edited_behind = false;
+    let mut seen = Seen::default();
+    for (k, step) in steps.iter().enumerate() {
+        // The first read is of a snapshot after the gate opened.
+        next_snapshot(&w, &mut changes);
+        follow_into(&w, &src, &sid, &mut reader, &mut seen, &mut changes, |s| {
+            // msg_A1's result lands while msg_A2 follows it.
+            if let (Some(a1), Some(a2)) = (has(s, "msg_A1"), has(s, "msg_A2"))
+                && a1 < a2
+                && tool_done(s, "msg_A1", "toolu_A")
+            {
+                a1_edited_behind = true;
+            }
+            // The read has its snapshot and hint: the next step can go
+            // while the lanes check this one.
+            let shown = (step.shown)(s);
+            if shown && k + 1 < steps.len() {
+                world::open_gate(&gate(&gates, k));
+            }
+            shown
+        });
+        let rev = reader.since.expect("read");
+        seen.steps.push((step.what.clone(), rev));
+    }
     assert!(a1_edited_behind, "the first result landed before the end");
     eprintln!(
         "the tool turn: {} patched, {} built: {:?}",
         seen.patched, seen.built, seen.hints
     );
-    // A result landing in a message before the last one: hinted by index.
-    let behind = seen.hints.iter().zip(&seen.lens).any(|(c, &len)| {
-        matches!(c, Changed::Parts(p) if p.messages.iter().any(|&i| i + 1 < len))
-            || matches!(c, Changed::Messages(ix) if ix.iter().any(|&i| i + 1 < len))
-    });
-    assert!(behind, "{:?}", seen.hints);
-    let appends = seen.hints.iter().filter(|c| appended(c)).count();
-    assert!(appends >= 4, "{appends} appends: {:?}", seen.hints);
+    // A result landing in a message before the last one: hinted by index,
+    // in the read that showed it.
+    let (c, len) = seen.showing("toolu_A's result");
+    let behind = matches!(c, Changed::Parts(p) if p.messages.iter().any(|&i| i + 1 < len))
+        || matches!(c, Changed::Messages(ix) if ix.iter().any(|&i| i + 1 < len));
+    assert!(behind, "{c:?} at {len} messages: {:?}", seen.hints);
+    // Each message the turn adds is an append, in the read that showed it:
+    // the prompt, the three tool calls' messages, the stream's.
+    for step in [
+        "the prompt",
+        "msg_A1",
+        "msg_A2",
+        "msg_A3",
+        "msg_A4's stream",
+    ] {
+        let (c, _) = seen.showing(step);
+        assert!(appended(c), "{step}: {c:?} in {:?}", seen.hints);
+    }
     // The subagent's trail and its task are the cards' part.
     assert!(
         seen.hints
@@ -480,9 +730,15 @@ fn a_replys_other_events_patch_the_rows_and_stay_a_fresh_build() {
         seen.built,
         seen.hints
     );
-    // Ultra-compact patches as much (U05x).
+    // Ultra-compact patches as much (U05x): it built on no read the normal
+    // level patched, whatever the reads were.
     let (patched, built) = reader.ultra();
     eprintln!("ultra-compact so far: {patched} patched, {built} built");
+    assert!(
+        reader.ultra_only.is_empty(),
+        "ultra-compact built where normal patched: {:?}",
+        reader.ultra_only
+    );
     assert!(patched > built * 2, "{patched} patched, {built} built");
 
     // ── an interrupt: a turn without a result, held open on a gate, ends
@@ -523,6 +779,7 @@ fn a_replys_other_events_patch_the_rows_and_stay_a_fresh_build() {
         !s.catching_up && has(s, "msg_A5").is_some()
     });
     assert_eq!(seen.hints.first(), Some(&Changed::Everything));
+    reader.badges_patched();
     drop(page.ui);
     w.shutdown();
 }

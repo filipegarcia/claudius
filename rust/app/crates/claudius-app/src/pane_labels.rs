@@ -34,23 +34,40 @@
 //! box goes solid, and its label is drawn pinned near the top of the
 //! viewport ([`pinned_at`]). Esc or the close pill closes it.
 //!
+//! **The labels' fade** (U32b): a region's own label goes between 1, 0.2
+//! (another region hovered) and 0 (its pinned copy shows instead) over
+//! Tailwind's `transition-opacity` (150 ms, `cubic-bezier(0.4, 0, 0.2,
+//! 1)`, [`LABEL_FADE`]). Each label keeps its transition under the TS's
+//! React key, `name:index` in the regions' order ([`label_key`]), so it
+//! runs from the opacity painted at the instant the hover changed, as a
+//! CSS transition does; a label that mounts (the overlay opening, a region
+//! appearing) shows at its opacity at once. Under reduced motion
+//! (`globals.css`'s `transition-duration: 0.01ms`, natively
+//! `App::reduce_motion`) it switches at once.
+//!
 //! The regions are re-read every frame the shell draws (the TS re-measures
 //! on resize, scroll, DOM mutation and a 250 ms poll). The overlay is drawn
 //! after the shell's body and before its overlays and dialogs (`z-40`
-//! under their `z-50`), so it can't box what the frame draws after it: the
-//! workspace drawer below `lg` and the menus (`deferred`), and the quit
-//! warning (drawn last). The right rail is the shell's one cached view:
+//! under their `z-50`), so the regions the frame draws after it (the
+//! workspace drawer below `lg`, `deferred`, and the quit warning, drawn
+//! last) come from the frame before, and paint over their own boxes, as
+//! the TS's `z-50` drawer and `z-[200]` toast do (U32a,
+//! [`claudius_a11y::pane`]'s late panes). The right rail is the shell's one cached view:
 //! while the overlay is open the rail is drawn uncached
 //! (`crate::screens::with_rail`), so its cards report their bounds in every
 //! frame.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 use claudius_a11y::pane::{self, OpenPaneLabels, PaneRect};
 use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role};
+use claudius_gpui_theme::motion::cubic_bezier;
 use claudius_gpui_theme::{ThemeName, fonts};
 use gpui_kit::assets::IconName;
+use gpui_kit::base::{MotionStatus, Transition, TransitionState};
 use gpui_kit::{
     AnyElement, App, Bounds, BoxShadow, ClickEvent, Context, DispatchPhase, FontWeight, Hsla,
     InteractiveElement as _, IntoElement as _, KeyContext, Keystroke, KeystrokeEvent,
@@ -85,6 +102,24 @@ pub fn box_selector(name: &str) -> String {
 /// A region's own label, at its corner (selector).
 pub fn label_selector(name: &str) -> String {
     format!("pane-label-{name}")
+}
+
+/// The labels' `transition-opacity`: Tailwind's default duration and
+/// timing function (`--default-transition-duration: 150ms`,
+/// `--default-transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1)`).
+pub const LABEL_FADE: Duration = Duration::from_millis(150);
+
+/// [`LABEL_FADE`]'s timing, as a gpui-base value transition: finished at
+/// once under reduced motion.
+fn label_fade() -> Transition {
+    Transition::new(LABEL_FADE).ease(|t| cubic_bezier(0.4, 0., 0.2, 1., t))
+}
+
+/// A label's React key (PaneLabelsOverlay.tsx:135, `${r.name}:${i}`):
+/// its name and its index among the boxed regions in the order they were
+/// drawn (the covers aren't regions).
+pub fn label_key(name: &str, index: usize) -> String {
+    format!("{name}:{index}")
 }
 
 /// A page's root region, the `data-pane-name` on its `<main>` (`app/**/
@@ -143,6 +178,11 @@ pub struct PaneLabels {
     open: bool,
     hover: Option<Hover>,
     drawn: Rc<RefCell<Vec<PaneRect>>>,
+    /// Each mounted label's opacity transition, by [`label_key`].
+    fades: Rc<RefCell<HashMap<String, TransitionState<f32>>>>,
+    /// The opacity each label painted with in the last frame, by
+    /// [`label_key`], in the regions' order.
+    shown: Rc<RefCell<Vec<(String, f32)>>>,
 }
 
 /// JS `Math.round`: halves round up.
@@ -165,10 +205,17 @@ pub fn is_typing(stack: &[KeyContext]) -> bool {
     stack.iter().any(|c| c.contains("Input"))
 }
 
+/// The regions the pointer goes through (`pointer-events: none`), so
+/// `elementFromPoint` never lands in them: the quit warning
+/// (QuitWarningToast.tsx:64).
+pub const PASS_THROUGH: [&str; 1] = ["quit-warning-toast"];
+
 /// `onMove` (:71-91) for a pointer at `point`: the innermost region under
-/// it, with its rect's top-left; none outside every region, and none over
-/// the close pill (`elementFromPoint` sees through the overlay but not
-/// through its one `pointer-events-auto` element, which is in no region).
+/// it, with its rect's top-left; none outside every region, none over the
+/// close pill (`elementFromPoint` sees through the overlay but not through
+/// its one `pointer-events-auto` element, which is in no region), and none
+/// over a cover (the drawer's backdrop: a button in no region). The
+/// [`PASS_THROUGH`] regions are seen through.
 pub fn hover_at(
     panes: &[PaneRect],
     point: Point<Pixels>,
@@ -177,13 +224,17 @@ pub fn hover_at(
     if pill.is_some_and(|b| b.contains(&point)) {
         return None;
     }
-    pane::innermost(panes, point).map(|i| {
-        let r = &panes[i];
-        Hover {
+    let hit: Vec<&PaneRect> = panes
+        .iter()
+        .filter(|r| !PASS_THROUGH.contains(&r.name.as_ref()))
+        .collect();
+    hit.iter().rposition(|r| r.hit(point)).and_then(|i| {
+        let r = hit[i];
+        (!r.is_cover()).then(|| Hover {
             name: r.name.clone(),
             top: f32::from(r.bounds.origin.y),
             left: f32::from(r.bounds.origin.x),
-        }
+        })
     })
 }
 
@@ -232,8 +283,10 @@ pub fn pinned_at(hover: &Hover, viewport_height: f32) -> (f32, f32) {
 /// `z-index: 1`, so DOM order), the hovered one last (`zIndex: 3`,
 /// PaneLabelsOverlay.tsx:141).
 pub fn paint_order<'a>(panes: &'a [PaneRect], hover: Option<&Hover>) -> Vec<&'a PaneRect> {
-    let (hovered, rest): (Vec<&PaneRect>, Vec<&PaneRect>) =
-        panes.iter().partition(|r| is_hovered(hover, r));
+    let (hovered, rest): (Vec<&PaneRect>, Vec<&PaneRect>) = panes
+        .iter()
+        .filter(|r| !r.is_cover())
+        .partition(|r| is_hovered(hover, r));
     rest.into_iter().chain(hovered).collect()
 }
 
@@ -248,15 +301,26 @@ impl Shell {
         self.pane_labels.hover.as_ref()
     }
 
-    /// The regions the overlay boxed in its last frame, in paint order.
+    /// The regions the overlay boxed in its last frame, in paint order, and
+    /// the covers among them (unboxed: [`PaneRect::is_cover`]).
     pub fn pane_labels_drawn(&self) -> Vec<PaneRect> {
         self.pane_labels.drawn.borrow().clone()
+    }
+
+    /// The opacity each region's own label painted with in the overlay's
+    /// last frame, by [`label_key`], in the regions' order (the fade's
+    /// sampled value, [`label_opacity`] once it settled).
+    pub fn pane_label_opacities(&self) -> Vec<(String, f32)> {
+        self.pane_labels.shown.borrow().clone()
     }
 
     /// The `claudius:open-pane-labels` event (`setOpen(true)`): what the
     /// Customize banner, page and help overlay call (not ported yet).
     pub fn open_pane_labels(&mut self, cx: &mut Context<Self>) {
         if !self.pane_labels.open {
+            // Regions drawn after the overlay come a frame late: none from
+            // an earlier opening, which may since have gone.
+            claudius_a11y::pane::forget_late(cx);
             self.pane_labels.open = true;
             cx.notify();
         }
@@ -333,15 +397,62 @@ pub(crate) fn element(this: &Shell, cx: &mut Context<Shell>) -> Option<AnyElemen
     let look = Look::of(this.theme);
     let hover = this.pane_labels.hover.clone();
     let drawn = this.pane_labels.drawn.clone();
+    let fades = this.pane_labels.fades.clone();
+    let shown = this.pane_labels.shown.clone();
     let shell = cx.entity().downgrade();
     let close = cx.listener(|this: &mut Shell, _: &ClickEvent, _, cx| this.close_pane_labels(cx));
     Some(
-        pane::collect(move |panes, bounds, window, _| {
+        pane::collect(move |panes, bounds, window, cx| {
             *drawn.borrow_mut() = panes.clone();
-            overlay(panes, bounds, hover, look, shell, close, window)
+            let opacity = fade_labels(&panes, hover.as_ref(), &fades, window, cx);
+            *shown.borrow_mut() = opacity
+                .iter()
+                .filter_map(|(key, o)| Some((key.clone()?, *o)))
+                .collect();
+            overlay(panes, &opacity, bounds, hover, look, shell, close, window)
         })
         .into_any_element(),
     )
+}
+
+/// Each region's label opacity this frame, aligned with `panes`, with its
+/// [`label_key`] (a cover has none): sampled from its transition toward
+/// [`label_opacity`]. The transitions of labels no longer drawn are
+/// dropped, as React unmounts them.
+fn fade_labels(
+    panes: &[PaneRect],
+    hover: Option<&Hover>,
+    fades: &RefCell<HashMap<String, TransitionState<f32>>>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<(Option<String>, f32)> {
+    let mut fades = fades.borrow_mut();
+    let mut index = 0;
+    let out: Vec<(Option<String>, f32)> = panes
+        .iter()
+        .map(|r| {
+            if r.is_cover() {
+                return (None, 0.);
+            }
+            let key = label_key(&r.name, index);
+            index += 1;
+            let target = label_opacity(hover, r);
+            let fade = fades.entry(key.clone()).or_default();
+            let sampled = fade.sample(target, label_fade(), window, cx);
+            // At rest, the class's own opacity (the lerp's last step can
+            // land a float off it).
+            let value = match sampled.status {
+                MotionStatus::Delayed | MotionStatus::Running => sampled.value,
+                MotionStatus::Idle | MotionStatus::Finished => target,
+            };
+            (Some(key), value)
+        })
+        .collect();
+    fades.retain(|k, _| {
+        out.iter()
+            .any(|(key, _)| key.as_deref() == Some(k.as_str()))
+    });
+    out
 }
 
 /// The overlay's colours: `--accent`, white text, the dim.
@@ -372,8 +483,10 @@ impl Look {
 /// and the close pill (`z-index: auto`), the boxes (`z-index: 1`), the
 /// hovered box (`3`), the pinned label (`z-[45]`). The boxes paint over the
 /// pill where they cross it, as in the TS; the pointer still reaches it.
+#[allow(clippy::too_many_arguments)]
 fn overlay(
     panes: Vec<PaneRect>,
+    opacity: &[(Option<String>, f32)],
     bounds: Bounds<Pixels>,
     hover: Option<Hover>,
     look: Look,
@@ -388,7 +501,11 @@ fn overlay(
     });
     let boxes: Vec<AnyElement> = paint_order(&panes, hover.as_ref())
         .into_iter()
-        .map(|r| region(r, hover.as_ref(), origin, look))
+        .map(|r| {
+            let i = panes.iter().position(|p| std::ptr::eq(p, r));
+            let o = i.and_then(|i| opacity.get(i)).map_or(1., |o| o.1);
+            region(r, hover.as_ref(), o, origin, look)
+        })
         .collect();
     div()
         .debug_selector(|| OVERLAY.into())
@@ -418,7 +535,13 @@ fn overlay(
 /// ring-2 ring-[var(--accent)]/40`, at its rect. A `ring-N` is a box-shadow
 /// N px outside the border box; GPUI fills an outer shadow under the whole
 /// element, so the ring is a border on a box N px larger.
-fn region(r: &PaneRect, hover: Option<&Hover>, origin: Point<Pixels>, look: Look) -> AnyElement {
+fn region(
+    r: &PaneRect,
+    hover: Option<&Hover>,
+    label_opacity: f32,
+    origin: Point<Pixels>,
+    look: Look,
+) -> AnyElement {
     let hovered = is_hovered(hover, r);
     let (ring, ring_color, border) = if hovered {
         (px(2.), look.accent_40, look.accent)
@@ -465,7 +588,9 @@ fn region(r: &PaneRect, hover: Option<&Hover>, origin: Point<Pixels>, look: Look
                         .text_color(Colors::white())
                         .whitespace_nowrap()
                         .shadow_md()
-                        .opacity(label_opacity(hover, r))
+                        // `transition-opacity` toward [`label_opacity`]
+                        // (U32b, [`fade_labels`]).
+                        .opacity(label_opacity)
                         .child(name),
                 ),
         )

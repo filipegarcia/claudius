@@ -722,3 +722,58 @@ fn the_accounts_hash_scrolls_the_section_to_the_top_of_the_body() {
     assert_eq!(ui.count(|c| *c == Call::Accounts), 2);
     assert_eq!(top(&mut ui), at_top);
 }
+
+/// U21p6: leaving the route and coming back mounts a new page, and the
+/// browser draws a fresh `/usage` with its body (`overflow-y-auto`,
+/// page.tsx:345) at the top. The screen's scroll handle outlives the page, so
+/// the new page resets it, with no fragment or one that names no element;
+/// `#accounts` is the hash scroll's (above). A render of the shown page
+/// keeps where the reader scrolled.
+#[test]
+fn coming_back_to_the_page_opens_its_body_at_the_top() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureUsageData::demo_at(NOW));
+    ui.cx.simulate_resize(size(px(1100.), px(700.)));
+    ui.settle();
+    let screen = ui.screen.clone();
+    let top = |ui: &mut Ui| ui.cx.debug_bounds("accounts-section").unwrap().origin.y;
+    let scroll = |ui: &mut Ui, y: f32| {
+        ui.cx
+            .update(|_, cx| screen.update(cx, |s, _| s.scroll_to(y)));
+        ui.settle();
+    };
+    // What the host does each frame: the route, then its fragment.
+    let route = |ui: &mut Ui, shown: bool, hash: Option<&str>| {
+        ui.cx.update(|_, cx| {
+            screen.update(cx, |s, cx| {
+                s.sync(shown, ThemeName::Dark, cx);
+                s.sync_hash(hash, cx);
+            })
+        });
+        ui.settle();
+    };
+    let at_top = top(&mut ui);
+
+    // The shown page, scrolled: a frame of it keeps the offset.
+    scroll(&mut ui, 400.);
+    route(&mut ui, true, None);
+    assert_eq!(top(&mut ui), at_top - px(400.));
+
+    // Leave, then come back to a plain `/usage`: a new page, at the top.
+    route(&mut ui, false, None);
+    assert!(!ui.drawn("accounts-section"));
+    route(&mut ui, true, None);
+    assert_eq!(ui.count(|c| *c == Call::Accounts), 2);
+    assert_eq!(top(&mut ui), at_top);
+
+    // A fragment that names no element scrolls nothing: the top too.
+    scroll(&mut ui, 400.);
+    route(&mut ui, false, None);
+    route(&mut ui, true, Some("spend"));
+    assert_eq!(ui.count(|c| *c == Call::Accounts), 3);
+    assert_eq!(top(&mut ui), at_top);
+
+    // The new page scrolls as before.
+    scroll(&mut ui, 400.);
+    assert_eq!(top(&mut ui), at_top - px(400.));
+}

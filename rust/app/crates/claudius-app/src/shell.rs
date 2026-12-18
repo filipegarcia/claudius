@@ -550,6 +550,8 @@ impl Shell {
                 shortcuts::intercept_shift_tab(cx),
                 // ⌘. and Esc for the pane-name overlay (U32).
                 crate::pane_labels::observe_keys(window, cx),
+                // Esc on the Restore files dialog closes the find bar too (U27c).
+                crate::chrome::intercept_dialog_escape(window, cx),
             ],
         };
         shell.load_workspaces(cx);
@@ -870,6 +872,16 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         match ev {
+            // The goal row's × (its `"1"`; a `"0"` would be `removeItem`):
+            // the one write path, which the other readers follow.
+            claudius_panels::RailEvent::Pref { key, value }
+                if key == claudius_panels::goal::GOAL_HIDDEN_KEY =>
+            {
+                self.set_goal_banner_hidden(
+                    claudius_panels::goal::goal_hidden(Some(value.as_str())),
+                    cx,
+                )
+            }
             claudius_panels::RailEvent::Pref { key, value } => self.store.set(key, value),
             claudius_panels::RailEvent::Draft(text) => {
                 if let Some(c) = self.composer.clone() {
@@ -1375,8 +1387,9 @@ impl Shell {
                     cx.notify();
                 }
                 crate::settings::SettingsEvent::GoalBanner(shown) => {
-                    this.store
-                        .set("claudius.goalBannerHidden", if *shown { "0" } else { "1" });
+                    // `setHidden(!e.target.checked)` (GoalBannerSection.tsx:36),
+                    // which the mounted goal row re-reads.
+                    this.set_goal_banner_hidden(!*shown, cx);
                     this.sync_settings(cx);
                     cx.notify();
                 }

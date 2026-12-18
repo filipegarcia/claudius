@@ -237,7 +237,10 @@ fn workspace_drawer(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEle
                     .tab_index(-1)
                     .on_click(cx.listener(|this, _, _, cx| this.close_drawer(cx)))
                     .map(|d| press_keeps_focus(d, cx))
-                    .a11y(),
+                    .a11y()
+                    // In no region: the pane-name overlay hovers nothing
+                    // over it (U32a).
+                    .pane_cover(),
             )
             .child(
                 div()
@@ -248,7 +251,10 @@ fn workspace_drawer(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyEle
                     .left_0()
                     .bottom_0()
                     .shadow_2xl()
-                    .child(workspace_rail(this, c, true, cx)),
+                    .child(workspace_rail(this, c, true, cx))
+                    // The drawer's `<aside>` keeps its name (U32a); drawn
+                    // after the pane-name overlay, it is boxed a frame late.
+                    .pane("workspace-switcher"),
             ),
     )
     .with_priority(1)

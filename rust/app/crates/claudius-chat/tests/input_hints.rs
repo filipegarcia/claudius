@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use claudius_chat::cards::FileLink;
 use claudius_chat::rows::{Row, RowBuilder, Toggle, Transcript, Updated, ViewOptions, rows};
-use claudius_chat::source::{Changed, changed_between};
+use claudius_chat::source::{Changed, Parts, changed_between};
 use claudius_chat::verbose::Verbose;
 use claudius_client::state::{ChatState, Prompt};
 use claudius_client::types::{DisplayBlock, DisplayMessage, Role, ToolResult};
@@ -112,8 +112,9 @@ fn patched(u: &Updated) -> bool {
 
 /// `fromGoal={!!goalUuids?.has(m.uuid)}` and `suggested=…`
 /// (`MessageList.tsx:699-700`; `UserMessage` shows the goal badge over the
-/// suggestion's): a badge rebuilds its prompt alone, even when the hint
-/// doesn't name it (the patch compares the sets).
+/// suggestion's): a badge rebuilds its prompt alone; the source names it
+/// as the badges part (U05y1), so the hinted update patches, and the patch
+/// still sees a badge a hint doesn't name (it compares the sets).
 #[test]
 fn a_badge_rebuilds_only_its_prompt() {
     let prev = session(vec![
@@ -135,15 +136,27 @@ fn a_badge_rebuilds_only_its_prompt() {
         ("a suggestion under the goal", &goal, &both),
         ("the goal off a suggested prompt", &both, &suggested),
     ] {
-        for (u, made) in both_ways(from, to, (&opts, &opts), &all) {
-            // (Under the goal the suggestion shows no badge, but the row
-            // is made again: it read the set that moved.)
-            let want: &[&str] = match name {
-                "the goal off a suggested prompt" => &["u1", "u2"],
-                _ => &["u1"],
-            };
-            assert_eq!(made, want, "{name}: {u:?}");
-        }
+        let badges = Changed::Parts(Parts {
+            badges: true,
+            ..Parts::default()
+        });
+        assert_eq!(changed_between(from, to), badges, "{name}");
+        let [(hinted, made), (built, made_built)] = both_ways(from, to, (&opts, &opts), &all);
+        assert!(patched(&hinted), "{name}: {hinted:?}");
+        assert!(!patched(&built), "{name}");
+        // (Under the goal the suggestion shows no badge, but the row is
+        // made again: it read the set that moved.)
+        let want: &[&str] = match name {
+            "the goal off a suggested prompt" => &["u1", "u2"],
+            _ => &["u1"],
+        };
+        assert_eq!(made, want, "{name}: {hinted:?}");
+        assert_eq!(made_built, want, "{name}");
+        // In place: no row moved.
+        assert!(
+            matches!(&hinted, Updated::Rows(r) if r.len() == want.len()),
+            "{name}: {hinted:?}"
+        );
     }
     // With a hint that names nothing, the patch still sees each badge,
     // and keeps the sets it saw: one patch after another, both badges on

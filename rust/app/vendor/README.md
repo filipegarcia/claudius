@@ -87,13 +87,43 @@ patch takes them out, each change commented with the KaTeX rule it follows:
   ends with overlapping SVG strips. The shaft glyph's negative depth counts
   toward repeat sizing, then `makeGlyphSpan` clamps it to zero. This adds
   0.00099 em to a one-way arrow's ascent. U05z5.
+- `engine.rs` `RuleGeometry::underline` (KaTeX `underline.js`): under the
+  body a 3r kern, the r-thick line and an r kern, so the box is the body's
+  depth plus 5r and the line is centred 3.5r down, as `\overline` mirrors
+  it (RaTeX 0.1.16 centred it 4r down and ended the box at the line, 4.5r:
+  `\underline{x}` 0.02 em short). U05z6.
+- `engine.rs` `layout_multidot_accent` (KaTeX's `\dddot` / `\ddddot`
+  macros, `macros.ts`): `{\overset{\raisebox{-0.1ex}{\normalsize ...}}{#1}}`,
+  laid out from that expansion (the parser makes them accents), so the mark
+  is three or four `.` glyphs at the normal size set as `\overset`'s limit.
+  RaTeX 0.1.16 drew 0.14 em disks 3r above the body (`\dddot{x}` 0.102 em
+  short, under `\Large` 0.163); upstream's four multidot tests now check
+  the periods' size and count (the style-and-sizing one merged into
+  the explicit-sizing one). U05z6.
+- `engine.rs` `layout_op` / `layout_op_with_limits` (KaTeX `op.js`
+  `baseShift`): a `\mathop` base is centred on the axis only when KaTeX
+  builds its body as one `SymbolNode` (`op_body_is_symbol`: one symbol
+  through `\mathrm`, `\color`, style or size commands), measured on the
+  symbol's own height and depth (`op_symbol_extent`: an hbox clamped `=`'s
+  negative depth). With limits the stack moves (`\mathop{x}\limits_a^b`
+  was 0.035 em low, `\mathop{1}\limits_a^b` 0.072 high); without, the glyph
+  moves and the box keeps the body's height and depth (CSS `top`), and a
+  longer body is not moved at all (`\mathop{\rm rank}` sat 0.097 em low).
+  U05z6.
+- `stacked_delim.rs` `make_tall_svg_delim` / `clip_path_y` (KaTeX's
+  `<svg>` viewport): a tall `( ) [ ] \lfloor ...` path is cut at the bottom
+  of the stack's box, as an inline svg clips to its viewport
+  (`svg:not(:root) { overflow: hidden }`): the paren's tip, 0.018 em past
+  `tallDelim`'s viewBox, no longer grows the formula's depth (nor the
+  bracket's 0.002). No path crosses the top of its viewBox. U05z6.
 - `tests/layout_vs_katex.rs`: the 13 expectations these rules change, set to
-  KaTeX's `.strut` box (KaTeX 0.16.47 and 0.19.0 agree; U05p, U05q and U05z
-  change none of upstream's). The crate's own tests pass, 179 with the
-  patch's nineteen (run them from a copy outside `rust/app`, with an empty
-  `[workspace]` table appended to its `Cargo.toml`: inside, cargo takes it
-  for a stray member of the app workspace). The app gate doesn't build them.
-  The patched files are `rustfmt`-clean (edition 2021), as upstream's are.
+  KaTeX's `.strut` box (KaTeX 0.16.47 and 0.19.0 agree; U05p, U05q, U05z
+  and U05z6 change none of upstream's). The crate's own tests pass, 184:
+  upstream's 160 less the merged multidot test, and the patch's twenty-five
+  (run them from a copy outside `rust/app`, with an empty `[workspace]`
+  table appended to its `Cargo.toml`: inside, cargo takes it for a stray
+  member of the app workspace). The app gate doesn't build them. The
+  patched files are `rustfmt`-clean (edition 2021), as upstream's are.
 
 Upstream measures its references from KaTeX's DOM in a browser
 (`tools/layout_compare/katex_layout.mjs`, KaTeX 0.16.38), where these extras

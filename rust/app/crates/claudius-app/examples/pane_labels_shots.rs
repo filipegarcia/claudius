@@ -4,7 +4,12 @@
 //! and the pages' demo data (`tests/support/page_scenes.rs`): the chat
 //! route with the status line and composer, and the Skills page, each with
 //! the overlay closed, open with nothing hovered, and open with the pointer
-//! over a region (the composer on the chat, the nav rail on Skills).
+//! over a region (the composer on the chat, the nav rail on Skills), 75 ms
+//! into the labels' fade (`fade`, U32b) and settled (`hover`); and
+//! the chat in a 900 x 700 window with the workspace drawer open and the
+//! quit warning shown (U32a: both drawn after the overlay, boxed a frame
+//! late, painting over their boxes), open and with the drawer hovered
+//! (`chat-narrow`).
 //!
 //! `cargo run -p claudius-app --example pane_labels_shots -- <out-dir>`
 //! (from rust/app) writes `<theme>-pane-labels-<scene>-<state>.png` at 2x.
@@ -29,6 +34,8 @@ mod shots {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
+    use claudius_app::menu_bar::Quit;
+    use claudius_app::pane_labels::LABEL_FADE;
     use claudius_app::shell::{Appearance, Shell};
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
@@ -44,6 +51,9 @@ mod shots {
     enum State {
         Closed,
         Open,
+        /// Halfway (75 ms) through the labels' fade after the hover (U32b).
+        Fade,
+        /// The fade settled.
         Hover,
     }
 
@@ -52,6 +62,7 @@ mod shots {
             match self {
                 State::Closed => "closed",
                 State::Open => "open",
+                State::Fade => "fade",
                 State::Hover => "hover",
             }
         }
@@ -91,9 +102,10 @@ mod shots {
         scene: &Scene,
         hovered: &str,
         state: State,
+        narrow: bool,
         out: &Path,
     ) -> anyhow::Result<PathBuf> {
-        let (w, h) = DEFAULT_SIZE;
+        let (w, h) = if narrow { (900., 700.) } else { DEFAULT_SIZE };
         let mut cx = HeadlessAppContext::with_platform(
             Arc::new(AppleTextSystem::new()),
             Arc::new(IconAssets),
@@ -137,11 +149,22 @@ mod shots {
         draw(&mut cx, handle)?;
         cx.update(|cx| shell.update(cx, |s, cx| page_scenes::open(s, scene, cx)));
         draw(&mut cx, handle)?;
+        if narrow {
+            cx.update(|cx| shell.update(cx, |s, cx| s.toggle_drawer(cx)));
+            cx.update_window(handle, |_, window, cx| {
+                window.dispatch_action(Box::new(Quit), cx)
+            })?;
+            draw(&mut cx, handle)?;
+            anyhow::ensure!(
+                cx.update(|cx| claudius_app::menu_bar::quit_hud_shown(cx)),
+                "the quit warning shows"
+            );
+        }
         if !matches!(state, State::Closed) {
             cx.update(|cx| shell.update(cx, |s, cx| s.open_pane_labels(cx)));
             draw(&mut cx, handle)?;
         }
-        if matches!(state, State::Hover) {
+        if matches!(state, State::Fade | State::Hover) {
             let at = hover_point(&shell, &mut cx, hovered);
             cx.update_window(handle, |_, window, cx| {
                 window.dispatch_event(
@@ -154,6 +177,12 @@ mod shots {
                 );
             })?;
             draw(&mut cx, handle)?;
+            // The labels' fade runs on the test clock.
+            cx.advance_clock(match state {
+                State::Fade => LABEL_FADE / 2,
+                _ => LABEL_FADE,
+            });
+            draw(&mut cx, handle)?;
             let h = cx.update(|cx| shell.read(cx).pane_labels_hover().cloned());
             anyhow::ensure!(
                 h.as_ref().is_some_and(|h| h.name == hovered),
@@ -162,9 +191,10 @@ mod shots {
         }
         let image = cx.capture_screenshot(handle)?;
         let path = out.join(format!(
-            "{}-pane-labels-{}-{}.png",
+            "{}-pane-labels-{}{}-{}.png",
             theme.id(),
             scene.name,
+            if narrow { "-narrow" } else { "" },
             state.label()
         ));
         image.save(&path)?;
@@ -181,10 +211,14 @@ mod shots {
         let pick = |name: &str| scenes.iter().find(|s| s.name == name).expect("a scene");
         for theme in [ThemeName::Light, ThemeName::Dark] {
             for (scene, hovered) in [(pick("chat"), "composer"), (pick("skills"), "left-nav")] {
-                for state in [State::Closed, State::Open, State::Hover] {
-                    let path = shoot(theme, scene, hovered, state, &out)?;
+                for state in [State::Closed, State::Open, State::Fade, State::Hover] {
+                    let path = shoot(theme, scene, hovered, state, false, &out)?;
                     println!("{}", path.display());
                 }
+            }
+            for state in [State::Closed, State::Open, State::Hover] {
+                let path = shoot(theme, pick("chat"), "workspace-switcher", state, true, &out)?;
+                println!("{}", path.display());
             }
         }
         Ok(())

@@ -409,6 +409,34 @@ impl Shell {
     }
 }
 
+/// U27c: an Escape the chat's Restore files dialog takes (its focus
+/// trap's `Cancel`, which ends the key there) closes the find bar too. In
+/// the TS both the dialog's and ChatSurface's `keydown` listeners are on
+/// `window` and neither stops the key, so one Escape closes both
+/// (RewindFilesButton.tsx:100-107, ChatSurface.tsx:980-992). An
+/// interceptor, as GPUI runs a key binding's action before any key
+/// listener; it lets the key go on to the dialog.
+pub(crate) fn intercept_dialog_escape(window: &Window, cx: &mut Context<Shell>) -> Subscription {
+    let mine = window.window_handle().window_id();
+    let shell = cx.entity().downgrade();
+    cx.intercept_keystrokes(move |ev, window, cx| {
+        let k = &ev.keystroke;
+        if window.window_handle().window_id() != mine || k.key != "escape" || k.modifiers.modified()
+        {
+            return;
+        }
+        let Some(shell) = shell.upgrade() else { return };
+        let s = shell.read(cx);
+        let over_find = s.transcript_search_open()
+            && s.chat_tab()
+                .and_then(|t| s.chat_view(&t))
+                .is_some_and(|v| v.read(cx).restore_dialog_has_focus(window, cx));
+        if over_find {
+            shell.update(cx, |s, cx| s.close_transcript_search(window, cx));
+        }
+    })
+}
+
 /// The window's key listener: Escape closes the drawer
 /// (`WorkspaceSwitcher`'s `keydown` effect) and the hidden tabs' menu
 /// (`SessionTabs`'), neither stopping the key; `session.focusTitle` asks

@@ -360,12 +360,13 @@ fn recap_banner_inline_rename_shortcut_and_show_goal() {
     settle(cx);
     assert!(bounds(cx, "recap-show-goal").is_some());
     click(cx, "recap-show-goal");
+    // `setGoalBannerHidden(false)`: `removeItem` (useGoalBannerHidden.ts:47).
     assert_eq!(
         shell.read_with(cx, |s, _| s
             .store()
             .get(claudius_panels::goal::GOAL_HIDDEN_KEY)
             .map(str::to_owned)),
-        Some("0".into())
+        None
     );
     assert!(bounds(cx, "recap-show-goal").is_none());
 
@@ -873,7 +874,9 @@ fn cc_2_1_311_an_ordinary_error_shows_no_restart_hint() {
 /// its body scrolled to the Accounts section (U21p4; `scrollIntoView()`
 /// under the section's `scroll-mt-12`: the section is the body's first,
 /// so the body's top). The Account page was left scrolled down first, so
-/// the landing is the hash scroll's.
+/// the landing is the hash scroll's: a plain `/usage` comes back at the
+/// top as a new page (U21p6), an arrival with `#accounts` is placed by the
+/// hash scroll alone.
 fn open_accounts_from_the_token_panel(
     shell: &Entity<Shell>,
     cx: &mut VisualTestContext,
@@ -891,14 +894,22 @@ fn open_accounts_from_the_token_panel(
     settle(cx);
     let at_top = bounds(cx, "accounts-section").unwrap().origin.y;
     let screen = shell.read_with(cx, |s, _| s.usage_screen().unwrap());
-    screen.update(cx, |s, _| s.scroll_to(300.));
+    let leave_scrolled = |cx: &mut VisualTestContext| {
+        screen.update(cx, |s, _| s.scroll_to(300.));
+        settle(cx);
+        assert_eq!(
+            bounds(cx, "accounts-section").unwrap().origin.y,
+            at_top - px(300.)
+        );
+        shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
+        settle(cx);
+    };
+    leave_scrolled(cx);
+    // U21p6: a plain `/usage` again is a new page, at the top.
+    shell.update(cx, |s, cx| s.navigate(Route::Usage, cx));
     settle(cx);
-    assert_eq!(
-        bounds(cx, "accounts-section").unwrap().origin.y,
-        at_top - px(300.)
-    );
-    shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
-    settle(cx);
+    assert_eq!(bounds(cx, "accounts-section").unwrap().origin.y, at_top);
+    leave_scrolled(cx);
     click(cx, "token-expiring-open-accounts");
     assert_eq!(
         shell.read_with(cx, |s, _| (

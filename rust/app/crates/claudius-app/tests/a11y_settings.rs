@@ -1477,7 +1477,9 @@ fn cc_2_1_295_without_a_live_list_the_saved_fable_stays_checked() {
 // ---------------------------------------------------------------------------
 // U21p: goal.spec.ts "hide: the × dismisses the empty goal prompt and
 // Settings restores it" (:133-172), the Settings side: a dismissed prompt
-// (the stored "1" the × writes) reads unchecked, and checking it clears it.
+// (the stored "1" the × writes) reads unchecked, checking it clears it and
+// unchecking stores "1" again. The mounted goal row following it is
+// live_rail.rs's (U21p10).
 
 #[test]
 fn goal_spec_settings_shows_a_dismissed_prompt_unchecked_and_restores_it() {
@@ -1507,9 +1509,13 @@ fn goal_spec_settings_shows_a_dismissed_prompt_unchecked_and_restores_it() {
     );
     ui.click_node("goal-banner-toggle");
     assert_eq!(ui.find("goal-banner-toggle").toggled(), Some(Toggled::True));
+    // U21p10: `setHidden(false)` is `removeItem` (useGoalBannerHidden.ts:47).
+    assert_eq!(stored(&mut ui), None, "the prompt is shown again");
+    // Unchecking hides it: `setItem(…, "1")` (:46).
+    ui.click_node("goal-banner-toggle");
     assert_eq!(
-        stored(&mut ui),
-        Some("0".into()),
-        "the prompt is shown again"
+        ui.find("goal-banner-toggle").toggled(),
+        Some(Toggled::False)
     );
+    assert_eq!(stored(&mut ui), Some("1".into()), "the prompt is hidden");
 }
