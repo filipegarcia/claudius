@@ -45,6 +45,17 @@ pub fn link_click(url: &SharedString, window: &mut Window, cx: &mut App) {
     claudius_context_menu::on_link_click(url, &ClickEvent::default(), window, cx);
 }
 
+/// What VoiceOver's `ShowContextMenu` (VO-Shift-M) on a link node does
+/// (U22h2): opens the link's right-click menu at the keyboard anchor.
+pub fn link_menu(url: &SharedString, window: &mut Window, cx: &mut App) {
+    claudius_context_menu::show(
+        &claudius_context_menu::Target::link(url.to_string()),
+        claudius_context_menu::keys::anchor(window),
+        window,
+        cx,
+    );
+}
+
 /// `child`, with `plan`'s nodes under it for a screen reader.
 pub(super) struct BlockA11y {
     id: ElementId,
@@ -119,8 +130,12 @@ impl Element for BlockA11y {
     ) {
         self.child.paint(window, cx);
         for (id, url) in self.clicks.drain(..) {
+            let menu_url = url.clone();
             window.on_a11y_action(id, Action::Click, move |_, window, cx| {
                 link_click(&url, window, cx)
+            });
+            window.on_a11y_action(id, Action::ShowContextMenu, move |_, window, cx| {
+                link_menu(&menu_url, window, cx)
             });
         }
     }

@@ -15,7 +15,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_chat::view::{PROMPT_LEADING, PROMPT_LEADING_2XL, REPLY_LEADING, REPLY_LEADING_2XL};
 use claudius_gpui_theme::{ThemeName, density};
 use claudius_settings::catalog;
@@ -1264,11 +1264,19 @@ impl Render for SettingsScreen {
         let vis = self.visibility();
 
         let c = Colors::of(self.theme);
-        // As tall as its content, not `size_full`: the shell scrolls the
-        // page (`screen`, screens.rs), and GPUI measures what a scroller
-        // holds from its direct children's boxes. A root pinned to the
-        // viewport's height left nothing to scroll, however far its own
-        // children overflowed it (U21g2).
+        // The page owns its scroll container so Tab's focus scrolls off-screen
+        // controls and fields into view (U22k2d), while wheeling `#screen`
+        // still lands on this full-size scroller.
+        let page_scroll = scroll::area_handle("settings-scroll", window, cx);
+        let wrap = |page: Div| {
+            div()
+                .id("settings-scroll")
+                .debug_selector(|| "settings-scroll".into())
+                .size_full()
+                .overflow_y_scroll()
+                .scroll_focus_into_view(&page_scroll)
+                .child(page)
+        };
         let mut page = div()
             .w_full()
             .flex()
@@ -1296,7 +1304,7 @@ impl Render for SettingsScreen {
         let Some(draft) = self.draft_of(scope) else {
             self.advisor_mounted = false;
             page = page.child(card_plain(&c).child("Loading…"));
-            return page;
+            return wrap(page);
         };
         // U29c: the advisor field probes `/api/models` each time it
         // appears: the page shown, the form showing (not Raw JSON) and the
@@ -1502,7 +1510,7 @@ impl Render for SettingsScreen {
         // Raw JSON mode: the active scope's file as text, in place of the
         // form's sections (page.tsx:550).
         if self.show_raw {
-            return page.child(self.raw_section(&c));
+            return wrap(page.child(self.raw_section(&c)));
         }
         if vis.model_ui.any() {
             page = page.child(self.model_ui_section(scope, &draft, vis.model_ui, &c, cx));
@@ -1545,7 +1553,7 @@ impl Render for SettingsScreen {
                     ))),
             );
         }
-        page
+        wrap(page)
     }
 }
 
@@ -1637,11 +1645,11 @@ fn chat_slider_field(
                 ),
         )
         // ChatSizeSection.tsx:220-229: `aria-label={`${label} ${value}${unit}`}`.
-        .child(
+        .child(scroll::field(
             Slider::new(state)
                 .horizontal()
                 .accessibility_label(format!("{label} {value:.0}{unit}")),
-        )
+        ))
         .child(
             div()
                 .text_size(px(10.))
@@ -1838,12 +1846,12 @@ impl SettingsScreen {
                         .child(SharedString::from(name.clone())),
                 );
             if let Some(input) = editor {
-                row = row.child(
+                row = row.child(scroll::field(
                     div()
                         .flex_1()
                         .min_w_0()
                         .child(Input::new(&input).text_size(px(11.))),
-                );
+                ));
             }
             row = row.child(
                 div()
@@ -1873,20 +1881,20 @@ impl SettingsScreen {
             .map(|e| e.input.clone());
         let mut add_row = div().flex().items_center().gap(px(8.));
         if let Some(input) = key_input {
-            add_row = add_row.child(
+            add_row = add_row.child(scroll::field(
                 div()
                     .flex_1()
                     .min_w_0()
                     .child(Input::new(&input).text_size(px(11.))),
-            );
+            ));
         }
         if let Some(input) = value_input {
-            add_row = add_row.child(
+            add_row = add_row.child(scroll::field(
                 div()
                     .flex_1()
                     .min_w_0()
                     .child(Input::new(&input).text_size(px(11.))),
-            );
+            ));
         }
         add_row = add_row.child(
             div()
@@ -2014,11 +2022,13 @@ impl SettingsScreen {
             .get(&(self.active, "rateLimitWarning.custom".to_owned()))
             .map(|e| {
                 // RateLimitWarningSection.tsx:77-80: `<label htmlFor>`.
-                Input::new(&e.input)
-                    .aria_label("Custom threshold")
-                    .w(px(80.))
-                    .text_size(px(12.))
-                    .into_any_element()
+                scroll::field(
+                    Input::new(&e.input)
+                        .aria_label("Custom threshold")
+                        .w(px(80.))
+                        .text_size(px(12.)),
+                )
+                .into_any_element()
             })
             .unwrap_or_else(|| div().child("").into_any_element());
         let description = RATE_LIMIT_PRESETS
@@ -2110,11 +2120,13 @@ impl SettingsScreen {
             .get(&(self.active, "contextWarning.custom".to_owned()))
             .map(|e| {
                 // ContextWarningSection.tsx:70-73: `<label htmlFor>`.
-                Input::new(&e.input)
-                    .aria_label("Custom threshold")
-                    .w(px(80.))
-                    .text_size(px(12.))
-                    .into_any_element()
+                scroll::field(
+                    Input::new(&e.input)
+                        .aria_label("Custom threshold")
+                        .w(px(80.))
+                        .text_size(px(12.)),
+                )
+                .into_any_element()
             })
             .unwrap_or_else(|| div().child("").into_any_element());
         let description = CONTEXT_PRESETS
@@ -2703,10 +2715,12 @@ impl SettingsScreen {
             self.editors
                 .get(&(scope, key.to_owned()))
                 .map(|e| {
-                    Input::new(&e.input)
-                        .aria_label(format!("{label} {hint}"))
-                        .text_size(px(12.))
-                        .into_any_element()
+                    scroll::field(
+                        Input::new(&e.input)
+                            .aria_label(format!("{label} {hint}"))
+                            .text_size(px(12.)),
+                    )
+                    .into_any_element()
                 })
                 .unwrap_or_else(|| div().child("").into_any_element())
         };
@@ -2760,7 +2774,7 @@ impl SettingsScreen {
         let text_of = |key: &str, label: &'static str| {
             self.editors
                 .get(&(scope, key.to_owned()))
-                .map(|e| Input::new(&e.input).aria_label(label).text_size(px(12.)))
+                .map(|e| scroll::field(Input::new(&e.input).aria_label(label).text_size(px(12.))))
                 .map(IntoElement::into_any_element)
                 .unwrap_or_else(|| div().child("").into_any_element())
         };
@@ -2829,7 +2843,7 @@ impl SettingsScreen {
         let text_of = |key: &str, label: &'static str| {
             self.editors
                 .get(&(scope, key.to_owned()))
-                .map(|e| Input::new(&e.input).aria_label(label).text_size(px(12.)))
+                .map(|e| scroll::field(Input::new(&e.input).aria_label(label).text_size(px(12.))))
                 .map(IntoElement::into_any_element)
                 .unwrap_or_else(|| div().child("").into_any_element())
         };

@@ -254,7 +254,7 @@ fn a_too_wide_pre_scrolls_sideways_and_still_selects() {
     );
     // `.scroll-thin`'s bar: 8 px along the pane's bottom edge, its height
     // reserved (16 px of padding + 8).
-    let bar = bounds(cx, "ask-preview-scrollbar");
+    let bar = bounds(cx, "ask-preview-scrollbar-x");
     assert!((f32::from(bar.size.height) - 8.).abs() < 0.01, "{bar:?}");
     assert!(
         (f32::from(bar.origin.y + bar.size.height) - f32::from(pane.origin.y + pane.size.height))
@@ -262,6 +262,7 @@ fn a_too_wide_pre_scrolls_sideways_and_still_selects() {
             < 0.5
     );
     assert!((f32::from(bar.size.width) - f32::from(pane.size.width)).abs() < 0.5);
+    assert!(cx.debug_bounds("ask-preview-scrollbar").is_none());
 
     // A horizontal delta (what macOS sends for Shift + wheel too) scrolls
     // the pane, the canvas and its line together.
@@ -313,6 +314,7 @@ fn a_too_wide_pre_scrolls_sideways_and_still_selects() {
     // The other preview fits: the pane neither overflows nor draws its bar.
     pick(cx, &view, 1);
     assert!(cx.debug_bounds("ask-preview-scrollbar").is_none());
+    assert!(cx.debug_bounds("ask-preview-scrollbar-x").is_none());
     let max = cx.read(|cx| view.read(cx).preview_scroll().max_offset());
     assert!(max.x <= px(0.01), "{max:?}");
 }
@@ -352,14 +354,22 @@ fn a_wide_box_or_table_scrolls_and_a_fitting_preview_doesnt() {
     let below = f32::from(canvas.origin.y + canvas.size.height - pane.origin.y - pane.size.height);
     let want = below + 16. + 8.;
     assert!((f32::from(max.y) - want).abs() < 1.0, "{max:?} vs {want}");
+    assert!(cx.debug_bounds("ask-preview-scrollbar").is_some());
+    assert!(cx.debug_bounds("ask-preview-scrollbar-x").is_some());
     pick(cx, &view, 1);
+    // Option 1 does not overflow vertically, so the vertical scrollbar
+    // disappears and the canvas regains its 8 px.
+    let canvas = bounds(cx, "ask-preview-html");
     let table = bounds(cx, "ask-preview-table-0");
     assert!(table.size.width > canvas.size.width, "{table:?}");
     let max = cx.read(|cx| view.read(cx).preview_scroll().max_offset());
     let want = 13. + f32::from(table.size.width) - f32::from(canvas.size.width) - 16.;
     assert!((f32::from(max.x) - want).abs() < 1.0, "{max:?} vs {want}");
+    assert!(cx.debug_bounds("ask-preview-scrollbar").is_none());
+    assert!(cx.debug_bounds("ask-preview-scrollbar-x").is_some());
     pick(cx, &view, 2);
     let max = cx.read(|cx| view.read(cx).preview_scroll().max_offset());
     assert!(max.x <= px(0.01), "{max:?}");
     assert!(cx.debug_bounds("ask-preview-scrollbar").is_none());
+    assert!(cx.debug_bounds("ask-preview-scrollbar-x").is_none());
 }

@@ -1853,3 +1853,88 @@ fn model_picker_overlay_keyboard_navigation_and_escape() {
     assert_eq!(ui.find("ws-form-model-1").selected(), Some(true));
     assert_eq!(ui.find("ws-form-model-inherit").selected(), Some(false));
 }
+
+// ---- U22k2d: the remaining workspaces-ui scroll areas follow Tab's focus ----
+
+/// `DirectoryPicker`'s `dir-picker-list` (`overflow-y-auto`): the last folder
+/// row, below the fold in a short window, scrolls into `dir-picker-list` when
+/// Tab reaches it (U22k2d).
+#[test]
+fn tab_scrolls_the_picker_s_directory_entry_into_the_list() {
+    let mut app = app();
+    let data = FixtureWorkspacesData::demo();
+    for i in 0..16 {
+        data.add_dir(&format!("/Users/demo/folder-{i:02}"));
+    }
+    let mut ui = picker(&mut app, data, Some("/Users/demo"));
+    let root = ui.read(|p| p.focus_handle().clone());
+    ui.cx.update(|window, cx| window.focus(&root, cx));
+    ui.cx.simulate_resize(size(px(1280.), px(520.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("dir-picker-list").unwrap();
+    let id = ui
+        .cx
+        .update(|window, _| probe::all(window))
+        .iter()
+        .filter(|s| {
+            s.path
+                .last()
+                .is_some_and(|id| id.starts_with("dir-picker-entry-"))
+        })
+        .max_by(|a, b| {
+            let top = |s: &probe::Snapshot| f32::from(s.bounds.unwrap().top());
+            top(a).total_cmp(&top(b))
+        })
+        .and_then(|s| s.path.last().cloned())
+        .expect("a directory entry");
+    let row = |ui: &mut Ui<DirectoryPicker, PickerEvent>| ui.find(&id).bounds.unwrap();
+    assert!(row(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, row);
+    assert!(steps > 0);
+}
+
+/// `WelcomeSplash`'s `overflow-y-auto` root: "Open a workspace", below the
+/// fold in a short window, scrolls into `welcome-splash` when Tab reaches it
+/// and activates on Enter (U22k2d).
+#[test]
+fn tab_scrolls_the_welcome_splash_control_into_view() {
+    let mut app = app();
+    let mut ui = welcome(&mut app, false, |_| {});
+    // Give the window a focused control above the target (at full height, so
+    // nothing scrolls yet), then shrink so "Open a workspace" sits below the fold.
+    ui.cx.update(|window, cx| window.focus_next(cx));
+    ui.settle();
+    ui.cx.simulate_resize(size(px(1280.), px(220.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("welcome-splash").unwrap();
+    let btn = |ui: &mut WelcomeUi| ui.find("welcome-create-workspace").bounds.unwrap();
+    assert!(btn(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, btn);
+    assert!(steps > 0);
+    ui.press("enter");
+    assert_eq!(ui.take_events(), [WelcomeEvent::CreateWorkspace]);
+}
+
+/// `WelcomeSplash`'s OAuth code `Input` (wrapped in `scroll::field`): below
+/// the fold in a short window, Tab scrolls it into `welcome-splash` and gives
+/// it the keyboard (U22k2d).
+#[test]
+fn tab_scrolls_the_welcome_oauth_code_field_into_view() {
+    let mut app = app();
+    let mut ui = welcome(&mut app, false, |_| {});
+    ui.click("welcome-login-btn");
+    assert_eq!(phase(&mut ui), (Panel::Code, Phase::WaitingForCode));
+    // Move focus to the last control (at full height, so nothing scrolls yet)
+    // so the next Tab wraps back around to the code input in the short window.
+    ui.tab(4);
+    ui.cx.simulate_resize(size(px(1280.), px(220.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("welcome-splash").unwrap();
+    let frame = |ui: &mut WelcomeUi| ui.cx.debug_bounds("welcome-oauth-code").unwrap();
+    assert!(frame(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, frame);
+    assert!(steps > 0);
+    ui.cx.simulate_input("abc");
+    ui.settle();
+    assert_eq!(ui.read(|w| w.model().code.clone()), "abc");
+}

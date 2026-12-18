@@ -41,7 +41,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, Subscription, Window, div, px,
 };
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
 use claudius_dialog::{Ids, PageDialog, Spec};
 use claudius_select::{self as select, Answer, PageSelect};
 
@@ -822,12 +822,16 @@ impl Render for HooksScreen {
                     .child(types::no_match_message(&p.query)),
             );
         }
+        // A control or field Tab focuses is scrolled into view (U22k2d),
+        // as a browser does in the TS's `overflow-auto` body.
+        let body_scroll = scroll::area_handle("hooks-body-scroll", window, cx);
         let body = div()
             .id("hooks-body")
             .debug_selector(|| "hooks-body".into())
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .scroll_focus_into_view(&body_scroll)
             .child(inner);
         let confirm = self.confirm(cx);
         root.child(header).child(bar).child(body).children(confirm)
@@ -1471,19 +1475,24 @@ impl HooksScreen {
             return div();
         };
         // A `Field`'s `<label>` names its control (page.tsx:797-803).
+        // (Tab's focus scrolls a field's frame into view, U22k2d.)
         let line = |sel: &str, input: &Entity<InputState>, mono: bool, name: &'static str| {
-            input_frame(format!("hook-form-{sel}"), mono, c).child(
-                Input::new(input)
-                    .h(px(28.))
-                    .text_size(px(12.))
-                    .aria_label(name),
+            scroll::field(
+                input_frame(format!("hook-form-{sel}"), mono, c).child(
+                    Input::new(input)
+                        .h(px(28.))
+                        .text_size(px(12.))
+                        .aria_label(name),
+                ),
             )
         };
         let area = |sel: &str, input: &Entity<TextareaState>, mono: bool, name: &'static str| {
             // Tab and Shift-Tab leave the field, as the `<textarea>`s
             // (page.tsx:626, :640, :682; U22i1).
-            tab_leaves(input_frame(format!("hook-form-{sel}"), mono, c))
-                .child(Textarea::new(input).text_size(px(12.)).aria_label(name))
+            scroll::field(
+                tab_leaves(input_frame(format!("hook-form-{sel}"), mono, c))
+                    .child(Textarea::new(input).text_size(px(12.)).aria_label(name)),
+            )
         };
         let code = |s: &str| div().font_family(fonts::MONO).child(s.to_owned());
         let type_field = {

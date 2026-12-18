@@ -41,12 +41,18 @@ impl LiveComposer {
         }
     }
 
-    /// The mounted chat, when it is bound to `session_id`, or rests on it
-    /// (U23: the call wakes it).
+    /// The mounted chat, when it is bound to `session_id`, or rests/wakes
+    /// on it (U23, U23d: the call wakes it or queues on the wake).
     fn chat_for(&self, session_id: &str) -> Option<LiveChat> {
-        self.transcripts.chat().filter(|c| match c.resting() {
-            Some(r) => r.session == session_id,
-            None => c.session_id().as_deref() == Some(session_id),
+        self.transcripts.chat().filter(|c| {
+            let snap = c.snapshot();
+            if let Some(r) = &snap.resting {
+                r.session == session_id
+            } else if let Some(w) = &snap.waking_picture {
+                w.session == session_id
+            } else {
+                snap.state.session_id.as_deref() == Some(session_id)
+            }
         })
     }
 
@@ -191,9 +197,9 @@ struct LivePrompts {
 
 impl LivePrompts {
     fn chat(&self) -> Option<LiveChat> {
-        self.transcripts
-            .chat()
-            .filter(|c| c.session_id().as_deref() == Some(self.session_id.as_str()))
+        self.transcripts.chat().filter(|c| {
+            !c.is_resting() && c.session_id().as_deref() == Some(self.session_id.as_str())
+        })
     }
 
     /// The hook's effect on `[cwd]`: asks for the user settings when the

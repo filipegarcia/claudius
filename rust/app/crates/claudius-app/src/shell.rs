@@ -586,8 +586,12 @@ impl Shell {
         cx.notify();
     }
 
-    /// The prompt cards of a tab, when it was shown recently.
+    /// The prompt cards of a tab, when it was shown recently (none on a
+    /// resting tab, U23d).
     pub fn chat_prompts(&self, tab_id: &str) -> Option<ChatPrompts> {
+        if self.live_chat().is_some_and(|c| c.is_resting()) {
+            return None;
+        }
         self.prompts
             .iter()
             .find(|(id, _)| id == tab_id)
@@ -925,10 +929,11 @@ impl Shell {
         self.chat.as_ref().map(|c| &c.chat)
     }
 
-    /// The live chat bound to `session_id`, for a transcript view.
+    /// The live chat bound to `session_id`, for a transcript view (none
+    /// while resting, U23d).
     pub fn chat_for_session(&self, session_id: &str) -> Option<LiveChat> {
         self.live_chat()
-            .filter(|c| c.session_id().as_deref() == Some(session_id))
+            .filter(|c| !c.is_resting() && c.session_id().as_deref() == Some(session_id))
             .cloned()
     }
 

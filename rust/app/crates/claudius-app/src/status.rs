@@ -91,7 +91,7 @@ impl LiveStatus {
 
 impl StatusTarget for LiveStatus {
     fn read(&self, f: &mut dyn FnMut(&ChatState)) -> bool {
-        let Some(chat) = self.chat() else {
+        let Some(chat) = self.chat().filter(|c| !c.is_resting()) else {
             return false;
         };
         f(&chat.state());
@@ -99,7 +99,7 @@ impl StatusTarget for LiveStatus {
     }
 
     fn act(&self, f: Act) {
-        if let Some(chat) = self.chat() {
+        if let Some(chat) = self.chat().filter(|c| !c.is_resting()) {
             chat.act(move |s, env| f(s, env));
         }
     }
@@ -111,7 +111,7 @@ impl StatusTarget for LiveStatus {
     }
 
     fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
-        match self.chat() {
+        match self.chat().filter(|c| !c.is_resting()) {
             Some(chat) => chat.fetch(req),
             None => closed(),
         }
@@ -191,7 +191,7 @@ pub fn card_shown(shell: &Shell) -> bool {
     let ws = state.active_workspace().map(|w| w.id.as_str());
     shell
         .live_chat()
-        .is_some_and(|l| Some(l.workspace_id()) == ws)
+        .is_some_and(|l| !l.is_resting() && Some(l.workspace_id()) == ws)
         && shell.chat_tab().is_some()
         && state.effective_focus() == FocusLevel::Off
         && shell.rail_view().is_some()

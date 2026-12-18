@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
-use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Ring, Role};
+use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Ring, Role, scroll};
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
 use claudius_overlays::view::frame::Handler;
@@ -415,14 +415,14 @@ impl SettingsScreen {
         {
             let empty = claudius_agent::js::trim(&input.read(cx).value()).is_empty();
             import = import
-                .child(
+                .child(scroll::field(
                     // Tab and Shift-Tab leave the box, as the `<textarea>`
                     // (BackupSection.tsx:200), with no `tab_leaves`: an
                     // auto-grow editor does not take the two keys (U22i1).
                     div()
                         .debug_selector(|| "backup-import-paste-textarea".into())
                         .child(Textarea::new(input).text_size(px(11.))),
-                )
+                ))
                 .child(button(
                     primary(
                         "backup-import-paste-submit",
@@ -677,12 +677,12 @@ impl SettingsScreen {
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(
+                            .child(scroll::field(
                                 div()
                                     .w(px(176.))
                                     .debug_selector(|| "import-collision-rename-input".into())
                                     .child(Input::new(&rename).text_size(px(12.))),
-                            )
+                            ))
                             .child(button(
                                 secondary(
                                     "import-collision-rename",

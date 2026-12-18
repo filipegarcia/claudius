@@ -712,6 +712,7 @@ fn encode_into(nodes: &[A11yNode], in_row: Option<usize>, plan: &mut Plan) -> Ve
                 node.set_label(n.text.clone());
                 node.set_url(url.clone());
                 node.add_action(Action::Click);
+                node.add_action(Action::ShowContextMenu);
                 plan.links
                     .push((plan.nodes.len(), SharedString::from(url.clone())));
             }

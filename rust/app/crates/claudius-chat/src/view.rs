@@ -355,6 +355,9 @@ pub const REMINDER_BODY_MAX_H: f32 = 240.;
 /// The opened compaction summary: `max-h-80` (SystemPill.tsx:431).
 pub const COMPACT_BODY_MAX_H: f32 = 320.;
 
+/// The `!` command output box: `max-h-80` (UserMessage.tsx:372).
+pub const BASH_OUTPUT_MAX_H: f32 = 320.;
+
 /// What the host does with a card's link ([`TranscriptView::set_on_action`]).
 pub type ActionHandler = Box<dyn Fn(&CardAction, &mut Window, &mut App)>;
 
@@ -481,6 +484,9 @@ pub struct TranscriptView {
     spin: working_view::Spin,
     /// The prompts' Copy / Restore files / Rewind here (U27).
     acts: prompt_actions::Acts,
+    /// Whether U27's session-backed row actions (Restore files, Rewind
+    /// here) are active (false on a resting tab, U23d).
+    row_actions_enabled: bool,
     /// The Restore files dialog's focus (the clicked button's, in the TS).
     dialog_focus: FocusHandle,
     on_row_action: Option<RowActionHandler>,
@@ -583,6 +589,7 @@ impl TranscriptView {
             window: None,
             spin: Default::default(),
             acts: Default::default(),
+            row_actions_enabled: true,
             dialog_focus: cx.focus_handle(),
             on_row_action: None,
             row_actions: Vec::new(),
@@ -827,6 +834,15 @@ impl TranscriptView {
     /// Where the rows' own controls go (U27; else they are only recorded).
     pub fn set_on_row_action(&mut self, f: RowActionHandler) {
         self.on_row_action = Some(f);
+    }
+
+    /// Enables or disables U27's session-backed row actions (Restore files,
+    /// Rewind here). Disabled while a tab rests (U23d).
+    pub fn set_row_actions_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.row_actions_enabled != enabled {
+            self.row_actions_enabled = enabled;
+            cx.notify();
+        }
     }
 
     /// The row actions so far, oldest first.
@@ -1493,11 +1509,13 @@ impl TranscriptView {
             Row::Beginning => centered_note(&c, "Beginning of conversation", 0.6),
             Row::System(s) => self.system(&s, &c, cx).py(px(4.)),
             Row::User(u) if pinned.is_some() => div().child(
-                div()
-                    .id(SharedString::from(format!("pinned-flow-{}", u.uuid)))
-                    .max_h(max_pin)
-                    .overflow_y_scroll()
-                    .child(self.user(&u, &c, text, "u", cx).py(px(8.))),
+                thin_scroll_y(
+                    SharedString::from(format!("pinned-flow-{}", u.uuid)),
+                    div()
+                        .max_h(max_pin)
+                        .child(self.user(&u, &c, text, "u", cx).py(px(8.))),
+                )
+                .bar_selector("pinned-flow-scrollbar"),
             ),
             Row::User(u) => self.user(&u, &c, text, "u", cx).py(px(8.)),
             Row::Assistant(m) => self.assistant(&m, &c, text, cx).py(px(8.)),
@@ -1595,6 +1613,8 @@ impl TranscriptView {
                 _ => {}
             }
         }
+        let max_pin = window.viewport_size().height * 0.2;
+        let body = div().max_h(max_pin - px(1.)).px(px(16.)).child(inner);
         Some(
             div()
                 .absolute()
@@ -1604,14 +1624,11 @@ impl TranscriptView {
                 .px(px(16.))
                 .child(
                     div()
-                        .id("sticky-prompt")
+                        .id("sticky-prompt-hover")
                         .debug_selector(|| "sticky-prompt".into())
                         .mx_auto()
                         .w_full()
                         .max_w(col + px(32.))
-                        .max_h(window.viewport_size().height * 0.2)
-                        .overflow_y_scroll()
-                        .px(px(16.))
                         .border_b_1()
                         .border_color(h(c.border))
                         .bg(a(c.background, 90.))
@@ -1628,7 +1645,10 @@ impl TranscriptView {
                         .on_hover(cx.listener(move |this, on: &bool, _, cx| {
                             this.set_hovered(&key, *on, cx)
                         }))
-                        .child(inner),
+                        .child(
+                            thin_scroll_y("sticky-prompt", body)
+                                .bar_selector("sticky-prompt-scrollbar"),
+                        ),
                 )
                 .into_any_element(),
         )
@@ -1823,6 +1843,7 @@ impl TranscriptView {
         div()
             .debug_selector(|| "bash-block".into())
             .my(px(4.))
+            .overflow_hidden()
             .rounded(px(8.))
             .border_1()
             .border_color(a(amber, 30.))
@@ -1863,32 +1884,52 @@ impl TranscriptView {
             )
             .when(open, |d| {
                 let empty = stdout.is_empty() && stderr.is_empty();
+                if empty {
+                    return d.child(
+                        div().px(px(8.)).py(px(4.)).child(
+                            mono(div())
+                                .italic()
+                                .text_color(h(c.muted))
+                                .child("(no output)"),
+                        ),
+                    );
+                }
+                // `max-h-80 overflow-auto px-2 py-1.5 scroll-thin`
+                // (UserMessage.tsx:372). `PreWrapText` keeps an unbreakable
+                // run whole so the box scrolls sideways.
+                let body = div()
+                    .debug_selector(|| "bash-output".into())
+                    .max_h(px(BASH_OUTPUT_MAX_H))
+                    .px(px(8.))
+                    .py(px(6.))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .when(!stdout.is_empty(), |d| {
+                        d.child(
+                            text_px(div(), 12., 18.)
+                                .debug_selector(|| "bash-stdout".into())
+                                .font_family(fonts::MONO)
+                                .flex_none()
+                                .min_w_full()
+                                .text_color(h(c.foreground))
+                                .child(PreWrapText::new(stdout.to_owned())),
+                        )
+                    })
+                    .when(!stderr.is_empty(), |d| {
+                        d.child(
+                            text_px(div(), 12., 18.)
+                                .debug_selector(|| "bash-stderr".into())
+                                .font_family(fonts::MONO)
+                                .flex_none()
+                                .min_w_full()
+                                .text_color(h(step("red-400")))
+                                .child(PreWrapText::new(stderr.to_owned())),
+                        )
+                    });
                 d.child(
-                    div()
-                        .px(px(8.))
-                        .py(px(6.))
-                        .when(!stdout.is_empty(), |d| {
-                            d.child(
-                                mono(div())
-                                    .text_color(h(c.foreground))
-                                    .child(stdout.to_owned()),
-                            )
-                        })
-                        .when(!stderr.is_empty(), |d| {
-                            d.child(
-                                mono(div())
-                                    .text_color(h(step("red-400")))
-                                    .child(stderr.to_owned()),
-                            )
-                        })
-                        .when(empty, |d| {
-                            d.child(
-                                mono(div())
-                                    .italic()
-                                    .text_color(h(c.muted))
-                                    .child("(no output)"),
-                            )
-                        }),
+                    thin_scroll(SharedString::from(format!("bash-output-{uuid}-{n}")), body)
+                        .bar_selector("bash-output-scrollbar"),
                 )
             })
             .into_any_element()

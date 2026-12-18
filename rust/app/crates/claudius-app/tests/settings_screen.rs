@@ -1819,3 +1819,104 @@ fn the_small_selects_fit_their_options() {
         *NewKeyType::ALL.last().unwrap()
     );
 }
+
+// ---- U22k2d: Settings' scroll area follows Tab's focus ----------------------
+
+fn press_key(ui: &mut Ui, key: &'static str) {
+    let keystroke = gpui::Keystroke::parse(key).unwrap();
+    ui.cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    ui.cx.simulate_event(gpui::KeyUpEvent { keystroke });
+    ui.settle();
+}
+
+/// Tab, pressed and released, until what `at` finds has its end at
+/// `area`'s end (or its start at `area`'s start when it is taller than
+/// `area`). Until then it stays below `area`'s end.
+fn tab_until_shown(
+    ui: &mut Ui,
+    area: gpui::Bounds<gpui::Pixels>,
+    at: impl Fn(&mut Ui) -> gpui::Bounds<gpui::Pixels>,
+) -> usize {
+    let mut steps = 0;
+    loop {
+        let b = at(ui);
+        let fits = b.size.height <= area.size.height;
+        if (fits && b.bottom() == area.bottom()) || (!fits && b.top() == area.top()) {
+            return steps;
+        }
+        assert!(
+            b.bottom() > area.bottom(),
+            "step {steps}: above the end? b={b:?} area={area:?}"
+        );
+        assert!(steps < 120, "never came into view: b={b:?} area={area:?}");
+        press_key(ui, "tab");
+        steps += 1;
+    }
+}
+
+/// Settings' `settings-scroll` area follows Tab's focus to an off-screen
+/// control (`other-toggle-customFlag`) and Space toggles it (U22k2d).
+#[test]
+fn tab_scrolls_the_focused_control_into_settings() {
+    let mut app = app();
+    let data = fixture(other_file());
+    let mut ui = open(&mut app, data);
+    ui.query("other");
+    ui.cx.simulate_resize(size(px(1440.), px(220.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("settings-scroll").unwrap();
+    let target = |ui: &mut Ui| ui.cx.debug_bounds("other-toggle-customFlag").unwrap();
+    assert!(target(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, target);
+    assert!(steps > 0);
+    press_key(&mut ui, "space");
+    assert_eq!(ui.draft_key(Scope::User, "customFlag"), Some(json!(false)));
+}
+
+/// Settings' `settings-scroll` area follows Tab's focus to an off-screen
+/// text field (`other-new-key`, wrapped in `scroll::field`) and gives it the
+/// keyboard (U22k2d).
+#[test]
+fn tab_scrolls_the_focused_field_into_settings() {
+    let mut app = app();
+    let data = fixture(other_file());
+    let mut ui = open(&mut app, data);
+    ui.query("other");
+    ui.cx.simulate_resize(size(px(1440.), px(220.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("settings-scroll").unwrap();
+    let frame = |ui: &mut Ui| ui.cx.debug_bounds("other-new-key").unwrap();
+    assert!(frame(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, frame);
+    assert!(steps > 0);
+    ui.cx.simulate_input("myCustomKey");
+    press_key(&mut ui, "enter");
+    assert_eq!(
+        ui.read(|s| s
+            .draft(Scope::User)
+            .and_then(|d| d.get("myCustomKey").cloned())),
+        Some(json!(""))
+    );
+}
+
+/// Settings' "Other" JSON `Textarea` (`other-json-customObj`, wrapped in
+/// `scroll::field`) scrolls into `settings-scroll` when Tab reaches it in a
+/// short window (U22k2d).
+#[test]
+fn tab_scrolls_the_focused_textarea_into_settings() {
+    let mut app = app();
+    let data = fixture(other_file());
+    let mut ui = open(&mut app, data);
+    ui.query("other");
+    ui.cx.simulate_resize(size(px(1440.), px(220.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("settings-scroll").unwrap();
+    let frame = |ui: &mut Ui| ui.cx.debug_bounds("other-json-customObj").unwrap();
+    assert!(frame(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, frame);
+    assert!(steps > 0);
+}

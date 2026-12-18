@@ -30,7 +30,7 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, scroll, tab_leaves};
 
 use super::{EditKind, SettingsScreen, TextEditor, card_plain, catalog_view, field, section_title};
 use crate::ui::{Colors, icon, tooltip};
@@ -408,7 +408,7 @@ impl SettingsScreen {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(
+                    .child(scroll::field(
                         div()
                             .debug_selector(move || selector.clone())
                             .flex_1()
@@ -418,7 +418,7 @@ impl SettingsScreen {
                             .children(input.map(|i| {
                                 Input::new(&i).aria_label(key.clone()).text_size(px(12.))
                             })),
-                    )
+                    ))
                     .child(remove);
                 field(&key, control, c)
             }
@@ -445,7 +445,7 @@ impl SettingsScreen {
                             .flex()
                             .flex_col()
                             .gap(px(4.))
-                            .child(
+                            .child(scroll::field(
                                 // Tab and Shift-Tab leave the field, as the
                                 // `<textarea>` (page.tsx:1646, U22i1).
                                 tab_leaves(div())
@@ -471,7 +471,7 @@ impl SettingsScreen {
                                             .text_size(px(11.))
                                             .line_height(px(20.))
                                     })),
-                            )
+                            ))
                             .children(error.map(|e| {
                                 div()
                                     .debug_selector(move || error_selector.clone())
@@ -558,14 +558,14 @@ impl SettingsScreen {
             .flex_wrap()
             .items_center()
             .gap(px(8.))
-            .child(
+            .child(scroll::field(
                 div()
                     .debug_selector(|| "other-new-key".into())
                     .flex_1()
                     .min_w(px(160.))
                     .font_family(claudius_gpui_theme::fonts::MONO)
                     .children(input.map(|i| Input::new(&i).text_size(px(11.)))),
-            )
+            ))
             .child(types)
             .child(add)
     }

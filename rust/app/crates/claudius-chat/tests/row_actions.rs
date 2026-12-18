@@ -537,6 +537,7 @@ fn restore_files_previews_confirms_and_shows_the_result() {
     assert!(drawn(cx, "restore-files-preview"));
     assert!(drawn(cx, "restore-files-preview-note"));
     assert!(drawn(cx, "restore-files-list"));
+    assert!(!drawn(cx, "restore-files-list-scrollbar"));
 
     click(cx, "restore-confirm");
     assert_eq!(
@@ -589,6 +590,28 @@ fn restore_files_previews_confirms_and_shows_the_result() {
         Some(RewindPhase::Error("session not active".into()))
     );
     click(cx, "restore-close");
+    assert_eq!(phase(&view, cx), None);
+
+    // Many files (> max-h-48 = 192 px): the list caps at 192 px and shows
+    // the thin scrollbar inside its 1 px border.
+    let many: Vec<String> = (0..20).map(|i| format!("\"src/file_{i}.rs\"")).collect();
+    src.reply(
+        200,
+        &format!(
+            r#"{{"result":{{"canRewind":true,"filesChanged":[{}]}}}}"#,
+            many.join(",")
+        ),
+    );
+    hover(&view, cx);
+    click(cx, "restore-files-button");
+    let list = cx.debug_bounds("restore-files-list").unwrap();
+    assert_eq!(list.size.height, px(192.));
+    let bar = cx.debug_bounds("restore-files-list-scrollbar").unwrap();
+    assert_eq!(bar.size, size(px(8.), px(190.)));
+    assert_eq!(bar.right(), list.right() - px(1.));
+    assert_eq!(bar.top(), list.top() + px(1.));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
     assert_eq!(phase(&view, cx), None);
 }
 

@@ -758,3 +758,107 @@ fn tab_laps_the_ring_both_ways_through_the_agent_s_textarea() {
 fn tab_laps_the_ring_both_ways_through_the_arguments_textarea() {
     laps_both_ways("mcp_tool");
 }
+
+// ---- U22k2d: the page's scroll area follows Tab's focus ---------------------
+
+/// Tab, pressed and released, until what `at` finds has its end at
+/// `area`'s end: how many it took. Until then it stays below the area.
+fn tab_until_shown(
+    ui: &mut Ui,
+    area: gpui::Bounds<gpui::Pixels>,
+    at: impl Fn(&mut Ui) -> gpui::Bounds<gpui::Pixels>,
+) -> usize {
+    let mut steps = 0;
+    loop {
+        let b = at(ui);
+        if b.bottom() == area.bottom() {
+            return steps;
+        }
+        assert!(b.bottom() > area.bottom(), "step {steps}: above the end?");
+        assert!(steps < 120, "never came into view");
+        ui.press("tab");
+        steps += 1;
+    }
+}
+
+/// page.tsx's `overflow-auto` body: the last event row, below the fold,
+/// comes into view by its end when Tab reaches it, and is the row Enter
+/// then opens.
+#[test]
+fn tab_scrolls_the_focused_row_into_the_page() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    ui.cx.simulate_resize(size(px(1280.), px(240.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("hooks-body").unwrap();
+    let id = ui
+        .cx
+        .update(|window, _| probe::all(window))
+        .iter()
+        .filter(|s| {
+            s.path
+                .last()
+                .is_some_and(|id| id.starts_with("hook-event-"))
+        })
+        .max_by(|a, b| {
+            let top = |s: &probe::Snapshot| f32::from(s.bounds.unwrap().top());
+            top(a).total_cmp(&top(b))
+        })
+        .and_then(|s| s.path.last().cloned())
+        .expect("an event row");
+    let row = |ui: &mut Ui| ui.find(&id).bounds.unwrap();
+    assert!(row(&mut ui).top() > area.bottom(), "below the fold");
+    assert_eq!(ui.find(&id).expanded(), Some(false));
+    let steps = tab_until_shown(&mut ui, area, row);
+    assert!(steps > 0);
+    ui.press("enter");
+    assert_eq!(ui.find(&id).expanded(), Some(true), "the row Tab focused");
+}
+
+/// The add form's "Timeout (seconds)" (a single-line `Input` in its frame,
+/// U22k2d): below the fold in a short window, Tab scrolls it into
+/// `hooks-body` and gives it the keyboard.
+#[test]
+fn tab_scrolls_the_focused_single_line_field_into_the_page() {
+    let mut app = app();
+    let mut ui = with_form(&mut app, "command");
+    ui.cx.simulate_resize(size(px(1280.), px(260.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("hooks-body").unwrap();
+    let frame = |ui: &mut Ui| ui.cx.debug_bounds("hook-form-timeout").unwrap();
+    assert!(frame(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, frame);
+    assert!(steps > 0);
+    ui.cx.simulate_input("9");
+    ui.settle();
+    let screen = ui.screen.clone();
+    let texts = ui.cx.read(|cx| screen.read(cx).texts(cx));
+    assert!(
+        texts.timeout.ends_with('9'),
+        "the field Tab focused: {texts:?}"
+    );
+}
+
+/// The add form's "Headers (JSON)" (a `Textarea` in its frame, U22k2d):
+/// below the fold in a short window, Tab scrolls it into `hooks-body` and
+/// gives it the keyboard.
+#[test]
+fn tab_scrolls_the_focused_textarea_into_the_page() {
+    let mut app = app();
+    let mut ui = with_form(&mut app, "http");
+    ui.cx.simulate_resize(size(px(1280.), px(260.)));
+    ui.settle();
+    let area = ui.cx.debug_bounds("hooks-body").unwrap();
+    let frame = |ui: &mut Ui| ui.cx.debug_bounds("hook-form-headers").unwrap();
+    assert!(frame(&mut ui).top() > area.bottom(), "below the fold");
+    let steps = tab_until_shown(&mut ui, area, frame);
+    assert!(steps > 0);
+    ui.cx.simulate_input("x");
+    ui.settle();
+    let screen = ui.screen.clone();
+    let texts = ui.cx.read(|cx| screen.read(cx).texts(cx));
+    assert!(
+        texts.headers.ends_with('x'),
+        "the textarea Tab focused: {texts:?}"
+    );
+}

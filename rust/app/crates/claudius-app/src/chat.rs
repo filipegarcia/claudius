@@ -110,6 +110,9 @@ pub struct ChatSnapshot {
     /// Set while the chat rests on a restored tab (U23, see the module
     /// docs): `state` is then the unmounted machine's.
     pub resting: Option<Resting>,
+    /// The resting picture kept visible between waking a resting tab and
+    /// the live machine binding and finishing its initial replay (U23d).
+    pub waking_picture: Option<Resting>,
 }
 
 /// What a resting chat shows (U23): the tab's session, and its transcript
@@ -321,6 +324,7 @@ impl LiveChat {
                 session,
                 transcript: None,
             }),
+            waking_picture: None,
         });
         let (tx, rx) = mpsc::unbounded_channel();
         let (ui_tx, ui_rx) = unbounded();
@@ -584,6 +588,21 @@ fn boot_settled(state: &ChatState) -> bool {
     state.session_id.as_deref().is_some_and(|s| !s.is_empty()) || state.create_error.is_some()
 }
 
+/// Whether the live machine has taken over from the waking tab's resting
+/// picture (U23d): boot failed, bound to a different session (e.g. skipped
+/// by the crash-loop guard), or bound to `session` and finished its initial
+/// replay.
+pub(crate) fn wake_picture_done(state: &ChatState, session: &str) -> bool {
+    if state.create_error.is_some() {
+        return true;
+    }
+    match state.session_id.as_deref() {
+        Some(id) if !id.is_empty() && id != session => true,
+        Some(id) if id == session => !state.replaying,
+        _ => false,
+    }
+}
+
 /// The chat's task: mount (or rest, U23), then act on calls and run the
 /// driver until the handles are gone, then unmount.
 #[allow(clippy::too_many_arguments)]
@@ -633,20 +652,27 @@ async fn host(
             None
         }
     };
+    // The resting picture kept visible while waking until the live replay
+    // binds (U23d).
+    let mut waking_picture: Option<Resting> = None;
     // The page's own calls while resting, for the mount.
     let mut observed: Vec<ActFn> = Vec::new();
     // The acts that woke the chat (and any after), until its boot binds.
     let mut held: VecDeque<(u64, ActFn)> = VecDeque::new();
     let mut applied = 0;
     // A shallow copy: the messages stay shared until the machine writes one.
-    let publish = |driver: &Driver<AppEnv>, applied: u64, resting: &Option<Resting>| {
+    let publish = |driver: &Driver<AppEnv>,
+                   applied: u64,
+                   resting: &Option<Resting>,
+                   waking_picture: &Option<Resting>| {
         snap_tx.send_replace(ChatSnapshot {
             state: Arc::new(driver.state.clone()),
             applied,
             resting: resting.clone(),
+            waking_picture: waking_picture.clone(),
         });
     };
-    publish(&driver, applied, &resting);
+    publish(&driver, applied, &resting, &waking_picture);
     let mut due: Option<tokio::time::Instant> = None;
     loop {
         let busy = resting.is_none() && driver.busy();
@@ -659,6 +685,7 @@ async fn host(
                         applied = seq;
                     }
                     Call::RestOn(session) => {
+                        waking_picture = None;
                         if let Some(r) = resting.as_mut() {
                             if r.session != session {
                                 load_picture(&transport, session.clone(), tab_id.clone(), &pic_tx);
@@ -684,7 +711,8 @@ async fn host(
                         applied = seq;
                     }
                     Call::SwitchTo(session) => {
-                        if resting.take().is_some() {
+                        if let Some(r) = resting.take() {
+                            waking_picture = (r.session == session).then_some(r);
                             let query = format!("session={}", encode_component(&session));
                             mount(&mut driver, &wake_href(&href, &query));
                             for f in observed.drain(..) {
@@ -692,16 +720,19 @@ async fn host(
                             }
                             applied = seq;
                         } else if !held.is_empty() {
+                            waking_picture = None;
                             held.push_back((
                                 seq,
                                 Box::new(move |s, env| s.switch_session(&session, env)),
                             ));
                         } else {
+                            waking_picture = None;
                             driver.act(move |s, env| s.switch_session(&session, env));
                             applied = seq;
                         }
                     }
                     Call::Fresh => {
+                        waking_picture = None;
                         if resting.take().is_some() {
                             mount(&mut driver, &wake_href(&href, "new=1"));
                             for f in observed.drain(..) {
@@ -715,6 +746,7 @@ async fn host(
                     Call::Act(f) => {
                         if let Some(r) = resting.take() {
                             let query = format!("session={}", encode_component(&r.session));
+                            waking_picture = Some(r);
                             mount(&mut driver, &wake_href(&href, &query));
                             for f in observed.drain(..) {
                                 driver.act(f);
@@ -734,10 +766,12 @@ async fn host(
             Some((session, picture)) = pic_rx.recv() => {
                 if let Some(r) = resting.as_mut().filter(|r| r.session == session) {
                     r.transcript = Some(picture);
+                } else if let Some(w) = waking_picture.as_mut().filter(|w| w.session == session) {
+                    w.transcript = Some(picture);
                 }
             }
             _ = tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)), if due.is_some() => {
-                publish(&driver, applied, &resting);
+                publish(&driver, applied, &resting, &waking_picture);
                 due = None;
                 continue;
             }
@@ -748,6 +782,11 @@ async fn host(
                 applied = seq;
             }
         }
+        if let Some(w) = &waking_picture
+            && wake_picture_done(&driver.state, &w.session)
+        {
+            waking_picture = None;
+        }
         if due.is_none() {
             due = Some(tokio::time::Instant::now() + PUBLISH_EVERY);
         }
@@ -755,7 +794,7 @@ async fn host(
     if resting.is_none() {
         driver.act(|s, _| s.unmount());
     }
-    publish(&driver, applied, &resting);
+    publish(&driver, applied, &resting, &waking_picture);
 }
 
 #[cfg(test)]
@@ -775,6 +814,7 @@ mod tests {
             state: Arc::new(state),
             applied,
             resting: None,
+            waking_picture: None,
         }
     }
 
@@ -854,5 +894,27 @@ mod tests {
                     .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
             );
         }
+    }
+
+    #[test]
+    fn wake_picture_stays_until_the_live_replay_binds() {
+        let mut st = ChatState::new("tab-0");
+        // Unbound: keep the resting picture.
+        assert!(!super::wake_picture_done(&st, "s1"));
+        // Bound to s1, still replaying: keep the resting picture.
+        st.session_id = Some("s1".into());
+        st.replaying = true;
+        assert!(!super::wake_picture_done(&st, "s1"));
+        // Replay done on s1: live transcript takes over.
+        st.replaying = false;
+        assert!(super::wake_picture_done(&st, "s1"));
+        // Bound to a different session (e.g. skipped boot): release immediately.
+        st.session_id = Some("s2".into());
+        st.replaying = true;
+        assert!(super::wake_picture_done(&st, "s1"));
+        // Create error before binding: release so the error shows.
+        let mut err = ChatState::new("tab-1");
+        err.create_error = Some("boom".into());
+        assert!(super::wake_picture_done(&err, "s1"));
     }
 }

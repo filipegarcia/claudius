@@ -22,12 +22,12 @@ use claudius_chat::fixture::{DEMO_START_MS, EventLine, FixtureTranscripts};
 use claudius_chat::rows::{Pill, Row};
 use claudius_chat::script::Script;
 use claudius_chat::verbose::Verbose;
-use claudius_chat::view::{COMPACT_BODY_MAX_H, REMINDER_BODY_MAX_H};
+use claudius_chat::view::{BASH_OUTPUT_MAX_H, COMPACT_BODY_MAX_H, REMINDER_BODY_MAX_H};
 use claudius_gpui_theme::ThemeName;
 use claudius_gpui_theme::thin_scroll::THIN_PX;
 use gpui::{
-    Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
-    TestDispatcher, TouchPhase, VisualTestContext, point, px, size,
+    Bounds, Entity, FollowMode, ListOffset, Modifiers, Pixels, ScrollDelta, ScrollEvent,
+    ScrollSource, TestAppContext, TestDispatcher, TouchPhase, VisualTestContext, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -458,4 +458,133 @@ fn nested_scroll_box_reaches_its_end_and_only_chains_after_the_end() {
         bounds(cx, "reminder-body").origin.y < box_before.origin.y,
         "transcript scrolls down once the nested box is already at its end"
     );
+}
+
+fn bang(command: &str, stdout: &str, stderr: &str) -> Vec<EventLine> {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user(&format!(
+        "<bash-input>{command}</bash-input><bash-stdout>{stdout}</bash-stdout><bash-stderr>{stderr}</bash-stderr>"
+    ));
+    s.lines()
+}
+
+#[test]
+fn bang_command_output_stops_at_max_h_80_and_scrolls_thin() {
+    assert_eq!(BASH_OUTPUT_MAX_H, 320.);
+
+    // Tall output: stops at max-h-80 and shows the vertical thin scrollbar.
+    {
+        let mut app = app();
+        let (_, cx) = open(&mut app, &bang("seq 1 40", &lines(40), ""));
+        let out = bounds(cx, "bash-output");
+        assert_eq!(out.size.height, px(BASH_OUTPUT_MAX_H));
+        let bar = bounds(cx, "bash-output-scrollbar");
+        assert_eq!(bar.size, size(px(THIN_PX), px(BASH_OUTPUT_MAX_H)));
+        assert_eq!((bar.top(), bar.right()), (out.top(), out.right()));
+        assert!(!drawn(cx, "bash-output-scrollbar-x"));
+    }
+
+    // Tall output with an unbreakable wide line: both strips, empty corner.
+    {
+        let mut app = app();
+        let wide = format!("{}\n{}", "x".repeat(400), lines(40));
+        let (_, cx) = open(&mut app, &bang("wide", &wide, ""));
+        let out = bounds(cx, "bash-output");
+        assert_eq!(out.size.height, px(BASH_OUTPUT_MAX_H));
+        let bar = bounds(cx, "bash-output-scrollbar");
+        let bar_x = bounds(cx, "bash-output-scrollbar-x");
+        assert_eq!(bar.size, size(px(THIN_PX), px(BASH_OUTPUT_MAX_H - THIN_PX)));
+        assert_eq!((bar.top(), bar.right()), (out.top(), out.right()));
+        assert_eq!(bar_x.size, size(out.size.width - px(THIN_PX), px(THIN_PX)));
+        assert_eq!((bar_x.left(), bar_x.bottom()), (out.left(), out.bottom()));
+    }
+
+    // Fitting output: no scrollbars.
+    {
+        let mut app = app();
+        let (_, cx) = open(&mut app, &bang("echo ok", "ok", ""));
+        assert!(bounds(cx, "bash-output").size.height < px(BASH_OUTPUT_MAX_H));
+        assert!(!drawn(cx, "bash-output-scrollbar"));
+        assert!(!drawn(cx, "bash-output-scrollbar-x"));
+    }
+
+    // Empty output `(no output)`: no scrollbars.
+    {
+        let mut app = app();
+        let (_, cx) = open(&mut app, &bang("true", "", ""));
+        assert!(!drawn(cx, "bash-output"));
+        assert!(!drawn(cx, "bash-output-scrollbar"));
+        assert!(!drawn(cx, "bash-output-scrollbar-x"));
+    }
+}
+
+#[test]
+fn sticky_prompt_and_pinned_flow_scroll_thin_past_20vh() {
+    // Long latest prompt (> 20vh of 800 px = 160 px): shows thin scrollbar
+    // both when stuck at the top and when scrolled back into the flow.
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    let long: String = (0..60)
+        .map(|i| format!("Line {i} of the prompt.\n"))
+        .collect();
+    s.user(&long);
+    let reply: String = (0..80).map(|i| format!("{i}. a step\n")).collect();
+    s.text("msg_L", &reply);
+
+    {
+        let mut app = app();
+        let (view, cx) = open(&mut app, &s.lines());
+        cx.simulate_resize(size(px(1000.), px(800.)));
+        settle(cx);
+
+        let sticky = bounds(cx, "sticky-prompt");
+        assert_eq!(sticky.size.height, px(160.));
+        let bar = bounds(cx, "sticky-prompt-scrollbar");
+        assert_eq!(bar.size, size(px(THIN_PX), px(159.)));
+        assert_eq!((bar.top(), bar.right()), (sticky.top(), sticky.right()));
+        assert!(!drawn(cx, "pinned-flow-scrollbar"));
+
+        // Scroll to the top so the prompt sits in the flow instead of stuck.
+        cx.update(|_, cx| {
+            view.update(cx, |v, _| {
+                v.list_state().set_follow_mode(FollowMode::Normal);
+                v.list_state().scroll_to(ListOffset {
+                    item_ix: 0,
+                    offset_in_item: px(0.),
+                });
+            });
+        });
+        settle(cx);
+        assert!(!drawn(cx, "sticky-prompt"));
+        let flow_bar = bounds(cx, "pinned-flow-scrollbar");
+        assert_eq!(flow_bar.size, size(px(THIN_PX), px(160.)));
+    }
+
+    // Short latest prompt: neither strip is drawn.
+    {
+        let mut s2 = Script::new("s", DEMO_START_MS);
+        s2.ready().replay_done();
+        s2.user("Short prompt.");
+        s2.text("msg_S", &reply);
+        let mut app = app();
+        let (view, cx) = open(&mut app, &s2.lines());
+        cx.simulate_resize(size(px(1000.), px(800.)));
+        settle(cx);
+        assert!(drawn(cx, "sticky-prompt"));
+        assert!(!drawn(cx, "sticky-prompt-scrollbar"));
+        cx.update(|_, cx| {
+            view.update(cx, |v, _| {
+                v.list_state().set_follow_mode(FollowMode::Normal);
+                v.list_state().scroll_to(ListOffset {
+                    item_ix: 0,
+                    offset_in_item: px(0.),
+                });
+            });
+        });
+        settle(cx);
+        assert!(!drawn(cx, "sticky-prompt"));
+        assert!(drawn(cx, "pinned-flow"));
+        assert!(!drawn(cx, "pinned-flow-scrollbar"));
+    }
 }

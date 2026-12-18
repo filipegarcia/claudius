@@ -122,12 +122,16 @@ impl Shell {
         cx.notify();
     }
 
-    /// The mounted chat's session (`session.sessionId`): the live chat's,
-    /// else the chat route's bound tab.
+    /// The mounted chat's session (`session.sessionId`): the live chat's
+    /// (none while resting, so `/context` and `/skills` don't resume the
+    /// session server-side through `get_or_resume` outside the chat, U23d),
+    /// else the chat route's bound tab (fixture mode).
     fn overlay_session(&self) -> Option<String> {
-        self.live_chat()
-            .and_then(|c| c.session_id())
-            .or_else(|| self.chat_tab())
+        match self.live_chat() {
+            Some(c) if c.is_resting() => None,
+            Some(c) => c.session_id(),
+            None => self.chat_tab(),
+        }
     }
 
     /// `diffRefreshToken(session.recentEdits)`.

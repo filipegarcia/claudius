@@ -22,7 +22,7 @@ use gpui_kit::{
 };
 use serde_json::{Map, Value};
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, scroll};
 
 use super::{EditKind, SettingsScreen, card_plain, section_title};
 use crate::ui::Colors;
@@ -203,11 +203,13 @@ fn input_of(screen: &SettingsScreen, scope: Scope, key: &str) -> AnyElement {
         .editors
         .get(&(scope, key.to_owned()))
         .map(|e| {
-            div()
-                .w_full()
-                .debug_selector(move || selector.clone())
-                .child(Input::new(&e.input).text_size(px(12.)))
-                .into_any_element()
+            scroll::field(
+                div()
+                    .w_full()
+                    .debug_selector(move || selector.clone())
+                    .child(Input::new(&e.input).text_size(px(12.))),
+            )
+            .into_any_element()
         })
         .unwrap_or_else(|| div().into_any_element())
 }

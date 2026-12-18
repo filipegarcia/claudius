@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role, scroll, tab_leaves};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::frame::FrameProps;
 use claudius_overlays::{Dismiss, Overlay};
@@ -841,7 +841,7 @@ impl Render for WorkspaceForm {
 }
 
 impl WorkspaceForm {
-    fn fields(&self, c: &Colors, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn fields(&self, c: &Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.model;
         let (muted, fg, panel, panel_2) = (h(c.muted), h(c.foreground), h(c.panel), h(c.panel_2));
         let root_row = div()
@@ -938,7 +938,9 @@ impl WorkspaceForm {
                 this.on_model_trigger_click(ev, window, cx);
             }))
             .a11y();
-        let model_picker = m.show_model_picker.then(|| self.model_picker(c, cx));
+        let model_picker = m
+            .show_model_picker
+            .then(|| self.model_picker(c, window, cx));
         let mode_row = self.form_select(FormSelect::Mode, cx);
         let agent_row = self.form_select(FormSelect::Agent, cx);
         let advanced_toggle = hit("ws-form-advanced")
@@ -1010,7 +1012,8 @@ impl WorkspaceForm {
 
     /// The floating `ModelPicker` overlay (`WorkspaceForm.tsx:804-820`,
     /// `ModelPicker.tsx`: `source="global"`, `showInherit`).
-    fn model_picker(&self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn model_picker(&self, c: &Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let picker_scroll = scroll::area_handle("ws-model-picker-scroll", window, cx);
         let (muted, fg, panel_2, accent) = (h(c.muted), h(c.foreground), h(c.panel_2), h(c.accent));
         let mut panel = tag(div(), "model-picker-panel")
             .id("model-picker-panel")
@@ -1268,6 +1271,8 @@ impl WorkspaceForm {
             panel = panel.child(more);
         }
 
+        // A control Tab focuses is scrolled into view (U22k2d), as a browser
+        // does in ModelPicker.tsx's `overflow-y-auto` panel.
         deferred(
             panel
                 .on_mouse_down_out(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
@@ -1276,7 +1281,7 @@ impl WorkspaceForm {
                         this.close_model_picker(cx);
                     }
                 }))
-                .a11y(),
+                .scroll_focus_into_view(&picker_scroll),
         )
         .with_priority(1)
         .into_any_element()

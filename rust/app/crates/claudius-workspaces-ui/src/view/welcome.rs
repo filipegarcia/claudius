@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::ThemeName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -288,25 +288,28 @@ impl WelcomeScreen {
             (h(c.muted), h(c.foreground), h(c.accent), h(c.background));
         let busy = self.model.busy;
         let can_confirm = self.model.can_confirm();
+        // (Tab's focus scrolls the code field's frame into view, U22k2d.)
         let field = match &self.code {
-            Some((i, _)) => tag(div(), "welcome-oauth-code")
-                .flex_1()
-                .min_w_0()
-                .rounded(px(6.))
-                .border_1()
-                // `focus:ring-1 focus:ring-[var(--accent)]`, on the border.
-                .border_color(if focused { accent } else { h(c.border) })
-                .bg(h(c.panel_2))
-                // `px-3 py-1.5 text-sm` (the input's own padding, replaced).
-                .child(
-                    Input::new(i)
-                        .appearance(false)
-                        .px(px(12.))
-                        .py(px(6.))
-                        .h(px(32.))
-                        .text_size(px(14.)),
-                )
-                .into_any_element(),
+            Some((i, _)) => scroll::field(
+                tag(div(), "welcome-oauth-code")
+                    .flex_1()
+                    .min_w_0()
+                    .rounded(px(6.))
+                    .border_1()
+                    // `focus:ring-1 focus:ring-[var(--accent)]`, on the border.
+                    .border_color(if focused { accent } else { h(c.border) })
+                    .bg(h(c.panel_2))
+                    // `px-3 py-1.5 text-sm` (the input's own padding, replaced).
+                    .child(
+                        Input::new(i)
+                            .appearance(false)
+                            .px(px(12.))
+                            .py(px(6.))
+                            .h(px(32.))
+                            .text_size(px(14.)),
+                    ),
+            )
+            .into_any_element(),
             None => div().flex_1().into_any_element(),
         };
         panel_frame("welcome-oauth", c)
@@ -566,6 +569,9 @@ impl Render for WelcomeScreen {
             .child(list.text_align(gpui_kit::TextAlign::Left))
             .children(panel)
             .child(actions);
+        // A control or field Tab focuses is scrolled into view (U22k2d),
+        // as a browser does in WelcomeSplash.tsx's `overflow-y-auto` root.
+        let splash_scroll = scroll::area_handle("welcome-splash-scroll", window, cx);
         div()
             .id("welcome-splash")
             .debug_selector(|| "welcome-splash".into())
@@ -578,6 +584,7 @@ impl Render for WelcomeScreen {
             .p(px(32.))
             .bg(h(c.background))
             .text_color(fg)
+            .scroll_focus_into_view(&splash_scroll)
             .child(column)
     }
 }

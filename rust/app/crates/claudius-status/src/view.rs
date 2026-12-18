@@ -550,6 +550,9 @@ impl StatusLineView {
         anchor: Option<PickerAnchor>,
         cx: &mut Context<Self>,
     ) {
+        if self.props.is_none() {
+            return;
+        }
         if self.open == Some(popup) {
             self.open = None;
             self.closed(popup);
@@ -795,6 +798,11 @@ impl StatusLineView {
             };
         }
         self.props = next;
+        if self.props.is_none()
+            && let Some(was) = self.open.take()
+        {
+            self.closed(was);
+        }
         // `startCompaction`'s completion effect.
         if self.compaction.observe(turn) {
             self.compact_timer = None;

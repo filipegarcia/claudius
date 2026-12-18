@@ -7,7 +7,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role, scroll};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
@@ -384,10 +384,11 @@ impl DirectoryPicker {
     }
 
     /// Loading, the error, the empty note, the create row, the entries.
-    fn listing(&self, c: &Colors, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn listing(&self, c: &Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.model;
         let (muted, panel_2) = (h(c.muted), h(c.panel_2));
         let vh = f32::from(window.viewport_size().height);
+        let list_scroll = scroll::area_handle("dir-picker-list-scroll", window, cx);
         let mut list = div()
             .id("dir-picker-list")
             .debug_selector(|| "dir-picker-list".into())
@@ -566,7 +567,9 @@ impl DirectoryPicker {
             }
             list = list.child(row);
         }
-        list.into_any_element()
+        // A control or field Tab focuses is scrolled into view (U22k2d),
+        // as a browser does in DirectoryPicker.tsx's `overflow-y-auto` list.
+        list.scroll_focus_into_view(&list_scroll).into_any_element()
     }
 
     fn footer(&self, c: &Colors, cx: &mut Context<Self>) -> AnyElement {

@@ -51,6 +51,7 @@ pub struct ThinScroll {
     body: Div,
     border: f32,
     bar_selector: Option<SharedString>,
+    handle: Option<ScrollHandle>,
     /// `overflow-auto`: the box scrolls sideways too.
     sideways: bool,
 }
@@ -70,6 +71,7 @@ pub fn thin_scroll_y(id: impl Into<ElementId>, body: Div) -> ThinScroll {
         body,
         border: 0.,
         bar_selector: None,
+        handle: None,
         sideways: false,
     }
 }
@@ -111,6 +113,13 @@ impl ThinScroll {
     /// box scrolls.
     pub fn bar_selector(mut self, selector: impl Into<SharedString>) -> Self {
         self.bar_selector = Some(selector.into());
+        self
+    }
+
+    /// Uses `handle` instead of a keyed handle owned by `ThinScroll` (when
+    /// the caller needs to read or drive the scroll offset itself).
+    pub fn handle(mut self, handle: ScrollHandle) -> Self {
+        self.handle = Some(handle);
         self
     }
 }
@@ -193,12 +202,15 @@ fn thin_bar(bar: Scrollbar, id: ElementId, thumb: Hsla, hover: Hsla) -> Scrollba
 
 impl RenderOnce for ThinScroll {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let handle = window
-            .use_keyed_state((self.id.clone(), "thin-scroll"), cx, |_, _| {
-                ScrollHandle::default()
-            })
-            .read(cx)
-            .clone();
+        let handle = match self.handle {
+            Some(handle) => handle,
+            None => window
+                .use_keyed_state((self.id.clone(), "thin-scroll"), cx, |_, _| {
+                    ScrollHandle::default()
+                })
+                .read(cx)
+                .clone(),
+        };
         let sideways = self.sideways;
         let scrolls = overflows(&handle, sideways);
         let (down, across) = scrolls;

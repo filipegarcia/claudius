@@ -77,7 +77,8 @@ pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Co
         .as_deref()
         .and_then(|id| state.workspaces().iter().find(|w| w.id == id))
         .is_some_and(|w| has_default_mode(&w.extra));
-    let (session, plan) = match shell.live_chat() {
+    let live = shell.live_chat().is_none_or(|c| !c.is_resting());
+    let (session, plan) = match shell.live_chat().filter(|c| !c.is_resting()) {
         Some(chat) => {
             let s = chat.state();
             let plan = s.permission_mode.as_ref().and_then(Value::as_str) == Some("plan");
@@ -93,7 +94,10 @@ pub(crate) fn sync(shell: &mut Shell, view: &Entity<TranscriptView>, cx: &mut Co
         last_shown_at: tips::read_last_shown(shell.store.get(tips::LAST_SHOWN_KEY)),
         dismissed: tips::read_dismissals(shell.store.get(tips::DISMISSALS_KEY)),
     };
-    view.update(cx, |v, cx| v.set_tip_context(ctx, cx));
+    view.update(cx, |v, cx| {
+        v.set_tip_context(ctx, cx);
+        v.set_row_actions_enabled(live, cx);
+    });
 }
 
 /// Where a tab's row actions go. The shell's part runs after the view's
@@ -106,6 +110,9 @@ pub(crate) fn on_row_action(shell: WeakEntity<Shell>) -> RowActionHandler {
                 let Some(window) = window else { return };
                 window.defer(cx, move |window, cx| {
                     let _ = shell.update(cx, |s, cx| {
+                        if s.live_chat().is_some_and(|c| c.is_resting()) {
+                            return;
+                        }
                         if let Some(c) = s.composer() {
                             c.update(cx, |c, cx| c.send_from_page(&cmd, window, cx));
                         }
@@ -114,6 +121,9 @@ pub(crate) fn on_row_action(shell: WeakEntity<Shell>) -> RowActionHandler {
             }
             RowAction::DismissTip(id) => cx.defer(move |cx| {
                 let _ = shell.update(cx, |s, cx| {
+                    if s.live_chat().is_some_and(|c| c.is_resting()) {
+                        return;
+                    }
                     let key = tips::DISMISSALS_KEY;
                     match tips::dismissed_with(s.store.get(key), &id) {
                         Some(v) => s.store.set(key, &v),
@@ -124,6 +134,9 @@ pub(crate) fn on_row_action(shell: WeakEntity<Shell>) -> RowActionHandler {
             }),
             RowAction::TipShown { id, startup_count } => cx.defer(move |cx| {
                 let _ = shell.update(cx, |s, cx| {
+                    if s.live_chat().is_some_and(|c| c.is_resting()) {
+                        return;
+                    }
                     let key = tips::LAST_SHOWN_KEY;
                     if let Some(v) = tips::record_shown(s.store.get(key), &id, startup_count) {
                         s.store.set(key, &v);
@@ -132,10 +145,19 @@ pub(crate) fn on_row_action(shell: WeakEntity<Shell>) -> RowActionHandler {
                 });
             }),
             RowAction::OpenUrl(url) => {
+                if shell
+                    .read_with(cx, |s, _| s.live_chat().is_some_and(|c| c.is_resting()))
+                    .unwrap_or(false)
+                {
+                    return;
+                }
                 crate::link_target::open(&url, cx);
             }
             RowAction::Navigate(href) => cx.defer(move |cx| {
                 let _ = shell.update(cx, |s, cx| {
+                    if s.live_chat().is_some_and(|c| c.is_resting()) {
+                        return;
+                    }
                     // `router.push("/?session=<id>")` leaves the chat page
                     // for the root, which sends it back to the workspace:
                     // the chat mounts anew and boots from the URL, as the
@@ -149,6 +171,9 @@ pub(crate) fn on_row_action(shell: WeakEntity<Shell>) -> RowActionHandler {
             }),
             RowAction::Toast(text) => cx.defer(move |cx| {
                 let _ = shell.update(cx, |s, cx| {
+                    if s.live_chat().is_some_and(|c| c.is_resting()) {
+                        return;
+                    }
                     if let Some(c) = s.composer() {
                         c.update(cx, |c, cx| c.show_toast(text, cx));
                     }

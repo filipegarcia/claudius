@@ -20,6 +20,7 @@ use std::time::Duration;
 use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Ring, Role as AxRole};
 use claudius_client::effect::{FetchOutcome, FetchRequest};
 use claudius_gpui_theme::fonts;
+use claudius_gpui_theme::thin_scroll::thin_scroll_y;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnchoredPositionMode, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId,
@@ -212,6 +213,9 @@ impl TranscriptView {
     /// there's nothing to fork; else the fork's id opens it
     /// ([`RowAction::Navigate`]) and a failure is the chat's toast.
     pub fn fork_at(&mut self, uuid: &str, cx: &mut Context<Self>) {
+        if !self.row_actions_enabled {
+            return;
+        }
         let Some(session) = self.acts.session.clone() else {
             return;
         };
@@ -239,6 +243,9 @@ impl TranscriptView {
 
     /// Restore files: the dry run (`startPreview`).
     pub fn restore_files(&mut self, uuid: &str, cx: &mut Context<Self>) {
+        if !self.row_actions_enabled {
+            return;
+        }
         let Some(session) = self.acts.session.clone() else {
             return;
         };
@@ -353,7 +360,7 @@ impl TranscriptView {
         if let Some(stamp) = self.stamp(u.created_at) {
             el = el.child(self.stamp_el(&row_key, stamp, "user-stamp"));
         }
-        if u.actions && self.acts.session.is_some() {
+        if u.actions && self.row_actions_enabled && self.acts.session.is_some() {
             let loading = self
                 .acts
                 .rewind
@@ -590,16 +597,8 @@ fn file_stat(r: &RewindResult, c: &Colors) -> Div {
                 .child(format!("-{}", n(d)))
         }));
     let files = (!r.files_changed.is_empty()).then(|| {
-        div()
-            .id("restore-files-list")
-            .debug_selector(|| "restore-files-list".into())
-            .mb(px(12.))
-            .max_h(px(192.))
-            .overflow_y_scroll()
-            .rounded(px(4.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(h(c.panel_2))
+        let body = div()
+            .max_h(px(192. - 2.))
             .p(px(8.))
             .font_family(fonts::MONO)
             .text_size(px(11.))
@@ -612,7 +611,18 @@ fn file_stat(r: &RewindResult, c: &Colors) -> Div {
                     .truncate()
                     .tooltip(tip(f.clone()))
                     .child(f.clone())
-            }))
+            }));
+        thin_scroll_y("restore-files-list", body)
+            .frame(|f| {
+                f.debug_selector(|| "restore-files-list".into())
+                    .mb(px(12.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(h(c.border))
+                    .bg(h(c.panel_2))
+                    .overflow_hidden()
+            })
+            .bar_selector("restore-files-list-scrollbar")
     });
     div().child(stat).children(files)
 }

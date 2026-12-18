@@ -174,23 +174,35 @@ impl LiveTranscripts {
     }
 }
 
-/// The session the chat shows: the one it rests on (U23), else the bound
-/// one.
+/// The session the chat shows: the one it rests on (U23), the resting
+/// picture kept while waking (U23d), else the bound one.
 fn shown(chat: &LiveChat) -> Option<String> {
-    match chat.resting() {
-        Some(r) => Some(r.session),
-        None => chat.session_id(),
+    let snap = chat.snapshot();
+    if let Some(r) = snap.resting {
+        return Some(r.session);
     }
+    if let Some(w) = snap.waking_picture {
+        return Some(w.session);
+    }
+    snap.state.session_id.clone()
 }
 
 /// What `session_id` reads on the chat: the picture of a resting chat's
-/// tab once it landed (U23), the chat's state while it is bound to it.
+/// tab once it landed (U23), that same picture while waking until the live
+/// machine binds and replays (U23d), else the chat's state while it is
+/// bound to it.
 pub(crate) fn shown_state(chat: &LiveChat, session_id: &str) -> Option<Arc<ChatState>> {
     let snap = chat.snapshot();
-    match snap.resting {
-        Some(r) => r.transcript.filter(|_| r.session == session_id),
-        None => (snap.state.session_id.as_deref() == Some(session_id)).then_some(snap.state),
+    if let Some(r) = snap.resting {
+        return r.transcript.filter(|_| r.session == session_id);
     }
+    if let Some(w) = snap.waking_picture
+        && w.session == session_id
+        && let Some(pic) = w.transcript
+    {
+        return Some(pic);
+    }
+    (snap.state.session_id.as_deref() == Some(session_id)).then_some(snap.state)
 }
 
 impl TranscriptSource for LiveTranscripts {
@@ -222,8 +234,12 @@ impl TranscriptSource for LiveTranscripts {
 
     /// The rows' own requests (U27: a prompt's Restore files and Rewind
     /// here) over the mounted chat's transport, as its page's `fetch`.
+    /// Inert on a resting tab (U23d).
     fn fetch(&self, req: FetchRequest) -> Option<oneshot::Receiver<FetchOutcome>> {
         let chat = self.inner.lock().unwrap().chat.clone()?;
+        if chat.is_resting() {
+            return None;
+        }
         Some(chat.fetch(req))
     }
 }

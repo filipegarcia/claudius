@@ -360,7 +360,9 @@ fn stops(cx: &mut VisualTestContext) -> Vec<Snapshot> {
     cx.update(|window, _| {
         probe::all(window)
             .into_iter()
-            .filter(|s| s.in_tree() && s.focusable())
+            // Exclude the outer transcript Region (focusable for U22h2's
+            // Shift-F10 / VO-Shift-M context menu, not a Tab stop).
+            .filter(|s| s.in_tree() && s.focusable() && s.role() != Some(Role::Region))
             .collect()
     })
 }

@@ -9,7 +9,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, scroll};
 
 use super::SettingsScreen;
 use crate::ui::Colors;
@@ -64,12 +64,12 @@ impl SettingsScreen {
                 div()
                     .flex_1()
                     // page.tsx:280-285: `aria-label="Search settings"`.
-                    .child(
+                    .child(scroll::field(
                         Input::new(input)
                             .aria_label("Search settings")
                             .text_size(px(12.))
                             .h(px(26.)),
-                    ),
+                    )),
             );
         }
         if !self.query.is_empty() {
