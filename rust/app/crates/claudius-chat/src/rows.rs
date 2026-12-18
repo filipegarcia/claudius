@@ -38,6 +38,7 @@ use claudius_client::{
 use serde_json::Value;
 
 use crate::cards::{self, Card, CardKind, FileLink, Reads};
+use crate::clock::ClockOptions;
 use crate::math;
 use crate::prepass;
 use crate::rate_limit::{self, Levers};
@@ -93,6 +94,10 @@ pub struct ViewOptions {
     /// `autoContinueAtUsageLimit`, default off): the hit panel says
     /// "Continuing automatically at …" with a Cancel.
     pub auto_continue: bool,
+    /// `useClockOptions` (CC 2.1.257, U22f4a3): resolved `timeFormat` /
+    /// `timeZone` overrides for bubble timestamps and conversation-reset
+    /// dividers.
+    pub clock: ClockOptions,
 }
 
 impl Default for ViewOptions {
@@ -111,6 +116,7 @@ impl Default for ViewOptions {
             show_timestamps: true,
             levers: Levers::default(),
             auto_continue: false,
+            clock: ClockOptions::default(),
         }
     }
 }
@@ -851,6 +857,7 @@ fn moved_options(a: &ViewOptions, b: &ViewOptions) -> Option<(Reads, bool)> {
         show_timestamps: _,
         levers: _,
         auto_continue: _,
+        clock: _,
     } = a;
     if *verbose != b.verbose || *fold_bytes != b.fold_bytes {
         return None;

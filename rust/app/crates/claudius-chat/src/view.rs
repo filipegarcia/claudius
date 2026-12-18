@@ -70,6 +70,7 @@ use gpui_kit::{
 };
 
 use crate::cards::{Card, CardKind, FileLink};
+use crate::clock::{self, ClockOptions};
 pub use crate::markdown::TOO_DEEP_NOTE;
 use crate::markdown::{A11yCache, A11yStats, MarkdownCache, MarkdownStats, Shown};
 use crate::markdown_a11y::Plan;
@@ -178,33 +179,34 @@ fn text_px(d: Div, size: f32, line: f32) -> Div {
     d.text_size(px(size)).line_height(px(line))
 }
 
-/// `formatMessageTime`'s `short` (and `shortWithSeconds`) in en-US: the
-/// time on the day of `now`, else with the date.
-pub fn message_stamp(at_ms: f64, now_ms: f64, seconds: bool) -> Option<String> {
-    use chrono::{Local, TimeZone as _};
-    if !at_ms.is_finite() {
-        return None;
-    }
-    let at = Local.timestamp_millis_opt(at_ms as i64).single()?;
-    let now = Local.timestamp_millis_opt(now_ms as i64).single()?;
-    let time = if seconds { "%I:%M:%S %p" } else { "%I:%M %p" };
-    let fmt = if at.date_naive() == now.date_naive() {
-        time.to_owned()
-    } else {
-        format!("%b %-d, {time}")
-    };
-    Some(at.format(&fmt).to_string())
+/// `formatMessageTime`'s `short` (and `shortWithSeconds`) in en-US with
+/// [`ClockOptions`]: the time on the day of `now` (in the target zone), else
+/// with the date.
+pub fn message_stamp_with(
+    at_ms: f64,
+    now_ms: f64,
+    seconds: bool,
+    opts: &ClockOptions,
+) -> Option<String> {
+    clock::message_stamp(at_ms, now_ms, seconds, opts)
 }
 
-/// `formatMessageTime`'s `full` in en-US (the stamp's tooltip): the date,
-/// the year and the time with seconds.
+/// `formatMessageTime`'s `short` (and `shortWithSeconds`) in en-US using
+/// the default local 12-hour clock.
+pub fn message_stamp(at_ms: f64, now_ms: f64, seconds: bool) -> Option<String> {
+    message_stamp_with(at_ms, now_ms, seconds, &ClockOptions::default())
+}
+
+/// `formatMessageTime`'s `full` in en-US (the stamp's tooltip) with
+/// [`ClockOptions`]: the date, the year and the time with seconds.
+pub fn message_full_stamp_with(at_ms: f64, opts: &ClockOptions) -> Option<String> {
+    clock::message_full_stamp(at_ms, opts)
+}
+
+/// `formatMessageTime`'s `full` in en-US (the stamp's tooltip) using the
+/// default local 12-hour clock.
 pub fn message_full_stamp(at_ms: f64) -> Option<String> {
-    use chrono::{Local, TimeZone as _};
-    if !at_ms.is_finite() {
-        return None;
-    }
-    let at = Local.timestamp_millis_opt(at_ms as i64).single()?;
-    Some(at.format("%b %-d, %Y, %I:%M:%S %p").to_string())
+    message_full_stamp_with(at_ms, &ClockOptions::default())
 }
 
 /// A bubble's time: the text, its tooltip, and whether it always shows
@@ -970,6 +972,21 @@ impl TranscriptView {
         }
     }
 
+    /// `useClockOptions` (`timeFormat` / `timeZone`, U22f4a3; default local
+    /// 12-hour): overrides the hour cycle and time zone for bubble stamps
+    /// and conversation-reset dividers.
+    pub fn set_clock_options(&mut self, clock: ClockOptions, cx: &mut Context<Self>) {
+        if self.opts.clock != clock {
+            self.opts.clock = clock;
+            self.redraw(cx);
+        }
+    }
+
+    /// The active clock options (`timeFormat` / `timeZone`).
+    pub fn clock_options(&self) -> &ClockOptions {
+        &self.opts.clock
+    }
+
     /// After an option the view reads as it draws and no row reads
     /// (`show_timestamps`, `levers`, `auto_continue`): the rows patch to
     /// themselves (U05y), so the frame is asked for here.
@@ -1631,7 +1648,7 @@ impl TranscriptView {
         // The web has one prompt, and stuck it is the one on top: the copy
         // over the list carries the Article, the controls and the text
         // nodes, and this row only keeps its height (U22e2).
-        let article = Self::article(&row).filter(|_| !covered);
+        let article = self.article(&row).filter(|_| !covered);
         self.covered = covered;
         let body = match row {
             // The `<div>`s' texts (U22f4a, MessageList.tsx:636-645).
@@ -1723,13 +1740,15 @@ impl TranscriptView {
     /// ${stamp.full}`}`, UserMessage.tsx:186, AssistantMessage.tsx:129).
     /// The React rows are `<div data-message-role>` (MessageList.tsx:674-677);
     /// the role is the native list's, so VoiceOver reads who said what.
-    fn article(row: &Row) -> Option<(&'static str, Option<String>)> {
+    fn article(&self, row: &Row) -> Option<(&'static str, Option<String>)> {
         let (name, at) = match row {
             Row::User(u) => ("You", u.created_at),
             Row::Assistant(m) => ("Claude", m.created_at),
             _ => return None,
         };
-        let time = at.and_then(message_full_stamp).map(|t| format!("Sent {t}"));
+        let time = at
+            .and_then(|t| message_full_stamp_with(t, &self.opts.clock))
+            .map(|t| format!("Sent {t}"));
         Some((name, time))
     }
 
@@ -1753,7 +1772,7 @@ impl TranscriptView {
                     key = r.key();
                     // Stuck, this copy is the prompt: it takes the row's
                     // Article, which the covered row gives up (U22e2).
-                    let article = Self::article(r);
+                    let article = self.article(r);
                     inner = inner.child(
                         div()
                             .id(SharedString::from(format!("sticky-{key}")))
@@ -1818,8 +1837,8 @@ impl TranscriptView {
         let ultra = self.opts.verbose == Verbose::UltraVerbose;
         let at = at?;
         Some(Stamp {
-            text: message_stamp(at, self.clock_ms(), ultra)?,
-            full: message_full_stamp(at)?,
+            text: message_stamp_with(at, self.clock_ms(), ultra, &self.opts.clock)?,
+            full: message_full_stamp_with(at, &self.opts.clock)?,
             always: self.opts.show_timestamps || ultra,
         })
     }
@@ -2684,7 +2703,9 @@ impl TranscriptView {
                 at_ms,
             } => {
                 let line = |c: &Colors| div().h(px(1.)).flex_1().bg(h(c.border));
-                let stamp = at_ms.and_then(|t| message_stamp(t, self.now_ms.unwrap_or(t), false));
+                let stamp = at_ms.and_then(|t| {
+                    message_stamp_with(t, self.now_ms.unwrap_or(t), false, &self.opts.clock)
+                });
                 base.debug_selector(|| "reset-divider".into())
                     .my(px(12.))
                     .flex()
@@ -3309,6 +3330,37 @@ mod tests {
         let full = message_full_stamp(at).unwrap();
         assert_eq!(full.matches(':').count(), 2, "{full}");
         assert_eq!(full.matches(", ").count(), 2, "{full}");
+    }
+
+    #[test]
+    fn stamps_honour_clock_options_and_reset_times() {
+        // 2026-01-15T14:05:09.000Z (09:05:09 AM EST in America/New_York)
+        let at = 1_768_485_909_000.0;
+        let utc_24 = ClockOptions {
+            hour_cycle: Some(crate::clock::HourCycle::H23),
+            time_zone: Some("UTC".into()),
+        };
+        let ny_12 = ClockOptions {
+            hour_cycle: Some(crate::clock::HourCycle::H12),
+            time_zone: Some("America/New_York".into()),
+        };
+        // Reset divider passes `now = at` (same-day short stamp).
+        assert_eq!(
+            message_stamp_with(at, at, false, &utc_24).as_deref(),
+            Some("14:05")
+        );
+        assert_eq!(
+            message_stamp_with(at, at, false, &ny_12).as_deref(),
+            Some("09:05 AM")
+        );
+        assert_eq!(
+            message_full_stamp_with(at, &utc_24).as_deref(),
+            Some("Jan 15, 2026, 14:05:09")
+        );
+        assert_eq!(
+            message_full_stamp_with(at, &ny_12).as_deref(),
+            Some("Jan 15, 2026, 09:05:09 AM")
+        );
     }
 
     fn user(uuid: &str, pinned: bool) -> Row {

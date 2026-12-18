@@ -26,6 +26,9 @@ criterion = { version = "0.8.2", optional = true, default-features = false }
 claudius-a11y.workspace = true
 # The message stamps' local time (`formatMessageTime`).
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# The message stamps' `timeZone` setting (an IANA zone from the system tz
+# database), shared with claudius-status's done time (U09c / U22f4a3).
+jiff = "0.2"
 # `js::number_to_string` (the countdown's `${n}`); claudius-core already
 # links it.
 claudius-agent.workspace = true

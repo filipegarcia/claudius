@@ -107,7 +107,7 @@ mod gpui_tests {
     use claudius_status::target::closed;
     use claudius_status::{Act, StatusTarget};
     use futures::channel::oneshot;
-    use futures::stream::{self, BoxStream};
+    use futures::stream::BoxStream;
     use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
     use gpui_apple::AppleTextSystem;
     use serde_json::Value;
@@ -130,6 +130,8 @@ mod gpui_tests {
     struct TestStatusTarget {
         state: Mutex<ChatState>,
         resting: AtomicBool,
+        settings_response: Mutex<Option<String>>,
+        notify: Mutex<Option<futures::channel::mpsc::UnboundedSender<()>>>,
     }
 
     impl TestStatusTarget {
@@ -149,6 +151,21 @@ mod gpui_tests {
             Self {
                 state: Mutex::new(state),
                 resting: AtomicBool::new(false),
+                settings_response: Mutex::new(None),
+                notify: Mutex::new(None),
+            }
+        }
+
+        fn with_settings(self, cwd: &str, body: Value) -> Self {
+            self.set_settings(cwd, body);
+            self
+        }
+
+        fn set_settings(&self, cwd: &str, body: Value) {
+            self.state.lock().unwrap().cwd = json!(cwd);
+            *self.settings_response.lock().unwrap() = Some(body.to_string());
+            if let Some(tx) = self.notify.lock().unwrap().as_ref() {
+                let _ = tx.unbounded_send(());
             }
         }
 
@@ -189,10 +206,19 @@ mod gpui_tests {
         }
 
         fn changes(&self) -> BoxStream<'static, ()> {
-            Box::pin(stream::pending())
+            let (tx, rx) = futures::channel::mpsc::unbounded();
+            *self.notify.lock().unwrap() = Some(tx);
+            Box::pin(rx)
         }
 
-        fn fetch(&self, _req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
+        fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
+            if req.url.starts_with("/api/settings")
+                && let Some(body) = self.settings_response.lock().unwrap().clone()
+            {
+                let (tx, rx) = oneshot::channel();
+                let _ = tx.send(FetchOutcome::Response { status: 200, body });
+                return rx;
+            }
             closed()
         }
     }
@@ -492,5 +518,72 @@ mod gpui_tests {
         assert_eq!(saved["model"], json!("opus"));
         assert!(cx.read(|cx| shell.read(cx).auto_continue_at_usage_limit()));
         assert!(drawn(cx, "auto-continue-notice"));
+    }
+
+    #[test]
+    fn clock_options_from_status_line_flow_into_transcript_view() {
+        use claudius_chat::{ClockOptions, HourCycle};
+
+        // 2026-01-15T14:05:09.000Z (09:05:09 AM EST in America/New_York).
+        const AT_MS: f64 = 1_768_485_909_000.0;
+
+        let mut app = app();
+        let mut s = Script::new(ids::DEMO, AT_MS);
+        s.ready().replay_done();
+        s.user("Hello");
+        s.text("msg_1", "Hi there.");
+        s.result();
+
+        let status = Arc::new(TestStatusTarget::new(None, None, None).with_settings(
+            "/tmp/ws-ny",
+            json!({
+                "settings": {
+                    "timeFormat": "24-hour",
+                    "timeZone": "America/New_York"
+                }
+            }),
+        ));
+        let (shell, cx) = open(&mut app, &s.lines(), Some(status.clone()));
+
+        let view = cx
+            .read(|cx| {
+                let s = shell.read(cx);
+                s.chat_tab().and_then(|t| s.chat_view(&t))
+            })
+            .expect("transcript view mounted");
+        view.update(cx, |v, cx| v.set_now(AT_MS, cx));
+        settle(cx);
+
+        let expected = ClockOptions {
+            hour_cycle: Some(HourCycle::H23),
+            time_zone: Some("America/New_York".into()),
+        };
+        assert_eq!(
+            cx.read(|cx| view.read(cx).clock_options().clone()),
+            expected
+        );
+        let stamp = cx
+            .read(|cx| view.read(cx).stamp(Some(AT_MS)))
+            .expect("stamp present");
+        assert_eq!(stamp.text, "09:05");
+        assert_eq!(stamp.full, "Jan 15, 2026, 09:05:09");
+
+        // When the status line's settings update (e.g. new cwd / user settings),
+        // Shell's status observer pushes the new ClockOptions to TranscriptView.
+        status.set_settings(
+            "/tmp/ws-utc",
+            json!({
+                "settings": {
+                    "timeFormat": "12-hour",
+                    "timeZone": "UTC"
+                }
+            }),
+        );
+        settle(cx);
+        let updated = cx
+            .read(|cx| view.read(cx).stamp(Some(AT_MS)))
+            .expect("stamp present");
+        assert_eq!(updated.text, "02:05 PM");
+        assert_eq!(updated.full, "Jan 15, 2026, 02:05:09 PM");
     }
 }

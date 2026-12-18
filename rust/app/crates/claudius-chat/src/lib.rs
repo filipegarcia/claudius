@@ -18,6 +18,7 @@
 //!   line (U27); [`message_actions`]: a prompt's Copy, Restore files and
 //!   Rewind here.
 pub mod cards;
+pub mod clock;
 pub mod fixture;
 pub mod markdown;
 pub mod markdown_a11y;
@@ -36,5 +37,6 @@ pub mod tool_text;
 pub mod verbose;
 pub mod view;
 
+pub use clock::{ClockOptions, HourCycle};
 pub use source::{TranscriptChange, TranscriptSource};
 pub use view::TranscriptView;

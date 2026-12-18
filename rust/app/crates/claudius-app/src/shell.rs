@@ -767,6 +767,9 @@ impl Shell {
                 });
                 self._subscriptions
                     .push(cx.subscribe(&view, |this, _, ev, cx| this.on_status_event(ev, cx)));
+                self._subscriptions.push(cx.observe(&view, |this, _, cx| {
+                    crate::status::sync_transcript_clock(this, cx);
+                }));
                 self.status_view = Some(view);
             }
             None => {}
@@ -2045,6 +2048,7 @@ impl Render for Shell {
         self.sync_chat_view(cx);
         self.sync_status_view(cx);
         crate::status::sync_transcript_verbose(self, cx);
+        crate::status::sync_transcript_clock(self, cx);
         self.sync_rail_view(window, cx);
         self.sync_composer(window, cx);
         crate::chat_banners::sync_notices(self, window, cx);

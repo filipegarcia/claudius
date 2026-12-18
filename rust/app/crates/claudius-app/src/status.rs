@@ -236,6 +236,26 @@ pub(crate) fn sync_transcript_verbose(shell: &mut Shell, cx: &mut Context<Shell>
     view.update(cx, |v, cx| v.set_verbose(level, cx));
 }
 
+/// The clock options the status line resolved from user settings (U09c,
+/// U22f4a3): `timeFormat` / `timeZone`, else the locale default.
+pub fn page_clock_options(shell: &Shell, cx: &App) -> claudius_chat::ClockOptions {
+    shell
+        .status_view()
+        .map(|v| v.read(cx).settings().clock.clone())
+        .unwrap_or_default()
+}
+
+/// The shown transcript follows the status line's clock options (U22f4a3):
+/// `ClockOptionsProvider` (ChatSurface.tsx:2314), set on the bound tab's
+/// view before it draws and whenever the status line notifies.
+pub(crate) fn sync_transcript_clock(shell: &mut Shell, cx: &mut Context<Shell>) {
+    let Some(view) = shell.chat_tab().and_then(|t| shell.chat_view(&t)) else {
+        return;
+    };
+    let clock = page_clock_options(shell, cx);
+    view.update(cx, |v, cx| v.set_clock_options(clock, cx));
+}
+
 impl Shell {
     /// The status line's Compact (U09h): `startCompaction`'s
     /// `handleSend("/compact")` (ChatSurface.tsx:2158), the composer's own
