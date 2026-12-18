@@ -1,13 +1,18 @@
-//! The Memory route (U13f): claudius-memory's [`MemoryScreen`] as the
-//! content area on `/<ws>/memory`, once [`Shell::set_memory_data`] gave it
-//! data (the route draws its placeholder without). Each frame the screen
-//! is told the route's workspace root (`None` elsewhere, which unmounts
-//! the page, as leaving the React route does); its "Chat" link goes
+//! The Memory route (U13f): claudius-memory's [`MemoryScreen`] as the content
+//! area on `/<ws>/memory`, once [`Shell::set_memory_data`] gave it data (the
+//! route draws its placeholder without). Each frame the screen is told the
+//! route's workspace and its root (`useActiveCwd`): another workspace is a
+//! new page, even over the same root, and a new root under the same workspace
+//! (its `rootPath` moved by another client, seen at the shell's next list
+//! read) keeps the page and runs its `[cwd]` effects again (U21p6i4). `None`
+//! elsewhere unmounts the page, as leaving the React route does, and so does
+//! a workspace the list doesn't hold, for which `WorkspaceIdGuard` renders
+//! nothing (components/nav/WorkspaceRedirects.tsx:183). Its "Chat" link goes
 //! through the shell's router.
 
 use std::sync::Arc;
 
-use claudius_memory::{MemoryData, MemoryEvent, MemoryScreen};
+use claudius_memory::{MemoryData, MemoryEvent, MemoryScreen, RouteInfo};
 use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement, Subscription};
 
 use crate::route::{Route, WorkspacePage};
@@ -41,13 +46,13 @@ impl Shell {
     }
 }
 
-/// Tells the screen the route's workspace root (each frame).
+/// Tells the screen the route's workspace and its root (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     let Some(screen) = shell.memory_screen() else {
         return;
     };
     let state = shell.state();
-    let cwd = match state.route() {
+    let route = match state.route() {
         Route::Workspace {
             id,
             page: WorkspacePage::Memory,
@@ -55,11 +60,14 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
             .workspaces()
             .iter()
             .find(|w| &w.id == id)
-            .map(|w| w.root_path.clone()),
+            .map(|w| RouteInfo {
+                workspace: id.clone(),
+                cwd: w.root_path.clone(),
+            }),
         _ => None,
     };
     let theme = shell.theme;
-    screen.update(cx, |s, cx| s.sync(cwd, theme, cx));
+    screen.update(cx, |s, cx| s.sync(route, theme, cx));
 }
 
 /// The content area on the Memory route, when the shell has the screen.

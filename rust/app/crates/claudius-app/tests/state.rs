@@ -74,6 +74,11 @@ impl Harness {
                 Effect::ConfirmCloseAll { workspace, message } => {
                     self.confirm = Some((workspace, message));
                 }
+                Effect::CheckWorkspace { id, ask } => {
+                    let status = block_on(self.data.workspace_status(&id)).ok();
+                    let next = self.state.workspace_checked(ask, status);
+                    self.run(next);
+                }
             }
         }
     }
@@ -613,4 +618,161 @@ fn the_history_keeps_each_entrys_fragment() {
     assert_eq!(h.state.hash(), Some("z"));
     h.act(|s| s.replace_location(&format!("/{W1}?session={RUNNING}")));
     assert_eq!(h.state.hash(), None);
+}
+
+/// No effects.
+const NONE: Vec<Effect> = Vec::new();
+
+/// The guard's ask in `effects`, if any (U21p6i3).
+fn ask_of(effects: &[Effect]) -> Option<(String, u64)> {
+    effects.iter().find_map(|e| match e {
+        Effect::CheckWorkspace { id, ask } => Some((id.clone(), *ask)),
+        _ => None,
+    })
+}
+
+/// Back or Forward onto a page of a workspace the list no longer holds asks
+/// `GET /api/workspaces/<id>` first, as `WorkspaceIdGuard` does
+/// (components/nav/WorkspaceRedirects.tsx:154-184; U21p6i3). Nothing
+/// arrives meanwhile (no select, no load, no boot), and a page of the same
+/// id waits for the same ask. A 404 replaces the entry with `/`
+/// (`router.replace`), the active workspace's chat: Back and Forward never
+/// land on it again. An answer to another ask is dropped.
+#[test]
+fn a_page_of_a_workspace_the_list_lost_asks_then_goes_home() {
+    let mut h = Harness::builtin();
+    // [W1's chat, W3's chat, W3's Hooks, W1's chat]
+    h.act(|s| s.select_workspace(W3));
+    h.act(|s| s.navigate(Route::page(W3, WorkspacePage::Hooks)));
+    h.act(|s| s.select_workspace(W1));
+    assert_eq!(h.state.route(), &Route::chat(W1));
+    h.data.change(ShellChange::Workspaces, |f| {
+        f.workspaces.workspaces.retain(|w| w.id != W3);
+    });
+    let list = block_on(h.data.workspaces()).unwrap();
+    assert!(h.act(|s| s.workspaces_loaded(list)).is_empty());
+
+    // ── Back onto W3's Hooks page: the ask alone
+    let hooks = Route::page(W3, WorkspacePage::Hooks);
+    let effects = h.state.back();
+    let (id, ask) = ask_of(&effects).expect("the guard asks");
+    assert_eq!((id.as_str(), effects.len()), (W3, 1), "{effects:?}");
+    assert_eq!(h.state.route(), &hooks);
+    assert!(h.state.is_checking_workspace());
+    assert_eq!(h.state.active_workspace().unwrap().id, W1, "not selected");
+    // W3's other page waits for the same ask, and back again.
+    assert_eq!(h.state.back(), NONE);
+    assert_eq!(h.state.route(), &Route::chat(W3));
+    assert!(h.state.is_checking_workspace());
+    assert_eq!(h.state.forward(), NONE);
+    assert_eq!(h.state.route(), &hooks);
+    // An answer to another ask changes nothing.
+    assert_eq!(h.state.workspace_checked(ask + 1, Some(404)), NONE);
+    assert_eq!(h.state.route(), &hooks);
+    assert!(h.state.is_checking_workspace());
+
+    // ── the 404: the entry becomes `/`, W1's chat; W1's own entry is still
+    // ahead (replaced, not pushed)
+    let next = h.state.workspace_checked(ask, Some(404));
+    h.run(next);
+    assert_eq!(h.state.route(), &Route::chat(W1));
+    assert!(!h.state.is_checking_workspace());
+    assert!(h.state.can_go_forward());
+    // The same answer again is no ask's.
+    assert_eq!(h.state.workspace_checked(ask, Some(404)), NONE);
+
+    // ── Back onto W3's chat: a new ask (the guard mounted on W1 since), and
+    // its 404 replaces that entry too
+    let effects = h.act(|s| s.back());
+    assert_eq!(ask_of(&effects).map(|a| a.0).as_deref(), Some(W3));
+    assert_eq!(h.state.route(), &Route::chat(W1));
+    // Nothing of W3 is left: Back and Forward go through W1's chat only.
+    let effects = h.act(|s| s.back());
+    assert_eq!(ask_of(&effects), None);
+    assert_eq!(h.state.route(), &Route::chat(W1));
+    assert!(!h.state.can_go_back());
+    for _ in 0..3 {
+        let effects = h.act(|s| s.forward());
+        assert_eq!(ask_of(&effects), None, "{effects:?}");
+        assert_eq!(h.state.route(), &Route::chat(W1));
+    }
+    assert!(!h.state.can_go_forward());
+}
+
+/// A workspace the server holds and the list doesn't yet (made in another
+/// window) is let through: any answer but a 404 (`setCheckedId`) lets the
+/// route arrive, and the guard's other pages need no other ask while the
+/// route stays under it. Off it and back, the guard asks again; a list
+/// re-read that holds the workspace lets the route arrive at once
+/// (`known`), and the ask's late answer is dropped. Before the list is in,
+/// nothing is asked: the first list read opens `/` anyway.
+#[test]
+fn a_workspace_the_list_doesnt_hold_yet_is_let_through() {
+    const NEW: &str = "wks_0123456789ab";
+    let mut h = Harness::builtin();
+    let mut fresh = h.data.workspace(W3).unwrap();
+    fresh.id = NEW.into();
+    fresh.name = "fresh".into();
+    h.data.change(ShellChange::Workspaces, |f| {
+        f.workspaces.workspaces.push(fresh);
+    });
+
+    // ── the ask, then a 200: the route arrives
+    let git = Route::page(NEW, WorkspacePage::Git);
+    let (id, ask) = ask_of(&h.state.navigate(git.clone())).expect("the guard asks");
+    assert_eq!(id, NEW);
+    assert_eq!(h.state.workspace_checked(ask + 1, Some(200)), NONE);
+    let arrived = h.state.workspace_checked(ask, Some(200));
+    assert_eq!(
+        arrived,
+        [
+            Effect::SelectWorkspace(NEW.into()),
+            Effect::LoadWorkspace(NEW.into())
+        ]
+    );
+    h.run(arrived);
+    assert_eq!(h.state.route(), &git);
+    assert!(!h.state.is_checking_workspace());
+    // Its other pages: no other ask.
+    let effects = h.act(|s| s.navigate(Route::page(NEW, WorkspacePage::Hooks)));
+    assert_eq!(ask_of(&effects), None, "{effects:?}");
+
+    // ── off the guard (W1's chat) and back: a new ask; the list re-read
+    // that holds it arrives at once, and the ask's 404 comes too late
+    h.act(|s| s.navigate(Route::chat(W1)));
+    let (_, ask) = ask_of(&h.state.navigate(git.clone())).expect("asked again");
+    assert!(h.state.is_checking_workspace());
+    let list = block_on(h.data.workspaces()).unwrap();
+    let effects = h.state.workspaces_loaded(list);
+    assert_eq!(effects, [Effect::SelectWorkspace(NEW.into())]);
+    assert!(!h.state.is_checking_workspace());
+    assert_eq!(h.state.workspace_checked(ask, Some(404)), NONE);
+    assert_eq!(h.state.route(), &git);
+
+    // ── a failed ask lets the pages render too: another status, or no
+    // answer at all (the `catch`). A page outside any workspace unmounts
+    // the guard: the same id asks again.
+    let beef = Route::page("wks_00000000beef", WorkspacePage::Git);
+    for status in [Some(500), None] {
+        h.act(|s| s.navigate(Route::Community));
+        let (_, ask) = ask_of(&h.state.navigate(beef.clone())).expect("the guard asks");
+        let effects = h.state.workspace_checked(ask, status);
+        assert_eq!(h.state.route(), &beef, "{status:?}");
+        assert!(!h.state.is_checking_workspace());
+        // The first arrival selects it (the second finds it selected).
+        if status.is_some() {
+            assert_eq!(
+                effects,
+                [
+                    Effect::SelectWorkspace("wks_00000000beef".into()),
+                    Effect::LoadWorkspace("wks_00000000beef".into())
+                ]
+            );
+        }
+    }
+
+    // ── before the list: no ask
+    let mut fresh = ShellState::new();
+    let effects = fresh.navigate(Route::page("wks_00000000000f", WorkspacePage::Git));
+    assert_eq!(ask_of(&effects), None, "{effects:?}");
 }

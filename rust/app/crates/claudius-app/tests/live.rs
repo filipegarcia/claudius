@@ -1,9 +1,10 @@
 //! [`TransportShellData`] over the engine in this process, against a
 //! temporary HOME and the fake CLI (`claudius-fake-claude`), never the real
-//! `claude` or `~/.claude`: the workspace list and `select`, the strip's
-//! read / write round trip (scoped per workspace by its cookie), a session
-//! created through the shell, its live status across a turn, the chat
-//! ([`LiveChat`]) binding and going live, and the change notifications.
+//! `claude` or `~/.claude`: the workspace list, `select` and the guard's
+//! `GET /api/workspaces/<id>` status, the strip's read / write round trip
+//! (scoped per workspace by its cookie), a session created through the
+//! shell, its live status across a turn, the chat ([`LiveChat`]) binding
+//! and going live, and the change notifications.
 //!
 //! One test: the HOME override and the session manager are per process.
 
@@ -133,6 +134,13 @@ fn the_shell_reads_and_writes_the_engine() {
     assert_eq!(drain(&mut changes), []);
     block_on(data.select_workspace(&w1.id)).unwrap();
     drain(&mut changes);
+    // The workspace guard's ask (U21p6i3): only the status.
+    assert_eq!(block_on(data.workspace_status(&w2.id)).unwrap(), 200);
+    assert_eq!(
+        block_on(data.workspace_status("wks_000000000000")).unwrap(),
+        404
+    );
+    assert_eq!(drain(&mut changes), []);
 
     // ── the strip: each workspace's own, through its cookie
     assert_eq!(

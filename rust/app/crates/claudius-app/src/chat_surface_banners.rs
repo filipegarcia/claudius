@@ -1100,9 +1100,11 @@ impl Shell {
         cx.notify();
     }
 
-    /// `LongContextCreditsPanel` "Restart": reloads the current chat route.
+    /// `LongContextCreditsPanel` "Restart": reloads the current chat route
+    /// (`window.location.reload()`, a new document: U21p6b4).
     pub fn restart_from_long_context(&mut self, cx: &mut Context<Self>) {
         self.surface_banner_act(SurfaceBannerAct::DismissLongContextCredits, cx);
+        self.document_load(cx);
         let path = self.state.route().path();
         self.open_url(&path, cx);
     }

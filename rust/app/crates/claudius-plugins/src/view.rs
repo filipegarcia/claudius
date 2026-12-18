@@ -1,7 +1,8 @@
 //! [`PluginsScreen`]: the Plugins page on screen over a [`PluginsData`].
-//! The host keeps one and tells it the active workspace whenever the
-//! route shows the page ([`PluginsScreen::sync`]: `None` unmounts it, as
-//! leaving the route does, so coming back reads everything again); the
+//! The host keeps one and tells it the active workspace's root whenever
+//! the route shows the page ([`PluginsScreen::sync`]: `None` unmounts it,
+//! as leaving the route does, so coming back reads everything again; a new
+//! root keeps the page and runs its `[cwd]` effects again, U21p6i4); the
 //! page's rules are [`PluginsPage`]'s, and this carries out its [`Out`]s
 //! and draws its state.
 //!
@@ -231,9 +232,22 @@ impl PluginsScreen {
         self.market_select_open = false;
     }
 
-    /// The route's active cwd (`None` off the page, or while the
-    /// workspaces load): mounts the page over a new cwd, unmounts it off
-    /// the route; the same cwd again changes nothing.
+    /// The active workspace's root (`None` off the page, or while the
+    /// workspaces load): mounts the page on the route, unmounts it off the
+    /// route; a new root keeps the page.
+    ///
+    /// Coming back to the route is a new React page. But `/plugins` isn't
+    /// under a workspace, and the TS never loads it anew for another one:
+    /// every `select` names a route away from it (WorkspaceSwitcher.tsx:250,
+    /// :269, :443, :688; StatusLine.tsx:792; PeerMessageHeader.tsx:81). So
+    /// a root that changes under the page keeps it, whether the active
+    /// workspace's `rootPath` moved (another client's save, another
+    /// window's move) or another workspace became the active one (a list
+    /// re-read after the selected one was deleted elsewhere), as the TS's
+    /// page stays mounted once `useWorkspaces`' re-read lands
+    /// (useWorkspaces.ts:119-136): only its `[cwd]` effects run again
+    /// ([`PluginsPage::set_cwd`], U21p6i4). The scope, the rows, the forms
+    /// and their fields stay.
     pub fn sync(&mut self, cwd: Option<String>, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
@@ -248,7 +262,12 @@ impl PluginsScreen {
                 }
             }
             Some(cwd) => {
-                if self.mounted.as_ref().is_some_and(|m| m.page.cwd() == cwd) {
+                if let Some(m) = self.mounted.as_mut() {
+                    let outs = m.page.set_cwd(&cwd);
+                    if !outs.is_empty() {
+                        self.run(outs, cx);
+                        cx.notify();
+                    }
                     return;
                 }
                 self.generation += 1;
@@ -298,12 +317,12 @@ impl PluginsScreen {
         for out in outs {
             let data = self.data.clone();
             match out {
-                Out::Sessions => {
+                Out::Sessions { ticket } => {
                     let fut = data.sessions();
                     cx.spawn(async move |this, cx| {
                         let reply = fut.await;
                         this.update(cx, |this, cx| {
-                            back(this, generation, cx, |p| p.sessions_settled(reply))
+                            back(this, generation, cx, |p| p.sessions_settled(ticket, reply))
                         })
                         .ok();
                     })
@@ -318,7 +337,7 @@ impl PluginsScreen {
                     cx.spawn(async move |this, cx| {
                         let reply = fut.await;
                         this.update(cx, |this, cx| {
-                            back(this, generation, cx, |p| p.list_settled(reply, after))
+                            back(this, generation, cx, |p| p.list_settled(&cwd, reply, after))
                         })
                         .ok();
                     })

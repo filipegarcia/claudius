@@ -29,6 +29,26 @@ pub enum Effect {
     /// Ask before closing the unpinned tabs (`confirm()`), then
     /// [`ShellState::close_all_confirmed`].
     ConfirmCloseAll { workspace: String, message: String },
+    /// `GET /api/workspaces/<id>` for the route's workspace, which the list
+    /// doesn't hold (`WorkspaceIdGuard`), then
+    /// [`ShellState::workspace_checked`] with `ask`.
+    CheckWorkspace { id: String, ask: u64 },
+}
+
+/// The `[workspaceId]` layout's `WorkspaceIdGuard`
+/// (components/nav/WorkspaceRedirects.tsx:154-184), mounted while the route
+/// stays under one workspace id: another id, or a page outside any, mounts
+/// it afresh.
+#[derive(Debug, Default)]
+struct Guard {
+    /// The route's workspace (`pathSegment(pathname, 0)`).
+    id: String,
+    /// `checkedId === id`: its ask was answered with anything but a 404, or
+    /// not at all (the `catch`), so its pages render.
+    passed: bool,
+    /// The ask out (`waiting`), by number: its pages render nothing until
+    /// the answer. `None`: none out.
+    asking: Option<u64>,
 }
 
 #[derive(Debug, Default)]
@@ -68,6 +88,11 @@ pub struct ShellState {
     /// A live chat boots each workspace's strip (U04b): the shell's own
     /// boot stands aside, and [`ShellState::chat_bound`] follows the chat.
     live_chat: bool,
+    /// The route's `WorkspaceIdGuard`, on a workspace route.
+    guard: Option<Guard>,
+    /// The last guard ask's number: a late answer to an earlier one (its
+    /// `AbortController` aborted) matches no ask out.
+    asks: u64,
 }
 
 impl Default for ShellState {
@@ -87,6 +112,8 @@ impl Default for ShellState {
             listed: false,
             enabled_customizations: None,
             live_chat: false,
+            guard: None,
+            asks: 0,
         }
     }
 }
@@ -127,6 +154,15 @@ impl ShellState {
     /// Whether the workspace list has arrived.
     pub fn is_listed(&self) -> bool {
         self.listed
+    }
+
+    /// Whether the route's workspace is being asked about (U21p6i3): the
+    /// list doesn't hold its id, and `WorkspaceIdGuard` renders nothing
+    /// until `GET /api/workspaces/<id>` answers (WorkspaceRedirects.tsx:167,
+    /// :183). No page of it is drawn or mounted meanwhile, and arriving there
+    /// waits ([`Self::workspace_checked`]).
+    pub fn is_checking_workspace(&self) -> bool {
+        self.guard.as_ref().is_some_and(|g| g.asking.is_some())
     }
 
     pub fn workspaces(&self) -> &[Workspace] {
@@ -290,6 +326,9 @@ impl ShellState {
 
     /// `GET /api/workspaces` answered. The first answer opens `/`; later
     /// ones re-check the route (a deleted workspace's page goes to `/`).
+    /// A route whose workspace the guard is asking about, and which the
+    /// list now holds, arrives at once: the guard renders a `known` id
+    /// without waiting for its ask (WorkspaceRedirects.tsx:159, :183).
     pub fn workspaces_loaded(&mut self, list: WorkspaceList) -> Vec<Effect> {
         self.workspaces = list.workspaces;
         self.store_active = list.active_id;
@@ -303,7 +342,32 @@ impl ShellState {
         {
             return self.replace_url("/");
         }
+        if let Some(g) = self.guard.as_mut()
+            && g.asking.take().is_some()
+        {
+            return self.arrive();
+        }
         Vec::new()
+    }
+
+    /// `GET /api/workspaces/<id>` answered the guard's ask `ask` with
+    /// `status` (`None`: no answer, the `catch`;
+    /// WorkspaceRedirects.tsx:168-181). A 404 replaces the route with `/`
+    /// (`router.replace("/")`), which resolves to the active workspace's
+    /// chat (R1): Back doesn't return to the missing workspace's page. Any
+    /// other status, or none, lets its pages render (`setCheckedId`): the
+    /// route arrives. An answer to an ask the route has since left (the
+    /// effect's `AbortController`) does nothing.
+    pub fn workspace_checked(&mut self, ask: u64, status: Option<u16>) -> Vec<Effect> {
+        let Some(g) = self.guard.as_mut().filter(|g| g.asking == Some(ask)) else {
+            return Vec::new();
+        };
+        g.asking = None;
+        if status == Some(404) {
+            return self.replace_url("/");
+        }
+        g.passed = true;
+        self.arrive()
     }
 
     /// A workspace's strip and sessions arrived: hydrate, then boot its chat
@@ -479,11 +543,39 @@ impl ShellState {
     /// What landing on the current route does: a workspace page selects its
     /// workspace (the front door's cookie) and is remembered for it; the
     /// workspace's data loads once; its chat boots.
+    ///
+    /// Once the list is in, a workspace it doesn't hold is first asked
+    /// about (U21p6i3, `WorkspaceIdGuard`): Back, Forward or a `navigate`
+    /// can land on one, where an opened URL goes through `resolve`'s R4.
+    /// The guard renders nothing meanwhile, and no page of the route mounts
+    /// (WorkspaceRedirects.tsx:183): the arrival waits for
+    /// [`Self::workspace_checked`]. Its state lasts while the route stays
+    /// under the id, as the `[workspaceId]` layout stays mounted: a page of
+    /// the same id waits for the same ask, and one it let through needs no
+    /// other.
     fn arrive(&mut self) -> Vec<Effect> {
         let mut out = Vec::new();
         let Route::Workspace { id, page } = self.route().clone() else {
+            self.guard = None;
             return out;
         };
+        if self.guard.as_ref().is_none_or(|g| g.id != id) {
+            self.guard = Some(Guard {
+                id: id.clone(),
+                ..Guard::default()
+            });
+        }
+        if self.listed && !route::Workspaces::exists(self, &id) {
+            let g = self.guard.as_mut().expect("mounted above");
+            if !g.passed {
+                if g.asking.is_none() {
+                    self.asks += 1;
+                    g.asking = Some(self.asks);
+                    out.push(Effect::CheckWorkspace { id, ask: self.asks });
+                }
+                return out;
+            }
+        }
         if self.selected.as_deref() != Some(id.as_str()) {
             self.selected = Some(id.clone());
             out.push(Effect::SelectWorkspace(id.clone()));

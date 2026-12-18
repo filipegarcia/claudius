@@ -153,9 +153,13 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
     let focus = this.state.effective_focus();
     let listed = this.state.is_listed();
     let narrow = crate::chrome::is_narrow(window.viewport_size().width);
-    // `/<ws>/git/file` mounts no SideNav (U31).
-    let rails =
-        listed && this.state.active_workspace().is_some() && !this.state.route().is_git_file();
+    // `/<ws>/git/file` mounts no SideNav (U31), and neither does a page
+    // the guard renders nothing for while it asks about its workspace
+    // (U21p6i3): `SideNav` is each page's.
+    let rails = listed
+        && this.state.active_workspace().is_some()
+        && !this.state.route().is_git_file()
+        && !this.state.is_checking_workspace();
     let drawer = rails && narrow && focus.shows_workspace_rail() && this.drawer_open();
     let body = div()
         .flex()
@@ -1142,7 +1146,8 @@ fn main_column(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let state = &this.state;
-    let on_chat = state.on_chat() && state.active_workspace().is_some();
+    let on_chat =
+        state.on_chat() && state.active_workspace().is_some() && !state.is_checking_workspace();
     // The page's Main landmark (U22d): ChatSurface's `<main
     // data-pane-name="chat-area">` holds the tabs and the chat
     // (ChatSurface.tsx:2325-2330); the other pages' `<main>` is the page

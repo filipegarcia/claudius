@@ -115,6 +115,7 @@ fn answer_read(p: &mut MemoryPage, outs: Vec<Out>, content: Option<&str>) {
             section,
             mount,
             reload_key,
+            cwd,
             name,
             ..
         } = o
@@ -123,6 +124,7 @@ fn answer_read(p: &mut MemoryPage, outs: Vec<Out>, content: Option<&str>) {
             p.read_settled(
                 section,
                 mount,
+                &cwd,
                 &name,
                 reload_key,
                 content.map(str::to_owned),
@@ -914,12 +916,19 @@ fn opening_a_file_reads_it_and_seeds_the_form() {
     let Out::Read { mount, .. } = outs[0].clone() else {
         panic!()
     };
-    p.read_settled(Section::Auto, mount, "other.md", 0, Some("x".into()));
+    p.read_settled(Section::Auto, mount, CWD, "other.md", 0, Some("x".into()));
     assert_eq!(p.auto.content, None);
     // A failed read stays on Loading….
-    p.read_settled(Section::Auto, mount, "user_role.md", 0, None);
+    p.read_settled(Section::Auto, mount, CWD, "user_role.md", 0, None);
     assert_eq!(p.auto.content, None);
-    p.read_settled(Section::Auto, mount, "user_role.md", 0, Some(MEMORY.into()));
+    p.read_settled(
+        Section::Auto,
+        mount,
+        CWD,
+        "user_role.md",
+        0,
+        Some(MEMORY.into()),
+    );
     let e = p.auto.edit.clone().unwrap();
     assert_eq!(e.filename, "user_role.md");
     assert_eq!(e.type_, MemoryType::Feedback);
@@ -1027,7 +1036,14 @@ fn the_memory_edit_form_sends_only_the_changed_fields() {
     ));
     assert!(matches!(&outs[1], Out::Read { reload_key: 1, name, .. } if name == "user_role.md"));
     // The pre-save read can't land now.
-    p.read_settled(Section::Auto, mount, "user_role.md", 0, Some(MEMORY.into()));
+    p.read_settled(
+        Section::Auto,
+        mount,
+        CWD,
+        "user_role.md",
+        0,
+        Some(MEMORY.into()),
+    );
     assert_eq!(p.auto.content, None);
     answer_read(
         &mut p,
@@ -1492,4 +1508,150 @@ fn without_a_cwd_the_forms_answer_like_the_hooks() {
 fn the_chat_link_navigates_home() {
     let mut p = loaded();
     assert_eq!(p.chat_link(), vec![Out::Navigate("/".into())]);
+}
+
+/// A new root under the page (U21p6i4) keeps every section's state and
+/// runs the `[cwd]` reads again, with no "loading…": both CLAUDE.md reads
+/// (useClaudeMd.ts:41-70), each list (useAutoMemory.ts:17-39; useRules'
+/// `queryString` is memoized on `[scope, cwd]`, :30-56) and each open file
+/// (`readFile` is memoized on the cwd, so the `[active, readFile,
+/// reloadKey]` effect re-runs, page.tsx:277, :769). The open file's form
+/// keeps what was typed and follows the new `raw`; a file the new root
+/// lacks reads `null`, "Loading…". Replies for the old root are dropped,
+/// and its `confirm()` deletes there.
+#[test]
+fn a_new_root_reads_every_section_again_and_keeps_its_state() {
+    let mut p = loaded();
+    let auto_mount = p.auto.mount;
+    let rules_mount = p.rules.mount;
+    let cm_mount = p.claude_md.mount;
+    let outs = p.select_file(Section::Auto, "user_role.md");
+    answer_read(&mut p, outs, Some(MEMORY));
+    let outs = p.select_file(Section::Rules, "style.md");
+    answer_read(&mut p, outs, Some("rule body"));
+    p.set_edit_field(Section::Auto, Field::Body, "typed");
+    p.edit_draft("draft");
+    p.toggle_create(Section::Rules);
+    p.set_query("ro");
+    p.ask_delete(Section::Auto);
+    let form = p.auto.edit.as_ref().unwrap().id;
+    let before = p.clone();
+
+    // The same root: nothing.
+    assert_eq!(p.set_cwd(CWD), []);
+    assert_eq!(p, before);
+    // A new one: every `[cwd]` read, in the sections' order.
+    let outs = p.set_cwd("/v");
+    let cm_read = match &outs[0] {
+        Out::ReadClaudeMd { mount, read, cwd } if *mount == cm_mount && cwd == "/v" => *read,
+        o => panic!("{o:?}"),
+    };
+    let reads: Vec<(Section, String)> = outs[1..]
+        .iter()
+        .map(|o| match o {
+            Out::List {
+                section,
+                mount,
+                cwd,
+                ..
+            } => {
+                assert_eq!(cwd, "/v");
+                assert_eq!(*mount, p.files(*section).mount);
+                (*section, "list".to_owned())
+            }
+            Out::Read {
+                section, cwd, name, ..
+            } => {
+                assert_eq!(cwd, "/v");
+                (*section, name.clone())
+            }
+            o => panic!("{o:?}"),
+        })
+        .collect();
+    assert_eq!(
+        reads,
+        [
+            (Section::Auto, "list".to_owned()),
+            (Section::Auto, "user_role.md".to_owned()),
+            (Section::Rules, "list".to_owned()),
+            (Section::Rules, "style.md".to_owned()),
+        ]
+    );
+    assert_eq!(p.cwd(), "/v");
+    // Everything else stays, with no "loading…".
+    let mut kept = before.clone();
+    kept.set_cwd("/v");
+    assert_eq!(p, kept);
+    assert!(!p.claude_md.loading && !p.auto.loading && !p.rules.loading);
+    assert_eq!(p.claude_md.draft, "draft");
+    assert_eq!(p.query, "ro");
+    assert!(p.rules.create.is_some() && p.confirm.is_some());
+
+    // The old root's replies, landing late, are dropped.
+    let other = vec![file(Scope::Project, true, "old root")];
+    p.claude_md_settled(
+        cm_mount,
+        cm_read - 1,
+        Ok(ClaudeMdRead {
+            scopes: other,
+            resolved: None,
+        }),
+    );
+    assert_eq!(p.claude_md.draft, "draft");
+    let read = p.auto.clone();
+    p.read_settled(
+        Section::Auto,
+        auto_mount,
+        CWD,
+        "user_role.md",
+        0,
+        Some("stale".into()),
+    );
+    assert_eq!(p.auto, read);
+
+    // The new root's land: the CLAUDE.md draft re-seeds from its file, the
+    // open form keeps its fields and follows the new text, a file the new
+    // root lacks shows "Loading…".
+    p.claude_md_settled(
+        cm_mount,
+        cm_read,
+        Ok(ClaudeMdRead {
+            scopes: vec![file(Scope::Project, true, "new root")],
+            resolved: None,
+        }),
+    );
+    assert_eq!(
+        (p.claude_md.draft.as_str(), p.claude_md.dirty),
+        ("new root", false)
+    );
+    let moved = "---\nname: role\ndescription: moved\ntype: user\n---\n\nmoved body\n";
+    p.read_settled(
+        Section::Auto,
+        auto_mount,
+        "/v",
+        "user_role.md",
+        0,
+        Some(moved.into()),
+    );
+    let e = p.auto.edit.as_ref().unwrap();
+    assert_eq!(
+        (e.id, e.body.as_str(), e.raw.as_str()),
+        (form, "typed", moved)
+    );
+    assert_eq!(e.parsed.as_ref().unwrap().description, "moved");
+    assert_eq!(p.auto.content.as_deref(), Some(moved));
+    p.read_settled(Section::Rules, rules_mount, "/v", "style.md", 0, None);
+    assert_eq!(
+        (p.rules.content.clone(), p.rules.edit.clone()),
+        (None, None)
+    );
+    assert_eq!(p.rules.active.as_deref(), Some("style.md"));
+
+    // The `confirm()` asked over the old root deletes there.
+    let outs = p.answer_delete(true);
+    assert!(
+        matches!(&outs[..], [Out::Delete { section: Section::Auto, cwd, filename, .. }]
+            if cwd == CWD && filename == "user_role.md"),
+        "{outs:?}"
+    );
 }

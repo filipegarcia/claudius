@@ -26,7 +26,7 @@ mod shots {
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use claudius_skills::SkillsData;
     use claudius_skills::data::Reply;
-    use claudius_skills::fixture::{DEMO_CWD, FixtureSkillsData, Gate};
+    use claudius_skills::fixture::{FixtureSkillsData, Gate, demo_route};
     use claudius_skills::page::{Out, SkillsPage};
     use claudius_skills::types::{IaScope, SkillScope};
     use claudius_skills::view::SkillsScreen;
@@ -281,7 +281,7 @@ mod shots {
                 |_window, cx| cx.new(|cx| SkillsScreen::new(data, cx)),
             )
         })?;
-        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(DEMO_CWD.into()), theme, cx)));
+        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(demo_route()), theme, cx)));
         draw(&mut cx, handle)?;
         for f in &scene.steps {
             cx.update_window(handle, |_, window, cx| {

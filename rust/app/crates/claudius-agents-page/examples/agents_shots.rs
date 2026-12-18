@@ -25,7 +25,7 @@ mod shots {
 
     use claudius_agents_page::AgentsData;
     use claudius_agents_page::data::{LoadedReply, Reply};
-    use claudius_agents_page::fixture::{DEMO_CWD, FixtureAgentsData, Gate};
+    use claudius_agents_page::fixture::{FixtureAgentsData, Gate, demo_route};
     use claudius_agents_page::page::{AgentsPage, Out};
     use claudius_agents_page::types::{AgentScope, IaScope};
     use claudius_agents_page::view::AgentsScreen;
@@ -304,7 +304,7 @@ mod shots {
                 |_window, cx| cx.new(|cx| AgentsScreen::new(data, cx)),
             )
         })?;
-        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(DEMO_CWD.into()), theme, cx)));
+        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(demo_route()), theme, cx)));
         draw(&mut cx, handle)?;
         for f in &scene.steps {
             cx.update_window(handle, |_, window, cx| {

@@ -286,8 +286,10 @@ impl PermissionsScreen {
                     spawn!(data.session_id(&cwd), |p, reply| p
                         .session_settled(ticket, reply))
                 }
-                Out::Denials { session_id } => spawn!(data.denials(&session_id), |p, reply| p
-                    .denials_settled(&session_id, reply)),
+                Out::Denials { session_id, ticket } => {
+                    spawn!(data.denials(&session_id), |p, reply| p
+                        .denials_settled(ticket, reply))
+                }
                 Out::AutoMode {
                     generation: g,
                     ticket,

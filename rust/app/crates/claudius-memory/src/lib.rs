@@ -24,4 +24,4 @@ pub mod types;
 pub mod view;
 
 pub use data::{MemoryData, TransportMemoryData};
-pub use view::{MemoryEvent, MemoryScreen};
+pub use view::{MemoryEvent, MemoryScreen, RouteInfo};

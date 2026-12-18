@@ -348,7 +348,8 @@ fn the_session_s_denials_are_read_and_shown_newest_first() {
     assert_eq!(
         p.session_settled(1, Some("s1".into())),
         [Out::Denials {
-            session_id: "s1".into()
+            session_id: "s1".into(),
+            ticket: 2
         }]
     );
     let d = |t: &str| RecentDenial {
@@ -356,9 +357,9 @@ fn the_session_s_denials_are_read_and_shown_newest_first() {
         reason_type: "auto_deny".into(),
         at: Some(0.0),
     };
-    p.denials_settled("other", Ok(vec![d("X")]));
+    p.denials_settled(1, Ok(vec![d("X")]));
     assert!(p.denials.is_empty());
-    p.denials_settled("s1", Ok(vec![d("A"), d("B")]));
+    p.denials_settled(2, Ok(vec![d("A"), d("B")]));
     let order: Vec<_> = p
         .denials_newest_first()
         .iter()
@@ -366,7 +367,7 @@ fn the_session_s_denials_are_read_and_shown_newest_first() {
         .collect();
     assert_eq!(order, ["B", "A"]);
     // An error isn't shown and leaves the list.
-    p.denials_settled("s1", Err("HTTP 500".into()));
+    p.denials_settled(2, Err("HTTP 500".into()));
     assert_eq!(p.denials.len(), 2);
 }
 
@@ -383,7 +384,8 @@ fn a_new_root_looks_the_session_up_again_and_keeps_the_rest() {
     assert_eq!(
         p.session_settled(1, Some("s1".into())),
         [Out::Denials {
-            session_id: "s1".into()
+            session_id: "s1".into(),
+            ticket: 1
         }]
     );
     let d = |t: &str| RecentDenial {
@@ -391,7 +393,7 @@ fn a_new_root_looks_the_session_up_again_and_keeps_the_rest() {
         reason_type: "auto_deny".into(),
         at: Some(0.0),
     };
-    p.denials_settled("s1", Ok(vec![d("A")]));
+    p.denials_settled(1, Ok(vec![d("A")]));
     p.set_ia_scope(IaScope::Account);
     p.set_tab(Tab::AutoMode);
     p.set_tab(Tab::Rules);
@@ -447,14 +449,70 @@ fn a_new_root_looks_the_session_up_again_and_keeps_the_rest() {
     assert_eq!(
         p.session_settled(4, Some("s2".into())),
         [Out::Denials {
-            session_id: "s2".into()
+            session_id: "s2".into(),
+            ticket: 3
         }]
     );
-    p.denials_settled("s1", Ok(vec![d("X"), d("Y")]));
+    p.denials_settled(1, Ok(vec![d("X"), d("Y")]));
     assert_eq!(p.denials.len(), 1);
-    p.denials_settled("s2", Ok(vec![d("B"), d("C")]));
+    p.denials_settled(3, Ok(vec![d("B"), d("C")]));
     assert_eq!(p.denials_newest_first()[0].tool_name, "C");
     assert_eq!(kept(&p), before);
+}
+
+/// U21p6i5: each change of the session drops the denials read in flight,
+/// as `useRecentDenials`' `[sessionId]` effect aborts it on cleanup
+/// (useRecentDenials.ts:34-66). The root moves away from the session's
+/// folder and back: the session goes to none and returns, and the first
+/// read, landing after the second, is dropped though it's for the same
+/// session. A session that goes to none leaves the denials (the effect
+/// returns early).
+#[test]
+fn a_denials_read_from_before_the_session_changed_is_dropped() {
+    let d = |t: &str| RecentDenial {
+        tool_name: t.into(),
+        reason_type: "auto_deny".into(),
+        at: Some(0.0),
+    };
+    let mut p = mounted();
+    let first = p.session_settled(1, Some("s1".into()));
+    assert_eq!(
+        first,
+        [Out::Denials {
+            session_id: "s1".into(),
+            ticket: 1
+        }]
+    );
+    p.set_cwd("/v");
+    assert_eq!(p.session_settled(2, None), []);
+    p.set_cwd("/w");
+    let second = p.session_settled(3, Some("s1".into()));
+    assert_eq!(
+        second,
+        [Out::Denials {
+            session_id: "s1".into(),
+            ticket: 3
+        }]
+    );
+    // The second read lands first, then the first, late.
+    p.denials_settled(3, Ok(vec![d("B"), d("C")]));
+    p.denials_settled(1, Ok(vec![d("A")]));
+    assert_eq!(p.denials.len(), 2);
+    assert_eq!(p.denials_newest_first()[0].tool_name, "C");
+    // A session that goes to none keeps the denials, and drops its read.
+    p.set_cwd("/u");
+    let third = p.session_settled(4, Some("s2".into()));
+    assert_eq!(
+        third,
+        [Out::Denials {
+            session_id: "s2".into(),
+            ticket: 4
+        }]
+    );
+    p.set_cwd("/v");
+    assert_eq!(p.session_settled(5, None), []);
+    p.denials_settled(4, Ok(vec![d("X")]));
+    assert_eq!(p.denials_newest_first()[0].tool_name, "C");
 }
 
 #[test]

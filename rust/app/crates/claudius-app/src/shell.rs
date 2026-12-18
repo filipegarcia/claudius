@@ -25,6 +25,14 @@
 //! app may be running that session: resuming it here would start a second
 //! CLI on it.
 //!
+//! **The workspace guard (U21p6i3).** A route onto a workspace the list
+//! doesn't hold (Back, Forward or a `navigate` onto a deleted one's page)
+//! asks `GET /api/workspaces/<id>` ([`ShellData::workspace_status`]), as
+//! `WorkspaceIdGuard` does. Meanwhile the window draws no rails, tabs or
+//! page, mounts no chat and keeps no route memory; a 404 replaces the
+//! route with `/`, any other answer lets it arrive
+//! ([`ShellState::workspace_checked`]).
+//!
 //! The window coming to the front re-reads the workspaces and the
 //! customizations (`useWorkspaces`' focus refetch); its visibility is the
 //! chat's `document.hidden`. Focus mode and the route memory persist in
@@ -1323,6 +1331,19 @@ impl Shell {
                 Effect::ConfirmCloseAll { workspace, message } => {
                     self.confirm = Some(Confirm { workspace, message });
                 }
+                Effect::CheckWorkspace { id, ask } => {
+                    let fut = self.data.workspace_status(&id);
+                    cx.spawn(async move |this, cx| {
+                        // An error is no answer (the guard's `catch`).
+                        let status = fut.await.ok();
+                        this.update(cx, |this, cx| {
+                            let effects = this.state.workspace_checked(ask, status);
+                            this.run(effects, cx);
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
             }
         }
         crate::sessions::view::sync(self, cx);
@@ -1593,11 +1614,14 @@ impl Shell {
     }
 
     /// Focus mode and the route memory into the store (`useFocusMode`'s
-    /// write, `WorkspaceSwitcher`'s `setLastPath` on each pathname).
+    /// write, `WorkspaceSwitcher`'s `setLastPath` on each pathname). No
+    /// `WorkspaceSwitcher` is mounted while the guard asks about the
+    /// route's workspace (U21p6i3).
     pub(crate) fn persist_ui(&mut self) {
         self.store.set_focus(self.state.focus());
         if let Some(id) = self.state.route().workspace().map(str::to_owned)
             && !self.state.route().is_git_file()
+            && !self.state.is_checking_workspace()
         {
             let pathname = self.state.route().pathname();
             self.store.set_last_path(&id, &pathname);
@@ -1610,11 +1634,15 @@ impl Shell {
         if !self.state.is_live_chat() {
             return;
         }
+        // Nothing mounts while the guard asks about the route's workspace
+        // (U21p6i3): a deleted workspace's chat would boot a session.
         let want = match self.state.route() {
             Route::Workspace {
                 id,
                 page: WorkspacePage::Chat { .. },
-            } if self.state.is_loaded(id) => Some(id.clone()),
+            } if self.state.is_loaded(id) && !self.state.is_checking_workspace() => {
+                Some(id.clone())
+            }
             _ => None,
         };
         // Another workspace's page is a page load (U04f).
@@ -1795,11 +1823,12 @@ impl Shell {
             Some(ChatEffect::AssignUrl { url }) => {
                 // A page load: the chat mounts again at the new URL, on a
                 // new page of the window (U04f), and so does the composer
-                // (U07o).
+                // (U07o); what the Workspace page left stops (U21p6b4).
                 if let Some(path) = url.strip_prefix(PAGE_ORIGIN) {
                     self.chat = None;
                     self.page_gone();
                     self.tab.reload();
+                    self.document_load(cx);
                     let effects = self.state.open_url(path);
                     self.run(effects, cx);
                 }

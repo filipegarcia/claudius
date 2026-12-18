@@ -20,4 +20,4 @@ pub mod types;
 pub mod view;
 
 pub use data::{AssetsData, TransportAssetsData};
-pub use view::{AssetsEvent, AssetsScreen};
+pub use view::{AssetsEvent, AssetsScreen, RouteInfo};

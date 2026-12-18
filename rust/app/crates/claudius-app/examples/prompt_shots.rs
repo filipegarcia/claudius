@@ -91,6 +91,30 @@ mod shots {
                 chat_text: None,
                 setup: |_, _, _| {},
             },
+            // U21c2m: the same, its body (under the header) scrolled to the
+            // end, the footer in view.
+            Scene {
+                name: "plan-long-scrolled",
+                seed: "plan-mode,plan-long",
+                chat_text: None,
+                setup: |p, _, cx| {
+                    if let Some(v) = p.overlays.read(cx).plan() {
+                        v.read(cx).body_scroll().scroll_to_bottom();
+                    }
+                },
+            },
+            // U21c2m: the editor, 55vh (`min-h-[55vh]`) with the browser's
+            // resizer in its corner.
+            Scene {
+                name: "plan-edit",
+                seed: "plan-mode,plan",
+                chat_text: None,
+                setup: |p, window, cx| {
+                    if let Some(v) = p.overlays.read(cx).plan().cloned() {
+                        v.update(cx, |v, cx| v.edit(window, cx));
+                    }
+                },
+            },
             Scene {
                 name: "elicitation",
                 seed: "elicitation",

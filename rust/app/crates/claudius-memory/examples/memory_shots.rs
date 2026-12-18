@@ -30,7 +30,9 @@ mod shots {
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use claudius_memory::MemoryData;
     use claudius_memory::data::{Kind, Reply};
-    use claudius_memory::fixture::{DEMO_CWD, FixtureMemoryData, Gate, missing, present};
+    use claudius_memory::fixture::{
+        DEMO_CWD, FixtureMemoryData, Gate, demo_route, missing, present,
+    };
     use claudius_memory::page::{MemoryPage, Out, Section};
     use claudius_memory::types::{IaScope, MemoryType, RuleScope, Scope};
     use claudius_memory::view::{MemoryScreen, Slot, TypeSelect};
@@ -469,7 +471,7 @@ mod shots {
                 |_window, cx| cx.new(|cx| MemoryScreen::new(data, cx)),
             )
         })?;
-        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(DEMO_CWD.into()), theme, cx)));
+        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(demo_route()), theme, cx)));
         draw(&mut cx, handle)?;
         for f in &scene.steps {
             cx.update_window(handle, |_, window, cx| {

@@ -11,9 +11,11 @@
 //! Leaving the route unmounts the page. On the route or off it, it is also
 //! told the shell's selected workspace (`select`, the TS's `activeId`): the
 //! TS selects another one only on its way to a new document, which stops
-//! a save or delete the page left in flight (U21p6b3). Its events run
-//! here: the Chat link through the shell's history, a save's `refresh()`
-//! as a list re-read, a delete as a re-read then `/`.
+//! a save or delete the page left in flight (U21p6b3). The shell's other
+//! document loads, which keep the workspace, stop them too
+//! ([`Shell::document_load`], U21p6b4). Its events run here: the Chat
+//! link through the shell's history, a save's `refresh()` as a list
+//! re-read, a delete as a re-read then `/`.
 
 use std::sync::Arc;
 
@@ -49,6 +51,23 @@ impl Shell {
     /// The Workspace settings page's screen, once made.
     pub fn workspace_screen(&self) -> Option<Entity<WorkspaceScreen>> {
         self.workspace_page.screen.as_ref().map(|(s, _)| s.clone())
+    }
+
+    /// The window loads a new document that keeps the workspace (U21p6b4):
+    /// the Workspace page on screen and every page it left stop at once
+    /// ([`WorkspaceScreen::document_loaded`]). The arrivals that are hard
+    /// navigations in the TS call it: a scheduled-run notification's and a
+    /// cross-workspace jump's `location.assign` (NotificationsProvider.tsx:185,
+    /// :189; `crate::notifications`), a community toast's `/community`
+    /// (use-community-notifications.ts:559, :695; `crate::os_notifications`),
+    /// the chat's `location.assign` ("Open anyway", use-session.ts:5650;
+    /// `ChatEffect::AssignUrl`) and the long-context panel's Restart
+    /// (`location.reload()`, LongContextCreditsPanel.tsx:64). A client-side
+    /// route change doesn't.
+    pub(crate) fn document_load(&mut self, cx: &mut Context<Self>) {
+        if let Some((s, _)) = &self.workspace_page.screen {
+            s.update(cx, |s, cx| s.document_loaded(cx));
+        }
     }
 
     /// `refresh()`: re-reads the workspace list, then opens `url`.

@@ -16,9 +16,21 @@ use crate::types::{
     self, ClaudeMdRead, Listing, MdFile, MemoryType, Resolved, ResolvedScope, RuleScope, Scope,
     ScopeFile, Segment, is_valid_filename, parse_frontmatter,
 };
+use crate::view::RouteInfo;
 
 /// The demo workspace's root.
 pub const DEMO_CWD: &str = "/Users/demo/src/claudius";
+/// The demo workspace's id (the shell fixture's first workspace).
+pub const DEMO_WORKSPACE: &str = "wks_3f2a9c81d0e4";
+
+/// The route on [`DEMO_WORKSPACE`]: what the tests and the screenshots
+/// sync the screen to.
+pub fn demo_route() -> RouteInfo {
+    RouteInfo {
+        workspace: DEMO_WORKSPACE.into(),
+        cwd: DEMO_CWD.into(),
+    }
+}
 /// The demo home.
 pub const DEMO_HOME: &str = "/Users/demo";
 
@@ -394,6 +406,19 @@ impl FixtureMemoryData {
             go
         });
         for (_, tx) in senders {
+            let _ = tx.send(());
+        }
+    }
+
+    /// Lets only the latest held answer of that kind through: the earlier
+    /// ones stay held, and the gate keeps holding (a newer reply landing
+    /// first).
+    pub fn release_newest(&self, gate: Gate) {
+        let tx = self.with(|s| {
+            let i = s.held.iter().rposition(|(g, _)| *g == gate)?;
+            Some(s.held.remove(i).1)
+        });
+        if let Some(tx) = tx {
             let _ = tx.send(());
         }
     }

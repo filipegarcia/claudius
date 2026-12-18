@@ -23,4 +23,4 @@ pub mod types;
 pub mod view;
 
 pub use data::{AgentsData, TransportAgentsData};
-pub use view::{AgentsEvent, AgentsScreen};
+pub use view::{AgentsEvent, AgentsScreen, RouteInfo};

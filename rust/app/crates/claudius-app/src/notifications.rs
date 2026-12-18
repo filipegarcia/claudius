@@ -149,6 +149,15 @@ impl Shell {
         match ev {
             CenterEvent::Jump(jump) => {
                 let ws = self.state.active_workspace().map(|w| w.id.clone());
+                // A finished run's row is a `window.location.assign`
+                // (NotificationsProvider.tsx:189): a new document that
+                // keeps the workspace (U21p6b4). Another workspace's
+                // (:185) moves the selection, which stops what the
+                // Workspace page left (U21p6b3); a session's is a
+                // `CustomEvent` the chat takes in place.
+                if matches!(jump, Jump::Path(_)) {
+                    self.document_load(cx);
+                }
                 if let Some(route) = jump_route(jump, ws.as_deref()) {
                     self.navigate(route, cx);
                 }

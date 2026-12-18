@@ -5,6 +5,7 @@
 //! |---|---|
 //! | `workspaces` | `GET /api/workspaces` |
 //! | `select_workspace` | `POST /api/workspaces/<id>/select` |
+//! | `workspace_status` | `GET /api/workspaces/<id>` |
 //! | `open_tabs` / `put_open_tabs` | `GET` / `PUT /api/sessions/open-tabs` |
 //! | `sessions` | `GET /api/sessions?workspaceId=<id>` |
 //! | `create_session` | `POST /api/sessions` with `{}` |
@@ -221,6 +222,16 @@ impl ShellData for TransportShellData {
             fetch_ok(&t, Request::post(url)).await?;
             Self::notify(&subscribers, ShellChange::Workspaces);
             Ok(())
+        })
+    }
+
+    fn workspace_status(&self, id: &str) -> DataFuture<u16> {
+        // The guard's `fetch` only reads the status (a 404 or not).
+        let t = self.front.clone();
+        let url = format!("/api/workspaces/{}", enc(id));
+        self.on_rt(async move {
+            let res = t.fetch(Request::get(url)).await.map_err(page_error)?;
+            Ok(res.status)
         })
     }
 

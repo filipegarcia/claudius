@@ -49,7 +49,17 @@
 //!   shows under the form. A row's Remove POSTs `remove-extra` /
 //!   `remove-policy` for the active scope; ok re-reads, a refusal shows
 //!   under the extra list or under that policy list. Each of those clears
-//!   its own error line first.
+//!   its own error line first;
+//! - a new root under the page (the active workspace's `rootPath` moved,
+//!   or another workspace became the active one, U21p6i4) keeps
+//!   everything but the toggle's error, which belongs to
+//!   the old root's settings file (`toggleErrorCtx`, page.tsx:117-124),
+//!   and runs the `[cwd]` effects again: the session lookup (page.tsx:62-82,
+//!   an earlier one dropped, `cancelled`) and the list with the session it
+//!   has ("loading…", usePlugins.ts:44-77). The answer of a list read
+//!   sent over the old root is dropped, though it still ends "loading…"
+//!   and its follow-up still runs. The catalog isn't read again
+//!   (`refreshAvailable` has no deps).
 //!
 //! A fetch that rejects (no answer at all) is uncaught in the TS: the
 //! page stays as it was ("Sending…" included).
@@ -151,8 +161,10 @@ pub struct OptionsForm {
 /// What the page asks its host to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
-    /// `GET /api/sessions`, answered through [`PluginsPage::sessions_settled`].
-    Sessions,
+    /// `GET /api/sessions`, answered through [`PluginsPage::sessions_settled`]
+    /// with the same `ticket` (a lookup for a root the page left is
+    /// dropped, the effect's `cancelled`).
+    Sessions { ticket: u64 },
     /// `GET /api/plugins?cwd=&sessionId=`, answered through
     /// [`PluginsPage::list_settled`].
     List {
@@ -224,6 +236,9 @@ pub struct PluginsPage {
     cwd: String,
     /// The live session of the workspace (page.tsx:57).
     pub session_id: Option<String>,
+    /// The session lookup's ticket: bumped by a new root
+    /// ([`PluginsPage::set_cwd`]).
+    lookup: u64,
     pub scope: Scope,
     pub toggle_error: Option<String>,
     /// The active scope's `parseError` the toggle error was last checked
@@ -268,6 +283,7 @@ impl PluginsPage {
         let mut page = PluginsPage {
             cwd: cwd.to_owned(),
             session_id: None,
+            lookup: 1,
             scope: Scope::User,
             toggle_error: None,
             toggle_error_parse: None,
@@ -293,7 +309,9 @@ impl PluginsPage {
             markets: None,
             next_market: 0,
         };
-        let mut outs = vec![Out::Sessions];
+        let mut outs = vec![Out::Sessions {
+            ticket: page.lookup,
+        }];
         outs.extend(page.refresh());
         outs.push(Out::Available);
         (page, outs)
@@ -301,6 +319,32 @@ impl PluginsPage {
 
     pub fn cwd(&self) -> &str {
         &self.cwd
+    }
+
+    /// `useActiveCwd()` changed under the mounted page: the active
+    /// workspace's root moved (another client's save, another window's
+    /// move), or another workspace became the active one, and the page
+    /// stays, as the TS's does once `useWorkspaces`' re-read lands
+    /// (U21p6i4). The toggle's error goes (`toggleErrorCtx`
+    /// sees another cwd, page.tsx:117-124), and the `[cwd]` effects run
+    /// again, in the page's order: the session lookup (page.tsx:62, an
+    /// earlier one dropped) and `refresh` with the session it has
+    /// (usePlugins.ts:44-77, "loading…"). A lookup that finds another
+    /// session reads again ([`PluginsPage::sessions_settled`]). The scope,
+    /// the rows, the forms, the catalog and the writes in flight stay. The
+    /// same root does nothing.
+    pub fn set_cwd(&mut self, cwd: &str) -> Vec<Out> {
+        if self.cwd == cwd {
+            return Vec::new();
+        }
+        self.cwd = cwd.to_owned();
+        self.toggle_error = None;
+        self.lookup += 1;
+        let mut outs = vec![Out::Sessions {
+            ticket: self.lookup,
+        }];
+        outs.extend(self.refresh());
+        outs
     }
 
     // ---- reads ------------------------------------------------------------------
@@ -330,8 +374,16 @@ impl PluginsPage {
     }
 
     /// The sessions answered (page.tsx:66-78): the first of this cwd (any,
-    /// with no workspace), or none. A new session re-reads the list.
-    pub fn sessions_settled(&mut self, reply: Result<Option<Vec<SessionRow>>, String>) -> Vec<Out> {
+    /// with no workspace), or none. A new session re-reads the list. A
+    /// lookup sent before the root moved is dropped (its `cancelled`).
+    pub fn sessions_settled(
+        &mut self,
+        ticket: u64,
+        reply: Result<Option<Vec<SessionRow>>, String>,
+    ) -> Vec<Out> {
+        if ticket != self.lookup {
+            return Vec::new();
+        }
         let id = match &reply {
             Ok(rows) => types::pick_session(rows.as_deref(), &self.cwd),
             Err(_) => None,
@@ -344,8 +396,48 @@ impl PluginsPage {
     }
 
     /// A list read landed (usePlugins.ts:55-68). Its `after` runs once it
-    /// settled, whatever it answered.
-    pub fn list_settled(&mut self, reply: Result<Listing, String>, after: After) -> Vec<Out> {
+    /// settled, whatever it answered. `cwd` is the root it was sent over:
+    /// the answer of a read for a root the page has left is dropped (the
+    /// TS's `refresh` has no abort, so it would land), though its `finally`
+    /// still ends "loading…" and its `after` runs, as the TS's
+    /// `await refresh()` goes on (U21p6i4).
+    pub fn list_settled(
+        &mut self,
+        cwd: &str,
+        reply: Result<Listing, String>,
+        after: After,
+    ) -> Vec<Out> {
+        if cwd == self.cwd {
+            self.list_landed(reply);
+        } else {
+            self.loading = false;
+        }
+        match after {
+            After::Nothing => {}
+            After::Toggled => self.toggle_error = None,
+            After::OptionSaved { plugin_id, form } => {
+                if let Some(f) = self.forms.get_mut(&plugin_id)
+                    && f.key == form
+                {
+                    f.error = None;
+                }
+            }
+            After::MarketAdded { mount } => {
+                if let Some(m) = self.markets.as_mut()
+                    && m.mount == mount
+                {
+                    m.name.clear();
+                    m.reference.clear();
+                }
+            }
+        }
+        self.reconcile_toggle_error();
+        self.reconcile_markets();
+        Vec::new()
+    }
+
+    /// A list read of this root landed: its data, or its error.
+    fn list_landed(&mut self, reply: Result<Listing, String>) {
         match reply {
             Ok(l) => {
                 self.scopes = l.scopes;
@@ -373,28 +465,6 @@ impl PluginsPage {
         for id in gone {
             self.mount_form(&id);
         }
-        match after {
-            After::Nothing => {}
-            After::Toggled => self.toggle_error = None,
-            After::OptionSaved { plugin_id, form } => {
-                if let Some(f) = self.forms.get_mut(&plugin_id)
-                    && f.key == form
-                {
-                    f.error = None;
-                }
-            }
-            After::MarketAdded { mount } => {
-                if let Some(m) = self.markets.as_mut()
-                    && m.mount == mount
-                {
-                    m.name.clear();
-                    m.reference.clear();
-                }
-            }
-        }
-        self.reconcile_toggle_error();
-        self.reconcile_markets();
-        Vec::new()
     }
 
     /// Refresh in the catalog's header (`refreshAvailable`,

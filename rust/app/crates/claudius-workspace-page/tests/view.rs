@@ -4,9 +4,10 @@
 //! the move-sessions prompt's three answers, Browse…, the mode radios,
 //! the notification kinds and their mark-read calls, the image upload, the
 //! pattern error and preview, Delete with its confirm, the Chat link,
-//! leaving the route, another workspace's page starting over (U21p6b1), and
-//! a page the route left running its save or delete on off screen
-//! (U21p6b2). macOS (the CoreText text system).
+//! leaving the route, another workspace's page starting over (U21p6b1), a
+//! page the route left running its save or delete on off screen
+//! (U21p6b2) until a switch (U21p6b3) or a document load (U21p6b4) stops
+//! it. macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -1402,6 +1403,97 @@ fn a_switch_off_the_route_stops_the_pages_the_route_left() {
     );
     assert_eq!(ui.data.workspace(OTHER_ID), None);
     assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+}
+
+/// A document load that keeps the workspace stops the page and the pages
+/// the route left (U21p6b4, `WorkspaceScreen::document_loaded`): a
+/// finished run's notification (`location.assign`,
+/// NotificationsProvider.tsx:188-189), a community toast
+/// (use-community-notifications.ts:559, :695), the chat's "Open anyway"
+/// (use-session.ts:5650) or the long-context panel's Restart
+/// (LongContextCreditsPanel.tsx:64). None of the old document's code runs
+/// in the new one: the move went through (the list is re-read), but the
+/// save's PATCH doesn't follow, whether the route had left the page or the
+/// load leaves straight from it. Landing back on the page is a new mount:
+/// a fresh form, at the top, with no request of the old page counted out.
+#[test]
+fn a_document_load_stops_the_page_and_the_pages_it_left() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = demo(app);
+    let name = |ui: &Ui| ui.data.workspace(DEMO_ID).unwrap()["name"].clone();
+    let root = |ui: &Ui| ui.data.workspace(DEMO_ID).unwrap()["rootPath"].clone();
+    let view = ui.view.clone();
+
+    // A page the route left (a plain leave), then the load.
+    ask_to_move(&mut ui, "Claudius 2", "/Users/demo/projects/a");
+    let before = patches(&ui);
+    ui.cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.move_answer(MoveAnswer::Move, cx);
+            v.sync(None, Some(DEMO_ID), ThemeName::Dark, cx);
+            assert_eq!(v.pages_running_off_screen(), 1);
+            v.document_loaded(cx);
+            assert_eq!(v.pages_running_off_screen(), 0);
+            v.sync(None, Some(DEMO_ID), ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+    assert_eq!(root(&ui), "/Users/demo/projects/a");
+    assert_eq!(name(&ui), "Claudius", "the save's PATCH not sent");
+    assert_eq!(patches(&ui), before + 1, "the move's own root write only");
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+
+    // The load straight from the page: nothing is left to run on.
+    ask_to_move(&mut ui, "Claudius 3", "/Users/demo/projects/b");
+    ui.cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.move_answer(MoveAnswer::Move, cx);
+            v.document_loaded(cx);
+            v.sync(None, Some(DEMO_ID), ThemeName::Dark, cx);
+            assert_eq!(v.pages_running_off_screen(), 0);
+        })
+    });
+    ui.settle();
+    assert_eq!(root(&ui), "/Users/demo/projects/b");
+    assert_eq!(name(&ui), "Claudius");
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+
+    // A load back onto the page itself: a new mount, at the top, with none
+    // of the old page's run on it.
+    ui.cx.simulate_resize(size(px(1280.), px(500.)));
+    ask_to_move(&mut ui, "Claudius 4", "/Users/demo/projects/c");
+    let top = |ui: &mut Ui| {
+        ui.cx
+            .debug_bounds("ws-page-section-identity")
+            .unwrap()
+            .origin
+            .y
+    };
+    let at_top = top(&mut ui);
+    ui.with(|v, _, _| v.scroll_to(300.));
+    assert_eq!(top(&mut ui), at_top - px(300.));
+    let back = route(&ui, DEMO_ID);
+    ui.cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.move_answer(MoveAnswer::Move, cx);
+            v.document_loaded(cx);
+            v.sync(back, Some(DEMO_ID), ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+    assert_eq!(top(&mut ui), at_top);
+    assert_eq!(root(&ui), "/Users/demo/projects/c");
+    assert_eq!(name(&ui), "Claudius");
+    assert_eq!(ui.take_events(), vec![PageEvent::Refresh]);
+    untouched(&mut ui, "Claudius");
+    // The new page has no request out: leaving it leaves nothing running.
+    ui.cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.sync(None, Some(DEMO_ID), ThemeName::Dark, cx);
+            assert_eq!(v.pages_running_off_screen(), 0);
+        })
+    });
 }
 
 #[test]

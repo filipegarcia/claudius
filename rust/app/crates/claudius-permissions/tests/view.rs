@@ -6,8 +6,9 @@
 //! scope toggle and file buttons, the Auto mode tab (its read, typing and
 //! blur, Keep built-in rules, classify-all-shell, the reset confirm), the
 //! recent denials, the error state, the Chat link, the unmount, a new root
-//! under the page (U21p6i2), and the header and its scope toggle on the
-//! TS's lines (U13g5). macOS (the CoreText text system).
+//! under the page (U21p6i2) and a denials read it drops (U21p6i5), and the
+//! header and its scope toggle on the TS's lines (U13g5). macOS (the
+//! CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -980,6 +981,43 @@ fn a_lookup_for_a_root_the_page_left_is_dropped() {
         session_id: NEWER_SESSION.into(),
     });
     assert_eq!(ui.data.calls(), all);
+    assert!(ui.drawn("recent-denial-entry-0") && !ui.drawn("recent-denial-entry-1"));
+}
+
+/// A denials read from before the session changed is dropped (U21p6i5):
+/// `useRecentDenials`' `[sessionId]` effect aborts its read on cleanup
+/// (useRecentDenials.ts:34-66). The root moves to a folder with no live
+/// session and back before the first read lands: the session goes to none
+/// and returns, two reads for the same session are in flight, and the
+/// first lands last.
+#[test]
+fn a_denials_read_from_before_the_session_changed_is_dropped() {
+    let mut app = app();
+    let data = FixturePermissionsData::demo();
+    data.hold(Gate::Denials);
+    let mut ui = open(&mut app, data);
+    assert_eq!(ui.session().as_deref(), Some(DEMO_SESSION));
+    assert!(!ui.drawn("recent-denial-entry-0"));
+    ui.sync(Some(moved_route(MOVED_CWD)));
+    assert_eq!(ui.session(), None);
+    ui.data.set_denials(DEMO_SESSION, one_denial("Glob"));
+    ui.sync(Some(demo_route()));
+    assert_eq!(ui.session().as_deref(), Some(DEMO_SESSION));
+    let reads = ui
+        .data
+        .calls()
+        .into_iter()
+        .filter(|c| matches!(c, Call::Denials { .. }))
+        .count();
+    assert_eq!(reads, 2);
+
+    // The second read lands first; the first, late, is dropped.
+    ui.data.release_newest(Gate::Denials);
+    ui.settle();
+    assert_eq!(ui.newest_denial(), "Glob");
+    ui.data.release(Gate::Denials);
+    ui.settle();
+    assert_eq!(ui.newest_denial(), "Glob");
     assert!(ui.drawn("recent-denial-entry-0") && !ui.drawn("recent-denial-entry-1"));
 }
 

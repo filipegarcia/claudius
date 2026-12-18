@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use claudius_a11y::{Role, Toggled, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_mcp::McpData;
-use claudius_mcp::fixture::{Call, DEMO_CWD, DEMO_SESSION, FixtureMcpData, Gate};
+use claudius_mcp::fixture::{Call, DEMO_CWD, DEMO_SESSION, FixtureMcpData, Gate, demo_route};
 use claudius_mcp::form::Texts;
 use claudius_mcp::page::McpPage;
 use claudius_mcp::view::{Field, McpEvent, McpScreen};
@@ -90,9 +90,7 @@ fn open(app: &mut TestAppContext, data: FixtureMcpData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx));
         screen
     });
     let mut ui = Ui {

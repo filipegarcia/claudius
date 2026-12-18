@@ -12,9 +12,21 @@ use serde_json::{Value, json};
 
 use crate::data::{AgentsData, LoadedReply, Reply};
 use crate::types::{AgentFile, AgentScope, LoadedAgent, ScopeFiles};
+use crate::view::RouteInfo;
 
 /// The demo workspace's root.
 pub const DEMO_CWD: &str = "/Users/demo/src/claudius";
+/// The demo workspace's id (the shell fixture's first workspace).
+pub const DEMO_WORKSPACE: &str = "wks_3f2a9c81d0e4";
+
+/// The route on [`DEMO_WORKSPACE`]: what the tests and the screenshots
+/// sync the screen to.
+pub fn demo_route() -> RouteInfo {
+    RouteInfo {
+        workspace: DEMO_WORKSPACE.into(),
+        cwd: DEMO_CWD.into(),
+    }
+}
 /// The demo home.
 pub const DEMO_HOME: &str = "/Users/demo";
 /// The demo's live session in [`DEMO_CWD`].

@@ -26,7 +26,14 @@
 //!   detail is open by then; not ok enables the button again and shows
 //!   nothing (FileDetail.tsx:37-54);
 //! - a use's link goes to `/?session=…&at=…` and closes the detail
-//!   (FileDetail.tsx:116-118); the header's "Chat" goes to `/`.
+//!   (FileDetail.tsx:116-118); the header's "Chat" goes to `/`;
+//! - a new root under the page (the workspace's `rootPath` moved,
+//!   U21p6i4) closes the detail (page.tsx:27-30) and reads the list again
+//!   (the effect's `cwd` dep), aborting the read in flight, with no
+//!   "loading…": the items, the cursor, the error, the filters and the
+//!   trigger's `backfill` stay until it answers. A Load more sent for the
+//!   old root is dropped. A delete `confirm()` that is up stays until it
+//!   is answered (the TS's blocks the page), then the detail closes.
 
 use crate::types::{AssetRow, IaScope, Scope, TypeFilter, UseRow, search_params};
 use claudius_agent::js;
@@ -140,6 +147,9 @@ pub struct AssetsPage {
     read: u64,
     pub detail: Option<Detail>,
     details: u64,
+    /// The root moved while the delete `confirm()` was up: the detail
+    /// closes once it is answered.
+    closes_detail: bool,
 }
 
 impl AssetsPage {
@@ -159,6 +169,7 @@ impl AssetsPage {
             read: 0,
             detail: None,
             details: 0,
+            closes_detail: false,
         };
         let outs = page.fetch();
         (page, outs)
@@ -166,6 +177,30 @@ impl AssetsPage {
 
     pub fn cwd(&self) -> &str {
         &self.cwd
+    }
+
+    /// `useActiveCwd()` changed under the mounted page: the workspace's
+    /// root moved (another client's save, another window's move), and the
+    /// page stays, as the TS's does once `useWorkspaces`' re-read lands
+    /// (U21p6i4). The render-phase reset closes the detail (page.tsx:27-30)
+    /// and the list effect reads the new root (useAssets.ts:33-63, the read
+    /// in flight aborted), without "loading…" and with the trigger's
+    /// `backfill` as it is. The scope, the type, the query, the items, the
+    /// cursor and the error stay until the read answers. A delete
+    /// `confirm()` that is up keeps its detail until it is answered: the
+    /// TS's `confirm()` blocks the page, so the move lands after it. The
+    /// same root does nothing.
+    pub fn set_cwd(&mut self, cwd: &str) -> Vec<Out> {
+        if self.cwd == cwd {
+            return Vec::new();
+        }
+        self.cwd = cwd.to_owned();
+        if self.detail.as_ref().is_some_and(|d| d.confirm) {
+            self.closes_detail = true;
+        } else {
+            self.detail = None;
+        }
+        self.fetch()
     }
 
     /// `hasMore`: `nextCursor != null`.
@@ -275,8 +310,14 @@ impl AssetsPage {
     }
 
     /// Load more answered: `None` is a reply that wasn't ok, or a rejection
-    /// (nothing changes); a page is appended with its cursor.
-    pub fn more_settled(&mut self, reply: Option<Listing>) -> Vec<Out> {
+    /// (nothing changes); a page is appended with its cursor. `cwd` is the
+    /// root it was sent over: a page for a root the page has left is
+    /// dropped (the TS appends it, as it does one sent before a filter
+    /// change; U21p6i4).
+    pub fn more_settled(&mut self, cwd: &str, reply: Option<Listing>) -> Vec<Out> {
+        if cwd != self.cwd {
+            return Vec::new();
+        }
         if let Some((items, cursor)) = reply {
             self.items.extend(items);
             self.next_cursor = cursor;
@@ -290,6 +331,7 @@ impl AssetsPage {
             return Vec::new();
         };
         self.details += 1;
+        self.closes_detail = false;
         let cwd = asset.effective_cwd(&self.cwd);
         let out = Out::Uses {
             detail: self.details,
@@ -310,6 +352,7 @@ impl AssetsPage {
     /// The overlay's close (X, Escape, the backdrop).
     pub fn close(&mut self) -> Vec<Out> {
         self.detail = None;
+        self.closes_detail = false;
         Vec::new()
     }
 
@@ -332,21 +375,27 @@ impl AssetsPage {
         Vec::new()
     }
 
-    /// The `confirm()`'s answer: OK deletes.
+    /// The `confirm()`'s answer: OK deletes. A root that moved while it was
+    /// up closes the detail now ([`AssetsPage::set_cwd`]); the delete goes
+    /// on, and its answer refreshes the list over the new root.
     pub fn answer_delete(&mut self, ok: bool) -> Vec<Out> {
         let Some(d) = self.detail.as_mut().filter(|d| d.confirm) else {
             return Vec::new();
         };
         d.confirm = false;
-        if !ok {
-            return Vec::new();
+        let mut outs = Vec::new();
+        if ok {
+            d.deleting = true;
+            outs.push(Out::Delete {
+                detail: d.id,
+                cwd: d.cwd.clone(),
+                hash: d.asset.hash.clone(),
+            });
         }
-        d.deleting = true;
-        vec![Out::Delete {
-            detail: d.id,
-            cwd: d.cwd.clone(),
-            hash: d.asset.hash.clone(),
-        }]
+        if std::mem::take(&mut self.closes_detail) {
+            self.detail = None;
+        }
+        outs
     }
 
     /// The `DELETE` answered (`res.ok`): ok refreshes the list and closes

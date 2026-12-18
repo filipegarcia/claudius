@@ -381,15 +381,103 @@ fn load_more_appends_the_next_page() {
     let q = query(&o);
     assert_eq!(q.cursor, Some(5.0));
     assert!(!q.backfill, "Load more never backfills");
-    p.more_settled(None);
+    p.more_settled(CWD, None);
     assert_eq!(p.items.len(), 1);
     assert_eq!(p.next_cursor, Some(5.0));
-    p.more_settled(Some((vec![row("b", 4.0)], None)));
+    p.more_settled(CWD, Some((vec![row("b", 4.0)], None)));
     assert_eq!(
         p.items.iter().map(|r| r.hash.as_str()).collect::<Vec<_>>(),
         ["a", "b"]
     );
     assert!(!p.has_more());
+}
+
+// U21p6i4: the workspace's root moves under the mounted page.
+
+#[test]
+fn a_new_root_closes_the_detail_and_reads_again() {
+    let moved = "/Users/demo/projects/claudius";
+    let (mut p, outs) = AssetsPage::mount(CWD);
+    p.list_settled(reads(&outs)[0], Ok((vec![row("a", 5.0)], Some(5.0))));
+    assert!(p.set_cwd(CWD).is_empty(), "the same root reads nothing");
+    p.set_type(TypeFilter::Image);
+    let o = p.reindex();
+    p.list_settled(reads(&o)[0], Err("HTTP 500".into()));
+    let more = query(&p.load_more());
+    let uses = p.select(0);
+    assert!(matches!(uses[..], [Out::Uses { .. }]));
+    let in_flight = reads(&p.set_query("ab"));
+
+    // The effect's read over the new root: the filters, the trigger's
+    // backfill (page.tsx:52), no "loading…" (no setLoading in the effect).
+    let o = p.set_cwd(moved);
+    assert_eq!(p.cwd(), moved);
+    assert_eq!(reads(&o), [5]);
+    let q = query(&o);
+    assert_eq!(q.cwd, moved);
+    assert_eq!(q.type_filter, TypeFilter::Image);
+    assert_eq!(q.q, "ab");
+    assert!(q.backfill);
+    assert!(!p.loading);
+    assert!(p.detail.is_none(), "page.tsx:27-30");
+    // The items, the cursor and the error stay until the read answers; the
+    // read in flight was aborted.
+    p.list_settled(in_flight[0], Ok((vec![row("old", 9.0)], None)));
+    assert_eq!(p.items.len(), 1);
+    assert_eq!(p.next_cursor, Some(5.0));
+    assert_eq!(p.error.as_deref(), Some("HTTP 500"));
+    // The old root's Load more is dropped; the new root's appends.
+    p.more_settled(&more.cwd, Some((vec![row("old", 4.0)], None)));
+    assert_eq!(p.items.len(), 1);
+    assert_eq!(p.next_cursor, Some(5.0));
+    let again = query(&p.load_more());
+    assert_eq!((again.cwd.as_str(), again.cursor), (moved, Some(5.0)));
+    p.more_settled(moved, Some((vec![row("b", 4.0)], None)));
+    assert_eq!(p.items.len(), 2);
+    p.list_settled(5, Ok((vec![row("c", 3.0)], None)));
+    assert_eq!(p.items.len(), 1);
+    assert!(p.error.is_none());
+}
+
+#[test]
+fn a_new_root_waits_for_the_delete_confirm() {
+    let moved = "/Users/demo/projects/claudius";
+    let (mut p, outs) = AssetsPage::mount(CWD);
+    p.list_settled(
+        reads(&outs)[0],
+        Ok((vec![row("a", 5.0), row("b", 4.0)], None)),
+    );
+
+    // The confirm is up: the TS's blocks the page, so the move lands once
+    // it is answered; the delete goes to the detail's own cwd.
+    p.select(0);
+    p.ask_delete();
+    p.set_cwd(moved);
+    assert!(p.detail.as_ref().is_some_and(|d| d.confirm));
+    let o = p.answer_delete(true);
+    assert_eq!(
+        o,
+        [Out::Delete {
+            detail: 1,
+            cwd: CWD.into(),
+            hash: "a".into()
+        }]
+    );
+    assert!(p.detail.is_none());
+    // Its answer refreshes over the new root.
+    let o = p.delete_settled(1, true);
+    assert_eq!(query(&o).cwd, moved);
+
+    // Cancelled, it closes too; a detail opened later stays open.
+    p.select(1);
+    p.ask_delete();
+    p.set_cwd(CWD);
+    assert!(p.answer_delete(false).is_empty());
+    assert!(p.detail.is_none());
+    p.select(0);
+    p.ask_delete();
+    assert!(p.answer_delete(false).is_empty());
+    assert!(p.detail.is_some(), "no move pending");
 }
 
 #[test]

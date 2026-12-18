@@ -5,8 +5,10 @@
 //! `SideNav`); the title bar's Back leaves it and unmounts it; a missing,
 //! unknown or bogus `?path=` / `?mode=` shows as the TS does; another
 //! `?path=` on the same workspace keeps the page; another workspace gets a
-//! new one; the route isn't kept in the route memory; the Unified / Split
-//! choice reaches the store and the Git page. macOS (CoreText).
+//! new one; an unlisted workspace's draws nothing until the guard's 404
+//! sends it to `/` (U21p6i3); the route isn't kept in the route memory; the
+//! Unified / Split choice reaches the store and the Git page. macOS
+//! (CoreText).
 
 #![cfg(target_os = "macos")]
 
@@ -304,18 +306,30 @@ fn the_layout_choice_reaches_the_store_and_the_git_page() {
 }
 
 #[test]
-fn an_unlisted_workspace_draws_nothing_until_it_is_known() {
-    // `WorkspaceIdGuard` renders null until the id is in the list (the
-    // shell's redirect sends an unknown one to `/` once the list answers).
+fn an_unlisted_workspace_draws_nothing_while_the_guard_asks() {
+    // `WorkspaceIdGuard` renders null while it asks
+    // `GET /api/workspaces/<id>` about an id the list doesn't hold
+    // (U21p6i3); the 404 replaces the route with `/`.
     let mut app = app();
     let (shell, cx, git) = open(&mut app);
     let unknown = file_url("wks_000000000000", LIST, None);
-    let route = Route::parse(&unknown).unwrap();
-    shell.update(cx, |s, cx| s.navigate(route, cx));
+    let route_in = Route::parse(&unknown).unwrap();
+    cx.update(|window, cx| {
+        shell.update(cx, |s, cx| s.navigate(route_in.clone(), cx));
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    assert_eq!(route(&shell, cx), route_in);
+    assert!(drawn(cx, "screen"));
+    for sel in ["git-file-waiting", "placeholder", "git-screen"] {
+        assert!(!drawn(cx, sel), "{sel}");
+    }
+    assert!(file_screen(&shell, cx).is_none());
     settle(cx);
-    assert!(drawn(cx, "git-file-waiting"));
-    assert!(!drawn(cx, "placeholder"));
-    assert!(!drawn(cx, "git-screen"));
+    assert_eq!(
+        route(&shell, cx),
+        Route::page(W1, WorkspacePage::Chat { session: None })
+    );
     assert!(file_screen(&shell, cx).is_none());
     assert_eq!(statuses(&git), 0);
 }

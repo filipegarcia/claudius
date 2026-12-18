@@ -58,7 +58,7 @@ fn res(status: u16, body: &str) -> Response {
 /// A page mounted over `CWD` whose first read answered `s`.
 fn loaded(s: Vec<ScopeFiles>) -> SkillsPage {
     let (mut p, _) = SkillsPage::mount(CWD);
-    p.list_settled(IaScope::Workspace, Ok(s), After::Nothing);
+    p.list_settled(CWD, IaScope::Workspace, Ok(s), After::Nothing);
     p
 }
 
@@ -458,6 +458,7 @@ fn a_read_selects_the_first_skill_of_the_shown_scope_when_none_is() {
     // The Account side picks the user scope's first.
     let (mut p, _) = SkillsPage::mount(CWD);
     p.list_settled(
+        CWD,
         IaScope::Account,
         Ok(scopes(&["u1"], &["p1"])),
         After::Nothing,
@@ -475,6 +476,7 @@ fn a_read_keeps_the_selection_there_is() {
     p.select(SkillScope::Project, "p2");
     p.refresh();
     p.list_settled(
+        CWD,
         IaScope::Workspace,
         Ok(scopes(&[], &["p1", "p2"])),
         After::Nothing,
@@ -488,7 +490,12 @@ fn a_failed_read_shows_its_error_and_keeps_the_last_list() {
     let outs = p.refresh();
     assert_eq!(outs.len(), 1);
     assert!(p.loading);
-    p.list_settled(IaScope::Workspace, Err("HTTP 500".into()), After::Nothing);
+    p.list_settled(
+        CWD,
+        IaScope::Workspace,
+        Err("HTTP 500".into()),
+        After::Nothing,
+    );
     assert!(!p.loading);
     assert_eq!(p.error.as_deref(), Some("HTTP 500"));
     assert_eq!(p.total_files(), 1);
@@ -616,6 +623,7 @@ fn a_saved_skill_re_reads_then_is_clean() {
     // Still saving until the read lands.
     assert!(p.editor.as_ref().unwrap().saving);
     p.list_settled(
+        CWD,
         IaScope::Workspace,
         Ok(scopes(&[], &["p1"])),
         After::Saved { editor: g },
@@ -631,6 +639,7 @@ fn a_saved_skill_re_reads_then_is_clean() {
     };
     p.put_settled(put, Reply::Ok);
     p.list_settled(
+        CWD,
         IaScope::Workspace,
         Err("HTTP 500".into()),
         After::Saved { editor: g },
@@ -689,6 +698,7 @@ fn a_late_save_answer_leaves_a_remounted_editor_alone() {
     assert!(e.dirty, "the new editor keeps its state");
     let Put::Save { editor } = put else { panic!() };
     p.list_settled(
+        CWD,
         IaScope::Workspace,
         Ok(scopes(&[], &["p1", "p2"])),
         After::Saved { editor },
@@ -707,7 +717,12 @@ fn without_a_workspace_save_delete_and_create_do_nothing() {
             after: After::Nothing
         }]
     );
-    p.list_settled(IaScope::Workspace, Ok(scopes(&[], &["p1"])), After::Nothing);
+    p.list_settled(
+        "",
+        IaScope::Workspace,
+        Ok(scopes(&[], &["p1"])),
+        After::Nothing,
+    );
     p.edit("x");
     assert!(p.save().is_empty());
     assert!(!p.editor.as_ref().unwrap().saving);
@@ -725,7 +740,8 @@ fn create_asks_for_a_name_and_writes_the_template() {
     assert_eq!(
         p.dialog,
         Some(Dialog::Create {
-            scope: SkillScope::User
+            scope: SkillScope::User,
+            cwd: CWD.into(),
         })
     );
     let outs = p.answer_create(Some("deploy"));
@@ -763,6 +779,7 @@ fn create_asks_for_a_name_and_writes_the_template() {
         }]
     );
     p.list_settled(
+        CWD,
         IaScope::Workspace,
         Ok(scopes(&["deploy"], &["other"])),
         After::Created {
@@ -846,7 +863,8 @@ fn delete_asks_first_and_sends_only_on_ok() {
         Some(Dialog::Delete {
             message: "Delete skill \"deploy\u{2039}U+3164\u{203A}\" and its directory from Project (.claude/skills)?".into(),
             scope: SkillScope::Project,
-            name: "deploy\u{3164}".into()
+            name: "deploy\u{3164}".into(),
+            cwd: CWD.into(),
         })
     );
     assert!(p.answer_delete(false).is_empty());
@@ -880,7 +898,12 @@ fn a_deleted_skill_closes_and_the_list_re_reads() {
     );
     assert_eq!(p.error, None);
     // The re-read selects the first again.
-    p.list_settled(IaScope::Workspace, Ok(scopes(&[], &["p2"])), After::Nothing);
+    p.list_settled(
+        CWD,
+        IaScope::Workspace,
+        Ok(scopes(&[], &["p2"])),
+        After::Nothing,
+    );
     assert_eq!(p.active.as_ref().unwrap().name, "p2");
     // Deleting another skill keeps the selection.
     p.delete_settled(SkillScope::User, "p2", Reply::Ok);
@@ -908,4 +931,92 @@ fn a_refused_delete_shows_delete_failed() {
 fn the_chat_link_goes_home() {
     let mut p = loaded(scopes(&[], &[]));
     assert_eq!(p.chat_link(), vec![Out::Navigate("/".into())]);
+}
+
+/// A new root under the page (U21p6i4) runs the TS's `[cwd]` effects
+/// again: the selection and the error cleared (page.tsx:91-99, so the
+/// editor unmounts) and the read (`refresh` is memoized on `[cwd,
+/// iaScope]`, page.tsx:101-137), whose answer selects the new root's first
+/// skill. The scope toggle, the search and the listings stay until it
+/// lands; a read sent over the old root is dropped. A dialog asked over
+/// the old root writes there (the browser's `prompt()` / `confirm()` block
+/// the page until answered).
+#[test]
+fn a_new_root_clears_the_selection_and_reads_again() {
+    let mut p = loaded(scopes(&[], &["p1", "p2"]));
+    p.select(SkillScope::Project, "p2");
+    p.edit("mine");
+    p.set_query("p");
+    p.list_settled(
+        CWD,
+        IaScope::Workspace,
+        Err("HTTP 500".into()),
+        After::Nothing,
+    );
+    let listed = p.scopes.clone();
+
+    // The same root: nothing.
+    assert_eq!(p.set_cwd(CWD), []);
+    assert!(p.editor.as_ref().unwrap().dirty);
+    // A new one: the read, for it.
+    assert_eq!(
+        p.set_cwd("/v"),
+        [Out::List {
+            cwd: "/v".into(),
+            ia_scope: IaScope::Workspace,
+            after: After::Nothing,
+        }]
+    );
+    assert_eq!(p.cwd(), "/v");
+    assert_eq!(p.query, "p");
+    assert_eq!(p.scopes, listed);
+    assert_eq!((p.active.clone(), p.editor.clone()), (None, None));
+    assert_eq!(p.error, None);
+    assert!(p.loading);
+
+    // The old root's read, landing late, is dropped.
+    assert_eq!(
+        p.list_settled(CWD, IaScope::Workspace, Err("old".into()), After::Nothing),
+        []
+    );
+    assert_eq!(p.error, None);
+    assert!(p.loading);
+    assert_eq!(p.active, None);
+    // The new root's selects its first skill.
+    p.list_settled(
+        "/v",
+        IaScope::Workspace,
+        Ok(scopes(&[], &["q1", "q2"])),
+        After::Nothing,
+    );
+    assert!(!p.loading);
+    assert_eq!(p.editor.as_ref().unwrap().name, "q1");
+
+    // A confirm or a prompt open across a move writes to the root it was
+    // asked over.
+    p.ask_delete();
+    p.set_cwd("/u");
+    assert_eq!(
+        p.answer_delete(true),
+        [Out::Delete {
+            scope: SkillScope::Project,
+            cwd: "/v".into(),
+            name: "q1".into(),
+        }]
+    );
+    p.start_create(SkillScope::User);
+    p.set_cwd("/t");
+    assert_eq!(
+        p.answer_create(Some("n")),
+        [Out::Put {
+            put: Put::Create {
+                scope: SkillScope::User,
+                name: "n".into()
+            },
+            scope: SkillScope::User,
+            cwd: "/u".into(),
+            name: "n".into(),
+            raw: template_for("n"),
+        }]
+    );
 }

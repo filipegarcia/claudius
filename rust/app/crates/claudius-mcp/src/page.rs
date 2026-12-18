@@ -13,7 +13,14 @@
 //!   error); a remove that answers ok refreshes;
 //! - Reconnect (ok) refreshes 800 ms later, Enable / Disable (ok) 500 ms
 //!   later, "Reconnect all" 800 ms after every retry settled, whatever
-//!   they answered.
+//!   they answered;
+//! - a new root under the page (the workspace's `rootPath` moved,
+//!   U21p6i4) keeps the rows' open state, the form and its fields, the
+//!   confirm and "Reconnecting…", and runs the `[cwd]` effects again, with
+//!   no "loading…": the session lookup (page.tsx:67-87, an earlier one
+//!   dropped) and the list (`useMcp`'s `[cwd, sessionId, refetchTrigger]`,
+//!   useMcp.ts:58-91), with the session it has until the lookup finds
+//!   another, the read in flight dropped (its abort).
 
 use std::collections::HashSet;
 
@@ -75,6 +82,10 @@ pub struct Confirm {
     pub message: String,
     pub scope: String,
     pub name: String,
+    /// The root it was asked over: the browser's `confirm()` blocks the
+    /// page, so the DELETE goes there even when the root moves under the
+    /// dialog (U21p6i4).
+    pub cwd: String,
 }
 
 /// The page's state (see the module docs).
@@ -139,6 +150,30 @@ impl McpPage {
 
     pub fn cwd(&self) -> &str {
         &self.cwd
+    }
+
+    /// `useActiveCwd()` changed under the mounted page: the workspace's
+    /// root moved (another client's save, another window's move), and the
+    /// page stays, as the TS's does once `useWorkspaces`' re-read lands
+    /// (U21p6i4). Its `[cwd]` effects run again, in the page's order: the
+    /// session lookup (page.tsx:67, an earlier one dropped, `cancelled`)
+    /// and the list with the session it has (useMcp.ts:58, the read in
+    /// flight aborted), with no "loading…". A lookup that finds another
+    /// session reads the list again ([`McpPage::sessions_settled`]). The
+    /// rows, the form, the confirm and the writes in flight stay. The same
+    /// root does nothing.
+    pub fn set_cwd(&mut self, cwd: &str) -> Vec<Out> {
+        if self.cwd == cwd {
+            return Vec::new();
+        }
+        self.cwd = cwd.to_owned();
+        self.sessions_generation += 1;
+        vec![
+            Out::Sessions {
+                generation: self.sessions_generation,
+            },
+            self.list(),
+        ]
     }
 
     pub fn session_id(&self) -> Option<&str> {
@@ -403,11 +438,13 @@ impl McpPage {
             message: types::remove_message(name, scope),
             scope: scope.to_owned(),
             name: name.to_owned(),
+            cwd: self.cwd.clone(),
         });
         Vec::new()
     }
 
-    /// The `confirm()`'s answer.
+    /// The `confirm()`'s answer: the DELETE goes to the root it was asked
+    /// over.
     pub fn answer_remove(&mut self, yes: bool) -> Vec<Out> {
         let Some(c) = self.confirm.take() else {
             return Vec::new();
@@ -417,7 +454,7 @@ impl McpPage {
         }
         vec![Out::Remove {
             scope: c.scope,
-            cwd: self.cwd.clone(),
+            cwd: c.cwd,
             name: c.name,
         }]
     }

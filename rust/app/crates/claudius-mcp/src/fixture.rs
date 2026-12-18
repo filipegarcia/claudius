@@ -11,11 +11,23 @@ use serde_json::{Value, json};
 
 use crate::data::{McpData, McpFuture};
 use crate::types::{ConfiguredServer, LiveStatus, McpList, Scope};
+use crate::view::RouteInfo;
 
 /// The demo session's id.
 pub const DEMO_SESSION: &str = "5f0c2a7e-91b4-4d0e-8a3c-2e6f1d9b7c40";
 /// The demo workspace's root.
 pub const DEMO_CWD: &str = "/Users/demo/src/claudius";
+/// The demo workspace's id (the shell fixture's first workspace).
+pub const DEMO_WORKSPACE: &str = "wks_3f2a9c81d0e4";
+
+/// The route on [`DEMO_WORKSPACE`]: what the tests and the screenshots
+/// sync the screen to.
+pub fn demo_route() -> RouteInfo {
+    RouteInfo {
+        workspace: DEMO_WORKSPACE.into(),
+        cwd: DEMO_CWD.into(),
+    }
+}
 
 /// A request the page made.
 #[derive(Clone, Debug, PartialEq)]
@@ -243,6 +255,19 @@ impl FixtureMcpData {
             go
         });
         for (_, tx) in senders {
+            let _ = tx.send(());
+        }
+    }
+
+    /// Lets only the latest held answer of that kind through: the earlier
+    /// ones stay held, and the gate keeps holding (a newer reply landing
+    /// first).
+    pub fn release_newest(&self, gate: Gate) {
+        let tx = self.with(|s| {
+            let i = s.held.iter().rposition(|(g, _)| *g == gate)?;
+            Some(s.held.remove(i).1)
+        });
+        if let Some(tx) = tx {
             let _ = tx.send(());
         }
     }

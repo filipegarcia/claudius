@@ -42,7 +42,9 @@ impl Shell {
     }
 }
 
-/// Tells the screen the route's workspace (each frame).
+/// Tells the screen the route's workspace (each frame). Not while the
+/// guard asks about it (U21p6i3): the page isn't mounted until the answer
+/// lets it through (WorkspaceRedirects.tsx:183).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     let Some(screen) = shell.keybindings_screen() else {
         return;
@@ -51,7 +53,7 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         Route::Workspace {
             id,
             page: WorkspacePage::Keybindings,
-        } => Some(id.clone()),
+        } if !shell.state().is_checking_workspace() => Some(id.clone()),
         _ => None,
     };
     let theme = shell.theme;

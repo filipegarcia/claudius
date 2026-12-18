@@ -4,19 +4,24 @@
 //! scope toggle (no re-read), opening an agent, the isolation toggle (the
 //! textarea follows), save (the PUT it sends, a refusal's error), delete
 //! (its confirm and the DELETE), create with a refused name (the TS alert)
-//! and with a good one, the SDK banner's states, the Chat link, and the
-//! header and its scope toggle on the TS's lines (U13d4). macOS (the
-//! CoreText text system).
+//! and with a good one, the SDK banner's states, the Chat link, the
+//! header and its scope toggle on the TS's lines (U13d4), and the mount
+//! rule: another workspace is a new page even over the same root, the same
+//! workspace over a moved root keeps it (U21p6i4). macOS (the CoreText
+//! text system).
 
 #![cfg(target_os = "macos")]
 
 use std::sync::{Arc, Mutex};
 
 use claudius_agents_page::AgentsData;
+use claudius_agents_page::RouteInfo;
 use claudius_agents_page::data::{LoadedReply, Reply};
-use claudius_agents_page::fixture::{Call, DEMO_CWD, DEMO_SESSION, FixtureAgentsData, Gate};
+use claudius_agents_page::fixture::{
+    Call, DEMO_CWD, DEMO_SESSION, DEMO_WORKSPACE, FixtureAgentsData, Gate, demo_route,
+};
 use claudius_agents_page::page::{AgentsPage, Dialog};
-use claudius_agents_page::types::{AgentScope, template_for};
+use claudius_agents_page::types::{AgentScope, IaScope, template_for};
 use claudius_agents_page::view::{AgentsEvent, AgentsScreen};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
@@ -64,9 +69,7 @@ fn open(app: &mut TestAppContext, data: FixtureAgentsData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx));
     });
     let mut ui = Ui {
         screen,
@@ -109,6 +112,10 @@ impl Ui {
         let screen = self.screen.clone();
         self.cx
             .read(|cx| f(screen.read(cx).page().expect("a mounted page")))
+    }
+
+    fn sync(&mut self, route: Option<RouteInfo>) {
+        self.screen(|s, _, cx| s.sync(route, ThemeName::Dark, cx));
     }
 
     fn screen(
@@ -518,6 +525,7 @@ fn delete_confirms_then_sends_the_delete_and_closes_the_agent() {
             message: "Delete agent \"test-runner\" from Project (.claude/agents)?".into(),
             scope: AgentScope::Project,
             name: "test-runner".into(),
+            cwd: DEMO_CWD.into(),
         })
     );
     ui.click("agents-confirm-cancel");
@@ -703,7 +711,7 @@ fn the_same_workspace_again_keeps_the_page() {
     let mut app = app();
     let mut ui = open(&mut app, FixtureAgentsData::demo());
     ui.click("agent-row-project-test-runner");
-    ui.screen(|s, _, cx| s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx));
+    ui.sync(Some(demo_route()));
     assert_eq!(ui.data.calls().len(), 3);
     assert_eq!(
         ui.page(|p| p.active.as_ref().unwrap().name.clone()),
@@ -717,12 +725,15 @@ fn a_reply_to_an_earlier_workspace_is_dropped() {
     let data = FixtureAgentsData::demo();
     data.hold(Gate::List);
     let mut ui = open(&mut app, data.clone());
-    ui.screen(|s, _, cx| s.sync(Some("/Users/demo/src/other".into()), ThemeName::Dark, cx));
+    ui.sync(Some(RouteInfo {
+        workspace: OTHER_WORKSPACE.into(),
+        cwd: OTHER_CWD.into(),
+    }));
     data.fail_list_in(DEMO_CWD, "HTTP 400");
     data.release(Gate::List);
     ui.settle();
     ui.page(|p| {
-        assert_eq!(p.cwd(), "/Users/demo/src/other");
+        assert_eq!(p.cwd(), OTHER_CWD);
         assert_eq!(p.error, None);
         assert!(!p.loading);
         // The other workspace's own live session.
@@ -734,12 +745,173 @@ fn a_reply_to_an_earlier_workspace_is_dropped() {
 fn leaving_the_route_unmounts_and_coming_back_reads_again() {
     let mut app = app();
     let mut ui = open(&mut app, FixtureAgentsData::demo());
-    ui.screen(|s, _, cx| s.sync(None, ThemeName::Dark, cx));
+    ui.sync(None);
     assert!(ui.cx.read(|cx| ui.screen.read(cx).page().is_none()));
     assert!(!ui.drawn("agents-header"));
-    ui.screen(|s, _, cx| s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx));
+    ui.sync(Some(demo_route()));
     assert_eq!(ui.lists(), 2);
     assert!(ui.drawn("agents-header"));
+}
+
+/// Another workspace (the fixture's other one, with its own live session).
+const OTHER_WORKSPACE: &str = "wks_7b41e05c92aa";
+/// Its root, and the fixture's other live session's.
+const OTHER_CWD: &str = "/Users/demo/src/other";
+const OTHER_SESSION: &str = "a1b2c3d4-0000-4000-8000-000000000001";
+/// A second workspace over the demo workspace's root.
+const TWIN_WORKSPACE: &str = "wks_00000000a7e2";
+
+/// The demo workspace over `cwd` (its root moved by another client).
+fn moved_route(cwd: &str) -> RouteInfo {
+    RouteInfo {
+        workspace: DEMO_WORKSPACE.into(),
+        cwd: cwd.into(),
+    }
+}
+
+/// Another workspace over the same root is a new page, as its document is
+/// in the TS (`select`, useWorkspaces.ts:157-181; `createWorkspace` lets
+/// two workspaces share a root, workspaces-store.ts:385-413): the scope
+/// toggle, the search and the open agent start over, and it reads again.
+/// The same workspace's frames keep it (U21p6i4).
+#[test]
+fn another_workspace_over_the_same_root_is_a_new_page() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureAgentsData::demo());
+    let twin = || RouteInfo {
+        workspace: TWIN_WORKSPACE.into(),
+        cwd: DEMO_CWD.into(),
+    };
+    let state = |ui: &mut Ui| {
+        ui.page(|p| {
+            (
+                p.ia_scope,
+                p.query.clone(),
+                p.active.as_ref().map(|a| a.name.clone()),
+            )
+        })
+    };
+    ui.click("agent-row-project-test-runner");
+    ui.screen(|s, w, cx| s.search("test", w, cx));
+    let mine = state(&mut ui);
+    assert_eq!(mine.2.as_deref(), Some("test-runner"));
+    ui.sync(Some(demo_route()));
+    assert_eq!(state(&mut ui), mine);
+    assert_eq!(ui.lists(), 1);
+
+    // The twin's page: a new one, over the same root.
+    ui.sync(Some(twin()));
+    assert_eq!(ui.page(|p| p.cwd().to_owned()), DEMO_CWD);
+    assert_eq!(state(&mut ui), (IaScope::Workspace, String::new(), None));
+    assert!(!ui.drawn("agents-search-clear"));
+    assert_eq!(ui.lists(), 2);
+    ui.click("agents-scope-account");
+    ui.sync(Some(twin()));
+    assert_eq!(ui.page(|p| p.ia_scope), IaScope::Account);
+    assert_eq!(ui.lists(), 2);
+
+    // Back on claudius's: a new page again.
+    ui.sync(Some(demo_route()));
+    assert_eq!(state(&mut ui), (IaScope::Workspace, String::new(), None));
+    assert_eq!(ui.lists(), 3);
+}
+
+/// The same workspace over a new root keeps the page, as the TS's stays
+/// mounted once `useWorkspaces`' re-read lands (useWorkspaces.ts:119-136),
+/// and runs its `[cwd]` code again (U21p6i4): the render-phase reset
+/// (page.tsx:146-158: no agent open, no SDK banner state), the read
+/// (page.tsx:80) and the session lookup for the new root (page.tsx:111).
+/// The scope toggle and the search stay.
+#[test]
+fn the_same_workspace_over_a_new_root_keeps_the_page() {
+    let mut app = app();
+    let data = FixtureAgentsData::demo();
+    let mut ui = open(&mut app, data.clone());
+    ui.click("agents-scope-account");
+    ui.click("agents-scope-workspace");
+    ui.click("agents-scope-account");
+    ui.screen(|s, w, cx| s.search("e", w, cx));
+    let shown = ui.rows();
+    assert!(!shown.is_empty());
+    ui.click(&format!("agent-row-user-{}", shown[0]));
+    ui.screen(|s, w, cx| s.edit("mine", w, cx));
+    ui.click("agents-loaded-toggle");
+    ui.page(|p| {
+        assert!(p.dirty && p.show_loaded && p.active.is_some());
+        assert_eq!(p.session_id, Some(json!(DEMO_SESSION)));
+    });
+    data.clear_calls();
+
+    // The same root again: nothing.
+    ui.sync(Some(demo_route()));
+    assert_eq!(data.calls(), []);
+
+    ui.sync(Some(moved_route(OTHER_CWD)));
+    assert_eq!(
+        data.calls(),
+        [
+            Call::List {
+                cwd: OTHER_CWD.into()
+            },
+            Call::Sessions,
+            Call::SessionAgents {
+                id: OTHER_SESSION.into()
+            },
+        ]
+    );
+    ui.page(|p| {
+        assert_eq!(p.cwd(), OTHER_CWD);
+        // Kept.
+        assert_eq!(p.ia_scope, IaScope::Account);
+        assert_eq!(p.query, "e");
+        // Reset.
+        assert_eq!(p.active, None);
+        assert_eq!(p.draft, "");
+        assert!(!p.dirty && !p.show_loaded && !p.loading);
+        assert_eq!(p.error, None);
+        assert_eq!(p.session_id, Some(json!(OTHER_SESSION)));
+    });
+    assert_eq!(ui.rows(), shown);
+    assert!(ui.drawn("agents-search-clear"));
+    assert!(ui.drawn("agents-pick"));
+    assert!(!ui.drawn("agent-editor"));
+    assert_eq!(ui.editor_text(), None);
+
+    // Its frames keep it.
+    data.clear_calls();
+    ui.sync(Some(moved_route(OTHER_CWD)));
+    assert_eq!(data.calls(), []);
+}
+
+/// A read and an SDK list sent over the root the page has left are
+/// dropped when they land late (U21p6i4): the lookup's `cancelled`
+/// (page.tsx:111-138), and a list reply that would show the old root's
+/// agents (`refresh` has no abort, page.tsx:80-95).
+#[test]
+fn a_reply_for_a_root_the_page_left_is_dropped() {
+    let mut app = app();
+    let data = FixtureAgentsData::demo();
+    data.set_sessions(Ok(json!([{"id": DEMO_SESSION, "cwd": DEMO_CWD}])));
+    data.hold(Gate::List);
+    data.hold(Gate::SessionAgents);
+    let mut ui = open(&mut app, data.clone());
+    ui.page(|p| assert!(p.loading && p.loaded_agents.is_none()));
+
+    // The root moves to one with no live session.
+    ui.sync(Some(moved_route(OTHER_CWD)));
+    data.fail_list_in(DEMO_CWD, "HTTP 400");
+    data.release(Gate::List);
+    data.release(Gate::SessionAgents);
+    ui.settle();
+    ui.page(|p| {
+        assert_eq!(p.cwd(), OTHER_CWD);
+        assert_eq!(p.error, None);
+        assert!(!p.loading);
+        assert_eq!(p.session_id, None);
+        assert_eq!(p.loaded_agents, None);
+    });
+    assert!(!ui.drawn("agent-editor-error"));
+    assert!(ui.drawn("agents-banner-no-session"));
 }
 
 // ---- U13d4: the header and its ScopeToggle on the TS's lines ----------------

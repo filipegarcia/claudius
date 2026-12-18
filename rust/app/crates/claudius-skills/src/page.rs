@@ -25,7 +25,15 @@
 //!   the template goes out, and ok re-reads then selects it
 //!   (page.tsx:180-203);
 //! - a refused save / create / delete shows `<verb> failed: <error>` in the
-//!   header; only a save clears the error before it sends (page.tsx:145).
+//!   header; only a save clears the error before it sends (page.tsx:145);
+//! - a new root under the page (the workspace's `rootPath` moved,
+//!   U21p6i4) keeps the scope toggle, the search and the listings until
+//!   the new read lands, and runs the TS's `[cwd]` effects again: the
+//!   selection and the error cleared (page.tsx:91-99, so the editor
+//!   unmounts) and the read (`refresh` is memoized on `[cwd, iaScope]`,
+//!   page.tsx:101-137), which selects the new root's first skill. A read
+//!   sent over a root the page left is dropped (the TS's reads have no
+//!   abort, so its late reply would show the old root's skills).
 //!
 //! With no workspace (`cwd` empty) the reads still run but save, delete and
 //! create do nothing (page.tsx:144, :163, :182).
@@ -58,8 +66,9 @@ pub struct Editor {
 /// The page's `prompt()` / `alert()` / `confirm()`, drawn over the page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dialog {
-    /// "New skill name …": the create prompt for that scope.
-    Create { scope: SkillScope },
+    /// "New skill name …": the create prompt for that scope, over the root
+    /// it was asked over (`prompt()` blocks the page, U21p6i4).
+    Create { scope: SkillScope, cwd: String },
     /// An `alert()`.
     Alert { message: String },
     /// The delete `confirm()`.
@@ -67,6 +76,10 @@ pub enum Dialog {
         message: String,
         scope: SkillScope,
         name: String,
+        /// The root it was asked over: the browser's `confirm()` blocks the
+        /// page, so its DELETE goes there even when the root moves under
+        /// the dialog (U21p6i4).
+        cwd: String,
     },
 }
 
@@ -97,7 +110,8 @@ pub enum Put {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
     /// `GET /api/skills?cwd=`, answered through [`SkillsPage::list_settled`]
-    /// with the toggle's side when it was sent (the `refresh` closure's).
+    /// with the same `cwd` and the toggle's side when it was sent (the
+    /// `refresh` closure's).
     List {
         cwd: String,
         ia_scope: IaScope,
@@ -163,6 +177,26 @@ impl SkillsPage {
         &self.cwd
     }
 
+    /// `useActiveCwd()` changed under the mounted page: the workspace's
+    /// root moved (another client's save, another window's move), and the
+    /// page stays, as the TS's does once `useWorkspaces`' re-read lands
+    /// (U21p6i4). Its `[cwd]` effects run again: the selection and the
+    /// error cleared (page.tsx:91-99; the editor, keyed by the selection,
+    /// unmounts) and the read ("loading…", page.tsx:101), whose answer
+    /// selects the new root's first skill. The scope toggle, the search,
+    /// the listings (until the read lands), an open dialog and the writes
+    /// in flight stay. The same root does nothing.
+    pub fn set_cwd(&mut self, cwd: &str) -> Vec<Out> {
+        if self.cwd == cwd {
+            return Vec::new();
+        }
+        self.cwd = cwd.to_owned();
+        self.active = None;
+        self.error = None;
+        self.reconcile_editor();
+        self.refresh()
+    }
+
     /// `refresh()` (page.tsx:104): "loading…", the error cleared, the read.
     pub fn refresh(&mut self) -> Vec<Out> {
         self.read(After::Nothing)
@@ -178,14 +212,19 @@ impl SkillsPage {
         }]
     }
 
-    /// A read landed (page.tsx:111-128). Its `after` runs once it settled,
-    /// whatever it answered (`refresh` catches its own errors).
+    /// A read over `cwd` landed (page.tsx:111-128). Its `after` runs once it
+    /// settled, whatever it answered (`refresh` catches its own errors). A
+    /// read over a root the page has since left is dropped (U21p6i4).
     pub fn list_settled(
         &mut self,
+        cwd: &str,
         ia_scope: IaScope,
         reply: Result<Vec<ScopeFiles>, String>,
         after: After,
     ) -> Vec<Out> {
+        if cwd != self.cwd {
+            return Vec::new();
+        }
         match reply {
             Ok(scopes) => {
                 if self.active.is_none() {
@@ -392,22 +431,23 @@ impl SkillsPage {
             message: types::delete_message(e.scope, &e.name),
             scope: e.scope,
             name: e.name.clone(),
+            cwd: self.cwd.clone(),
         });
     }
 
-    /// The `confirm()`'s answer.
+    /// The `confirm()`'s answer: the DELETE goes to the root it was asked
+    /// over.
     pub fn answer_delete(&mut self, ok: bool) -> Vec<Out> {
-        let Some(Dialog::Delete { scope, name, .. }) = self.dialog.take() else {
+        let Some(Dialog::Delete {
+            scope, name, cwd, ..
+        }) = self.dialog.take()
+        else {
             return Vec::new();
         };
         if !ok {
             return Vec::new();
         }
-        vec![Out::Delete {
-            scope,
-            cwd: self.cwd.clone(),
-            name,
-        }]
+        vec![Out::Delete { scope, cwd, name }]
     }
 
     /// A `DELETE` answered (page.tsx:169-174).
@@ -434,18 +474,22 @@ impl SkillsPage {
 
     /// A scope's "New skill" (page.tsx:180): the `prompt()`.
     pub fn start_create(&mut self, scope: SkillScope) {
-        self.dialog = Some(Dialog::Create { scope });
+        self.dialog = Some(Dialog::Create {
+            scope,
+            cwd: self.cwd.clone(),
+        });
     }
 
-    /// The `prompt()`'s answer: `None` for Cancel.
+    /// The `prompt()`'s answer: `None` for Cancel. The PUT goes to the root
+    /// it was asked over.
     pub fn answer_create(&mut self, answer: Option<&str>) -> Vec<Out> {
-        let Some(Dialog::Create { scope }) = self.dialog.take() else {
+        let Some(Dialog::Create { scope, cwd }) = self.dialog.take() else {
             return Vec::new();
         };
         let Some(name) = answer.filter(|n| !n.is_empty()) else {
             return Vec::new();
         };
-        if self.cwd.is_empty() {
+        if cwd.is_empty() {
             return Vec::new();
         }
         if !is_creatable_name(name) {
@@ -460,7 +504,7 @@ impl SkillsPage {
                 name: name.to_owned(),
             },
             scope,
-            cwd: self.cwd.clone(),
+            cwd,
             name: name.to_owned(),
             raw: types::template_for(name),
         }]

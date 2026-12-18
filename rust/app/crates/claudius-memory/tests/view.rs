@@ -17,8 +17,9 @@ use std::sync::{Arc, Mutex};
 
 use claudius_gpui_theme::ThemeName;
 use claudius_memory::MemoryData;
+use claudius_memory::RouteInfo;
 use claudius_memory::data::{Kind, NewFile, Patch, Reply};
-use claudius_memory::fixture::{Call, DEMO_CWD, FixtureMemoryData, Gate, present};
+use claudius_memory::fixture::{Call, DEMO_CWD, DEMO_WORKSPACE, FixtureMemoryData, Gate, present};
 use claudius_memory::page::{MemoryPage, Section};
 use claudius_memory::types::{IaScope, MemoryType, RuleScope, Scope};
 use claudius_memory::view::{MemoryEvent, MemoryScreen, Slot, TypeSelect};
@@ -52,6 +53,7 @@ fn open(app: &mut TestAppContext, data: FixtureMemoryData) -> Ui {
     open_at(app, data, Some(DEMO_CWD))
 }
 
+/// The page over the demo workspace at `cwd` (`None`: no route).
 fn open_at(app: &mut TestAppContext, data: FixtureMemoryData, cwd: Option<&str>) -> Ui {
     let memory: Arc<dyn MemoryData> = Arc::new(data.clone());
     let (handle, screen) = app
@@ -65,13 +67,16 @@ fn open_at(app: &mut TestAppContext, data: FixtureMemoryData, cwd: Option<&str>)
     cx.simulate_resize(size(px(1440.), px(900.)));
     let events = Arc::new(Mutex::new(Vec::new()));
     let sink = events.clone();
-    let cwd = cwd.map(str::to_owned);
+    let route = cwd.map(|cwd| RouteInfo {
+        workspace: DEMO_WORKSPACE.into(),
+        cwd: cwd.into(),
+    });
     cx.update(|_, cx| {
         cx.subscribe(&screen, move |_, ev: &MemoryEvent, _| {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| s.sync(cwd, ThemeName::Dark, cx));
+        screen.update(cx, |s, cx| s.sync(route, ThemeName::Dark, cx));
     });
     let mut ui = Ui {
         screen,
@@ -741,6 +746,187 @@ fn the_chat_link_navigates_home() {
         *ui.events.lock().unwrap(),
         vec![MemoryEvent::Navigate("/".into())]
     );
+}
+
+// ---- U21p6i4: the mount rule ------------------------------------------------
+
+/// A second workspace over the demo workspace's root.
+const TWIN_WORKSPACE: &str = "wks_00000000a7e2";
+/// The demo workspace's root, moved by another client.
+const MOVED_CWD: &str = "/Users/demo/projects/claudius";
+
+impl Ui {
+    fn sync(&mut self, route: Option<RouteInfo>) {
+        let screen = self.screen.clone();
+        self.cx.update(|_, cx| {
+            screen.update(cx, |s, cx| s.sync(route, ThemeName::Dark, cx));
+        });
+        self.settle();
+    }
+}
+
+/// The demo workspace over `cwd`.
+fn route_at(workspace: &str, cwd: &str) -> RouteInfo {
+    RouteInfo {
+        workspace: workspace.into(),
+        cwd: cwd.into(),
+    }
+}
+
+/// Another workspace over the same root is a new page, as its document is
+/// in the TS (`select`, useWorkspaces.ts:157-181; `createWorkspace` lets
+/// two workspaces share a root, workspaces-store.ts:385-413): the search,
+/// the CLAUDE.md draft and the open file start over, and it reads again.
+/// The same workspace's frames keep it (U21p6i4).
+#[test]
+fn another_workspace_over_the_same_root_is_a_new_page() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    let shown = |ui: &mut Ui| {
+        ui.page(|p| {
+            (
+                p.query.clone(),
+                p.claude_md.draft.clone(),
+                p.auto.active.clone(),
+            )
+        })
+    };
+    let fresh = shown(&mut ui);
+    ui.type_into(Slot::Search, "role");
+    ui.type_into(Slot::ClaudeMd, "mine");
+    ui.click("auto-row-user_role.md");
+    let mine = shown(&mut ui);
+    assert_eq!(mine.2.as_deref(), Some("user_role.md"));
+    ui.data.clear_calls();
+    ui.sync(Some(route_at(DEMO_WORKSPACE, DEMO_CWD)));
+    assert_eq!(shown(&mut ui), mine);
+    assert_eq!(ui.data.calls(), []);
+
+    // The twin's page: a new one, over the same root, read again.
+    ui.sync(Some(route_at(TWIN_WORKSPACE, DEMO_CWD)));
+    assert_eq!(ui.page(|p| p.cwd().to_owned()), DEMO_CWD);
+    assert_eq!(shown(&mut ui), fresh);
+    assert_eq!(ui.field(Slot::Search).as_deref(), Some(""));
+    assert_eq!(ui.data.calls().len(), 3);
+    assert!(!ui.drawn("auto-edit"));
+
+    // Back on claudius's: a new page again.
+    ui.type_into(Slot::Search, "x");
+    ui.sync(Some(route_at(DEMO_WORKSPACE, DEMO_CWD)));
+    assert_eq!(shown(&mut ui), fresh);
+    assert_eq!(ui.data.calls().len(), 6);
+}
+
+/// The same workspace over a new root keeps the page, as the TS's stays
+/// mounted once `useWorkspaces`' re-read lands (useWorkspaces.ts:119-136),
+/// and runs its `[cwd]` reads again with no "loading…" (U21p6i4): both
+/// CLAUDE.md reads, each list and each open file. The search, the
+/// CLAUDE.md draft (its file's text unchanged), the open files with what
+/// was typed into their forms, and a create form stay.
+#[test]
+fn the_same_workspace_over_a_new_root_keeps_the_page() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let mut ui = open(&mut app, data.clone());
+    ui.type_into(Slot::Search, "e");
+    ui.type_into(Slot::ClaudeMd, "mine");
+    ui.click("auto-row-user_role.md");
+    ui.type_into(Slot::AutoEditBody, "typed");
+    ui.click("rules-row-testing.md");
+    ui.click("rules-add");
+    ui.type_into(Slot::RulesFilename, "deploy.md");
+    data.clear_calls();
+
+    ui.sync(Some(route_at(DEMO_WORKSPACE, MOVED_CWD)));
+    let rules = Kind::Rules(RuleScope::Project);
+    assert_eq!(
+        data.calls(),
+        [
+            Call::ClaudeMd {
+                cwd: MOVED_CWD.into()
+            },
+            Call::List {
+                kind: Kind::Auto,
+                cwd: MOVED_CWD.into()
+            },
+            Call::Read {
+                kind: Kind::Auto,
+                cwd: MOVED_CWD.into(),
+                name: "user_role.md".into()
+            },
+            Call::List {
+                kind: rules,
+                cwd: MOVED_CWD.into()
+            },
+            Call::Read {
+                kind: rules,
+                cwd: MOVED_CWD.into(),
+                name: "testing.md".into()
+            },
+        ]
+    );
+    ui.page(|p| {
+        assert_eq!(p.cwd(), MOVED_CWD);
+        assert_eq!(p.query, "e");
+        assert_eq!(
+            (p.claude_md.draft.as_str(), p.claude_md.dirty),
+            ("mine", true)
+        );
+        assert_eq!(p.auto.edit.as_ref().unwrap().body, "typed");
+        assert_eq!(p.rules.active.as_deref(), Some("testing.md"));
+        assert_eq!(p.rules.create.as_ref().unwrap().filename, "deploy.md");
+    });
+    assert_eq!(ui.field(Slot::Search).as_deref(), Some("e"));
+    assert_eq!(ui.field(Slot::AutoEditBody).as_deref(), Some("typed"));
+    assert_eq!(ui.field(Slot::RulesFilename).as_deref(), Some("deploy.md"));
+    assert!(ui.drawn("rules-edit"));
+    for k in ["claudemd-loading", "auto-loading", "rules-loading"] {
+        assert!(!ui.drawn(k), "{k}");
+    }
+
+    // Its frames keep it.
+    data.clear_calls();
+    ui.sync(Some(route_at(DEMO_WORKSPACE, MOVED_CWD)));
+    assert_eq!(data.calls(), []);
+}
+
+/// Reads sent over the root the page has left are dropped when they land
+/// late (U21p6i4): CLAUDE.md's (its effect's abort, useClaudeMd.ts:44) and
+/// an open file's (`readFile` has no abort, page.tsx:277, so its reply
+/// would show the old root's text).
+#[test]
+fn a_read_for_a_root_the_page_left_is_dropped() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let mut ui = open(&mut app, data.clone());
+    data.hold(Gate::ClaudeMd);
+    data.hold(Gate::Read);
+    // In flight over the old root: a file's read and both CLAUDE.md reads
+    // (a save's refresh).
+    ui.click("auto-row-user_role.md");
+    ui.type_into(Slot::ClaudeMd, "mine");
+    ui.click("claudemd-save");
+    ui.sync(Some(route_at(DEMO_WORKSPACE, MOVED_CWD)));
+
+    // The new root's land first, then the old's, read off changed files.
+    data.release_newest(Gate::ClaudeMd);
+    data.release_newest(Gate::Read);
+    ui.settle();
+    let (draft, content) = ui.page(|p| (p.claude_md.draft.clone(), p.auto.content.clone()));
+    assert!(content.is_some());
+    let mut scopes = data.scopes();
+    for f in scopes.iter_mut().filter(|f| f.scope == Scope::Project) {
+        f.content = "old root".into();
+    }
+    data.set_scopes(scopes);
+    data.put_file(Kind::Auto, "user_role.md", "old root", 0.);
+    data.release(Gate::ClaudeMd);
+    data.release(Gate::Read);
+    ui.settle();
+    ui.page(|p| {
+        assert_eq!(p.claude_md.draft, draft);
+        assert_eq!(p.auto.content, content);
+    });
 }
 
 // ---- U22k2d1a: a long raw file scrolls in its view ---------------------------

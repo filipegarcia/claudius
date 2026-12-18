@@ -23,7 +23,22 @@
 //!   the create form toggles from the header's `+` (auto-memory's is
 //!   disabled while its list loads), ok closes it and opens the new file;
 //!   a refused create or save shows `<status>: <error>` in its form; a
-//!   refused delete shows nothing (page.tsx:387).
+//!   refused delete shows nothing (page.tsx:387);
+//! - a new root under the page (the workspace's `rootPath` moved,
+//!   U21p6i4) keeps every section's state (the scope toggle, the search,
+//!   the CLAUDE.md tab and draft, the open files and their forms, the
+//!   create forms, the `confirm()`) and runs the `[cwd]` reads again, with
+//!   no "loading…": both CLAUDE.md reads (`[cwd, refetchTrigger]`,
+//!   useClaudeMd.ts:41-70; a new file's content re-seeds the tab's draft),
+//!   each list (useAutoMemory.ts:17-39; useRules.ts' `queryString` is
+//!   memoized on `[scope, cwd]`, :30-56, so the account side's user rules
+//!   are read again too), and each open file (`readFile` is memoized on
+//!   the cwd, so the `[active, readFile, reloadKey]` effect re-runs,
+//!   page.tsx:277, :769). The open file's form stays (its key is the file
+//!   and `reloadKey`): its fields keep what was typed and its `raw`
+//!   follows; a file the new root lacks reads `null`, "Loading…". Replies
+//!   for a root the page left are dropped (the reads' abort; `readFile`
+//!   has none, so its late reply would show the old root's file).
 //!
 //! With no workspace (`cwd` empty) the CLAUDE.md and auto-memory hooks
 //! never read (`if (!cwd) return`: loading forever), the project rules
@@ -361,6 +376,10 @@ pub struct Confirm {
     pub form: u64,
     pub filename: String,
     pub message: String,
+    /// The root it was asked over: the browser's `confirm()` blocks the
+    /// page, so the delete goes there even when the root moves under the
+    /// dialog (U21p6i4).
+    pub cwd: String,
 }
 
 /// What the page asks its host to do.
@@ -384,7 +403,8 @@ pub enum Out {
         kind: Kind,
         cwd: String,
     },
-    /// One file, answered through [`MemoryPage::read_settled`].
+    /// One file, answered through [`MemoryPage::read_settled`] with the
+    /// same `cwd`.
     Read {
         section: Section,
         mount: u64,
@@ -461,6 +481,27 @@ impl MemoryPage {
 
     pub fn cwd(&self) -> &str {
         &self.cwd
+    }
+
+    /// `useActiveCwd()` changed under the mounted page: the workspace's
+    /// root moved (another client's save, another window's move), and the
+    /// page stays, as the TS's does once `useWorkspaces`' re-read lands
+    /// (U21p6i4). The `[cwd]` reads run again, in the sections' order and
+    /// with no "loading…": both CLAUDE.md reads, the auto-memory list and
+    /// its open file, the rules list and its open file. The earlier reads
+    /// in flight are dropped. Everything else stays. The same root does
+    /// nothing.
+    pub fn set_cwd(&mut self, cwd: &str) -> Vec<Out> {
+        if self.cwd == cwd {
+            return Vec::new();
+        }
+        self.cwd = cwd.to_owned();
+        let mut outs = self.read_claude_md();
+        for section in [Section::Auto, Section::Rules] {
+            outs.extend(self.read_list(section));
+            outs.extend(self.read_active(section));
+        }
+        outs
     }
 
     fn next_id(&mut self) -> u64 {
@@ -731,27 +772,51 @@ impl MemoryPage {
         self.read_active(section)
     }
 
-    /// The read landed: its text, and the edit form seeded from it. A read
-    /// for a file no longer open, or before the last save, is dropped (TS:
-    /// whichever lands last wins).
+    /// A read over `cwd` landed: its text, and the edit form seeded from
+    /// it. A read for a file no longer open, or before the last save, is
+    /// dropped (TS: whichever lands last wins), and so is one over a root
+    /// the page has left (U21p6i4).
+    ///
+    /// A read that lands while the file shows (a new root's, U21p6i4) is
+    /// `setContent` under a mounted form, keyed by the file and
+    /// `reloadKey` (page.tsx:362, :839): the form keeps its fields and
+    /// follows the new `raw`; `null` unmounts it into "Loading…".
     pub fn read_settled(
         &mut self,
         section: Section,
         mount: u64,
+        cwd: &str,
         name: &str,
         reload_key: u64,
         content: Option<String>,
     ) -> Vec<Out> {
         let id = self.next_id();
+        if cwd != self.cwd {
+            return Vec::new();
+        }
         let f = self.files_mut(section);
         if f.mount != mount || f.active.as_deref() != Some(name) || f.reload_key != reload_key {
             return Vec::new();
         }
         let Some(raw) = content else {
+            f.content = None;
+            f.edit = None;
             return Vec::new();
         };
-        f.edit = (section == Section::Rules || name != MEMORY_INDEX)
-            .then(|| EditForm::new(id, section, name, &raw));
+        let shown = f.content.is_some();
+        match f.edit.as_mut().filter(|_| shown) {
+            Some(e) => {
+                e.parsed = match section {
+                    Section::Auto => parse_frontmatter(&raw),
+                    Section::Rules => None,
+                };
+                e.raw = raw.clone();
+            }
+            None => {
+                f.edit = (section == Section::Rules || name != MEMORY_INDEX)
+                    .then(|| EditForm::new(id, section, name, &raw));
+            }
+        }
         f.content = Some(raw);
         Vec::new()
     }
@@ -1010,10 +1075,12 @@ impl MemoryPage {
             form: e.id,
             message: types::delete_message(&active),
             filename: active,
+            cwd: self.cwd.clone(),
         });
     }
 
-    /// The `confirm()`'s answer.
+    /// The `confirm()`'s answer: the delete goes to the root it was asked
+    /// over.
     pub fn answer_delete(&mut self, ok: bool) -> Vec<Out> {
         let Some(c) = self.confirm.take() else {
             return Vec::new();
@@ -1021,7 +1088,7 @@ impl MemoryPage {
         if !ok {
             return Vec::new();
         }
-        let cwd = self.cwd.clone();
+        let cwd = c.cwd;
         let f = self.files_mut(c.section);
         if f.mount != c.mount {
             return Vec::new();

@@ -3,8 +3,9 @@
 //! `ChatState` that boots a session into the strip and goes live, its
 //! tab's dot follows a turn, "+" and a tab switch mid-turn drive the chat,
 //! the strip persists, the chat remounts after a page away, another
-//! workspace gets its own chat, and focus mode and the route memory reach
-//! the store.
+//! workspace gets its own chat, focus mode and the route memory reach the
+//! store, and Back onto a deleted workspace's chat mounts no chat until
+//! the guard's 404 sends it home (U21p6i3).
 //! macOS (the CoreText text system). One test: one world per process.
 
 #![cfg(target_os = "macos")]
@@ -57,6 +58,9 @@ impl ShellData for Recorded {
     }
     fn select_workspace(&self, id: &str) -> DataFuture<()> {
         self.inner.select_workspace(id)
+    }
+    fn workspace_status(&self, id: &str) -> DataFuture<u16> {
+        self.inner.workspace_status(id)
     }
     fn open_tabs(&self, ws: &str) -> DataFuture<OpenTabs> {
         self.inner.open_tabs(ws)
@@ -489,6 +493,37 @@ fn the_shell_runs_over_the_in_process_engine() {
             "the chat was the last page there: {route:?}"
         );
     });
+
+    // ── Back onto the second workspace's chat once it is deleted (U21p6i3):
+    // the guard asks the engine's `GET /api/workspaces/<id>`, and no chat
+    // mounts on it meanwhile; the 404 replaces the entry with `/`, the
+    // first workspace's chat. A `select` has the shell re-read the list.
+    assert!(claudius_core::workspaces::delete(&w2.id).unwrap());
+    block_on(w.data.select_workspace(&w1.id)).unwrap();
+    wait(cx, &shell, "the list without the second workspace", |s| {
+        (s.state().workspaces().len() == 1).then_some(())
+    });
+    let (at, chat) = cx.update(|_, cx| {
+        shell.update(cx, |s, cx| {
+            s.update_state(cx, |st| st.back());
+            let chat = s.live_chat().map(|c| c.workspace_id().to_owned());
+            (s.state().route().clone(), chat)
+        })
+    });
+    assert!(
+        matches!(&at, Route::Workspace { id, page: WorkspacePage::Chat { .. } } if *id == w2.id),
+        "{at:?}"
+    );
+    assert_eq!(chat, None, "no chat on the deleted workspace");
+    cx.read(|cx| assert!(shell.read(cx).state().is_checking_workspace()));
+    wait(cx, &shell, "the guard's 404 sends the route home", |s| {
+        matches!(
+            s.state().route(),
+            Route::Workspace { id, page: WorkspacePage::Chat { .. } } if *id == w1.id
+        )
+        .then_some(())
+    });
+    cx.read(|cx| assert!(shell.read(cx).state().can_go_forward(), "replaced"));
 
     w.shutdown();
 }

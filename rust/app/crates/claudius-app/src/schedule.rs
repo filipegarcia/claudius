@@ -58,12 +58,14 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         }
     };
     // The route's workspace: another workspace's `/schedule` is a new page
-    // (U21p6d1).
+    // (U21p6d1). None while the guard asks about it (U21p6i3): the page
+    // isn't mounted until the answer lets it through
+    // (WorkspaceRedirects.tsx:183).
     let workspace = match shell.state().route() {
         Route::Workspace {
             id,
             page: WorkspacePage::Schedule,
-        } => Some(id.clone()),
+        } if !shell.state().is_checking_workspace() => Some(id.clone()),
         _ => None,
     };
     let theme = shell.theme;

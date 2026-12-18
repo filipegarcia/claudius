@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use claudius_a11y::{Role, Toggled, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_skills::SkillsData;
-use claudius_skills::fixture::{Call, DEMO_CWD, FixtureSkillsData, Gate};
+use claudius_skills::fixture::{Call, DEMO_CWD, FixtureSkillsData, Gate, demo_route};
 use claudius_skills::page::{Dialog, SkillsPage};
 use claudius_skills::types::{IaScope, SkillScope};
 use claudius_skills::view::{SkillsEvent, SkillsScreen};
@@ -89,9 +89,7 @@ fn open(app: &mut TestAppContext, data: FixtureSkillsData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx));
         screen
     });
     let mut ui = Ui {
@@ -350,7 +348,8 @@ fn tab_visits_the_controls_in_the_dom_s_order_and_enter_or_space_presses() {
         assert_eq!(
             ui.page(|p| p.dialog.clone()),
             Some(Dialog::Create {
-                scope: SkillScope::Project
+                scope: SkillScope::Project,
+                cwd: DEMO_CWD.into(),
             }),
             "{key}"
         );

@@ -1,8 +1,14 @@
 //! The Assets route (U12d): claudius-assets' [`AssetsScreen`] as the content
 //! area on `/<ws>/assets`, once [`Shell::set_assets_data`] gave it data
 //! (the route draws its placeholder without). Each frame the screen is told
-//! the route's workspace root (`None` elsewhere, which unmounts the page,
-//! as leaving the React route does); its links ("Chat", a use's
+//! the route's workspace and its root (`useActiveCwd`): another workspace is
+//! a new page, even over the same root, and a new root under the same
+//! workspace (its `rootPath` moved by another client, seen at the shell's
+//! next list read) keeps the page and runs its `[cwd]` code again
+//! (U21p6i4). `None` elsewhere unmounts the page, as leaving the React route
+//! does, and so does a workspace the list doesn't hold, for which
+//! `WorkspaceIdGuard` renders nothing
+//! (components/nav/WorkspaceRedirects.tsx:183). Its links ("Chat", a use's
 //! `/?session=…&at=…`) go through the shell's router. The detail's "Open"
 //! for a file that isn't an image (a new browser tab on the route in the
 //! TS) writes the bytes to `<tmp>/claudius-assets/<hash>.<ext>` and opens
@@ -10,7 +16,7 @@
 
 use std::sync::Arc;
 
-use claudius_assets::{AssetsData, AssetsEvent, AssetsScreen};
+use claudius_assets::{AssetsData, AssetsEvent, AssetsScreen, RouteInfo};
 use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement, Subscription};
 
 use crate::route::{Route, WorkspacePage};
@@ -95,13 +101,13 @@ impl Shell {
     }
 }
 
-/// Tells the screen the route's workspace root (each frame).
+/// Tells the screen the route's workspace and its root (each frame).
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
     let Some(screen) = shell.assets_screen() else {
         return;
     };
     let state = shell.state();
-    let cwd = match state.route() {
+    let route = match state.route() {
         Route::Workspace {
             id,
             page: WorkspacePage::Assets,
@@ -109,11 +115,14 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
             .workspaces()
             .iter()
             .find(|w| &w.id == id)
-            .map(|w| w.root_path.clone()),
+            .map(|w| RouteInfo {
+                workspace: id.clone(),
+                cwd: w.root_path.clone(),
+            }),
         _ => None,
     };
     let theme = shell.theme;
-    screen.update(cx, |s, cx| s.sync(cwd, theme, cx));
+    screen.update(cx, |s, cx| s.sync(route, theme, cx));
 }
 
 /// The content area on the Assets route, when the shell has the screen.

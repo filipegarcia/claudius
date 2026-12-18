@@ -14,7 +14,10 @@ use std::time::Duration;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, letter_spacing, tracked_width};
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_mcp::McpData;
-use claudius_mcp::fixture::{Call, DEMO_CWD, DEMO_SESSION, FixtureMcpData, Gate};
+use claudius_mcp::RouteInfo;
+use claudius_mcp::fixture::{
+    Call, DEMO_CWD, DEMO_SESSION, DEMO_WORKSPACE, FixtureMcpData, Gate, demo_route,
+};
 use claudius_mcp::form::Transport;
 use claudius_mcp::page::McpPage;
 use claudius_mcp::types::{ConfiguredServer, Scope};
@@ -64,9 +67,7 @@ fn open(app: &mut TestAppContext, data: FixtureMcpData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx));
     });
     let mut ui = Ui {
         screen,
@@ -644,18 +645,14 @@ fn leaving_the_route_unmounts_and_drops_late_answers() {
     assert_eq!(ui.lists(), lists);
     // Coming back reads everything again, rows closed.
     ui.cx.update(|_, cx| {
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Light, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Light, cx));
     });
     ui.settle();
     assert_eq!(ui.lists(), lists + 2);
     assert!(!ui.page(|p| p.is_open("github")));
-    // The same cwd again changes nothing.
+    // The same workspace again changes nothing.
     ui.cx.update(|_, cx| {
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Light, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Light, cx));
     });
     ui.settle();
     assert_eq!(ui.lists(), lists + 2);
@@ -666,7 +663,7 @@ fn leaving_the_route_unmounts_and_drops_late_answers() {
     ui.cx.update(|_, cx| {
         screen.update(cx, |s, cx| {
             s.sync(None, ThemeName::Light, cx);
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Light, cx)
+            s.sync(Some(demo_route()), ThemeName::Light, cx)
         });
     });
     ui.settle();
@@ -676,7 +673,14 @@ fn leaving_the_route_unmounts_and_drops_late_answers() {
     // Another workspace remounts over its own cwd.
     ui.cx.update(|_, cx| {
         screen.update(cx, |s, cx| {
-            s.sync(Some("/other".into()), ThemeName::Light, cx)
+            s.sync(
+                Some(RouteInfo {
+                    workspace: "wks_7b41e05c92aa".into(),
+                    cwd: "/other".into(),
+                }),
+                ThemeName::Light,
+                cx,
+            )
         });
     });
     ui.settle();
@@ -967,4 +971,138 @@ fn the_textarea_s_corner_drags_its_height() {
     assert!(!ui.drawn("mcp-form-env"));
     ui.click("mcp-add");
     assert_eq!(ui.height("mcp-form-env"), 46.);
+}
+
+// ---- U21p6i4: the mount rule ------------------------------------------------
+
+/// A second workspace over the demo workspace's root.
+const TWIN_WORKSPACE: &str = "wks_00000000a7e2";
+/// The fixture's other root and its live session.
+const OTHER_CWD: &str = "/Users/demo/src/other";
+const OTHER_SESSION: &str = "0b9e4c11-7d2a-4f3e-9c55-1a2b3c4d5e6f";
+
+impl Ui {
+    fn sync(&mut self, route: Option<RouteInfo>) {
+        let screen = self.screen.clone();
+        self.cx.update(|_, cx| {
+            screen.update(cx, |s, cx| s.sync(route, ThemeName::Dark, cx));
+        });
+        self.settle();
+    }
+}
+
+fn route_at(workspace: &str, cwd: &str) -> RouteInfo {
+    RouteInfo {
+        workspace: workspace.into(),
+        cwd: cwd.into(),
+    }
+}
+
+/// Another workspace over the same root is a new page, as its document is
+/// in the TS (`select`, useWorkspaces.ts:157-181; `createWorkspace` lets
+/// two workspaces share a root, workspaces-store.ts:385-413): the open
+/// rows and the add form start over, and it reads again. The same
+/// workspace's frames keep it (U21p6i4).
+#[test]
+fn another_workspace_over_the_same_root_is_a_new_page() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    let mut ui = open(&mut app, data.clone());
+    ui.click("mcp-row-github");
+    ui.click("mcp-add");
+    ui.fill(Field::Name, "fs");
+    let shown = |ui: &mut Ui| ui.page(|p| (p.is_open("github"), p.show_add, p.form.clone()));
+    let mine = shown(&mut ui);
+    assert!(mine.0 && mine.1);
+    let lists = ui.lists();
+    ui.sync(Some(demo_route()));
+    assert_eq!(shown(&mut ui), mine);
+    assert_eq!(ui.lists(), lists);
+
+    // The twin's page: a new one, over the same root, read again.
+    ui.sync(Some(route_at(TWIN_WORKSPACE, DEMO_CWD)));
+    assert_eq!(ui.page(|p| p.cwd().to_owned()), DEMO_CWD);
+    let fresh = shown(&mut ui);
+    assert!(!fresh.0 && !fresh.1);
+    assert!(!ui.drawn("mcp-form"));
+    assert_eq!(ui.lists(), lists + 2);
+
+    // Back on claudius's: a new page again.
+    ui.click("mcp-row-github");
+    ui.sync(Some(demo_route()));
+    assert_eq!(shown(&mut ui), fresh);
+    assert_eq!(ui.lists(), lists + 4);
+}
+
+/// The same workspace over a new root keeps the page, as the TS's stays
+/// mounted once `useWorkspaces`' re-read lands (useWorkspaces.ts:119-136),
+/// and runs its `[cwd]` effects again with no "loading…" (U21p6i4): the
+/// session lookup (page.tsx:67-87), and the list with the session it has
+/// (useMcp.ts:58-91), then with the new root's session once found. The
+/// open rows, the add form and what was typed stay.
+#[test]
+fn the_same_workspace_over_a_new_root_keeps_the_page() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    let mut ui = open(&mut app, data.clone());
+    ui.click("mcp-row-github");
+    ui.click("mcp-add");
+    ui.fill(Field::Name, "fs");
+    data.clear_calls();
+
+    // The same root again: nothing.
+    ui.sync(Some(demo_route()));
+    assert_eq!(data.calls(), []);
+
+    ui.sync(Some(route_at(DEMO_WORKSPACE, OTHER_CWD)));
+    assert_eq!(
+        data.calls(),
+        [
+            Call::Sessions,
+            Call::List {
+                cwd: OTHER_CWD.into(),
+                session: Some(DEMO_SESSION.into())
+            },
+            Call::List {
+                cwd: OTHER_CWD.into(),
+                session: Some(OTHER_SESSION.into())
+            },
+        ]
+    );
+    ui.page(|p| {
+        assert_eq!(p.cwd(), OTHER_CWD);
+        assert_eq!(p.session_id(), Some(OTHER_SESSION));
+        assert!(p.is_open("github") && p.show_add && !p.loading);
+        assert_eq!(p.error, None);
+    });
+    assert!(ui.drawn("mcp-form"));
+    assert!(!ui.drawn("mcp-loading"));
+
+    // Its frames keep it.
+    data.clear_calls();
+    ui.sync(Some(route_at(DEMO_WORKSPACE, OTHER_CWD)));
+    assert_eq!(data.calls(), []);
+}
+
+/// A list read sent before the root moved is dropped when it lands late
+/// (U21p6i4; the effect's abort, useMcp.ts:59, :90).
+#[test]
+fn a_list_for_a_root_the_page_left_is_dropped() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.hold(Gate::List);
+    let mut ui = open(&mut app, data.clone());
+    ui.sync(Some(route_at(DEMO_WORKSPACE, OTHER_CWD)));
+    // The new root's last read lands first; the old root's then fail.
+    data.release_newest(Gate::List);
+    ui.settle();
+    ui.page(|p| assert!(!p.loading && !p.configured.is_empty()));
+    data.fail_list(Some("old root"));
+    data.release(Gate::List);
+    ui.settle();
+    ui.page(|p| {
+        assert_eq!(p.error, None);
+        assert!(!p.configured.is_empty());
+    });
+    assert!(!ui.drawn("mcp-error"));
 }

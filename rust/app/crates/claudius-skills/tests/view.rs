@@ -11,11 +11,14 @@
 use std::sync::{Arc, Mutex};
 
 use claudius_gpui_theme::ThemeName;
+use claudius_skills::RouteInfo;
 use claudius_skills::SkillsData;
 use claudius_skills::data::Reply;
-use claudius_skills::fixture::{Call, DEMO_CWD, FixtureSkillsData, Gate};
+use claudius_skills::fixture::{
+    Call, DEMO_CWD, DEMO_WORKSPACE, FixtureSkillsData, Gate, demo_route,
+};
 use claudius_skills::page::{Dialog, SkillsPage};
-use claudius_skills::types::{SkillScope, template_for};
+use claudius_skills::types::{IaScope, SkillScope, template_for};
 use claudius_skills::view::{SkillsEvent, SkillsScreen};
 use gpui::{
     AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
@@ -61,9 +64,7 @@ fn open(app: &mut TestAppContext, data: FixtureSkillsData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx));
     });
     let mut ui = Ui {
         screen,
@@ -106,6 +107,10 @@ impl Ui {
         let screen = self.screen.clone();
         self.cx
             .read(|cx| f(screen.read(cx).page().expect("a mounted page")))
+    }
+
+    fn sync(&mut self, route: Option<RouteInfo>) {
+        self.screen(|s, _, cx| s.sync(route, ThemeName::Dark, cx));
     }
 
     fn screen(
@@ -492,7 +497,7 @@ fn the_same_workspace_again_keeps_the_page() {
     let mut app = app();
     let mut ui = open(&mut app, FixtureSkillsData::demo());
     ui.click("skill-row-project-triage");
-    ui.screen(|s, _, cx| s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx));
+    ui.sync(Some(demo_route()));
     assert_eq!(ui.data.calls().len(), 1);
     assert_eq!(
         ui.page(|p| p.editor.as_ref().unwrap().name.clone()),
@@ -506,12 +511,15 @@ fn a_reply_to_an_earlier_workspace_is_dropped() {
     let data = FixtureSkillsData::demo();
     data.hold(Gate::List);
     let mut ui = open(&mut app, data.clone());
-    ui.screen(|s, _, cx| s.sync(Some("/Users/demo/src/other".into()), ThemeName::Dark, cx));
+    ui.sync(Some(RouteInfo {
+        workspace: OTHER_WORKSPACE.into(),
+        cwd: OTHER_CWD.into(),
+    }));
     data.fail_list_in(DEMO_CWD, "HTTP 400");
     data.release(Gate::List);
     ui.settle();
     ui.page(|p| {
-        assert_eq!(p.cwd(), "/Users/demo/src/other");
+        assert_eq!(p.cwd(), OTHER_CWD);
         assert_eq!(p.error, None);
         assert!(!p.loading);
     });
@@ -521,12 +529,154 @@ fn a_reply_to_an_earlier_workspace_is_dropped() {
 fn leaving_the_route_unmounts_and_coming_back_reads_again() {
     let mut app = app();
     let mut ui = open(&mut app, FixtureSkillsData::demo());
-    ui.screen(|s, _, cx| s.sync(None, ThemeName::Dark, cx));
+    ui.sync(None);
     assert!(ui.cx.read(|cx| ui.screen.read(cx).page().is_none()));
     assert!(!ui.drawn("skills-header"));
-    ui.screen(|s, _, cx| s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx));
+    ui.sync(Some(demo_route()));
     assert_eq!(ui.data.calls().len(), 2);
     assert!(ui.drawn("skills-header"));
+}
+
+/// Another workspace, over another root.
+const OTHER_WORKSPACE: &str = "wks_7b41e05c92aa";
+const OTHER_CWD: &str = "/Users/demo/src/other";
+/// A second workspace over the demo workspace's root.
+const TWIN_WORKSPACE: &str = "wks_00000000a7e2";
+
+/// The demo workspace over `cwd` (its root moved by another client).
+fn moved_route(cwd: &str) -> RouteInfo {
+    RouteInfo {
+        workspace: DEMO_WORKSPACE.into(),
+        cwd: cwd.into(),
+    }
+}
+
+/// The reads the page sent.
+fn lists(data: &FixtureSkillsData) -> Vec<String> {
+    data.calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            Call::List { cwd } => Some(cwd),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Another workspace over the same root is a new page, as its document is
+/// in the TS (`select`, useWorkspaces.ts:157-181; `createWorkspace` lets
+/// two workspaces share a root, workspaces-store.ts:385-413): the scope
+/// toggle, the search and the open skill with its draft start over, and it
+/// reads again. The same workspace's frames keep it (U21p6i4).
+#[test]
+fn another_workspace_over_the_same_root_is_a_new_page() {
+    let mut app = app();
+    let data = FixtureSkillsData::demo();
+    let mut ui = open(&mut app, data.clone());
+    let twin = || RouteInfo {
+        workspace: TWIN_WORKSPACE.into(),
+        cwd: DEMO_CWD.into(),
+    };
+    let state = |ui: &mut Ui| {
+        ui.page(|p| {
+            (
+                p.ia_scope,
+                p.query.clone(),
+                p.editor.as_ref().map(|e| (e.name.clone(), e.dirty)),
+            )
+        })
+    };
+    let first = ui.page(|p| p.active.clone());
+    ui.click("skill-row-project-triage");
+    ui.screen(|s, w, cx| s.edit("mine", w, cx));
+    ui.screen(|s, w, cx| s.search("i", w, cx));
+    let mine = state(&mut ui);
+    assert_eq!(mine.2, Some(("triage".into(), true)));
+    ui.sync(Some(demo_route()));
+    assert_eq!(state(&mut ui), mine);
+    assert_eq!(lists(&data).len(), 1);
+
+    // The twin's page: a new one, over the same root, on its first skill.
+    ui.sync(Some(twin()));
+    assert_eq!(ui.page(|p| p.cwd().to_owned()), DEMO_CWD);
+    assert_eq!(ui.page(|p| p.active.clone()), first);
+    let fresh = state(&mut ui);
+    assert_eq!((fresh.0, fresh.1.as_str()), (IaScope::Workspace, ""));
+    assert!(!fresh.2.as_ref().unwrap().1);
+    assert!(!ui.drawn("skills-search-clear"));
+    assert_eq!(lists(&data).len(), 2);
+
+    // Back on claudius's: a new page again.
+    ui.sync(Some(demo_route()));
+    assert_eq!(state(&mut ui), fresh);
+    assert_eq!(lists(&data).len(), 3);
+}
+
+/// The same workspace over a new root keeps the page, as the TS's stays
+/// mounted once `useWorkspaces`' re-read lands (useWorkspaces.ts:119-136),
+/// and runs its `[cwd]` effects again (U21p6i4): the selection and the
+/// error cleared (page.tsx:91-99, the editor with them) and the read for
+/// the new root (page.tsx:101-137), which selects its first skill. The
+/// scope toggle and the search stay.
+#[test]
+fn the_same_workspace_over_a_new_root_keeps_the_page() {
+    let mut app = app();
+    let data = FixtureSkillsData::demo();
+    let mut ui = open(&mut app, data.clone());
+    ui.click("skills-scope-account");
+    ui.click("skill-row-user-pdf");
+    ui.screen(|s, w, cx| s.edit("mine", w, cx));
+    ui.screen(|s, w, cx| s.search("p", w, cx));
+    data.set_delete_reply(Some(Reply::Failed("busy".into())));
+    ui.click("skill-delete-button");
+    ui.click("skills-confirm-ok");
+    ui.page(|p| assert_eq!(p.error.as_deref(), Some("delete failed: busy")));
+    data.clear_calls();
+
+    // The same root again: nothing.
+    ui.sync(Some(demo_route()));
+    assert_eq!(data.calls(), []);
+
+    ui.sync(Some(moved_route(OTHER_CWD)));
+    assert_eq!(lists(&data), [OTHER_CWD]);
+    assert_eq!(data.calls().len(), 1);
+    ui.page(|p| {
+        assert_eq!(p.cwd(), OTHER_CWD);
+        // Kept.
+        assert_eq!(p.ia_scope, IaScope::Account);
+        assert_eq!(p.query, "p");
+        // Cleared, then the new root's first skill on the shown side.
+        assert_eq!(p.error, None);
+        assert!(!p.loading);
+        let e = p.editor.as_ref().expect("the first skill's editor");
+        assert_eq!((e.name.as_str(), e.dirty), ("commit-draft", false));
+    });
+    assert!(ui.drawn("skills-search-clear"));
+
+    // Its frames keep it.
+    ui.sync(Some(moved_route(OTHER_CWD)));
+    assert_eq!(data.calls().len(), 1);
+}
+
+/// A read sent over the root the page has left is dropped when it lands
+/// late (U21p6i4): the TS's `refresh` has no abort (page.tsx:101-128), so
+/// its reply would show the old root's skills, or its error.
+#[test]
+fn a_read_for_a_root_the_page_left_is_dropped() {
+    let mut app = app();
+    let data = FixtureSkillsData::demo();
+    data.hold(Gate::List);
+    let mut ui = open(&mut app, data.clone());
+    ui.sync(Some(moved_route(OTHER_CWD)));
+    data.fail_list_in(DEMO_CWD, "HTTP 400");
+    data.release(Gate::List);
+    ui.settle();
+    ui.page(|p| {
+        assert_eq!(p.cwd(), OTHER_CWD);
+        assert_eq!(p.error, None);
+        assert!(!p.loading);
+        assert!(p.editor.is_some());
+    });
+    assert!(!ui.drawn("skills-error"));
 }
 
 /// In the shell's narrowest window (800 px less the 56 px nav rail, U36)

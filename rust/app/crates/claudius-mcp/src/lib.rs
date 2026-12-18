@@ -23,4 +23,4 @@ pub mod types;
 pub mod view;
 
 pub use data::{McpData, TransportMcpData};
-pub use view::{McpEvent, McpScreen};
+pub use view::{McpEvent, McpScreen, RouteInfo};

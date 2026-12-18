@@ -1,8 +1,11 @@
 //! [`MemoryScreen`]: the Memory page on screen over a [`MemoryData`]. The
-//! host keeps one and tells it the workspace whenever the route shows the
-//! page ([`MemoryScreen::sync`]: `None` unmounts it, as leaving the route
-//! does, so coming back reads everything again); the page's rules are
-//! [`MemoryPage`]'s, and this carries out its [`Out`]s and draws its state.
+//! host keeps one and tells it the workspace and its root whenever the
+//! route shows the page ([`MemoryScreen::sync`]: `None` unmounts it, as
+//! leaving the route does, so coming back reads everything again; another
+//! workspace mounts a new page, even over the same root; the same
+//! workspace over a new root keeps its page and reads again, U21p6i4);
+//! the page's rules are [`MemoryPage`]'s, and this carries out its
+//! [`Out`]s and draws its state.
 //!
 //! Where GPUI draws differently from the browser:
 //! - the two `<select>`s (a memory's type) are `claudius-select`'s
@@ -263,7 +266,20 @@ impl Slot {
     }
 }
 
+/// What the route shows: the workspace in its URL, and that workspace's
+/// `rootPath` (`useActiveCwd`, the cwd the page reads). The workspace keys
+/// the page; a new root under it runs the page's `[cwd]` code again
+/// (U21p6i4).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RouteInfo {
+    pub workspace: String,
+    pub cwd: String,
+}
+
 struct Mounted {
+    /// The workspace the page was mounted for. Its root is the page's
+    /// `cwd`, which follows the workspace's (U21p6i4).
+    workspace: String,
     page: MemoryPage,
     /// Bumped on each mount: a reply of an earlier mount is dropped
     /// (React's unmount).
@@ -326,28 +342,52 @@ impl MemoryScreen {
         }
     }
 
-    /// The route's workspace root (`None` off the page): mounts the page
-    /// over a new cwd, unmounts it off the route; the same cwd again
-    /// changes nothing.
-    pub fn sync(&mut self, cwd: Option<String>, theme: ThemeName, cx: &mut Context<Self>) {
+    /// The route's workspace and its root (`None` off the page): mounts the
+    /// page for a new workspace, unmounts it off the route; the same
+    /// workspace again keeps the page.
+    ///
+    /// A mount is a new page, as the browser's: another workspace's page
+    /// is a new document in the TS (`select`, useWorkspaces.ts:157-181),
+    /// even when the two share a root, which `createWorkspace` allows
+    /// (workspaces-store.ts:385-413); and coming back to the route is a new
+    /// React page.
+    ///
+    /// The same workspace over a new root (another client's save, another
+    /// window's move) keeps the page, as the TS's stays mounted once
+    /// `useWorkspaces`' re-read lands (useWorkspaces.ts:119-136;
+    /// `WorkspaceIdGuard` keeps a known id's children,
+    /// WorkspaceRedirects.tsx:150-152, :183): only its `[cwd]` reads run
+    /// again ([`MemoryPage::set_cwd`], U21p6i4). The sections' state and
+    /// their inputs stay.
+    pub fn sync(&mut self, route: Option<RouteInfo>, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
             cx.notify();
         }
-        match cwd {
+        match route {
             None => {
                 if self.mounted.take().is_some() {
                     self.inputs = None;
                     cx.notify();
                 }
             }
-            Some(cwd) => {
-                if self.mounted.as_ref().is_some_and(|m| m.page.cwd() == cwd) {
+            Some(route) => {
+                if let Some(m) = self
+                    .mounted
+                    .as_mut()
+                    .filter(|m| m.workspace == route.workspace)
+                {
+                    let outs = m.page.set_cwd(&route.cwd);
+                    if !outs.is_empty() {
+                        self.run(outs, cx);
+                        cx.notify();
+                    }
                     return;
                 }
                 self.generation += 1;
-                let (page, outs) = MemoryPage::mount(&cwd);
+                let (page, outs) = MemoryPage::mount(&route.cwd);
                 self.mounted = Some(Mounted {
+                    workspace: route.workspace,
                     page,
                     generation: self.generation,
                 });
@@ -442,7 +482,7 @@ impl MemoryScreen {
                 } => {
                     let fut = data.read(kind, &cwd, &name);
                     spawn!(fut, |p, reply| p
-                        .read_settled(section, mount, &name, reload_key, reply))
+                        .read_settled(section, mount, &cwd, &name, reload_key, reply))
                 }
                 Out::Create {
                     section,

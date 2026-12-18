@@ -64,11 +64,14 @@ fn avail(name: &str, mkt: &str, category: Option<&str>) -> AvailablePlugin {
 /// answered `listing` and `available`.
 fn loaded(listing: Listing, available: Vec<AvailablePlugin>) -> PluginsPage {
     let (mut p, _) = PluginsPage::mount(CWD);
-    p.sessions_settled(Ok(Some(vec![SessionRow {
-        id: Some(SID.into()),
-        cwd: Some(CWD.into()),
-    }])));
-    p.list_settled(Ok(listing), After::Nothing);
+    p.sessions_settled(
+        1,
+        Ok(Some(vec![SessionRow {
+            id: Some(SID.into()),
+            cwd: Some(CWD.into()),
+        }])),
+    );
+    p.list_settled(CWD, Ok(listing), After::Nothing);
     p.available_settled(Ok(available));
     p
 }
@@ -776,7 +779,7 @@ fn mounting_asks_the_sessions_reads_the_list_without_one_and_the_catalog() {
     assert_eq!(
         outs,
         vec![
-            Out::Sessions,
+            Out::Sessions { ticket: 1 },
             Out::List {
                 cwd: CWD.into(),
                 session_id: None,
@@ -793,16 +796,19 @@ fn mounting_asks_the_sessions_reads_the_list_without_one_and_the_catalog() {
 #[test]
 fn a_found_session_rereads_the_list_with_it_and_none_doesnt() {
     let (mut p, _) = PluginsPage::mount(CWD);
-    let outs = p.sessions_settled(Ok(Some(vec![
-        SessionRow {
-            id: Some("other".into()),
-            cwd: Some("/elsewhere".into()),
-        },
-        SessionRow {
-            id: Some(SID.into()),
-            cwd: Some(CWD.into()),
-        },
-    ])));
+    let outs = p.sessions_settled(
+        1,
+        Ok(Some(vec![
+            SessionRow {
+                id: Some("other".into()),
+                cwd: Some("/elsewhere".into()),
+            },
+            SessionRow {
+                id: Some(SID.into()),
+                cwd: Some(CWD.into()),
+            },
+        ])),
+    );
     assert_eq!(
         outs,
         vec![Out::List {
@@ -814,20 +820,23 @@ fn a_found_session_rereads_the_list_with_it_and_none_doesnt() {
     assert_eq!(p.session_id.as_deref(), Some(SID));
     // The same session again: nothing.
     assert!(
-        p.sessions_settled(Ok(Some(vec![SessionRow {
-            id: Some(SID.into()),
-            cwd: Some(CWD.into())
-        }])))
+        p.sessions_settled(
+            1,
+            Ok(Some(vec![SessionRow {
+                id: Some(SID.into()),
+                cwd: Some(CWD.into())
+            }]))
+        )
         .is_empty()
     );
 
     let (mut q, _) = PluginsPage::mount(CWD);
-    assert!(q.sessions_settled(Ok(Some(vec![]))).is_empty());
-    assert!(q.sessions_settled(Ok(None)).is_empty());
-    assert!(q.sessions_settled(Err("boom".into())).is_empty());
+    assert!(q.sessions_settled(1, Ok(Some(vec![]))).is_empty());
+    assert!(q.sessions_settled(1, Ok(None)).is_empty());
+    assert!(q.sessions_settled(1, Err("boom".into())).is_empty());
     assert_eq!(q.session_id, None);
     // A session that went away drops it and re-reads.
-    let outs = p.sessions_settled(Err("x".into()));
+    let outs = p.sessions_settled(1, Err("x".into()));
     assert_eq!(p.session_id, None);
     assert_eq!(outs.len(), 1);
 }
@@ -842,7 +851,7 @@ fn a_read_shows_loading_clears_the_error_and_a_failure_keeps_the_data() {
         vec![],
     );
     assert!(!p.loading);
-    p.list_settled(Err("HTTP 400".into()), After::Nothing);
+    p.list_settled(CWD, Err("HTTP 400".into()), After::Nothing);
     assert_eq!(p.error.as_deref(), Some("HTTP 400"));
     assert_eq!(p.scopes.len(), 3, "the last data stays");
     let outs = p.refresh();
@@ -939,10 +948,10 @@ fn a_refused_toggle_shows_its_error_until_a_toggle_succeeds() {
     );
     assert_eq!(p.toggle_error.as_deref(), Some("refused"));
     // A plain read doesn't clear it (the parse error didn't change).
-    p.list_settled(Ok(p_listing(&p)), After::Nothing);
+    p.list_settled(CWD, Ok(p_listing(&p)), After::Nothing);
     assert_eq!(p.toggle_error.as_deref(), Some("refused"));
     // The toggle's read does, whatever it answered.
-    p.list_settled(Err("HTTP 500".into()), After::Toggled);
+    p.list_settled(CWD, Err("HTTP 500".into()), After::Toggled);
     assert_eq!(p.toggle_error, None);
 }
 
@@ -964,6 +973,90 @@ fn a_scope_switch_clears_the_toggle_error() {
     assert_eq!(p.toggle_error, None);
 }
 
+// U21p6i4: the active workspace's root moves under the mounted page.
+
+#[test]
+fn a_new_root_looks_the_session_up_and_reads_the_list_again() {
+    let moved = "/w/moved";
+    let mut p = loaded(
+        Listing {
+            scopes: three(json!({"a@m": true}), json!({}), json!({})),
+            ..Default::default()
+        },
+        vec![avail("x", "m", None)],
+    );
+    p.set_scope(Scope::Local);
+    p.toggle_open("a@m");
+    p.set_draft("x@m");
+    p.toggle_settled(Reply::Failed("refused".into()));
+    assert!(p.set_cwd(CWD).is_empty(), "the same root does nothing");
+    assert_eq!(p.toggle_error.as_deref(), Some("refused"));
+    let old = p.refresh();
+
+    let outs = p.set_cwd(moved);
+    assert_eq!(
+        outs,
+        vec![
+            Out::Sessions { ticket: 2 },
+            Out::List {
+                cwd: moved.into(),
+                session_id: Some(SID.into()),
+                after: After::Nothing
+            },
+        ]
+    );
+    assert_eq!(p.cwd(), moved);
+    assert!(p.loading);
+    assert_eq!(p.toggle_error, None, "toggleErrorCtx sees another cwd");
+    assert_eq!(p.scope, Scope::Local);
+    assert!(p.open.contains("a@m"));
+    assert_eq!(p.draft, "x@m");
+    assert_eq!(p.available.len(), 1, "the catalog isn't read again");
+
+    // The old root's lookup is dropped (`cancelled`).
+    assert!(
+        p.sessions_settled(
+            1,
+            Ok(Some(vec![SessionRow {
+                id: Some("stale".into()),
+                cwd: Some(moved.into()),
+            }]))
+        )
+        .is_empty()
+    );
+    assert_eq!(p.session_id.as_deref(), Some(SID));
+    // The old root's list: its answer is dropped, its `finally` and its
+    // follow-up run.
+    p.toggle_settled(Reply::Failed("refused again".into()));
+    let [Out::List { cwd, .. }] = &old[..] else {
+        panic!("{old:?}")
+    };
+    p.list_settled(cwd, Err("HTTP 500".into()), After::Toggled);
+    assert_eq!(p.error, None);
+    assert_eq!(p.scopes.len(), 3);
+    assert!(!p.loading);
+    assert_eq!(p.toggle_error, None);
+    // The new root's lookup finds another session, which reads again.
+    let outs = p.sessions_settled(
+        2,
+        Ok(Some(vec![SessionRow {
+            id: Some("sess-2".into()),
+            cwd: Some(moved.into()),
+        }])),
+    );
+    assert_eq!(
+        outs,
+        vec![Out::List {
+            cwd: moved.into(),
+            session_id: Some("sess-2".into()),
+            after: After::Nothing
+        }]
+    );
+    p.list_settled(moved, Ok(Listing::default()), After::Nothing);
+    assert!(p.scopes.is_empty());
+    assert!(p.open.is_empty(), "its row left the list");
+}
+
 #[test]
 fn the_toggle_error_drops_once_the_active_file_loads_again() {
     let broken = |e: Option<&str>| {
@@ -977,13 +1070,13 @@ fn the_toggle_error_drops_once_the_active_file_loads_again() {
     let mut p = loaded(broken(Some("bad")), vec![]);
     p.toggle_settled(Reply::Failed("refused".into()));
     // Still broken: kept.
-    p.list_settled(Ok(broken(Some("bad"))), After::Nothing);
+    p.list_settled(CWD, Ok(broken(Some("bad"))), After::Nothing);
     assert_eq!(p.toggle_error.as_deref(), Some("refused"));
     // Another reason, still broken: kept.
-    p.list_settled(Ok(broken(Some("worse"))), After::Nothing);
+    p.list_settled(CWD, Ok(broken(Some("worse"))), After::Nothing);
     assert_eq!(p.toggle_error.as_deref(), Some("refused"));
     // Loads again: dropped.
-    p.list_settled(Ok(broken(None)), After::Nothing);
+    p.list_settled(CWD, Ok(broken(None)), After::Nothing);
     assert_eq!(p.toggle_error, None);
 }
 
@@ -1093,7 +1186,7 @@ fn a_refused_install_shows_its_error_and_keeps_the_fields() {
 #[test]
 fn without_a_session_the_form_is_disabled_and_the_catalog_too() {
     let (mut p, _) = PluginsPage::mount(CWD);
-    p.list_settled(Ok(Listing::default()), After::Nothing);
+    p.list_settled(CWD, Ok(Listing::default()), After::Nothing);
     p.set_draft("x@y");
     assert!(!p.can_install());
     assert!(p.submit_install().is_empty());
@@ -1715,7 +1808,7 @@ fn the_form_shows_for_an_open_row_with_options_in_the_active_scope() {
         user_config: vec![json!({"name": "only", "type": "boolean"})],
         ..inst("optbot", Some(OPTBOT))
     });
-    twice.list_settled(Ok(l), After::Nothing);
+    twice.list_settled(CWD, Ok(l), After::Nothing);
     let names: Vec<String> = twice
         .options_form(OPTBOT)
         .unwrap()
@@ -1756,6 +1849,7 @@ fn a_checkbox_edit_posts_the_other_state_rereads_and_reads_it_back() {
     let mut listing = p_listing(&p);
     listing.scopes[0].plugin_configs = json!({ OPTBOT: {"options": {"flag": false}} });
     p.list_settled(
+        CWD,
         Ok(listing),
         After::OptionSaved {
             plugin_id: OPTBOT.into(),
@@ -1809,7 +1903,7 @@ fn a_refused_option_edit_shows_in_its_form_until_an_edit_succeeds() {
     assert_eq!(p.form(OPTBOT).unwrap().error.as_deref(), Some(blocked));
     // A plain re-read keeps it.
     let l = p_listing(&p);
-    p.list_settled(Ok(l), After::Nothing);
+    p.list_settled(CWD, Ok(l), After::Nothing);
     assert_eq!(p.form(OPTBOT).unwrap().error.as_deref(), Some(blocked));
     // The next ok edit clears it, once its re-read landed.
     let outs = p.option_settled(OPTBOT, form, Reply::Ok);
@@ -1818,7 +1912,7 @@ fn a_refused_option_edit_shows_in_its_form_until_an_edit_succeeds() {
         panic!("{outs:?}")
     };
     let l = p_listing(&p);
-    p.list_settled(Ok(l), after);
+    p.list_settled(CWD, Ok(l), after);
     assert_eq!(p.form(OPTBOT).unwrap().error, None);
 }
 
@@ -1854,7 +1948,7 @@ fn the_form_remounts_per_scope_and_with_its_row() {
         panic!("{outs:?}")
     };
     let l = p_listing(&p);
-    p.list_settled(Ok(l), after);
+    p.list_settled(CWD, Ok(l), after);
     assert_eq!(
         p.form(OPTBOT).unwrap().error.as_deref(),
         Some("refused again")
@@ -1881,9 +1975,9 @@ fn the_form_remounts_per_scope_and_with_its_row() {
     let full = p_listing(&p);
     let mut without = full.clone();
     without.installed.clear();
-    p.list_settled(Ok(without), After::Nothing);
+    p.list_settled(CWD, Ok(without), After::Nothing);
     assert_eq!(p.form(OPTBOT), None);
-    p.list_settled(Ok(full), After::Nothing);
+    p.list_settled(CWD, Ok(full), After::Nothing);
     let fourth = p.form(OPTBOT).unwrap();
     assert_ne!(fourth.key, third);
     assert_eq!(fourth.error, None);
@@ -1914,7 +2008,7 @@ fn open_rows_are_pruned_when_a_row_leaves_the_list() {
     assert!(p.open.contains(stay));
 
     // A failed read keeps the last data, so open rows stay open.
-    p.list_settled(Err("HTTP 500".into()), After::Nothing);
+    p.list_settled(CWD, Err("HTTP 500".into()), After::Nothing);
     assert!(p.open.contains(OPTBOT));
     assert!(p.open.contains(stay));
     assert_eq!(p.form(OPTBOT).unwrap().error.as_deref(), Some("refused"));
@@ -1926,14 +2020,14 @@ fn open_rows_are_pruned_when_a_row_leaves_the_list() {
     let mut without_optbot = full.clone();
     without_optbot.installed.retain(|i| i.id() != OPTBOT);
     without_optbot.scopes[0].enabled_plugins.remove(OPTBOT);
-    p.list_settled(Ok(without_optbot), After::Nothing);
+    p.list_settled(CWD, Ok(without_optbot), After::Nothing);
     assert!(!p.open.contains(OPTBOT));
     assert_eq!(p.form(OPTBOT), None);
     assert!(p.open.contains(stay));
 
     // When OPTBOT comes back into the list, it starts closed (matching a
     // fresh `PluginRow` mount in React), and opening it mounts a fresh form.
-    p.list_settled(Ok(full), After::Nothing);
+    p.list_settled(CWD, Ok(full), After::Nothing);
     assert!(!p.open.contains(OPTBOT));
     assert_eq!(p.form(OPTBOT), None);
     assert!(p.open.contains(stay));
@@ -2457,10 +2551,10 @@ fn the_section_mounts_with_the_active_scope_and_shows_its_lists() {
     // mounts a fresh one.
     let mut l = p_listing(&p);
     let project = l.scopes.remove(1);
-    p.list_settled(Ok(l.clone()), After::Nothing);
+    p.list_settled(CWD, Ok(l.clone()), After::Nothing);
     assert_eq!(p.markets(), None);
     l.scopes.insert(1, project);
-    p.list_settled(Ok(l), After::Nothing);
+    p.list_settled(CWD, Ok(l), After::Nothing);
     assert_eq!(
         p.markets(),
         Some(&Markets {
@@ -2512,7 +2606,7 @@ fn add_posts_the_name_as_typed_rereads_and_then_clears_the_fields() {
     assert!(p.loading);
     assert_eq!(p.markets().unwrap().reference, "  acme/npm-plugins ");
     let l = p_listing(&p);
-    p.list_settled(Ok(l), After::MarketAdded { mount: 1 });
+    p.list_settled(CWD, Ok(l), After::MarketAdded { mount: 1 });
     let m = p.markets().unwrap();
     assert_eq!(
         (m.name.as_str(), m.reference.as_str(), m.error.clone()),
@@ -2571,7 +2665,7 @@ fn a_refused_add_or_remove_shows_under_the_form_until_the_next_try() {
     // It stays across a scope switch and a re-read.
     p.set_scope(Scope::Local);
     let l = p_listing(&p);
-    p.list_settled(Ok(l), After::Nothing);
+    p.list_settled(CWD, Ok(l), After::Nothing);
     assert_eq!(p.markets().unwrap().error.as_deref(), Some(dup));
     p.set_scope(Scope::User);
     // A rejected fetch changes nothing.
@@ -2606,7 +2700,7 @@ fn a_refused_add_or_remove_shows_under_the_form_until_the_next_try() {
         }]
     );
     let l = p_listing(&p);
-    p.list_settled(Ok(l), After::Nothing);
+    p.list_settled(CWD, Ok(l), After::Nothing);
     assert_eq!(p.markets().unwrap().name, "acme-tools");
     assert_eq!(p.markets().unwrap().error.as_deref(), Some("HTTP 500"));
     // The next submit clears it.
@@ -2616,14 +2710,14 @@ fn a_refused_add_or_remove_shows_under_the_form_until_the_next_try() {
     // An answer to a section that has since remounted is dropped.
     let mut l = p_listing(&p);
     let user = l.scopes.remove(0);
-    p.list_settled(Ok(l.clone()), After::Nothing);
+    p.list_settled(CWD, Ok(l.clone()), After::Nothing);
     l.scopes.insert(0, user);
-    p.list_settled(Ok(l.clone()), After::Nothing);
+    p.list_settled(CWD, Ok(l.clone()), After::Nothing);
     assert_eq!(p.markets().unwrap().mount, 2);
     p.set_market_name("typed-since");
     p.marketplace_settled(Target::Add, 1, Reply::Failed("stale".into()));
     assert_eq!(p.markets().unwrap().error, None);
-    p.list_settled(Ok(l), After::MarketAdded { mount: 1 });
+    p.list_settled(CWD, Ok(l), After::MarketAdded { mount: 1 });
     assert_eq!(p.markets().unwrap().name, "typed-since");
 }
 

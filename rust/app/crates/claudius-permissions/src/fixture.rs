@@ -55,6 +55,8 @@ pub enum Gate {
     AutoMode,
     /// `GET /api/sessions` (the session lookup).
     Sessions,
+    /// `GET /api/sessions/<id>/denials`.
+    Denials,
 }
 
 struct State {
@@ -468,6 +470,13 @@ impl PermissionsData for FixturePermissionsData {
                 .map(|(_, d)| d.clone())
                 .unwrap_or_default()
         });
-        async move { Ok(found) }.boxed()
+        let gate = self.gate(Gate::Denials);
+        async move {
+            if let Some(g) = gate {
+                let _ = g.await;
+            }
+            Ok(found)
+        }
+        .boxed()
     }
 }

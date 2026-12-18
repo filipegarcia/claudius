@@ -21,4 +21,4 @@ pub mod types;
 pub mod view;
 
 pub use data::{SkillsData, TransportSkillsData};
-pub use view::{SkillsEvent, SkillsScreen};
+pub use view::{RouteInfo, SkillsEvent, SkillsScreen};

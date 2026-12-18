@@ -28,7 +28,7 @@ mod shots {
     use std::sync::Arc;
 
     use claudius_assets::AssetsData;
-    use claudius_assets::fixture::{DEMO_CWD, FixtureAssetsData, Gate};
+    use claudius_assets::fixture::{FixtureAssetsData, Gate, demo_route};
     use claudius_assets::page::{AssetsPage, Out};
     use claudius_assets::types::{IaScope, TypeFilter};
     use claudius_assets::view::AssetsScreen;
@@ -219,7 +219,7 @@ mod shots {
                 |_window, cx| cx.new(|cx| AssetsScreen::new(data, cx)),
             )
         })?;
-        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(DEMO_CWD.into()), theme, cx)));
+        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(demo_route()), theme, cx)));
         draw(&mut cx, handle)?;
         for f in &scene.steps {
             cx.update_window(handle, |_, window, cx| {

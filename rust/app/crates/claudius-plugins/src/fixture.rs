@@ -66,6 +66,8 @@ pub enum Call {
 /// The answers that can be held back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gate {
+    /// The session lookup.
+    Sessions,
     List,
     Install,
     Available,
@@ -494,6 +496,19 @@ impl FixturePluginsData {
         }
     }
 
+    /// Lets only the latest held answer of that kind through: the earlier
+    /// ones stay held, and the gate keeps holding (a newer reply landing
+    /// first).
+    pub fn release_newest(&self, gate: Gate) {
+        let tx = self.with(|s| {
+            let i = s.held.iter().rposition(|(g, _)| *g == gate)?;
+            Some(s.held.remove(i).1)
+        });
+        if let Some(tx) = tx {
+            let _ = tx.send(());
+        }
+    }
+
     /// Every request so far.
     pub fn calls(&self) -> Vec<Call> {
         self.with(|s| s.calls.clone())
@@ -516,11 +531,18 @@ impl FixturePluginsData {
 
 impl PluginsData for FixturePluginsData {
     fn sessions(&self) -> BoxFuture<'static, Result<Option<Vec<SessionRow>>, String>> {
+        let gate = self.gate(Gate::Sessions);
         let rows = self.with(|s| {
             s.calls.push(Call::Sessions);
             s.sessions.clone()
         });
-        async move { Ok(rows) }.boxed()
+        async move {
+            if let Some(rx) = gate {
+                let _ = rx.await;
+            }
+            Ok(rows)
+        }
+        .boxed()
     }
 
     fn list(

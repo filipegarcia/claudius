@@ -707,11 +707,125 @@ fn leaving_the_route_unmounts_and_coming_back_reads_again() {
     ui.data.clear_calls();
     ui.sync(Some(DEMO_CWD));
     assert!(ui.data.calls().is_empty());
-    // Another workspace remounts over it, with its own session.
+    // Another root keeps the page (U21p6i4), and finds its own session.
+    ui.click("plugin-scope-tab-local");
     ui.sync(Some("/Users/demo/src/docs-site"));
+    ui.page(|p| assert_eq!(p.scope, Scope::Local));
     ui.page(|p| {
         assert_eq!(p.cwd(), "/Users/demo/src/docs-site");
         assert_eq!(p.session_id.as_deref(), Some("0f9e8d7c-other"));
+    });
+}
+
+// U21p6i4: `/plugins` is keyed by the route alone (the TS never loads it
+// anew for another workspace); a new root keeps it and runs its `[cwd]`
+// effects again.
+
+/// The demo workspace's root after another client moved it.
+const MOVED_CWD: &str = "/Users/demo/projects/claudius";
+/// A live session on the moved root.
+const MOVED_SESSION: &str = "9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f";
+
+/// A new root under the page (the active workspace's `rootPath` moved, or
+/// another workspace became the active one) keeps it, as the TS's stays
+/// mounted: every `select` leaves `/plugins` (WorkspaceSwitcher.tsx:250,
+/// :269, :443, :688; StatusLine.tsx:792; PeerMessageHeader.tsx:81).
+#[test]
+fn a_new_root_keeps_the_page() {
+    let mut app = app();
+    let data = FixturePluginsData::demo();
+    data.set_toggle_reply(Some(Reply::Failed("refused".into())));
+    let mut ui = open(&mut app, data.clone());
+    ui.click(&format!("plugin-toggle-{FRONTEND}"));
+    assert!(ui.drawn("plugin-toggle-error"));
+    ui.click("plugin-scope-tab-project");
+    ui.click(&format!("plugin-toggle-{FRONTEND}"));
+    assert!(ui.drawn("plugin-toggle-error"));
+    ui.fill(Field::Search, "dataviz");
+    let mut sessions = vec![SessionRow {
+        id: Some(MOVED_SESSION.into()),
+        cwd: Some(MOVED_CWD.into()),
+    }];
+    sessions.push(SessionRow {
+        id: Some(DEMO_SESSION.into()),
+        cwd: Some(DEMO_CWD.into()),
+    });
+    data.set_sessions(Some(sessions));
+    data.clear_calls();
+
+    ui.sync(Some(MOVED_CWD));
+    // The `[cwd]` effects: the lookup, the list with the session it has,
+    // then with the one the lookup found. No catalog read.
+    assert_eq!(
+        data.calls(),
+        vec![
+            Call::Sessions,
+            Call::List {
+                cwd: MOVED_CWD.into(),
+                session_id: Some(DEMO_SESSION.into())
+            },
+            Call::List {
+                cwd: MOVED_CWD.into(),
+                session_id: Some(MOVED_SESSION.into())
+            },
+        ]
+    );
+    ui.page(|p| {
+        assert_eq!(p.cwd(), MOVED_CWD);
+        assert_eq!(p.session_id.as_deref(), Some(MOVED_SESSION));
+        assert_eq!(p.scope, Scope::Project);
+        assert_eq!(p.query, "dataviz");
+        assert_eq!(p.toggle_error, None, "toggleErrorCtx sees another cwd");
+    });
+    assert!(!ui.drawn("plugin-toggle-error"));
+    assert_eq!(ui.text(Field::Search).as_deref(), Some("dataviz"));
+    // The same root again does nothing.
+    data.clear_calls();
+    ui.sync(Some(MOVED_CWD));
+    assert!(data.calls().is_empty());
+}
+
+#[test]
+fn a_lookup_and_a_list_for_a_root_the_page_left_are_dropped() {
+    let mut app = app();
+    let data = FixturePluginsData::demo();
+    // A lookup in flight when the root moves: it would find this session
+    // for the new root.
+    data.set_sessions(Some(vec![SessionRow {
+        id: Some("stale-session".into()),
+        cwd: Some(MOVED_CWD.into()),
+    }]));
+    data.hold(Gate::Sessions);
+    let mut ui = open(&mut app, data.clone());
+    data.set_sessions(Some(vec![SessionRow {
+        id: Some(MOVED_SESSION.into()),
+        cwd: Some(MOVED_CWD.into()),
+    }]));
+    ui.sync(Some(MOVED_CWD));
+    data.release(Gate::Sessions);
+    ui.settle();
+    ui.page(|p| assert_eq!(p.session_id.as_deref(), Some(MOVED_SESSION)));
+    assert!(!ui.lists().contains(&Some("stale-session".into())));
+
+    // A list read over the old root landing last.
+    data.hold(Gate::List);
+    ui.click("plugins-refresh");
+    ui.sync(Some(DEMO_CWD));
+    let held = ui.lists().len();
+    data.release_newest(Gate::List);
+    ui.settle();
+    data.release_newest(Gate::List);
+    ui.settle();
+    let rows = ui.page(|p| p.rows().len());
+    data.fail_list(Some("HTTP 500"));
+    data.release(Gate::List);
+    ui.settle();
+    assert_eq!(ui.lists().len(), held, "nothing read again");
+    ui.page(|p| {
+        assert_eq!(p.cwd(), DEMO_CWD);
+        assert_eq!(p.error, None, "the old root's answer");
+        assert!(!p.loading);
+        assert_eq!(p.rows().len(), rows);
     });
 }
 

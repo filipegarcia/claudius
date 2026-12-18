@@ -26,7 +26,7 @@ mod shots {
 
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use claudius_mcp::McpData;
-    use claudius_mcp::fixture::{DEMO_CWD, FixtureMcpData, Gate};
+    use claudius_mcp::fixture::{FixtureMcpData, Gate, demo_route};
     use claudius_mcp::form::Transport;
     use claudius_mcp::types::Scope;
     use claudius_mcp::view::{Field, FormSelect, McpScreen};
@@ -286,7 +286,7 @@ mod shots {
                 |_window, cx| cx.new(|cx| McpScreen::new(data, cx)),
             )
         })?;
-        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(DEMO_CWD.into()), theme, cx)));
+        cx.update(|cx| screen.update(cx, |s, cx| s.sync(Some(demo_route()), theme, cx)));
         draw(&mut cx, handle)?;
         for f in &scene.steps {
             cx.update_window(handle, |_, window, cx| {

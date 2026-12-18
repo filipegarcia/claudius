@@ -13,7 +13,10 @@
 use std::sync::{Arc, Mutex};
 
 use claudius_assets::AssetsData;
-use claudius_assets::fixture::{Call, DEMO_CWD, FixtureAssetsData, Gate, demo_hash, file_row};
+use claudius_assets::RouteInfo;
+use claudius_assets::fixture::{
+    Call, DEMO_CWD, DEMO_WORKSPACE, FixtureAssetsData, Gate, demo_hash, demo_route, file_row,
+};
 use claudius_assets::page::AssetsPage;
 use claudius_assets::types::{Scope, TypeFilter};
 use claudius_assets::view::{AssetsEvent, AssetsScreen, Thumb, columns};
@@ -63,9 +66,7 @@ fn open(app: &mut TestAppContext, data: FixtureAssetsData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx));
     });
     let mut ui = Ui {
         screen,
@@ -403,9 +404,155 @@ fn the_chat_link_and_the_unmount() {
     assert!(ui.cx.read(|cx| ui.screen.read(cx).page().is_none()));
     assert!(!ui.drawn("assets-header"));
     // Coming back reads again.
-    ui.screen(|s, _, cx| s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx));
+    ui.screen(|s, _, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx));
     assert_eq!(ui.lists().len(), 2);
     assert!(ui.drawn("assets-header"));
+}
+
+// U21p6i4: the page is keyed by the route's workspace; the same workspace
+// over a new root keeps it and reads the list again.
+
+/// A second workspace over the demo's root (`createWorkspace` allows it).
+const TWIN_WORKSPACE: &str = "wks_00000000a7e2";
+/// The demo workspace's root after another client moved it.
+const MOVED_CWD: &str = "/Users/demo/projects/claudius";
+
+fn route(workspace: &str, cwd: &str) -> Option<RouteInfo> {
+    Some(RouteInfo {
+        workspace: workspace.into(),
+        cwd: cwd.into(),
+    })
+}
+
+#[test]
+fn another_workspace_over_the_same_root_is_a_new_page() {
+    let mut app = app();
+    let data = FixtureAssetsData::demo();
+    let mut ui = open(&mut app, data.clone());
+    ui.click("assets-type-image");
+    ui.screen(|s, w, cx| s.search("3fa85f66", w, cx));
+    ui.click("assets-tile-0");
+    assert!(ui.drawn("asset-detail"));
+    let lists = ui.lists().len();
+
+    ui.screen(|s, _, cx| s.sync(route(TWIN_WORKSPACE, DEMO_CWD), ThemeName::Dark, cx));
+    // A new page: its state from scratch and its first read, over the same
+    // root.
+    assert_eq!(ui.lists().len(), lists + 1);
+    let q = ui.lists().last().unwrap().clone();
+    assert_eq!(q.cwd, DEMO_CWD);
+    assert_eq!((q.type_filter, q.q.as_str()), (TypeFilter::All, ""));
+    assert_eq!(ui.page(|p| p.type_filter), TypeFilter::All);
+    assert_eq!(ui.page(|p| p.query.clone()), "");
+    assert!(ui.page(|p| p.detail.is_none()));
+    assert!(!ui.drawn("asset-detail"));
+    assert_eq!(ui.page(|p| p.items.len()), 11);
+
+    // The same workspace again keeps it.
+    ui.click("assets-type-file");
+    let lists = ui.lists().len();
+    ui.screen(|s, _, cx| s.sync(route(TWIN_WORKSPACE, DEMO_CWD), ThemeName::Dark, cx));
+    assert_eq!(ui.lists().len(), lists);
+    assert_eq!(ui.page(|p| p.type_filter), TypeFilter::File);
+}
+
+#[test]
+fn the_same_workspace_over_a_new_root_keeps_the_page() {
+    let mut app = app();
+    let data = FixtureAssetsData::demo();
+    let mut ui = open(&mut app, data.clone());
+    ui.click("assets-type-image");
+    ui.click("assets-reindex");
+    ui.screen(|s, w, cx| s.search("3fa85f66", w, cx));
+    ui.click("assets-tile-0");
+    assert!(ui.drawn("asset-detail"));
+    let lists = ui.lists().len();
+
+    ui.screen(|s, _, cx| s.sync(route(DEMO_WORKSPACE, MOVED_CWD), ThemeName::Dark, cx));
+    // The detail closes (page.tsx:27-30); the effect reads the new root
+    // with the filters, the search and the trigger's backfill.
+    assert!(ui.page(|p| p.detail.is_none()));
+    assert!(!ui.drawn("asset-detail"));
+    assert_eq!(ui.lists().len(), lists + 1);
+    let q = ui.lists().last().unwrap().clone();
+    assert_eq!(q.cwd, MOVED_CWD);
+    assert_eq!(q.type_filter, TypeFilter::Image);
+    assert_eq!(q.q, "3fa85f66");
+    assert!(q.backfill);
+    assert_eq!(ui.page(|p| p.cwd().to_owned()), MOVED_CWD);
+    assert_eq!(ui.page(|p| p.type_filter), TypeFilter::Image);
+    assert_eq!(ui.page(|p| p.query.clone()), "3fa85f66");
+    assert!(!ui.page(|p| p.loading));
+    assert!(ui.drawn("assets-header"));
+
+    // A tile opens over the new root now.
+    ui.click("assets-tile-0");
+    let rows = ui.page(|p| p.items.clone());
+    assert!(ui.data.calls().contains(&Call::Uses {
+        cwd: rows[0].cwd.clone().unwrap(),
+        hash: rows[0].hash.clone()
+    }));
+
+    // The same root again reads nothing.
+    let lists = ui.lists().len();
+    ui.screen(|s, _, cx| s.sync(route(DEMO_WORKSPACE, MOVED_CWD), ThemeName::Dark, cx));
+    assert_eq!(ui.lists().len(), lists);
+    assert!(ui.page(|p| p.detail.is_some()));
+}
+
+#[test]
+fn a_load_more_for_a_root_the_page_left_is_dropped() {
+    let mut app = app();
+    let data = FixtureAssetsData::demo();
+    data.set_page_size(4);
+    let mut ui = open(&mut app, data.clone());
+    data.hold(Gate::More);
+    ui.click("assets-load-more");
+    data.hold(Gate::List);
+    ui.screen(|s, _, cx| s.sync(route(DEMO_WORKSPACE, MOVED_CWD), ThemeName::Dark, cx));
+    data.release(Gate::More);
+    ui.settle();
+    assert_eq!(ui.page(|p| p.items.len()), 4, "the old root's page");
+    data.release(Gate::List);
+    ui.settle();
+    assert_eq!(ui.page(|p| p.items.len()), 4);
+    // The new root's Load more appends.
+    ui.click("assets-load-more");
+    ui.settle();
+    assert_eq!(ui.page(|p| p.items.len()), 8);
+    let mores: Vec<String> = data
+        .calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            Call::More(q) => Some(q.cwd),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(mores, [DEMO_CWD, MOVED_CWD]);
+}
+
+#[test]
+fn a_new_root_waits_for_the_delete_confirm() {
+    let mut app = app();
+    let data = FixtureAssetsData::demo();
+    let mut ui = open(&mut app, data.clone());
+    ui.click("assets-tile-0");
+    ui.click("asset-delete");
+    assert!(ui.drawn("assets-confirm-ok"));
+    ui.screen(|s, _, cx| s.sync(route(DEMO_WORKSPACE, MOVED_CWD), ThemeName::Dark, cx));
+    // The TS's `confirm()` blocks the page: it stays up, over its detail.
+    assert!(ui.drawn("assets-confirm-ok"));
+    assert!(ui.drawn("asset-detail"));
+    ui.click("assets-confirm-ok");
+    assert!(ui.page(|p| p.detail.is_none()));
+    assert!(!ui.drawn("asset-detail"));
+    assert!(data.calls().contains(&Call::Delete {
+        cwd: DEMO_CWD.into(),
+        hash: demo_hash(1)
+    }));
+    // The answer refreshes over the new root.
+    assert_eq!(ui.lists().last().unwrap().cwd, MOVED_CWD);
+    assert!(!ui.lists().last().unwrap().backfill);
 }
 
 // U12d3: the delete `confirm()` is `claudius-dialog`'s, with the browser's

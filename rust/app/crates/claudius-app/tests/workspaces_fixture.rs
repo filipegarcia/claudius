@@ -10,10 +10,15 @@
 //! - in the headless shell: Save on the Workspace page succeeds and the
 //!   rail follows, a new root moves the sessions, a delete the page's route
 //!   left in flight still lands on the chat, a save it left stops at a
-//!   switch (U21p6b3), create, rename, reorder and delete through the
-//!   dialogs update the rail, two workspaces created over one root have a
-//!   Permissions and a Hooks page each (U21p6i1), and a root another client
-//!   moves keeps the workspace's Permissions and Hooks pages (U21p6i2).
+//!   switch (U21p6b3) or a document load (U21p6b4), create, rename,
+//!   reorder and delete through the dialogs update the rail, two workspaces
+//!   created over one root have a Permissions and a Hooks page each
+//!   (U21p6i1) and an Agents, Skills, Memory, MCP and Assets page each
+//!   (U21p6i4), a root another client moves keeps the workspace's
+//!   Permissions and Hooks pages (U21p6i2) and its Agents, Assets and
+//!   Plugins pages (U21p6i4), and Back onto a deleted workspace's page draws
+//!   nothing, and mounts no page, until the guard's 404 replaces it with
+//!   `/` (U21p6i3).
 //!
 //! macOS (the CoreText text system) for the shell half.
 
@@ -348,12 +353,20 @@ fn the_demo_fixtures_keep_their_own_list() {
 mod shell {
     use super::*;
 
+    use claudius_agents_page::fixture::{Call as AgentsCall, FixtureAgentsData};
     use claudius_app::route::{Route, WorkspacePage};
     use claudius_app::shell::{Appearance, Shell};
+    use claudius_assets::fixture::{Call as AssetsCall, FixtureAssetsData};
+    use claudius_assets::types::TypeFilter;
     use claudius_gpui_theme::ThemeName;
     use claudius_hooks::fixture::{Call as HooksCall, FixtureHooksData};
+    use claudius_mcp::fixture::FixtureMcpData;
+    use claudius_memory::fixture::FixtureMemoryData;
     use claudius_permissions::fixture::{Call as PermissionsCall, FixturePermissionsData};
     use claudius_permissions::types::IaScope;
+    use claudius_plugins::fixture::{Call as PluginsCall, FixturePluginsData};
+    use claudius_plugins::types::Scope as PluginsScope;
+    use claudius_skills::fixture::FixtureSkillsData;
     use claudius_workspace_page::page::Field as PageField;
     use claudius_workspaces_ui::form::Field as FormField;
     use claudius_workspaces_ui::view::move_sessions::MoveAnswer;
@@ -706,7 +719,8 @@ mod shell {
     /// between them loads a new document (`select`, useWorkspaces.ts:157-181).
     /// A workspace the list no longer holds (Back onto a deleted one's
     /// pages) shows neither page, as `WorkspaceIdGuard` renders nothing for
-    /// it (components/nav/WorkspaceRedirects.tsx:183).
+    /// it while it asks (components/nav/WorkspaceRedirects.tsx:183); its 404
+    /// then sends the route to `/` (:174, U21p6i3).
     #[test]
     fn two_workspaces_over_one_root_have_a_permissions_and_a_hooks_page_each() {
         let mut app = app();
@@ -781,14 +795,22 @@ mod shell {
         click(cx, "ws-menu-delete");
         click(cx, "ws-menu-confirm-ok");
         assert_eq!(rail(cx, &shell), ["claudius", "rust-port", "Twin"]);
+        // Each Back, with the shell's frame before the guard's answer
+        // (U21p6i3); the answer, a 404, then sends the route to `/`.
         let back = |cx: &mut VisualTestContext| {
-            shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
-            settle(cx);
+            cx.update(|window, cx| {
+                shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
         };
+        let home = Route::page(W1, WorkspacePage::Chat { session: None });
         back(cx);
         assert_eq!(route(cx, &shell), Route::page(W3, WorkspacePage::Hooks));
         assert_eq!(query(cx), None);
         assert!(!drawn(cx, "hooks-header"));
+        settle(cx);
+        assert_eq!(route(cx, &shell), home);
         back(cx);
         assert_eq!(
             route(cx, &shell),
@@ -796,6 +818,316 @@ mod shell {
         );
         assert_eq!(shown(cx), None);
         assert!(!drawn(cx, "permissions-header"));
+        settle(cx);
+        assert_eq!(route(cx, &shell), home);
+    }
+
+    /// Back onto a page of a workspace deleted since (U21p6i3):
+    /// `WorkspaceIdGuard` renders nothing while it asks
+    /// `GET /api/workspaces/<id>` (components/nav/WorkspaceRedirects.tsx:183):
+    /// no rails, no tabs, no page, and no route memory for it (each page's
+    /// `SideNav` holds `WorkspaceSwitcher`'s `setLastPath`). The answer, a
+    /// 404, replaces the entry with `/` (`router.replace`, :174), claudius's
+    /// chat: Back and Forward don't land on the deleted workspace again.
+    #[test]
+    fn back_onto_a_deleted_workspace_s_page_lands_on_the_root() {
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        let home = Route::page(W1, WorkspacePage::Chat { session: None });
+        // [claudius's chat, docs-site's chat, its Permissions, claudius's chat]
+        go(cx, &shell, W3, WorkspacePage::Chat { session: None });
+        go(cx, &shell, W3, WorkspacePage::Permissions);
+        go(cx, &shell, W1, WorkspacePage::Chat { session: None });
+        let memory =
+            |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).store().last_path(W3));
+        assert_eq!(memory(cx), Some(format!("/{W3}/permissions")));
+        right_click(cx, "ws-2");
+        click(cx, "ws-menu-delete");
+        click(cx, "ws-menu-confirm-ok");
+        assert!(fixture.workspace(W3).is_none());
+        assert_eq!(route(cx, &shell), home);
+        for sel in ["ws-0", "nav-nav.git", "tab-0"] {
+            assert!(drawn(cx, sel), "{sel}");
+        }
+        // Back, with the shell's frame before the answer.
+        let back = |cx: &mut VisualTestContext| {
+            cx.update(|window, cx| {
+                shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        };
+
+        // ── its Permissions page: nothing drawn, not even the placeholder
+        back(cx);
+        assert_eq!(
+            route(cx, &shell),
+            Route::page(W3, WorkspacePage::Permissions)
+        );
+        assert!(cx.read(|cx| shell.read(cx).state().is_checking_workspace()));
+        assert!(drawn(cx, "screen"));
+        for sel in ["ws-0", "nav-nav.git", "placeholder", "new-workspace"] {
+            assert!(!drawn(cx, sel), "{sel}");
+        }
+        settle(cx);
+        assert_eq!(route(cx, &shell), home);
+        assert!(drawn(cx, "ws-0"));
+        let forward = cx.read(|cx| shell.read(cx).state().can_go_forward());
+        assert!(forward, "replaced: claudius's own entry is still ahead");
+
+        // ── its chat: no strip either, and no route memory
+        back(cx);
+        assert_eq!(
+            route(cx, &shell),
+            Route::page(W3, WorkspacePage::Chat { session: None })
+        );
+        for sel in ["tab-0", "ws-0", "nav-nav.git"] {
+            assert!(!drawn(cx, sel), "{sel}");
+        }
+        settle(cx);
+        assert_eq!(route(cx, &shell), home);
+        assert!(drawn(cx, "tab-0"));
+        assert_eq!(memory(cx), Some(format!("/{W3}/permissions")));
+
+        // ── nothing of docs-site is left: Back and Forward stay on claudius
+        let step = |cx: &mut VisualTestContext, forward: bool| {
+            shell.update(cx, |s, cx| {
+                s.update_state(cx, |st| if forward { st.forward() } else { st.back() })
+            });
+            route(cx, &shell)
+        };
+        assert_eq!(step(cx, false), home);
+        assert!(!cx.read(|cx| shell.read(cx).state().can_go_back()));
+        for _ in 0..3 {
+            assert_eq!(step(cx, true), home);
+        }
+        assert!(!cx.read(|cx| shell.read(cx).state().can_go_forward()));
+    }
+
+    /// No page of the route mounts while the guard asks (U21p6i3,
+    /// WorkspaceRedirects.tsx:183): Schedule and Keybindings, which mount
+    /// on the route's id alone, read nothing for a deleted workspace's page
+    /// that Back lands on, then the 404 sends it to `/`.
+    #[test]
+    fn the_guard_mounts_no_page_while_it_asks() {
+        use claudius_keybindings::fixture::{Call as KeyCall, FixtureKeybindingsData};
+        use claudius_schedule::fixture::{Call as RunCall, FixtureScheduleData};
+
+        let mut app = app();
+        let (_, shell, cx) = open(&mut app);
+        let schedule = FixtureScheduleData::demo();
+        let keys = FixtureKeybindingsData::demo();
+        shell.update(cx, |s, cx| {
+            s.set_schedule_data(Arc::new(schedule.clone()), cx);
+            s.set_keybindings_data(Arc::new(keys.clone()), cx);
+        });
+        let home = Route::page(W1, WorkspacePage::Chat { session: None });
+        // [claudius's chat, docs-site's Schedule, its Keybindings, claudius's chat]
+        go(cx, &shell, W3, WorkspacePage::Schedule);
+        go(cx, &shell, W3, WorkspacePage::Keybindings);
+        go(cx, &shell, W1, WorkspacePage::Chat { session: None });
+        assert!(schedule.calls().contains(&RunCall::Jobs));
+        assert!(keys.calls().contains(&KeyCall::Read));
+        right_click(cx, "ws-2");
+        click(cx, "ws-menu-delete");
+        click(cx, "ws-menu-confirm-ok");
+        assert_eq!(route(cx, &shell), home);
+        let (jobs, reads) = (schedule.calls().len(), keys.calls().len());
+
+        for page in [WorkspacePage::Keybindings, WorkspacePage::Schedule] {
+            cx.update(|window, cx| {
+                shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+            assert_eq!(route(cx, &shell), Route::page(W3, page.clone()));
+            assert!(cx.read(|cx| shell.read(cx).state().is_checking_workspace()));
+            assert_eq!(schedule.calls().len(), jobs, "{page:?}");
+            assert_eq!(keys.calls().len(), reads, "{page:?}");
+            settle(cx);
+            assert_eq!(route(cx, &shell), home);
+            assert_eq!(schedule.calls().len(), jobs, "{page:?}");
+            assert_eq!(keys.calls().len(), reads, "{page:?}");
+        }
+    }
+
+    /// docs-site's Workspace page asks to move its session to `root` with
+    /// `name` typed; Move is answered and `leave` runs, with the shell's
+    /// frame after it: the page is left with the move out. Then `arrive`
+    /// runs in an update of its own, with a frame; returns the pages left
+    /// running after it, before the replies.
+    fn save_then(
+        cx: &mut VisualTestContext,
+        shell: &Entity<Shell>,
+        name: &str,
+        root: &str,
+        leave: Step,
+        arrive: Step,
+    ) -> usize {
+        go(cx, shell, W3, WorkspacePage::Workspace);
+        page_type(cx, shell, PageField::Name, name);
+        page_type(cx, shell, PageField::Root, root);
+        click(cx, "workspace-save");
+        assert!(drawn(cx, "move-sessions-prompt"));
+        let s = screen(cx, shell);
+        cx.update(|window, cx| {
+            s.update(cx, |s, cx| s.move_answer(MoveAnswer::Move, cx));
+            shell.update(cx, |sh, cx| leave(sh, cx));
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        assert_eq!(cx.read(|cx| s.read(cx).pages_running_off_screen()), 1);
+        cx.update(|window, cx| {
+            shell.update(cx, |sh, cx| arrive(sh, cx));
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        let left = cx.read(|cx| s.read(cx).pages_running_off_screen());
+        settle(cx);
+        assert_eq!(cx.read(|cx| s.read(cx).pages_running_off_screen()), 0);
+        left
+    }
+
+    /// A document load that keeps the workspace stops the save the
+    /// Workspace page left (U21p6b4): in the TS each is a hard navigation,
+    /// and none of the old document's code runs in the new one. Here: the
+    /// long-context panel's Restart (`location.reload()`,
+    /// LongContextCreditsPanel.tsx:64), a community toast's click
+    /// (`location.href = "/community"`, use-community-notifications.ts:559)
+    /// and a finished run's notification (`location.assign`,
+    /// NotificationsProvider.tsx:188-189). The move went through, but the
+    /// save's PATCH doesn't follow. A client-side arrival at the same page
+    /// (the rail's Community tile) keeps the save running (U21p6b2).
+    /// Another workspace's row is a load too (:185), which its selection
+    /// change stops (U21p6b3).
+    #[test]
+    fn a_document_load_stops_the_save_the_page_left() {
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        let w3_chat = || Route::page(W3, WorkspacePage::Chat { session: None });
+        let mut run = claudius_notifications::fixture::row(
+            "n-run",
+            W3,
+            None,
+            "scheduled_run_finished",
+            "Scheduled run finished",
+            None,
+            NOW,
+        );
+        run.job_id = Some("job-1".into());
+        run.run_id = Some("run-1".into());
+        let other = claudius_notifications::fixture::row(
+            "n-other",
+            W1,
+            None,
+            "scheduled_run_finished",
+            "Scheduled run finished",
+            None,
+            NOW,
+        );
+        let desk = claudius_os_notifications::fake::RecordingDesktop::new();
+        let delivery = Arc::new(claudius_os_notifications::OsDelivery::new(
+            Arc::new(desk),
+            "run",
+        ));
+        let notifications = Arc::new(
+            claudius_notifications::fixture::FixtureNotificationsData::new(vec![
+                run.clone(),
+                other.clone(),
+            ]),
+        );
+        shell.update(cx, |s, cx| {
+            s.set_os_delivery(delivery, cx);
+            s.set_notifications_data(notifications, cx);
+        });
+        settle(cx);
+
+        // ── the rail's Community tile: client side, the PATCH goes out
+        let left = save_then(
+            cx,
+            &shell,
+            "Docs",
+            "/Users/demo/projects/notes",
+            Box::new(move |s: &mut Shell, cx: &mut Context<Shell>| s.navigate(w3_chat(), cx)),
+            Box::new(|s: &mut Shell, cx: &mut Context<Shell>| s.navigate(Route::Community, cx)),
+        );
+        assert_eq!(left, 1);
+        let saved = entry(&fixture, W3);
+        assert_eq!(saved.root_path, "/Users/demo/projects/notes");
+        assert_eq!(saved.name, "Docs");
+
+        // ── the long-context panel's Restart, on docs-site's chat
+        let left = save_then(
+            cx,
+            &shell,
+            "Docs 2",
+            "/Users/demo/projects/website",
+            Box::new(move |s: &mut Shell, cx: &mut Context<Shell>| s.navigate(w3_chat(), cx)),
+            Box::new(|s: &mut Shell, cx: &mut Context<Shell>| s.restart_from_long_context(cx)),
+        );
+        assert_eq!(left, 0);
+        let saved = entry(&fixture, W3);
+        assert_eq!(saved.root_path, "/Users/demo/projects/website");
+        assert_eq!(saved.name, "Docs", "the save's PATCH not sent");
+        assert_eq!(route(cx, &shell), w3_chat());
+
+        // ── a community toast's click, from Settings
+        let left = save_then(
+            cx,
+            &shell,
+            "Docs 3",
+            "/Users/demo/Documents/thesis",
+            Box::new(|s: &mut Shell, cx: &mut Context<Shell>| s.navigate(Route::Settings, cx)),
+            Box::new(|s: &mut Shell, cx: &mut Context<Shell>| {
+                s.os_notification_clicked("community:live-1", cx)
+            }),
+        );
+        assert_eq!(left, 0);
+        let saved = entry(&fixture, W3);
+        assert_eq!(saved.root_path, "/Users/demo/Documents/thesis");
+        assert_eq!(saved.name, "Docs");
+        assert_eq!(route(cx, &shell), Route::Community);
+
+        // ── a finished run's notification, from docs-site's chat: its
+        // Schedule page
+        let left = save_then(
+            cx,
+            &shell,
+            "Docs 4",
+            "/Users/demo/projects/notes",
+            Box::new(move |s: &mut Shell, cx: &mut Context<Shell>| s.navigate(w3_chat(), cx)),
+            Box::new(move |s: &mut Shell, cx: &mut Context<Shell>| {
+                let center = s.notification_center().expect("the center");
+                center.update(cx, |c, cx| c.jump(&run, cx));
+            }),
+        );
+        assert_eq!(left, 0);
+        let saved = entry(&fixture, W3);
+        assert_eq!(saved.root_path, "/Users/demo/projects/notes");
+        assert_eq!(saved.name, "Docs");
+        assert_eq!(route(cx, &shell), Route::page(W3, WorkspacePage::Schedule));
+
+        // ── another workspace's row (`location.assign` after the select,
+        // NotificationsProvider.tsx:185): the selection moves (U21p6b3)
+        let left = save_then(
+            cx,
+            &shell,
+            "Docs 5",
+            "/Users/demo/projects/website",
+            Box::new(move |s: &mut Shell, cx: &mut Context<Shell>| s.navigate(w3_chat(), cx)),
+            Box::new(move |s: &mut Shell, cx: &mut Context<Shell>| {
+                let center = s.notification_center().expect("the center");
+                center.update(cx, |c, cx| c.jump(&other, cx));
+            }),
+        );
+        assert_eq!(left, 0);
+        let saved = entry(&fixture, W3);
+        assert_eq!(saved.root_path, "/Users/demo/projects/website");
+        assert_eq!(saved.name, "Docs");
+        assert_eq!(
+            route(cx, &shell),
+            Route::page(W1, WorkspacePage::Chat { session: None })
+        );
     }
 
     /// A root another client moves keeps the workspace's Permissions and
@@ -885,6 +1217,287 @@ mod shell {
             }]
         );
         assert!(drawn(cx, "hooks-search-clear"));
+    }
+
+    /// Two workspaces over one root have an Agents, a Skills, a Memory, an
+    /// MCP and an Assets page each (U21p6i4), as their Permissions and Hooks
+    /// pages (U21p6i1): the TS's switch between them loads a new document
+    /// (`select`, useWorkspaces.ts:157-181). Each page's state on claudius
+    /// isn't Twin's, and coming back to claudius is a new page again.
+    #[test]
+    fn two_workspaces_over_one_root_have_their_own_workspace_pages() {
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        shell.update(cx, |s, cx| {
+            s.set_agents_data(Arc::new(FixtureAgentsData::demo()), cx);
+            s.set_skills_data(Arc::new(FixtureSkillsData::demo()), cx);
+            s.set_memory_data(Arc::new(FixtureMemoryData::demo()), cx);
+            s.set_mcp_data(Arc::new(FixtureMcpData::demo()), cx);
+            s.set_assets_data(Arc::new(FixtureAssetsData::demo()), cx);
+        });
+        let root = entry(&fixture, W1).root_path;
+
+        // ── "+": Twin, over claudius's own folder
+        click(cx, "new-workspace");
+        form_type(cx, &shell, FormField::Name, "Twin");
+        form_type(cx, &shell, FormField::RootPath, &root);
+        click(cx, "ws-form-save");
+        let twin = fixture.snapshot().workspaces.workspaces[3].id.clone();
+        assert_eq!(entry(&fixture, &twin).root_path, root);
+
+        // ── Agents: claudius's Account side isn't Twin's
+        let agents = cx
+            .read(|cx| shell.read(cx).agents_screen())
+            .expect("the Agents screen");
+        let agents_side = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                agents
+                    .read(cx)
+                    .page()
+                    .map(|p| (p.cwd().to_owned(), p.ia_scope))
+            })
+        };
+        go(cx, &shell, W1, WorkspacePage::Agents);
+        click(cx, "agents-scope-account");
+        let account = Some((root.clone(), claudius_agents_page::types::IaScope::Account));
+        let workspace = Some((
+            root.clone(),
+            claudius_agents_page::types::IaScope::Workspace,
+        ));
+        assert_eq!(agents_side(cx), account);
+        go(cx, &shell, &twin, WorkspacePage::Agents);
+        assert_eq!(agents_side(cx), workspace);
+        click(cx, "agents-scope-account");
+        go(cx, &shell, W1, WorkspacePage::Agents);
+        assert_eq!(agents_side(cx), workspace);
+
+        // ── Skills: the same, its own toggle
+        let skills = cx
+            .read(|cx| shell.read(cx).skills_screen())
+            .expect("the Skills screen");
+        let skills_side = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                skills
+                    .read(cx)
+                    .page()
+                    .map(|p| (p.cwd().to_owned(), p.ia_scope))
+            })
+        };
+        go(cx, &shell, W1, WorkspacePage::Skills);
+        click(cx, "skills-scope-account");
+        let account = Some((root.clone(), claudius_skills::types::IaScope::Account));
+        assert_eq!(skills_side(cx), account);
+        go(cx, &shell, &twin, WorkspacePage::Skills);
+        assert_eq!(
+            skills_side(cx),
+            Some((root.clone(), claudius_skills::types::IaScope::Workspace))
+        );
+
+        // ── Memory: the same
+        let memory = cx
+            .read(|cx| shell.read(cx).memory_screen())
+            .expect("the Memory screen");
+        let memory_side = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                memory
+                    .read(cx)
+                    .page()
+                    .map(|p| (p.cwd().to_owned(), p.ia_scope))
+            })
+        };
+        go(cx, &shell, W1, WorkspacePage::Memory);
+        click(cx, "memory-scope-account");
+        let account = Some((root.clone(), claudius_memory::types::IaScope::Account));
+        assert_eq!(memory_side(cx), account);
+        go(cx, &shell, &twin, WorkspacePage::Memory);
+        assert_eq!(
+            memory_side(cx),
+            Some((root.clone(), claudius_memory::types::IaScope::Workspace))
+        );
+
+        // ── MCP: claudius's open add form isn't Twin's
+        let mcp = cx
+            .read(|cx| shell.read(cx).mcp_screen())
+            .expect("the MCP screen");
+        let adding = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                mcp.read(cx)
+                    .page()
+                    .map(|p| (p.cwd().to_owned(), p.show_add))
+            })
+        };
+        go(cx, &shell, W1, WorkspacePage::Mcp);
+        click(cx, "mcp-add");
+        assert_eq!(adding(cx), Some((root.clone(), true)));
+        go(cx, &shell, &twin, WorkspacePage::Mcp);
+        assert_eq!(adding(cx), Some((root.clone(), false)));
+
+        // ── Assets: claudius's image filter isn't Twin's
+        let assets = cx
+            .read(|cx| shell.read(cx).assets_screen())
+            .expect("the Assets screen");
+        let filter = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                assets
+                    .read(cx)
+                    .page()
+                    .map(|p| (p.cwd().to_owned(), p.type_filter))
+            })
+        };
+        go(cx, &shell, W1, WorkspacePage::Assets);
+        click(cx, "assets-type-image");
+        assert_eq!(filter(cx), Some((root.clone(), TypeFilter::Image)));
+        go(cx, &shell, &twin, WorkspacePage::Assets);
+        assert_eq!(filter(cx), Some((root.clone(), TypeFilter::All)));
+    }
+
+    /// A root another client moves keeps the workspace's Agents and Assets
+    /// pages, and the Plugins page while that workspace is the active one
+    /// (U21p6i4), as it keeps Permissions and Hooks (U21p6i2). Each runs
+    /// only its `[cwd]` code again: Agents reads its list and looks the
+    /// session up (agents/page.tsx:80-138), Assets reads the list with its
+    /// filter (useAssets.ts:33-63), Plugins looks the session up and reads
+    /// the list, not the catalog (plugins/page.tsx:62-82, usePlugins.ts:44).
+    /// `/plugins` is keyed by the route alone: the TS never loads it anew
+    /// for another workspace, so the active workspace deleted elsewhere
+    /// keeps the page too, over the next active one's root.
+    #[test]
+    fn a_root_another_client_moves_keeps_the_agents_the_assets_and_the_plugins_page() {
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        let agents_data = FixtureAgentsData::demo();
+        let assets_data = FixtureAssetsData::demo();
+        let plugins_data = FixturePluginsData::demo();
+        shell.update(cx, |s, cx| {
+            s.set_agents_data(Arc::new(agents_data.clone()), cx);
+            s.set_assets_data(Arc::new(assets_data.clone()), cx);
+            s.set_plugins_data(Arc::new(plugins_data.clone()), cx);
+        });
+        // Another client's data over the same store.
+        let other = fixture.workspaces_data();
+        let move_root = |cx: &mut VisualTestContext, root: &str| {
+            assert!(now(other.update(W1, json!({ "rootPath": root }))));
+            settle(cx);
+            assert_eq!(entry(&fixture, W1).root_path, root);
+        };
+
+        // ── Agents on the Account side: kept, read for the new root
+        let agents = cx
+            .read(|cx| shell.read(cx).agents_screen())
+            .expect("the Agents screen");
+        let agents_side = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                agents
+                    .read(cx)
+                    .page()
+                    .map(|p| (p.cwd().to_owned(), p.ia_scope))
+            })
+        };
+        go(cx, &shell, W1, WorkspacePage::Agents);
+        click(cx, "agents-scope-account");
+        agents_data.clear_calls();
+        move_root(cx, "/Users/demo/projects/claudius");
+        assert_eq!(route(cx, &shell), Route::page(W1, WorkspacePage::Agents));
+        assert_eq!(
+            agents_side(cx),
+            Some((
+                "/Users/demo/projects/claudius".into(),
+                claudius_agents_page::types::IaScope::Account
+            ))
+        );
+        let calls = agents_data.calls();
+        assert_eq!(
+            calls[..2],
+            [
+                AgentsCall::List {
+                    cwd: "/Users/demo/projects/claudius".into()
+                },
+                AgentsCall::Sessions
+            ]
+        );
+
+        // ── Assets with the image filter: kept, read for the new root
+        let assets = cx
+            .read(|cx| shell.read(cx).assets_screen())
+            .expect("the Assets screen");
+        let filter = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                assets
+                    .read(cx)
+                    .page()
+                    .map(|p| (p.cwd().to_owned(), p.type_filter))
+            })
+        };
+        go(cx, &shell, W1, WorkspacePage::Assets);
+        click(cx, "assets-type-image");
+        let before = assets_data.calls().len();
+        move_root(cx, "/Users/demo/projects/claudius-2");
+        assert_eq!(route(cx, &shell), Route::page(W1, WorkspacePage::Assets));
+        assert_eq!(
+            filter(cx),
+            Some(("/Users/demo/projects/claudius-2".into(), TypeFilter::Image))
+        );
+        let calls = assets_data.calls();
+        assert_eq!(calls.len(), before + 1);
+        let AssetsCall::List(q) = &calls[before] else {
+            panic!("{:?}", calls[before]);
+        };
+        assert_eq!(
+            (q.cwd.as_str(), q.type_filter),
+            ("/Users/demo/projects/claudius-2", TypeFilter::Image)
+        );
+
+        // ── Plugins over the active workspace, on the Local tab: kept, the
+        // session looked up and the list read for the new root
+        let plugins = cx
+            .read(|cx| shell.read(cx).plugins_screen())
+            .expect("the Plugins screen");
+        let tab = |cx: &mut VisualTestContext| {
+            cx.read(|cx| {
+                plugins
+                    .read(cx)
+                    .page()
+                    .map(|p| (p.cwd().to_owned(), p.scope))
+            })
+        };
+        shell.update(cx, |s, cx| s.navigate(Route::Plugins, cx));
+        settle(cx);
+        click(cx, "plugin-scope-tab-local");
+        plugins_data.clear_calls();
+        move_root(cx, "/Users/demo/projects/claudius-3");
+        assert_eq!(route(cx, &shell), Route::Plugins);
+        assert_eq!(
+            tab(cx),
+            Some((
+                "/Users/demo/projects/claudius-3".into(),
+                PluginsScope::Local
+            ))
+        );
+        let calls = plugins_data.calls();
+        assert_eq!(calls[0], PluginsCall::Sessions);
+        assert!(calls.iter().any(|c| matches!(
+            c,
+            PluginsCall::List { cwd, .. } if cwd == "/Users/demo/projects/claudius-3"
+        )));
+        assert!(!calls.contains(&PluginsCall::Available));
+
+        // ── the active workspace deleted by another client: the next one
+        // is active, and the page follows its root
+        plugins_data.clear_calls();
+        assert!(now(other.remove(W1)));
+        settle(cx);
+        assert_eq!(route(cx, &shell), Route::Plugins);
+        let next = cx
+            .read(|cx| shell.read(cx).state().active_workspace().cloned())
+            .expect("an active workspace");
+        assert_ne!(next.id, W1);
+        assert_eq!(tab(cx), Some((next.root_path.clone(), PluginsScope::Local)));
+        let calls = plugins_data.calls();
+        assert_eq!(calls[0], PluginsCall::Sessions);
+        assert!(calls.iter().any(|c| matches!(
+            c,
+            PluginsCall::List { cwd, .. } if *cwd == next.root_path
+        )));
     }
 
     #[test]

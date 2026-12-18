@@ -16,13 +16,15 @@
 use std::sync::Arc;
 
 use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::thin_scroll::THIN_PX;
 use claudius_prompts::view::PlanView;
 use claudius_prompts::{ChatPrompts, FixturePrompts, PromptTarget};
 use claudius_theme::chat::{ChatSize, TEXT_MAX_PX, TEXT_MIN_PX};
 use gpui::{
-    Bounds, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    Render, SharedString, Styled as _, TestAppContext, TestDispatcher, VisualTestContext, Window,
-    div, px, size,
+    Bounds, Context, Entity, InteractiveElement as _, IntoElement, Modifiers, MouseButton,
+    ParentElement as _, Pixels, Render, ScrollDelta, ScrollEvent, ScrollSource, SharedString,
+    Styled as _, TestAppContext, TestDispatcher, TouchPhase, VisualTestContext, Window, div, point,
+    px, size,
 };
 use gpui_apple::AppleTextSystem;
 use gpui_kit::component::text::TextView;
@@ -462,4 +464,318 @@ fn inline_ask_column_follows_chat_size() {
     // Reset to Auto.
     set_col(cx, None);
     assert_eq!(card_width(cx), px(768.));
+}
+
+// ---- U21c2m: the body under the header, and the editor's height -----------
+
+/// [`open`] in a `1280 x height` window, with the host (to reach the view).
+fn open_host_at(
+    app: &mut TestAppContext,
+    fixture: Arc<FixturePrompts>,
+    height: f32,
+) -> (Entity<Host>, &mut VisualTestContext) {
+    let (host, cx) = open(app, fixture, 1280.);
+    cx.simulate_resize(size(px(1280.), px(height)));
+    settle(cx);
+    (host, cx)
+}
+
+fn plan_view(host: &Entity<Host>, cx: &gpui::App) -> Entity<PlanView> {
+    let plan = host.read(cx).prompts.overlays.read(cx).plan().cloned();
+    plan.expect("the plan shows")
+}
+
+/// A wheel turn of `dy` at `at`.
+fn wheel(cx: &mut VisualTestContext, at: gpui::Point<Pixels>, dy: f32) {
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    settle(cx);
+}
+
+/// A drag of the box `selector` from its center, `dy` down (up when
+/// negative), in four moves.
+fn drag_by(cx: &mut VisualTestContext, selector: &'static str, dy: f32) {
+    let from = bounds(cx, selector).center();
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    for step in 1..=4 {
+        let at = from + point(px(0.), px(dy * step as f32 / 4.));
+        cx.simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
+        settle(cx);
+    }
+    cx.simulate_mouse_up(
+        from + point(px(0.), px(dy)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    settle(cx);
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = bounds(cx, selector).center();
+    cx.simulate_click(at, Modifiers::none());
+    settle(cx);
+}
+
+/// The overlay's boxes, top to bottom.
+struct Parts {
+    panel: Bounds<Pixels>,
+    header: Bounds<Pixels>,
+    note: Bounds<Pixels>,
+    /// The preview or the editor.
+    middle: Bounds<Pixels>,
+    footer: Bounds<Pixels>,
+    /// The body's thin scrollbar, drawn while it scrolls.
+    bar: Option<Bounds<Pixels>>,
+}
+
+impl Parts {
+    /// What the body holds: the note, the preview or editor and the footer.
+    fn content(&self) -> Pixels {
+        self.note.size.height + self.middle.size.height + self.footer.size.height
+    }
+}
+
+fn parts(cx: &mut VisualTestContext, middle: &'static str) -> Parts {
+    Parts {
+        panel: bounds(cx, "plan-overlay-panel"),
+        header: bounds(cx, "plan-overlay-header"),
+        note: bounds(cx, "plan-overlay-note"),
+        middle: bounds(cx, middle),
+        footer: bounds(cx, "plan-overlay-footer"),
+        bar: cx.debug_bounds("plan-overlay-body-scrollbar"),
+    }
+}
+
+/// The panel's `border` (Overlay.tsx:152).
+const BORDER: f32 = 1.;
+
+/// A plan far under the preview's 70vh in any window tried.
+const SHORT: &str = "One step: rename the module.";
+
+/// U21c2m: everything under the overlay's header is one scroll box
+/// (`min-h-0 flex-1 overflow-auto scroll-thin`, Overlay.tsx:188). In a
+/// window too short for the note, the 70vh preview and the footer under
+/// the 88vh panel's header, the three scroll together: the preview keeps
+/// its 70vh (it was shrunk to fit), the body's 8 px scrollbar stands at
+/// the panel's right inside its border and narrows them, and the footer,
+/// out of view at first, is reached by scrolling, the header staying put.
+#[test]
+fn a_short_window_scrolls_the_overlay_s_body_under_its_header() {
+    let long = vec![paragraph(); 7].join("\n\n");
+    let h = 700.;
+    let mut app = app();
+    let t = pending(&long);
+    let (host, cx) = open_host_at(&mut app, t.clone(), h);
+    let p = parts(cx, "plan-overlay-preview");
+    assert_eq!(p.panel.top(), px(PlanView::TOP_VH * h));
+    assert_eq!(p.panel.size.height, px(PlanView::PANEL_MAX_VH * h));
+    assert_eq!(p.middle.size.height, px(PlanView::PREVIEW_MAX_VH * h));
+    assert_eq!(p.header.top(), p.panel.top() + px(BORDER));
+    // The parts are Chromium's heights (headless, the compiled
+    // globals.css): 63.5, 33.5 and 59 px.
+    assert_eq!(p.header.size.height, px(63.5));
+    assert_eq!(p.note.size.height, px(33.5));
+    assert_eq!(p.footer.size.height, px(59.));
+    // The scroll box runs from the header to the panel's bottom border.
+    let bar = p.bar.expect("the body scrolls");
+    assert_eq!(bar.top(), p.header.bottom());
+    assert_eq!(bar.bottom(), p.panel.bottom() - px(BORDER));
+    assert_eq!(bar.right(), p.panel.right() - px(BORDER));
+    assert_eq!(bar.size.width, px(THIN_PX));
+    // Its width comes off the content's.
+    let inner = p.panel.size.width - px(2. * BORDER);
+    assert_eq!(p.note.size.width, inner - px(THIN_PX));
+    assert_eq!(p.middle.size.width, inner - px(THIN_PX));
+    assert_eq!(p.footer.size.width, inner - px(THIN_PX));
+    // The note, the preview and the footer are stacked from the header,
+    // and the footer starts out below the panel's bottom.
+    assert_eq!(p.note.top(), p.header.bottom());
+    assert_eq!(p.middle.top(), p.note.bottom());
+    assert_eq!(p.footer.top(), p.middle.bottom());
+    assert!(p.footer.bottom() > p.panel.bottom(), "{:?}", p.footer);
+    let overflow = p.content() - bar.size.height;
+    assert!(overflow > px(0.));
+    let max = cx.read(|cx| plan_view(&host, cx).read(cx).body_scroll().max_offset().y);
+    assert_eq!(max, overflow);
+
+    // A wheel turn over the note scrolls the body to its end: the footer
+    // sits on the panel's bottom border, the rest moved up with it.
+    wheel(cx, p.note.center(), -2000.);
+    let q = parts(cx, "plan-overlay-preview");
+    assert_eq!(q.panel, p.panel);
+    assert_eq!(q.header, p.header);
+    assert_eq!(q.bar, p.bar);
+    assert_eq!(q.footer.bottom(), p.panel.bottom() - px(BORDER));
+    assert_eq!(q.note.top(), p.note.top() - overflow);
+    assert_eq!(
+        q.middle,
+        Bounds::new(p.middle.origin - point(px(0.), overflow), p.middle.size)
+    );
+    // And the footer's buttons take a click there.
+    click(cx, "plan-overlay-accept");
+    let posts = t.posts();
+    assert_eq!(posts.len(), 1, "{posts:?}");
+    assert!(posts[0].0.ends_with("/plan"), "{posts:?}");
+    assert!(cx.debug_bounds("plan-overlay").is_none());
+}
+
+/// Whether the body scrolls is `header + note + 70vh + footer` against
+/// the 88vh panel: with Chromium's 63.5 / 33.5 / 59 px parts, in windows
+/// of 877 px and less (it scrolls 2 px at 870, none at 880). In a taller
+/// window nothing scrolls: no scrollbar, the panel just holds its parts,
+/// the footer on its bottom border, the content the panel's full width,
+/// and a wheel turn moves nothing. A short plan doesn't scroll in a short
+/// window either.
+#[test]
+fn the_body_scrolls_only_when_the_panel_can_t_hold_it() {
+    let long = vec![paragraph(); 7].join("\n\n");
+    let mut seen = (false, false);
+    for h in [650., 800., 850., 870., 880., 890., 900., 1000., 1500.] {
+        let mut app = app();
+        let (_, cx) = open_host_at(&mut app, pending(&long), h);
+        let p = parts(cx, "plan-overlay-preview");
+        assert_eq!(p.middle.size.height, px(0.7 * h), "{h}");
+        let whole = p.header.size.height + p.content() + px(2. * BORDER);
+        let scrolls = whole > px(PlanView::PANEL_MAX_VH * h);
+        assert_eq!(p.bar.is_some(), scrolls, "in a {h} px window: {whole:?}");
+        if scrolls {
+            seen.0 = true;
+            // 88vh, snapped to the 2x window's half pixels.
+            let off = (p.panel.size.height - px(PlanView::PANEL_MAX_VH * h)).abs();
+            assert!(off <= px(0.5), "{h}: {:?}", p.panel);
+            // The footer passes the scroll box's end.
+            assert!(p.footer.bottom() > p.panel.bottom() - px(BORDER), "{h}");
+            continue;
+        }
+        seen.1 = true;
+        assert_eq!(p.panel.size.height, whole, "{h}");
+        assert_eq!(p.footer.bottom(), p.panel.bottom() - px(BORDER));
+        assert_eq!(p.middle.size.width, p.panel.size.width - px(2. * BORDER));
+        wheel(cx, p.note.center(), -500.);
+        assert_eq!(bounds(cx, "plan-overlay-footer"), p.footer, "{h}");
+    }
+    assert_eq!(seen, (true, true), "both sides of the threshold were tried");
+    // Where Chromium's body starts to scroll.
+    for (h, scrolls) in [(870., true), (880., false)] {
+        let mut app = app();
+        let (_, cx) = open_host_at(&mut app, pending(&long), h);
+        assert_eq!(
+            parts(cx, "plan-overlay-preview").bar.is_some(),
+            scrolls,
+            "{h}"
+        );
+    }
+
+    let mut app = app();
+    let (_, cx) = open_host_at(&mut app, pending(SHORT), 650.);
+    let p = parts(cx, "plan-overlay-preview");
+    assert!(p.middle.size.height < px(100.));
+    assert!(p.bar.is_none());
+    assert_eq!(p.footer.bottom(), p.panel.bottom() - px(BORDER));
+}
+
+/// U21c2m: the editor is `max-h-[70vh] min-h-[55vh] resize-y`
+/// (PlanOverlay.tsx:91), its `py-4` inside: 55vh until the browser's
+/// corner drags it, then held between 55 and 70vh, in any window. A drag
+/// starts from the height drawn (Chromium's resizer works from the laid-out
+/// box), the dragged height outlives a window resize (it is the inline
+/// `height`, which `min-h` / `max-h` hold), and a new textarea (after
+/// "Discard edits" or a minimize) starts at 55vh again.
+#[test]
+fn the_plan_editor_is_55vh_and_drags_up_to_70vh() {
+    for h in [700., 1000.] {
+        let (min, max) = (0.55 * h, 0.7 * h);
+        let mut app = app();
+        let (host, cx) = open_host_at(&mut app, pending(SHORT), h);
+        click(cx, "plan-overlay-edit");
+        let editor = |cx: &mut VisualTestContext| bounds(cx, "plan-overlay-editor");
+        assert_eq!(editor(cx).size.height, px(min), "{h}");
+        // The resizer: Chromium's 15 px corner, at the box's bottom right
+        // (the textarea has no border).
+        let corner = bounds(cx, "plan-overlay-editor-resize");
+        assert_eq!(corner.size, size(px(15.), px(15.)));
+        assert_eq!(corner.bottom_right(), editor(cx).bottom_right());
+        assert!(cx.debug_bounds("plan-overlay-body-scrollbar").is_none());
+
+        drag_by(cx, "plan-overlay-editor-resize", 30.);
+        assert_eq!(editor(cx).size.height, px(min + 30.), "{h}");
+        drag_by(cx, "plan-overlay-editor-resize", 600.);
+        assert_eq!(editor(cx).size.height, px(max), "{h}");
+        // From the 70vh drawn, not from where the pointer went.
+        drag_by(cx, "plan-overlay-editor-resize", -40.);
+        assert_eq!(editor(cx).size.height, px(max - 40.), "{h}");
+        drag_by(cx, "plan-overlay-editor-resize", -600.);
+        assert_eq!(editor(cx).size.height, px(min), "{h}");
+        let dragged = cx.read(|cx| plan_view(&host, cx).read(cx).editor_dragged());
+        assert!(dragged.is_some_and(|d| d < min), "{dragged:?}");
+
+        // At 70vh the editor overfills a 700 px window's panel: the body
+        // scrolls (Chromium: 33.5 + 490 + 59 px under a 551 px box).
+        drag_by(cx, "plan-overlay-editor-resize", 600.);
+        assert_eq!(editor(cx).size.height, px(max), "{h}");
+        let p = parts(cx, "plan-overlay-editor");
+        let whole = p.header.size.height + p.content() + px(2. * BORDER);
+        assert_eq!(
+            p.bar.is_some(),
+            whole > px(PlanView::PANEL_MAX_VH * h),
+            "{h}"
+        );
+        assert_eq!(p.bar.is_some(), h == 700., "{h}");
+        drag_by(cx, "plan-overlay-editor-resize", -600.);
+
+        // "Discard edits" unmounts the textarea; "Edit" makes a new one.
+        drag_by(cx, "plan-overlay-editor-resize", 20.);
+        assert_eq!(editor(cx).size.height, px(min + 20.), "{h}");
+        click(cx, "plan-overlay-discard");
+        click(cx, "plan-overlay-edit");
+        assert_eq!(editor(cx).size.height, px(min), "{h}");
+        // So does the pill.
+        drag_by(cx, "plan-overlay-editor-resize", 20.);
+        click(cx, "plan-overlay-minimize");
+        click(cx, "plan-overlay-restore");
+        assert_eq!(editor(cx).size.height, px(min), "{h}");
+    }
+
+    // The dragged height is the inline `height`: a window resize holds it
+    // to the new 55-70vh, and gives it back.
+    let mut app = app();
+    let (_, cx) = open_host_at(&mut app, pending(SHORT), 1000.);
+    click(cx, "plan-overlay-edit");
+    drag_by(cx, "plan-overlay-editor-resize", 30.);
+    let editor = |cx: &mut VisualTestContext| bounds(cx, "plan-overlay-editor").size.height;
+    assert_eq!(editor(cx), px(580.));
+    cx.simulate_resize(size(px(1280.), px(700.)));
+    settle(cx);
+    assert_eq!(editor(cx), px(490.));
+    cx.simulate_resize(size(px(1280.), px(1500.)));
+    settle(cx);
+    assert_eq!(editor(cx), px(825.));
+    cx.simulate_resize(size(px(1280.), px(1000.)));
+    settle(cx);
+    assert_eq!(editor(cx), px(580.));
+}
+
+/// A minimize and restore mounts a new `Overlay`: its body starts at the
+/// top again.
+#[test]
+fn a_restored_overlay_s_body_starts_at_the_top() {
+    let long = vec![paragraph(); 7].join("\n\n");
+    let mut app = app();
+    let (host, cx) = open_host_at(&mut app, pending(&long), 700.);
+    let note = bounds(cx, "plan-overlay-note");
+    wheel(cx, note.center(), -2000.);
+    let offset = |cx: &mut VisualTestContext| {
+        cx.read(|cx| plan_view(&host, cx).read(cx).body_scroll().offset().y)
+    };
+    assert!(offset(cx) < px(0.));
+    assert_ne!(bounds(cx, "plan-overlay-note"), note);
+    click(cx, "plan-overlay-minimize");
+    click(cx, "plan-overlay-restore");
+    assert_eq!(offset(cx), px(0.));
+    assert_eq!(bounds(cx, "plan-overlay-note"), note);
 }

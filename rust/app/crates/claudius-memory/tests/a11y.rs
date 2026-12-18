@@ -13,7 +13,7 @@ use claudius_a11y::{Live, Role, Toggled, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_memory::MemoryData;
 use claudius_memory::data::{Kind, Reply};
-use claudius_memory::fixture::{Call, DEMO_CWD, FixtureMemoryData, Gate};
+use claudius_memory::fixture::{Call, FixtureMemoryData, Gate, demo_route};
 use claudius_memory::page::{MemoryPage, Section};
 use claudius_memory::types::{self, IaScope, RuleScope, Scope};
 use claudius_memory::view::{MemoryEvent, MemoryScreen, Slot};
@@ -88,9 +88,7 @@ fn open(app: &mut TestAppContext, data: FixtureMemoryData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.to_owned()), ThemeName::Dark, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx));
     });
     cx.update(|window, cx| {
         window.activate_window();

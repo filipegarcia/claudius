@@ -202,6 +202,16 @@ impl ShellData for FixtureShellData {
         future::ready(Ok(())).boxed()
     }
 
+    fn workspace_status(&self, id: &str) -> DataFuture<u16> {
+        // `getWorkspace(id)`, else the route's 404.
+        let status = if self.workspace(id).is_some() {
+            200
+        } else {
+            404
+        };
+        future::ready(Ok(status)).boxed()
+    }
+
     fn open_tabs(&self, workspace_id: &str) -> DataFuture<OpenTabs> {
         let id = workspace_id.to_owned();
         self.read(move |f| Ok(f.open_tabs.get(&id).cloned().unwrap_or_default()))

@@ -13,7 +13,10 @@
 //!   only `[cwd]` effect (page.tsx:64-79), the rules and Auto mode reads
 //!   take no cwd. The denials are read again only for another session
 //!   (`useRecentDenials`' `[sessionId]`), and a root with none keeps the
-//!   last session's denials (its effect returns early and leaves them);
+//!   last session's denials (its effect returns early and leaves them).
+//!   Each change of the session drops the denials read in flight (the
+//!   effect's abort, U21p6i5), so a late reply for the same session, read
+//!   before a back-and-forth move, doesn't land;
 //! - the header's toggle picks the files: Account shows the user file and
 //!   the Rules / Auto mode tabs, Workspace the project and local files
 //!   (`setIaScopeWithSnap`, page.tsx:83-94); "Project" is selected first;
@@ -49,8 +52,8 @@ pub enum Out {
     /// [`PermissionsPage::session_settled`] with its ticket.
     Sessions { cwd: String, ticket: u64 },
     /// `GET /api/sessions/<id>/denials`, answered through
-    /// [`PermissionsPage::denials_settled`].
-    Denials { session_id: String },
+    /// [`PermissionsPage::denials_settled`] with its ticket.
+    Denials { session_id: String, ticket: u64 },
     /// `GET /api/settings/auto-mode` for the tab's mount `generation`,
     /// answered through [`PermissionsPage::auto_settled`].
     AutoMode { generation: u64, ticket: u64 },
@@ -140,6 +143,10 @@ pub struct PermissionsPage {
     /// The latest session lookup's ticket: a lookup for a root the page
     /// has left is dropped (the `[cwd]` effect's `cancelled`).
     lookup_ticket: u64,
+    /// The latest denials read's ticket, bumped by each change of the
+    /// session: a read for an earlier session value is dropped (the
+    /// `[sessionId]` effect's abort, U21p6i5).
+    denials_ticket: u64,
     pub denials: Vec<RecentDenial>,
     pub auto: Option<AutoMode>,
     auto_generation: u64,
@@ -170,6 +177,7 @@ impl PermissionsPage {
             drafts: Default::default(),
             session_id: None,
             lookup_ticket: 1,
+            denials_ticket: 0,
             denials: Vec::new(),
             auto: None,
             auto_generation: 0,
@@ -238,26 +246,32 @@ impl PermissionsPage {
     /// root the page has left is dropped (`if (cancelled) return`). The
     /// same session again (a root moved with its sessions) reads nothing:
     /// `setSessionId` keeps the state, so `useRecentDenials`' effect
-    /// doesn't run.
+    /// doesn't run. Another session, or none, drops the denials read in
+    /// flight (the effect's cleanup aborts it, useRecentDenials.ts:66).
     pub fn session_settled(&mut self, ticket: u64, session_id: Option<String>) -> Vec<Out> {
         if ticket != self.lookup_ticket || session_id == self.session_id {
             return Vec::new();
         }
         self.session_id = session_id.clone();
+        self.denials_ticket += 1;
         match session_id.filter(|s| !s.is_empty()) {
-            Some(session_id) => vec![Out::Denials { session_id }],
+            Some(session_id) => vec![Out::Denials {
+                session_id,
+                ticket: self.denials_ticket,
+            }],
             None => Vec::new(),
         }
     }
 
     /// The denials read landed (useRecentDenials.ts:43-56); an error isn't
-    /// shown and leaves the list.
+    /// shown and leaves the list. A read the session has changed since
+    /// (even to the same id again, after another) is dropped (U21p6i5).
     pub fn denials_settled(
         &mut self,
-        session_id: &str,
+        ticket: u64,
         reply: Result<Vec<RecentDenial>, String>,
     ) -> Vec<Out> {
-        if self.session_id.as_deref() != Some(session_id) {
+        if ticket != self.denials_ticket {
             return Vec::new();
         }
         if let Ok(d) = reply {

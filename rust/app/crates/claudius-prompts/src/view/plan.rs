@@ -8,15 +8,16 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, FocusHandle, FontWeight, HighlightStyle,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Window,
-    div, px,
+    AppContext as _, Context, DragMoveEvent, Entity, EventEmitter, FocusHandle, FontWeight,
+    HighlightStyle, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement as _, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledText, Subscription, Window, div, point, px,
 };
 
 use super::style::{Colors, Look, a, caps, clickable, h, icon, icon_button, panel, step, tint};
 use std::sync::Arc;
 
+use claudius_gpui_theme::resize::{self, ResizeY};
 use claudius_gpui_theme::thin_scroll::thin_scroll_y;
 use claudius_gpui_theme::{ThemeName, density};
 use claudius_theme::chat::ChatSize;
@@ -42,6 +43,14 @@ pub struct PlanView {
     editor: Option<Entity<TextareaState>>,
     /// Focus stop for the markdown preview region (Shift-F10 / VO-Shift-M, U22h2).
     preview_focus: Option<FocusHandle>,
+    /// The editor's `resize-y` height: the inline `height` the browser's
+    /// resizer last set (none until a drag: the textarea's own).
+    editor_height: Option<f32>,
+    /// The resizer's press in flight: the pointer's y and the editor's
+    /// drawn height then.
+    editor_press: Option<(f32, f32)>,
+    /// The scroll box under the header (`overflow-auto`, Overlay.tsx:188).
+    body_scroll: ScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -55,6 +64,26 @@ impl PlanView {
     /// The preview's greatest height, as a share of the window's
     /// (`max-h-[70vh]`, PlanOverlay.tsx:98).
     pub const PREVIEW_MAX_VH: f32 = 0.7;
+    /// The editor's least and greatest height, as shares of the window's
+    /// (`min-h-[55vh] max-h-[70vh]`, PlanOverlay.tsx:91; the textarea's
+    /// border box, its `py-4` inside).
+    pub const EDITOR_MIN_VH: f32 = 0.55;
+    pub const EDITOR_MAX_VH: f32 = 0.7;
+    /// The panel's greatest height (`maxHeightVh={88}`, PlanOverlay.tsx:61;
+    /// Overlay.tsx:149).
+    pub const PANEL_MAX_VH: f32 = 0.88;
+    /// The layer's top padding (`pt-[8vh]`, Overlay.tsx:137).
+    pub const TOP_VH: f32 = 0.08;
+
+    /// The editor's height in a window `vh` tall (PlanOverlay.tsx:91): the
+    /// height a `resize-y` drag set (`dragged`), held to `min-h-[55vh]`
+    /// and `max-h-[70vh]` (the least wins, as in CSS). Before a drag it is
+    /// the least: the textarea's own two rows (`rows` unset, 71 px) are
+    /// under 55vh in any window from 130 px.
+    pub fn editor_height(dragged: Option<f32>, vh: f32) -> f32 {
+        let (min, max) = (vh * Self::EDITOR_MIN_VH, vh * Self::EDITOR_MAX_VH);
+        dragged.map_or(min, |h| h.min(max).max(min))
+    }
 
     pub fn new(plan: PendingPlan, colors: Colors) -> Self {
         PlanView {
@@ -64,6 +93,9 @@ impl PlanView {
             chat_size: ChatSize::default(),
             editor: None,
             preview_focus: None,
+            editor_height: None,
+            editor_press: None,
+            body_scroll: ScrollHandle::new(),
             _subs: Vec::new(),
         }
     }
@@ -84,6 +116,38 @@ impl PlanView {
     /// The markdown preview's focus handle (created on first render).
     pub fn preview_focus_handle(&self) -> Option<FocusHandle> {
         self.preview_focus.clone()
+    }
+
+    /// The scroll box under the header (the tests and the screenshots).
+    pub fn body_scroll(&self) -> ScrollHandle {
+        self.body_scroll.clone()
+    }
+
+    /// The height the editor's `resize-y` drag set, if any.
+    pub fn editor_dragged(&self) -> Option<f32> {
+        self.editor_height
+    }
+
+    /// A press on the editor's resizer at `y` in a window `vh` tall: the
+    /// drag starts from the height the editor is drawn at, as Chromium's
+    /// resizer starts from the box's laid-out size (a height dragged past
+    /// `max-h` starts again from `max-h`).
+    fn press_editor_resizer(&mut self, y: f32, vh: f32) {
+        let drawn = Self::editor_height(self.editor_height, vh);
+        self.editor_press = Some((y, drawn));
+    }
+
+    /// The pointer at `y` during the editor's drag: its new height (never
+    /// under Chromium's 15 px floor; `min-h` / `max-h` hold it when drawn).
+    /// False when nothing is pressed or the height stays.
+    fn drag_editor_resizer(&mut self, y: f32) -> bool {
+        let Some((y0, h0)) = self.editor_press else {
+            return false;
+        };
+        let next = Some(resize::resized_height(h0, y - y0));
+        let changed = self.editor_height != next;
+        self.editor_height = next;
+        changed
     }
 
     pub fn set_colors(&mut self, colors: Colors) {
@@ -131,6 +195,14 @@ impl PlanView {
 
     pub fn set_minimized(&mut self, minimized: bool, cx: &mut Context<Self>) {
         self.form.minimized = minimized;
+        if minimized {
+            // The pill replaces the `Overlay` (PlanOverlay.tsx:39-53): a
+            // restore mounts a new one, scrolled to the top, and a new
+            // textarea at its own height.
+            self.body_scroll.set_offset(point(px(0.), px(0.)));
+            self.editor_height = None;
+            self.editor_press = None;
+        }
         cx.notify();
     }
 
@@ -175,6 +247,9 @@ impl PlanView {
     /// "Discard edits", and Escape in the editor.
     pub fn discard(&mut self, cx: &mut Context<Self>) {
         self.form.discard(&self.plan.plan);
+        // The textarea unmounts, and its dragged height with it.
+        self.editor_height = None;
+        self.editor_press = None;
         cx.notify();
     }
 
@@ -243,6 +318,7 @@ impl Render for PlanView {
         // → Chat size, `text-[length:var(--chat-text)] leading-7
         // 2xl:leading-8`.
         let width = window.viewport_size().width;
+        let vh = window.viewport_size().height;
         let (_, chat_text) = density::chat_column(width, self.chat_size);
         let leading = if density::is_2xl(width) {
             Self::LEADING_2XL
@@ -257,6 +333,7 @@ impl Render for PlanView {
                 .children(icon(name, 16., h(c.muted)))
         };
         let header = div()
+            .debug_selector(|| "plan-overlay-header".into())
             .flex()
             .items_start()
             .gap(px(12.))
@@ -291,6 +368,7 @@ impl Render for PlanView {
             );
 
         let mut note = div()
+            .debug_selector(|| "plan-overlay-note".into())
             .flex()
             .flex_wrap()
             .items_center()
@@ -301,6 +379,10 @@ impl Render for PlanView {
             .px(px(16.))
             .py(px(8.))
             .text_size(px(11.))
+            // `text-[11px]` sets no line height: the page's `line-height:
+            // 1.5` (Tailwind's preflight on `html`), 16.5 px; the note is
+            // 33.5 px tall, as in Chromium.
+            .line_height(px(16.5))
             .text_color(violet_fg)
             .children(icon("ListChecks", 14., violet_fg))
             .child("Claude has produced a plan. Accepting will switch this session to")
@@ -320,13 +402,25 @@ impl Render for PlanView {
         }
 
         let body = match (&self.editor, editing) {
+            // `block max-h-[70vh] min-h-[55vh] w-full resize-y px-4 py-4
+            // font-mono text-xs` (PlanOverlay.tsx:91): 55vh until the
+            // browser's corner drags it, then held between 55 and 70vh.
             (Some(editor), true) => tab_leaves(div())
                 .debug_selector(|| "plan-overlay-editor".into())
+                .relative()
+                .h(px(Self::editor_height(self.editor_height, f32::from(vh))))
                 .px(px(16.))
                 .py(px(16.))
                 .font_family(claudius_gpui_theme::fonts::MONO)
                 .text_size(px(12.))
-                .child(Textarea::new(editor).h(px(440.)))
+                .child(Textarea::new(editor).h_full())
+                .child(resize::resizer("plan-overlay-editor-resize").on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, e: &MouseDownEvent, window, _| {
+                        let vh = f32::from(window.viewport_size().height);
+                        this.press_editor_resizer(f32::from(e.position.y), vh);
+                    }),
+                ))
                 .into_any_element(),
             // `max-h-[70vh] overflow-y-auto scroll-thin` (PlanOverlay.tsx:98).
             _ => {
@@ -338,7 +432,7 @@ impl Render for PlanView {
                     "plan-overlay-preview",
                     div()
                         .debug_selector(|| "plan-overlay-preview".into())
-                        .max_h(window.viewport_size().height * Self::PREVIEW_MAX_VH)
+                        .max_h(vh * Self::PREVIEW_MAX_VH)
                         .px(px(16.))
                         .py(px(16.))
                         .text_size(chat_text)
@@ -381,6 +475,7 @@ impl Render for PlanView {
 
         let accept_label = self.form.accept_label(&plan);
         let footer = div()
+            .debug_selector(|| "plan-overlay-footer".into())
             .flex()
             .items_center()
             .gap(px(8.))
@@ -447,17 +542,39 @@ impl Render for PlanView {
             .flex()
             .flex_col()
             .items_center()
-            .pt(window.viewport_size().height * 0.08)
+            .pt(vh * Self::TOP_VH)
             .px(px(16.))
             .bg(gpui_kit::black().opacity(0.6))
             .occlude()
+            // The editor's `resize-y` drag, wherever the pointer goes.
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizeY>, _, cx| {
+                if this.drag_editor_resizer(f32::from(e.event.position.y)) {
+                    cx.notify();
+                }
+            }))
+            .capture_any_mouse_up(cx.listener(|this, _, _, _| this.editor_press = None))
             .child(
                 panel(&c, 1024.)
-                    .max_h(window.viewport_size().height * 0.88)
+                    .debug_selector(|| "plan-overlay-panel".into())
+                    .max_h(vh * Self::PANEL_MAX_VH)
                     .child(header)
-                    .child(note)
-                    .child(body)
-                    .child(footer),
+                    // `min-h-0 flex-1 overflow-auto scroll-thin`
+                    // (Overlay.tsx:188): the note, the preview or the
+                    // editor and the footer scroll together under the
+                    // header when the panel's 88vh can't hold them.
+                    .child(
+                        thin_scroll_y(
+                            "plan-overlay-body",
+                            div()
+                                .debug_selector(|| "plan-overlay-body".into())
+                                .child(note)
+                                .child(body)
+                                .child(footer),
+                        )
+                        .frame(|f| f.flex().flex_col().flex_1().min_h_0())
+                        .handle(self.body_scroll.clone())
+                        .bar_selector("plan-overlay-body-scrollbar"),
+                    ),
             )
             .into_any_element()
     }

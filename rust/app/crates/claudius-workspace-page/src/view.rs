@@ -6,7 +6,9 @@
 //! a new document; a new page opens its body at the top; a page left with a
 //! save or a delete in flight runs it on off screen, as the TS's unmounted
 //! `onSave` / `onDelete` do, U21p6b2, until the app selects another
-//! workspace, U21p6b3), draws it as the content area, and handles its
+//! workspace, U21p6b3, or the window loads a new document,
+//! [`WorkspaceScreen::document_loaded`], U21p6b4), draws it as the content
+//! area, and handles its
 //! [`PageEvent`]s (the Chat link, the list re-read after a save, the
 //! deleted workspace, the TCC acknowledgments to persist). The rules are
 //! [`WorkspacePage`]'s; this sends its [`Out`]s and draws (page.tsx:383):
@@ -135,7 +137,8 @@ pub struct WorkspaceScreen {
 /// :286-293; the icon upload, :298), the store's own refreshes
 /// (useWorkspaces.ts:213, :222, :257) and `router.push("/")` (:331, the
 /// app router's module-level instance) all still run. It runs only while
-/// the app stays on its workspace (U21p6b3, [`WorkspaceScreen::sync`]).
+/// the app stays on its workspace (U21p6b3, [`WorkspaceScreen::sync`]) and
+/// on its document (U21p6b4, [`WorkspaceScreen::document_loaded`]).
 struct Left {
     /// The page as it was left: its save run and the form that run sends.
     page: WorkspacePage,
@@ -318,6 +321,27 @@ impl WorkspaceScreen {
         self.left.retain(|_, l| l.page.hydrated_for() == selected);
     }
 
+    /// The window loaded a new document (U21p6b4), whichever workspace it
+    /// keeps: the TS's hard navigations that don't select another one (a
+    /// scheduled-run notification's `location.assign`,
+    /// NotificationsProvider.tsx:188-189; a community toast's
+    /// `location.href = "/community"`, use-community-notifications.ts:559,
+    /// :695; the chat's "Open anyway", use-session.ts:5650; the long-context
+    /// panel's Restart, LongContextCreditsPanel.tsx:64). None of the old
+    /// document's code runs in the new one, so the page on screen and every
+    /// page the route left stop at once: their replies are then a switched
+    /// page's ([`Self::settle`]: dropped, with the list re-read for a write
+    /// that went through). The next [`Self::sync`] is a new mount, as U21p6b1's
+    /// switch is. The shell calls this on those arrivals only: a plain leave
+    /// keeps a left page running (U21p6b2).
+    pub fn document_loaded(&mut self, cx: &mut Context<Self>) {
+        self.generation += 1;
+        self.out = 0;
+        self.left.clear();
+        self.on_route = false;
+        self.start_over(cx);
+    }
+
     /// The route left `page` (U21p6b2). With a request out, it runs on off
     /// screen ([`Left`]) and the next page gets a generation of its own, so
     /// none of its replies land there.
@@ -337,10 +361,11 @@ impl WorkspaceScreen {
     /// - A page the route left (U21p6b2) takes it off screen and goes on
     ///   with its next request, its list re-read or its `Deleted` (the TS's
     ///   `router.push("/")` after a delete): nothing it sets is drawn.
-    /// - Once another workspace's page has replaced it, or the app has
-    ///   selected another workspace since the route left it (U21p6b3), the
-    ///   reply is dropped: that is a new document in the TS (`select`),
-    ///   where none of the old page's code runs. A write that went through
+    /// - Once another workspace's page has replaced it, the app has
+    ///   selected another workspace since the route left it (U21p6b3), or
+    ///   the window has loaded a new document (U21p6b4), the reply is
+    ///   dropped: that is a new document in the TS (`select`, a hard
+    ///   navigation), where none of the old page's code runs. A write that went through
     ///   still has the list re-read, as the new document reads it afresh
     ///   (and as `update`,
     ///   `remove` and `uploadIcon` refresh it themselves,

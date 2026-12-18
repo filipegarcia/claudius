@@ -3,8 +3,12 @@
 //! data (the route draws its placeholder without). Each frame the screen
 //! is told the active workspace's root (`useActiveCwd()`: nothing until
 //! the workspaces arrive, `""` without one; `None` off the route, which
-//! unmounts the page, as leaving the React route does); its "Chat" link
-//! goes through the shell's router, a homepage to the OS.
+//! unmounts the page, as leaving the React route does). The root alone,
+//! not the workspace: the TS never loads `/plugins` anew for another
+//! workspace (every `select` names a route away from it), so a new root,
+//! whether the active workspace's moved or another one became active,
+//! keeps the page and runs its `[cwd]` effects again (U21p6i4). Its "Chat"
+//! link goes through the shell's router, a homepage to the OS.
 
 use std::sync::Arc;
 

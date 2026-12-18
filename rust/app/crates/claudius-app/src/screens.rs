@@ -30,6 +30,19 @@ pub(crate) fn screen(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let route = this.state.route();
+    // `WorkspaceIdGuard` renders `null` while it asks about the route's
+    // workspace (U21p6i3, WorkspaceRedirects.tsx:183): no page, no `*-main`
+    // region, until the answer replaces the route or lets it arrive.
+    if this.state.is_checking_workspace() {
+        return div()
+            .id("screen")
+            .debug_selector(|| "screen".into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .into_any_element();
+    }
     let scrolls_itself = matches!(
         route,
         Route::Workspace {

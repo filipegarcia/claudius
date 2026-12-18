@@ -919,3 +919,83 @@ fn the_chat_link_goes_home() {
     assert_eq!(p.chat_link(), [Out::Navigate("/".into())]);
     assert_eq!(p.cwd(), "/w");
 }
+
+/// A new root under the page (U21p6i4) runs the `[cwd]` effects again,
+/// in the page's order and with no "loading…": the session lookup
+/// (page.tsx:67-87; an earlier one dropped, `cancelled`) and the list with
+/// the session it has (useMcp.ts:58-91, the read in flight aborted); a
+/// lookup that finds another session reads it again. The rows, the form,
+/// the confirm stay, and the confirm removes from the root it was asked
+/// over.
+#[test]
+fn a_new_root_looks_the_session_up_and_reads_the_list_again() {
+    let (mut p, _) = McpPage::mount("/w");
+    let outs = p.sessions_settled(1, Ok(json!([{"id": "s1", "cwd": "/w"}])));
+    assert_eq!(
+        outs,
+        [Out::List {
+            generation: 2,
+            cwd: "/w".into(),
+            session: Some("s1".into())
+        }]
+    );
+    p.list_settled(2, Ok(list_with(&[("a", "failed")])));
+    p.toggle_row("a");
+    p.toggle_add();
+    p.ask_remove("user", "a");
+    let kept = |p: &McpPage| {
+        (
+            p.is_open("a"),
+            p.show_add,
+            p.form.clone(),
+            p.confirm.clone(),
+        )
+    };
+    let before = kept(&p);
+
+    // The same root: nothing.
+    assert_eq!(p.set_cwd("/w"), []);
+    // A new one: the lookup and the list, with the session it has.
+    assert_eq!(
+        p.set_cwd("/v"),
+        [
+            Out::Sessions { generation: 2 },
+            Out::List {
+                generation: 3,
+                cwd: "/v".into(),
+                session: Some("s1".into())
+            },
+        ]
+    );
+    assert_eq!(p.cwd(), "/v");
+    assert!(!p.loading);
+    assert_eq!(kept(&p), before);
+
+    // The old root's lookup, landing late, is dropped.
+    assert_eq!(
+        p.sessions_settled(1, Ok(json!([{"id": "s9", "cwd": "/v"}]))),
+        []
+    );
+    assert_eq!(p.session_id(), Some("s1"));
+    // The new root's: another session, read again.
+    assert_eq!(
+        p.sessions_settled(2, Ok(json!([{"id": "s2", "cwd": "/v"}]))),
+        [Out::List {
+            generation: 4,
+            cwd: "/v".into(),
+            session: Some("s2".into())
+        }]
+    );
+    p.list_settled(3, Err("aborted".into()));
+    assert_eq!(p.error, None);
+
+    // The confirm asked over the old root removes there.
+    assert_eq!(
+        p.answer_remove(true),
+        [Out::Remove {
+            scope: "user".into(),
+            cwd: "/w".into(),
+            name: "a".into()
+        }]
+    );
+}

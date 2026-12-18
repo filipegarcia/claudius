@@ -24,7 +24,16 @@
 //!   the template goes out, and ok re-reads then opens it; a refusal does
 //!   nothing (page.tsx:211);
 //! - the banner: the first live session whose `cwd` is this workspace's,
-//!   then the SDK's agents of that session (page.tsx:111-138).
+//!   then the SDK's agents of that session (page.tsx:111-138);
+//! - a new root under the page (the workspace's `rootPath` moved,
+//!   U21p6i4) keeps the scope toggle, the search and the listings until
+//!   the new read lands, and runs the TS's `[cwd]` code again: the
+//!   render-phase reset (page.tsx:146-158: no agent open, so no draft, no
+//!   error, no SDK banner state), the read (`refresh` is memoized on
+//!   `[cwd]`, page.tsx:80-104) and the session lookup (page.tsx:111-138).
+//!   A lookup for a root the page left is dropped (its `cancelled`), and
+//!   so is a list read sent over it (the TS's reads have no abort, so its
+//!   late reply would show the old root's agents).
 //!
 //! With no workspace (`cwd` empty) the reads still run but save, delete and
 //! create do nothing (page.tsx:183, :199, :213).
@@ -48,8 +57,9 @@ pub struct Active {
 /// The page's `prompt()` / `alert()` / `confirm()`, drawn over the page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dialog {
-    /// "New agent name …": the create prompt for that scope.
-    Create { scope: AgentScope },
+    /// "New agent name …": the create prompt for that scope, over the root
+    /// it was asked over (`prompt()` blocks the page, U21p6i4).
+    Create { scope: AgentScope, cwd: String },
     /// An `alert()`.
     Alert { message: String },
     /// The delete `confirm()`.
@@ -57,6 +67,10 @@ pub enum Dialog {
         message: String,
         scope: AgentScope,
         name: String,
+        /// The root it was asked over: the browser's `confirm()` blocks the
+        /// page, so its DELETE goes there even when the root moves under
+        /// the dialog (U21p6i4).
+        cwd: String,
     },
 }
 
@@ -81,7 +95,8 @@ pub enum Put {
 /// What the page asks its host to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
-    /// `GET /api/agents?cwd=`, answered through [`AgentsPage::list_settled`].
+    /// `GET /api/agents?cwd=`, answered through [`AgentsPage::list_settled`]
+    /// with the same `cwd`.
     List { cwd: String, after: After },
     /// `PUT /api/agents {scope, cwd, name, raw}`, answered through
     /// [`AgentsPage::put_settled`].
@@ -100,11 +115,11 @@ pub enum Out {
         name: String,
     },
     /// `GET /api/sessions`, answered through
-    /// [`AgentsPage::sessions_settled`].
-    Sessions,
+    /// [`AgentsPage::sessions_settled`] with the lookup's ticket.
+    Sessions { ticket: u64 },
     /// `GET /api/sessions/<id>/agents`, answered through
-    /// [`AgentsPage::session_agents_settled`].
-    SessionAgents { id: String },
+    /// [`AgentsPage::session_agents_settled`] with the lookup's ticket.
+    SessionAgents { id: String, ticket: u64 },
     /// `<Link href="/">` (the header's "Chat").
     Navigate(String),
 }
@@ -134,6 +149,9 @@ pub struct AgentsPage {
     pub loaded_error: Option<String>,
     pub show_loaded: bool,
     pub dialog: Option<Dialog>,
+    /// The latest session lookup's ticket: a lookup (and its SDK read) for
+    /// a root the page has left is dropped (the effect's `cancelled`).
+    lookup: u64,
 }
 
 /// What the banner under the header shows (page.tsx:295-340).
@@ -172,14 +190,44 @@ impl AgentsPage {
             loaded_error: None,
             show_loaded: false,
             dialog: None,
+            lookup: 1,
         };
         let mut outs = page.refresh();
-        outs.push(Out::Sessions);
+        outs.push(Out::Sessions { ticket: 1 });
         (page, outs)
     }
 
     pub fn cwd(&self) -> &str {
         &self.cwd
+    }
+
+    /// `useActiveCwd()` changed under the mounted page: the workspace's
+    /// root moved (another client's save, another window's move), and the
+    /// page stays, as the TS's does once `useWorkspaces`' re-read lands
+    /// (U21p6i4). Its `[cwd]` code runs again: the render-phase reset
+    /// (page.tsx:146-158: `active`, `dirty`, `error`, the SDK's list, its
+    /// error, `sessionId` and `showLoaded`; the draft follows `active`,
+    /// :166-180), the read ("loading…", page.tsx:80) and the session lookup
+    /// (page.tsx:111), whose earlier run is dropped. The scope toggle, the
+    /// search, the listings (until the read lands), an open dialog and the
+    /// writes in flight stay. The same root does nothing.
+    pub fn set_cwd(&mut self, cwd: &str) -> Vec<Out> {
+        if self.cwd == cwd {
+            return Vec::new();
+        }
+        self.cwd = cwd.to_owned();
+        self.set_active(None);
+        self.dirty = false;
+        self.session_id = None;
+        self.loaded_agents = None;
+        self.loaded_error = None;
+        self.show_loaded = false;
+        self.lookup += 1;
+        let mut outs = self.refresh();
+        outs.push(Out::Sessions {
+            ticket: self.lookup,
+        });
+        outs
     }
 
     /// `refresh()` (page.tsx:80): "loading…", the error cleared, the read.
@@ -196,13 +244,18 @@ impl AgentsPage {
         }]
     }
 
-    /// A read landed (page.tsx:86-94). Its `after` runs once it settled,
-    /// whatever it answered (`refresh` catches its own errors).
+    /// A read over `cwd` landed (page.tsx:86-94). Its `after` runs once it
+    /// settled, whatever it answered (`refresh` catches its own errors). A
+    /// read over a root the page has since left is dropped (U21p6i4).
     pub fn list_settled(
         &mut self,
+        cwd: &str,
         reply: Result<Vec<ScopeFiles>, String>,
         after: After,
     ) -> Vec<Out> {
+        if cwd != self.cwd {
+            return Vec::new();
+        }
         match reply {
             Ok(scopes) => self.scopes = scopes,
             Err(e) => self.error = Some(e),
@@ -230,8 +283,12 @@ impl AgentsPage {
     }
 
     /// The live sessions answered (page.tsx:116-122): the first whose
-    /// `cwd` is this workspace's; its truthy `id` reads the SDK's list.
-    pub fn sessions_settled(&mut self, reply: Result<Value, String>) -> Vec<Out> {
+    /// `cwd` is this workspace's; its truthy `id` reads the SDK's list. A
+    /// lookup for a root the page has left is dropped (`cancelled`).
+    pub fn sessions_settled(&mut self, ticket: u64, reply: Result<Value, String>) -> Vec<Out> {
+        if ticket != self.lookup {
+            return Vec::new();
+        }
         let arr = match reply {
             Ok(arr) => arr,
             Err(e) => {
@@ -250,13 +307,18 @@ impl AgentsPage {
         match &self.session_id {
             Some(id) if claudius_agent::js::truthy(id) => vec![Out::SessionAgents {
                 id: claudius_agent::js::to_string(Some(id)),
+                ticket,
             }],
             _ => Vec::new(),
         }
     }
 
-    /// The SDK's list answered (page.tsx:124-132).
-    pub fn session_agents_settled(&mut self, reply: LoadedReply) -> Vec<Out> {
+    /// The SDK's list answered (page.tsx:124-132); one of a lookup for a
+    /// root the page has left is dropped (`cancelled`).
+    pub fn session_agents_settled(&mut self, ticket: u64, reply: LoadedReply) -> Vec<Out> {
+        if ticket != self.lookup {
+            return Vec::new();
+        }
         match reply {
             LoadedReply::Agents(a) => self.loaded_agents = Some(a),
             LoadedReply::Error(e) => self.loaded_error = Some(e).filter(|e| !e.is_empty()),
@@ -437,22 +499,23 @@ impl AgentsPage {
             message: types::delete_message(a.scope, &a.name),
             scope: a.scope,
             name: a.name.clone(),
+            cwd: self.cwd.clone(),
         });
     }
 
-    /// The `confirm()`'s answer.
+    /// The `confirm()`'s answer: the DELETE goes to the root it was asked
+    /// over.
     pub fn answer_delete(&mut self, ok: bool) -> Vec<Out> {
-        let Some(Dialog::Delete { scope, name, .. }) = self.dialog.take() else {
+        let Some(Dialog::Delete {
+            scope, name, cwd, ..
+        }) = self.dialog.take()
+        else {
             return Vec::new();
         };
         if !ok {
             return Vec::new();
         }
-        vec![Out::Delete {
-            scope,
-            cwd: self.cwd.clone(),
-            name,
-        }]
+        vec![Out::Delete { scope, cwd, name }]
     }
 
     /// A `DELETE` answered (page.tsx:205-208): only ok does anything.
@@ -472,18 +535,22 @@ impl AgentsPage {
 
     /// A scope's "New agent" (page.tsx:361): the `prompt()`.
     pub fn start_create(&mut self, scope: AgentScope) {
-        self.dialog = Some(Dialog::Create { scope });
+        self.dialog = Some(Dialog::Create {
+            scope,
+            cwd: self.cwd.clone(),
+        });
     }
 
-    /// The `prompt()`'s answer: `None` for Cancel.
+    /// The `prompt()`'s answer: `None` for Cancel. The PUT goes to the root
+    /// it was asked over.
     pub fn answer_create(&mut self, answer: Option<&str>) -> Vec<Out> {
-        let Some(Dialog::Create { scope }) = self.dialog.take() else {
+        let Some(Dialog::Create { scope, cwd }) = self.dialog.take() else {
             return Vec::new();
         };
         let Some(name) = answer.filter(|n| !n.is_empty()) else {
             return Vec::new();
         };
-        if self.cwd.is_empty() {
+        if cwd.is_empty() {
             return Vec::new();
         }
         if !is_creatable_name(name) {
@@ -498,7 +565,7 @@ impl AgentsPage {
                 name: name.to_owned(),
             },
             scope,
-            cwd: self.cwd.clone(),
+            cwd,
             name: name.to_owned(),
             raw: types::template_for(name),
         }]

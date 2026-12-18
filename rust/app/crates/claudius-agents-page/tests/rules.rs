@@ -61,7 +61,7 @@ fn res(status: u16, body: &str) -> Response {
 /// A page mounted over `CWD` whose first read answered `s`.
 fn loaded(s: Vec<ScopeFiles>) -> AgentsPage {
     let (mut p, _) = AgentsPage::mount(CWD);
-    p.list_settled(Ok(s), After::Nothing);
+    p.list_settled(CWD, Ok(s), After::Nothing);
     p
 }
 
@@ -674,7 +674,7 @@ fn mounting_reads_the_list_and_the_sessions() {
                 cwd: CWD.into(),
                 after: After::Nothing,
             },
-            Out::Sessions,
+            Out::Sessions { ticket: 1 },
         ]
     );
     assert!(p.loading);
@@ -705,7 +705,7 @@ fn a_failed_read_keeps_the_listing_and_shows_the_error() {
         }]
     );
     assert!(p.loading);
-    p.list_settled(Err("HTTP 500".into()), After::Nothing);
+    p.list_settled(CWD, Err("HTTP 500".into()), After::Nothing);
     assert!(!p.loading);
     assert_eq!(p.error.as_deref(), Some("HTTP 500"));
     assert_eq!(p.total_files(), 1);
@@ -765,7 +765,7 @@ fn opening_an_agent_takes_its_raw_and_re_reads_leave_the_draft_alone() {
     // A re-read with new file content keeps the draft and dirty.
     let mut s = scopes(&["u1"], &["p1"]);
     s[1].files[0].raw = "changed on disk".into();
-    p.list_settled(Ok(s), After::Nothing);
+    p.list_settled(CWD, Ok(s), After::Nothing);
     assert_eq!(p.draft, "typed");
     assert!(p.dirty);
     // Clicking the same row again changes nothing.
@@ -835,7 +835,7 @@ fn a_saved_draft_turns_clean_then_the_list_is_read() {
     let mut p = loaded(scopes(&[], &["p1"]));
     p.select(AgentScope::Project, "p1");
     p.edit("new");
-    p.list_settled(Err("old".into()), After::Nothing);
+    p.list_settled(CWD, Err("old".into()), After::Nothing);
     let outs = p.put_settled(Put::Save, Reply::Ok);
     assert!(!p.dirty);
     assert_eq!(
@@ -929,6 +929,7 @@ fn delete_asks_then_sends_and_an_ok_drops_the_open_agent() {
             message: "Delete agent \"p1\" from Project (.claude/agents)?".into(),
             scope: AgentScope::Project,
             name: "p1".into(),
+            cwd: CWD.into(),
         })
     );
     // Cancel: nothing.
@@ -994,6 +995,7 @@ fn create_prompts_then_alerts_on_a_bad_name() {
         p.dialog,
         Some(Dialog::Create {
             scope: AgentScope::User,
+            cwd: CWD.into(),
         })
     );
     assert!(p.answer_create(Some("my agent")).is_empty());
@@ -1053,6 +1055,7 @@ fn create_sends_the_template_and_an_ok_re_reads_then_opens_it() {
     let mut s = scopes(&[], &["p1", "reviewer"]);
     s[1].files[1].raw = template_for("reviewer");
     p.list_settled(
+        CWD,
         Ok(s),
         After::Created {
             scope: AgentScope::Project,
@@ -1068,6 +1071,7 @@ fn create_sends_the_template_and_an_ok_re_reads_then_opens_it() {
 fn a_created_agent_opens_even_when_the_read_failed() {
     let mut p = loaded(scopes(&[], &[]));
     p.list_settled(
+        CWD,
         Err("HTTP 500".into()),
         After::Created {
             scope: AgentScope::User,
@@ -1085,6 +1089,7 @@ fn creating_the_open_agent_again_keeps_its_draft() {
     p.select(AgentScope::Project, "p1");
     p.edit("mine");
     p.list_settled(
+        CWD,
         Ok(scopes(&[], &["p1"])),
         After::Created {
             scope: AgentScope::Project,
@@ -1120,7 +1125,7 @@ fn a_refused_create_does_nothing() {
 fn without_a_workspace_the_reads_run_but_nothing_writes() {
     let (mut p, outs) = AgentsPage::mount("");
     assert_eq!(outs.len(), 2);
-    p.list_settled(Ok(scopes(&[], &["p1"])), After::Nothing);
+    p.list_settled("", Ok(scopes(&[], &["p1"])), After::Nothing);
     p.select(AgentScope::Project, "p1");
     p.edit("x");
     assert!(p.can_save());
@@ -1141,19 +1146,28 @@ fn the_banner_follows_the_session_then_the_sdks_answer() {
     assert_eq!(p.banner(), Banner::NoSession);
     // No session here.
     assert!(
-        p.sessions_settled(Ok(json!([{"id": "x", "cwd": "/else"}])))
+        p.sessions_settled(1, Ok(json!([{"id": "x", "cwd": "/else"}])))
             .is_empty()
     );
     assert_eq!(p.banner(), Banner::NoSession);
     let (mut p, _) = AgentsPage::mount(CWD);
-    let outs = p.sessions_settled(Ok(json!([{"id": "s 1", "cwd": CWD}])));
-    assert_eq!(outs, [Out::SessionAgents { id: "s 1".into() }]);
+    let outs = p.sessions_settled(1, Ok(json!([{"id": "s 1", "cwd": CWD}])));
+    assert_eq!(
+        outs,
+        [Out::SessionAgents {
+            id: "s 1".into(),
+            ticket: 1
+        }]
+    );
     assert_eq!(p.banner(), Banner::Loading);
-    p.session_agents_settled(LoadedReply::Agents(vec![LoadedAgent {
-        name: "Explore".into(),
-        model: None,
-        description: None,
-    }]));
+    p.session_agents_settled(
+        1,
+        LoadedReply::Agents(vec![LoadedAgent {
+            name: "Explore".into(),
+            model: None,
+            description: None,
+        }]),
+    );
     let Banner::Loaded { agents, open } = p.banner() else {
         panic!("{:?}", p.banner());
     };
@@ -1168,23 +1182,23 @@ fn the_banner_follows_the_session_then_the_sdks_answer() {
 #[test]
 fn the_banner_errors() {
     let (mut p, _) = AgentsPage::mount(CWD);
-    p.sessions_settled(Ok(json!([{"id": "s", "cwd": CWD}])));
-    p.session_agents_settled(LoadedReply::Error("session not active".into()));
+    p.sessions_settled(1, Ok(json!([{"id": "s", "cwd": CWD}])));
+    p.session_agents_settled(1, LoadedReply::Error("session not active".into()));
     assert_eq!(p.banner(), Banner::Unavailable("session not active"));
     // A silent (falsy) error: still loading.
     let (mut p, _) = AgentsPage::mount(CWD);
-    p.sessions_settled(Ok(json!([{"id": "s", "cwd": CWD}])));
-    p.session_agents_settled(LoadedReply::Silent);
+    p.sessions_settled(1, Ok(json!([{"id": "s", "cwd": CWD}])));
+    p.session_agents_settled(1, LoadedReply::Silent);
     assert_eq!(p.banner(), Banner::Loading);
-    p.session_agents_settled(LoadedReply::Error(String::new()));
+    p.session_agents_settled(1, LoadedReply::Error(String::new()));
     assert_eq!(p.banner(), Banner::Loading);
     // A sessions failure sets the error, but with no session the hint wins.
     let (mut p, _) = AgentsPage::mount(CWD);
-    assert!(p.sessions_settled(Err("fetch failed".into())).is_empty());
+    assert!(p.sessions_settled(1, Err("fetch failed".into())).is_empty());
     assert_eq!(p.loaded_error.as_deref(), Some("fetch failed"));
     assert_eq!(p.banner(), Banner::NoSession);
     let (mut p, _) = AgentsPage::mount(CWD);
-    p.sessions_settled(Ok(json!([null])));
+    p.sessions_settled(1, Ok(json!([null])));
     assert_eq!(
         p.loaded_error.as_deref(),
         Some("Cannot read properties of null (reading 'cwd')")
@@ -1196,18 +1210,137 @@ fn the_banner_errors() {
 fn a_falsy_session_id_is_kept_but_never_read() {
     let (mut p, _) = AgentsPage::mount(CWD);
     assert!(
-        p.sessions_settled(Ok(json!([{"id": "", "cwd": CWD}])))
+        p.sessions_settled(1, Ok(json!([{"id": "", "cwd": CWD}])))
             .is_empty()
     );
     // `sessionId == null` is false: the banner waits forever, as the TS's.
     assert_eq!(p.banner(), Banner::Loading);
     let (mut p, _) = AgentsPage::mount(CWD);
-    let outs = p.sessions_settled(Ok(json!([{"id": 12, "cwd": CWD}])));
-    assert_eq!(outs, [Out::SessionAgents { id: "12".into() }]);
+    let outs = p.sessions_settled(1, Ok(json!([{"id": 12, "cwd": CWD}])));
+    assert_eq!(
+        outs,
+        [Out::SessionAgents {
+            id: "12".into(),
+            ticket: 1
+        }]
+    );
 }
 
 #[test]
 fn the_chat_link_goes_home() {
     let (mut p, _) = AgentsPage::mount(CWD);
     assert_eq!(p.chat_link(), [Out::Navigate("/".into())]);
+}
+
+/// A new root under the page (U21p6i4) runs the TS's `[cwd]` code again:
+/// the render-phase reset (page.tsx:146-158: no agent open, no draft, no
+/// error, no SDK banner state), the read (`refresh` is memoized on
+/// `[cwd]`, page.tsx:80) and the session lookup (page.tsx:111). The scope
+/// toggle, the search and the listings stay until the read lands. A lookup
+/// for the root the page left, and its SDK list, are dropped
+/// (`cancelled`); so is a list read sent over it. A dialog asked over the
+/// old root writes there (the browser's `prompt()` / `confirm()` block the
+/// page until answered).
+#[test]
+fn a_new_root_reads_again_and_resets_the_open_agent() {
+    let mut p = loaded(scopes(&["u1"], &["p1", "p2"]));
+    assert_eq!(
+        p.sessions_settled(1, Ok(json!([{"id": "s1", "cwd": CWD}]))),
+        [Out::SessionAgents {
+            id: "s1".into(),
+            ticket: 1
+        }]
+    );
+    p.session_agents_settled(1, LoadedReply::Agents(vec![]));
+    p.toggle_loaded();
+    p.set_query("p");
+    p.select(AgentScope::Project, "p1");
+    p.edit("mine");
+    p.list_settled(CWD, Err("HTTP 500".into()), After::Nothing);
+    let listed = p.scopes.clone();
+    let rev = p.draft_rev;
+
+    // The same root: nothing.
+    assert_eq!(p.set_cwd(CWD), []);
+    assert!(p.dirty);
+    // A new one: the read and the lookup, for it.
+    assert_eq!(
+        p.set_cwd("/v"),
+        [
+            Out::List {
+                cwd: "/v".into(),
+                after: After::Nothing,
+            },
+            Out::Sessions { ticket: 2 },
+        ]
+    );
+    assert_eq!(p.cwd(), "/v");
+    assert_eq!((p.query.as_str(), p.ia_scope), ("p", IaScope::Workspace));
+    assert_eq!(p.scopes, listed);
+    assert_eq!(p.active, None);
+    assert_eq!(p.draft, "");
+    assert!(p.draft_rev > rev, "the textarea takes the draft");
+    assert!(!p.dirty && p.loading && !p.show_loaded);
+    assert_eq!(p.error, None);
+    assert_eq!(p.session_id, None);
+    assert_eq!(
+        (p.loaded_agents.clone(), p.loaded_error.clone()),
+        (None, None)
+    );
+    assert_eq!(p.banner(), Banner::NoSession);
+
+    // The old root's replies, landing late, are dropped.
+    assert_eq!(p.list_settled(CWD, Err("old".into()), After::Nothing), []);
+    assert_eq!(p.error, None);
+    assert!(p.loading);
+    assert_eq!(
+        p.sessions_settled(1, Ok(json!([{"id": "s9", "cwd": "/v"}]))),
+        []
+    );
+    assert_eq!(p.session_id, None);
+    p.session_agents_settled(1, LoadedReply::Error("gone".into()));
+    assert_eq!(p.loaded_error, None);
+
+    // The new root's land.
+    p.list_settled("/v", Ok(scopes(&[], &["q1"])), After::Nothing);
+    assert!(!p.loading);
+    assert_eq!(p.total_files(), 1);
+    assert_eq!(
+        p.sessions_settled(2, Ok(json!([{"id": "s2", "cwd": "/v"}]))),
+        [Out::SessionAgents {
+            id: "s2".into(),
+            ticket: 2
+        }]
+    );
+    p.session_agents_settled(2, LoadedReply::Error("not active".into()));
+    assert_eq!(p.banner(), Banner::Unavailable("not active"));
+
+    // A confirm or a prompt open across a move writes to the root it was
+    // asked over.
+    p.select(AgentScope::Project, "q1");
+    p.ask_delete();
+    p.set_cwd("/u");
+    assert_eq!(
+        p.answer_delete(true),
+        [Out::Delete {
+            scope: AgentScope::Project,
+            cwd: "/v".into(),
+            name: "q1".into(),
+        }]
+    );
+    p.start_create(AgentScope::User);
+    p.set_cwd("/t");
+    let (put, scope, cwd, name, _) = put_out(&p.answer_create(Some("n")));
+    assert_eq!(
+        (put, scope, cwd.as_str(), name.as_str()),
+        (
+            Put::Create {
+                scope: AgentScope::User,
+                name: "n".into()
+            },
+            AgentScope::User,
+            "/u",
+            "n"
+        )
+    );
 }

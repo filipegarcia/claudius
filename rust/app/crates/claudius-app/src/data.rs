@@ -5,6 +5,7 @@
 //! |---|---|---|
 //! | [`ShellData::workspaces`] | `GET /api/workspaces` | [`WorkspaceList`] |
 //! | [`ShellData::select_workspace`] | `POST /api/workspaces/<id>/select` | |
+//! | [`ShellData::workspace_status`] | `GET /api/workspaces/<id>` | its status |
 //! | [`ShellData::open_tabs`] | `GET /api/sessions/open-tabs` | [`OpenTabs`] |
 //! | [`ShellData::put_open_tabs`] | `PUT /api/sessions/open-tabs` | [`OpenTabsPut`] |
 //! | [`ShellData::sessions`] | `GET /api/sessions?workspaceId=<id>` | [`SessionSummary`] rows |
@@ -325,6 +326,24 @@ pub struct IconImage {
 pub trait ShellData: Send + Sync + 'static {
     fn workspaces(&self) -> DataFuture<WorkspaceList>;
     fn select_workspace(&self, id: &str) -> DataFuture<()>;
+    /// `GET /api/workspaces/<id>`'s status: `WorkspaceIdGuard`'s ask about
+    /// a workspace the list doesn't hold (U21p6i3), of which only a 404
+    /// sends the route to `/`. An error: no answer (the guard's `catch`).
+    /// By default, the list's answer: 200 if it holds `id`, else 404.
+    fn workspace_status(&self, id: &str) -> DataFuture<u16> {
+        let id = id.to_owned();
+        self.workspaces()
+            .map(move |list| {
+                list.map(|l| {
+                    if l.workspaces.iter().any(|w| w.id == id) {
+                        200
+                    } else {
+                        404
+                    }
+                })
+            })
+            .boxed()
+    }
     fn open_tabs(&self, workspace_id: &str) -> DataFuture<OpenTabs>;
     fn put_open_tabs(&self, workspace_id: &str, body: OpenTabsPut) -> DataFuture<()>;
     fn sessions(&self, workspace_id: &str) -> DataFuture<Vec<SessionSummary>>;

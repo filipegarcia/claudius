@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use chrono::Local;
 use claudius_a11y::{Role, Toggled, probe};
 use claudius_assets::AssetsData;
-use claudius_assets::fixture::{Call, DEMO_CWD, FixtureAssetsData, Gate, demo_hash};
+use claudius_assets::fixture::{Call, DEMO_CWD, FixtureAssetsData, Gate, demo_hash, demo_route};
 use claudius_assets::page::AssetsPage;
 use claudius_assets::types::{IaScope, TypeFilter, fmt_size};
 use claudius_assets::view::{AssetsEvent, AssetsScreen, REINDEX_TITLE};
@@ -93,9 +93,7 @@ fn open(app: &mut TestAppContext, data: FixtureAssetsData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx));
     });
     let mut ui = Ui {
         host,

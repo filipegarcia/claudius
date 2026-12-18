@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use claudius_a11y::{Role, Toggled, probe};
 use claudius_agents_page::AgentsData;
-use claudius_agents_page::fixture::{Call, DEMO_CWD, FixtureAgentsData};
+use claudius_agents_page::fixture::{Call, DEMO_CWD, FixtureAgentsData, demo_route};
 use claudius_agents_page::page::{AgentsPage, Dialog};
 use claudius_agents_page::types::{AgentScope, IaScope};
 use claudius_agents_page::view::{AgentsEvent, AgentsScreen};
@@ -89,9 +89,7 @@ fn open(app: &mut TestAppContext, data: FixtureAgentsData) -> Ui {
             sink.lock().unwrap().push(ev.clone());
         })
         .detach();
-        screen.update(cx, |s, cx| {
-            s.sync(Some(DEMO_CWD.into()), ThemeName::Dark, cx)
-        });
+        screen.update(cx, |s, cx| s.sync(Some(demo_route()), ThemeName::Dark, cx));
         screen
     });
     let mut ui = Ui {
@@ -387,7 +385,8 @@ fn tab_visits_the_controls_in_the_dom_s_order_and_enter_or_space_presses() {
         assert_eq!(
             ui.page(|p| p.dialog.clone()),
             Some(Dialog::Create {
-                scope: AgentScope::Project
+                scope: AgentScope::Project,
+                cwd: DEMO_CWD.into(),
             }),
             "{key}"
         );
