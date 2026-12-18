@@ -1043,3 +1043,99 @@ fn every_kind_splices_all_three_formulas_with_unique_parents() {
     assert!(synth_parents.iter().all(|&n| n == 1), "{synth_parents:?}");
     assert!(drawn_parents.iter().all(|&n| n == 1), "{drawn_parents:?}");
 }
+
+#[test]
+fn table_indices_and_counts_handle_ragged_rows_and_multiple_tables() {
+    // Ragged table: header has 2 columns, first body row has 1 cell, second has 3.
+    let ragged = "| H1 | H2 |\n|---|---|\n| a |\n| b | c | d |";
+    let plan = encode(&blocks(ragged, true));
+    let table = find(&plan, Role::Table)[0];
+    assert_eq!(
+        (table.row_count(), table.column_count()),
+        (Some(3), Some(3))
+    );
+    assert_eq!(
+        find(&plan, Role::Row)
+            .iter()
+            .map(|r| (r.row_index(), r.column_index()))
+            .collect::<Vec<_>>(),
+        [(Some(0), None), (Some(1), None), (Some(2), None)]
+    );
+    assert_eq!(
+        find(&plan, Role::ColumnHeader)
+            .iter()
+            .map(|c| (
+                c.label().unwrap(),
+                c.row_index(),
+                c.column_index(),
+                c.row_span(),
+                c.column_span(),
+            ))
+            .collect::<Vec<_>>(),
+        [
+            ("H1", Some(0), Some(0), None, None),
+            ("H2", Some(0), Some(1), None, None),
+        ]
+    );
+    assert_eq!(
+        find(&plan, Role::Cell)
+            .iter()
+            .map(|c| (
+                c.label().unwrap(),
+                c.row_index(),
+                c.column_index(),
+                c.row_span(),
+                c.column_span(),
+            ))
+            .collect::<Vec<_>>(),
+        [
+            ("a", Some(1), Some(0), None, None),
+            ("b", Some(2), Some(0), None, None),
+            ("c", Some(2), Some(1), None, None),
+            ("d", Some(2), Some(2), None, None),
+        ]
+    );
+
+    // Header-only table followed by a second table: indices reset for the second table.
+    let two_tables = "| X | Y |\n|---|---|\n\n| P |\n|---|\n| q |";
+    let plan = encode(&blocks(two_tables, true));
+    let tables = find(&plan, Role::Table);
+    assert_eq!(tables.len(), 2);
+    assert_eq!(
+        (tables[0].row_count(), tables[0].column_count()),
+        (Some(1), Some(2))
+    );
+    assert_eq!(
+        (tables[1].row_count(), tables[1].column_count()),
+        (Some(2), Some(1))
+    );
+    assert_eq!(
+        find(&plan, Role::Row)
+            .iter()
+            .map(|r| r.row_index().unwrap())
+            .collect::<Vec<_>>(),
+        [0, 0, 1]
+    );
+    assert_eq!(
+        find(&plan, Role::ColumnHeader)
+            .iter()
+            .map(|c| (
+                c.label().unwrap(),
+                c.row_index().unwrap(),
+                c.column_index().unwrap(),
+            ))
+            .collect::<Vec<_>>(),
+        [("X", 0, 0), ("Y", 0, 1), ("P", 0, 0)]
+    );
+    assert_eq!(
+        find(&plan, Role::Cell)
+            .iter()
+            .map(|c| (
+                c.label().unwrap(),
+                c.row_index().unwrap(),
+                c.column_index().unwrap(),
+            ))
+            .collect::<Vec<_>>(),
+        [("q", 1, 0)]
+    );
+}
