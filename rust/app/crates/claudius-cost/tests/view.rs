@@ -400,6 +400,67 @@ fn a_new_workspace_remounts_and_a_new_cwd_refetches() {
     assert!(ui.data.calls().contains(&Call::Loops("/other".into())));
 }
 
+/// Coming back to the route, or onto another workspace's Cost page, opens
+/// the body at the top, as the browser's new page (page.tsx:128; the TS's
+/// workspace switch loads a new document, useWorkspaces.ts:157-181),
+/// though the screen's scroll handle outlives the page it scrolled
+/// (U21p6c). The host's frames of the shown page, a new cwd's included,
+/// keep the reader's offset.
+#[test]
+fn coming_back_to_the_page_opens_its_body_at_the_top() {
+    let app = &mut app();
+    let mut ui = open(app, FixtureCostData::demo_at(NOW));
+    ui.cx.simulate_resize(size(px(1440.), px(500.)));
+    ui.settle();
+    let top = |ui: &mut Ui| ui.cx.debug_bounds("cost-tile-total").unwrap().origin.y;
+    let screen = ui.screen.clone();
+    let scroll = |ui: &mut Ui, y: f32| {
+        ui.cx
+            .update(|_, cx| screen.update(cx, |s, _| s.scroll_to(y)));
+        ui.settle();
+    };
+    let sync = |ui: &mut Ui, info: Option<RouteInfo>| {
+        ui.cx
+            .update(|_, cx| screen.update(cx, |s, cx| s.sync(info, ThemeName::Dark, cx)));
+        ui.settle();
+    };
+    let mounts = |ui: &Ui| ui.count(|c| *c == Call::PriceStatus);
+    let at_top = top(&mut ui);
+
+    // The shown page, scrolled: the host's frames keep the offset, and so
+    // does a new cwd (the same page; its hooks refetch).
+    scroll(&mut ui, 300.);
+    sync(&mut ui, route(Some(DEMO_CWD)));
+    sync(&mut ui, route(Some("/moved")));
+    assert!(ui.data.calls().contains(&Call::Cost("/moved".into())));
+    assert_eq!(mounts(&ui), 1);
+    assert_eq!(top(&mut ui), at_top - px(300.));
+
+    // Leave, then come back: a new page, at the top.
+    sync(&mut ui, None);
+    assert!(!ui.drawn("cost-tile-total"));
+    sync(&mut ui, route(Some(DEMO_CWD)));
+    assert_eq!(mounts(&ui), 2);
+    assert_eq!(top(&mut ui), at_top);
+
+    // Onto another workspace's Cost page: a new page, at the top too.
+    let other = || {
+        Some(RouteInfo {
+            workspace: "wks_other".into(),
+            cwd: Some(DEMO_CWD.into()),
+        })
+    };
+    scroll(&mut ui, 300.);
+    sync(&mut ui, other());
+    assert_eq!(mounts(&ui), 3);
+    assert_eq!(top(&mut ui), at_top);
+
+    // It scrolls, and its frames keep the offset.
+    scroll(&mut ui, 300.);
+    sync(&mut ui, other());
+    assert_eq!(top(&mut ui), at_top - px(300.));
+}
+
 #[test]
 fn refresh_prices_shows_its_message() {
     let app = &mut app();

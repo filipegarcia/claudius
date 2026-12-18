@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use claudius_a11y::{Role, Toggled, probe};
 use claudius_gpui_theme::ThemeName;
-use claudius_workspace_page::fixture::{DEMO_ID, FixtureWorkspacePageData};
+use claudius_workspace_page::fixture::{DEMO_ID, FixtureWorkspacePageData, demo_workspace};
 use claudius_workspace_page::page::{Field, MoveReply};
 use claudius_workspace_page::{PageEvent, RouteInfo, WorkspacePageData, WorkspaceScreen};
 use claudius_workspaces_ui::form::IconKind;
@@ -558,6 +558,75 @@ fn the_chat_link_and_leaving_the_route() {
     // Back on the route: hydrated afresh.
     assert_eq!(ui.shown(Field::Name), "Claudius");
     assert!(ui.read(|v| v.page().save_disabled()));
+}
+
+/// Coming back to the route, or another workspace's page, opens the body
+/// at the top, as the browser's new page (page.tsx:423; the TS's
+/// workspace switch loads a new document, useWorkspaces.ts:157-181),
+/// though the screen's scroll handle outlives the page it scrolled
+/// (U21p6b). The host's frames of the shown page keep the reader's
+/// offset.
+#[test]
+fn coming_back_to_the_page_opens_its_body_at_the_top() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = demo(app);
+    ui.cx.simulate_resize(size(px(1280.), px(500.)));
+    ui.settle();
+    let top = |ui: &mut Ui| {
+        ui.cx
+            .debug_bounds("ws-page-section-identity")
+            .unwrap()
+            .origin
+            .y
+    };
+    let scroll = |ui: &mut Ui, y: f32| ui.with(move |v, _, _| v.scroll_to(y));
+    let at_top = top(&mut ui);
+
+    // The shown page, scrolled: the host's frames keep the offset.
+    scroll(&mut ui, 300.);
+    ui.resync();
+    ui.resync();
+    assert_eq!(top(&mut ui), at_top - px(300.));
+
+    // Leave, then come back: a new page, at the top. The host draws the
+    // page on its route only (a frame of the unmounted, empty page would
+    // clamp the offset by itself), so none is drawn in between.
+    let view = ui.view.clone();
+    let ws = ui.data.workspace(DEMO_ID);
+    ui.cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.sync(None, ThemeName::Dark, cx);
+            assert!(v.page().active.is_none());
+            let route = RouteInfo {
+                workspace: ws,
+                ..Default::default()
+            };
+            v.sync(Some(route), ThemeName::Dark, cx);
+        })
+    });
+    ui.settle();
+    assert_eq!(top(&mut ui), at_top);
+
+    // Another workspace's page: a new page too.
+    scroll(&mut ui, 300.);
+    let mut other = demo_workspace();
+    other["id"] = json!("wks_00000000d2b1");
+    other["name"] = json!("Other");
+    let other = || {
+        Some(RouteInfo {
+            workspace: Some(other.clone()),
+            ..Default::default()
+        })
+    };
+    ui.sync(other());
+    assert_eq!(ui.shown(Field::Name), "Other");
+    assert_eq!(top(&mut ui), at_top);
+
+    // It scrolls, and its frames keep the offset.
+    scroll(&mut ui, 300.);
+    ui.sync(other());
+    assert_eq!(top(&mut ui), at_top - px(300.));
 }
 
 #[test]

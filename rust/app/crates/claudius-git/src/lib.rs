@@ -15,6 +15,10 @@
 //! `GitFileWindow` (the change in a second GPUI window,
 //! [`view::GitScreen::file_window`]); U12f keeps the page's toggles in the
 //! host's `localStorage` ([`view::Prefs`], [`view::GitEvent::Store`]).
+//!
+//! U12g: the three drag handles ([`resize`]) and the busy indicators that
+//! spin or pulse ([`motion`]). U12i: the console's output and the read-only
+//! diff's lines are selectable text, and the editor's Tab types two spaces.
 
 pub mod branches;
 pub mod changes;
@@ -26,8 +30,10 @@ pub mod diff;
 pub mod editor;
 pub mod fixture;
 pub mod menu;
+pub mod motion;
 pub mod page;
 pub mod poll;
 pub mod pr_badge;
+pub mod resize;
 pub mod types;
 pub mod view;

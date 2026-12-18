@@ -1058,3 +1058,58 @@ fn text_xs_places_use_a_16_px_line_height() {
     let mut err = open(&mut app, failing);
     assert_eq!(err.bounds("file-tree-error").size.height, px(34.));
 }
+
+/// The aside opens at the top when the route comes back to the page, and
+/// on another workspace, as the browser mounts `files/page.tsx` afresh; a
+/// URL change on the page (`router.replace(…, { scroll: false })`) and a
+/// re-render keep it (U21p6e).
+#[test]
+fn coming_back_to_the_page_opens_the_aside_at_the_top() {
+    let mut app = app();
+    let mut data = demo();
+    for i in 0..60 {
+        data = data.with_file("primary", &format!("file-{i:02}.txt"), "x\n");
+    }
+    let mut s = open(&mut app, data);
+    let y = |s: &mut Screen| {
+        s.cx.read(|cx| f32::from(s.view.read(cx).aside_scroll().offset().y))
+    };
+    let scroll = |s: &mut Screen, by: f32| {
+        let h = s.cx.read(|cx| s.view.read(cx).aside_scroll().clone());
+        h.set_offset(gpui::point(px(0.), px(-by)));
+        s.settle();
+    };
+    let route = |s: &mut Screen, r: RouteInfo| {
+        s.view
+            .update_in(s.cx, |v, window, cx| v.sync_route(r, window, cx));
+        s.settle();
+    };
+    scroll(&mut s, 300.);
+    assert_eq!(y(&mut s), -300., "the tree overflows the 820 px window");
+    s.settle();
+    assert_eq!(y(&mut s), -300.);
+    // A file opened on the page: the URL changes, the aside stays.
+    route(&mut s, info(None, Some("README.md")));
+    assert_eq!(y(&mut s), -300.);
+    // Off the page and back.
+    route(
+        &mut s,
+        RouteInfo {
+            on_files: false,
+            ..info(None, None)
+        },
+    );
+    route(&mut s, info(None, None));
+    assert_eq!(y(&mut s), 0.);
+    // Another workspace's Files page.
+    scroll(&mut s, 200.);
+    assert_eq!(y(&mut s), -200.);
+    route(
+        &mut s,
+        RouteInfo {
+            workspace: Some(("wks_other".into(), ROOT.into())),
+            ..info(None, None)
+        },
+    );
+    assert_eq!(y(&mut s), 0.);
+}

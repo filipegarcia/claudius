@@ -26,8 +26,19 @@
 //! `claudius-dialog`'s dialog over the page, with the browser's keys
 //! (Escape cancels, Enter confirms, Tab cycles, the rename's default
 //! selected).
+//!
+//! U12g: the changes panel's seam, the commit box's and the console's top
+//! strips drag ([`crate::resize`]: GPUI's `on_drag` stands in for
+//! `setPointerCapture`, the page root hears every move and the release),
+//! each a named separator; the busy icons turn or pulse
+//! ([`crate::motion`]). U12i: the console's entries and the read-only
+//! diff's lines are gpui-kit `SelectableText`s in the window's text
+//! selection (a drag across them, a double click on a word, ⌘C under the
+//! kit's `Root`), the gutters and the `+` / `−` column left out as the TS's
+//! `select-none`; Tab in the editable file types two spaces over the
+//! selection.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -41,22 +52,24 @@ use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
+use gpui_kit::base::SelectableText;
 use gpui_kit::component::input::{
-    Editor, EditorState, GutterDecoration, GutterDecorationCollection, Input, InputEvent,
-    InputState, OverviewRulerDecoration, OverviewRulerDecorationCollection, OverviewRulerLane,
-    RangeDecoration, RangeDecorationCollection, RangeDecorationStyle, TabSize, Textarea,
-    TextareaState,
+    Editor, EditorState, GutterDecoration, GutterDecorationCollection, IndentInline, Input,
+    InputEvent, InputState, OutdentInline, OverviewRulerDecoration,
+    OverviewRulerDecorationCollection, OverviewRulerLane, RangeDecoration,
+    RangeDecorationCollection, RangeDecorationStyle, TabSize, Textarea, TextareaState,
 };
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClickEvent, ClipboardItem, Context,
-    Div, ElementId, Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla,
-    InteractiveElement, IntoElement, KeyBinding, MouseButton, ParentElement as _, Pixels, Point,
+    Animation, AnimationExt as _, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds,
+    ClickEvent, ClipboardItem, Context, CursorStyle, Div, DragMoveEvent, ElementId, Empty, Entity,
+    EventEmitter, FocusHandle, Focusable as _, FontWeight, Hsla, InteractiveElement, IntoElement,
+    KeyBinding, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _, Pixels, Point,
     Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
-    Subscription, Task, Window, WindowBounds, WindowOptions, WindowVisibility, anchored, canvas,
-    deferred, div, point, px, relative, size,
+    Subscription, Task, Transformation, Window, WindowBounds, WindowOptions, WindowVisibility,
+    anchored, canvas, deferred, div, percentage, point, px, relative, size,
 };
 
 use claudius_dialog::{Answer, Ids, PageDialog, Spec};
@@ -69,8 +82,10 @@ use crate::data::GitData;
 use crate::diff::{DiffView, Line, diff_view};
 use crate::editor::{self as file_editor, shows_split};
 use crate::menu::{self as change_menu, MenuItem};
+use crate::motion;
 use crate::page::{self, GitPage, MenuKey, Out, Reply, Req, Scope};
 use crate::pr_badge::{self, BadgeTone};
+use crate::resize::{self, Drag, Strip};
 use crate::types::{BranchInfo, GitFileChange, js_number, plural};
 
 gpui_kit::actions!(
@@ -126,6 +141,12 @@ pub struct Prefs {
     pub console_height: f64,
     /// Split unless stored as anything but `"1"` (a first visit splits).
     pub split_mode: bool,
+    /// `claudius.git.changesPanelWidth` (U12g): 320 when missing or not a
+    /// number, else clamped to 200..720.
+    pub panel_width: f64,
+    /// `claudius.git.commitBoxHeight` (U12g): `None` when missing or not a
+    /// number, else clamped to 60..600.
+    pub commit_box_height: Option<f64>,
 }
 
 impl Default for Prefs {
@@ -135,6 +156,8 @@ impl Default for Prefs {
             console_open: false,
             console_height: git_console::CONSOLE_DEFAULT,
             split_mode: true,
+            panel_width: resize::PANEL_DEFAULT,
+            commit_box_height: None,
         }
     }
 }
@@ -147,6 +170,10 @@ impl Prefs {
             console_open: get(CONSOLE_OPEN_KEY).as_deref() == Some("1"),
             console_height: git_console::console_height(get(CONSOLE_HEIGHT_KEY).as_deref()),
             split_mode: get(SPLIT_MODE_KEY).is_none_or(|v| v == "1"),
+            panel_width: resize::panel_width(get(resize::PANEL_WIDTH_KEY).as_deref()),
+            commit_box_height: resize::commit_box_height(
+                get(resize::COMMIT_BOX_HEIGHT_KEY).as_deref(),
+            ),
         }
     }
 }
@@ -260,6 +287,93 @@ fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
             .into_any_element(),
         None => div().size(px(size)).into_any_element(),
     }
+}
+
+/// [`icon`] turning as Tailwind's `animate-spin` (`spin 1s linear
+/// infinite`), as the other pages' `spinning_icon` (U12g), in a box a test
+/// finds by `id` (which also keys the animation's clock). GPUI asks for a
+/// frame only while it is drawn, and stills it under reduced motion, as
+/// `globals.css` does.
+fn spinning_icon(name: &str, size: f32, color: Hsla, id: &'static str) -> AnyElement {
+    let el = match icons::icon(name) {
+        Some(i) => Icon::new(i)
+            .size(px(size))
+            .text_color(color)
+            .with_animation(id, Animation::new(motion::SPIN).repeat(), |icon, t| {
+                icon.transform(Transformation::rotate(percentage(t)))
+            })
+            .into_any_element(),
+        None => div().size(px(size)).into_any_element(),
+    };
+    div()
+        .debug_selector(move || id.into())
+        .flex_none()
+        .size(px(size))
+        .child(el)
+        .into_any_element()
+}
+
+/// `cn("…", on && "animate-spin")`: [`icon`], turning while `on`.
+fn spinning_when(on: bool, name: &str, size: f32, color: Hsla, id: &'static str) -> AnyElement {
+    if on {
+        spinning_icon(name, size, color, id)
+    } else {
+        icon(name, size, color)
+    }
+}
+
+/// `cn("…", on && "animate-pulse")`: [`icon`], fading as the shared
+/// `animate-pulse` while `on` (U12g), in a box a test finds by `id`.
+fn pulsing_when(on: bool, name: &str, size: f32, color: Hsla, id: &'static str) -> AnyElement {
+    let Some(i) = icons::icon(name).filter(|_| on) else {
+        return icon(name, size, color);
+    };
+    let el = Icon::new(i).size(px(size)).text_color(color);
+    div()
+        .debug_selector(move || id.into())
+        .flex_none()
+        .size(px(size))
+        .child(claudius_gpui_theme::motion::pulse(el, id))
+        .into_any_element()
+}
+
+/// The pointer's x (the panel's seam) or y (the boxes' strips).
+fn coordinate(strip: Strip, at: Point<Pixels>) -> f64 {
+    f64::from(f32::from(if strip.horizontal() { at.x } else { at.y }))
+}
+
+/// A drag handle's cursor (`cursor-col-resize` / `cursor-ns-resize`).
+fn strip_cursor(strip: Strip) -> CursorStyle {
+    if strip.horizontal() {
+        CursorStyle::ResizeColumn
+    } else {
+        CursorStyle::ResizeUpDown
+    }
+}
+
+/// A drag handle's `aria-orientation`: the seam between the panes is a
+/// vertical separator, the boxes' strips horizontal ones.
+fn strip_orientation(strip: Strip) -> gpui_kit::accesskit::Orientation {
+    if strip.horizontal() {
+        gpui_kit::accesskit::Orientation::Vertical
+    } else {
+        gpui_kit::accesskit::Orientation::Horizontal
+    }
+}
+
+/// Where the page's selectable runs are numbered in the window's text
+/// selection (their reading order; the kit numbers text views 1, 2, … in
+/// paint order and the prompt previews from 2^48): the diff's lines, then
+/// the console's entries below it (U12i).
+const DIFF_ORDER: u64 = 1 << 44;
+const CONSOLE_ORDER: u64 = DIFF_ORDER + (1 << 32);
+
+/// Read-only text in the window's selection (U12i), its id `id`, `order`
+/// its place in reading order (a drag selects what lies between). The
+/// selection is painted in the kit's `selection` color, which
+/// `claudius_gpui_theme::apply` sets to the theme's `::selection`.
+fn selectable(id: ElementId, order: u64, text: impl Into<SharedString>) -> SelectableText {
+    SelectableText::new(id, text).document_order(order)
 }
 
 fn tooltip(text: String) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView {
@@ -419,7 +533,6 @@ fn status_icon(code: &str, c: &Colors) -> AnyElement {
 
 const ROW_INSET_PX: f32 = 12.;
 const INDENT_STEP_PX: f32 = 18.;
-const PANEL_WIDTH: f32 = 360.;
 
 /// The page's ids for its requests: the page they belong to and the ticket.
 struct Mounted {
@@ -521,10 +634,26 @@ pub struct GitScreen {
     /// outside-click `ref` wraps the chip too, BranchSwitcher.tsx:447).
     popover_closed_at: Option<Point<Pixels>>,
     poll_timer: Option<Task<()>>,
+    /// The handle held (U12g; the TS's `dragRef`s).
+    drag: Option<Drag>,
+    /// The commit message box's drawn height, for a drag that starts
+    /// before it has one of its own (`ta.getBoundingClientRect().height`).
+    commit_area: Rc<Cell<f32>>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<GitEvent> for GitScreen {}
+
+/// A handle's drag payload: GPUI's drag carries it, and the page root's
+/// `on_drag_move` follows it (drawn as nothing).
+#[derive(Clone)]
+struct StripDrag;
+
+impl Render for StripDrag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
+}
 
 /// The request `req` answered, as a [`Reply`].
 fn request(data: &Arc<dyn GitData>, ws: &str, req: Req) -> BoxFuture<'static, Reply> {
@@ -637,6 +766,8 @@ impl GitScreen {
             dialog: None,
             popover_closed_at: None,
             poll_timer: None,
+            drag: None,
+            commit_area: Rc::new(Cell::new(0.)),
             _subscriptions: Vec::new(),
         }
     }
@@ -712,6 +843,8 @@ impl GitScreen {
             m.page.console.open = p.console_open;
             m.page.console.height = p.console_height;
             m.page.split_mode = p.split_mode;
+            m.page.panel_width = p.panel_width;
+            m.page.commit_box_height = p.commit_box_height;
         }
     }
 
@@ -725,6 +858,8 @@ impl GitScreen {
         page.console.open = self.prefs.console_open;
         page.console.height = self.prefs.console_height;
         page.split_mode = self.prefs.split_mode;
+        page.panel_width = self.prefs.panel_width;
+        page.commit_box_height = self.prefs.commit_box_height;
     }
 
     fn store(&mut self, key: &str, value: String, cx: &mut Context<Self>) {
@@ -758,6 +893,242 @@ impl GitScreen {
             self.prefs.group_by_directory = by_dir;
             self.group_by_directory = by_dir;
             self.store(GROUP_BY_DIR_KEY, flag(by_dir), cx);
+        }
+    }
+
+    // ---- U12g: the drag handles -----------------------------------------
+
+    /// A handle's press (`onPointerDown`): the drag starts from the pointer
+    /// and the size now (the commit box's drawn height when it has none of
+    /// its own, CommitBox.tsx:139-145).
+    fn press_strip(&mut self, strip: Strip, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(m) = self.mounted.as_ref() else {
+            return;
+        };
+        let p = &m.page;
+        let start_size = match strip {
+            Strip::Panel => p.panel_width,
+            Strip::CommitBox => p
+                .commit_box_height
+                .unwrap_or_else(|| f64::from(self.commit_area.get())),
+            Strip::Console => p.console.height,
+        };
+        self.drag = Some(Drag {
+            strip,
+            start: coordinate(strip, at),
+            start_size,
+        });
+        cx.notify();
+    }
+
+    /// Whether `strip` is the handle held: it keeps its hover look while
+    /// the pointer is captured (Chromium's `:hover` follows
+    /// `setPointerCapture`; GPUI draws no hover during a drag).
+    fn strip_held(&self, strip: Strip) -> bool {
+        self.drag.is_some_and(|d| d.strip == strip)
+    }
+
+    /// The pointer moved with a handle held (`onPointerMove` under
+    /// `setPointerCapture`, so anywhere in the window): the size follows
+    /// it; the console's is stored on each change (page.tsx:247-250), and
+    /// only on a change, as the page's effect runs. GPUI draws the window
+    /// again after every move of a drag, and keeps the handle's own
+    /// `cursor` on off the handle, so neither is asked for here.
+    fn drag_to(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(d) = self.drag else {
+            return;
+        };
+        let size = d.size_at(coordinate(d.strip, at));
+        let Some(m) = self.mounted.as_mut() else {
+            return;
+        };
+        let p = &mut m.page;
+        let was = match d.strip {
+            Strip::Panel => Some(std::mem::replace(&mut p.panel_width, size)),
+            Strip::CommitBox => p.commit_box_height.replace(size),
+            Strip::Console => Some(std::mem::replace(&mut p.console.height, size)),
+        };
+        if was == Some(size) {
+            return;
+        }
+        if d.strip == Strip::Console {
+            self.prefs.console_height = size;
+            self.store(CONSOLE_HEIGHT_KEY, js_number(size), cx);
+        }
+    }
+
+    /// The pointer came up (`onPointerUp` / `onPointerCancel`): the panel's
+    /// width and the commit box's height are stored now (page.tsx:205-211,
+    /// CommitBox.tsx:154-160).
+    fn release_strip(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = self.drag.take() else {
+            return;
+        };
+        cx.notify();
+        let Some(m) = self.mounted.as_ref() else {
+            return;
+        };
+        let size = match d.strip {
+            Strip::Panel => Some(m.page.panel_width),
+            Strip::CommitBox => m.page.commit_box_height,
+            Strip::Console => None,
+        };
+        if let Some((key, v)) = resize::stored_on_release(d.strip, size) {
+            match d.strip {
+                Strip::Panel => self.prefs.panel_width = v,
+                _ => self.prefs.commit_box_height = Some(v),
+            }
+            self.store(key, js_number(v), cx);
+        }
+    }
+
+    /// A double click on the panel's seam (`onPanelDragDoubleClick`,
+    /// page.tsx:212-217): back to 320, stored. Its second press held the
+    /// seam, so the same release's [`Self::release_strip`] (the root's
+    /// capture phase, before this) already asks for the redraw.
+    fn reset_panel(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = self.mounted.as_mut() else {
+            return;
+        };
+        m.page.panel_width = resize::PANEL_DEFAULT;
+        self.prefs.panel_width = resize::PANEL_DEFAULT;
+        self.store(
+            resize::PANEL_WIDTH_KEY,
+            js_number(resize::PANEL_DEFAULT),
+            cx,
+        );
+    }
+
+    /// The commit box's and the console's top strip (CommitBox.tsx:351-361,
+    /// GitConsole.tsx:267-279): a `role="separator"` named by its
+    /// `aria-label`, no tab stop; `group flex h-1.5 cursor-ns-resize
+    /// items-center justify-center select-none hover:bg-[var(--accent)]/30`,
+    /// its `h-px w-8` hairline turning accent.
+    fn row_strip(
+        &self,
+        id: &'static str,
+        strip: Strip,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (accent, lit) = (h(c.accent), a(c.accent, 30.));
+        let held = self.strip_held(strip);
+        hit(id)
+            .group(id)
+            .role(Role::Splitter)
+            .aria_label(strip.label())
+            .aria_orientation(strip_orientation(strip))
+            .flex()
+            .flex_none()
+            .h(px(6.))
+            .items_center()
+            .justify_center()
+            .cursor(strip_cursor(strip))
+            .hover(move |d| d.bg(lit))
+            .when(held, |d| d.bg(lit))
+            .child(
+                div()
+                    .h(px(1.))
+                    .w(px(32.))
+                    .bg(if held { accent } else { h(c.border) })
+                    .group_hover(id, move |d| d.bg(accent))
+                    .when(held, |d| d.debug_selector(move || format!("{id}-held"))),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    this.press_strip(strip, e.position, cx);
+                }),
+            )
+            .on_drag(StripDrag, |d, _, _, cx| cx.new(|_| d.clone()))
+            .a11y()
+            .into_any_element()
+    }
+
+    /// The seam between the changes list and the diff (page.tsx:1858-1871):
+    /// a `role="separator"` "Resize changes panel", no tab stop; a `w-1`
+    /// band that lights `bg-[var(--accent)]/30` on hover, grabbed through
+    /// its 12 px target (`absolute inset-y-0 -left-1 -right-1`), a double
+    /// click resetting it. Drawn as the main row's last child at the
+    /// panel's edge (`left`), so the target lies over both panes, as the
+    /// TS's positioned span does (Taffy places an absolute child in its
+    /// parent's box, so the row needs no `relative`); the band's own 4 px
+    /// in the row are an empty spacer.
+    fn panel_seam(&self, left: f32, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+        const ID: &str = "git-panel-resizer";
+        let lit = a(c.accent, 30.);
+        let held = self.strip_held(Strip::Panel);
+        hit(ID)
+            .group(ID)
+            .role(Role::Splitter)
+            .aria_label(Strip::Panel.label())
+            .aria_orientation(strip_orientation(Strip::Panel))
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(left - 4.))
+            .w(px(12.))
+            .cursor(strip_cursor(Strip::Panel))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(4.))
+                    .w(px(4.))
+                    .group_hover(ID, move |d| d.bg(lit))
+                    .when(held, |d| d.bg(lit).debug_selector(|| format!("{ID}-held"))),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                    this.press_strip(Strip::Panel, e.position, cx);
+                }),
+            )
+            // `onDoubleClick`: the second release over the seam.
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseUpEvent, _, cx| {
+                    if e.click_count == 2 {
+                        this.reset_panel(cx);
+                    }
+                }),
+            )
+            .on_drag(StripDrag, |d, _, _, cx| cx.new(|_| d.clone()))
+            .a11y()
+            .into_any_element()
+    }
+
+    // ---- U12i: the editor's Tab -------------------------------------------
+
+    /// The editable side's field, when it has the focus and the file can
+    /// be written.
+    fn tab_target(&self, window: &Window, cx: &App) -> Option<Entity<EditorState>> {
+        let e = self.mounted.as_ref()?.page.editor.as_ref()?;
+        if e.read_only() {
+            return None;
+        }
+        let state = self.editor_view.as_ref()?.state.clone();
+        state
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window)
+            .then_some(state)
+    }
+
+    /// Tab in the file's editor (`onRightKeyDown`, FileEditor.tsx:670-686):
+    /// in the editable side of a writable file the selection, on one line
+    /// or many, becomes exactly two spaces, the caret after them. Shift+Tab,
+    /// the read-only old side and a read-only file (`if (readOnly)
+    /// return;`) keep the browser's Tab, which leaves the `<textarea>`:
+    /// gpui-base's indent and outdent never run here.
+    fn editor_tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if back {
+            window.focus_prev(cx);
+        } else if let Some(state) = self.tab_target(window, cx) {
+            state.update(cx, |s, cx| s.replace(file_editor::TAB_TEXT, window, cx));
+        } else {
+            window.focus_next(cx);
         }
     }
 
@@ -1329,7 +1700,13 @@ impl GitScreen {
                     .w(px(24.))
                     .justify_center()
                     .tooltip(tooltip("Refresh".into()))
-                    .child(icon("RefreshCw", 14., muted))
+                    .child(spinning_when(
+                        motion::spinners(p).status,
+                        "RefreshCw",
+                        14.,
+                        muted,
+                        "git-refresh-spinner",
+                    ))
                     .a11y_disabled(!refresh_ok),
             );
         row.child(buttons).into_any_element()
@@ -1525,7 +1902,13 @@ impl GitScreen {
                             .h(px(20.))
                             .justify_center()
                             .tooltip(tooltip("Refresh".into()))
-                            .child(icon("RefreshCw", 12., muted))
+                            .child(spinning_when(
+                                motion::spinners(p).branches,
+                                "RefreshCw",
+                                12.,
+                                muted,
+                                "branch-switcher-refresh-spinner",
+                            ))
                             .a11y_disabled(b.loading),
                     ),
             );
@@ -1892,7 +2275,13 @@ impl GitScreen {
                             .on_click(cx.listener(|this, _, _, cx| this.act(GitPage::refresh, cx)))
                     })
                     .tooltip(tooltip("Refresh — re-run git status".into()))
-                    .child(icon("RefreshCw", 12., muted))
+                    .child(spinning_when(
+                        motion::spinners(p).status,
+                        "RefreshCw",
+                        12.,
+                        muted,
+                        "changes-refresh-spinner",
+                    ))
                     .a11y_disabled(refreshing),
             );
         if n == 0 {
@@ -2489,6 +2878,7 @@ impl GitScreen {
         let can_commit = cb.can_commit(busy, n);
         let can_generate = cb.can_generate(busy, n);
         let combo_enabled = cb.combo_enabled(busy, n);
+        let spin = motion::spinners(p);
         let (muted, fg) = (h(c.muted), h(c.foreground));
         let white = h(step("white"));
         let branch = p.branch_label();
@@ -2518,6 +2908,7 @@ impl GitScreen {
                             .child(div().font_family(fonts::MONO).text_color(fg).child(b))
                     }),
             );
+        let drawn = self.commit_area.clone();
         let area = tab_leaves(div())
             .key_context(COMMIT_CONTEXT)
             .debug_selector(|| "commit-message".into())
@@ -2535,9 +2926,24 @@ impl GitScreen {
                         .disabled(cb.generating)
                         .text_size(px(12.))
                         .px(px(12.))
-                        .py(px(8.)),
+                        .py(px(8.))
+                        // `style={{ height }}` on the border box
+                        // (CommitBox.tsx:384): the border is this wrapper's.
+                        .when_some(p.commit_box_height, |t, height| t.h(px(height as f32 - 2.))),
                 )
             })
+            .child(
+                // The drawn height, for a drag that starts before the box
+                // has one (`ta.getBoundingClientRect().height`): an absolute
+                // child fills its parent's box inside the border, so the
+                // border box is 2 px taller.
+                canvas(
+                    move |b, _, _| drawn.set(f32::from(b.size.height) + 2.),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
             .on_action(cx.listener(|this, _: &CommitAndPush, _, cx| {
                 this.act(GitPage::combo, cx);
             }));
@@ -2578,7 +2984,13 @@ impl GitScreen {
                     .on_click(cx.listener(|this, _, _, cx| this.act(GitPage::generate, cx)))
             })
             .tooltip(tooltip(CommitBox::generate_title(n).into()))
-            .child(icon("Sparkles", 12., fg))
+            .child(pulsing_when(
+                spin.generating,
+                "Sparkles",
+                12.,
+                fg,
+                "commit-generate-pulse",
+            ))
             .child(cb.generate_label())
             .a11y_disabled(!can_generate);
         // Named by its text; no `title` (CommitBox.tsx:433-444).
@@ -2636,8 +3048,13 @@ impl GitScreen {
             })
             .tooltip(tooltip(cb.combo_title(n)))
             .map(|d| {
-                if cb.cancelling {
-                    d.child(icon("Loader2", 12., combo_fg))
+                if spin.cancelling {
+                    d.child(spinning_icon(
+                        "Loader2",
+                        12.,
+                        combo_fg,
+                        "commit-and-push-spinner",
+                    ))
                 } else if in_flight {
                     d.child(icon("StopCircle", 12., combo_fg))
                 } else {
@@ -2658,6 +3075,7 @@ impl GitScreen {
             .border_t_1()
             .border_color(h(c.border))
             .bg(h(c.panel))
+            .child(self.row_strip("commit-box-resizer", Strip::CommitBox, c, cx))
             .child(header)
             .child(area)
             .children(error)
@@ -3075,11 +3493,19 @@ fn diff_rows(lines: &[Line], c: &Colors) -> AnyElement {
                     .child(l.prefix()),
             )
             .child(
+                // U12i: `whitespace-pre`, the row's only selectable cell
+                // (the gutters and the prefix are `select-none`,
+                // DiffViewer.tsx:100-106).
                 div()
+                    .debug_selector(sel(format!("diff-text-{i}")))
                     .flex_none()
                     .px(px(8.))
                     .whitespace_nowrap()
-                    .child(SharedString::from(l.text().to_owned())),
+                    .child(selectable(
+                        ElementId::Name(format!("diff-text-{i}").into()),
+                        DIFF_ORDER + i as u64,
+                        l.text().to_owned(),
+                    )),
             )
     });
     div()
@@ -3202,6 +3628,20 @@ impl Render for GitScreen {
             .bg(h(c.background))
             .text_color(h(c.foreground))
             .font_family(fonts::SANS)
+            // U12g: a held handle follows the pointer anywhere in the window
+            // and ends wherever the button comes up (`setPointerCapture`).
+            // Any button's release ends it, as it ends GPUI's drag (Chromium
+            // keeps the capture until the last button is up).
+            .on_drag_move::<StripDrag>(cx.listener(|this, e: &DragMoveEvent<StripDrag>, _, cx| {
+                this.drag_to(e.event.position, cx);
+            }))
+            .capture_any_mouse_up(cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                this.release_strip(cx);
+            }))
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| this.release_strip(cx)),
+            )
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
                 this.act(|p| p.step(true), cx);
                 this.reveal_selected();
@@ -3289,6 +3729,8 @@ impl Render for GitScreen {
         let dialog = self.dialog(cx);
         let console = self.console_panel(p, &c, cx);
         let menu = self.context_menu(p, &c, window, cx);
+        let panel_width = p.panel_width as f32;
+        let seam = self.panel_seam(panel_width, &c, cx);
         root.child(header)
             .children(banner)
             .child(
@@ -3298,11 +3740,13 @@ impl Render for GitScreen {
                     .min_h_0()
                     .overflow_hidden()
                     .child(
+                        // `style={{ width: panelWidth }}` (page.tsx:1806).
                         div()
+                            .debug_selector(|| "git-changes-panel".into())
                             .flex()
                             .flex_none()
                             .flex_col()
-                            .w(px(PANEL_WIDTH))
+                            .w(px(panel_width))
                             .h_full()
                             .min_h_0()
                             .border_r_1()
@@ -3318,15 +3762,19 @@ impl Render for GitScreen {
                             )
                             .child(commit),
                     )
+                    // The seam's `w-1` in the row (page.tsx:1870).
+                    .child(div().flex_none().w(px(4.)))
                     .child(
                         div()
+                            .debug_selector(|| "git-diff-pane".into())
                             .flex()
                             .flex_col()
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
                             .child(diff),
-                    ),
+                    )
+                    .child(seam),
             )
             .child(console)
             .children(dialog)
@@ -4176,7 +4624,11 @@ impl GitScreen {
                             .tooltip(tooltip(
                                 file_editor::save_title(e.binary_size.is_some(), read_only).into(),
                             ))
-                            .child(icon(if e.saving { "Loader2" } else { "Save" }, 12., fg))
+                            .child(if motion::spinners(p).saving {
+                                spinning_icon("Loader2", 12., fg, "git-file-editor-save-spinner")
+                            } else {
+                                icon("Save", 12., fg)
+                            })
                             .child(div().map(text_px(11., 14.)).child(if e.saving {
                                 "Saving…"
                             } else {
@@ -4268,7 +4720,7 @@ impl GitScreen {
                 .a11y_live(Live::Polite)
                 .into_any_element()
         } else if split {
-            let pane_head = |id: &'static str, text: String, spinning: bool| {
+            let pane_head = |id: &'static str, text: String, loading: bool| {
                 div()
                     .debug_selector(move || id.into())
                     .flex()
@@ -4284,8 +4736,13 @@ impl GitScreen {
                     .map(text_px(10., 14.))
                     .text_color(muted)
                     .child(text)
-                    .when(spinning, |d| {
-                        d.child(div().ml_auto().child(icon("Loader2", 12., muted)))
+                    .when(loading, |d| {
+                        d.child(div().ml_auto().child(spinning_icon(
+                            "Loader2",
+                            12.,
+                            muted,
+                            "git-file-editor-old-spinner",
+                        )))
                     })
             };
             div()
@@ -4302,7 +4759,7 @@ impl GitScreen {
                         .child(pane_head(
                             "git-file-editor-old-header",
                             format!("{} · read-only", file_editor::old_label(mode)),
-                            e.old_loading,
+                            motion::spinners(p).old_side,
                         ))
                         .child(self.code_panel("git-file-editor-readonly", false, true, c, cx)),
                 )
@@ -4337,6 +4794,16 @@ impl GitScreen {
             .min_h_0()
             .on_action(cx.listener(|this, _: &SaveFile, _, cx| {
                 this.act(GitPage::editor_save, cx);
+            }))
+            // U12i: Tab and Shift+Tab, taken before gpui-base's editor
+            // indents or outdents (FileEditor.tsx:670-686).
+            .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
+                this.editor_tab(false, window, cx);
+                cx.stop_propagation();
+            }))
+            .capture_action(cx.listener(|this, _: &OutdentInline, window, cx| {
+                this.editor_tab(true, window, cx);
+                cx.stop_propagation();
             }))
             .child(bar)
             .children(error)
@@ -4739,6 +5206,11 @@ impl GitScreen {
                     ConsoleStatus::Ok => h(step("emerald-300")),
                     ConsoleStatus::Info => fg,
                 };
+                // U12i: the line's parts and the `<pre>` are selectable, one
+                // window-selection run each (a newline apart when copied,
+                // as the browser's blocks and flex items are).
+                let id = |part: &str| ElementId::Name(format!("git-console-{part}-{i}").into());
+                let order = |part: u64| CONSOLE_ORDER + i as u64 * 4 + part;
                 div()
                     .debug_selector(sel(format!("git-console-entry-{i}")))
                     .child(
@@ -4749,18 +5221,25 @@ impl GitScreen {
                             .gap_x(px(8.))
                             .map(text_px(10., 14.))
                             .text_color(muted)
-                            .child(format!("{}:", git_console::format_time(e.timestamp)))
-                            .when_some(e.cwd.clone(), |d, cwd| d.child(format!("[{cwd}]")))
+                            .child(selectable(
+                                id("time"),
+                                order(0),
+                                format!("{}:", git_console::format_time(e.timestamp)),
+                            ))
+                            .when_some(e.cwd.clone(), |d, cwd| {
+                                d.child(selectable(id("cwd"), order(1), format!("[{cwd}]")))
+                            })
                             .child(
                                 div()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(tone)
-                                    .child(e.command.clone()),
+                                    .child(selectable(id("command"), order(2), e.command.clone())),
                             ),
                     )
                     .when(!e.output.is_empty(), |d| {
                         d.child(
                             div()
+                                .debug_selector(sel(format!("git-console-output-{i}")))
                                 .mt(px(2.))
                                 .whitespace_normal()
                                 .map(text_px(11., 15.))
@@ -4769,7 +5248,7 @@ impl GitScreen {
                                 } else {
                                     fg
                                 })
-                                .child(SharedString::from(e.output.clone())),
+                                .child(selectable(id("output"), order(3), e.output.clone())),
                         )
                     })
             });
@@ -4844,11 +5323,11 @@ impl GitScreen {
                     .rounded(px(4.))
                     .when(!can_submit, |d| d.opacity(0.4))
                     .tooltip(tooltip("Run (Enter) — ↑/↓ recall history".into()))
-                    .child(icon(
-                        if running { "Loader2" } else { "CornerDownLeft" },
-                        12.,
-                        muted,
-                    ))
+                    .child(if motion::spinners(p).prompt {
+                        spinning_icon("Loader2", 12., muted, "git-console-prompt-spinner")
+                    } else {
+                        icon("CornerDownLeft", 12., muted)
+                    })
                     .a11y_disabled(!can_submit),
             );
         div()
@@ -4860,16 +5339,7 @@ impl GitScreen {
             .border_t_1()
             .border_color(h(c.border))
             .bg(h(c.panel))
-            .child(
-                // The resizer's strip (its drag is U12g's).
-                div()
-                    .flex()
-                    .flex_none()
-                    .h(px(6.))
-                    .items_center()
-                    .justify_center()
-                    .child(div().h(px(1.)).w(px(32.)).bg(h(c.border))),
-            )
+            .child(self.row_strip("git-console-resizer", Strip::Console, c, cx))
             .child(header)
             .child(
                 div()
@@ -5219,7 +5689,13 @@ impl GitScreen {
                     .w(px(24.))
                     .justify_center()
                     .tooltip(tooltip("Refresh — re-run git status".into()))
-                    .child(icon("RefreshCw", 14., muted))
+                    .child(spinning_when(
+                        motion::spinners(p).status,
+                        "RefreshCw",
+                        14.,
+                        muted,
+                        "git-window-refresh-spinner",
+                    ))
                     .a11y_disabled(!refresh_ok),
             );
         let red300 = h(step("red-300"));

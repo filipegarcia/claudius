@@ -388,6 +388,66 @@ fn a_remount_resets_the_list() {
     assert!(ui.drawn("release-notes-more"));
 }
 
+/// Coming back to the route mounts a new page with its body at the top,
+/// as the browser's fresh `/release-notes` (page.tsx:111), though the
+/// screen's scroll handle outlives the page it scrolled (U21p6a); a frame
+/// of the shown page keeps the reader's offset. In the app the new page's
+/// first frame is the loading one (the answer lands after it), whose short
+/// body only clamps a stale offset: in a short window it stays partly
+/// scrolled.
+#[test]
+fn coming_back_to_the_page_opens_its_body_at_the_top() {
+    let app = &mut app();
+    let data = FixtureReleaseNotesData::demo();
+    let answer = data.defer();
+    let mut ui = open(app, data.clone());
+    ui.cx.simulate_resize(size(px(1100.), px(300.)));
+    ui.settle();
+    let top = |ui: &mut Ui, s: &'static str| ui.cx.debug_bounds(s).unwrap().origin.y;
+    // Where the loading line and the summary sit at the top.
+    let loading_at_top = top(&mut ui, "release-notes-loading");
+    answer.send(Ok(demo_notes())).unwrap();
+    ui.settle();
+    let at_top = top(&mut ui, "release-notes-summary");
+    let screen = ui.screen.clone();
+    let scroll = |ui: &mut Ui, y: f32| {
+        ui.cx
+            .update(|_, cx| screen.update(cx, |s, _| s.scroll_to(y)));
+        ui.settle();
+    };
+
+    // The shown page, scrolled: the host's frames keep the offset.
+    scroll(&mut ui, 400.);
+    ui.sync(true);
+    ui.sync(true);
+    assert_eq!(top(&mut ui, "release-notes-summary"), at_top - px(400.));
+
+    // Leave, then come back: a new page, at the top. Its first frame is
+    // the loading one (the shared answer lands after it), which alone
+    // would leave it 170 px down.
+    ui.sync(false);
+    assert!(!ui.drawn("release-notes-summary"));
+    ui.sync(true);
+    assert_eq!(data.calls(), 2);
+    assert_eq!(top(&mut ui, "release-notes-summary"), at_top);
+
+    // Come back while the answer is on its way: the loading page at the
+    // top, then the notes there.
+    scroll(&mut ui, 400.);
+    let answer = data.defer();
+    ui.sync(false);
+    ui.sync(true);
+    assert_eq!(data.calls(), 3);
+    assert_eq!(top(&mut ui, "release-notes-loading"), loading_at_top);
+    answer.send(Ok(demo_notes())).unwrap();
+    ui.settle();
+    assert_eq!(top(&mut ui, "release-notes-summary"), at_top);
+
+    // The new page scrolls as before.
+    scroll(&mut ui, 400.);
+    assert_eq!(top(&mut ui, "release-notes-summary"), at_top - px(400.));
+}
+
 /// `ChangelogGroups`' bullet (ChangelogGroups.tsx:19, U36f): a 4 px dot,
 /// `self-start` with `mt-[0.45em]`, so its top is 0.45 x the entry's 12 px
 /// under the entry's, on the first of its 19.5 px lines, with a scope pill

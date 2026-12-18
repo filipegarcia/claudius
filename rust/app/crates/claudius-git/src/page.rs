@@ -436,6 +436,11 @@ pub struct GitPage {
     pub editor: Option<FileEditor>,
     /// `claudius.git.splitMode`: side by side (`true`) or unified.
     pub split_mode: bool,
+    /// `panelWidth`: the changes panel's width (U12g, page.tsx:181).
+    pub panel_width: f64,
+    /// `boxHeight`: the commit box's dragged height, `None` for its own
+    /// three rows (U12g, CommitBox.tsx:128).
+    pub commit_box_height: Option<f64>,
     /// The pop-out window's pick, when this page is a file window.
     pub window: Option<WindowPick>,
     /// `isMac()` (the menu's shortcut hints).
@@ -634,6 +639,8 @@ impl GitPage {
             menu: None,
             editor: None,
             split_mode: true,
+            panel_width: crate::resize::PANEL_DEFAULT,
+            commit_box_height: None,
             window: None,
             mac: cfg!(target_os = "macos"),
             editor_seq: 0,

@@ -335,6 +335,11 @@ impl FilesScreen {
         }
     }
 
+    /// The aside's (the tree's) scroll handle.
+    pub fn aside_scroll(&self) -> &ScrollHandle {
+        &self.aside_scroll
+    }
+
     /// The page's state.
     pub fn page(&self) -> &FilesPage {
         &self.page
@@ -372,6 +377,12 @@ impl FilesScreen {
         }
         if !self.mounted || self.page.workspace != info.workspace {
             self.mounted = true;
+            // A new page's aside opens at the top: the browser mounts
+            // `files/page.tsx` afresh on arriving, and on another
+            // workspace (a new `[workspaceId]` segment); a URL change on
+            // the page keeps it (`router.replace(…, { scroll: false })`,
+            // U21p6e).
+            self.aside_scroll = ScrollHandle::new();
             self.editor = None;
             self.editor_sub = None;
             self.image = None;

@@ -1,7 +1,8 @@
 //! [`ScheduleScreen`]: the Schedule page on screen over a [`ScheduleData`].
 //! The host keeps one and tells it whether the route shows the page
 //! ([`ScheduleScreen::sync`]: `false` unmounts it, as leaving the route
-//! does, so coming back reads everything again); the page's rules are
+//! does, so coming back reads everything again, with the aside at the
+//! top); the page's rules are
 //! [`SchedulePage`]'s, and this carries out its [`Out`]s, runs its clocks
 //! (the 30 s "now", the loops' 1 s tick, the 5 s loops poll and the 2 s
 //! runs poll while a run is live) and draws its state.
@@ -57,7 +58,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, ElementId, Entity, EventEmitter,
     FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
     ParentElement as _, Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled,
-    Subscription, Task, Window, div, px,
+    Subscription, Task, Window, div, point, px,
 };
 
 use claudius_dialog::{Ids, PageDialog, Spec};
@@ -173,8 +174,9 @@ impl ScheduleScreen {
         (self.clock)()
     }
 
-    /// Whether the route shows the page: mounts it, or unmounts it off the
-    /// route; shown again while mounted changes nothing.
+    /// Whether the route shows the page: mounts it (the aside at the top),
+    /// or unmounts it off the route; shown again while mounted changes
+    /// nothing.
     pub fn sync(&mut self, shown: bool, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
@@ -190,6 +192,10 @@ impl ScheduleScreen {
         if self.mounted.is_some() {
             return;
         }
+        // A new page's aside opens at the top, as the browser mounts a
+        // fresh page (its `overflow-y-auto` aside, page.tsx:328, is new
+        // DOM): the handle outlives the page it scrolled (U21p6d).
+        self.aside_scroll.set_offset(point(px(0.), px(0.)));
         self.generation += 1;
         let generation = self.generation;
         let (page, outs) = SchedulePage::mount(self.now());

@@ -615,6 +615,64 @@ fn under_a_short_loops_group_it_sticks_sooner() {
     assert!(ui.drawn("schedule-jobs-header-slot"));
 }
 
+/// Coming back to the route mounts a new page with its aside at the top,
+/// as the browser's fresh page (page.tsx:328), though the screen's scroll
+/// handle outlives the page it scrolled (U21p6d): "Durable jobs" is back
+/// in its place. The new page's first frame, before the reads land, has a
+/// short aside that clamps a stale offset by itself (to 82 px here, to 0 in
+/// a taller window), so the offset is read at the mount, before any frame.
+/// The host's frames of the shown page keep the reader's offset, the
+/// pinned header with it.
+#[test]
+fn coming_back_to_the_page_opens_its_aside_at_the_top() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.cx.simulate_resize(size(px(1400.), px(200.)));
+    ui.settle();
+    let top = |ui: &mut Ui| ui.cx.debug_bounds("schedule-loops").unwrap().origin.y;
+    let screen = ui.screen.clone();
+    let shown = |ui: &mut Ui, shown: bool| {
+        ui.cx
+            .update(|_, cx| screen.update(cx, |s, cx| s.sync(shown, ThemeName::Dark, cx)));
+        ui.settle();
+    };
+    let scroll = ui.screen(|s| s.aside_scroll().clone());
+    let at_top = top(&mut ui);
+    // 20 px past the header's place: pinned.
+    let past = px(f32::from(ui.cx.debug_bounds("schedule-loops").unwrap().size.height) + 20.);
+
+    // The shown page, scrolled: the host's frames keep the offset.
+    scroll.set_offset(gpui::point(px(0.), -past));
+    ui.settle();
+    shown(&mut ui, true);
+    shown(&mut ui, true);
+    assert_eq!(top(&mut ui), at_top - past);
+    assert!(ui.drawn("schedule-jobs-header-slot"));
+
+    // Leave, then come back: a new page, the aside at the top.
+    let jobs = ui.count(|c| matches!(c, Call::Jobs));
+    shown(&mut ui, false);
+    assert!(!ui.drawn("schedule-loops"));
+    let at_mount = ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.sync(true, ThemeName::Dark, cx);
+            s.aside_scroll().offset().y
+        })
+    });
+    assert_eq!(at_mount, px(0.));
+    ui.settle();
+    assert_eq!(ui.count(|c| matches!(c, Call::Jobs)), jobs + 1);
+    assert_eq!(scroll.offset().y, px(0.));
+    assert_eq!(top(&mut ui), at_top);
+    assert!(!ui.drawn("schedule-jobs-header-slot"));
+
+    // The new page's aside scrolls as before.
+    scroll.set_offset(gpui::point(px(0.), -past));
+    ui.settle();
+    assert_eq!(top(&mut ui), at_top - past);
+    assert!(ui.drawn("schedule-jobs-header-slot"));
+}
+
 #[test]
 fn the_header_sticks_only_past_its_place() {
     use claudius_schedule::view::jobs_header_stuck;

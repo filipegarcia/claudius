@@ -1,7 +1,8 @@
 //! [`CostScreen`]: the Cost page on screen over a [`CostData`]. The host
 //! keeps one, tells it the workspace and its cwd whenever the route shows
 //! the page ([`CostScreen::sync`]: `None` unmounts it, as leaving the route
-//! does), and draws it as the content area. The rules are [`CostPage`]'s;
+//! does; coming back, or another workspace's page, opens the body at the
+//! top), and draws it as the content area. The rules are [`CostPage`]'s;
 //! this sends its [`Req`]s, runs the 30 s poll, and draws:
 //!
 //! - the header (page.tsx:73): Chat, the Spend / Limits toggle, the
@@ -217,7 +218,8 @@ impl CostScreen {
     }
 
     /// The route showed (`Some`) or left (`None`) the Cost page: another
-    /// workspace mounts a new page, the same one follows its cwd.
+    /// workspace mounts a new page (the body at the top), the same one
+    /// follows its cwd.
     pub fn sync(&mut self, route: Option<RouteInfo>, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
@@ -238,6 +240,14 @@ impl CostScreen {
                 }
             }
             (Some(r), _) => {
+                // A new page's body opens at the top (U21p6c): coming back,
+                // as the browser mounts a fresh page (its `overflow-y-auto`
+                // body, page.tsx:128, is new DOM), or another workspace's,
+                // which the TS's switch loads as a new document (`select`,
+                // useWorkspaces.ts:157-181; a link remounts the
+                // `[workspaceId]` segment too). The handle outlives the page
+                // it scrolled.
+                self.scroll.set_offset(point(px(0.), px(0.)));
                 self.generation += 1;
                 let (page, out) = CostPage::new(r.cwd);
                 self.mounted = Some(Mounted {

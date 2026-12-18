@@ -1,7 +1,8 @@
 //! [`WorkspaceScreen`]: the Workspace settings page on screen over a
 //! [`WorkspacePageData`]. The host keeps one, tells it the route's
 //! workspace each frame ([`WorkspaceScreen::sync`]: `None` unmounts it, as
-//! leaving the route does), draws it as the content area, and handles its
+//! leaving the route does; coming back, or another workspace's page, opens
+//! the body at the top), draws it as the content area, and handles its
 //! [`PageEvent`]s (the Chat link, the list re-read after a save, the
 //! deleted workspace, the TCC acknowledgments to persist). The rules are
 //! [`WorkspacePage`]'s; this sends its [`Out`]s and draws (page.tsx:383):
@@ -106,6 +107,8 @@ pub struct WorkspaceScreen {
     pending_image: Option<Arc<Image>>,
     current_image: Option<Arc<Image>>,
     scroll: ScrollHandle,
+    /// Whether the route showed the page at the last [`Self::sync`].
+    on_route: bool,
     /// The open delete `confirm()`.
     dialog: Option<PageDialog>,
     _subscriptions: Vec<Subscription>,
@@ -127,6 +130,7 @@ impl WorkspaceScreen {
             pending_image: None,
             current_image: None,
             scroll: ScrollHandle::new(),
+            on_route: false,
             dialog: None,
             _subscriptions: Vec::new(),
         }
@@ -154,7 +158,8 @@ impl WorkspaceScreen {
         self.scroll.set_offset(point(px(0.), px(-y)));
     }
 
-    /// The route showed (`Some`) or left (`None`) the page.
+    /// The route showed (`Some`) or left (`None`) the page. A new page
+    /// (coming back, or another workspace's) opens its body at the top.
     pub fn sync(&mut self, route: Option<RouteInfo>, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
@@ -164,6 +169,7 @@ impl WorkspaceScreen {
             cx.notify();
         }
         let Some(route) = route else {
+            self.on_route = false;
             // Unmounted: the next visit starts over.
             if self.page != WorkspacePage::new() || !self.inputs.is_empty() {
                 self.page = WorkspacePage::new();
@@ -176,6 +182,24 @@ impl WorkspaceScreen {
             }
             return;
         };
+        let active = route
+            .workspace
+            .as_ref()
+            .and_then(ActiveWorkspace::from_json);
+        // A new page's body opens at the top (U21p6b): coming back to the
+        // route, as the browser mounts a fresh page (its `overflow-y-auto`
+        // body, page.tsx:423, is new DOM), or another workspace's page,
+        // which the TS's switch loads as a new document (`select`,
+        // useWorkspaces.ts:157-181). The handle outlives the page it
+        // scrolled.
+        let other = match (&active, &self.page.active) {
+            (Some(now), Some(was)) => now.id() != was.id(),
+            _ => false,
+        };
+        if !self.on_route || other {
+            self.scroll.set_offset(point(px(0.), px(0.)));
+        }
+        self.on_route = true;
         self.acked = route.acked;
         let changed_image = match (&self.current_image, &route.current_image) {
             (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
@@ -186,10 +210,6 @@ impl WorkspaceScreen {
             self.current_image = route.current_image;
             cx.notify();
         }
-        let active = route
-            .workspace
-            .as_ref()
-            .and_then(ActiveWorkspace::from_json);
         if self.page.active != active {
             let id = active.as_ref().map(|a| a.id().to_owned());
             let was = self.page.active.as_ref().map(|a| a.id().to_owned());

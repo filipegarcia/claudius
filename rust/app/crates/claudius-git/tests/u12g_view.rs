@@ -1,0 +1,992 @@
+//! U12g / U12i on the Git page in a headless window (`TestAppContext`,
+//! CoreText) over the fixture, under GPUI Kit's `Root` as the app's windows
+//! are (the window's text selection and ⌘C live there): the three drag
+//! handles resize and store their sizes when the TS does and are named
+//! separators, the busy icons spin (asking for frames only while shown),
+//! the `/git/file` page's Refresh too, a drag over the console's output or
+//! the read-only diff selects text that ⌘C copies, and Tab in the editor
+//! types two spaces over the selection while the commit box's Tab leaves
+//! it. macOS (CoreText).
+
+#![cfg(target_os = "macos")]
+
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use claudius_a11y::{Role, probe};
+use claudius_git::changes::DiffMode;
+use claudius_git::console::ConsoleStatus;
+use claudius_git::data::GitData;
+use claudius_git::fixture::FixtureGitData;
+use claudius_git::page::{GitPage, Scope};
+use claudius_git::view::{GitEvent, GitScreen, Prefs};
+use claudius_gpui_theme::ThemeName;
+use gpui::{
+    AppContext as _, Bounds, CursorStyle, Entity, FocusHandle, Modifiers, MouseButton,
+    MouseDownEvent, MouseUpEvent, Pixels, Point, TestAppContext, TestDispatcher, VisualTestContext,
+    WindowOptions, point, px, size,
+};
+use gpui_apple::AppleTextSystem;
+use gpui_kit::accesskit::Orientation;
+use gpui_kit::base::TextSelection;
+
+const WS: &str = "wks_3f2a9c81d0e4";
+const LIST: &str = "components/git/ChangesList.tsx";
+const VIEWER: &str = "components/git/DiffViewer.tsx";
+const GONE: &str = "docs/old-notes.md";
+
+type Store = Arc<Mutex<HashMap<String, String>>>;
+
+struct Ui {
+    screen: Entity<GitScreen>,
+    data: FixtureGitData,
+    store: Store,
+    cx: VisualTestContext,
+}
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+        claudius_git::view::bind(cx);
+    });
+    cx
+}
+
+fn scope() -> Scope {
+    Scope {
+        id: WS.into(),
+        name: "claudius".into(),
+        root_path: "/Users/demo/src/claudius".into(),
+        commit_prefix: None,
+    }
+}
+
+fn open(app: &mut TestAppContext) -> Ui {
+    open_with(app, Store::default())
+}
+
+/// The page over the demo repo, its sizes read from (and written to)
+/// `store`, as the shell's `set_git_data` wires its LocalStore.
+fn open_with(app: &mut TestAppContext, store: Store) -> Ui {
+    let data = FixtureGitData::demo();
+    let git: Arc<dyn GitData> = Arc::new(data.clone());
+    let (handle, screen) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
+                cx.new(|cx| GitScreen::new(git, cx))
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    let kept = store.clone();
+    cx.update(|_, cx| {
+        let read = store.lock().unwrap().clone();
+        screen.update(cx, |s, _| s.load_prefs(|k| read.get(k).cloned()));
+        cx.subscribe(&screen, move |_, ev: &GitEvent, _| {
+            if let GitEvent::Store { key, value } = ev {
+                kept.lock().unwrap().insert(key.clone(), value.clone());
+            }
+        })
+        .detach();
+        screen.update(cx, |s, cx| s.sync(Some(scope()), ThemeName::Dark, cx));
+    });
+    let mut ui = Ui {
+        screen,
+        data,
+        store,
+        cx,
+    };
+    ui.settle();
+    ui
+}
+
+/// The `/git/file` route's page (U31, `GitFileWindow`) for `path`.
+fn open_file_page(app: &mut TestAppContext, path: &str) -> Ui {
+    let data = FixtureGitData::demo();
+    let git: Arc<dyn GitData> = Arc::new(data.clone());
+    let path = path.to_owned();
+    let (handle, screen) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_window, cx| {
+                cx.new(|cx| {
+                    GitScreen::file_page(
+                        git,
+                        scope(),
+                        &path,
+                        Some(DiffMode::Worktree),
+                        ThemeName::Dark,
+                        Prefs::default(),
+                        cx,
+                    )
+                })
+            })
+        })
+        .unwrap();
+    let cx = VisualTestContext::from_window(handle, app);
+    cx.simulate_resize(size(px(1280.), px(820.)));
+    let mut ui = Ui {
+        screen,
+        data,
+        store: Store::default(),
+        cx,
+    };
+    ui.settle();
+    ui
+}
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+impl Ui {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    fn bounds(&mut self, selector: &str) -> Bounds<Pixels> {
+        self.cx
+            .debug_bounds(leak(selector))
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"))
+    }
+
+    fn drawn(&mut self, selector: &str) -> bool {
+        self.cx.debug_bounds(leak(selector)).is_some()
+    }
+
+    fn click(&mut self, selector: &str) {
+        let at = self.bounds(selector).center();
+        self.cx.simulate_click(at, Modifiers::none());
+        self.settle();
+    }
+
+    fn keys(&mut self, keystrokes: &str) {
+        self.cx.simulate_keystrokes(keystrokes);
+        self.settle();
+    }
+
+    fn page<T>(&mut self, f: impl FnOnce(&GitPage) -> T) -> T {
+        let screen = self.screen.clone();
+        self.cx
+            .read(|cx| f(screen.read(cx).page().expect("a mounted page")))
+    }
+
+    /// The page's state changed as `f` changes it (no requests).
+    fn set(&mut self, f: impl FnOnce(&mut GitPage) + 'static) {
+        let screen = self.screen.clone();
+        self.cx.update(|_, cx| {
+            screen.update(cx, |s, cx| {
+                s.act(
+                    |p| {
+                        f(p);
+                        Vec::new()
+                    },
+                    cx,
+                )
+            })
+        });
+        self.settle();
+    }
+
+    fn stored(&self, key: &str) -> Option<String> {
+        self.store.lock().unwrap().get(key).cloned()
+    }
+
+    fn press(&mut self, at: Point<Pixels>) {
+        self.cx
+            .simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        self.settle();
+    }
+
+    fn move_held(&mut self, at: Point<Pixels>) {
+        self.cx
+            .simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
+        self.settle();
+    }
+
+    fn release(&mut self, at: Point<Pixels>) {
+        self.cx
+            .simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        self.settle();
+    }
+
+    /// A press at `from`, a nudge past GPUI's 2 px drag threshold (that
+    /// move starts the drag), then the pointer at `to`, still held.
+    fn drag_to(&mut self, from: Point<Pixels>, to: Point<Pixels>) {
+        self.press(from);
+        let nudge = if to.y == from.y {
+            point(from.x + px(3.), from.y)
+        } else {
+            point(from.x, from.y + px(3.))
+        };
+        self.move_held(nudge);
+        self.move_held(to);
+    }
+
+    /// Past the kit's transient fades (the scrollbars' 2 s idle and 0.5 s
+    /// exit), so that a draw asks for no frames of its own.
+    fn quiet(&mut self) {
+        self.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        self.settle();
+        self.cx.update(|window, cx| window.simulate_next_frame(cx));
+        self.settle();
+    }
+
+    /// How many frame callbacks one draw asks for (an animation asks for
+    /// the next frame each time it's drawn): the earlier draws' requests
+    /// are delivered first, then one full draw's are counted.
+    fn frames_asked(&mut self) -> usize {
+        let n = self.cx.update(|window, cx| {
+            window.simulate_next_frame(cx);
+            window.refresh();
+            window.draw(cx).clear(cx);
+            window.simulate_next_frame(cx)
+        });
+        self.cx.run_until_parked();
+        n
+    }
+
+    fn selected(&mut self) -> String {
+        self.cx.update(TextSelection::selected_text)
+    }
+
+    fn clipboard(&mut self) -> Option<String> {
+        self.cx.read_from_clipboard().and_then(|c| c.text())
+    }
+
+    fn drag_cursor(&mut self) -> Option<CursorStyle> {
+        self.cx.update(|_, cx| cx.active_drag_cursor_style())
+    }
+
+    fn editor_text(&mut self) -> Option<String> {
+        let screen = self.screen.clone();
+        self.cx.read(|cx| screen.read(cx).editor_text(cx))
+    }
+
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    fn message(&mut self) -> String {
+        self.page(|p| p.commit_box.message().to_owned())
+    }
+
+    fn probe(&mut self, id: &str) -> probe::Snapshot {
+        self.cx
+            .update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("{id} wasn't probed"))
+    }
+
+    /// Another workspace's page, then this one's again, in the same
+    /// screen: each mount starts from the sizes the screen holds, as the TS
+    /// page's next mount reads them back from `localStorage`.
+    fn remount(&mut self) {
+        let screen = self.screen.clone();
+        let other = Scope {
+            id: "wks_0b7d6e2a5c19".into(),
+            name: "other".into(),
+            root_path: "/Users/demo/src/other".into(),
+            commit_prefix: None,
+        };
+        self.cx.update(|_, cx| {
+            screen.update(cx, |s, cx| s.sync(Some(other), ThemeName::Dark, cx));
+            screen.update(cx, |s, cx| s.sync(Some(scope()), ThemeName::Dark, cx));
+        });
+        self.settle();
+    }
+
+    /// The screen's `cx.notify()`s from now on: each one is GPUI drawing
+    /// its window again (the harness's own draws refresh regardless).
+    fn notes(&mut self) -> Rc<Cell<usize>> {
+        let n = Rc::new(Cell::new(0));
+        let counter = n.clone();
+        let screen = self.screen.clone();
+        self.cx.update(|_, cx| {
+            cx.observe(&screen, move |_, _| counter.set(counter.get() + 1))
+                .detach();
+        });
+        n
+    }
+}
+
+fn row(mode: &str, path: &str) -> String {
+    format!("change-row-{mode}-{path}")
+}
+
+fn h(b: Bounds<Pixels>) -> f32 {
+    f32::from(b.size.height)
+}
+
+fn w(b: Bounds<Pixels>) -> f32 {
+    f32::from(b.size.width)
+}
+
+// ---- U12g: the drag handles -------------------------------------------------
+
+#[test]
+fn the_commit_box_strip_grows_the_message_and_stores_it_on_release() {
+    // CommitBox.tsx:121-160: up grows the text area from its drawn height;
+    // `claudius.git.commitBoxHeight` is written when the pointer comes up.
+    let mut app = app();
+    let mut ui = open(&mut app);
+    assert_eq!(ui.page(|p| p.commit_box_height), None);
+    let natural = h(ui.bounds("commit-message"));
+    assert!(natural > 40., "three rows: {natural}");
+    let strip = ui.bounds("commit-box-resizer");
+    assert_eq!(h(strip), 6., "`h-1.5`");
+    let from = strip.center();
+    assert!(!ui.drawn("commit-box-resizer-held"));
+    ui.drag_to(from, point(from.x, from.y - px(40.)));
+    assert_eq!(ui.drag_cursor(), Some(CursorStyle::ResizeUpDown));
+    // Lit while held (Chromium's `:hover` follows the pointer capture);
+    // the other handles aren't.
+    assert!(ui.drawn("commit-box-resizer-held"));
+    assert!(!ui.drawn("git-panel-resizer-held"));
+    let grown = f64::from(natural) + 40.;
+    assert_eq!(ui.page(|p| p.commit_box_height), Some(grown));
+    assert!((h(ui.bounds("commit-message")) - grown as f32).abs() < 0.5);
+    assert_eq!(ui.stored("claudius.git.commitBoxHeight"), None, "not yet");
+    ui.release(point(from.x, from.y - px(40.)));
+    assert!(!ui.drawn("commit-box-resizer-held"));
+    assert_eq!(
+        ui.stored("claudius.git.commitBoxHeight"),
+        Some(claudius_git::types::js_number(grown))
+    );
+    // The next mount starts from it.
+    ui.remount();
+    assert_eq!(ui.page(|p| p.commit_box_height), Some(grown));
+    // Clamped at 600 up and 60 down, from the stored height now.
+    let from = ui.bounds("commit-box-resizer").center();
+    ui.drag_to(from, point(from.x, px(-2000.)));
+    assert_eq!(ui.page(|p| p.commit_box_height), Some(600.));
+    ui.release(point(from.x, px(-2000.)));
+    let from = ui.bounds("commit-box-resizer").center();
+    ui.drag_to(from, point(from.x, px(2000.)));
+    assert_eq!(ui.page(|p| p.commit_box_height), Some(60.));
+    assert!((h(ui.bounds("commit-message")) - 60.).abs() < 0.5);
+    ui.release(point(from.x, px(2000.)));
+    assert_eq!(ui.stored("claudius.git.commitBoxHeight"), Some("60".into()));
+    // A new page reads it back.
+    let mut app2 = self::app();
+    let mut again = open_with(&mut app2, ui.store.clone());
+    assert_eq!(again.page(|p| p.commit_box_height), Some(60.));
+}
+
+#[test]
+fn the_console_strip_resizes_it_and_stores_every_change() {
+    // GitConsole.tsx:109-126 + page.tsx:247-250: the height is stored as
+    // it changes (the page's effect), clamped to 80..600.
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.click("git-console-toggle");
+    assert_eq!(h(ui.bounds("git-console-open")), 200.);
+    let from = ui.bounds("git-console-resizer").center();
+    ui.drag_to(from, point(from.x, from.y - px(60.)));
+    assert!(ui.drawn("git-console-resizer-held"));
+    assert!(!ui.drawn("commit-box-resizer-held"));
+    assert!(!ui.drawn("git-panel-resizer-held"));
+    assert_eq!(ui.page(|p| p.console.height), 260.);
+    assert_eq!(h(ui.bounds("git-console-open")), 260.);
+    assert_eq!(
+        ui.stored("claudius.git.consoleHeight"),
+        Some("260".into()),
+        "stored before the release"
+    );
+    // A move that changes no height writes nothing (the effect runs on a
+    // change only).
+    let writes = Rc::new(Cell::new(0));
+    let counter = writes.clone();
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        cx.subscribe(&screen, move |_, ev: &GitEvent, _| {
+            if matches!(ev, GitEvent::Store { key, .. } if key == "claudius.git.consoleHeight") {
+                counter.set(counter.get() + 1);
+            }
+        })
+        .detach();
+    });
+    ui.move_held(point(from.x + px(40.), from.y - px(60.)));
+    assert_eq!(writes.get(), 0, "sideways");
+    ui.move_held(point(from.x, px(2000.)));
+    assert_eq!(writes.get(), 1);
+    assert_eq!(ui.page(|p| p.console.height), 80.);
+    assert_eq!(ui.stored("claudius.git.consoleHeight"), Some("80".into()));
+    ui.move_held(point(from.x, px(-2000.)));
+    assert_eq!(ui.page(|p| p.console.height), 600.);
+    ui.release(point(from.x, px(-2000.)));
+    assert!(!ui.drawn("git-console-resizer-held"));
+    assert_eq!(ui.stored("claudius.git.consoleHeight"), Some("600".into()));
+    // After the release the pointer moves nothing.
+    ui.cx
+        .simulate_mouse_move(point(from.x, px(400.)), None, Modifiers::none());
+    ui.settle();
+    assert_eq!(ui.page(|p| p.console.height), 600.);
+    // The next mount starts from it (and its mount effect writes it back).
+    ui.remount();
+    assert_eq!(ui.page(|p| p.console.height), 600.);
+    assert_eq!(ui.stored("claudius.git.consoleHeight"), Some("600".into()));
+}
+
+#[test]
+fn the_panel_seam_resizes_the_changes_stores_on_release_and_resets_on_double_click() {
+    // page.tsx:174-216: 320 by default, 200..720, stored on pointer up and
+    // by the double click's reset; the 12 px target straddles the `w-1`.
+    let mut app = app();
+    let mut ui = open(&mut app);
+    assert_eq!(w(ui.bounds("git-changes-panel")), 320.);
+    let seam = ui.bounds("git-panel-resizer");
+    assert_eq!(w(seam), 12.);
+    let panel = ui.bounds("git-changes-panel");
+    assert_eq!(seam.left(), panel.right() - px(4.), "over the panel's edge");
+    assert_eq!(
+        (seam.top(), seam.bottom()),
+        (panel.top(), panel.bottom()),
+        "the row's height (`inset-y-0`)"
+    );
+    // The diff starts past the seam's `w-1` band.
+    assert_eq!(ui.bounds("git-diff-pane").left(), panel.right() + px(4.));
+    // Grabbed inside the panel's last pixels, as the TS's `-left-1` span.
+    let from = point(panel.right() - px(2.), seam.center().y);
+    ui.drag_to(from, point(from.x + px(80.), from.y));
+    assert_eq!(ui.drag_cursor(), Some(CursorStyle::ResizeColumn));
+    assert!(ui.drawn("git-panel-resizer-held"));
+    assert!(!ui.drawn("commit-box-resizer-held"));
+    assert_eq!(ui.page(|p| p.panel_width), 400.);
+    assert_eq!(w(ui.bounds("git-changes-panel")), 400.);
+    assert_eq!(ui.stored("claudius.git.changesPanelWidth"), None);
+    ui.release(point(from.x + px(80.), from.y));
+    assert!(!ui.drawn("git-panel-resizer-held"));
+    assert_eq!(
+        ui.stored("claudius.git.changesPanelWidth"),
+        Some("400".into())
+    );
+    ui.remount();
+    assert_eq!(w(ui.bounds("git-changes-panel")), 400.);
+    // Clamped both ways.
+    let from = ui.bounds("git-panel-resizer").center();
+    ui.drag_to(from, point(px(5000.), from.y));
+    assert_eq!(ui.page(|p| p.panel_width), 720.);
+    ui.move_held(point(px(-5000.), from.y));
+    assert_eq!(ui.page(|p| p.panel_width), 200.);
+    ui.release(point(px(-5000.), from.y));
+    assert_eq!(
+        ui.stored("claudius.git.changesPanelWidth"),
+        Some("200".into())
+    );
+    // A double click: back to 320, stored.
+    let at = ui.bounds("git-panel-resizer").center();
+    for count in 1..=2 {
+        ui.cx.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: count,
+            first_mouse: false,
+        });
+        ui.cx.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: count,
+        });
+    }
+    ui.settle();
+    assert_eq!(ui.page(|p| p.panel_width), 320.);
+    assert_eq!(
+        ui.stored("claudius.git.changesPanelWidth"),
+        Some("320".into())
+    );
+    ui.remount();
+    assert_eq!(ui.page(|p| p.panel_width), 320.);
+}
+
+#[test]
+fn the_handles_redraw_the_page_as_they_are_held_and_let_go() {
+    // GPUI draws a window again when a view in it notifies (the harness's
+    // own draws refresh regardless): the press lights the handle and the
+    // release puts it out. (The moves between are drawn by GPUI itself,
+    // which redraws after every move of a drag.)
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let notes = ui.notes();
+    let at = ui.bounds("commit-box-resizer").center();
+    let seen = notes.get();
+    ui.press(at);
+    assert!(notes.get() > seen, "the press");
+    ui.move_held(point(at.x, at.y - px(3.)));
+    ui.move_held(point(at.x, at.y - px(20.)));
+    let seen = notes.get();
+    ui.release(point(at.x, at.y - px(20.)));
+    assert!(notes.get() > seen, "the release");
+    assert!(!ui.drawn("commit-box-resizer-held"));
+}
+
+#[test]
+fn any_buttons_release_ends_the_drag_as_it_ends_gpuis() {
+    // GPUI cancels its drag on any button's release, so the handle lets go
+    // there too, rather than stay lit with no move reaching it (Chromium
+    // keeps the capture until the last button is up: a deviation).
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let natural = f64::from(h(ui.bounds("commit-message")));
+    let from = ui.bounds("commit-box-resizer").center();
+    ui.drag_to(from, point(from.x, from.y - px(30.)));
+    assert!(ui.drawn("commit-box-resizer-held"));
+    ui.cx
+        .simulate_mouse_up(from, MouseButton::Right, Modifiers::none());
+    ui.settle();
+    assert!(!ui.drawn("commit-box-resizer-held"));
+    assert_eq!(
+        ui.stored("claudius.git.commitBoxHeight"),
+        Some(claudius_git::types::js_number(natural + 30.))
+    );
+    ui.move_held(point(from.x, from.y - px(80.)));
+    assert_eq!(ui.page(|p| p.commit_box_height), Some(natural + 30.));
+}
+
+#[test]
+fn a_stored_width_and_height_size_the_next_page() {
+    let store = Store::default();
+    store
+        .lock()
+        .unwrap()
+        .insert("claudius.git.changesPanelWidth".into(), "999".into());
+    store
+        .lock()
+        .unwrap()
+        .insert("claudius.git.commitBoxHeight".into(), "150".into());
+    let mut app = app();
+    let mut ui = open_with(&mut app, store);
+    assert_eq!(w(ui.bounds("git-changes-panel")), 720.);
+    assert!((h(ui.bounds("commit-message")) - 150.).abs() < 0.5);
+    // The `/git/file` page's write re-reads the store into the mounted
+    // page (claudius-app's `git_file.rs`), as the page's next mount would.
+    let screen = ui.screen.clone();
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, _| {
+            s.load_prefs(|k| match k {
+                "claudius.git.changesPanelWidth" => Some("480".into()),
+                "claudius.git.commitBoxHeight" => Some("90".into()),
+                _ => None,
+            })
+        })
+    });
+    ui.settle();
+    assert_eq!(w(ui.bounds("git-changes-panel")), 480.);
+    assert!((h(ui.bounds("commit-message")) - 90.).abs() < 0.5);
+}
+
+#[test]
+fn the_three_handles_are_named_separators_and_no_tab_stops() {
+    // `role="separator"` with `aria-orientation` and `aria-label`, no
+    // `tabIndex` (page.tsx:1858-1862, CommitBox.tsx:351-354,
+    // GitConsole.tsx:267-270).
+    probe::enable();
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.click("git-console-toggle");
+    for (id, name, orientation) in [
+        (
+            "git-panel-resizer",
+            "Resize changes panel",
+            Orientation::Vertical,
+        ),
+        (
+            "commit-box-resizer",
+            "Resize commit box",
+            Orientation::Horizontal,
+        ),
+        (
+            "git-console-resizer",
+            "Resize console",
+            Orientation::Horizontal,
+        ),
+    ] {
+        let s = ui.probe(id);
+        assert_eq!(s.role(), Some(Role::Splitter), "{id}");
+        assert_eq!(s.name(), Some(name), "{id}");
+        assert_eq!(s.node().orientation(), Some(orientation), "{id}");
+        assert!(!s.focusable(), "{id} is no tab stop");
+        assert!(s.in_tree(), "{id}");
+    }
+}
+
+// ---- U12g: the busy icons ---------------------------------------------------
+
+#[test]
+fn the_busy_icons_spin_and_ask_for_frames_only_while_busy() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.quiet();
+    assert_eq!(ui.frames_asked(), 0, "an idle page asks for no frames");
+    assert!(!ui.drawn("git-refresh-spinner"));
+    // statusLoading: the header's and the list's Refresh (page.tsx:1782,
+    // ChangesList.tsx:491), one frame request each per draw.
+    ui.set(|p| p.status_loading = true);
+    assert!(ui.drawn("git-refresh-spinner"));
+    assert!(ui.drawn("changes-refresh-spinner"));
+    assert_eq!(ui.frames_asked(), 2);
+    assert_eq!(ui.frames_asked(), 2, "and on every frame after");
+    ui.set(|p| p.status_loading = false);
+    assert!(!ui.drawn("git-refresh-spinner"));
+    assert!(!ui.drawn("changes-refresh-spinner"));
+    assert_eq!(ui.frames_asked(), 0, "idle again: no more frames");
+    // Cancelling (CommitBox.tsx:492).
+    ui.set(|p| p.commit_box.cancelling = true);
+    assert!(ui.drawn("commit-and-push-spinner"));
+    assert_eq!(ui.frames_asked(), 1);
+    // `infinite`: still turning past its first second.
+    ui.cx.executor().advance_clock(Duration::from_millis(1500));
+    ui.settle();
+    assert!(ui.drawn("commit-and-push-spinner"));
+    assert_eq!(ui.frames_asked(), 1, "past a turn");
+    ui.set(|p| p.commit_box.cancelling = false);
+    assert!(!ui.drawn("commit-and-push-spinner"));
+    assert_eq!(ui.frames_asked(), 0);
+    // Generate's pulse (:427) redraws on a 30 fps timer, not every frame.
+    ui.set(|p| p.commit_box.generating = true);
+    assert!(ui.drawn("commit-generate-pulse"));
+    assert_eq!(ui.frames_asked(), 0);
+    let notes = ui.notes();
+    ui.cx.executor().advance_clock(Duration::from_millis(40));
+    ui.cx.run_until_parked();
+    assert!(notes.get() > 0, "the pulse's timer redraws the page");
+    ui.set(|p| p.commit_box.generating = false);
+    assert!(!ui.drawn("commit-generate-pulse"));
+    // The timer its last frame set fires once more, then nothing.
+    ui.cx.executor().advance_clock(Duration::from_millis(40));
+    ui.settle();
+    let notes = ui.notes();
+    ui.cx.executor().advance_clock(Duration::from_millis(40));
+    ui.cx.run_until_parked();
+    assert_eq!(notes.get(), 0, "and stops with it");
+    // The console prompt while a command runs (GitConsole.tsx:448).
+    ui.click("git-console-toggle");
+    ui.quiet();
+    ui.set(|p| p.console.prompt.running = true);
+    assert!(ui.drawn("git-console-prompt-spinner"));
+    assert_eq!(ui.frames_asked(), 1);
+    ui.set(|p| p.console.prompt.running = false);
+    assert!(!ui.drawn("git-console-prompt-spinner"));
+    assert_eq!(ui.frames_asked(), 0);
+    // The branch popover's Refresh while the list loads (BranchSwitcher.tsx:487).
+    ui.click("branch-switcher-button");
+    ui.set(|p| p.branches.loading = true);
+    assert!(ui.drawn("branch-switcher-refresh-spinner"));
+    ui.set(|p| p.branches.loading = false);
+    assert!(!ui.drawn("branch-switcher-refresh-spinner"));
+}
+
+#[test]
+fn the_file_pages_refresh_spins_while_its_status_loads() {
+    // GitFileWindow.tsx:69 (`loading && "animate-spin"`): the `/git/file`
+    // route's page (U31) and the pop-out window draw it.
+    let mut app = app();
+    let mut ui = open_file_page(&mut app, VIEWER);
+    ui.quiet();
+    assert!(ui.drawn("git-window-refresh"));
+    assert!(!ui.drawn("git-window-refresh-spinner"));
+    assert_eq!(ui.frames_asked(), 0);
+    ui.set(|p| p.status_loading = true);
+    assert!(ui.drawn("git-window-refresh-spinner"));
+    assert_eq!(ui.frames_asked(), 1);
+    ui.set(|p| p.status_loading = false);
+    assert!(!ui.drawn("git-window-refresh-spinner"));
+    assert_eq!(ui.frames_asked(), 0);
+}
+
+#[test]
+fn reduce_motion_holds_the_spinners_still() {
+    // GPUI's `with_animation` under `App::reduce_motion`: one static frame,
+    // no frame requests (the app sets the flag from the OS and the user's
+    // `prefersReducedMotion`).
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.quiet();
+    ui.cx.update(|_, cx| cx.set_reduce_motion(true));
+    ui.set(|p| p.status_loading = true);
+    assert!(ui.drawn("git-refresh-spinner"));
+    assert_eq!(ui.frames_asked(), 0);
+}
+
+#[test]
+fn the_editors_save_and_old_side_spin_while_they_load() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.data.put_file(LIST, "alpha\nbeta\n");
+    ui.data.put_shown(LIST, "", "alpha\n");
+    ui.click(&row("worktree", LIST));
+    assert!(ui.drawn("git-file-editor"));
+    // The page's frame requests stop with the editor idle and unfocused.
+    ui.set(|p| p.editor.as_mut().unwrap().saving = true);
+    assert!(ui.drawn("git-file-editor-save-spinner"));
+    ui.set(|p| {
+        let e = p.editor.as_mut().unwrap();
+        e.saving = false;
+        e.old_loading = true;
+    });
+    assert!(!ui.drawn("git-file-editor-save-spinner"));
+    assert!(ui.drawn("git-file-editor-old-spinner"));
+    ui.set(|p| p.editor.as_mut().unwrap().old_loading = false);
+    assert!(!ui.drawn("git-file-editor-old-spinner"));
+}
+
+// ---- U12i: selectable text --------------------------------------------------
+
+#[test]
+fn a_drag_over_the_console_output_selects_it_and_cmd_c_copies() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.click("git-console-toggle");
+    ui.set(|p| {
+        p.console
+            .push("git status -sb", ConsoleStatus::Ok, "## main\n M a.ts");
+        p.console
+            .push("git log -1", ConsoleStatus::Ok, "commit abc\nAuthor: x");
+    });
+    let first = ui.bounds("git-console-output-0");
+    let second = ui.bounds("git-console-output-1");
+    // From the first output's first glyph to past the second's last line.
+    let from = point(first.left() + px(1.), first.top() + px(4.));
+    let to = point(second.right() - px(1.), second.bottom() - px(3.));
+    ui.press(from);
+    ui.move_held(to);
+    ui.release(to);
+    let picked = ui.selected();
+    // The second entry's whole line comes along: its time, its cwd and
+    // its command, each a run of its own.
+    let (time, cwd) = ui.page(|p| {
+        let e = &p.console.entries[1];
+        (
+            claudius_git::console::format_time(e.timestamp),
+            e.cwd.clone().expect("the workspace root"),
+        )
+    });
+    assert_eq!(
+        picked,
+        format!("## main\n M a.ts\n{time}:\n[{cwd}]\ngit log -1\ncommit abc\nAuthor: x")
+    );
+    ui.keys("cmd-c");
+    assert_eq!(ui.clipboard(), Some(picked));
+    // A double click takes a word of the output.
+    let at = point(first.left() + px(20.), first.top() + px(4.));
+    ui.cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    ui.cx.simulate_event(MouseUpEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+    });
+    ui.settle();
+    assert_eq!(ui.selected(), "main");
+}
+
+#[test]
+fn a_drag_over_the_read_only_diff_selects_its_lines_without_the_gutters() {
+    // DiffViewer.tsx:101-108: the line numbers and the `+` / `−` column are
+    // `select-none`; the text cell selects, the lines in their order (six,
+    // so that an order the runs don't carry shows: the window's selection
+    // holds them in a hash map).
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.data.put_diff(
+        GONE,
+        DiffMode::Worktree,
+        "@@ -1,6 +0,0 @@\n-first old line\n-second\n-third\n-fourth\n-fifth\n-sixth old line\n",
+    );
+    ui.click(&row("worktree", GONE));
+    assert!(ui.drawn("diff-rows"));
+    let a = ui.bounds("diff-text-1");
+    let b = ui.bounds("diff-text-6");
+    let from = point(a.left() + px(9.), a.center().y);
+    let to = point(b.right() - px(2.), b.center().y);
+    ui.press(from);
+    ui.move_held(to);
+    ui.release(to);
+    let lines = "first old line\nsecond\nthird\nfourth\nfifth\nsixth old line";
+    assert_eq!(ui.selected(), lines);
+    ui.keys("cmd-c");
+    assert_eq!(ui.clipboard().as_deref(), Some(lines));
+}
+
+#[test]
+fn a_drag_from_the_diff_into_the_console_selects_in_reading_order() {
+    // The console sits after the diff in the document: a drag from a diff
+    // line down into the console's output takes the rest of that line,
+    // then the console's entry up to the pointer.
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.data.put_diff(
+        GONE,
+        DiffMode::Worktree,
+        "@@ -1,2 +0,0 @@\n-first old line\n-second old line\n",
+    );
+    ui.click(&row("worktree", GONE));
+    ui.click("git-console-toggle");
+    ui.set(|p| {
+        p.console
+            .push("git status -sb", ConsoleStatus::Ok, "## main")
+    });
+    let a = ui.bounds("diff-text-2");
+    let out = ui.bounds("git-console-output-0");
+    // From the diff's last line to the output's end.
+    let from = point(a.left() + px(9.), a.center().y);
+    let to = point(out.right() - px(1.), out.center().y);
+    ui.press(from);
+    ui.move_held(to);
+    ui.release(to);
+    let picked = ui.selected();
+    assert!(picked.starts_with("second old line\n"), "{picked:?}");
+    assert!(picked.ends_with("git status -sb\n## main"), "{picked:?}");
+    assert!(!picked.contains("first"), "{picked:?}");
+}
+
+// ---- U12i: the editor's Tab -------------------------------------------------
+
+#[test]
+fn tab_in_the_editor_types_two_spaces_over_the_selection() {
+    // FileEditor.tsx:679-686: `draft.slice(0, selectionStart) + "  " +
+    // draft.slice(selectionEnd)`, the caret after the two spaces; not
+    // gpui-base's indent (every selected line) or its tab stops.
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.data.put_file(LIST, "alpha\nbeta\ngamma\n");
+    ui.data.put_shown(LIST, "", "alpha\n");
+    ui.click(&row("worktree", LIST));
+    ui.click("git-file-editor-textarea");
+    // A selection over two lines ("pha\nbe") becomes two spaces.
+    ui.keys("cmd-up right right shift-down");
+    ui.keys("tab");
+    assert_eq!(ui.editor_text().as_deref(), Some("al  ta\ngamma\n"));
+    assert_eq!(
+        ui.page(|p| p.editor.as_ref().unwrap().draft.clone()),
+        "al  ta\ngamma\n"
+    );
+    assert!(ui.page(|p| p.editor.as_ref().unwrap().dirty()));
+    // The caret sits after them: typing goes there.
+    ui.cx.simulate_input("X");
+    ui.settle();
+    assert_eq!(ui.editor_text().as_deref(), Some("al  Xta\ngamma\n"));
+    // No selection: two spaces at the caret, on an odd column too (a tab
+    // stop would be one space away).
+    ui.keys("cmd-up right");
+    ui.keys("tab");
+    assert_eq!(ui.editor_text().as_deref(), Some("a  l  Xta\ngamma\n"));
+    ui.keys("cmd-down");
+    ui.keys("tab");
+    assert_eq!(ui.editor_text().as_deref(), Some("a  l  Xta\ngamma\n  "));
+    ui.keys("tab");
+    assert_eq!(ui.editor_text().as_deref(), Some("a  l  Xta\ngamma\n    "));
+    // A non-ASCII selection keeps the bytes around it.
+    ui.keys("cmd-a");
+    ui.cx.simulate_input("\u{e9}\u{2192}x");
+    ui.settle();
+    ui.keys("cmd-up right shift-right");
+    ui.keys("tab");
+    assert_eq!(ui.editor_text().as_deref(), Some("\u{e9}  x"));
+    // Shift+Tab types nothing (no outdent of the line's indent): the
+    // browser moves the focus back out of the field.
+    ui.keys("cmd-up tab");
+    assert_eq!(ui.editor_text().as_deref(), Some("  \u{e9}  x"));
+    let field = ui.focused();
+    ui.keys("shift-tab");
+    assert_eq!(ui.editor_text().as_deref(), Some("  \u{e9}  x"));
+    assert_ne!(ui.focused(), field, "Shift+Tab left the field");
+    // Backwards: Tab from there comes straight back.
+    ui.keys("tab");
+    assert_eq!(ui.focused(), field, "Tab came back");
+    assert_eq!(ui.editor_text().as_deref(), Some("  \u{e9}  x"));
+}
+
+#[test]
+fn tab_in_a_read_only_file_types_nothing_and_leaves() {
+    // FileEditor.tsx:677: `if (readOnly) return;` before the Tab, so the
+    // browser's Tab moves the focus on.
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let mut latin = claudius_git::fixture::file_payload(VIEWER, "caf\u{e9}\n");
+    latin.encoding = Some("latin1".into());
+    latin.editable = Some(false);
+    latin.read_only_reason = Some("Saving isn't supported for Latin-1 files.".into());
+    ui.data.put_file_payload(latin);
+    ui.click(&row("worktree", VIEWER));
+    assert!(ui.page(|p| p.editor.as_ref().unwrap().read_only()));
+    ui.click("git-file-editor-textarea");
+    ui.keys("cmd-up");
+    let field = ui.focused();
+    assert!(field.is_some());
+    ui.keys("tab");
+    assert_eq!(ui.editor_text().as_deref(), Some("caf\u{e9}\n"));
+    assert_ne!(ui.focused(), field, "Tab left the field");
+}
+
+#[test]
+fn tab_on_the_old_side_leaves_it() {
+    // The Split old side is a `<textarea readOnly>` with no key handler
+    // (FileEditor.tsx:797-808): the browser's Tab and Shift+Tab leave it,
+    // and the other key comes straight back.
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.data.put_file(LIST, "alpha\nbeta\n");
+    ui.data.put_shown(LIST, "", "alpha\n");
+    ui.click(&row("worktree", LIST));
+    assert!(ui.drawn("git-file-editor-readonly"));
+    for (key, back) in [("tab", "shift-tab"), ("shift-tab", "tab")] {
+        ui.click("git-file-editor-readonly");
+        let field = ui.focused();
+        assert!(field.is_some());
+        ui.keys(key);
+        assert_ne!(ui.focused(), field, "{key} left the old side");
+        assert_eq!(ui.editor_text().as_deref(), Some("alpha\nbeta\n"));
+        ui.keys(back);
+        assert_eq!(ui.focused(), field, "{back} came back");
+    }
+}
+
+#[test]
+fn the_commit_boxs_tab_leaves_it_while_the_editors_types() {
+    // U22k5 (`tab_leaves`): a browser's Tab leaves the commit box's
+    // `<textarea>` (CommitBox.tsx:374); FileEditor's types (U12i). Both
+    // fields on one page.
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.data.put_file(LIST, "alpha\n");
+    ui.data.put_shown(LIST, "", "alpha\n");
+    ui.click(&row("worktree", LIST));
+    ui.click("commit-message");
+    let in_box = ui.focused();
+    ui.cx.simulate_input("x");
+    ui.settle();
+    assert_eq!(ui.message(), "x");
+    ui.keys("tab");
+    assert_ne!(ui.focused(), in_box, "Tab left the box");
+    assert_eq!(ui.message(), "x", "and typed nothing in it");
+    ui.click("git-file-editor-textarea");
+    ui.keys("cmd-up tab");
+    assert_eq!(ui.editor_text().as_deref(), Some("  alpha\n"));
+    assert_eq!(ui.message(), "x");
+}

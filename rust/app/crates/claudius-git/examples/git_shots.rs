@@ -3,7 +3,8 @@
 //! on screen, no Screen Recording grant): the changes and the diff, the
 //! commit box, the branches, and U12b's editor with an unsaved edit, the
 //! split diff, the console with output, a row's context menu and the file
-//! window.
+//! window; U12g's three resize handles at rest and mid-drag, and the busy
+//! icons a quarter turn into their spin.
 //!
 //! `cargo run -p claudius-git --example git_shots -- <out-dir>` (from
 //! rust/app) writes `<theme>-git-<scene>.png` at 2x. macOS only.
@@ -22,6 +23,7 @@ fn main() {
 mod shots {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
+    use std::time::Duration;
 
     use claudius_git::changes::{DiffMode, DiffSelection};
     use claudius_git::data::GitData;
@@ -32,7 +34,8 @@ mod shots {
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
         AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, HeadlessAppContext,
-        Keystroke, Window, WindowBounds, WindowOptions, px, size,
+        Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, PlatformInput, Window,
+        WindowBounds, WindowOptions, point, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -49,6 +52,8 @@ mod shots {
         Screen(ScreenStep),
         /// On the window alone (a key, which the screen may answer).
         Window(WindowStep),
+        /// The clock moves on (an animation's frame).
+        Clock(Duration),
     }
 
     fn page(f: impl Fn(&mut GitPage) -> Vec<claudius_git::page::Out> + 'static) -> Step {
@@ -75,6 +80,47 @@ mod shots {
             for _ in 0..n {
                 window.dispatch_keystroke(Keystroke::parse("tab").expect("a key"), cx);
             }
+        }))
+    }
+
+    /// The left button pressed at `(x, y)` and, still held, moved to
+    /// `(to_x, y)` past GPUI's drag threshold: a drag in progress.
+    fn hold_and_move(x: f32, y: f32, to_x: f32) -> Step {
+        Step::Window(Box::new(move |window, cx| {
+            let at = point(px(x), px(y));
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::none(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            for x in [x + 3., to_x] {
+                window.dispatch_event(
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        position: point(px(x), px(y)),
+                        pressed_button: Some(MouseButton::Left),
+                        modifiers: Modifiers::none(),
+                    }),
+                    cx,
+                );
+            }
+        }))
+    }
+
+    /// The sizes a past drag stored (U12g): the commit box and the console
+    /// taller than their defaults.
+    fn dragged_sizes() -> Step {
+        Step::Screen(Box::new(|s, _, _| {
+            let prefs = Prefs {
+                commit_box_height: Some(140.),
+                console_height: 260.,
+                ..s.prefs().clone()
+            };
+            s.set_prefs(prefs);
         }))
     }
 
@@ -208,6 +254,91 @@ mod shots {
                 window: None,
                 steps: vec![tab(14)],
             },
+            // U12g: the panel's seam, the commit box's and the console's
+            // strips at rest (the TS's 320 px panel).
+            Scene {
+                name: "resize-rest",
+                draft: None,
+                window: None,
+                steps: vec![page(|p| {
+                    p.console.open = true;
+                    let mut out = p.set_split_mode(false);
+                    out.extend(p.select_change(Some(viewer())));
+                    out
+                })],
+            },
+            // U12g: the commit box and the console at stored heights, and
+            // the seam held mid-drag 120 px to the right (lit under the
+            // pointer).
+            Scene {
+                name: "resize-drag",
+                draft: None,
+                window: None,
+                steps: vec![
+                    page(|p| {
+                        p.console.open = true;
+                        let mut out = p.set_split_mode(false);
+                        out.extend(p.select_change(Some(viewer())));
+                        out
+                    }),
+                    dragged_sizes(),
+                    hold_and_move(321., 300., 441.),
+                ],
+            },
+            // U12g: every busy icon of the page at once, a quarter turn
+            // into its spin (the header's and the list's Refresh, Commit &
+            // Push's Loader2, the console prompt's) and Generate's pulse.
+            Scene {
+                name: "busy",
+                draft: None,
+                window: None,
+                steps: vec![
+                    page(|p| {
+                        p.console.open = true;
+                        p.toggle_check("lib/server/git.ts", true);
+                        p.status_loading = true;
+                        p.commit_box.generating = true;
+                        p.commit_box.cancelling = true;
+                        p.console.prompt.running = true;
+                        Vec::new()
+                    }),
+                    Step::Clock(Duration::from_millis(250)),
+                ],
+            },
+            // U12g: the editor's Save and the old side's header spinning.
+            Scene {
+                name: "busy-editor",
+                draft: None,
+                window: None,
+                steps: vec![
+                    page(|p| {
+                        let mut out = p.set_split_mode(true);
+                        out.extend(p.select_change(Some(viewer())));
+                        out
+                    }),
+                    page(|p| {
+                        if let Some(e) = p.editor.as_mut() {
+                            e.saving = true;
+                            e.old_loading = true;
+                        }
+                        Vec::new()
+                    }),
+                    Step::Clock(Duration::from_millis(250)),
+                ],
+            },
+            // U12g (U31): the file window's Refresh spinning.
+            Scene {
+                name: "file-window-busy",
+                draft: None,
+                window: Some(viewer()),
+                steps: vec![
+                    page(|p| {
+                        p.status_loading = true;
+                        Vec::new()
+                    }),
+                    Step::Clock(Duration::from_millis(250)),
+                ],
+            },
         ]
     }
 
@@ -291,6 +422,7 @@ mod shots {
                     screen.update(cx, |s, cx| f(s, window, cx))
                 })?,
                 Step::Window(f) => cx.update_window(handle, |_, window, cx| f(window, cx))?,
+                Step::Clock(d) => cx.advance_clock(*d),
             }
             draw(&mut cx, handle)?;
         }

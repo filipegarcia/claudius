@@ -621,3 +621,8 @@ impl FileEditor {
 pub fn shows_split(split: bool, mode: DiffMode) -> bool {
     split && mode != DiffMode::Untracked
 }
+
+/// What Tab types in the editable file (FileEditor.tsx:679-686): exactly
+/// two spaces in place of the selection, on one line or many (no indent,
+/// no tab stop), the caret after them.
+pub const TAB_TEXT: &str = "  ";

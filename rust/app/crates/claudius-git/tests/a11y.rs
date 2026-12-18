@@ -1100,10 +1100,13 @@ fn f4_and_the_rollback_chord_work_from_a_focused_control() {
 fn tab_scrolls_the_focused_control_into_the_changes_list() {
     let mut app = app();
     let mut ui = open(&mut app);
-    // A short window: the 282 px list has 179 px.
-    ui.cx.simulate_resize(size(px(1440.), px(420.)));
+    // A short window: the 282 px list has 179 px. (U12g: 34 px taller than
+    // it was, for the commit box's 6 px resize strip and the row its
+    // buttons wrap to at the TS's 320 px panel.)
+    ui.cx.simulate_resize(size(px(1440.), px(454.)));
     ui.settle();
     let area = ui.find("changes-scroll").bounds.unwrap();
+    assert_eq!(area.size.height, px(179.));
     let list_top = |ui: &mut Ui| ui.cx.debug_bounds("changes-list").unwrap().top();
     // Arriving focused the page (ChangesList.tsx:403): nothing scrolled.
     assert!(ui.focused().is_some());

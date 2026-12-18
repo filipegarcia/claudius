@@ -16,12 +16,14 @@
 //!
 //! One test: one world per process.
 
+#[path = "support/gated_steps.rs"]
+mod gated_steps;
 #[path = "../../../../crates/claudius-agent/tests/support/test_bins.rs"]
 mod test_bins;
 #[path = "support/world.rs"]
 mod world;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use claudius_app::chat::{ChatSnapshot, LiveChat};
@@ -33,6 +35,7 @@ use claudius_chat::source::{Changed, Revision, changed_between};
 use claudius_chat::verbose::Verbose;
 use claudius_client::state::ChatState;
 use futures::executor::block_on;
+use gated_steps::{Step, gate, gated_script, next_snapshot, step};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 use world::{wait_for, world};
@@ -56,22 +59,6 @@ fn tool_result(id: &str, content: &str, parent: Value) -> Value {
             {"type": "tool_result", "tool_use_id": id, "content": content, "is_error": false}]}})
 }
 
-/// A step of the tool turn: what the CLI writes, then the state that shows
-/// it, which the test reads before it opens the step's gate.
-struct Step {
-    what: String,
-    emit: Vec<Value>,
-    shown: Box<dyn Fn(&ChatState) -> bool>,
-}
-
-fn step(what: &str, emit: Vec<Value>, shown: impl Fn(&ChatState) -> bool + 'static) -> Step {
-    Step {
-        what: what.into(),
-        emit,
-        shown: Box::new(shown),
-    }
-}
-
 /// Whether `uuid`'s tool call `id` has its result.
 fn tool_done(s: &ChatState, uuid: &str, id: &str) -> bool {
     has(s, uuid).is_some_and(|i| {
@@ -79,11 +66,6 @@ fn tool_done(s: &ChatState, uuid: &str, id: &str) -> bool {
             matches!(b, claudius_client::DisplayBlock::ToolUse { id: t, result: Some(_), .. } if t == id)
         })
     })
-}
-
-/// The gate the CLI holds on after step `k` of the tool turn.
-fn gate(gates: &Path, k: usize) -> PathBuf {
-    gates.join(format!("step-{k}"))
 }
 
 /// A turn of tool calls (two messages, the first one's result landing
@@ -232,15 +214,7 @@ fn tool_turn(gates: &Path, before: usize) -> (String, Vec<Step>) {
     steps.push(step("msg_A5", vec![last], |s| {
         has(s, "msg_A5").is_some() && has(s, "msg_A2").is_none() && !s.pending
     }));
-    let mut script = Vec::new();
-    for (k, st) in steps.iter().enumerate() {
-        script.extend(st.emit.iter().cloned());
-        if k + 1 < steps.len() {
-            let gate = gate(gates, k).display().to_string();
-            script.push(json!({ "$wait_file": gate }));
-        }
-    }
-    let script = format!("script:{}", json!({"steps": script, "result": "done"}));
+    let script = gated_script(gates, &steps, "done");
     (script, steps)
 }
 
@@ -587,13 +561,6 @@ fn follow_into(
         }
         next_snapshot(w, changes);
     }
-}
-
-/// Waits for a snapshot `changes` hasn't seen, half a second at most.
-fn next_snapshot(w: &world::World, changes: &mut watch::Receiver<ChatSnapshot>) {
-    let _ = w.backend.handle().block_on(async {
-        tokio::time::timeout(Duration::from_millis(500), changes.changed()).await
-    });
 }
 
 fn has(state: &claudius_client::state::ChatState, uuid: &str) -> Option<usize> {

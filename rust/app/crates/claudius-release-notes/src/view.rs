@@ -2,8 +2,8 @@
 //! [`ReleaseNotesData`]. The host keeps one, tells it whenever the route
 //! shows the page ([`ReleaseNotesScreen::sync`]: `false` unmounts it, as
 //! leaving the route does; coming back starts a new `ClaudiusReleases`,
-//! loading again from the shared answer), and draws it as the content
-//! area. Top to bottom (page.tsx:99):
+//! loading again from the shared answer, with the body at the top), and
+//! draws it as the content area. Top to bottom (page.tsx:99):
 //!
 //! - the header: Chat, the FileText icon and "Release notes";
 //! - "Claudius" and its blurb;
@@ -124,7 +124,8 @@ impl ReleaseNotesScreen {
     }
 
     /// The route showed (`true`) or left (`false`) the page: showing it
-    /// again mounts a new one (loading, the first page, maintenance hidden).
+    /// again mounts a new one (loading, the first page, maintenance hidden,
+    /// the body at the top).
     pub fn sync(&mut self, shown: bool, theme: ThemeName, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
@@ -142,6 +143,11 @@ impl ReleaseNotesScreen {
                     page: ReleasesPage::new(),
                     generation,
                 });
+                // A new page's body opens at the top, as the browser's
+                // fresh `/release-notes` (its `overflow-y-auto` body,
+                // page.tsx:111, is new DOM on each visit): the handle
+                // outlives the page it scrolled (U21p6a).
+                self.scroll.set_offset(point(px(0.), px(0.)));
                 let fut = self.data.release_notes();
                 cx.spawn(async move |this, cx| {
                     let notes = fut.await.ok();
