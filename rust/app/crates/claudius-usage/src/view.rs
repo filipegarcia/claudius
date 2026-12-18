@@ -59,9 +59,10 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity,
-    EventEmitter, FontWeight, Hsla, InteractiveElement as _, InteractiveText, IntoElement,
-    ParentElement as _, Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled,
-    StyledText, Subscription, TextRun, Window, div, font, point, px, relative,
+    EventEmitter, Focusable as _, FontWeight, Hsla, InteractiveElement as _, InteractiveText,
+    IntoElement, ParentElement as _, Render, ScrollHandle, Stateful,
+    StatefulInteractiveElement as _, Styled, StyledText, Subscription, TextRun, Window, div, font,
+    point, px, relative,
 };
 
 use claudius_dialog::{Ids, PageDialog, Spec};
@@ -1308,7 +1309,7 @@ impl UsageScreen {
 
     // ---- AccountsSection ----------------------------------------------------------
 
-    fn accounts(&self, p: &UsagePage, c: &Colors, cx: &mut Context<Self>) -> Div {
+    fn accounts(&self, p: &UsagePage, c: &Colors, window: &Window, cx: &mut Context<Self>) -> Div {
         let muted = h(c.muted);
         let profiles = p.profiles();
         let few = p.auto_rotate_disabled();
@@ -1484,7 +1485,7 @@ impl UsageScreen {
             );
         }
         if p.adding {
-            out = out.child(self.add_form(p, c, cx));
+            out = out.child(self.add_form(p, c, window, cx));
         }
         out
     }
@@ -1648,23 +1649,26 @@ impl UsageScreen {
             )
     }
 
-    fn input(&self, slot: Slot, c: &Colors) -> AnyElement {
+    fn input(&self, slot: Slot, c: &Colors, window: &Window, cx: &App) -> AnyElement {
         let (_, _, mono, test_id) = slot.spec();
         let Some(i) = &self.inputs else {
             return div().into_any_element();
         };
+        let state = i.get(slot);
+        let focused = state.read(cx).focus_handle(cx).is_focused(window);
         // (Tab's focus scrolls the field's frame into view, U22k2c.)
         scroll::field(
             tagged(test_id)
                 .w_full()
                 .rounded(px(6.))
                 .border_1()
-                .border_color(h(c.border))
+                // app/usage/page.tsx: border-[var(--border)] focus:border-[var(--accent)]
+                .border_color(if focused { h(c.accent) } else { h(c.border) })
                 .bg(h(c.panel))
                 .px(px(8.))
                 .py(px(2.))
                 .child(
-                    Input::new(i.get(slot))
+                    Input::new(state)
                         .aria_label(slot.label())
                         .appearance(false)
                         .when(mono, |d| d.font_family(fonts::MONO))
@@ -1675,7 +1679,7 @@ impl UsageScreen {
         .into_any_element()
     }
 
-    fn add_form(&self, p: &UsagePage, c: &Colors, cx: &mut Context<Self>) -> Div {
+    fn add_form(&self, p: &UsagePage, c: &Colors, window: &Window, cx: &mut Context<Self>) -> Div {
         let f = &p.form;
         let muted = h(c.muted);
         let start_label = if f.busy {
@@ -1701,14 +1705,15 @@ impl UsageScreen {
             .bg(a(c.panel_2, 40.))
             .p(px(12.))
             .map(text_px(12., 16.))
-            .child(
-                div()
-                    .child(label("Label", None, c))
-                    .child(self.input(Slot::Label, c)),
-            )
+            .child(div().child(label("Label", None, c)).child(self.input(
+                Slot::Label,
+                c,
+                window,
+                cx,
+            )))
             .child(div().child(label("Kind", None, c)).child(kinds));
         form = match f.body() {
-            FormBody::Bedrock => form.child(self.bedrock_form(p, c, cx)),
+            FormBody::Bedrock => form.child(self.bedrock_form(p, c, window, cx)),
             FormBody::BrowserStart => form.child(
                 tagged("account-oauth-box")
                     .flex()
@@ -1825,7 +1830,7 @@ impl UsageScreen {
                                             h(c.panel),
                                         )),
                                 )
-                                .child(self.input(Slot::Code, c)),
+                                .child(self.input(Slot::Code, c, window, cx)),
                         )
                         .child(
                             div()
@@ -1878,6 +1883,8 @@ impl UsageScreen {
                                 .child(self.input(
                                     if oauth { Slot::SecretOauth } else { Slot::SecretApi },
                                     c,
+                                    window,
+                                    cx,
                                 ))
                                 .child(if oauth {
                                     hint(
@@ -1998,7 +2005,13 @@ impl UsageScreen {
         )
     }
 
-    fn bedrock_form(&self, p: &UsagePage, c: &Colors, cx: &mut Context<Self>) -> Div {
+    fn bedrock_form(
+        &self,
+        p: &UsagePage,
+        c: &Colors,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let f = &p.form;
         let muted = h(c.muted);
         let advanced_label = if f.advanced {
@@ -2046,14 +2059,14 @@ impl UsageScreen {
                 div().child(label("AWS auth", None, c)).child(auths),
                 div()
                     .child(label("AWS region", Some("(optional)"), c))
-                    .child(self.input(Slot::Region, c)),
+                    .child(self.input(Slot::Region, c, window, cx)),
             ));
         match f.bedrock_auth {
             BedrockAuth::AwsProfile => {
                 form = form.child(
                     div()
                         .child(label("AWS profile name", None, c))
-                        .child(self.input(Slot::AwsProfile, c))
+                        .child(self.input(Slot::AwsProfile, c, window, cx))
                         .child(hint(
                             &[
                                 Part::Plain("A profile from "),
@@ -2071,10 +2084,10 @@ impl UsageScreen {
                     .child(two(
                         div()
                             .child(label("Access key id", None, c))
-                            .child(self.input(Slot::AccessKeyId, c)),
+                            .child(self.input(Slot::AccessKeyId, c, window, cx)),
                         div()
                             .child(label("Secret access key", None, c))
-                            .child(self.input(Slot::SecretAws, c)),
+                            .child(self.input(Slot::SecretAws, c, window, cx)),
                     ))
                     .child(
                         div()
@@ -2083,14 +2096,14 @@ impl UsageScreen {
                                 Some("(optional, temporary credentials)"),
                                 c,
                             ))
-                            .child(self.input(Slot::SessionToken, c)),
+                            .child(self.input(Slot::SessionToken, c, window, cx)),
                     );
             }
             BedrockAuth::BearerToken => {
                 form = form.child(
                     div()
                         .child(label("Bedrock API key", None, c))
-                        .child(self.input(Slot::SecretBearer, c))
+                        .child(self.input(Slot::SecretBearer, c, window, cx))
                         .child(hint(
                             &[
                                 Part::Plain("Sent as "),
@@ -2124,7 +2137,7 @@ impl UsageScreen {
         form = form.child(
             div()
                 .child(label("Default model", Some("(optional)"), c))
-                .child(self.input(Slot::Model, c))
+                .child(self.input(Slot::Model, c, window, cx))
                 .child(hint(
                     &[
                         Part::Plain(
@@ -2156,7 +2169,7 @@ impl UsageScreen {
                     .child(prefixes),
                 div()
                     .child(label("Bedrock endpoint URL", None, c))
-                    .child(self.input(Slot::BaseUrl, c)),
+                    .child(self.input(Slot::BaseUrl, c, window, cx)),
             ));
         }
         form.child(
@@ -3115,7 +3128,7 @@ impl Render for UsageScreen {
                 .flex()
                 .flex_col()
                 .gap(px(20.))
-                .child(self.accounts(&page, &c, cx))
+                .child(self.accounts(&page, &c, window, cx))
                 .child(self.spend(&page, today, &c, cx))
                 .child(self.account_section(&page, &c))
                 .child(self.providers(&page, &c))

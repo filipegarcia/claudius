@@ -39,9 +39,9 @@ use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, ElementId, Entity, EventEmitter,
-    FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, Styled, StyledText,
-    Subscription, TextRun, Window, div, font, px,
+    Focusable as _, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, Styled,
+    StyledText, Subscription, TextRun, Window, div, font, px,
 };
 
 use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role, tab_leaves};
@@ -598,11 +598,11 @@ impl Render for PermissionsScreen {
             content = content.child(self.tabs(&p, &c, cx));
         }
         content = match p.auto.as_ref().filter(|_| p.shows_auto_mode()) {
-            Some(auto) => content.child(self.auto_mode(auto, &c, cx)),
+            Some(auto) => content.child(self.auto_mode(auto, &c, window, cx)),
             None => content
                 .child(self.flags(&p, &c, cx))
                 .child(syntax(sm, &c))
-                .child(self.columns(&p, lg, &c, cx))
+                .child(self.columns(&p, lg, &c, window, cx))
                 .child(denials(&p, &c)),
         };
         let dialog = self.dialog(cx);
@@ -991,15 +991,23 @@ impl PermissionsScreen {
     }
 
     /// The three `RuleColumn`s (page.tsx:302-314).
-    fn columns(&self, p: &PermissionsPage, lg: bool, c: &Colors, cx: &mut Context<Self>) -> Div {
+    fn columns(
+        &self,
+        p: &PermissionsPage,
+        lg: bool,
+        c: &Colors,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut grid = div().flex().gap(px(16.)).when(!lg, |d| d.flex_col());
         for (i, kind) in RuleKind::ALL.into_iter().enumerate() {
             let input = self.inputs.as_ref().map(|inp| inp.rules[i].clone());
-            grid = grid.child(self.column(p, kind, input, lg, c, cx));
+            grid = grid.child(self.column(p, kind, input, lg, c, window, cx));
         }
         grid
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn column(
         &self,
         p: &PermissionsPage,
@@ -1007,6 +1015,7 @@ impl PermissionsScreen {
         input: Option<Entity<InputState>>,
         lg: bool,
         c: &Colors,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let k = kind.as_str();
@@ -1102,6 +1111,9 @@ impl PermissionsScreen {
             body = body.child(row);
         }
         let can = p.can_submit(kind);
+        let input_focused = input
+            .as_ref()
+            .is_some_and(|i| i.read(cx).focus_handle(cx).is_focused(window));
         let field = div()
             .debug_selector(move || format!("permission-rule-input-{k}"))
             .flex_1()
@@ -1111,7 +1123,7 @@ impl PermissionsScreen {
             .h(px(26.))
             .rounded(px(6.))
             .border_1()
-            .border_color(h(c.border))
+            .border_color(focus_accent_60(c, input_focused))
             .bg(h(c.panel_2))
             .font_family(fonts::MONO)
             .when_some(input, |d, i| {
@@ -1195,7 +1207,13 @@ impl PermissionsScreen {
     }
 
     /// `AutoModeTab` (page.tsx:369-455).
-    fn auto_mode(&self, auto: &AutoMode, c: &Colors, cx: &mut Context<Self>) -> Div {
+    fn auto_mode(
+        &self,
+        auto: &AutoMode,
+        c: &Colors,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let muted = h(c.muted);
         let fg = h(c.foreground);
         let has = auto.has_config();
@@ -1317,13 +1335,20 @@ impl PermissionsScreen {
             .child(head)
             .child(classify_row);
         for s in Section::ALL {
-            col = col.child(self.section(auto, s, c, cx));
+            col = col.child(self.section(auto, s, c, window, cx));
         }
         col
     }
 
     /// `AutoModeSection` (page.tsx:473-527).
-    fn section(&self, auto: &AutoMode, s: Section, c: &Colors, cx: &mut Context<Self>) -> Div {
+    fn section(
+        &self,
+        auto: &AutoMode,
+        s: Section,
+        c: &Colors,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let muted = h(c.muted);
         let keep = auto.keep_defaults(s);
         let area = self
@@ -1334,6 +1359,9 @@ impl PermissionsScreen {
             .map(|(_, a)| a[s.index()].clone());
         let id = s.id();
         let ix = s.index();
+        let area_focused = area
+            .as_ref()
+            .is_some_and(|t| t.read(cx).focus_handle(cx).is_focused(window));
         card(c)
             .p(px(12.))
             .child(
@@ -1393,7 +1421,7 @@ impl PermissionsScreen {
                     .h(px(self.auto_area_height(ix)))
                     .rounded(px(6.))
                     .border_1()
-                    .border_color(h(c.border))
+                    .border_color(focus_accent_60(c, area_focused))
                     .bg(h(c.panel_2))
                     .font_family(fonts::MONO)
                     .text_size(px(11.))
@@ -1433,6 +1461,15 @@ impl PermissionsScreen {
             let ok = answer.ok();
             this.act(|p| p.answer_reset(ok), cx)
         }))
+    }
+}
+
+/// `border-[var(--border)] focus:border-[var(--accent)]/60` (page.tsx:523, 650).
+fn focus_accent_60(c: &Colors, focused: bool) -> Hsla {
+    if focused {
+        a(c.accent, 60.)
+    } else {
+        h(c.border)
     }
 }
 

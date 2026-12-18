@@ -6,7 +6,7 @@ use claudius_select::{self as select, Answer, PageSelect};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, Entity, EventEmitter, FontWeight,
+    AnyElement, AppContext as _, Context, Div, Entity, EventEmitter, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
@@ -152,12 +152,17 @@ impl ElicitationView {
             };
             let input = cx.new(|cx| InputState::new(window, cx).default_value(start));
             let key = f.key.clone();
-            let sub = cx.subscribe(&input, move |this: &mut Self, input, e: &InputEvent, cx| {
-                if matches!(e, InputEvent::Change) {
-                    let v = input.read(cx).value().to_string();
-                    this.set(&key, FieldValue::Text(v), cx);
-                }
-            });
+            let sub = cx.subscribe(
+                &input,
+                move |this: &mut Self, input, e: &InputEvent, cx| match e {
+                    InputEvent::Change => {
+                        let v = input.read(cx).value().to_string();
+                        this.set(&key, FieldValue::Text(v), cx);
+                    }
+                    InputEvent::Focus | InputEvent::Blur => cx.notify(),
+                    _ => {}
+                },
+            );
             self._subs.push(sub);
             self.inputs.push((f.key.clone(), input));
         }
@@ -282,7 +287,7 @@ impl ElicitationView {
             .children(on.then(|| icon("Check", 10., white())).flatten())
     }
 
-    fn field(&self, f: &Field, cx: &mut Context<Self>) -> AnyElement {
+    fn field(&self, f: &Field, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let c = self.colors;
         let error = self.form.error(&f.key).map(str::to_owned);
         let help = f.description.clone().map(|d| {
@@ -364,8 +369,13 @@ impl ElicitationView {
                 }
                 FieldKind::String { .. } | FieldKind::Number { .. } => {
                     let input = self.input(&key);
+                    let focused = input
+                        .as_ref()
+                        .is_some_and(|i| i.read(cx).focus_handle(cx).is_focused(window));
                     let border = if error.is_some() {
                         a(step("red-500"), 60.)
+                    } else if focused {
+                        a(c.accent, 60.)
                     } else {
                         h(c.border)
                     };
@@ -531,7 +541,7 @@ impl Render for ElicitationView {
         } else if !card.fields.is_empty() {
             let mut list = div().mt(px(12.)).flex().flex_col().gap(px(12.));
             for f in &card.fields {
-                list = list.child(self.field(f, cx));
+                list = list.child(self.field(f, window, cx));
             }
             body = body.child(list);
         }

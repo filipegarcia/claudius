@@ -26,7 +26,7 @@ use futures::StreamExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, EventEmitter, FontWeight,
+    AnyElement, AppContext as _, Context, Entity, EventEmitter, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px,
 };
@@ -172,10 +172,10 @@ impl GoalBannerView {
                 let sub = cx.subscribe_in(
                     &e,
                     window,
-                    |this: &mut Self, _, ev: &InputEvent, _window, cx| {
-                        if let InputEvent::PressEnter { shift: false, .. } = ev {
-                            this.submit(cx);
-                        }
+                    |this: &mut Self, _, ev: &InputEvent, _window, cx| match ev {
+                        InputEvent::PressEnter { shift: false, .. } => this.submit(cx),
+                        InputEvent::Focus | InputEvent::Blur => cx.notify(),
+                        _ => {}
                     },
                 );
                 self._editor_sub = Some(sub);
@@ -262,7 +262,7 @@ impl Render for GoalBannerView {
         );
         let row = match b {
             Banner::Hidden => unreachable!("filtered"),
-            Banner::Editor { .. } => editor(self, &c, cx),
+            Banner::Editor { .. } => editor(self, &c, window, cx),
             Banner::Empty => empty(&c, cx),
             Banner::Goal {
                 text,
@@ -291,10 +291,16 @@ impl Render for GoalBannerView {
     }
 }
 
-fn editor(this: &GoalBannerView, c: &Colors, cx: &mut Context<GoalBannerView>) -> AnyElement {
+fn editor(
+    this: &GoalBannerView,
+    c: &Colors,
+    window: &Window,
+    cx: &mut Context<GoalBannerView>,
+) -> AnyElement {
     let Some(input) = this.editor.clone() else {
         return div().into_any_element();
     };
+    let focused = input.read(cx).focus_handle(cx).is_focused(window);
     div()
         .debug_selector(|| "goal-banner-editor".into())
         .px(px(8.))
@@ -343,7 +349,11 @@ fn editor(this: &GoalBannerView, c: &Colors, cx: &mut Context<GoalBannerView>) -
                 .debug_selector(|| "goal-prompt-input".into())
                 .rounded(px(8.))
                 .border_1()
-                .border_color(c.border())
+                .border_color(if focused {
+                    c.at(Paint::Accent, 60.)
+                } else {
+                    c.border()
+                })
                 .bg(c.panel())
                 .px(px(4.))
                 .py(px(2.))

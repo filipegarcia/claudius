@@ -14,8 +14,8 @@ use claudius_overlays::frame::FrameProps;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, FontWeight,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
+    FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
     div, px,
 };
@@ -426,13 +426,15 @@ impl DirectoryPicker {
         if m.creating {
             // (Tab's focus scrolls the field's frame into view, U22k2e.)
             let input = self.name_input.as_ref().map(|(i, _)| {
+                let focused = !m.create_busy && i.read(cx).focus_handle(cx).is_focused(window);
                 scroll::field(
                     div()
                         .flex_1()
                         .min_w_0()
                         .rounded(px(2.))
                         .border_1()
-                        .border_color(h(c.border))
+                        // DirectoryPicker.tsx:429: border-[var(--border)] focus:border-[var(--accent)]
+                        .border_color(if focused { h(c.accent) } else { h(c.border) })
                         .bg(h(c.panel))
                         .font_family(fonts::MONO)
                         .debug_selector(|| "directory-picker-new-folder-name".into())
