@@ -21,10 +21,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Files whose clamps may still lack the ellipsis, and the task that adds it.
-const PENDING: &[(&str, &str)] = &[(
-    "claudius-app/src/sessions/view.rs",
-    "U36c1a: the Sessions page, in par/briefs/WIP-FILES.txt (claudius-9a's claimed work)",
-)];
+const PENDING: &[(&str, &str)] = &[];
 
 fn crates_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

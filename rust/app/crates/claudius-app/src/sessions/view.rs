@@ -1430,6 +1430,7 @@ impl SessionsScreen {
                     div()
                         .mt(px(4.))
                         .line_clamp(2)
+                        .text_ellipsis()
                         .map(text_px(12., 16.))
                         .text_color(c.muted)
                         .child(p),
