@@ -21,6 +21,8 @@
 //! don't. Inline content inside a flex container becomes anonymous items
 //! (whitespace-only text is dropped), as in a browser.
 
+use std::sync::Arc;
+
 use html5ever::{namespace_url, ns};
 use markup5ever_rcdom::{Handle, NodeData};
 
@@ -53,6 +55,10 @@ pub struct TableNode {
     /// In drawing order: the first `<thead>`'s rows first, the first
     /// `<tfoot>`'s last.
     pub rows: Vec<TableRow>,
+    /// Its collapsed borders on its grid, and how Chromium paints them
+    /// (U08k8): the view draws them over the rows, the cells' own borders
+    /// only lay them out.
+    pub borders: Arc<CollapsedBorders>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -74,9 +80,12 @@ pub struct TableCell {
     pub width: PxSize,
     /// Where a cell of an earlier row spans down: no content of its own.
     pub placeholder: bool,
-    /// Each collapsed edge's line and colour (top, right, bottom, left;
-    /// the widths are the cell style's): the edges between cells come
-    /// from different boxes, so unlike a box's border they may differ.
+    /// Each side's collapsed edge, its line and colour (top, right,
+    /// bottom, left; the widths are the cell style's): the widest one
+    /// painted along the side (the first on a tie), the top and left only
+    /// on the table's edge. The edges between cells come from different
+    /// boxes, so unlike a box's border they may differ; the view draws
+    /// them from [`TableNode::borders`].
     pub edges: [Edge; 4],
 }
 
@@ -86,6 +95,361 @@ pub struct TableCell {
 pub struct Edge {
     pub line: Line,
     pub color: Option<Rgba>,
+}
+
+/// One collapsed border edge on a table's grid (U08k8): what won its
+/// conflicts (CSS 2.1 §17.6.2.1, as Blink's `TableBorders::MergeBorders`
+/// resolves them: `table_borders.cc`), and the place of the box it came
+/// from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GridEdge {
+    /// px; 0 for `hidden`.
+    pub width: f32,
+    /// Its line, as the collapsing model draws it ([`collapsed_line`]):
+    /// [`Line::None`] where no box set it.
+    pub line: Line,
+    /// `None`: the page's border colour.
+    pub color: Option<Rgba>,
+    /// The order of the box that set it (Blink's `box_order`): the cells
+    /// in tree order, then the rows, the row groups and the table; 0 where
+    /// no box did. The lower one wins a tie for a junction.
+    pub order: u32,
+    /// Inside a spanning cell (Blink's `kDoNotFill`): no box fills it.
+    pub inner: bool,
+}
+
+impl GridEdge {
+    /// No box set it.
+    pub const NONE: GridEdge = GridEdge {
+        width: 0.0,
+        line: Line::None,
+        color: None,
+        order: 0,
+        inner: false,
+    };
+
+    /// Whether it draws (Blink's `CanPaint`): a width, and a line other
+    /// than `none` and `hidden`.
+    pub fn paints(&self) -> bool {
+        self.width > 0.0 && !matches!(self.line, Line::None | Line::Hidden)
+    }
+}
+
+/// A collapsed edge as Chromium paints it (U08k8; Blink's
+/// `TablePainter::PaintCollapsedBorders`, `table_painters.cc`:518): whole,
+/// as one side drawn on its own (`BoxBorderPainter::DrawBoxSide`, no
+/// miters), centred on its grid line, from one grid line across to the
+/// next, reaching into the junction at each end when it wins it and
+/// stopping short of it when it doesn't.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaintedEdge {
+    /// Along a row line (`true`) or a column line.
+    pub horizontal: bool,
+    /// Its grid line: a row line (0 is the table's top) or a column line
+    /// (0 is its left).
+    pub line: usize,
+    /// The column (horizontal) or row (vertical) it runs beside: from grid
+    /// line `along` to `along + 1`.
+    pub along: usize,
+    pub width: f32,
+    pub style: Line,
+    /// `None`: the page's border colour.
+    pub color: Option<Rgba>,
+    /// How far past its start and end grid lines it reaches, px: half its
+    /// junction's size across it, negative where it stops short
+    /// (`ComputeEdgeJoints`, `table_painters.cc`:243).
+    pub start: f32,
+    pub end: f32,
+}
+
+/// A table's collapsed borders (U08k8, U08k9): every edge of its grid,
+/// resolved, and the edges Chromium paints, in its order.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CollapsedBorders {
+    pub rows: usize,
+    pub columns: usize,
+    /// Row line `i` over column `c` at `i * columns + c`.
+    h: Vec<GridEdge>,
+    /// Column line `j` beside row `r` at `r * (columns + 1) + j`.
+    v: Vec<GridEdge>,
+    /// Each row group's rows (first, count), in drawing order: Chromium
+    /// paints a table's collapsed borders group by group.
+    sections: Vec<(usize, usize)>,
+    /// The painted edges, in paint order (the later over the earlier).
+    pub painted: Vec<PaintedEdge>,
+    /// The widest painted edge on each row line (`rows + 1`, from the
+    /// top) and column line (`columns + 1`, from the left).
+    pub row_lines: Vec<f32>,
+    pub column_lines: Vec<f32>,
+}
+
+impl CollapsedBorders {
+    fn new(rows: usize, columns: usize) -> CollapsedBorders {
+        CollapsedBorders {
+            rows,
+            columns,
+            h: vec![GridEdge::NONE; (rows + 1) * columns],
+            v: vec![GridEdge::NONE; rows * (columns + 1)],
+            ..Default::default()
+        }
+    }
+
+    /// The edge on row line `i` over column `c` ([`GridEdge::NONE`] off
+    /// the grid).
+    pub fn h(&self, i: usize, c: usize) -> GridEdge {
+        if i <= self.rows && c < self.columns {
+            self.h[i * self.columns + c]
+        } else {
+            GridEdge::NONE
+        }
+    }
+
+    /// The edge on column line `j` beside row `r` ([`GridEdge::NONE`] off
+    /// the grid).
+    pub fn v(&self, r: usize, j: usize) -> GridEdge {
+        if r < self.rows && j <= self.columns {
+            self.v[r * (self.columns + 1) + j]
+        } else {
+            GridEdge::NONE
+        }
+    }
+
+    /// `h` / `v` one step back (`None` before the first).
+    fn h_at(&self, i: Option<usize>, c: Option<usize>) -> GridEdge {
+        i.zip(c).map_or(GridEdge::NONE, |(i, c)| self.h(i, c))
+    }
+
+    fn v_at(&self, r: Option<usize>, j: usize) -> GridEdge {
+        r.map_or(GridEdge::NONE, |r| self.v(r, j))
+    }
+
+    /// `MergeBorders`: the box `st` over rows `r0 .. r0 + rs` and columns
+    /// `c0 .. c0 + cs` offers its four sides to the edges around it, then
+    /// (a spanning cell) closes the edges inside it.
+    #[allow(clippy::too_many_arguments)]
+    fn merge(
+        &mut self,
+        r0: usize,
+        c0: usize,
+        rs: usize,
+        cs: usize,
+        st: &Computed,
+        order: u32,
+        cell: bool,
+    ) {
+        let rs = rs.min(self.rows.saturating_sub(r0));
+        let cs = cs.min(self.columns.saturating_sub(c0));
+        if rs == 0 || cs == 0 {
+            return;
+        }
+        let side = |i: usize| {
+            let line = collapsed_line(st.border_lines[i]);
+            (line != Line::None).then_some(GridEdge {
+                width: st.border_width[i],
+                line,
+                color: st.border_colors[i],
+                order,
+                inner: false,
+            })
+        };
+        let cols = self.columns;
+        let offer = |e: &mut GridEdge, src: GridEdge| {
+            if more_specific(src, *e) {
+                *e = src;
+            }
+        };
+        if let Some(src) = side(0) {
+            for c in c0..c0 + cs {
+                offer(&mut self.h[r0 * cols + c], src);
+            }
+        }
+        if let Some(src) = side(2) {
+            for c in c0..c0 + cs {
+                offer(&mut self.h[(r0 + rs) * cols + c], src);
+            }
+        }
+        if let Some(src) = side(3) {
+            for r in r0..r0 + rs {
+                offer(&mut self.v[r * (cols + 1) + c0], src);
+            }
+        }
+        if let Some(src) = side(1) {
+            for r in r0..r0 + rs {
+                offer(&mut self.v[r * (cols + 1) + c0 + cs], src);
+            }
+        }
+        // `MarkInnerBordersAsDoNotFill`.
+        if cell && (rs > 1 || cs > 1) {
+            for r in r0..r0 + rs {
+                for j in c0 + 1..c0 + cs {
+                    let e = &mut self.v[r * (cols + 1) + j];
+                    e.inner |= e.order == 0;
+                }
+            }
+            for i in r0 + 1..r0 + rs {
+                for c in c0..c0 + cs {
+                    let e = &mut self.h[i * cols + c];
+                    e.inner |= e.order == 0;
+                }
+            }
+        }
+    }
+
+    /// The junction at the start of row line `i`'s edge over column `c`
+    /// (equally, the end of its edge over column `c - 1`, the end of
+    /// column line `c`'s edge beside row `i - 1` and the start of its
+    /// edge beside row `i`).
+    fn junction(&self, i: usize, c: usize) -> Joint {
+        joint(
+            self.h_at(Some(i), c.checked_sub(1)),
+            self.h(i, c),
+            self.v_at(i.checked_sub(1), c),
+            self.v(i, c),
+        )
+    }
+
+    /// The painted edges, in paint order, and the lines' widths.
+    fn finish(&mut self) {
+        let (rows, cols) = (self.rows, self.columns);
+        let paints = |e: GridEdge| if e.paints() { e.width } else { 0.0 };
+        self.row_lines = (0..=rows)
+            .map(|i| (0..cols).map(|c| paints(self.h(i, c))).fold(0.0, f32::max))
+            .collect();
+        self.column_lines = (0..=cols)
+            .map(|j| (0..rows).map(|r| paints(self.v(r, j))).fold(0.0, f32::max))
+            .collect();
+        // Group by group; each group's edges row by row, the column line
+        // before the row line at each column (the edge index order,
+        // `table_borders.h`), its last row line too, which the next group
+        // doesn't paint again (`previous_painted_row_index`).
+        let mut out = Vec::new();
+        let mut last: Option<usize> = None;
+        for &(first, count) in &self.sections {
+            for r in first..=first + count {
+                for j in 0..=cols {
+                    if r < first + count {
+                        let e = self.v(r, j);
+                        if e.paints() {
+                            let (s, t) = (self.junction(r, j), self.junction(r + 1, j));
+                            out.push(PaintedEdge {
+                                horizontal: false,
+                                line: j,
+                                along: r,
+                                width: e.width,
+                                style: e.line,
+                                color: e.color,
+                                start: reach(s.hv != 1 && s.v != 1, s.height),
+                                end: reach(t.hv != 1 && t.v != -1, t.height),
+                            });
+                        }
+                    }
+                    if j < cols && last != Some(r) {
+                        let e = self.h(r, j);
+                        if e.paints() {
+                            let (s, t) = (self.junction(r, j), self.junction(r, j + 1));
+                            out.push(PaintedEdge {
+                                horizontal: true,
+                                line: r,
+                                along: j,
+                                width: e.width,
+                                style: e.line,
+                                color: e.color,
+                                start: reach(s.hv != -1 && s.h != 1, s.width),
+                                end: reach(t.hv != -1 && t.h != -1, t.width),
+                            });
+                        }
+                    }
+                }
+            }
+            last = Some(first + count);
+        }
+        self.painted = out;
+    }
+}
+
+/// Half a junction's size, outward when the edge wins it.
+fn reach(wins: bool, size: f32) -> f32 {
+    if wins { size / 2.0 } else { -size / 2.0 }
+}
+
+/// `IsSourceMoreSpecificThanEdge` (`table_borders.cc`:13): whether `src`
+/// takes the edge `edge` holds. Nothing takes an edge inside a spanning
+/// cell; `hidden` takes any other and keeps it (CSS 2.1 §17.6.2.1 rule
+/// 1); else the wider wins, then the higher-ranked line, and a tie stays
+/// with the box that came first.
+fn more_specific(src: GridEdge, edge: GridEdge) -> bool {
+    if edge.inner {
+        return false;
+    }
+    if edge.order == 0 || src.line == Line::Hidden {
+        return true;
+    }
+    if edge.line == Line::Hidden {
+        return false;
+    }
+    if src.width != edge.width {
+        return src.width > edge.width;
+    }
+    line_rank(src.line) > line_rank(edge.line)
+}
+
+/// `TableCollapsedEdge::CompareForPaint` (`table_painters.cc`:116): 1 when
+/// `a` gets a junction before `b`, -1 when `b` does, 0 on a tie (both get
+/// it). An edge that paints beats one that doesn't; then the wider, then
+/// the higher-ranked line, then the box that came first.
+fn paint_rank(a: GridEdge, b: GridEdge) -> i8 {
+    match (a.paints(), b.paints()) {
+        (false, false) => 0,
+        (false, true) => -1,
+        (true, false) => 1,
+        (true, true) if a.width != b.width => {
+            if a.width > b.width {
+                1
+            } else {
+                -1
+            }
+        }
+        (true, true) if a.line == b.line => match a.order.cmp(&b.order) {
+            std::cmp::Ordering::Less => 1,
+            std::cmp::Ordering::Greater => -1,
+            std::cmp::Ordering::Equal => 0,
+        },
+        (true, true) => {
+            if line_rank(a.line) > line_rank(b.line) {
+                1
+            } else {
+                -1
+            }
+        }
+    }
+}
+
+/// A junction (`ComputeEdgeJoints`, `table_painters.cc`:243): its height
+/// is the width of the horizontal edge that wins it between the one
+/// `before` it and the one `after` (`h`), its width that of the vertical
+/// edge that wins it between the one `over` it and the one `under` (`v`);
+/// `hv` sets those two winners against each other.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Joint {
+    height: f32,
+    width: f32,
+    h: i8,
+    v: i8,
+    hv: i8,
+}
+
+fn joint(before: GridEdge, after: GridEdge, over: GridEdge, under: GridEdge) -> Joint {
+    let h = paint_rank(before, after);
+    let v = paint_rank(over, under);
+    let across = if h == 1 { before } else { after };
+    let down = if v == 1 { over } else { under };
+    Joint {
+        height: across.width,
+        width: down.width,
+        h,
+        v,
+        hv: paint_rank(across, down),
+    }
 }
 
 /// The most columns a cell spans, and a table may have (as HTML's
@@ -1538,7 +1902,7 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
     }
     // Place the cells: a slot taken by a cell spanning down from above is
     // skipped; a row span stops at its group's end. Each slot remembers
-    // the cell owning it, for the borders. Rows past MAX_TABLE_SLOTS slots
+    // the cell owning it. Rows past MAX_TABLE_SLOTS slots
     // are left out (a hostile table can't make the grid huge).
     let mut owners: Vec<Vec<Option<(usize, usize)>>> = Vec::new();
     let mut placed: Vec<Vec<(usize, Raw)>> = Vec::new();
@@ -1590,117 +1954,86 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
     let n = placed.len();
     rows.truncate(n);
     group_of.truncate(n);
-    let owner = |r: usize, c: usize| -> Option<(usize, usize)> {
-        owners.get(r).and_then(|row| row.get(c)).copied().flatten()
-    };
-    // Candidates: (width, line rank, origin rank, position rank).
-    #[derive(Clone, Copy)]
-    struct Side {
-        width: f32,
-        line: Line,
-        color: Option<Rgba>,
-        origin: u8,
-        position: u8,
-    }
-    fn side(st: &Computed, i: usize, origin: u8, position: u8) -> Side {
-        Side {
-            width: st.border_width[i],
-            line: collapsed_line(st.border_lines[i]),
-            color: st.border_colors[i],
-            origin,
-            position,
+    // The collapsed borders on the grid (U08k8, U08k9), merged as Blink's
+    // `TableBorders::ComputeTableBorders` merges them (`table_borders.cc`):
+    // the cells in tree order, then the rows, the row groups and the
+    // table, each edge kept by the first box nothing after it beats.
+    let mut grid = CollapsedBorders::new(n, columns);
+    let mut order = 0u32;
+    for (r, cells) in placed.iter().enumerate() {
+        for (col, raw) in cells {
+            order += 1;
+            grid.merge(r, *col, raw.rowspan, raw.colspan, &raw.own, order, true);
         }
     }
-    fn wins(a: Side, b: Side) -> bool {
-        (a.width, line_rank(a.line), a.origin, a.position)
-            > (b.width, line_rank(b.line), b.origin, b.position)
+    for (r, (_, rs, _)) in rows.iter().enumerate() {
+        order += 1;
+        grid.merge(r, 0, 1, columns, rs, order, false);
     }
-    fn best(sides: impl IntoIterator<Item = Side>) -> Option<Side> {
-        sides
-            .into_iter()
-            .filter(|s| s.width > 0.0 && s.line != Line::None)
-            .reduce(|a, b| if wins(b, a) { b } else { a })
+    let mut r = 0;
+    while r < n {
+        let g = group_of[r];
+        let end = r + (r..n).take_while(|i| group_of[*i] == g).count();
+        // A bare `<tr>` is its own group, its style the row's.
+        if groups[g].0 != "tr" {
+            order += 1;
+            grid.merge(r, 0, end - r, columns, &rows[r].0, order, false);
+        }
+        grid.sections.push((r, end - r));
+        r = end;
     }
-    const CELL: u8 = 3;
-    const ROW: u8 = 2;
-    const GROUP: u8 = 1;
-    const TABLE: u8 = 0;
-    let mut out_rows: Vec<TableRow> = (0..n).map(|_| TableRow { cells: Vec::new() }).collect();
-    for r in 0..n {
-        let (gs, rs, _) = &rows[r];
-        for i in 0..placed[r].len() {
-            let (col, raw) = &placed[r][i];
-            let (col, span) = (*col, raw.colspan);
-            let last_row = r + raw.rowspan - 1;
-            // The cells beyond each edge (by slot).
-            let below: Vec<Side> = (col..col + span)
-                .filter_map(|c| owner(last_row + 1, c).filter(|_| last_row + 1 < n))
-                .map(|(rr, ii)| side(&placed[rr][ii].1.own, 0, CELL, 0))
-                .collect();
-            let right: Vec<Side> = (r..=last_row)
-                .filter_map(|rr| owner(rr, col + span))
-                .map(|(rr, ii)| side(&placed[rr][ii].1.own, 3, CELL, 0))
-                .collect();
-            let (last_gs, last_rs, _) = &rows[last_row];
-            let top_edge = r == 0;
-            let bottom_edge = last_row + 1 == n;
-            let left_edge = col == 0;
-            let right_edge = col + span >= columns;
-            let mut bottom = vec![side(&raw.own, 2, CELL, 1), side(last_rs, 2, ROW, 1)];
-            bottom.extend(below);
-            if !bottom_edge {
-                bottom.push(side(&rows[last_row + 1].1, 0, ROW, 0));
-            }
-            if bottom_edge || group_of[last_row + 1] != group_of[last_row] {
-                bottom.push(side(last_gs, 2, GROUP, 1));
-            }
-            if bottom_edge {
-                bottom.push(side(&st, 2, TABLE, 1));
-            }
-            let mut rgt = vec![side(&raw.own, 1, CELL, 1)];
-            rgt.extend(right);
-            if right_edge {
-                rgt.push(side(rs, 1, ROW, 1));
-                rgt.push(side(gs, 1, GROUP, 1));
-                rgt.push(side(&st, 1, TABLE, 1));
-            }
-            let top = top_edge.then(|| {
-                best([
-                    side(&raw.own, 0, CELL, 1),
-                    side(rs, 0, ROW, 1),
-                    side(gs, 0, GROUP, 1),
-                    side(&st, 0, TABLE, 1),
-                ])
-            });
-            let left = left_edge.then(|| {
-                best([
-                    side(&raw.own, 3, CELL, 1),
-                    side(rs, 3, ROW, 1),
-                    side(gs, 3, GROUP, 1),
-                    side(&st, 3, TABLE, 1),
-                ])
-            });
-            let edges = [top.flatten(), best(rgt), best(bottom), left.flatten()];
-            let lines = edges.map(|e| {
-                e.map_or(
+    grid.merge(0, 0, n, columns, &st, order + 1, false);
+    grid.finish();
+    let none = Edge {
+        line: Line::None,
+        color: None,
+    };
+    // A side's widest painted edge (the first on a tie): the cell's
+    // border there, as Blink's `GetCellBorders` takes the widest along a
+    // side (the whole width here: a cell owns its right and bottom edges,
+    // and its top and left on the table's edge).
+    let widest = |edges: &mut dyn Iterator<Item = GridEdge>| -> (f32, Edge) {
+        edges.filter(|e| e.paints()).fold((0.0, none), |best, e| {
+            if e.width > best.0 {
+                (
+                    e.width,
                     Edge {
-                        line: Line::None,
-                        color: None,
-                    },
-                    |e| Edge {
                         line: e.line,
                         color: e.color,
                     },
                 )
-            });
+            } else {
+                best
+            }
+        })
+    };
+    let mut out_rows: Vec<TableRow> = (0..n).map(|_| TableRow { cells: Vec::new() }).collect();
+    for r in 0..n {
+        let (gs, rs, _) = &rows[r];
+        for (col, raw) in &placed[r] {
+            let (col, span) = (*col, raw.colspan);
+            let last_row = (r + raw.rowspan).min(n) - 1;
+            let mut sides = [
+                widest(&mut (col..col + span).map(|c| grid.h(r, c))),
+                widest(&mut (r..=last_row).map(|rr| grid.v(rr, col + span))),
+                widest(&mut (col..col + span).map(|c| grid.h(last_row + 1, c))),
+                widest(&mut (r..=last_row).map(|rr| grid.v(rr, col))),
+            ];
+            if r > 0 {
+                sides[0] = (0.0, none);
+            }
+            if col > 0 {
+                sides[3] = (0.0, none);
+            }
+            let lines = sides.map(|s| s.1);
             let mut cell = raw.cell.clone();
             let s = &mut cell.style;
-            // Each side is its collapsed edge's (drawn as the cell's own
-            // border when the edges agree, else as strips: see `edges`).
-            for (k, e) in edges.iter().enumerate() {
-                s.border_width[k] = e.map_or(0.0, |e| e.width);
-                s.border_lines[k] = lines[k].line;
-                s.border_colors[k] = lines[k].color;
+            // Each side is its collapsed edge's: its width lays the cell
+            // out; the table's layer draws the edges ([`TableNode::borders`]).
+            for (k, (w, e)) in sides.iter().enumerate() {
+                s.border_width[k] = *w;
+                s.border_lines[k] = e.line;
+                s.border_colors[k] = e.color;
             }
             s.radius = [Px::Px(0.0); 4];
             if s.background.is_none() {
@@ -1752,13 +2085,15 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
         style: st,
         columns,
         rows: out_rows,
+        borders: Arc::new(grid),
     }
 }
 
 /// A collapsed border's style rank (CSS 2.1 §17.6.2.1: "double, solid,
 /// dashed, dotted, ridge, outset, groove, and the lowest: inset"): among
 /// equally wide edges the higher rank wins. A table's own edges never
-/// meet `inset` / `outset` here: [`collapsed_line`] maps them first.
+/// meet `inset` / `outset` here: [`collapsed_line`] maps them first; nor
+/// `hidden`, which wins or loses before any rank counts (U08k9).
 pub(crate) fn line_rank(l: Line) -> u8 {
     match l {
         Line::Double => 8,
@@ -1769,7 +2104,7 @@ pub(crate) fn line_rank(l: Line) -> u8 {
         Line::Outset => 3,
         Line::Groove => 2,
         Line::Inset => 1,
-        Line::None => 0,
+        Line::None | Line::Hidden => 0,
     }
 }
 
@@ -2577,6 +2912,243 @@ mod tests {
         let t = tree("<table><tr><td style=\"border:8px inset red\">a</td><td>b</td></tr></table>");
         let a = &table_of(&t).rows[0].cells[0].cell.style;
         assert_eq!(a.border_lines, [Line::Ridge; 4]);
+    }
+
+    /// The painted edge on grid line `line` beside `along`, and its place in
+    /// the paint order (U08k8).
+    fn painted(t: &TableNode, horizontal: bool, line: usize, along: usize) -> (usize, PaintedEdge) {
+        let b = &t.borders;
+        b.painted
+            .iter()
+            .copied()
+            .enumerate()
+            .find(|(_, e)| e.horizontal == horizontal && e.line == line && e.along == along)
+            .unwrap_or_else(|| panic!("no edge ({horizontal}, {line}, {along}): {:?}", b.painted))
+    }
+
+    fn rgb(c: u32) -> Option<Rgba> {
+        Some([(c >> 16) as u8, (c >> 8) as u8, c as u8, 255])
+    }
+
+    /// U08k8: Chromium paints each collapsed edge whole, in its order (each
+    /// row's column line before its row line, column by column), reaching
+    /// half its junction's size into each junction it wins and stopping
+    /// half short of each it loses. A lone cell's four alike edges (its
+    /// `j11` shot): each wins both its corners, so the order decides them:
+    /// the top over the left, the right over the top, the bottom over both.
+    #[test]
+    fn collapsed_edges_paint_whole_in_chromiums_order() {
+        let t = tree(
+            "<table><tr><td style=\"border:8px solid;border-color:#f00 #0a0 #00f #f80\">a</td></tr></table>",
+        );
+        let tb = table_of(&t);
+        let e = |horizontal, line, color| PaintedEdge {
+            horizontal,
+            line,
+            along: 0,
+            width: 8.0,
+            style: Line::Solid,
+            color: rgb(color),
+            start: 4.0,
+            end: 4.0,
+        };
+        assert_eq!(
+            tb.borders.painted,
+            vec![
+                e(false, 0, 0xff8800),
+                e(true, 0, 0xff0000),
+                e(false, 1, 0x00aa00),
+                e(true, 1, 0x0000ff),
+            ]
+        );
+        assert_eq!(tb.borders.row_lines, vec![8.0, 8.0]);
+        assert_eq!(tb.borders.column_lines, vec![8.0, 8.0]);
+        // The cell lays out with the whole of its four edges.
+        assert_eq!(tb.rows[0].cells[0].cell.style.border_width, [8.0; 4]);
+
+        // Four double cells (`j05`): a tie goes to the box that came first,
+        // in the conflicts and at the junctions. The middle junction is the
+        // top-left cell's: its bottom and right edges cross there whole
+        // (a "#"); the others stop short of it.
+        let t = tree(
+            "<table><tr><td style=\"border:9px double #f00\">a</td><td style=\"border:9px double #0a0\">b</td></tr>\
+             <tr><td style=\"border:9px double #00f\">c</td><td style=\"border:9px double #f80\">d</td></tr></table>",
+        );
+        let tb = table_of(&t);
+        let b = &tb.borders;
+        assert_eq!(
+            [
+                b.h(1, 0).order,
+                b.h(1, 1).order,
+                b.v(0, 1).order,
+                b.v(1, 1).order
+            ],
+            [1, 2, 1, 3]
+        );
+        let (h10, h11, v01, v11) = (
+            painted(tb, true, 1, 0).1,
+            painted(tb, true, 1, 1).1,
+            painted(tb, false, 1, 0).1,
+            painted(tb, false, 1, 1).1,
+        );
+        assert_eq!((h10.color, h10.end), (rgb(0xff0000), 4.5));
+        assert_eq!((v01.color, v01.end), (rgb(0xff0000), 4.5));
+        assert_eq!((h11.color, h11.start), (rgb(0x00aa00), -4.5));
+        assert_eq!((v11.color, v11.start), (rgb(0x0000ff), -4.5));
+        assert!(painted(tb, false, 1, 0).0 < painted(tb, true, 1, 0).0);
+
+        // Unequal widths (`j14`): the table's 8 px edge wins each junction
+        // with the cells' 2 px one; the inner edge stops half the 8 px
+        // short of the table's line at each end, the table's top runs into
+        // the junction by half the inner edge's 2 px.
+        let t = tree(
+            "<table style=\"border:8px solid #f00\"><tr><td style=\"border:2px solid #00f\">a</td>\
+             <td style=\"border:2px solid #00f\">b</td></tr></table>",
+        );
+        let tb = table_of(&t);
+        let inner = painted(tb, false, 1, 0).1;
+        assert_eq!((inner.width, inner.start, inner.end), (2.0, -4.0, -4.0));
+        assert_eq!(painted(tb, true, 0, 0).1.end, 1.0);
+        assert_eq!(painted(tb, true, 0, 1).1.start, 1.0);
+        assert_eq!(tb.borders.column_lines, vec![8.0, 2.0, 8.0]);
+
+        // A junction no row line crosses (`ask-preview-double-3d`'s last
+        // table): the double edge ends on the bottom line's centre, half
+        // the line's 8 px above the table's bottom, not at its bottom.
+        let t = tree(
+            "<table><tr><td style=\"border-right:6px double #f00\">a</td><td>b</td>\
+             <td style=\"border-bottom:8px solid #00f\">c</td></tr></table>",
+        );
+        let tb = table_of(&t);
+        let d = painted(tb, false, 1, 0).1;
+        assert_eq!((d.start, d.end), (0.0, 0.0));
+        assert_eq!(tb.borders.row_lines, vec![0.0, 8.0]);
+        assert_eq!(painted(tb, true, 1, 2).1.start, 0.0);
+    }
+
+    /// U08k8: a table paints its collapsed borders row group by row group
+    /// (`j21`); the line between two groups is the first group's, painted
+    /// before any of the next group's edges, and only once. An edge inside
+    /// a spanning cell is no box's (Blink's `kDoNotFill`).
+    #[test]
+    fn collapsed_borders_paint_group_by_group_and_skip_spans() {
+        let t = tree(
+            "<table><thead style=\"border:6px solid #f00\"><tr><td style=\"border:2px solid #000\">a</td>\
+             <td style=\"border:2px solid #000\">b</td></tr></thead><tbody style=\"border:4px solid #00f\">\
+             <tr style=\"border:8px solid #0a0\"><td style=\"border:2px solid #000\">c</td>\
+             <td style=\"border:2px solid #000\">d</td></tr></tbody></table>",
+        );
+        let tb = table_of(&t);
+        let b = &tb.borders;
+        // The row's 8 px beats the groups' 6 and 4 on the line between them.
+        assert_eq!((b.h(1, 0).width, b.h(1, 0).color), (8.0, rgb(0x00aa00)));
+        assert_eq!(b.row_lines, vec![6.0, 8.0, 8.0]);
+        let between = b
+            .painted
+            .iter()
+            .filter(|e| e.horizontal && e.line == 1)
+            .count();
+        assert_eq!(between, 2);
+        // The thead's last line before the tbody's first edge.
+        assert!(painted(tb, true, 1, 1).0 < painted(tb, false, 0, 1).0);
+        // The thead's own edges come first.
+        assert_eq!(painted(tb, false, 0, 0).0, 0);
+
+        let t = tree(
+            "<table><tr style=\"border-bottom:4px solid #f00\"><td rowspan=\"2\">a</td><td>b</td></tr>\
+             <tr><td>c</td></tr></table>",
+        );
+        let b = &table_of(&t).borders;
+        assert!(b.h(1, 0).inner && !b.h(1, 0).paints(), "{:?}", b.h(1, 0));
+        assert_eq!((b.h(1, 1).width, b.h(1, 1).color), (4.0, rgb(0xff0000)));
+        assert!(
+            !b.painted
+                .iter()
+                .any(|e| e.horizontal && e.line == 1 && e.along == 0)
+        );
+        // A spanning cell's side is the widest edge along it, the first on a
+        // tie (its width lays the cell out).
+        let t = tree(
+            "<table><tr><td colspan=\"2\">a</td></tr><tr><td style=\"border-top:4px solid #f00\">b</td>\
+             <td style=\"border-top:4px solid #00f\">c</td></tr></table>",
+        );
+        let a = &table_of(&t).rows[0].cells[0];
+        assert_eq!(a.cell.style.border_width[2], 4.0);
+        assert_eq!(a.edges[2].color, rgb(0xff0000));
+    }
+
+    /// U08k9: a `hidden` side wins every collapsed conflict at its edge
+    /// (CSS 2.1 §17.6.2.1 rule 1), against each style and any width, before
+    /// or after the other box, and the edge draws nothing: the cells beside
+    /// it lay out without it (`j15` .. `j18`).
+    #[test]
+    fn hidden_wins_every_collapsed_conflict_at_its_edge() {
+        let none = Edge {
+            line: Line::None,
+            color: None,
+        };
+        for s in [
+            "solid", "dashed", "dotted", "double", "ridge", "groove", "inset", "outset",
+        ] {
+            for raw in [
+                format!(
+                    "<table><tr><td style=\"border:8px {s} red\">a</td><td style=\"border-left:hidden\">b</td></tr></table>"
+                ),
+                format!(
+                    "<table><tr><td style=\"border-right:hidden\">a</td><td style=\"border:8px {s} red\">b</td></tr></table>"
+                ),
+            ] {
+                let t = tree(&raw);
+                let tb = table_of(&t);
+                let b = &tb.borders;
+                assert_eq!(b.v(0, 1).line, Line::Hidden, "{raw}");
+                assert!(!b.v(0, 1).paints(), "{raw}");
+                assert!(
+                    !b.painted.iter().any(|e| !e.horizontal && e.line == 1),
+                    "{raw}: {:?}",
+                    b.painted
+                );
+                assert_eq!(b.column_lines[1], 0.0, "{raw}");
+                let (a, c) = (&tb.rows[0].cells[0], &tb.rows[0].cells[1]);
+                assert_eq!(
+                    (a.edges[1], a.cell.style.border_width[1]),
+                    (none, 0.0),
+                    "{raw}"
+                );
+                assert_eq!(c.cell.style.border_width[3], 0.0, "{raw}");
+            }
+        }
+        // A hidden table border hides the table's outer edges, whatever the
+        // cells say; the inner one stays (`j17`).
+        let t = tree(
+            "<table style=\"border:2px hidden\"><tr><td style=\"border:6px solid #f00\">a</td>\
+             <td style=\"border:6px solid #00f\">b</td></tr></table>",
+        );
+        let tb = table_of(&t);
+        assert_eq!(tb.borders.painted.len(), 1, "{:?}", tb.borders.painted);
+        let inner = painted(tb, false, 1, 0).1;
+        assert_eq!((inner.width, inner.color), (6.0, rgb(0xff0000)));
+        assert_eq!(tb.borders.row_lines, vec![0.0, 0.0]);
+        assert_eq!(tb.borders.column_lines, vec![0.0, 6.0, 0.0]);
+        assert_eq!(
+            tb.rows[0].cells[0].cell.style.border_width,
+            [0.0, 6.0, 0.0, 0.0]
+        );
+        // From a row, too.
+        let t = tree(
+            "<table><tr style=\"border-bottom:hidden\"><td style=\"border:8px solid #f00\">a</td></tr></table>",
+        );
+        assert_eq!(table_of(&t).borders.h(1, 0).line, Line::Hidden);
+        // Beside a hidden edge, the junction has no width: the narrow top
+        // ends and the wide one starts on the column line (`j15`).
+        let t = tree(
+            "<table><tr><td style=\"border:2px solid #000;border-right:hidden\">a</td>\
+             <td style=\"border:8px solid #f00\">b</td></tr></table>",
+        );
+        let tb = table_of(&t);
+        assert_eq!(painted(tb, true, 0, 0).1.end, 0.0);
+        assert_eq!(painted(tb, true, 0, 1).1.start, 0.0);
+        assert_eq!(tb.borders.row_lines, vec![8.0, 8.0]);
     }
 
     #[test]

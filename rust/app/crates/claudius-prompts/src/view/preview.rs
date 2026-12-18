@@ -26,6 +26,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{
@@ -42,17 +43,17 @@ use super::preview_scroll::ExtentProbe;
 use super::preview_select::{Group, SelectDoc};
 use super::preview_table::{TableLayout, cell_flex, measure_table, table_width};
 use super::style::{Colors, h};
-use crate::preview_border::{BoxBorder, Mark, Shape, Side, Tone, marks_at};
+use crate::preview_border::{BoxBorder, LEFT, Mark, Shape, Side, TOP, Tone, marks_at};
 use crate::preview_css::{
     Align, Computed, Direction, Display, Justify, Line, Px, PxSize, ResolvedLineHeight, Rgba, Text,
     TextAlign as CssAlign,
 };
 use crate::preview_html::{safe_link, sanitize};
 use crate::preview_layout::{
-    BoxNode, FontMetrics, FontSpec, ImageNode, Inline, LineBox, MARKER_TAG, Marker, Natural, Node,
-    Para, Run, SizeSpec, SvgNode, Symbol, TableCell, TableNode, atom_depth, box_first_line, build,
-    content_top, img_box, inline_box, is_simple, line_px_for, para_first_line, para_line_px,
-    para_sizes, snap_line,
+    BoxNode, CollapsedBorders, FontMetrics, FontSpec, ImageNode, Inline, LineBox, MARKER_TAG,
+    Marker, Natural, Node, PaintedEdge, Para, Run, SizeSpec, SvgNode, Symbol, TableCell, TableNode,
+    atom_depth, box_first_line, build, content_top, img_box, inline_box, is_simple, line_px_for,
+    para_first_line, para_line_px, para_sizes, snap_line,
 };
 use crate::preview_svg::{raster_size, rasterize};
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
@@ -522,10 +523,27 @@ impl HtmlPreview {
         cur.table += 1;
         let layout = self.tables.get(n).cloned().unwrap_or_default();
         let (width, min) = table_width(t, &layout);
+        // Each cell's border box as laid out this frame, in row order, for
+        // the collapsed borders' layer (U08k8).
+        let slots: Vec<usize> = t
+            .rows
+            .iter()
+            .scan(0, |n, r| {
+                let first = *n;
+                *n += r.cells.len();
+                Some(first)
+            })
+            .collect();
+        let boxes: CellBoxes =
+            Rc::new(RefCell::new(vec![
+                None;
+                t.rows.iter().map(|r| r.cells.len()).sum()
+            ]));
         let rows: Vec<AnyElement> = t
             .rows
             .iter()
-            .map(|r| {
+            .zip(&slots)
+            .map(|(r, first)| {
                 // A row is one participant (U08i): `Selection.toString()`
                 // puts a tab between its cells.
                 let own = cur.group.is_none();
@@ -548,7 +566,7 @@ impl HtmlPreview {
                             (0, false) => "\n",
                             _ => "\t",
                         };
-                        self.cell(c, &layout, cur, border)
+                        self.cell(c, &layout, cur, border, (&boxes, first + i))
                     })
                     .collect();
                 cur.group = outer;
@@ -579,10 +597,18 @@ impl HtmlPreview {
         }
         el.debug_selector(move || format!("ask-preview-table-{n}"))
             .children(rows)
+            .child(collapsed_borders(t, boxes, border, n))
             .into_any_element()
     }
 
-    fn cell(&self, c: &TableCell, l: &TableLayout, cur: &mut Cursor, border: Hsla) -> AnyElement {
+    fn cell(
+        &self,
+        c: &TableCell,
+        l: &TableLayout,
+        cur: &mut Cursor,
+        border: Hsla,
+        probe: (&CellBoxes, usize),
+    ) -> AnyElement {
         let k = cur.cells;
         cur.cells += 1;
         let f = cell_flex(l, c.col, c.colspan);
@@ -631,53 +657,30 @@ impl HtmlPreview {
             // cells inherit).
             s.justify_content = Some(JustifyContent::Center);
         }
-        // Edges that differ (they come from different boxes) draw as strips
-        // over the cell's (transparent) border, and so do double and 3-D
-        // ones (U08k3): Chromium paints each collapsed edge on its own
-        // (`DrawLineForBoxSide` with no miters), so they never miter.
+        // The table's layer draws the collapsed edges (U08k8); the cell's
+        // border only lays them out, and its box is measured for the layer.
         let w = st.border_width;
-        let drawn: Vec<usize> = (0..4).filter(|i| w[*i] > 0.0).collect();
-        let uniform = drawn.windows(2).all(|p| c.edges[p[0]] == c.edges[p[1]])
-            && !drawn
-                .iter()
-                .any(|i| c.edges[*i].line == Line::Double || c.edges[*i].line.is_3d());
-        let mut strips = Vec::new();
-        // Alike edges are the cell's own border (dotted: drawn, U08k).
-        let edge = uniform
-            .then(|| border_canvas(st, border, format!("ask-preview-cell-{k}-border")))
-            .flatten();
-        if !uniform {
+        if w.iter().any(|w| *w > 0.0) {
             el.style().border_color = Some(gpui_kit::transparent_black());
-            for i in drawn {
-                let e = c.edges[i];
-                let paint = e.color.map(color).unwrap_or(border);
-                let mut strip = div().absolute();
-                strip = match i {
-                    0 => strip
-                        .top(px(-w[0]))
-                        .left(px(-w[3]))
-                        .right(px(-w[1]))
-                        .h(px(w[0])),
-                    2 => strip
-                        .bottom(px(-w[2]))
-                        .left(px(-w[3]))
-                        .right(px(-w[1]))
-                        .h(px(w[2])),
-                    1 => strip.top_0().bottom_0().right(px(-w[1])).w(px(w[1])),
-                    _ => strip.top_0().bottom_0().left(px(-w[3])).w(px(w[3])),
-                };
-                strip = if e.line == Line::Solid {
-                    strip.bg(paint)
-                } else {
-                    strip.child(styled_edge(i, w[i], paint, e.line))
-                };
-                strips.push(strip.debug_selector(move || format!("ask-preview-cell-{k}-edge-{i}")));
-            }
         }
+        let (boxes, slot) = probe;
+        let boxes = boxes.clone();
+        let measure = gpui_kit::canvas(
+            move |bounds, _, _| {
+                if let Some(b) = boxes.borrow_mut().get_mut(slot) {
+                    *b = Some(bounds);
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top(px(-w[0]))
+        .right(px(-w[1]))
+        .bottom(px(-w[2]))
+        .left(px(-w[3]));
         el.debug_selector(move || format!("ask-preview-cell-{k}"))
             .children(children)
-            .children(strips)
-            .children(edge)
+            .child(measure)
             .into_any_element()
     }
 
@@ -1660,23 +1663,175 @@ fn border_marks(sides: [Side<Hsla>; 4], radii: [f32; 4]) -> impl IntoElement {
     .size_full()
 }
 
-/// One collapsed table edge drawn dotted (U08k), dashed (U08k1), double or
-/// 3-D (U08k3): its strip painted as a box with that one side (no miters,
-/// as Chromium paints a collapsed edge).
-fn styled_edge(side: usize, width: f32, paint: Hsla, line: Line) -> impl IntoElement {
-    let none = Side {
-        width: 0.0,
-        line: Line::None,
-        color: paint,
-        alpha: paint.a,
+/// Each table cell's border box as last laid out (window px), in row
+/// order (U08k8).
+type CellBoxes = Rc<RefCell<Vec<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>>;
+
+/// A table's collapsed borders (U08k8): one layer over its rows that paints
+/// every edge as Chromium does (`TablePainter::PaintCollapsedBorders`,
+/// `table_painters.cc`:518), after all the cells' backgrounds, edge by edge
+/// in its order ([`CollapsedBorders::painted`]), each a side drawn on its
+/// own ([`marks_at`]: Blink's `DrawBoxSide` draws a row line's edge as a
+/// top side, a column line's as a left one), its grid lines placed from
+/// the cells' boxes ([`grid_lines`], [`centres`]).
+fn collapsed_borders(t: &TableNode, boxes: CellBoxes, page_border: Hsla, n: usize) -> AnyElement {
+    let borders: Arc<CollapsedBorders> = t.borders.clone();
+    let cells: Vec<(usize, usize, usize)> = t
+        .rows
+        .iter()
+        .enumerate()
+        .flat_map(|(r, row)| row.cells.iter().map(move |c| (r, c.col, c.colspan)))
+        .collect();
+    let layer = gpui_kit::canvas(
+        |_, _, _| {},
+        move |_, (), window, _| {
+            let lines = grid_lines(&cells, &boxes.borrow(), borders.rows, borders.columns);
+            let Some((xs, ys)) = lines else { return };
+            let xs = centres(&xs, &borders.column_lines);
+            let ys = centres(&ys, &borders.row_lines);
+            let scale = window.scale_factor();
+            for e in &borders.painted {
+                let Some([x0, y0, x1, y1]) = edge_rect(e, &xs, &ys) else {
+                    continue;
+                };
+                let paint = e.color.map(color).unwrap_or(page_border);
+                let none = Side {
+                    width: 0.0,
+                    line: Line::None,
+                    color: paint,
+                    alpha: paint.a,
+                };
+                let mut sides = [none; 4];
+                let (side, thickness) = if e.horizontal {
+                    (TOP, y1 - y0)
+                } else {
+                    (LEFT, x1 - x0)
+                };
+                sides[side] = Side {
+                    width: thickness,
+                    line: e.style,
+                    ..none
+                };
+                let b = BoxBorder {
+                    size: [x1 - x0, y1 - y0],
+                    sides,
+                    radii: [0.0; 4],
+                };
+                let origin = gpui_kit::point(px(x0), px(y0));
+                paint_marks(&marks_at(&b, scale), origin, window);
+            }
+        },
+    )
+    .size_full();
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .debug_selector(move || format!("ask-preview-table-{n}-borders"))
+        .child(layer)
+        .into_any_element()
+}
+
+/// The grid lines of a table laid out as `boxes` (each of `cells`' border
+/// box: its row, first column and span), window px: the column lines
+/// (`columns + 1`) from the cells' left and right edges, the row lines
+/// (`rows + 1`) from their tops and bottoms. A column line no cell edge
+/// marks (inside every row's spanning cell) is placed evenly between its
+/// neighbours, an empty row's lines where the rows around it put them.
+/// `None` before the cells are laid out.
+fn grid_lines(
+    cells: &[(usize, usize, usize)],
+    boxes: &[Option<gpui_kit::Bounds<gpui_kit::Pixels>>],
+    rows: usize,
+    columns: usize,
+) -> Option<(Vec<f32>, Vec<f32>)> {
+    let mut xs: Vec<Option<f32>> = vec![None; columns + 1];
+    let mut ys: Vec<Option<f32>> = vec![None; rows + 1];
+    for (&(r, c, span), b) in cells.iter().zip(boxes) {
+        let Some(b) = b else { continue };
+        let (x0, y0) = (f32::from(b.origin.x), f32::from(b.origin.y));
+        let (x1, y1) = (x0 + f32::from(b.size.width), y0 + f32::from(b.size.height));
+        if let Some(x) = xs.get_mut(c) {
+            x.get_or_insert(x0);
+        }
+        if let Some(x) = xs.get_mut((c + span).min(columns)) {
+            x.get_or_insert(x1);
+        }
+        if let Some(y) = ys.get_mut(r) {
+            y.get_or_insert(y0);
+        }
+        if let Some(y) = ys.get_mut(r + 1) {
+            y.get_or_insert(y1);
+        }
+    }
+    let fill = |v: Vec<Option<f32>>| -> Option<Vec<f32>> {
+        let known: Vec<(usize, f32)> = v
+            .iter()
+            .enumerate()
+            .filter_map(|(i, x)| x.map(|x| (i, x)))
+            .collect();
+        let (&(i0, x0), &(i1, x1)) = (known.first()?, known.last()?);
+        Some(
+            (0..v.len())
+                .map(|i| match v[i] {
+                    Some(x) => x,
+                    None if i < i0 => x0,
+                    None if i > i1 => x1,
+                    None => {
+                        let a = known
+                            .iter()
+                            .rev()
+                            .find(|(k, _)| *k < i)
+                            .copied()
+                            .unwrap_or((i0, x0));
+                        let b = known
+                            .iter()
+                            .find(|(k, _)| *k > i)
+                            .copied()
+                            .unwrap_or((i1, x1));
+                        a.1 + (b.1 - a.1) * (i - a.0) as f32 / (b.0 - a.0) as f32
+                    }
+                })
+                .collect(),
+        )
     };
-    let mut sides = [none; 4];
-    sides[side] = Side {
-        width,
-        line,
-        ..none
+    Some((fill(xs)?, fill(ys)?))
+}
+
+/// Where Chromium centres each collapsed edge, from the grid `lines` the
+/// cells' boxes give and each line's widest edge (`widest`): a cell's box
+/// holds the whole of its right and bottom edges (and its top and left on
+/// the table's edge), so the widest edge along a line sits between the
+/// line and its width before it (after it, on the first line); every edge
+/// along the line is centred where that one is (`row_start_offset -
+/// width / 2`, `table_painters.cc`:653).
+fn centres(lines: &[f32], widest: &[f32]) -> Vec<f32> {
+    lines
+        .iter()
+        .zip(widest)
+        .enumerate()
+        .map(|(i, (l, w))| if i == 0 { l + w / 2.0 } else { l - w / 2.0 })
+        .collect()
+}
+
+/// A painted edge's rectangle `[x0, y0, x1, y1]` on the grid's centre lines
+/// `xs` / `ys` (window px), each side rounded to a whole px as Blink's
+/// `ToPixelSnappedRect` rounds it (half up); `None` when it's empty
+/// (`DrawLineForBoxSide` draws nothing).
+fn edge_rect(e: &PaintedEdge, xs: &[f32], ys: &[f32]) -> Option<[f32; 4]> {
+    let snap = |v: f32| (v + 0.5).floor();
+    let (along, across) = if e.horizontal { (xs, ys) } else { (ys, xs) };
+    let from = snap(along.get(e.along)? - e.start);
+    let to = snap(along.get(e.along + 1)? + e.end);
+    let side = across.get(e.line)? - e.width / 2.0;
+    let (a, b) = (snap(side), snap(side + e.width));
+    let r = if e.horizontal {
+        [from, a, to, b]
+    } else {
+        [a, from, b, to]
     };
-    border_marks(sides, [0.0; 4])
+    (r[2] > r[0] && r[3] > r[1]).then_some(r)
 }
 
 fn paint_marks(ms: &[Mark<Hsla>], origin: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window) {
@@ -1691,16 +1846,17 @@ fn paint_marks(ms: &[Mark<Hsla>], origin: gpui_kit::Point<gpui_kit::Pixels>, win
                 },
                 m.color,
             )),
-            Shape::Dot(c, d) => window.paint_quad(
-                gpui_kit::fill(
-                    gpui_kit::Bounds {
-                        origin: at([c[0] - d / 2.0, c[1] - d / 2.0]),
-                        size: gpui_kit::size(px(*d), px(*d)),
-                    },
-                    m.color,
-                )
-                .corner_radii(px(d / 2.0)),
-            ),
+            // At its exact centre, not snapped to device pixels as a quad's
+            // bounds are (U08k4): wedges whose rim GPUI's path shader
+            // antialiases ([`crate::preview_border::dot_wedges`]).
+            Shape::Dot(c, d) => {
+                let st = |p: [f32; 2]| gpui_kit::point(p[0], p[1]);
+                let mut path = gpui_kit::Path::new(at(*c));
+                for [a, b, e] in crate::preview_border::dot_wedges(*c, *d, 1.0) {
+                    path.push_triangle((at(a.0), at(b.0), at(e.0)), (st(a.1), st(b.1), st(e.1)));
+                }
+                window.paint_path(path, m.color);
+            }
             Shape::Tris(tris) => {
                 let Some(first) = tris.first() else { continue };
                 let mut path = gpui_kit::Path::new(at(first[0]));
@@ -1891,6 +2047,81 @@ fn svg_image(s: &SvgNode, scale: f32) -> Option<Arc<RenderImage>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// U08k8: Chromium centres every collapsed edge where the widest one on
+    /// its line sits: inside the table on its first line, before the line
+    /// (in the cell box that holds it) on the others.
+    #[test]
+    fn collapsed_edges_centre_on_the_widest_along_their_line() {
+        assert_eq!(
+            centres(&[10.0, 60.0, 110.0], &[8.0, 2.0, 6.0]),
+            vec![14.0, 59.0, 107.0]
+        );
+        assert_eq!(centres(&[10.0, 60.0], &[0.0, 0.0]), vec![10.0, 60.0]);
+    }
+
+    /// U08k8: a painted edge runs between its two grid lines' centres,
+    /// reaching `start` / `end` past them, its width across its own line's
+    /// centre, each side snapped half up to a whole px (Blink's
+    /// `ToPixelSnappedRect`); one that stops short of itself, or lies off
+    /// the grid, draws nothing.
+    #[test]
+    fn a_painted_edge_spans_its_grid_cell_and_its_junction_reaches() {
+        let e = PaintedEdge {
+            horizontal: true,
+            line: 1,
+            along: 0,
+            width: 3.0,
+            style: Line::Solid,
+            color: None,
+            start: 4.0,
+            end: -1.5,
+        };
+        let (xs, ys) = (vec![10.0, 50.25, 90.0], vec![5.0, 30.0]);
+        // 6 .. 48.75 along, 28.5 .. 31.5 across.
+        assert_eq!(edge_rect(&e, &xs, &ys), Some([6.0, 29.0, 49.0, 32.0]));
+        let v = PaintedEdge {
+            horizontal: false,
+            line: 2,
+            ..e
+        };
+        // 88.5 .. 91.5 across, 1 .. 28.5 along.
+        assert_eq!(edge_rect(&v, &xs, &ys), Some([89.0, 1.0, 92.0, 29.0]));
+        let short = PaintedEdge {
+            start: -20.0,
+            end: -21.0,
+            ..e
+        };
+        assert_eq!(edge_rect(&short, &xs, &ys), None);
+        assert_eq!(edge_rect(&PaintedEdge { line: 2, ..e }, &xs, &ys), None);
+        assert_eq!(edge_rect(&PaintedEdge { along: 2, ..e }, &xs, &ys), None);
+    }
+
+    /// U08k8: the grid lines come from the cells' border boxes; a column
+    /// line only spanning cells cross lies evenly between its neighbours;
+    /// nothing before the cells are laid out.
+    #[test]
+    fn grid_lines_come_from_the_cells_boxes() {
+        let b = |x: f32, y: f32, w: f32, h: f32| {
+            Some(gpui_kit::Bounds {
+                origin: gpui_kit::point(px(x), px(y)),
+                size: gpui_kit::size(px(w), px(h)),
+            })
+        };
+        // Row 0: one cell over the three columns; row 1: two columns, then
+        // one.
+        let cells = [(0, 0, 3), (1, 0, 2), (1, 2, 1)];
+        let boxes = [
+            b(10.0, 5.0, 90.0, 20.0),
+            b(10.0, 25.0, 60.0, 20.0),
+            b(70.0, 25.0, 30.0, 20.0),
+        ];
+        assert_eq!(
+            grid_lines(&cells, &boxes, 2, 3),
+            Some((vec![10.0, 40.0, 70.0, 100.0], vec![5.0, 25.0, 45.0]))
+        );
+        assert_eq!(grid_lines(&cells, &[None, None, None], 2, 3), None);
+    }
 
     #[test]
     fn words_keep_their_space() {

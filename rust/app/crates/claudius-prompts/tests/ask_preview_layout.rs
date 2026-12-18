@@ -500,17 +500,13 @@ fn a_styled_table_lays_out_its_cells_with_padding_and_borders() {
     // table's 1 px bottom.
     assert_px(h1.size.height, 20. + 12. + 1. + 1.);
     assert_px(d1.size.height, 40. + 12. + 1.);
-    // The head cell's edges come from two boxes (the table's #ccc, the
-    // body cell's #ddd): each draws as a strip over its own border.
-    let bottom = bounds(cx, "ask-preview-cell-0-edge-2");
-    assert_px(bottom.size.height, 1.);
-    assert!(close(
-        bottom.origin.y + bottom.size.height,
-        h1.origin.y + h1.size.height
-    ));
-    assert!(close(bottom.size.width, h1.size.width) && close(bottom.origin.x, h1.origin.x));
-    let left = bounds(cx, "ask-preview-cell-0-edge-3");
-    assert!(close(left.origin.x, h1.origin.x) && close(left.size.height, h1.size.height - px(2.)));
+    // The edges come from several boxes (the table's #ccc, the body
+    // cells' #ddd) and draw as one layer over the whole table, from its
+    // grid, as Chromium paints them (U08k8; the pixels are
+    // ask_preview_borders.rs's).
+    let layer = bounds(cx, "ask-preview-table-0-borders");
+    assert!(close(layer.origin.x, t0.origin.x) && close(layer.origin.y, t0.origin.y));
+    assert!(close(layer.size.width, t0.size.width) && close(layer.size.height, t0.size.height));
     // The text sits inside the padding and border: the first cell's
     // paragraph starts 1 px (table border) + 10 px (padding) in.
     let name = bounds(cx, "ask-preview-para-0");

@@ -126,7 +126,7 @@ mod shots {
 
     /// Fragments shot as the preview box alone (U08l, U08m, U08o, U08k):
     /// `(name, html)`.
-    const CANVAS_SCENES: [(&str, &str); 13] = [
+    const CANVAS_SCENES: [(&str, &str); 16] = [
         (
             "ask-preview-border-sides",
             concat!(
@@ -218,6 +218,44 @@ mod shots {
                 r#"<td style="padding:6px 10px;border-right:6px double #c33">double</td>"#,
                 r#"<td style="padding:6px 10px;border-left:6px solid #2563eb;border-right:8px ridge #c96442">beats solid</td>"#,
                 r#"<td style="padding:6px 10px;border-bottom:8px inset #2563eb">inset as ridge</td></tr></table>"#,
+            ),
+        ),
+        (
+            // U08k8, U08k9: collapsed-table junctions as Chromium paints
+            // them (each edge whole, in its order, reaching into the
+            // junctions it wins), and `border-style: hidden`.
+            "ask-preview-table-junctions",
+            concat!(
+                r#"<div style="display:flex;gap:12px;align-items:flex-start">"#,
+                r#"<table><tr><td style="padding:10px 15px;border:6px solid #e11"></td><td style="padding:10px 15px;border:6px solid #0a0"></td></tr>"#,
+                r#"<tr><td style="padding:10px 15px;border:6px solid #22d"></td><td style="padding:10px 15px;border:6px solid #f80"></td></tr></table>"#,
+                r#"<table><tr><td style="padding:10px 15px;border:9px double #e11"></td><td style="padding:10px 15px;border:9px double #0a0"></td></tr>"#,
+                r#"<tr><td style="padding:10px 15px;border:9px double #22d"></td><td style="padding:10px 15px;border:9px double #f80"></td></tr></table>"#,
+                r#"<table><tr><td style="padding:10px 15px;border:8px ridge #c96442"></td><td style="padding:10px 15px;border:8px ridge #c96442"></td></tr>"#,
+                r#"<tr><td style="padding:10px 15px;border:8px ridge #c96442"></td><td style="padding:10px 15px;border:8px ridge #c96442"></td></tr></table>"#,
+                r#"<table><tr><td style="padding:10px 15px;border:8px solid;border-color:#e11 #0a0 #22d #f80"></td><td style="padding:10px 15px;border:8px solid;border-color:#e11 #0a0 #22d #f80"></td></tr>"#,
+                r#"<tr><td style="padding:10px 15px;border:8px solid;border-color:#e11 #0a0 #22d #f80"></td><td style="padding:10px 15px;border:8px solid;border-color:#e11 #0a0 #22d #f80"></td></tr></table></div>"#,
+                r#"<div style="margin-top:12px;display:flex;gap:12px;align-items:flex-start">"#,
+                r#"<table><tr><td style="padding:10px 15px;border:2px solid #e11"></td><td style="padding:10px 15px;border:4px solid #0a0"></td></tr>"#,
+                r#"<tr><td style="padding:10px 15px;border:6px solid #22d"></td><td style="padding:10px 15px;border:8px solid #f80"></td></tr></table>"#,
+                r#"<table><tr><td style="padding:10px 15px;border:3px dotted #22d"></td><td style="padding:10px 15px;border:3px dotted #22d"></td></tr>"#,
+                r#"<tr><td style="padding:10px 15px;border:3px dashed #e11"></td><td style="padding:10px 15px;border:3px dashed #e11"></td></tr></table>"#,
+                r#"<table><tr><td style="padding:10px 15px;border:6px double #e11"></td><td style="padding:10px 15px;border:6px solid #0a0"></td></tr>"#,
+                r#"<tr><td style="padding:10px 15px;border:6px dashed #22d"></td><td style="padding:10px 15px;border:6px ridge #f80"></td></tr></table>"#,
+                r#"<table><tr><td style="padding:10px 15px;border:4px solid #1a1a1a;border-bottom-style:hidden"></td><td style="padding:10px 15px;border:6px double #e11"></td></tr>"#,
+                r#"<tr><td style="padding:10px 15px;border:6px solid #22d"></td><td style="padding:10px 15px;border:8px ridge #f80"></td></tr></table></div>"#,
+                r#"<div style="margin-top:12px;display:flex;gap:12px;align-items:flex-start">"#,
+                r#"<table style="border:6px solid #e11"><tr><td style="padding:10px 15px;border:2px solid #22d"></td><td style="padding:10px 15px;border:2px solid #22d"></td></tr>"#,
+                r#"<tr><td style="padding:10px 15px;border:2px solid #22d"></td><td style="padding:10px 15px;border:2px solid #22d"></td></tr></table>"#,
+                r#"<table><thead style="border:6px solid #e11"><tr><td style="padding:10px 15px;border:2px solid #1a1a1a"></td><td style="padding:10px 15px;border:2px solid #1a1a1a"></td></tr></thead>"#,
+                r#"<tbody style="border:4px solid #22d"><tr style="border:8px solid #0a0"><td style="padding:10px 15px;border:2px solid #1a1a1a"></td><td style="padding:10px 15px;border:2px solid #1a1a1a"></td></tr></tbody></table>"#,
+                r#"<table><tr><td style="padding:10px 15px;border:8px solid rgba(238,17,17,0.5)"></td><td style="padding:10px 15px;border:8px solid rgba(238,17,17,0.5)"></td></tr>"#,
+                r#"<tr><td style="padding:10px 15px;border:8px solid rgba(238,17,17,0.5)"></td><td style="padding:10px 15px;border:8px solid rgba(238,17,17,0.5)"></td></tr></table>"#,
+                r#"<table><tr><td style="padding:10px 15px;border:8px solid #e11"></td><td style="padding:10px 15px;border-left:hidden"></td></tr>"#,
+                r#"<tr><td style="padding:10px 15px;border:8px double #22d;border-right-style:hidden"></td><td style="padding:10px 15px;border:2px dotted #0a0"></td></tr></table></div>"#,
+                r#"<table style="margin-top:12px"><tr><td style="padding:6px 10px;border:6px solid #e11">a</td><td style="padding:6px 10px;border-right:6px double #22d">b</td>"#,
+                r#"<td rowspan="2" style="padding:6px 10px;border:4px solid #0a0">rowspan</td></tr>"#,
+                r#"<tr><td colspan="2" style="padding:6px 10px;border:3px dotted #f80">colspan</td></tr></table>"#,
             ),
         ),
         (
@@ -365,6 +403,55 @@ mod shots {
                 r#"<div style="flex:none;width:104px;height:56px;border-style:dashed;border-color:#000;border-width:6px;border-radius:24px"></div>"#,
                 r#"<div style="flex:none;width:104px;height:56px;border-style:dotted;border-color:#000;border-width:6px 2px;border-radius:12px"></div>"#,
                 r#"<div style="flex:none;width:104px;height:56px;border-style:dashed;border-color:#000;border-width:6px 2px;border-radius:12px"></div>"#,
+                r#"</div>"#,
+            ),
+        ),
+        (
+            // U08k4: round dots at 4, 5, 6 and 8 px, straight and rounded, placed
+            // where Chromium places them (not snapped to device pixels).
+            "ask-preview-dot-sizes",
+            concat!(
+                r#"<div style="display:flex;flex-wrap:wrap;gap:12px">"#,
+                r#"<div style="flex:none;width:97px;height:45px;border:4px dotted #000"></div>"#,
+                r#"<div style="flex:none;width:103px;height:47px;border:5px dotted #000"></div>"#,
+                r#"<div style="flex:none;width:107px;height:49px;border:6px dotted #000"></div>"#,
+                r#"<div style="flex:none;width:109px;height:53px;border:8px dotted #000"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border:4px dotted #000;border-radius:12px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border:5px dotted #000;border-radius:12px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border:6px dotted #000;border-radius:12px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border:8px dotted #000;border-radius:16px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border:4px dotted #000;border-radius:6px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border:6px dotted #000;border-radius:20px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border:8px dotted #000;border-radius:24px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border:8px dotted #000;border-radius:12px"></div>"#,
+                r#"</div>"#,
+            ),
+        ),
+        (
+            "ask-preview-rounded-corners",
+            concat!(
+                r#"<div style="display:flex;flex-wrap:wrap;gap:12px">"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dotted;border-color:#000;border-width:6px;border-radius:6px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dashed;border-color:#000;border-width:6px;border-radius:6px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dotted;border-color:#000;border-width:3px;border-radius:3px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dotted;border-color:#000;border-width:5px;border-radius:4px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dashed;border-color:#000;border-width:3px;border-radius:2px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dashed;border-color:#000;border-width:4px;border-radius:4px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dotted;border-color:#000;border-width:2px;border-radius:2px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dotted;border-color:#000;border-width:1px;border-radius:1px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dotted;border-color:#000;border-width:6px;border-radius:4px 4px 20px 20px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dashed;border-color:#000;border-width:6px;border-radius:4px 4px 20px 20px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dashed;border-color:#000;border-width:6px 4px;border-radius:4px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dotted;border-color:#c00 #00c;border-width:6px;border-radius:6px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dashed;border-color:#000;border-width:5px;border-radius:4px 4px 4px 20px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dotted;border-color:#000;border-width:6px 2px;border-radius:12px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dashed;border-color:#000;border-width:6px 2px;border-radius:12px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dashed;border-color:#000;border-width:2px 6px;border-radius:12px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dotted;border-color:#000;border-width:3px 1px;border-radius:10px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dashed;border-color:#000;border-width:4px 2px 6px 3px;border-radius:16px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dotted;border-color:#000;border-width:8px 3px;border-radius:16px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dashed;border-color:#000;border-width:3px 1px;border-radius:8px"></div>"#,
+                r#"<div style="flex:none;width:104px;height:56px;border-style:dotted;border-color:#000;border-width:2px 4px;border-radius:12px"></div>"#,
                 r#"</div>"#,
             ),
         ),

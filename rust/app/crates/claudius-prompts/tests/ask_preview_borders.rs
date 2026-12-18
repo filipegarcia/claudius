@@ -10,7 +10,11 @@
 //! - Dotted lines draw Chromium's dots: up to 3 px square dots at its
 //!   spacing, whole dots at the ends; wider ones round, spread evenly.
 //! - A rounded dotted or dashed box keeps Chromium's phase past each
-//!   corner (U08k2).
+//!   corner (U08k2). A side whose corners don't arc inside is drawn
+//!   straight (U08k5); round a corner between different widths a dash
+//!   fills the ring, and a dot is cut by the inner curve (U08k6).
+//! - Round dots sit at Chromium's centres, not on device pixels, and are
+//!   as round as its (U08k4).
 //! - A dotted collapsed table edge is dotted, and a dashed one beats it.
 //! - Double lines are two stripes a third wide; the 3-D styles shade each
 //!   side (and a groove's or ridge's halves) in Blink's dark and light
@@ -1114,6 +1118,494 @@ fn rounded_dots_and_dashes_keep_chromiums_phase_past_each_corner() {
     }
 }
 
+/// A pixel's colour family, as the junction tests read them: `r`ed, `g`reen
+/// (#0a0), `b`lue, `o`range (#f80), blac`k`, white (`.`), or `?`.
+fn family(c: [u8; 3]) -> char {
+    let [r, g, b] = c;
+    match () {
+        _ if c == [255, 255, 255] => '.',
+        _ if r > 200 && g < 60 && b < 60 => 'r',
+        _ if g > 140 && r < 60 && b < 60 => 'g',
+        _ if b > 200 && r < 60 => 'b',
+        _ if r > 200 && (100..170).contains(&g) && b < 60 => 'o',
+        _ if r.max(g).max(b) < 40 => 'k',
+        _ => '?',
+    }
+}
+
+/// Any colour but black, white and grey (a border, not text).
+fn vivid(c: [u8; 3]) -> bool {
+    !matches!(family(c), '.' | 'k' | '?')
+}
+
+/// Red or Blink's dark shade of it (#ab0000).
+fn reddish(c: [u8; 3]) -> bool {
+    c[0] > 150 && c[1] < 60 && c[2] < 60
+}
+
+impl Frame {
+    /// The runs of colour families along device row `fixed` (down device
+    /// column `fixed` when `vertical`) from device `a` to `b`, as `(start,
+    /// length, family)` in device px, only those `keep` holds.
+    fn families(
+        &self,
+        vertical: bool,
+        fixed: usize,
+        a: usize,
+        b: usize,
+        keep: &str,
+    ) -> Vec<(usize, usize, char)> {
+        let mut out: Vec<(usize, usize, char)> = Vec::new();
+        for i in a..b {
+            let c = family(if vertical {
+                self.device(fixed, i)
+            } else {
+                self.device(i, fixed)
+            });
+            match out.last_mut() {
+                Some((start, len, last)) if *start + *len == i && *last == c => *len += 1,
+                _ => out.push((i, 1, c)),
+            }
+        }
+        out.retain(|r| keep.contains(r.2));
+        out
+    }
+}
+
+/// Collapsed-table junctions as Chromium paints them (U08k8): each edge
+/// whole, in its order, reaching into the junctions it wins. Every run here
+/// is Chromium's, in device px, in its 2x shot of the same tables
+/// (`pt1-junctions`).
+#[test]
+fn collapsed_junctions_paint_as_chromium_paints_them() {
+    if !metal() {
+        return;
+    }
+    let f = frame(concat!(
+        r#"<table><tr><td style="padding:10px 20px;border:8px solid;border-color:#f00 #0a0 #00f #f80">a</td></tr></table>"#,
+        r#"<table style="margin-top:10px"><tr><td style="padding:10px 20px;border:9px double #f00">a</td>"#,
+        r#"<td style="padding:10px 20px;border:9px double #0a0">b</td></tr><tr><td style="padding:10px 20px;border:9px double #00f">c</td>"#,
+        r#"<td style="padding:10px 20px;border:9px double #f80">d</td></tr></table>"#,
+        r#"<table style="margin-top:10px;border:8px solid #f00"><tr><td style="padding:10px 20px;border:2px solid #00f">a</td>"#,
+        r#"<td style="padding:10px 20px;border:2px solid #00f">b</td></tr></table>"#,
+        r#"<table style="margin-top:10px"><tr><td style="padding:6px 10px;border-right:6px double #f00">double</td>"#,
+        r#"<td style="padding:6px 10px;border-bottom:8px solid #00f">solid</td></tr></table>"#,
+        r#"<table style="margin-top:10px"><tr><td style="padding:6px 10px;border-right:6px double #f00">double</td>"#,
+        r#"<td style="padding:6px 10px">none</td><td style="padding:6px 10px;border-bottom:8px solid #00f">solid</td></tr></table>"#,
+    ));
+    let s = f.scale as usize;
+    let table = |y0: f32, y1: f32| {
+        f.extent(vivid, X0 - 4.0, Y0 + y0, X0 + 300.0, Y0 + y1)
+            .unwrap_or_else(|| panic!("a table in {y0}..{y1}"))
+    };
+    // A lone cell, a colour per 8 px side. Chromium: along the top, red,
+    // then green for 16 (the right edge over the top's end); down the
+    // left, red 16 (the top over the left), orange, blue 16 (the bottom
+    // over the left's end); down the right, green, then blue 16.
+    let (x0, y0, x1, y1) = table(-4.0, 61.0);
+    let (w, h) = (x1 + 1 - x0, y1 + 1 - y0);
+    let edge = 8 * s;
+    assert_eq!(
+        f.families(false, y0 + 4 * s, x0, x1 + 1, "rgbo"),
+        [(x0, w - edge, 'r'), (x1 + 1 - edge, edge, 'g')],
+        "the top"
+    );
+    assert_eq!(
+        f.families(true, x0 + 4 * s, y0, y1 + 1, "rgbo"),
+        [
+            (y0, edge, 'r'),
+            (y0 + edge, h - 2 * edge, 'o'),
+            (y1 + 1 - edge, edge, 'b')
+        ],
+        "the left"
+    );
+    assert_eq!(
+        f.families(true, x1 - 4 * s, y0, y1 + 1, "rgbo"),
+        [(y0, h - edge, 'g'), (y1 + 1 - edge, edge, 'b')],
+        "the right"
+    );
+    // Four 9 px double cells: the top-left cell's bottom and right edges
+    // both run through the middle junction (a "#": red stripes 6 device px
+    // wide and 6 apart crossing, white only in the middle), the top-right
+    // cell's bottom starts after it, the bottom-left's right below it.
+    let (x0, y0, x1, _) = table(61.0, 178.0);
+    let across = f.families(false, y0 + 30 * s, x0, x1 + 1, "rgbo");
+    let down = f.families(true, x0 + 30 * s, y0, y0 + 120 * s, "rgbo");
+    let stripe = 3 * s;
+    for (what, runs) in [("across row 0", &across), ("down column 0", &down)] {
+        let lens: Vec<_> = runs.iter().map(|r| (r.1, r.2)).collect();
+        assert_eq!(
+            lens[..4],
+            [(stripe, 'r'); 4],
+            "{what}: two red doubles: {runs:?}"
+        );
+        assert_eq!(runs[3].0 - runs[2].0, 2 * stripe, "{what}: {runs:?}");
+    }
+    let (jx, jy) = (across[2].0, down[2].0);
+    for dy in 0..9 * s {
+        for dx in 0..9 * s {
+            let line = |d: usize| d < stripe || d >= 2 * stripe;
+            let want = if line(dx) || line(dy) { 'r' } else { '.' };
+            let got = family(f.device(jx + dx, jy + dy));
+            assert_eq!(got, want, "the middle junction at +({dx}, {dy})");
+        }
+    }
+    for d in [0, 2 * stripe] {
+        assert_eq!(family(f.device(jx + 9 * s, jy + d)), 'g', "after it, +{d}");
+        assert_eq!(family(f.device(jx + d, jy + 9 * s)), 'b', "below it, +{d}");
+    }
+    // The table's 8 px red border, the cells' 2 px blue: the blue edge
+    // between the cells stops at the red on both ends (red 16, blue 80, red
+    // 16).
+    let (_, ty0, _, ty1) = table(178.0, 244.0);
+    let (bx0, _, bx1, _) = f
+        .extent(blue, X0, Y0 + 178.0, X0 + 300.0, Y0 + 244.0)
+        .expect("the blue edge");
+    assert_eq!(bx1 + 1 - bx0, 2 * s, "2 px wide");
+    assert_eq!(
+        f.families(true, bx0 + 1, ty0, ty1 + 1, "rgbo"),
+        [
+            (ty0, edge, 'r'),
+            (ty0 + edge, ty1 + 1 - ty0 - 2 * edge, 'b'),
+            (ty1 + 1 - edge, edge, 'r')
+        ],
+        "the blue edge between the red"
+    );
+    // A 6 px double beside an 8 px solid bottom: the bottom wins their
+    // junction and starts at the double's left (half the double's 6 px
+    // before the column line); the double stops on it (red 64, blue 16).
+    let (rx0, _, _, _) = f
+        .extent(red, X0, Y0 + 244.0, X0 + 300.0, Y0 + 294.0)
+        .expect("the double");
+    let (bx0, _, _, by1) = f
+        .extent(blue, X0, Y0 + 244.0, X0 + 300.0, Y0 + 294.0)
+        .expect("the bottom");
+    assert_eq!(bx0, rx0, "the bottom starts under the double's left");
+    let col = f.families(true, rx0 + 1, by1 - 40 * s, by1 + 1, "rgbo");
+    assert_eq!(col.len(), 2, "{col:?}");
+    assert_eq!((col[0].2, col[1].2), ('r', 'b'), "{col:?}");
+    assert_eq!(
+        col[0].0 + col[0].1,
+        col[1].0,
+        "the double stops on the bottom"
+    );
+    assert_eq!(col[1].1, edge, "{col:?}");
+    // The same double with no row line at its junction
+    // (`ask-preview-double-3d`): it ends on the bottom line's centre, 4 px
+    // above the table's bottom (red 624 .. 696, blue 688 .. 704).
+    let (rx0, _, rx1, ry1) = f
+        .extent(red, X0, Y0 + 294.0, X0 + 300.0, Y0 + 350.0)
+        .expect("the double");
+    let (bx0, _, _, by1) = f
+        .extent(blue, X0, Y0 + 294.0, X0 + 300.0, Y0 + 350.0)
+        .expect("the bottom");
+    assert_eq!(by1 - ry1, 4 * s, "the double's end: {rx0}..{rx1}");
+    assert!(bx0 > rx1, "no bottom under the double");
+}
+
+/// `border-style: hidden` wins a collapsed edge and hides it (U08k9), in
+/// Chromium's 2x shot of the same tables (`pt2-hidden`): against an 8 px
+/// solid side, the edge between the cells is gone and the black 2 px top
+/// ends where the red top starts, centred on the red's 8 px line; a hidden
+/// table border leaves only the edge between its cells; and an 8 px side
+/// of each style beside a hidden one draws no edge there.
+#[test]
+fn a_hidden_side_hides_its_collapsed_edge() {
+    if !metal() {
+        return;
+    }
+    let cell = |style: &str| {
+        format!(
+            r#"<table><tr><td style="padding:10px 20px;border:8px {style} #f00">a</td><td style="padding:10px 20px;border-left:hidden">b</td></tr></table>"#
+        )
+    };
+    let row = |styles: [&str; 4]| {
+        format!(
+            r#"<div style="display:flex;gap:12px;margin-top:10px;align-items:flex-start">{}</div>"#,
+            styles.map(cell).concat()
+        )
+    };
+    let f = frame(&format!(
+        "{}{}{}{}",
+        concat!(
+            r#"<table><tr><td style="padding:10px 20px;border:2px solid #000;border-right:hidden">a</td>"#,
+            r#"<td style="padding:10px 20px;border:8px solid #f00">b</td></tr></table>"#,
+        ),
+        concat!(
+            r#"<table style="margin-top:10px;border:2px hidden"><tr><td style="padding:10px 20px;border:6px solid #f00">a</td>"#,
+            r#"<td style="padding:10px 20px;border:6px solid #00f">b</td></tr></table>"#,
+        ),
+        row(["solid", "dashed", "dotted", "double"]),
+        row(["ridge", "groove", "inset", "outset"]),
+    ));
+    let s = f.scale as usize;
+    // Chromium: one red run across the middle, the right edge (222 .. 238);
+    // along the red top's centre, black 26 .. 126, then red to 238; the
+    // black top 32 .. 36, 6 below the red's top.
+    let (rx0, ry0, rx1, ry1) = f
+        .extent(red, X0 - 4.0, Y0 - 4.0, X0 + 300.0, Y0 + 61.0)
+        .expect("the red cell");
+    let mid = f.families(false, (ry0 + ry1) / 2, X0 as usize * s, rx1 + 1, "rk");
+    let reds: Vec<_> = mid.iter().filter(|r| r.2 == 'r').collect();
+    assert_eq!(reds, [&(rx1 + 1 - 8 * s, 8 * s, 'r')], "{mid:?}");
+    let top = f.families(false, ry0 + 4 * s, X0 as usize * s, rx1 + 1, "rk");
+    assert_eq!(top.len(), 2, "{top:?}");
+    assert_eq!((top[0].2, top[1].2), ('k', 'r'), "{top:?}");
+    assert_eq!(top[0].0 + top[0].1, top[1].0, "{top:?}");
+    assert_eq!(top[1].0, rx0, "{top:?}");
+    let left = f.families(true, top[0].0 + 10 * s, ry0, ry0 + 20 * s, "k");
+    assert_eq!(left, [(ry0 + 3 * s, 2 * s, 'k')], "the black top");
+    // The hidden table: one red edge 6 px wide, the row tall (40 px); no
+    // blue.
+    let (x0, y0, x1, y1) = f
+        .extent(red, X0 - 4.0, Y0 + 61.0, X0 + 300.0, Y0 + 113.0)
+        .expect("the edge between the cells");
+    assert_eq!((x1 + 1 - x0, y1 + 1 - y0), (6 * s, 40 * s));
+    assert!(
+        f.extent(blue, X0 - 4.0, Y0 + 61.0, X0 + 300.0, Y0 + 113.0)
+            .is_none(),
+        "no blue"
+    );
+    // Each style: no red where the cell's right edge would be.
+    for (k, style) in [
+        "solid", "dashed", "dotted", "double", "ridge", "groove", "inset", "outset",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let x = X0 - 4.0 + 116.0 * (k % 4) as f32;
+        let y = Y0 + 111.0 + 66.0 * (k / 4) as f32;
+        let (x0, y0, x1, y1) = f
+            .extent(reddish, x, y, x + 112.0, y + 66.0)
+            .unwrap_or_else(|| panic!("{style}: the cell"));
+        assert!(y1 + 1 - y0 >= 40 * s, "{style}: {y0}..{y1}");
+        assert!(x1 > x0 + 40 * s, "{style}: {x0}..{x1}");
+        let right = (y0 + 10 * s..y1 - 10 * s).find(|&y| reddish(f.device(x1 - 4 * s, y)));
+        assert_eq!(right, None, "{style}: a right edge");
+    }
+}
+
+/// Rounded dotted and dashed boxes whose corners Blink draws its own way,
+/// 104 x 56, four to a row 12 apart: (style, widths, radii, top width,
+/// left width). The first three's corners don't arc inside (radius <= the
+/// width: U08k5), the last three's join sides of different widths
+/// (U08k6).
+const CORNERS: [(&str, &str, &str, f32, f32); 6] = [
+    ("dotted", "6px", "6px", 6.0, 6.0),
+    ("dashed", "6px", "6px", 6.0, 6.0),
+    ("dotted", "6px", "4px 4px 20px 20px", 6.0, 6.0),
+    ("dashed", "6px 2px", "12px", 6.0, 2.0),
+    ("dotted", "8px 3px", "16px", 8.0, 3.0),
+    ("dotted", "3px 1px", "10px", 3.0, 1.0),
+];
+
+/// [`CORNERS`] drawn on the canvas.
+fn corners_frame() -> Frame {
+    let raw: String = std::iter::once(r#"<div style="display:flex;flex-wrap:wrap;gap:12px">"#.to_owned())
+        .chain(CORNERS.iter().map(|(line, w, r, _, _)| {
+            format!(
+                r#"<div style="flex:none;width:104px;height:56px;border-style:{line};border-color:#000;border-width:{w};border-radius:{r}"></div>"#
+            )
+        }))
+        .chain(std::iter::once("</div>".to_owned()))
+        .collect();
+    frame(&raw)
+}
+
+/// Box `k`'s corner in [`corners_frame`].
+fn corner_box(k: usize) -> (f32, f32) {
+    (
+        X0 + (k % 4) as f32 * (104.0 + 12.0),
+        Y0 + (k / 4) as f32 * (56.0 + 12.0),
+    )
+}
+
+/// The ink (0 white, 1 black) at a window position, bilinear between the
+/// device pixels' centres.
+fn ink_at(f: &Frame, x: f32, y: f32) -> f32 {
+    let (fx, fy) = (x * f.scale - 0.5, y * f.scale - 0.5);
+    let (ix, iy) = (fx.floor(), fy.floor());
+    let (ax, ay) = (fx - ix, fy - iy);
+    let g = |i: f32, j: f32| {
+        let c = f.device(i as usize, j as usize);
+        1.0 - c.iter().map(|v| f32::from(*v)).sum::<f32>() / (3.0 * 255.0)
+    };
+    g(ix, iy) * (1.0 - ax) * (1.0 - ay)
+        + g(ix + 1.0, iy) * ax * (1.0 - ay)
+        + g(ix, iy + 1.0) * (1.0 - ax) * ay
+        + g(ix + 1.0, iy + 1.0) * ax * ay
+}
+
+/// The runs of over half ink along the arc of radius `rho` about window
+/// `(cx, cy)` from quarter turn `q0` to `q1` (0 along +x, 1 along +y), as
+/// `(start, end)` arc lengths, every 0.05 px and placed between samples,
+/// those touching the scan's ends left out.
+fn arc_runs(f: &Frame, (cx, cy): (f32, f32), rho: f32, q0: f32, q1: f32) -> Vec<(f32, f32)> {
+    let step = 0.05;
+    let a0 = q0 * std::f32::consts::FRAC_PI_2;
+    let n = ((q1 - q0) * std::f32::consts::FRAC_PI_2 * rho / step) as usize;
+    let mut out = Vec::new();
+    let (mut prev, mut start) = (None::<f32>, None);
+    for k in 0..=n {
+        let s = k as f32 * step;
+        let a = a0 + s / rho;
+        let v = ink_at(f, cx + rho * a.cos(), cy + rho * a.sin());
+        match prev {
+            Some(p) if p <= 0.5 && v > 0.5 => start = Some(s - step * (v - 0.5) / (v - p)),
+            Some(p) if p > 0.5 && v <= 0.5 => {
+                if let Some(a) = start.take() {
+                    out.push((a, s - step * (0.5 - v) / (p - v)));
+                }
+            }
+            _ => {}
+        }
+        prev = Some(v);
+    }
+    out
+}
+
+/// Where Chromium's 2x shot of [`CORNERS`]' first three boxes has the
+/// marks along the top row and down the left column through the middle of
+/// the border, from 2 px before the box to 2 px past it, px from the box's
+/// corner ([`mark_centres`] over the shot:
+/// `par/cl-U08k5/scratch/py/pixexpect2.py`).
+const STRAIGHT_IN_CHROMIUM: [[&[f32]; 2]; 3] = [
+    [
+        &[
+            3.270, 15.237, 27.475, 39.717, 51.957, 64.197, 76.448, 88.677, 100.728,
+        ],
+        &[3.291, 15.499, 27.999, 40.499, 52.732],
+    ],
+    [
+        &[6.273, 24.399, 42.799, 61.199, 79.599, 97.727],
+        &[6.294, 20.625, 35.375, 49.729],
+    ],
+    [
+        &[
+            3.006, 15.237, 27.475, 39.717, 51.957, 64.197, 76.448, 88.677, 100.948,
+        ],
+        &[3.551, 16.121, 28.249, 40.250],
+    ],
+];
+
+/// A dotted or dashed side whose rounded corners don't arc inside (a
+/// radius no wider than the border) is drawn as a square box's side,
+/// cut by the outer curve, as Blink's `PaintSide` does (U08k5): its
+/// corner dots and dashes sit where Chromium's do, within half a px, in
+/// its 2x shot of the same boxes, the pattern laid along the straight
+/// side rather than round the corner's curve.
+#[test]
+fn a_side_whose_corners_dont_arc_inside_is_drawn_straight() {
+    if !metal() {
+        return;
+    }
+    let f = corners_frame();
+    for (k, want) in STRAIGHT_IN_CHROMIUM.iter().enumerate() {
+        let (line, w, r, top, left) = CORNERS[k];
+        let (x, y) = corner_box(k);
+        let got = [
+            mark_centres(&f, y + top / 2.0, x - 2.0, x + 106.0, false)
+                .iter()
+                .map(|c| c - x)
+                .collect::<Vec<_>>(),
+            mark_centres(&f, x + left / 2.0, y - 2.0, y + 58.0, true)
+                .iter()
+                .map(|c| c - y)
+                .collect(),
+        ];
+        for (edge, (got, want)) in ["top", "left"].iter().zip(got.iter().zip(want)) {
+            let what = format!("{w} {line} radius {r}, {edge} edge");
+            assert_eq!(got.len(), want.len(), "{what}: {got:?} vs {want:?}");
+            for (g, c) in got.iter().zip(want.iter()) {
+                assert!(
+                    (g - c).abs() <= 0.5,
+                    "{what}: our {g}, Chromium's {c} ({got:?} vs {want:?})"
+                );
+            }
+        }
+    }
+}
+
+/// Arcs about [`CORNERS`]' last three boxes' corners, and the runs of ink
+/// Chromium's 2x shot has along them ([`arc_runs`] over the shot:
+/// `par/cl-U08k5/scratch/py/pixexpect2.py`): (box, centre from the box's
+/// corner, radius, from and to quarter turn, runs).
+#[allow(clippy::type_complexity)]
+const ARCS_IN_CHROMIUM: [(usize, (f32, f32), f32, f32, f32, &[(f32, f32)]); 11] = [
+    (3, (12.0, 12.0), 11.4, 2.0, 3.0, &[(5.576, 10.277)]),
+    (3, (12.0, 12.0), 9.5, 2.0, 3.0, &[(3.280, 8.279)]),
+    (3, (92.0, 12.0), 11.4, 3.0, 4.0, &[(11.080, 16.939)]),
+    (3, (92.0, 12.0), 9.5, 3.0, 4.0, &[(9.559, 12.663)]),
+    (
+        4,
+        (88.0, 16.0),
+        15.3,
+        3.0,
+        4.0,
+        &[(7.551, 14.737), (15.535, 17.506), (20.716, 23.820)],
+    ),
+    (4, (88.0, 16.0), 11.0, 3.0, 4.0, &[(5.040, 11.050)]),
+    (4, (88.0, 16.0), 8.5, 3.0, 4.0, &[]),
+    (4, (16.0, 16.0), 15.3, 2.0, 3.0, &[(2.519, 5.668)]),
+    (
+        4,
+        (16.0, 16.0),
+        13.0,
+        2.0,
+        3.0,
+        &[(1.990, 4.460), (5.132, 6.859)],
+    ),
+    (
+        5,
+        (10.0, 10.0),
+        9.4,
+        2.0,
+        3.0,
+        &[
+            (1.422, 2.217),
+            (3.292, 4.172),
+            (4.693, 6.166),
+            (9.243, 12.323),
+        ],
+    ),
+    (
+        5,
+        (10.0, 10.0),
+        8.5,
+        2.0,
+        3.0,
+        &[(3.735, 5.410), (8.225, 11.174)],
+    ),
+];
+
+/// Round a corner between sides of different widths Blink strokes its
+/// dashes and small dots more than twice the wider width and clips them to
+/// the side's share of the ring (U08k6): a dash fills the ring between two
+/// cuts square to the path, and a round dot that reaches past the inner
+/// curve is cut by it. Along arcs through the ring, at the outer and inner
+/// parts of the corner, the ink starts and ends where Chromium's does,
+/// within half a px, in its 2x shot of the same boxes.
+#[test]
+fn a_corner_between_widths_fills_the_ring_as_chromium_s() {
+    if !metal() {
+        return;
+    }
+    let f = corners_frame();
+    for (k, (cx, cy), rho, q0, q1, want) in ARCS_IN_CHROMIUM {
+        let (line, w, r, _, _) = CORNERS[k];
+        let (x, y) = corner_box(k);
+        let got = arc_runs(&f, (x + cx, y + cy), rho, q0, q1);
+        let what = format!("{w} {line} radius {r}, arc {rho} about ({cx}, {cy})");
+        assert_eq!(got.len(), want.len(), "{what}: {got:?} vs {want:?}");
+        for (g, c) in got.iter().zip(want.iter()) {
+            assert!(
+                (g.0 - c.0).abs() <= 0.5 && (g.1 - c.1).abs() <= 0.5,
+                "{what}: our {g:?}, Chromium's {c:?} ({got:?} vs {want:?})"
+            );
+        }
+    }
+}
+
 /// Not (near) white.
 fn ink(c: [u8; 3]) -> bool {
     c.iter().any(|v| *v < 200)
@@ -1187,5 +1679,124 @@ fn the_border_layer_covers_the_border_box_only_when_needed() {
         ("ask-preview-box-6-border", "ask-preview-box-6"),
     ] {
         assert_eq!(bounds(cx, layer), bounds(cx, own), "{layer}");
+    }
+}
+
+/// The `ask-preview-dot-sizes` scene (U08k4): round dots at 4, 5, 6 and
+/// 8 px, square boxes on the first row, rounded ones below, four to a row
+/// 12 px apart.
+const DOT_SIZES: &str = concat!(
+    r#"<div style="display:flex;flex-wrap:wrap;gap:12px">"#,
+    r#"<div style="flex:none;width:97px;height:45px;border:4px dotted #000"></div>"#,
+    r#"<div style="flex:none;width:103px;height:47px;border:5px dotted #000"></div>"#,
+    r#"<div style="flex:none;width:107px;height:49px;border:6px dotted #000"></div>"#,
+    r#"<div style="flex:none;width:109px;height:53px;border:8px dotted #000"></div>"#,
+    r#"<div style="flex:none;width:104px;height:56px;border:4px dotted #000;border-radius:12px"></div>"#,
+    r#"<div style="flex:none;width:104px;height:56px;border:5px dotted #000;border-radius:12px"></div>"#,
+    r#"<div style="flex:none;width:104px;height:56px;border:6px dotted #000;border-radius:12px"></div>"#,
+    r#"<div style="flex:none;width:104px;height:56px;border:8px dotted #000;border-radius:16px"></div>"#,
+    r#"<div style="flex:none;width:104px;height:56px;border:4px dotted #000;border-radius:6px"></div>"#,
+    r#"<div style="flex:none;width:104px;height:56px;border:6px dotted #000;border-radius:20px"></div>"#,
+    r#"<div style="flex:none;width:104px;height:56px;border:8px dotted #000;border-radius:24px"></div>"#,
+    r#"<div style="flex:none;width:104px;height:56px;border:8px dotted #000;border-radius:12px"></div>"#,
+    r#"</div>"#,
+);
+
+/// Ten of [`DOT_SIZES`]'s dots in Chromium's 2x shot of it: (diameter,
+/// centre), px from the canvas's content, each centre the ink-weighted
+/// mean over [`dot_square`] (`par/cl-U08k4/scratch/py/table.py`). Each
+/// sits 0.42 to 0.62 device px from a device px corner, where a quad's
+/// snapped bounds put its dot (the 4, 5, 6 and 8 px boxes' top and left
+/// sides; the r6, r12, r16, r20 and r24 boxes' curves and sides).
+const DOTS_IN_CHROMIUM: [(f32, f32, f32); 10] = [
+    (4.0, 9.739, 2.001),
+    (4.0, 1.998, 34.750),
+    (5.0, 121.286, 2.474),
+    (6.0, 226.995, 13.755),
+    (8.0, 414.290, 3.996),
+    (4.0, 101.316, 136.751),
+    (6.0, 120.245, 175.373),
+    (8.0, 318.812, 138.222),
+    (8.0, 440.225, 137.006),
+    (8.0, 395.271, 68.996),
+];
+
+/// The device px square around a dot `d` across at window (x, y): its
+/// diameter and a px a side (clear of its neighbours' ink).
+fn dot_square(f: &Frame, d: f32, x: f32, y: f32) -> [usize; 4] {
+    let lo = |v: f32| ((v - d / 2.0 - 1.0) * f.scale).floor() as usize;
+    let hi = |v: f32| ((v + d / 2.0 + 1.0) * f.scale).ceil() as usize;
+    [lo(x), lo(y), hi(x), hi(y)]
+}
+
+/// How much of a device px's ink (0 white, 1 black).
+fn ink_of(c: [u8; 3]) -> f32 {
+    1.0 - c.iter().map(|v| f32::from(*v)).sum::<f32>() / (3.0 * 255.0)
+}
+
+/// How much of the device px (i, j) a disc of radius `r` device px at
+/// device (cx, cy) covers, 16 x 16 samples to the px.
+fn disc_cover(cx: f32, cy: f32, r: f32, i: usize, j: usize) -> f32 {
+    let mut n = 0;
+    for a in 0..16 {
+        for b in 0..16 {
+            let x = i as f32 + (a as f32 + 0.5) / 16.0;
+            let y = j as f32 + (b as f32 + 0.5) / 16.0;
+            if (x - cx).powi(2) + (y - cy).powi(2) <= r * r {
+                n += 1;
+            }
+        }
+    }
+    n as f32 / 256.0
+}
+
+/// A round dot (4 px and up) sits where Chromium puts it, not on device
+/// pixels (U08k4): Skia draws each one antialiased at its exact centre,
+/// and GPUI's quads round their bounds to device pixels, so the dots are
+/// paths whose rim GPUI's path shader antialiases
+/// (`preview_border::dot_wedges`). Ten dots that Chromium centres 0.42
+/// to 0.62 device px from where a quad's would land: each one's
+/// ink-weighted centre is within a quarter of a device px of Chromium's,
+/// and it is round, its pixels within 0.02 on average of an exact disc's
+/// at Chromium's centre (Chromium's own dots: at most 0.015; a quad's or
+/// an octagon's: 0.026 and up).
+#[test]
+fn round_dots_sit_where_chromium_puts_them() {
+    if !metal() {
+        return;
+    }
+    let f = frame(DOT_SIZES);
+    for (d, x, y) in DOTS_IN_CHROMIUM {
+        let (x, y) = (X0 + x, Y0 + y);
+        let [i0, j0, i1, j1] = dot_square(&f, d, x, y);
+        let (mut m, mut sx, mut sy) = (0.0, 0.0, 0.0);
+        for j in j0..j1 {
+            for i in i0..i1 {
+                let v = ink_of(f.device(i, j));
+                m += v;
+                sx += (i as f32 + 0.5) * v;
+                sy += (j as f32 + 0.5) * v;
+            }
+        }
+        let what = format!("the {d} px dot at ({x}, {y})");
+        assert!(m > 0.0, "{what}: no ink");
+        let (gx, gy) = (sx / m, sy / m);
+        let off = (gx - x * f.scale).hypot(gy - y * f.scale);
+        assert!(
+            off <= 0.25,
+            "{what}: centred at ({}, {}), {off} device px off",
+            gx / f.scale,
+            gy / f.scale
+        );
+        let r = d / 2.0 * f.scale;
+        let (mut t, mut n) = (0.0, 0.0);
+        for j in j0..j1 {
+            for i in i0..i1 {
+                let want = disc_cover(x * f.scale, y * f.scale, r, i, j);
+                t += (ink_of(f.device(i, j)) - want).abs();
+                n += 1.0;
+            }
+        }
+        assert!(t / n <= 0.02, "{what}: {} off an exact disc", t / n);
     }
 }

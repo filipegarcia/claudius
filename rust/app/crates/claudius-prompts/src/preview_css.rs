@@ -136,8 +136,13 @@ pub enum TextAlign {
 /// ([`crate::preview_border`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Line {
-    /// `none` / `hidden`: no border (its width counts as 0).
+    /// `none`: no border (its width counts as 0).
     None,
+    /// `hidden` (U08k9): no border either (its width computes to 0), but in
+    /// a collapsed table it wins every conflict at its edge and suppresses
+    /// the edge (CSS 2.1 §17.6.2.1 rule 1; Blink's
+    /// `IsSourceMoreSpecificThanEdge`). Anywhere else it draws as `none`.
+    Hidden,
     /// `solid`.
     Solid,
     /// `dashed`.
@@ -553,7 +558,8 @@ fn all<T>(tokens: &[&str], f: impl Fn(&str) -> Option<T>) -> Option<Vec<T>> {
 
 fn line(s: &str) -> Option<Line> {
     Some(match s.to_ascii_lowercase().as_str() {
-        "none" | "hidden" => Line::None,
+        "none" => Line::None,
+        "hidden" => Line::Hidden,
         "solid" => Line::Solid,
         "dashed" => Line::Dashed,
         "dotted" => Line::Dotted,
@@ -1348,7 +1354,9 @@ pub struct Computed {
     /// px; 0 where the side's style is `none`.
     pub border_width: [f32; 4],
     /// Each side's line (top, right, bottom, left): [`Line::None`] where
-    /// the side draws nothing (U08k: the sides may differ).
+    /// the side draws nothing (U08k: the sides may differ), or
+    /// [`Line::Hidden`] (width 0) where its style is `hidden`, for the
+    /// collapsed-border conflicts (U08k9).
     pub border_lines: [Line; 4],
     /// Each side's computed border colour (`border-*-color`, U08k), kept
     /// even when its width is 0 so a child `<table>` can inherit it
@@ -1644,6 +1652,13 @@ impl Computed {
                 Some(Px::Px(v)) => v,
                 _ => 0.0,
             };
+            // `hidden` computes to width 0 (CSS Backgrounds 3 §3.3) and
+            // draws nothing, but a collapsed table's conflicts still see it
+            // (U08k9).
+            if style == Line::Hidden {
+                border_lines[i] = Line::Hidden;
+                continue;
+            }
             if style == Line::None || w <= 0.0 {
                 continue;
             }
@@ -2184,6 +2199,44 @@ mod tests {
         assert_eq!(
             c("border: 4px inset red").border_colors,
             [Some([255, 0, 0, 255]); 4]
+        );
+    }
+
+    /// U08k9: `hidden` is a line of its own (it used to parse as `none`),
+    /// in the shorthands and the longhands; it computes to width 0, so
+    /// outside a collapsed table it draws nothing, as `none`, and doesn't
+    /// break the other sides' agreement.
+    #[test]
+    fn hidden_is_its_own_line_with_no_width() {
+        let c = |css: &str| Computed::of(&ROOT_TEXT, Decoration::default(), "div", &p(css));
+        assert_eq!(line("hidden"), Some(Line::Hidden));
+        assert_eq!(line("HIDDEN"), Some(Line::Hidden));
+        assert_eq!(line("none"), Some(Line::None));
+        let d = p("border: 4px hidden red");
+        assert_eq!(d.border_style, [Some(Line::Hidden); 4]);
+        assert_eq!(d.border_width, [Some(Len::Px(4.0)); 4]);
+        let all = c("border: 4px hidden red");
+        assert_eq!(all.border_width, [0.0; 4]);
+        assert_eq!(all.border_lines, [Line::Hidden; 4]);
+        assert_eq!(all.uniform_border(), None);
+        let left = c("border: 3px solid red; border-left-style: hidden");
+        assert_eq!(left.border_width, [3.0, 3.0, 3.0, 0.0]);
+        assert_eq!(
+            left.border_lines,
+            [Line::Solid, Line::Solid, Line::Solid, Line::Hidden]
+        );
+        assert_eq!(
+            left.uniform_border(),
+            Some((Line::Solid, Some([255, 0, 0, 255])))
+        );
+        assert_eq!(
+            c("border-style: solid hidden; border-width: 2px").border_lines,
+            [Line::Solid, Line::Hidden, Line::Solid, Line::Hidden]
+        );
+        // `none` stays `none`.
+        assert_eq!(
+            c("border: 3px solid; border-top: none").border_lines[0],
+            Line::None
         );
     }
 

@@ -33,6 +33,14 @@
 //!   side's pattern runs along the closed path down the middle of the
 //!   border (`DrawCurvedDashedDottedBoxSide`), starting where the top edge
 //!   leaves its left corner, and each piece keeps its own side's colour.
+//!   A dash (or square dot) is the ring between two lines square to that
+//!   path: Blink strokes it 2.2 times the widest of its side and the two
+//!   beside it and clips it to the ring, so it fills the ring where the
+//!   widths differ too (U08k6), and a round dot that reaches past the
+//!   inner curve is cut by it. A dotted or dashed side whose inner edge
+//!   arcs at neither corner (each radius no wider than the border,
+//!   `BorderWillArcInnerEdge`) is painted as on a square box instead, cut
+//!   by the outer curve (`PaintSide`, U08k5).
 //! - **Double** (U08k3; `DrawDoubleBoxSide`, `DrawDoubleBorder`,
 //!   `DrawCurvedDoubleBoxSide`): two stripes a third of the width each
 //!   (`round(w / 3)`), one at each edge of the border; four alike sides on
@@ -58,8 +66,7 @@
 //! styles are soft here; corner radii are GPUI's (each clamped to half the
 //! box's shorter side, as the box's background is), not CSS's overlap
 //! scaling; translucent sides that overlap at a corner blend twice
-//! (Chromium paints them in one transparency layer); along a rounded
-//! corner a dash is the ring between two cuts square to the path.
+//! (Chromium paints them in one transparency layer).
 
 use crate::preview_css::{Line, Rgba};
 
@@ -247,6 +254,58 @@ pub enum Shape {
     /// Triangles that tile a piece of the border (a mitered end, a ring
     /// piece, a clipped dot).
     Tris(Vec<[Pt; 3]>),
+}
+
+/// How many wedges [`dot_wedges`] draws a round dot in.
+pub const DOT_WEDGES: usize = 16;
+
+/// A round dot at `c`, `d` across, as path triangles, each corner with
+/// its position and its `st` (U08k4). Skia draws the dot antialiased at
+/// its exact centre (a round-capped dash of length 0). A GPUI quad would
+/// round its bounds to device pixels (`Window::snap_bounds`), half a
+/// device px off at worst; a path keeps its points where they are.
+///
+/// GPUI's path shader (gpui-pre-apple 0.3.12, `shaders.metal`
+/// `path_rasterization_fragment`) fills a triangle whose `st` doesn't vary
+/// solid; where it varies, the triangle's coverage is
+/// `clamp(0.5 - f / |grad f|)` with `f = s^2 - t`, a ramp one device px
+/// wide across the curve `f = 0`, as a quad's rounded corner is shaded.
+/// So the dot is a fan of [`DOT_WEDGES`] wedges from its centre, each
+/// reaching `pad` px past the rim, whose `st` puts `f = 0` on a parabola
+/// through the ends of its arc and the meeting point of the tangents
+/// there (`st` (0, 0), (1/2, 0) and (1, 1), as `Path::curve_to` sets
+/// them). The parabola strays from the circle by under 0.02% of the
+/// radius; the wedges, wider than `curve_to`'s hull, keep all of the
+/// ramp outside the rim.
+pub fn dot_wedges(c: Pt, d: f32, pad: f32) -> Vec<[(Pt, Pt); 3]> {
+    let r = d / 2.0;
+    if r.is_nan() || r <= 0.0 {
+        return Vec::new();
+    }
+    let half = std::f32::consts::PI / DOT_WEDGES as f32;
+    let at = |a: f32, l: f32| [c[0] + l * a.cos(), c[1] + l * a.sin()];
+    let sub = |a: Pt, b: Pt| [a[0] - b[0], a[1] - b[1]];
+    // The wedge's outer side, a chord, clears the rim by `pad`.
+    let far = (r + pad.max(0.0)) / half.cos();
+    (0..DOT_WEDGES)
+        .map(|k| {
+            let a0 = 2.0 * half * k as f32;
+            let a1 = a0 + 2.0 * half;
+            let p0 = at(a0, r);
+            let u = sub(at(a0 + half, r / half.cos()), p0);
+            let v = sub(at(a1, r), p0);
+            let det = u[0] * v[1] - u[1] * v[0];
+            // p = p0 + i u + j v: s = i / 2 + j, t = j.
+            let st = |p: Pt| {
+                let q = sub(p, p0);
+                let i = (q[0] * v[1] - q[1] * v[0]) / det;
+                let j = (u[0] * q[1] - u[1] * q[0]) / det;
+                [0.5 * i + j, j]
+            };
+            let (a, b) = (at(a0, far), at(a1, far));
+            [(c, st(c)), (a, st(a)), (b, st(b))]
+        })
+        .collect()
 }
 
 /// One painted piece of a side's border, in paint order.
@@ -451,7 +510,7 @@ fn style_priority(l: Line) -> u8 {
         Line::Solid => 3,
         Line::Groove | Line::Ridge | Line::Inset | Line::Outset => 2,
         Line::Dashed | Line::Dotted | Line::Double => 1,
-        Line::None => 0,
+        Line::None | Line::Hidden => 0,
     }
 }
 
@@ -675,7 +734,7 @@ fn side_pieces<C: Tone>(
         }
     };
     let mut out = match line {
-        Line::None => Vec::new(),
+        Line::None | Line::Hidden => Vec::new(),
         Line::Solid => vec![(Shape::Rect(origin, size), color)],
         Line::Inset | Line::Outset => {
             vec![(Shape::Rect(origin, size), color.tone(darkened(side, line)))]
@@ -832,6 +891,34 @@ pub fn area(t: &[Pt; 3]) -> f32 {
     ((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1])) / 2.0
 }
 
+/// A convex polygon's sides (clockwise) as the half-planes inside them.
+fn halves_of(poly: &[Pt]) -> Vec<Half> {
+    let n = poly.len();
+    (0..n)
+        .map(|k| (poly[k], poly[(k + 1) % n]))
+        .filter(|(a, b)| dist(*a, *b) > 1e-6)
+        .map(|line| Half { line, sign: 1.0 })
+        .collect()
+}
+
+/// The sides of the convex polygon `edge` (clockwise) that `shape`
+/// reaches past, as the half-planes to clip it to: a dot by more than 0.1
+/// px (the edge's chords may cut into a dot that only touches the curve),
+/// anything else by any corner.
+fn reaching(edge: &[Pt], shape: &Shape) -> Vec<Half> {
+    halves_of(edge)
+        .into_iter()
+        .filter(|h| {
+            let len = dist(h.line.0, h.line.1);
+            match shape {
+                Shape::Dot(c, d) => h.eval(*c) / len < d / 2.0 - 0.1,
+                Shape::Rect(..) => polygon(shape).iter().any(|p| h.eval(*p) / len < -1e-4),
+                Shape::Tris(t) => t.iter().flatten().any(|p| h.eval(*p) / len < -1e-4),
+            }
+        })
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // Rounded corners.
 
@@ -915,6 +1002,25 @@ fn inset_rrect(size: Pt, ins: [f32; 4], radii: [f32; 4]) -> RRect {
     }
 }
 
+/// A rounded rect's edge as a convex polygon, clockwise from where the
+/// right edge leaves the top-right corner.
+fn rim(r: &RRect) -> Vec<Pt> {
+    let mut edge: Vec<Pt> = Vec::new();
+    for c in [1, 2, 3, 0] {
+        let n = r.segments(c);
+        for j in 0..=n {
+            let p = r.at(c, j as f32 / n as f32);
+            if edge.last().is_none_or(|q| dist(*q, p) > 1e-4) {
+                edge.push(p);
+            }
+        }
+    }
+    if edge.len() > 1 && dist(edge[0], edge[edge.len() - 1]) <= 1e-4 {
+        edge.pop();
+    }
+    edge
+}
+
 /// The sides' outer, inner and centre rounded rects.
 fn rrects(size: Pt, w: [f32; 4], radii: [f32; 4]) -> [RRect; 3] {
     [
@@ -940,10 +1046,61 @@ fn same<C: PartialEq>(a: &Side<C>, b: &Side<C>, ia: usize, ib: usize) -> bool {
 /// A run of sides that share one piece: from corner `from` (its first
 /// side's start) clockwise through `count` sides; `closed` when it is the
 /// whole ring.
+#[derive(Clone, Debug, PartialEq)]
 struct Run {
     from: usize,
     count: usize,
     closed: bool,
+}
+
+/// `BorderWillArcInnerEdge` for corner `c` (box_border_painter.cc:98-101):
+/// the inner rounded rect keeps a radius there, either way (`gfx::SizeF`
+/// clamps a radius taken down to 0 or below to 0; `IsZero()` is both 0).
+fn arcs_inside(inner: &RRect, c: usize) -> bool {
+    let [rx, ry] = inner.radii[c];
+    rx > 0.0 || ry > 0.0
+}
+
+/// Which sides of a rounded box Blink paints straight (U08k5): dotted or
+/// dashed ones whose inner edge arcs at neither of their corners (`inner`
+/// the padding box's rounded rect; side `i` runs from corner `i` to corner
+/// `i + 1`). Every other line fills the ring alike either way.
+fn painted_straight<C>(s: &[Side<C>; 4], inner: &RRect) -> [bool; 4] {
+    std::array::from_fn(|i| {
+        matches!(s[i].line, Line::Dotted | Line::Dashed)
+            && !arcs_inside(inner, i)
+            && !arcs_inside(inner, (i + 1) % 4)
+    })
+}
+
+/// A dotted or dashed run less its sides painted straight (`flat`,
+/// U08k5): each stretch of curved sides, not closed when a straight one
+/// breaks the ring.
+fn curved_parts(run: &Run, flat: &[bool; 4]) -> Vec<Run> {
+    let side = |k: usize| (run.from + k) % 4;
+    let Some(first) = (0..run.count).find(|k| flat[side(*k)]) else {
+        return vec![run.clone()];
+    };
+    // A closed ring starts past a straight side, so no stretch wraps.
+    let start = if run.closed { first + 1 } else { 0 };
+    let mut out: Vec<Run> = Vec::new();
+    let mut open = false;
+    for k in 0..run.count {
+        let i = side(start + k);
+        if flat[i] {
+            open = false;
+        } else if let (true, Some(r)) = (open, out.last_mut()) {
+            r.count += 1;
+        } else {
+            out.push(Run {
+                from: i,
+                count: 1,
+                closed: false,
+            });
+            open = true;
+        }
+    }
+    out
 }
 
 /// The corners where the border is cut: the sides on either side differ.
@@ -976,7 +1133,24 @@ fn rounded<C: Tone>(b: &BoxBorder<C>, radii: [f32; 4], scale: f32) -> Vec<Mark<C
     let w = widths(s);
     let [outer, inner, centre] = rrects(b.size, w, radii);
     let lines: [(Pt, Pt); 4] = std::array::from_fn(|c| miter_line(c, b.size, w));
+    // U08k5: a dotted or dashed side whose inner edge arcs at neither
+    // corner is painted straight (`PaintSide`'s `is_curved`,
+    // box_border_painter.cc:1607-1690 at Chromium 148): its strip as on a
+    // square box (`straight`'s miters and paint order), clipped to the
+    // outer curve (Paint()'s clip, :1456-1468). Painted before the rest:
+    // where it isn't mitered, a side beside it paints over it, or is of
+    // its colour and line.
+    let flat = painted_straight(s, &inner);
     let mut out = Vec::new();
+    if flat.contains(&true) {
+        let edge = rim(&outer);
+        for m in straight(b).into_iter().filter(|m| flat[m.side]) {
+            let cuts = reaching(&edge, &m.shape);
+            if let Some(shape) = clip(m.shape, &cuts) {
+                out.push(Mark { shape, ..m });
+            }
+        }
+    }
     for run in runs_of(s) {
         let side = run.from;
         if !s[side].visible() {
@@ -995,7 +1169,7 @@ fn rounded<C: Tone>(b: &BoxBorder<C>, radii: [f32; 4], scale: f32) -> Vec<Mark<C
             }
         };
         match s[side].line {
-            Line::None => {}
+            Line::None | Line::Hidden => {}
             Line::Solid => ring_mark(&outer, &inner, color),
             Line::Inset | Line::Outset => {
                 ring_mark(&outer, &inner, color.tone(darkened(side, s[side].line)));
@@ -1029,9 +1203,22 @@ fn rounded<C: Tone>(b: &BoxBorder<C>, radii: [f32; 4], scale: f32) -> Vec<Mark<C
                 ring_mark(&mid, &inner, color.tone(darkened(side, i)));
             }
             line @ (Line::Dotted | Line::Dashed) => {
-                let path = Loop::new(&centre, &outer, w, scale);
-                for shape in path_shapes(&path, &lines, &run, line, w[side], b.size, w) {
-                    out.push(Mark { side, color, shape });
+                // The run's curved sides, in pieces between its straight
+                // ones (each cut at its corners' miters, as Blink clips a
+                // curved side to its quad).
+                let parts = curved_parts(&run, &flat);
+                if parts.is_empty() {
+                    continue;
+                }
+                let path = Loop::new(&centre, &outer, &inner, w, scale);
+                for part in parts {
+                    for shape in path_shapes(&path, &lines, &part, line, w[side], b.size, w) {
+                        out.push(Mark {
+                            side: part.from,
+                            color,
+                            shape,
+                        });
+                    }
                 }
             }
         }
@@ -1122,6 +1309,25 @@ fn conic_at(p: &[Pt; 3], t: f32) -> Pt {
     let db = (w - 1.0) + (w - 1.0);
     let denom = ((0.0 - db) * t + db) * t + 1.0;
     [numer(0) / denom, numer(1) / denom]
+}
+
+/// `SkConic::evalTangentAt` (SkGeometry.cpp:1371-1391) for a quarter's
+/// weight: the derivative's direction, or the chord's where it vanishes
+/// at an end.
+fn conic_tangent(p: &[Pt; 3], t: f32) -> Pt {
+    if (t == 0.0 && p[0] == p[1]) || (t == 1.0 && p[1] == p[2]) {
+        return [p[2][0] - p[0][0], p[2][1] - p[0][1]];
+    }
+    let w = std::f32::consts::FRAC_1_SQRT_2;
+    let coeff = |i: usize| {
+        let p20 = p[2][i] - p[0][i];
+        let p10 = p[1][i] - p[0][i];
+        let c = w * p10;
+        let a = w * p20 - p20;
+        let b = p20 - c - c;
+        (a * t + b) * t + c
+    };
+    [coeff(0), coeff(1)]
 }
 
 /// `SkScalarInterp`.
@@ -1293,6 +1499,20 @@ impl Measure {
             Piece::Conic { p, .. } => conic_at(p, t),
         }
     }
+
+    /// The way the path runs `d` along (`getPosTan`'s tangent, normalized:
+    /// SkContourMeasure.cpp:465-488), which a dash's butt end there is
+    /// square to (U08k6).
+    fn tan(&self, d: f32) -> Pt {
+        let Some((k, t)) = self.locate(d) else {
+            return [1.0, 0.0];
+        };
+        let v = match &self.pieces[k] {
+            Piece::Line { from, to, .. } => [to[0] - from[0], to[1] - from[1]],
+            Piece::Conic { p, .. } => conic_tangent(p, t),
+        };
+        unit(v).unwrap_or([1.0, 0.0])
+    }
 }
 
 /// Blink's centre path for a rounded border's pattern
@@ -1349,8 +1569,11 @@ fn corner_angle(r: &RRect, c: usize, p: Pt) -> f32 {
 struct Loop {
     pts: Vec<Pt>,
     at: Vec<f32>,
-    /// Each point's outward normal (its two segments' averaged).
-    nrm: Vec<Pt>,
+    /// Each point's rung across the ring (U08k6): the outer and inner
+    /// rounded rects' points at its place round its corner (or at its
+    /// side's end), so consecutive rungs bound convex tiles that cover
+    /// the ring.
+    rungs: Vec<[Pt; 2]>,
     /// Each corner's span of points.
     corner: [(usize, usize); 4],
     /// Blink's centre path ([`blink_centre`]).
@@ -1366,35 +1589,29 @@ struct Loop {
     /// The outer edge, a convex polygon clockwise: Blink clips a rounded
     /// border to it (box_border_painter.cc:1456-1464).
     outer: Vec<Pt>,
+    /// The inner edge, likewise: Blink clips it out (:1466-1468).
+    inner: Vec<Pt>,
 }
 
 impl Loop {
     /// The middle path of `r` (drawn), with Blink's centre path for the
-    /// `outer` rounded rect and side widths `w`, measured at `scale`.
-    fn new(r: &RRect, outer: &RRect, w: [f32; 4], scale: f32) -> Loop {
+    /// `outer` rounded rect and side widths `w`, measured at `scale`, and
+    /// the ring between `outer` and `inner`.
+    fn new(r: &RRect, outer: &RRect, inner: &RRect, w: [f32; 4], scale: f32) -> Loop {
         let blink = blink_centre(outer, w);
         let skia = Measure::new(&blink, scale);
         let plen = Measure::new(&blink, 1.0).len().trunc();
-        let mut edge: Vec<Pt> = Vec::new();
-        for c in [1, 2, 3, 0] {
-            let n = outer.segments(c);
-            for j in 0..=n {
-                let p = outer.at(c, j as f32 / n as f32);
-                if edge.last().is_none_or(|q| dist(*q, p) > 1e-4) {
-                    edge.push(p);
-                }
-            }
-        }
-        if edge.len() > 1 && dist(edge[0], edge[edge.len() - 1]) <= 1e-4 {
-            edge.pop();
-        }
         let mut pts = vec![r.at(0, 1.0)];
+        let mut rungs = vec![[outer.at(0, 1.0), inner.at(0, 1.0)]];
         let mut corner = [(0, 0); 4];
         for c in [1, 2, 3, 0] {
-            let n = r.segments(c);
+            // Fine enough for the outer edge's curve too.
+            let n = r.segments(c).max(outer.segments(c));
             let start = pts.len();
             for j in 0..=n {
-                pts.push(r.at(c, j as f32 / n as f32));
+                let t = j as f32 / n as f32;
+                pts.push(r.at(c, t));
+                rungs.push([outer.at(c, t), inner.at(c, t)]);
             }
             corner[c] = (start, pts.len() - 1);
         }
@@ -1402,36 +1619,16 @@ impl Loop {
         for k in 1..pts.len() {
             at.push(at[k - 1] + dist(pts[k - 1], pts[k]));
         }
-        // Clockwise in y-down space: outward is the direction turned left.
-        let segs = pts.len() - 1;
-        let seg_normal = |k: usize| -> Option<Pt> {
-            let (a, b) = (pts[k], pts[k + 1]);
-            let d = dist(a, b);
-            (d > 1e-6).then(|| [(b[1] - a[1]) / d, -(b[0] - a[0]) / d])
-        };
-        let near = |from: usize, step: usize| -> Pt {
-            (0..segs)
-                .map(|j| (from + step * j) % segs)
-                .find_map(seg_normal)
-                .unwrap_or([0.0, -1.0])
-        };
-        let nrm = (0..pts.len())
-            .map(|v| {
-                // The segments before and after the point (the loop wraps).
-                let before = near((v + segs - 1) % segs, segs - 1);
-                let after = near(v % segs, 1);
-                unit([before[0] + after[0], before[1] + after[1]]).unwrap_or(after)
-            })
-            .collect();
         Loop {
             pts,
             at,
-            nrm,
+            rungs,
             corner,
             blink,
             skia,
             plen,
-            outer: edge,
+            outer: rim(outer),
+            inner: rim(inner),
         }
     }
 
@@ -1483,22 +1680,81 @@ impl Loop {
         }
     }
 
-    /// The outer edge's sides that a dot `d` across at `c` reaches past
-    /// (by more than the edge's sampling), as half-planes to clip it to.
-    fn outer_clips(&self, c: Pt, d: f32) -> Vec<Half> {
-        let n = self.outer.len();
-        (0..n)
-            .filter_map(|k| {
-                let line = (self.outer[k], self.outer[(k + 1) % n]);
-                let len = dist(line.0, line.1);
-                let h = Half { line, sign: 1.0 };
-                (len > 1e-6 && h.eval(c) / len < d / 2.0 - 0.1).then_some(h)
+    /// The ring's tile `k` (it wraps): the convex quad between rungs `k`
+    /// and `k + 1`, clockwise.
+    fn tile(&self, k: usize) -> [Pt; 4] {
+        let k = k % (self.rungs.len() - 1);
+        let ([o0, i0], [o1, i1]) = (self.rungs[k], self.rungs[k + 1]);
+        [o0, o1, i1, i0]
+    }
+
+    /// The ring's tiles between `a` and `b` along this loop (it wraps), in
+    /// order, and on past either end while `more` holds for the next one:
+    /// where the sides differ in width a rung leans far from the line
+    /// square to Blink's path, so a piece reaches tiles past its span.
+    fn tiles(&self, a: f32, b: f32, more: impl Fn(&[Pt; 4]) -> bool) -> Vec<[Pt; 4]> {
+        let n = self.rungs.len().saturating_sub(1);
+        let l = self.len();
+        let hit: Vec<bool> = (0..n)
+            .map(|k| {
+                let (s0, s1) = (self.at[k], self.at[k + 1]);
+                [-l, 0.0, l].iter().any(|d| s1 + d > a && s0 + d < b)
+            })
+            .collect();
+        let mut count = hit.iter().filter(|h| **h).count();
+        let Some(mut first) = (0..n).find(|k| hit[*k] && !hit[(k + n - 1) % n]) else {
+            // None, or the whole ring.
+            return (0..count).map(|k| self.tile(k)).collect();
+        };
+        while count < n && more(&self.tile(first + n - 1)) {
+            first = (first + n - 1) % n;
+            count += 1;
+        }
+        while count < n && more(&self.tile(first + count)) {
+            count += 1;
+        }
+        (first..first + count).map(|k| self.tile(k)).collect()
+    }
+
+    /// The half-plane past (`forward`) or short of the line square to
+    /// Blink's path `d` along it (Skia's place and tangent there): where a
+    /// stroke's butt end there cuts it.
+    fn square(&self, d: f32, forward: bool) -> Half {
+        let p = self.skia.pos(d);
+        let t = self.skia.tan(d);
+        // `Half::eval` is then the distance past `p` along `t`.
+        Half {
+            line: (p, [p[0] + t[1], p[1] - t[0]]),
+            sign: if forward { 1.0 } else { -1.0 },
+        }
+    }
+
+    /// Whether a dot `d` across at `c` reaches into the inner rounded
+    /// rect (by more than its edge's sampling).
+    fn reaches_in(&self, c: Pt, d: f32) -> bool {
+        let inside = halves_of(&self.inner);
+        inside.len() >= 3
+            && !fan(&clip_polygon(polygon(&Shape::Dot(c, d - 0.2)), &inside)).is_empty()
+    }
+
+    /// The part in the ring of a dot `d` across at `c`, `at` along this
+    /// loop, cut by `clips` too: its part of each tile it meets.
+    fn ring_dot(&self, c: Pt, d: f32, at: f32, clips: &[Half]) -> Vec<[Pt; 3]> {
+        let dot = polygon(&Shape::Dot(c, d));
+        let meets = |q: &[Pt; 4]| !fan(&clip_polygon(dot.clone(), &halves_of(q))).is_empty();
+        self.tiles(at - d / 2.0, at + d / 2.0, meets)
+            .iter()
+            .flat_map(|q| {
+                let mut hs = halves_of(q);
+                hs.extend_from_slice(clips);
+                fan(&clip_polygon(dot.clone(), &hs))
             })
             .collect()
     }
 
-    /// The point `s` along, and the outward normal there.
-    fn point(&self, s: f32) -> (Pt, Pt) {
+    /// The point `s` along.
+    #[cfg(test)]
+    fn pos(&self, s: f32) -> Pt {
         let l = self.len();
         let s = if l > 0.0 { s.rem_euclid(l) } else { 0.0 };
         let k = self
@@ -1512,10 +1768,7 @@ impl Loop {
         } else {
             0.0
         };
-        let p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
-        let (na, nb) = (self.nrm[k - 1], self.nrm[k]);
-        let n = unit([na[0] + (nb[0] - na[0]) * f, na[1] + (nb[1] - na[1]) * f]).unwrap_or(na);
-        (p, n)
+        lerp(a, b, f)
     }
 
     /// How far along the path corner `c`'s miter line crosses it.
@@ -1605,7 +1858,7 @@ fn path_shapes(
         }
     }
     // The run's span along the path, and the cuts at its ends.
-    let (lo, hi, clips) = if run.closed {
+    let (lo, hi, ends) = if run.closed {
         (0.0, l, Vec::new())
     } else {
         let end = (run.from + run.count) % 4;
@@ -1616,19 +1869,21 @@ fn path_shapes(
         }
         let first = run.from;
         let last = (run.from + run.count - 1) % 4;
-        let clips = vec![
+        let ends = vec![
             Half::of(run.from, first, size, w),
             Half::of(end, last, size, w),
         ];
-        (lo, hi, clips)
+        (lo, hi, ends)
     };
-    // Where a piece `[a, b]` falls: inside the run, outside, or across
-    // one of its ends.
-    let place = |a: f32, b: f32| -> Option<bool> {
+    // Where a piece `[a, b]` falls: outside the run (`None`), or inside
+    // it, with the miters of the ends it is across to cut it at (only
+    // those: a run of several sides is not on one side of its far end's
+    // miter line).
+    let place = |a: f32, b: f32| -> Option<Vec<Half>> {
         if run.closed {
-            return Some(false);
+            return Some(Vec::new());
         }
-        let mut across = false;
+        let (mut first, mut last) = (false, false);
         let mut seen = false;
         for shift in [-l, 0.0, l] {
             let (a, b) = (a + shift, b + shift);
@@ -1636,73 +1891,79 @@ fn path_shapes(
                 continue;
             }
             seen = true;
-            across |= a < lo || b > hi;
+            first |= a < lo;
+            last |= b > hi;
         }
-        seen.then_some(across)
+        let picked = [first, last];
+        seen.then(|| {
+            ends.iter()
+                .zip(picked)
+                .filter_map(|(h, p)| p.then_some(*h))
+                .collect()
+        })
     };
     let mut out = Vec::new();
     for [a, b] in spans {
-        // A dash is the ring between the cuts square to Blink's path at
-        // its ends (the painter strokes it 2.2 widths wide and clips it to
-        // the ring, box_border_painter.cc:1818-1828, 1456-1468).
-        let (a, b) = (path.along(a), path.along(b));
-        let Some(across) = place(a, b) else { continue };
-        let shape = Shape::Tris(ribbon(path, a, b, t / 2.0));
-        let shape = if across {
-            clip(shape, &clips)
-        } else {
-            Some(shape)
+        // U08k6: a dash (or square dot) is the ring between the lines
+        // square to Blink's path at its ends. The painter strokes it 2.2
+        // times the widest of its side and the two beside it, butt-ended,
+        // and clips that to the ring (box_border_painter.cc:1745-1764,
+        // 1833-1867 at Chromium 148; Paint()'s clips, :1456-1468), which
+        // the stroke spans even where the sides beside differ in width.
+        let Some(clips) = place(path.along(a), path.along(b)) else {
+            continue;
         };
-        out.extend(shape);
+        let tris = dash(path, a, b);
+        if !tris.is_empty() {
+            out.extend(clip(Shape::Tris(tris), &clips));
+        }
     }
     for s in dots {
         let at = path.along(s);
-        let Some(across) = place(at - t / 2.0, at + t / 2.0) else {
+        let Some(clips) = place(at - t / 2.0, at + t / 2.0) else {
             continue;
         };
         // On Blink's path, whole px in: an odd width's dot reaches half a
-        // px past the outer edge, which cuts it.
+        // px past the outer edge, which cuts it; where the sides beside
+        // differ in width, one may reach into the inner edge, which cuts
+        // it too (U08k6): then it is the dot's part of each of the ring's
+        // tiles.
         let c = path.skia.pos(s);
-        let mut cuts = path.outer_clips(c, t);
-        if across {
-            cuts.extend_from_slice(&clips);
+        if path.reaches_in(c, t) {
+            let tris = path.ring_dot(c, t, at, &clips);
+            if !tris.is_empty() {
+                out.push(Shape::Tris(tris));
+            }
+            continue;
         }
+        let mut cuts = reaching(&path.outer, &Shape::Dot(c, t));
+        cuts.extend_from_slice(&clips);
         out.extend(clip(Shape::Dot(c, t), &cuts));
     }
     out
 }
 
-/// The band `half` either side of `path` from `a` to `b`, as triangles.
-fn ribbon(path: &Loop, a: f32, b: f32, half: f32) -> Vec<[Pt; 3]> {
-    let mut at = vec![a];
-    // The path's own points in between keep the band on the curve.
-    let l = path.len();
-    for k in 0..path.at.len() {
-        for shift in [0.0, l] {
-            let s = path.at[k] + shift;
-            if s > a && s < b {
-                at.push(s);
-            }
-        }
+/// The ring between the lines square to Blink's path at `a` and `b`
+/// (Skia's distances along it), as triangles: the ring's tiles near the
+/// piece, cut at its ends. The whole ring when the piece is the whole
+/// path.
+fn dash(path: &Loop, a: f32, b: f32) -> Vec<[Pt; 3]> {
+    if b - a >= path.skia.len() {
+        return path
+            .tiles(0.0, path.len(), |_| false)
+            .iter()
+            .flat_map(|q| fan(q))
+            .collect();
     }
-    at.push(b);
-    at.sort_by(f32::total_cmp);
-    at.dedup();
-    let side = |s: f32, k: f32| {
-        let (p, n) = path.point(s);
-        [p[0] + n[0] * half * k, p[1] + n[1] * half * k]
-    };
-    let mut tris = Vec::new();
-    for pair in at.windows(2) {
-        let (o0, o1) = (side(pair[0], 1.0), side(pair[1], 1.0));
-        let (i0, i1) = (side(pair[0], -1.0), side(pair[1], -1.0));
-        for t in [[o0, o1, i1], [o0, i1, i0]] {
-            if area(&t).abs() > 1e-6 {
-                tris.push(t);
-            }
-        }
+    if b <= a {
+        return Vec::new();
     }
-    tris
+    let ends = [path.square(a, true), path.square(b, false)];
+    let cut = |q: &[Pt; 4]| fan(&clip_polygon(q.to_vec(), &ends));
+    path.tiles(path.along(a), path.along(b), |q| !cut(q).is_empty())
+        .iter()
+        .flat_map(cut)
+        .collect()
 }
 
 #[cfg(test)]
@@ -2140,8 +2401,7 @@ mod tests {
         assert_eq!(color_at(&ms, [9.0, 1.0]), Some(RED));
         assert_eq!(color_at(&ms, [11.0, 1.0]), None);
         assert_eq!(color_at(&ms, [13.0, 1.0]), Some(RED));
-        // Each dash is the line's full width across: 2 x 2 (the first
-        // one a hair less: it starts on the corner's averaged normal).
+        // Each dash is the line's full width across: 2 x 2.
         assert!(
             (mark_area(&ms[0]) - 4.0).abs() < 0.02,
             "{}",
@@ -2195,25 +2455,367 @@ mod tests {
         assert_eq!(color_at(&ms, [50.0, 39.0]), Some(BLUE));
     }
 
-    /// The middle path's normals point straight out of its arcs (each
-    /// point's two segments averaged), so a dash on a curve is square to
-    /// it.
+    /// The ring's rungs run straight out of its arcs (a corner's outer,
+    /// middle and inner points on one ray from its centre), and its
+    /// tiles, clockwise and convex, cover the ring (U08k6).
     #[test]
-    fn the_middle_path_s_normals_point_out_of_the_arcs() {
-        let [outer, _, centre] = rrects([40.0, 20.0], [2.0; 4], [8.0; 4]);
-        let path = Loop::new(&centre, &outer, [2.0; 4], 1.0);
-        // The top-left arc: radius 7 about (8, 8).
+    fn the_ring_s_rungs_run_out_of_its_arcs_and_tile_it() {
+        let [outer, inner, centre] = rrects([40.0, 20.0], [2.0; 4], [8.0; 4]);
+        let path = Loop::new(&centre, &outer, &inner, [2.0; 4], 1.0);
+        // The top-left arc: radii 8, 7 and 6 about (8, 8).
         let (from, to) = path.corner[0];
         assert!(to > from + 2, "{from}..{to}");
-        for k in from + 1..to {
-            let p = path.pts[k];
-            let want = unit([p[0] - 8.0, p[1] - 8.0]).expect("off the centre");
-            assert!(
-                dist(path.nrm[k], want) < 1e-3,
-                "{k}: {:?} vs {want:?}",
-                path.nrm[k]
-            );
+        for k in from..=to {
+            let [o, i] = path.rungs[k];
+            let ray = |p: Pt| unit([p[0] - 8.0, p[1] - 8.0]).expect("off the centre");
+            assert!((dist(o, [8.0, 8.0]) - 8.0).abs() < 1e-4, "{k}: {o:?}");
+            assert!((dist(i, [8.0, 8.0]) - 6.0).abs() < 1e-4, "{k}: {i:?}");
+            assert!(dist(ray(o), ray(path.pts[k])) < 1e-4, "{k}");
+            assert!(dist(ray(i), ray(path.pts[k])) < 1e-4, "{k}");
         }
+        // Every tile's triangles turn clockwise; together they are the
+        // ring: 40 x 20 at radius 8 less 36 x 16 at radius 6, each
+        // corner 8 chords of its arc.
+        let tris: Vec<[Pt; 3]> = path
+            .tiles(0.0, path.len(), |_| false)
+            .iter()
+            .flat_map(|q| fan(q))
+            .collect();
+        assert!(tris.iter().all(|t| area(t) > 0.0));
+        assert_eq!(to - from, 8);
+        let corners = |r: f32| 4.0 * 8.0 * r * r / 2.0 * (std::f32::consts::PI / 16.0).sin();
+        let ring = (800.0 - 4.0 * 64.0 + corners(8.0)) - (576.0 - 4.0 * 36.0 + corners(6.0));
+        let got: f32 = tris.iter().map(area).sum();
+        assert!((got - ring).abs() < 0.01, "{got} vs {ring}");
+        // A stretch takes the tiles it touches, across the start too.
+        let l = path.len();
+        let none = |_: &[Pt; 4]| false;
+        assert_eq!(path.tiles(1.0, 2.0, none).len(), 1);
+        assert_eq!(path.tiles(-0.5, 0.5, none).len(), 2);
+        assert_eq!(path.tiles(l - 0.5, l + 0.5, none).len(), 2);
+        // And on past either end while the next one is wanted (here back
+        // round the top-left corner to where its outer edge drops below
+        // y = 1), never past the whole ring.
+        let near = |q: &[Pt; 4]| q.iter().any(|p| p[1] < 1.0 && p[0] < 30.0);
+        let core = path.tiles(10.0, 11.0, none);
+        let got = path.tiles(10.0, 11.0, near);
+        assert_eq!(core.len(), 1);
+        assert!(got.len() > 2, "{}", got.len());
+        assert_eq!(got.last(), core.last());
+        assert!(got[..got.len() - 1].iter().all(near));
+        assert!(got[0].iter().all(|p| p[0] < 8.0));
+        assert_eq!(path.tiles(1.0, 2.0, |_| true).len(), path.pts.len() - 1);
+    }
+
+    /// Blink paints a rounded box's dotted or dashed side straight when
+    /// its inner edge arcs at neither corner (U08k5): each radius no wider
+    /// than the border on its own axis.
+    #[test]
+    fn a_dotted_or_dashed_side_is_straight_where_its_inner_edge_doesn_t_arc() {
+        let flat = |line: Line, w: [f32; 4], radii: [f32; 4]| {
+            let s = std::array::from_fn(|i| side(w[i], line, RED));
+            let [_, inner, _] = rrects([104.0, 56.0], w, radii);
+            painted_straight(&s, &inner)
+        };
+        let (dot, dash) = (Line::Dotted, Line::Dashed);
+        assert_eq!(flat(dot, [6.0; 4], [6.0; 4]), [true; 4]);
+        assert_eq!(flat(dash, [6.0; 4], [6.0; 4]), [true; 4]);
+        assert_eq!(flat(dot, [5.0; 4], [4.0; 4]), [true; 4]);
+        // A radius past the width arcs inside.
+        assert_eq!(flat(dot, [6.0; 4], [7.0; 4]), [false; 4]);
+        assert_eq!(flat(dash, [3.0; 4], [4.0; 4]), [false; 4]);
+        // Either corner arcing curves the side.
+        assert_eq!(
+            flat(dot, [6.0; 4], [4.0, 4.0, 20.0, 20.0]),
+            [true, false, false, false]
+        );
+        assert_eq!(
+            flat(dash, [6.0; 4], [4.0, 4.0, 4.0, 20.0]),
+            [true, true, false, false]
+        );
+        // Each axis's radius less its own side's width: 6 px top and
+        // bottom, 4 px left and right; at 5 px the corners arc across.
+        assert_eq!(flat(dot, [6.0, 4.0, 6.0, 4.0], [4.0; 4]), [true; 4]);
+        assert_eq!(flat(dot, [6.0, 4.0, 6.0, 4.0], [5.0; 4]), [false; 4]);
+        // Every other line fills the ring either way.
+        for line in [Line::Solid, Line::Double, Line::Groove, Line::Inset] {
+            assert_eq!(flat(line, [6.0; 4], [6.0; 4]), [false; 4], "{line:?}");
+        }
+        // Each side by its own line.
+        let s = [
+            side(6.0, dot, RED),
+            side(6.0, Line::Solid, RED),
+            side(6.0, dash, BLUE),
+            side(6.0, Line::Solid, RED),
+        ];
+        let [_, inner, _] = rrects([104.0, 56.0], [6.0; 4], [6.0; 4]);
+        assert_eq!(painted_straight(&s, &inner), [true, false, true, false]);
+    }
+
+    /// A dotted or dashed run less its straight sides: the stretches of
+    /// curved ones, in order, none closed.
+    #[test]
+    fn a_run_s_curved_parts_lie_between_its_straight_sides() {
+        let run = |from, count, closed| Run {
+            from,
+            count,
+            closed,
+        };
+        let ring = run(0, 4, true);
+        assert_eq!(curved_parts(&ring, &[false; 4]), vec![ring.clone()]);
+        assert_eq!(curved_parts(&ring, &[true; 4]), vec![]);
+        assert_eq!(
+            curved_parts(&ring, &[true, false, false, false]),
+            vec![run(1, 3, false)]
+        );
+        assert_eq!(
+            curved_parts(&ring, &[false, true, false, false]),
+            vec![run(2, 3, false)]
+        );
+        assert_eq!(
+            curved_parts(&ring, &[false, true, false, true]),
+            vec![run(2, 1, false), run(0, 1, false)]
+        );
+        // An open run, from the left side round to the right.
+        let open = run(3, 3, false);
+        assert_eq!(
+            curved_parts(&open, &[true, false, false, false]),
+            vec![run(3, 1, false), run(1, 1, false)]
+        );
+        assert_eq!(
+            curved_parts(&open, &[false, false, true, false]),
+            vec![open]
+        );
+    }
+
+    /// A side painted straight is the square box's side (its dots or
+    /// dashes, miters and paint order) cut by the outer curve (U08k5).
+    #[test]
+    fn a_straight_side_is_the_square_box_s_cut_by_the_outer_curve() {
+        let (size, r) = ([104.0, 56.0], 6.0);
+        for (line, colors) in [
+            (Line::Dotted, [RED; 4]),
+            (Line::Dashed, [RED, BLUE, GREEN, BLUE]),
+        ] {
+            let sides = colors.map(|c| side(6.0, line, c));
+            // Dots as the polygons the clipped ones are cut from.
+            let drawn = |b: BoxBorder<C>| -> Vec<Mark<C>> {
+                marks(&b)
+                    .into_iter()
+                    .map(|m| match m.shape {
+                        Shape::Dot(..) => Mark {
+                            shape: Shape::Tris(fan(&polygon(&m.shape))),
+                            ..m
+                        },
+                        _ => m,
+                    })
+                    .collect()
+            };
+            let round = drawn(boxed(size, sides, r));
+            let square = drawn(boxed(size, sides, 0.0));
+            // How far inside the outer curve (on a corner).
+            let inside = |p: Pt| {
+                let c = [p[0].clamp(r, size[0] - r), p[1].clamp(r, size[1] - r)];
+                r - dist(p, c)
+            };
+            let mut cut = 0;
+            // A grid off the miter lines (where the sides meet, either may
+            // cover a point).
+            for j in 0..(4.0 * size[1]) as usize {
+                for i in 0..(4.0 * size[0]) as usize {
+                    let p = [(i as f32 + 0.3) / 4.0, (j as f32 + 0.6) / 4.0];
+                    if p[0] > 8.0 && p[0] < 96.0 && p[1] > 8.0 && p[1] < 48.0 {
+                        continue;
+                    }
+                    let (got, want) = (color_at(&round, p), color_at(&square, p));
+                    let d = inside(p);
+                    if d > 0.15 {
+                        assert_eq!(got, want, "{line:?} at {p:?}");
+                    } else if d < -0.15 {
+                        assert_eq!(got, None, "{line:?} at {p:?}");
+                        cut += usize::from(want.is_some());
+                    }
+                }
+            }
+            assert!(cut > 20, "{line:?}: {cut}");
+        }
+        // The corner's dot and dash, cut.
+        let ms = marks(&boxed(size, [side(6.0, Line::Dashed, RED); 4], r));
+        for p in [[3.5, 2.5], [5.0, 1.0], [1.0, 5.0], [2.0, 2.0]] {
+            assert_eq!(color_at(&ms, p), Some(RED), "{p:?}");
+        }
+        for p in [[1.5, 0.5], [0.5, 1.5], [1.2, 1.2]] {
+            assert_eq!(color_at(&ms, p), None, "{p:?}");
+        }
+    }
+
+    /// Where a straight side breaks a ring, the curved sides left run
+    /// from corner to corner, each end cut by its own miter only: the
+    /// left side's dot at a straight top's corner stays (U08k5).
+    #[test]
+    fn a_curved_stretch_is_cut_at_its_own_ends() {
+        let b = BoxBorder {
+            size: [104.0, 56.0],
+            sides: [side(6.0, Line::Dotted, RED); 4],
+            radii: [4.0, 4.0, 20.0, 20.0],
+        };
+        let ms = marks(&b);
+        // The top's corner dots, straight, then the rest from the right.
+        assert!(ms.iter().filter(|m| m.side == TOP).count() >= 9);
+        assert!(ms.iter().all(|m| m.side == TOP || m.side == RIGHT));
+        let curved: Vec<_> = ms.iter().filter(|m| m.side == RIGHT).cloned().collect();
+        for p in [[3.0, 6.5], [101.0, 6.5]] {
+            assert_eq!(color_at(&curved, p), Some(RED), "{p:?}");
+        }
+        // Each stays on its side of the miter.
+        for m in &curved {
+            let Shape::Tris(t) = &m.shape else { continue };
+            for p in t.iter().flatten() {
+                assert!(p[1] >= p[0].min(104.0 - p[0]) - 0.05, "{p:?}");
+            }
+        }
+    }
+
+    /// Round a corner between sides of different widths a dash fills the
+    /// ring between the lines square to Blink's path at its ends (U08k6):
+    /// Blink strokes it 2.2 times the widest width, butt-ended, and clips
+    /// it to the ring.
+    #[test]
+    fn a_dash_round_a_corner_between_widths_fills_the_ring_between_its_ends() {
+        let w = [6.0, 2.0, 6.0, 2.0];
+        let [outer, inner, centre] = rrects([104.0, 56.0], w, [12.0; 4]);
+        let path = Loop::new(&centre, &outer, &inner, w, 2.0);
+        // Inside the outer curve (radius 12 about (12, 12)) and outside
+        // the inner one (radii 10 and 6), by `m`.
+        let in_ring = |p: Pt, m: f32| {
+            let (dx, dy) = ((12.0 - p[0]).max(0.0), (12.0 - p[1]).max(0.0));
+            let inner = p[0] < 2.0 - m
+                || p[1] < 6.0 - m
+                || (dx / (10.0 + m)).powi(2) + (dy / (6.0 + m)).powi(2) > 1.0;
+            dist(p, [p[0].max(12.0), p[1].max(12.0)]) < 12.0 - m && inner
+        };
+        // 3 px dashes from the left side round the top-left corner (the
+        // path's last piece: Blink's centre path there has radii 11 and
+        // 9, about 15.7 px long), every half px.
+        let total = path.skia.len();
+        for k in 0..27 {
+            let a = total - 16.0 + k as f32 * 0.5;
+            let b = a + 3.0;
+            let mark = Mark {
+                side: TOP,
+                color: RED,
+                shape: Shape::Tris(dash(&path, a, b)),
+            };
+            let Shape::Tris(tris) = &mark.shape else {
+                unreachable!()
+            };
+            assert!(!tris.is_empty(), "{a}");
+            for p in tris.iter().flatten() {
+                assert!(in_ring(*p, -0.1), "{a}: {p:?}");
+            }
+            // Across the ring at each end: covered just inside, not
+            // outside.
+            for (d, into) in [(a, 1.0), (b, -1.0)] {
+                let (p, t) = (path.skia.pos(d), path.skia.tan(d));
+                let n = [t[1], -t[0]];
+                let mut seen = 0;
+                for k in -160..=160 {
+                    let s = k as f32 * 0.05;
+                    let q = [p[0] + n[0] * s, p[1] + n[1] * s];
+                    if !in_ring(q, 0.15) {
+                        continue;
+                    }
+                    seen += 1;
+                    let step = |e: f32| [q[0] + t[0] * e * into, q[1] + t[1] * e * into];
+                    assert!(covers(&mark, step(0.1)), "{a}..{b} at {d}: {q:?}");
+                    assert!(!covers(&mark, step(-0.1)), "{a}..{b} at {d}: {q:?}");
+                }
+                // Across 2 to 6 px of ring.
+                assert!(seen >= 25, "{a}..{b} at {d}: {seen}");
+            }
+        }
+    }
+
+    /// A dot reaches into the inner rounded rect when it crosses the
+    /// inner edge by more than the edge's sampling; one that only grazes
+    /// it stays a round dot.
+    #[test]
+    fn a_dot_reaches_in_past_the_inner_edge_s_sampling() {
+        let w = [8.0, 3.0, 8.0, 3.0];
+        let [outer, inner, centre] = rrects([104.0, 56.0], w, [16.0; 4]);
+        let path = Loop::new(&centre, &outer, &inner, w, 2.0);
+        // The inner edge's top runs along y = 8.
+        assert!(!path.reaches_in([50.0, 4.0], 8.0));
+        assert!(!path.reaches_in([50.0, 4.05], 8.0));
+        assert!(path.reaches_in([50.0, 4.3], 8.0));
+        assert!(path.reaches_in([50.0, 6.0], 8.0));
+    }
+
+    /// A dot that reaches into the inner rounded rect is its part of the
+    /// ring: the tiles it meets, however far its rungs lean (U08k6).
+    #[test]
+    fn a_dot_cut_by_the_inner_curve_is_its_part_of_the_ring() {
+        let area_of = |t: &[[Pt; 3]]| t.iter().map(|t| area(t).abs()).sum::<f32>();
+        for (w, d) in [([8.0, 3.0, 8.0, 3.0], 8.0), ([6.0, 2.0, 6.0, 2.0], 6.0)] {
+            let [outer, inner, centre] = rrects([104.0, 56.0], w, [16.0; 4]);
+            let path = Loop::new(&centre, &outer, &inner, w, 2.0);
+            let mut cut = 0;
+            for k in 0..(path.skia.len() / 0.25) as usize {
+                let s = k as f32 * 0.25;
+                let c = path.skia.pos(s);
+                if !path.reaches_in(c, d) {
+                    continue;
+                }
+                cut += 1;
+                let got = area_of(&path.ring_dot(c, d, path.along(s), &[]));
+                let dot = polygon(&Shape::Dot(c, d));
+                let part =
+                    |edge: &[Pt]| area_of(&fan(&clip_polygon(dot.clone(), &halves_of(edge))));
+                let want = part(&path.outer) - part(&path.inner);
+                assert!((got - want).abs() < 0.1, "{w:?} at {s}: {got} vs {want}");
+            }
+            assert!(cut > 20, "{w:?}: {cut}");
+        }
+    }
+
+    /// A round dot round a corner between sides of different widths that
+    /// reaches past the inner curve is cut by it (U08k6): no mark reaches
+    /// into the padding box, and a dot runs right up to its edge.
+    #[test]
+    fn a_dot_round_a_corner_between_widths_is_cut_by_the_inner_curve() {
+        let size = [104.0, 56.0];
+        let w = [8.0, 3.0, 8.0, 3.0];
+        let b = BoxBorder {
+            size,
+            sides: std::array::from_fn(|i| side(w[i], Line::Dotted, RED)),
+            radii: [16.0; 4],
+        };
+        let ms = marks_at(&b, 2.0);
+        // The inner rounded rect: (3, 8) to (101, 48), radii 13 and 8.
+        let past_inner = |p: Pt, m: f32| {
+            let dx = (16.0 - p[0]).max(p[0] - 88.0).max(0.0);
+            let dy = (16.0 - p[1]).max(p[1] - 40.0).max(0.0);
+            p[0] > 3.0 + m
+                && p[0] < 101.0 - m
+                && p[1] > 8.0 + m
+                && p[1] < 48.0 - m
+                && (dx / (13.0 - m)).powi(2) + (dy / (8.0 - m)).powi(2) < 1.0
+        };
+        let mut edge = 0;
+        for j in 0..4 * 56 {
+            for i in 0..4 * 104 {
+                let p = [(i as f32 + 0.5) / 4.0, (j as f32 + 0.5) / 4.0];
+                let hit = color_at(&ms, p).is_some();
+                if past_inner(p, 0.15) {
+                    assert!(!hit, "{p:?}");
+                } else if hit && past_inner(p, -0.3) && (p[0] < 16.0 || p[0] > 88.0) {
+                    edge += 1;
+                }
+            }
+        }
+        // Ink along the corners' inner curves (in the ring, within 0.3 px
+        // of the edge).
+        assert!(edge > 10, "{edge}");
     }
 
     const ACCENT: C = [0xc9, 0x64, 0x42, 255];
@@ -2852,20 +3454,20 @@ mod tests {
     fn skia_s_distances_map_onto_the_drawn_path() {
         let size = [104.0, 56.0];
         let w = [3.0; 4];
-        let [outer, _, centre] = rrects(size, w, [12.0; 4]);
-        let path = Loop::new(&centre, &outer, w, 2.0);
+        let [outer, inner, centre] = rrects(size, w, [12.0; 4]);
+        let path = Loop::new(&centre, &outer, &inner, w, 2.0);
         // Distance 0: where the top edge leaves the top-left corner, on
         // both paths; the whole of Skia's path is the whole loop.
         assert!(path.along(0.0).abs() < 1e-4);
         assert!((path.along(path.skia.len()) - path.len()).abs() < 1e-3);
         // Along the top: the same x.
         let d = 30.0;
-        let (p, _) = path.point(path.along(d));
+        let p = path.pos(path.along(d));
         assert!((p[0] - path.skia.pos(d)[0]).abs() < 1e-3, "{p:?}");
         // Round a corner: the same angle about the shared centre (92, 12).
         for d in [82.0, 85.0, 90.0, 95.0] {
             let q = path.skia.pos(d);
-            let (p, _) = path.point(path.along(d));
+            let p = path.pos(path.along(d));
             let (a, b) = (
                 unit([q[0] - 92.0, q[1] - 12.0]),
                 unit([p[0] - 92.0, p[1] - 12.0]),
@@ -2886,5 +3488,93 @@ mod tests {
             last = s;
             d += 0.25;
         }
+    }
+
+    /// What GPUI's path shader covers of a pixel whose middle is at `p` in
+    /// the triangle `tri` (corners and their `st`) on a canvas of `scale`
+    /// device px to the px: gpui-pre-apple 0.3.12 `shaders.metal`
+    /// `path_rasterization_fragment` (`st` interpolated across the
+    /// triangle; `dfdx` / `dfdy` its change per device px), solid when `s`
+    /// changes by under 0.001 a device px.
+    fn shader_cover(tri: &[(Pt, Pt); 3], p: Pt, scale: f32) -> f32 {
+        let [(a, sa), (b, sb), (c, sc)] = *tri;
+        let det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+        // Barycentric weights of `p`, and their change along x and y.
+        let wb = ((p[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (p[1] - a[1])) / det;
+        let wc = ((b[0] - a[0]) * (p[1] - a[1]) - (p[0] - a[0]) * (b[1] - a[1])) / det;
+        let (bx, by) = ((c[1] - a[1]) / det, -(c[0] - a[0]) / det);
+        let (cx, cy) = (-(b[1] - a[1]) / det, (b[0] - a[0]) / det);
+        let st = |k: usize| sa[k] + (sb[k] - sa[k]) * wb + (sc[k] - sa[k]) * wc;
+        let dx = |k: usize| ((sb[k] - sa[k]) * bx + (sc[k] - sa[k]) * cx) / scale;
+        let dy = |k: usize| ((sb[k] - sa[k]) * by + (sc[k] - sa[k]) * cy) / scale;
+        if dx(0).hypot(dy(0)) < 0.001 {
+            return 1.0;
+        }
+        let (s, t) = (st(0), st(1));
+        let gradient = (2.0 * s * dx(0) - dx(1)).hypot(2.0 * s * dy(0) - dy(1));
+        (0.5 - (s * s - t) / gradient).clamp(0.0, 1.0)
+    }
+
+    /// U08k4: a round dot is a fan of wedges from its exact centre whose
+    /// rim GPUI's path shader antialiases where the circle is, across one
+    /// device px, as Skia antialiases its dot; the wedges reach far
+    /// enough past the rim to hold all of the ramp.
+    #[test]
+    fn a_dot_s_wedges_put_its_rim_on_the_circle_at_any_offset() {
+        let pad = 1.0;
+        for (c, d, scale) in [
+            ([10.37, 4.81], 4.0, 2.0),
+            ([101.316, 136.751], 4.0, 2.0),
+            ([3.5, 120.25], 8.0, 2.0),
+            ([7.0, 7.0], 5.0, 1.0),
+            ([50.123, 60.877], 6.0, 1.5),
+            ([0.0, 0.0], 40.0, 2.0),
+        ] {
+            let r: f32 = d / 2.0;
+            let wedges = dot_wedges(c, d, pad);
+            assert_eq!(wedges.len(), DOT_WEDGES);
+            for (k, w) in wedges.iter().enumerate() {
+                // From the centre, each wedge's sides the next's, round
+                // the whole dot clockwise (on screen) without overlap.
+                assert_eq!(w[0].0, c, "{c:?} wedge {k}");
+                let next = &wedges[(k + 1) % DOT_WEDGES];
+                assert!(dist(w[2].0, next[1].0) < 1e-3, "{c:?} wedge {k}");
+                let t = [w[0].0, w[1].0, w[2].0];
+                assert!(area(&t) > 0.0, "{c:?} wedge {k}: {t:?}");
+                // The outer side clears the rim by `pad`.
+                let (a, b) = (w[1].0, w[2].0);
+                let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+                assert!(dist(m, c) >= r + pad - 1e-3, "{c:?} wedge {k}");
+                // Solid at the centre, clear at the outer corners.
+                assert_eq!(shader_cover(w, c, scale), 1.0, "{c:?} wedge {k}");
+                assert_eq!(shader_cover(w, a, scale), 0.0, "{c:?} wedge {k}");
+                assert_eq!(shader_cover(w, b, scale), 0.0, "{c:?} wedge {k}");
+            }
+            let total: f32 = wedges.iter().map(|w| area(&[w[0].0, w[1].0, w[2].0])).sum();
+            let half = std::f32::consts::PI / DOT_WEDGES as f32;
+            let fan =
+                DOT_WEDGES as f32 * ((r + pad) / half.cos()).powi(2) * half.sin() * half.cos();
+            assert!((total - fan).abs() < 1e-2 * fan, "{c:?}: {total} vs {fan}");
+            // Across the rim, at every angle: the ramp of an exact circle
+            // of radius r about c, half a device px either side.
+            for a in 0..360 {
+                let a = (a as f32 + 0.37).to_radians();
+                let (cos, sin) = (a.cos(), a.sin());
+                let k = (a / (2.0 * half)) as usize % DOT_WEDGES;
+                for step in -8..=8 {
+                    let off = step as f32 / 8.0 / scale;
+                    let p = [c[0] + (r + off) * cos, c[1] + (r + off) * sin];
+                    let want = (0.5 - off * scale).clamp(0.0, 1.0);
+                    let got = shader_cover(&wedges[k], p, scale);
+                    assert!(
+                        (got - want).abs() < 0.01,
+                        "{c:?} {d} at {scale}x, angle {a}, {off} px out: {got} vs {want}"
+                    );
+                }
+            }
+        }
+        // No dot, no wedges.
+        assert!(dot_wedges([1.0, 1.0], 0.0, pad).is_empty());
+        assert!(dot_wedges([1.0, 1.0], f32::NAN, pad).is_empty());
     }
 }
