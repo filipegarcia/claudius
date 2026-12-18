@@ -383,6 +383,17 @@ fn find_session_focuses_the_search_box() {
 }
 
 #[test]
+fn find_session_also_focuses_the_search_box_on_ctrl_f() {
+    let mut app = app();
+    let mut ui = on_list(&mut app);
+    ui.keys("down");
+    ui.keys("ctrl-f");
+    ui.type_text("fork");
+    assert_eq!(ui.screen(|s| s.list().unwrap().filter().to_owned()), "fork");
+    assert!(ui.listed().len() < 16);
+}
+
+#[test]
 fn resume_opens_the_session_in_a_chat_tab() {
     let mut app = app();
     let mut ui = on_list(&mut app);

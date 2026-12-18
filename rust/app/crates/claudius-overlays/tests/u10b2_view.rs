@@ -157,6 +157,37 @@ fn transcript_search_view_plain_regex_case_wrap_jump_and_escape() {
 }
 
 #[test]
+fn transcript_search_view_with_initial_seeds_input_match_case_and_matches() {
+    let mut app = app();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+        claudius_overlays::bind(cx);
+    });
+    let entries = vec![
+        SearchEntry::new("m1", "user", "Alpha beta alpha"),
+        SearchEntry::new("m2", "assistant", "ALPHA error 404"),
+    ];
+    let (view, cx) = app.add_window_view(move |window, cx| {
+        TranscriptSearchView::with_initial(entries, "alpha", true, ThemeName::Dark, window, cx)
+    });
+    cx.simulate_resize(size(px(1000.), px(200.)));
+    settle(cx);
+
+    cx.update(|window, cx| {
+        let v = view.read(cx);
+        assert_eq!(v.input_value(cx), "alpha");
+        let m = v.model();
+        assert_eq!(m.query(), "alpha");
+        assert!(m.match_case());
+        assert_eq!(m.count(), 1);
+        assert_eq!(m.status_text(), "1 of 1 match");
+        assert_eq!(m.current_message_uuid(), Some("m1"));
+        assert!(v.focus(cx).is_focused(window));
+    });
+}
+
+#[test]
 fn transcript_viewer_overlay_renders_filters_toggles_and_closes() {
     let mut app = app();
     app.update(|cx| {

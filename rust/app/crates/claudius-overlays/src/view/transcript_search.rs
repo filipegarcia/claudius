@@ -51,7 +51,30 @@ impl TranscriptSearchView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(PLACEHOLDER));
+        Self::with_initial(entries, "", false, theme, window, cx)
+    }
+
+    /// Creates a find bar seeded with a remembered query and `match_case`
+    /// flag (`TranscriptSearch.tsx:35-37, 72-73`, U21p8), immediately
+    /// computing matches and selecting the seeded query in the focused input.
+    pub fn with_initial(
+        entries: Vec<SearchEntry>,
+        query: impl Into<String>,
+        match_case: bool,
+        theme: ThemeName,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let query = query.into();
+        let model = TranscriptSearchModel::with_options(query.clone(), match_case, false, &entries);
+        let input = cx.new(|cx| {
+            let state = InputState::new(window, cx).placeholder(PLACEHOLDER);
+            if query.is_empty() {
+                state
+            } else {
+                state.default_value(query.clone())
+            }
+        });
         let sub = cx.subscribe(
             &input,
             |this: &mut Self, input, ev: &InputEvent, cx| match ev {
@@ -71,8 +94,11 @@ impl TranscriptSearchView {
         );
         let focus = input.focus_handle(cx);
         window.focus(&focus, cx);
+        if !query.is_empty() {
+            input.update(cx, |s, cx| s.select_all(window, cx));
+        }
         Self {
-            model: TranscriptSearchModel::new(),
+            model,
             entries,
             colors: Colors::of(theme),
             input,
@@ -82,6 +108,11 @@ impl TranscriptSearchView {
 
     pub fn model(&self) -> &TranscriptSearchModel {
         &self.model
+    }
+
+    /// Current text inside the find input widget.
+    pub fn input_value(&self, cx: &App) -> String {
+        self.input.read(cx).value().to_string()
     }
 
     pub fn colors(&self) -> Colors {

@@ -160,6 +160,63 @@ fn cmd_f_opens_transcript_search_jumps_highlights_and_escape_closes() {
             .map(str::to_owned)
     });
     assert_eq!(highlighted_after, None);
+
+    // Re-opening with Cmd+F restores the last query, input value, match count,
+    // and highlight (`TranscriptSearch.tsx:35-37, 72-73`, U21p8).
+    cx.simulate_keystrokes("cmd-f");
+    settle(cx);
+    assert!(cx.read(|cx| shell.read(cx).transcript_search_open()));
+    assert!(shown(cx, "transcript-find"));
+    let reopened = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+    cx.read(|cx| {
+        let v = reopened.read(cx);
+        assert_eq!(v.input_value(cx), needle);
+        let m = v.model();
+        assert_eq!(m.query(), needle);
+        assert_eq!(m.count(), count);
+        assert_eq!(m.current_message_uuid(), Some(first_uuid.as_str()));
+    });
+    let highlighted_reopened = cx.read(|cx| {
+        shell
+            .read(cx)
+            .chat_view(&tab)
+            .unwrap()
+            .read(cx)
+            .search_highlight()
+            .map(str::to_owned)
+    });
+    assert_eq!(highlighted_reopened.as_deref(), Some(first_uuid.as_str()));
+
+    // Toggling match_case and setting a different query also persists across
+    // close and reopen.
+    click(cx, "transcript-find-match-case");
+    cx.update(|window, cx| {
+        reopened.update(cx, |v, cx| v.set_query("zzz-not-in-transcript", window, cx))
+    });
+    settle(cx);
+    cx.read(|cx| {
+        let m = reopened.read(cx).model();
+        assert!(m.match_case());
+        assert_eq!(m.count(), 0);
+        assert_eq!(m.status_text(), "No matches");
+    });
+
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!cx.read(|cx| shell.read(cx).transcript_search_open()));
+
+    cx.simulate_keystrokes("cmd-f");
+    settle(cx);
+    let reopened_again = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+    cx.read(|cx| {
+        let v = reopened_again.read(cx);
+        assert_eq!(v.input_value(cx), "zzz-not-in-transcript");
+        let m = v.model();
+        assert_eq!(m.query(), "zzz-not-in-transcript");
+        assert!(m.match_case());
+        assert_eq!(m.count(), 0);
+        assert_eq!(m.status_text(), "No matches");
+    });
 }
 
 #[test]
@@ -569,6 +626,69 @@ mod older_paging {
             let m = search.read(cx).model();
             assert!(!m.loading_older());
             assert_eq!(m.status_text(), "No matches");
+        });
+    }
+
+    #[test]
+    fn find_bar_reopen_preserves_match_case_filtered_count() {
+        let mut app = app();
+        app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+        let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+        let initial = vec![
+            user_msg("m-0", "d10 alpha D10", 3_000.0),
+            user_msg("m-1", "d10 beta d10 D10", 3_001.0),
+        ];
+        let paged = PagedTranscripts::new(initial, false, Vec::new());
+        let transcripts: Arc<dyn TranscriptSource> = Arc::new(paged);
+        let (shell, cx) = app.add_window_view(|window, cx| {
+            Shell::with_transcripts(
+                data,
+                transcripts,
+                Appearance::Fixed(ThemeName::Dark),
+                window,
+                cx,
+            )
+        });
+        cx.simulate_resize(size(px(1440.), px(900.)));
+        settle(cx);
+
+        // Open, search "d10" (5 case-insensitive matches), toggle match_case (3 matches).
+        cx.simulate_keystrokes("cmd-f");
+        settle(cx);
+        let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+        cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("d10", window, cx)));
+        settle(cx);
+        cx.read(|cx| {
+            let m = search.read(cx).model();
+            assert!(!m.match_case());
+            assert_eq!(m.count(), 5);
+            assert_eq!(m.status_text(), "1 of 5 matches");
+        });
+
+        super::click(cx, "transcript-find-match-case");
+        cx.read(|cx| {
+            let m = search.read(cx).model();
+            assert!(m.match_case());
+            assert_eq!(m.count(), 3);
+            assert_eq!(m.status_text(), "1 of 3 matches");
+        });
+
+        // Escape closes, Cmd+F reopens with "d10", match_case=true, and 3 matches immediately.
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+        assert!(!cx.read(|cx| shell.read(cx).transcript_search_open()));
+
+        cx.simulate_keystrokes("cmd-f");
+        settle(cx);
+        let reopened = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+        cx.read(|cx| {
+            let v = reopened.read(cx);
+            assert_eq!(v.input_value(cx), "d10");
+            let m = v.model();
+            assert_eq!(m.query(), "d10");
+            assert!(m.match_case());
+            assert_eq!(m.count(), 3);
+            assert_eq!(m.status_text(), "1 of 3 matches");
         });
     }
 }

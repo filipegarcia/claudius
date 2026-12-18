@@ -718,6 +718,68 @@ pub fn keystrokes(binding: Binding, mac: bool) -> Vec<String> {
     out
 }
 
+/// Whether the TS handles `id` in a window `keydown` listener via
+/// `matchBinding` (`shortcuts.ts:536`) rather than through the Electron OS
+/// menu (`ELECTRON_MENU_OWNED_IDS`, `useKeydownBinding.ts:38-41`).
+///
+/// `matchBinding` accepts `metaKey || ctrlKey` for any `mod` binding, so on
+/// macOS these actions bind `ctrl-` in addition to `cmd-`. Menu-owned actions
+/// (`tab.*`, `nav.commandPalette`, `nav.toggleSidebar`, `nav.cheatsheet`,
+/// `app.preferences`, `app.openWorkspace`) and native-only chords
+/// (`history.*`, `view.appearance`) stay ⌘-only on macOS — matching Electron's
+/// `CommandOrControl+…` accelerators and avoiding collisions with macOS
+/// readline/composer Ctrl editing bindings (`Ctrl+K`, `Ctrl+B`, `Ctrl+O`,
+/// `Ctrl+T`, `Ctrl+W`).
+pub fn binds_ctrl_on_mac(id: &str) -> bool {
+    matches!(
+        id,
+        "view.focusMode"
+            | "nav.findSession"
+            | "workspace.next"
+            | "workspace.prev"
+            | "workspace.go1"
+            | "workspace.go2"
+            | "workspace.go3"
+            | "workspace.go4"
+            | "workspace.go5"
+            | "workspace.go6"
+            | "workspace.go7"
+            | "workspace.go8"
+            | "workspace.go9"
+            | "nav.chat"
+            | "nav.sessions"
+            | "nav.files"
+            | "nav.git"
+            | "nav.memory"
+            | "nav.assets"
+            | "nav.cost"
+            | "nav.agents"
+            | "nav.skills"
+            | "nav.mcp"
+            | "nav.hooks"
+            | "nav.schedule"
+            | "nav.permissions"
+            | "nav.docker"
+            | "nav.tracker"
+            | "nav.database"
+            | "nav.notebooks"
+            | "nav.workspace"
+    )
+}
+
+/// The GPUI keystrokes bound for a shortcut action: [`keystrokes`] for the
+/// platform, plus the `ctrl-` equivalents on macOS for window-listener
+/// shortcuts whose TS `matchBinding` accepts `metaKey || ctrlKey`
+/// ([`binds_ctrl_on_mac`]). The `cmd-` keystrokes come first so any menu
+/// lookup (`bindings_for_action().next()`) sees ⌘ first.
+pub fn shortcut_keystrokes(id: &str, binding: Binding, mac: bool) -> Vec<String> {
+    let mut out = keystrokes(binding, mac);
+    if mac && binding.cmd && binds_ctrl_on_mac(id) {
+        out.extend(keystrokes(binding, false));
+    }
+    out
+}
+
 /// The GPUI key bindings of the effective shortcuts, each in its context.
 fn key_bindings(overrides: &Overrides, cx: &App) -> Vec<KeyBinding> {
     let mac = cfg!(target_os = "macos");
@@ -734,7 +796,7 @@ fn key_bindings(overrides: &Overrides, cx: &App) -> Vec<KeyBinding> {
                 p
             }
         };
-        for keys in keystrokes(s.binding, mac) {
+        for keys in shortcut_keystrokes(s.id, s.binding, mac) {
             // Every key in `KEYS` parses (a test checks), so this keeps all.
             if let Ok(binding) =
                 KeyBinding::load(&keys, (s.action)(), Some(context.clone()), false, None, cx)
@@ -2098,6 +2160,78 @@ mod tests {
                 for k in keystrokes(binding, true) {
                     assert_eq!(record(&keystroke(&k)), Recorded::Chord(binding), "{k}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn window_listener_shortcuts_also_bind_ctrl_on_mac() {
+        assert_eq!(
+            shortcut_keystrokes("view.focusMode", b(true, false, false, "Period"), true),
+            ["cmd-.", "ctrl-."]
+        );
+        // Non-macOS already binds ctrl-; no duplicate.
+        assert_eq!(
+            shortcut_keystrokes("view.focusMode", b(true, false, false, "Period"), false),
+            ["ctrl-."]
+        );
+        // Shifted punctuation includes both the shifted and typed forms for both cmd and ctrl.
+        assert_eq!(
+            shortcut_keystrokes("workspace.next", b(true, false, true, "BracketRight"), true),
+            ["cmd-shift-]", "cmd-}", "ctrl-shift-]", "ctrl-}"]
+        );
+        assert_eq!(
+            shortcut_keystrokes("workspace.go1", b(true, true, false, "Digit1"), true),
+            ["cmd-alt-1", "ctrl-alt-1"]
+        );
+        assert_eq!(
+            shortcut_keystrokes("nav.git", b(true, true, false, "KeyG"), true),
+            ["cmd-alt-g", "ctrl-alt-g"]
+        );
+        assert_eq!(
+            shortcut_keystrokes("nav.findSession", b(true, false, false, "KeyF"), true),
+            ["cmd-f", "ctrl-f"]
+        );
+        // A non-mod override does not duplicate keystrokes.
+        assert_eq!(
+            shortcut_keystrokes("view.focusMode", b(false, true, false, "Period"), true),
+            ["alt-."]
+        );
+        // Electron menu-owned shortcuts and native-only chords stay cmd-only on macOS
+        // so they don't shadow macOS readline/composer Ctrl editing bindings.
+        for id in [
+            "tab.new",
+            "tab.close",
+            "tab.reopen",
+            "tab.next",
+            "tab.prev",
+            "tab.last",
+            "tab.go1",
+            "tab.selectByNumber",
+            "nav.commandPalette",
+            "nav.toggleSidebar",
+            "nav.cheatsheet",
+            "app.preferences",
+            "app.openWorkspace",
+            "history.back",
+            "history.forward",
+            "view.appearance",
+        ] {
+            assert!(!binds_ctrl_on_mac(id), "{id} should be cmd-only on macOS");
+        }
+        // Every bound keystroke on macOS parses cleanly and has no (context, keystroke) collision.
+        let mut seen = HashSet::new();
+        for s in shortcuts() {
+            let ks = shortcut_keystrokes(s.id, s.binding, true);
+            assert!(!ks.is_empty(), "{}", s.id);
+            for k in ks {
+                keystroke(&k);
+                assert!(
+                    seen.insert((s.context, k.clone())),
+                    "duplicate binding ({}, {k}) for {}",
+                    s.context,
+                    s.id
+                );
             }
         }
     }

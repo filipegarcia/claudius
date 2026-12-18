@@ -154,6 +154,10 @@ pub(crate) struct OverlaySlot {
     search_restore: Option<FocusHandle>,
     search_tab: Option<String>,
     search_paging: SearchPaging,
+    /// Last query and `match_case` remembered across close and reopen
+    /// (`TranscriptSearch.tsx:35-37`, U21p8).
+    search_last_query: String,
+    search_last_match_case: bool,
     /// Last exported transcript `(filename, content)` from the viewer (tests / host).
     last_export: Option<(String, String)>,
 }
@@ -298,7 +302,18 @@ impl Shell {
             .unwrap_or_default();
         self.overlay.search_restore = window.focused(cx);
         let theme = self.theme;
-        let view = cx.new(|cx| TranscriptSearchView::new(entries, theme, window, cx));
+        let last_query = self.overlay.search_last_query.clone();
+        let last_match_case = self.overlay.search_last_match_case;
+        let view = cx.new(|cx| {
+            TranscriptSearchView::with_initial(
+                entries,
+                last_query,
+                last_match_case,
+                theme,
+                window,
+                cx,
+            )
+        });
         let tab_for_sub = tab.clone();
         let sub = cx.subscribe_in(
             &view,
@@ -330,12 +345,25 @@ impl Shell {
                 this.sync_transcript_search(cx);
             })
         });
+        let initial_uuid = view
+            .read(cx)
+            .model()
+            .current_message_uuid()
+            .map(str::to_owned);
         self.overlay.search = Some(view);
         self.overlay.search_sub = Some(sub);
         self.overlay.search_obs = Some(search_obs);
         self.overlay.search_chat_obs = search_chat_obs;
-        self.overlay.search_tab = Some(tab);
+        self.overlay.search_tab = Some(tab.clone());
         self.overlay.search_paging = SearchPaging::default();
+        if let Some(uuid) = initial_uuid
+            && let Some(chat) = self.chat_view(&tab)
+        {
+            chat.update(cx, |v, cx| {
+                v.jump_to_row_uuid(&uuid, cx);
+            });
+        }
+        self.sync_transcript_search(cx);
         cx.notify();
         true
     }
@@ -343,8 +371,13 @@ impl Shell {
     /// Closes the in-session transcript find bar, clears the highlight on the
     /// chat transcript, and restores focus.
     pub fn close_transcript_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.overlay.search.take().is_none() {
+        let Some(search) = self.overlay.search.take() else {
             return;
+        };
+        {
+            let m = search.read(cx).model();
+            self.overlay.search_last_query = m.query().to_owned();
+            self.overlay.search_last_match_case = m.match_case();
         }
         self.overlay.search_sub = None;
         self.overlay.search_obs = None;

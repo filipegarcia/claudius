@@ -377,3 +377,78 @@ fn the_menu_rows_carry_the_badge_and_the_fixed_ones_take_no_chord() {
     assert!(shown(cx, "shortcut-menu-badge-tab.new".into()));
     assert!(shown(cx, "shortcut-reset-tab.new".into()));
 }
+
+#[test]
+fn ctrl_fires_window_listener_mod_shortcuts_on_macos() {
+    use claudius_app::nav::FocusLevel;
+
+    let mut app = app();
+    let (shell, cx) = open(&mut app, 900.);
+
+    let focus = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).state().focus());
+    let tabs_len = |cx: &mut VisualTestContext| {
+        cx.read(|cx| shell.read(cx).state().strip(W1).unwrap().tabs().len())
+    };
+
+    // view.focusMode: Ctrl+. cycles focus mode just like Cmd+.
+    assert_eq!(focus(cx), FocusLevel::Off);
+    keys(cx, "ctrl-.");
+    assert_eq!(focus(cx), FocusLevel::Focus);
+    keys(cx, "ctrl-.");
+    assert_eq!(focus(cx), FocusLevel::Zen);
+    keys(cx, "cmd-.");
+    assert_eq!(focus(cx), FocusLevel::Off);
+
+    // SideNav window-listener shortcuts: Ctrl+Alt+<letter> works alongside Cmd+Alt+<letter>.
+    keys(cx, "ctrl-alt-g");
+    assert_eq!(route(&shell, cx), Route::page(W1, WorkspacePage::Git));
+    keys(cx, "ctrl-alt-c");
+    assert_eq!(route(&shell, cx), Route::chat(W1));
+
+    // WorkspaceSwitcher window-listener shortcuts: Ctrl+Shift+] / [ and Ctrl+Alt+1..9.
+    let w2 = cx.read(|cx| shell.read(cx).state().workspaces()[1].id.clone());
+    keys(cx, "ctrl-shift-]");
+    assert_eq!(route(&shell, cx), Route::chat(&w2));
+    keys(cx, "ctrl-shift-[");
+    assert_eq!(route(&shell, cx), Route::chat(W1));
+    keys(cx, "ctrl-alt-2");
+    assert_eq!(route(&shell, cx), Route::chat(&w2));
+    keys(cx, "ctrl-alt-1");
+    assert_eq!(route(&shell, cx), Route::chat(W1));
+
+    // Menu-owned shortcuts do NOT bind ctrl- on macOS (avoids shadowing readline/composer Ctrl keys).
+    let before_tabs = tabs_len(cx);
+    keys(cx, "ctrl-k");
+    assert!(cx.read(|cx| shell.read(cx).command_palette().is_none()));
+    keys(cx, "ctrl-t");
+    assert_eq!(tabs_len(cx), before_tabs);
+    keys(cx, "ctrl-,");
+    assert_eq!(route(&shell, cx), Route::chat(W1));
+
+    // Overrides move both cmd- and ctrl- together, and disabling unbinds both.
+    let mut o = Overrides::default();
+    o.set("view.focusMode", Some(chord(true, false, false, "KeyY")));
+    cx.update(|_, cx| shortcuts::apply(o, cx));
+    settle(cx);
+    keys(cx, "ctrl-.");
+    assert_eq!(focus(cx), FocusLevel::Off);
+    keys(cx, "ctrl-y");
+    assert_eq!(focus(cx), FocusLevel::Focus);
+    keys(cx, "cmd-y");
+    assert_eq!(focus(cx), FocusLevel::Zen);
+
+    let mut off = Overrides::default();
+    off.set("view.focusMode", None);
+    cx.update(|_, cx| shortcuts::apply(off, cx));
+    settle(cx);
+    keys(cx, "ctrl-y");
+    keys(cx, "cmd-y");
+    keys(cx, "ctrl-.");
+    assert_eq!(focus(cx), FocusLevel::Zen);
+
+    // Restoring defaults brings ctrl-. back.
+    cx.update(|_, cx| shortcuts::apply(Overrides::default(), cx));
+    settle(cx);
+    keys(cx, "ctrl-.");
+    assert_eq!(focus(cx), FocusLevel::Off);
+}
