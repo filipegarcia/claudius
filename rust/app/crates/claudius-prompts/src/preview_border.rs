@@ -33,6 +33,25 @@
 //!   side's pattern runs along the closed path down the middle of the
 //!   border (`DrawCurvedDashedDottedBoxSide`), starting where the top edge
 //!   leaves its left corner, and each piece keeps its own side's colour.
+//! - **Double** (U08k3; `DrawDoubleBoxSide`, `DrawDoubleBorder`,
+//!   `DrawCurvedDoubleBoxSide`): two stripes a third of the width each
+//!   (`round(w / 3)`), one at each edge of the border; four alike sides on
+//!   square corners are two rings of rects, rounded ones two rings between
+//!   rounded rects. Under 3 px a double side is solid
+//!   (`BorderEdge::EffectiveStyle`).
+//! - **The 3-D styles** (U08k3; `DrawRidgeOrGrooveBoxSide`,
+//!   `DrawCurvedRidgeGrooveBoxSide`, `DarkenBoxSide`): `inset` darkens the
+//!   top and left sides, `outset` the bottom and right; `groove` is an
+//!   `inset` outer half and an `outset` inner half, `ridge` the reverse,
+//!   the top or left band `ceil(w / 2)` thick (pixel-snapped down the
+//!   middle on a rounded box). Under 2 px a groove or ridge is solid. The
+//!   shades ([`tone`]) are Blink's `Color::Dark()` and, on the light side,
+//!   the colour itself, or `Color::Light()` of it when it is too dark for
+//!   its shadow to show. They paint after dotted, dashed and double sides
+//!   and before solid ones (`kStylePriority`), fill their strip (no miter
+//!   beside one still to paint), and their shade changes at the top-right
+//!   and bottom-left corners (`BorderStyleHasUnmatchedColorsAtCorner`), so
+//!   a box of one colour is cut there.
 //!
 //! Differences: GPUI antialiases every path, so Chromium's hard
 //! (non-antialiased) miters between same-coloured sides of different
@@ -42,7 +61,142 @@
 //! (Chromium paints them in one transparency layer); along a rounded
 //! corner a dash is the ring between two cuts square to the path.
 
-use crate::preview_css::Line;
+use crate::preview_css::{Line, Rgba};
+
+// ---------------------------------------------------------------------------
+// Shades (U08k3).
+
+/// A colour a 3-D side can shade (`groove`, `ridge`, `inset`, `outset`).
+pub trait Tone: Copy + PartialEq {
+    /// This colour as a 3-D side paints it on its darkened (`dark`) or its
+    /// light side: [`tone`].
+    fn tone(self, dark: bool) -> Self;
+}
+
+impl Tone for Rgba {
+    fn tone(self, dark: bool) -> Self {
+        tone(self, dark)
+    }
+}
+
+/// `nextafterf(256, 0)`: what Blink scales a 0..1 channel by.
+const SCALE: f32 = f32::from_bits(0x437f_ffff);
+
+/// The colour's channels, 0..1.
+fn channels(c: Rgba) -> [f32; 3] {
+    [c[0], c[1], c[2]].map(|v| f32::from(v) / 255.0)
+}
+
+/// Blink's `Color::Dark()`: the channels scaled so the largest drops by
+/// 0.33 (black from 0.33 down); alpha kept.
+pub fn dark(c: Rgba) -> Rgba {
+    let [r, g, b] = channels(c);
+    let v = r.max(g).max(b);
+    let m = if v == 0.0 {
+        0.0
+    } else {
+        ((v - 0.33) / v).max(0.0)
+    };
+    let k = |u: f32| (m * u * SCALE) as u8;
+    [k(r), k(g), k(b), c[3]]
+}
+
+/// Blink's `Color::Light()`: the channels scaled so the largest rises by
+/// 0.33 (to at most 1); black turns #545454; alpha kept.
+pub fn light(c: Rgba) -> Rgba {
+    let [r, g, b] = channels(c);
+    let v = r.max(g).max(b);
+    if v == 0.0 {
+        return [0x54, 0x54, 0x54, c[3]];
+    }
+    let m = (v + 0.33).min(1.0) / v;
+    let k = |u: f32| (m * u * SCALE) as u8;
+    [k(r), k(g), k(b), c[3]]
+}
+
+/// A colour's relative luminance (sRGB, WCAG), its alpha ignored.
+fn luminance(c: Rgba) -> f32 {
+    let lin = |v: u8| {
+        let u = f32::from(v) / 255.0;
+        if u <= 0.04045 {
+            u / 12.92
+        } else {
+            ((u + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+}
+
+/// The WCAG contrast ratio between two colours (1 to 21).
+fn contrast(a: Rgba, b: Rgba) -> f32 {
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// The contrast between a colour and its [`dark`] shade below which the
+/// light side is [`light`]ened: Blink's `kMinimumBorderEdgeContrastRatio`
+/// (Chromium 147 and 148, Electron 42's; later Chromium compares the
+/// colour's luminance against fixed thresholds instead). Measured on
+/// Chromium's shots of 8 px `outset` boxes (U08k3): all of 16 colours at
+/// ratios 1.742 to 1.7485 are lightened, none of 16 at 1.7515 to 1.757
+/// (nor #373737 at 1.764), while #363636 (1.738) and #800000 (1.732) are.
+const MIN_SHADE_CONTRAST: f32 = 1.75;
+
+/// The shade a 3-D side paints `c` in (Blink's `CalculateInsetOutsetColor`
+/// as of Chromium 147 / 148): [`dark`] on its darkened side; on its light
+/// side `c` itself, or [`light`] of it when its darkened shade is too close
+/// to it ([`MIN_SHADE_CONTRAST`]). Measured on Chromium's shot of 8 px
+/// boxes in eight colours: #c96442 is #753a26 and itself, #1a1a1a black
+/// and #6e6e6e, #f0f0f0 #9c9c9c and itself.
+pub fn tone(c: Rgba, dark_side: bool) -> Rgba {
+    let d = dark(c);
+    if dark_side {
+        d
+    } else if contrast(c, d) < MIN_SHADE_CONTRAST {
+        light(c)
+    } else {
+        c
+    }
+}
+
+/// Blink's `DarkenBoxSide`: whether `style` (`inset` or `outset`) darkens
+/// `side`: `inset` the top and left, `outset` the bottom and right.
+fn darkened(side: usize, style: Line) -> bool {
+    (side == TOP || side == LEFT) == (style == Line::Inset)
+}
+
+/// A `groove`'s or `ridge`'s halves: the outer one's style, then the inner
+/// one's (`DrawRidgeOrGrooveBoxSide`'s `s1`, `s2`).
+fn halves(line: Line) -> (Line, Line) {
+    if line == Line::Groove {
+        (Line::Inset, Line::Outset)
+    } else {
+        (Line::Outset, Line::Inset)
+    }
+}
+
+/// A double line's stripe: a third of its width (Blink's `(w + 1) / 3`,
+/// and `DoubleStripeOutsets`' `round(w / 3)`: the same for whole px).
+fn stripe(w: f32) -> f32 {
+    (w / 3.0).round()
+}
+
+/// Where a groove or ridge side splits, from its strip's top or left edge:
+/// the first band is the larger (`(y1 + y2 + 1) / 2`).
+fn half_cut(w: f32) -> f32 {
+    (w / 2.0).ceil().min(w)
+}
+
+/// `BorderEdge::EffectiveStyle`: a `double` side under 3 px and a `groove`
+/// or `ridge` one under 2 px draw solid (Chromium's shots: a 2 px double
+/// is one 2 px line, a 1 px groove the plain colour).
+fn effective(line: Line, width: f32) -> Line {
+    match line {
+        Line::Double if width < 3.0 => Line::Solid,
+        Line::Groove | Line::Ridge if width < 2.0 => Line::Solid,
+        l => l,
+    }
+}
 
 /// A point (or a size), px from the border box's top-left corner.
 pub type Pt = [f32; 2];
@@ -106,16 +260,29 @@ pub struct Mark<C> {
     pub shape: Shape,
 }
 
-/// The marks that draw `b`'s border, in paint order.
-pub fn marks<C: Copy + PartialEq>(b: &BoxBorder<C>) -> Vec<Mark<C>> {
+/// The marks that draw `b`'s border, in paint order, on a 1x canvas.
+pub fn marks<C: Tone>(b: &BoxBorder<C>) -> Vec<Mark<C>> {
+    marks_at(b, 1.0)
+}
+
+/// The marks that draw `b`'s border, in paint order, on a canvas of
+/// `scale` device px to the px: Skia measures a rounded dotted or dashed
+/// border's curves finer the larger the scale (U08k2, [`Measure`]).
+pub fn marks_at<C: Tone>(b: &BoxBorder<C>, scale: f32) -> Vec<Mark<C>> {
+    // Thin double, groove and ridge sides are solid from the start: their
+    // paint order and miters too.
+    let mut b = b.clone();
+    for s in &mut b.sides {
+        s.line = effective(s.line, s.width);
+    }
     // GPUI clamps each corner radius to half the shorter side (its
     // `clamp_radii_for_quad_size`), and so is the box's background.
     let max = b.size[0].min(b.size[1]).max(0.0) / 2.0;
     let radii = b.radii.map(|r| r.clamp(0.0, max));
     if radii.iter().all(|r| *r <= 0.0) {
-        straight(b)
+        straight(&b)
     } else {
-        rounded(b, radii)
+        rounded(&b, radii, scale)
     }
 }
 
@@ -277,11 +444,13 @@ fn dash_lengths(w: f32) -> (f32, f32) {
 // ---------------------------------------------------------------------------
 // Square corners.
 
-/// kStylePriority: dotted and dashed paint before solid.
+/// kStylePriority: dotted, dashed and double paint first, then the 3-D
+/// styles, then solid.
 fn style_priority(l: Line) -> u8 {
     match l {
         Line::Solid => 3,
-        Line::Dashed | Line::Dotted => 1,
+        Line::Groove | Line::Ridge | Line::Inset | Line::Outset => 2,
+        Line::Dashed | Line::Dotted | Line::Double => 1,
         Line::None => 0,
     }
 }
@@ -366,16 +535,44 @@ fn miter<C: PartialEq>(sides: &[Side<C>; 4], side: usize, adj: usize, done: &[bo
     if !a.present() {
         return false;
     }
-    // A solid side still to come paints over the corner.
-    if !done[adj] && a.line == Line::Solid {
+    // `WillOverdraw`: a side still to come that fills its strip (solid or
+    // 3-D) paints over the corner.
+    if !done[adj] && fills_border_area(a.line) {
         return false;
     }
-    let colors_match = a.visible() && s.color == a.color;
-    let dotted_or_dashed = |l: Line| matches!(l, Line::Dotted | Line::Dashed);
-    !colors_match || dotted_or_dashed(s.line) != dotted_or_dashed(a.line) || s.line != a.line
+    // `ColorsMatchAtCorner`.
+    let colors_match = a.visible() && s.color == a.color && !unmatched_at_corner(s.line, side, adj);
+    !colors_match || styles_require_miter(side, adj, s.line, a.line)
 }
 
-fn straight<C: Copy + PartialEq>(b: &BoxBorder<C>) -> Vec<Mark<C>> {
+/// `BorderStyleFillsBorderArea`: every style but dotted, dashed and double
+/// covers its whole strip.
+fn fills_border_area(l: Line) -> bool {
+    !matches!(l, Line::Dotted | Line::Dashed | Line::Double)
+}
+
+/// `BorderStyleHasUnmatchedColorsAtCorner` (U08k3): a 3-D side's shade
+/// changes at the top-right and bottom-left corners.
+fn unmatched_at_corner(style: Line, side: usize, adj: usize) -> bool {
+    style.is_3d() && matches!(corner_of(side, adj), 1 | 3)
+}
+
+/// `BorderStylesRequireMiter`: whether two sides of one colour are still
+/// cut at their corner.
+fn styles_require_miter(side: usize, adj: usize, style: Line, adj_style: Line) -> bool {
+    if style == Line::Double || matches!(adj_style, Line::Double | Line::Groove | Line::Ridge) {
+        return true;
+    }
+    let dotted_or_dashed = |l: Line| matches!(l, Line::Dotted | Line::Dashed);
+    dotted_or_dashed(style) != dotted_or_dashed(adj_style)
+        || style != adj_style
+        || unmatched_at_corner(style, side, adj)
+}
+
+fn straight<C: Tone>(b: &BoxBorder<C>) -> Vec<Mark<C>> {
+    if let Some(rings) = double_rings(b) {
+        return rings;
+    }
     let s = &b.sides;
     let w = widths(s);
     let [width, height] = b.size;
@@ -404,19 +601,110 @@ fn straight<C: Copy + PartialEq>(b: &BoxBorder<C>) -> Vec<Mark<C>> {
             LEFT => ([0.0, 0.0], [t, height]),
             _ => ([width - t, 0.0], [t, height]),
         };
-        let shapes = match s[side].line {
-            Line::Solid => vec![Shape::Rect(origin, size)],
-            line => line_shapes(side, origin, size, line, t),
-        };
-        out.extend(shapes.into_iter().filter_map(|shape| {
-            clip(shape, &clips).map(|shape| Mark {
-                side,
-                color: s[side].color,
-                shape,
-            })
+        let pieces = side_pieces(side, origin, size, s[side].line, t, s[side].color);
+        out.extend(pieces.into_iter().filter_map(|(shape, color)| {
+            clip(shape, &clips).map(|shape| Mark { side, color, shape })
         }));
         done[side] = true;
     }
+    out
+}
+
+/// `DrawDoubleBorder` on square corners (U08k3): four visible double sides
+/// of one colour are two rings (from the border box a stripe in, and from a
+/// stripe short of the padding box to it), each four rects, uncut.
+fn double_rings<C: Tone>(b: &BoxBorder<C>) -> Option<Vec<Mark<C>>> {
+    let s = &b.sides;
+    let alike = s
+        .iter()
+        .all(|x| x.visible() && x.line == Line::Double && x.color == s[0].color);
+    if !alike {
+        return None;
+    }
+    let w = widths(s);
+    let t = w.map(stripe);
+    let [width, height] = b.size;
+    let mut out = Vec::new();
+    for (from, to) in [([0.0; 4], t), (std::array::from_fn(|i| w[i] - t[i]), w)] {
+        // The ring between the insets `from` and `to` (top, right, bottom,
+        // left): the top and bottom full width, the sides between.
+        let (x0, y0, x1, y1) = (
+            from[LEFT],
+            from[TOP],
+            width - from[RIGHT],
+            height - from[BOTTOM],
+        );
+        let (i0, j0, i1, j1) = (to[LEFT], to[TOP], width - to[RIGHT], height - to[BOTTOM]);
+        for (side, origin, size) in [
+            (TOP, [x0, y0], [x1 - x0, j0 - y0]),
+            (BOTTOM, [x0, j1], [x1 - x0, y1 - j1]),
+            (RIGHT, [i1, j0], [x1 - i1, j1 - j0]),
+            (LEFT, [x0, j0], [i0 - x0, j1 - j0]),
+        ] {
+            if size[0] > 0.0 && size[1] > 0.0 {
+                out.push(Mark {
+                    side,
+                    color: s[0].color,
+                    shape: Shape::Rect(origin, size),
+                });
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Side `side`'s strip `origin` / `size` (`t` thick) drawn in `line`, as
+/// shapes with their colours, before any miter: solid whole; double its
+/// two stripes; inset / outset whole in its shade; groove / ridge two
+/// bands in their shades; dotted and dashed their marks.
+fn side_pieces<C: Tone>(
+    side: usize,
+    origin: Pt,
+    size: Pt,
+    line: Line,
+    t: f32,
+    color: C,
+) -> Vec<(Shape, C)> {
+    let across = side == TOP || side == BOTTOM;
+    // The band `[a, b)` across the strip's thickness, from its top or left.
+    let band = |a: f32, b: f32| -> Shape {
+        if across {
+            Shape::Rect([origin[0], origin[1] + a], [size[0], b - a])
+        } else {
+            Shape::Rect([origin[0] + a, origin[1]], [b - a, size[1]])
+        }
+    };
+    let mut out = match line {
+        Line::None => Vec::new(),
+        Line::Solid => vec![(Shape::Rect(origin, size), color)],
+        Line::Inset | Line::Outset => {
+            vec![(Shape::Rect(origin, size), color.tone(darkened(side, line)))]
+        }
+        Line::Double => {
+            let s = stripe(t);
+            vec![(band(0.0, s), color), (band(t - s, t), color)]
+        }
+        Line::Groove | Line::Ridge => {
+            // The top and left sides' top / left band is their outer half;
+            // the bottom and right sides' is their inner one.
+            let (outer, inner) = halves(line);
+            let (first, second) = if side == TOP || side == LEFT {
+                (outer, inner)
+            } else {
+                (inner, outer)
+            };
+            let cut = half_cut(t);
+            vec![
+                (band(0.0, cut), color.tone(darkened(side, first))),
+                (band(cut, t), color.tone(darkened(side, second))),
+            ]
+        }
+        Line::Dotted | Line::Dashed => line_shapes(side, origin, size, line, t)
+            .into_iter()
+            .map(|s| (s, color))
+            .collect(),
+    };
+    out.retain(|(s, _)| !matches!(s, Shape::Rect(_, [w, h]) if *w <= 0.0 || *h <= 0.0));
     out
 }
 
@@ -605,39 +893,48 @@ impl RRect {
     }
 }
 
-/// The sides' outer, inner and centre rounded rects.
-fn rrects(size: Pt, w: [f32; 4], radii: [f32; 4]) -> [RRect; 3] {
+/// The rounded rect `ins` px (top, right, bottom, left) inside the border
+/// box: each corner's radii less the insets of its two sides.
+fn inset_rrect(size: Pt, ins: [f32; 4], radii: [f32; 4]) -> RRect {
     let [width, height] = size;
-    let inset = |k: f32| -> RRect {
-        let e = [
-            w[LEFT] * k,
-            w[TOP] * k,
-            (width - w[RIGHT] * k).max(w[LEFT] * k),
-            (height - w[BOTTOM] * k).max(w[TOP] * k),
-        ];
-        // Each corner's radius less the widths of its two sides.
-        let (h, v) = ([LEFT, RIGHT, RIGHT, LEFT], [TOP, TOP, BOTTOM, BOTTOM]);
-        RRect {
-            edges: e,
-            radii: std::array::from_fn(|c| {
-                [
-                    (radii[c] - w[h[c]] * k).max(0.0),
-                    (radii[c] - w[v[c]] * k).max(0.0),
-                ]
-            }),
-        }
-    };
-    [inset(0.0), inset(1.0), inset(0.5)]
+    let e = [
+        ins[LEFT],
+        ins[TOP],
+        (width - ins[RIGHT]).max(ins[LEFT]),
+        (height - ins[BOTTOM]).max(ins[TOP]),
+    ];
+    let (h, v) = ([LEFT, RIGHT, RIGHT, LEFT], [TOP, TOP, BOTTOM, BOTTOM]);
+    RRect {
+        edges: e,
+        radii: std::array::from_fn(|c| {
+            [
+                (radii[c] - ins[h[c]]).max(0.0),
+                (radii[c] - ins[v[c]]).max(0.0),
+            ]
+        }),
+    }
 }
 
-/// What makes consecutive sides one piece of a rounded border: present,
-/// with the same line, colour and (when patterned) width.
-fn same<C: PartialEq>(a: &Side<C>, b: &Side<C>) -> bool {
+/// The sides' outer, inner and centre rounded rects.
+fn rrects(size: Pt, w: [f32; 4], radii: [f32; 4]) -> [RRect; 3] {
+    [
+        inset_rrect(size, [0.0; 4], radii),
+        inset_rrect(size, w, radii),
+        inset_rrect(size, w.map(|v| v / 2.0), radii),
+    ]
+}
+
+/// What makes consecutive sides `ia` and `ib` one piece of a rounded
+/// border: present, with the same line, colour and (when patterned)
+/// width; a 3-D line in the same shade (top and left, or bottom and right).
+fn same<C: PartialEq>(a: &Side<C>, b: &Side<C>, ia: usize, ib: usize) -> bool {
+    let top_left = |i: usize| i == TOP || i == LEFT;
     a.present()
         && b.present()
         && a.line == b.line
         && a.color == b.color
-        && (a.line == Line::Solid || a.width.round() == b.width.round())
+        && (!matches!(a.line, Line::Dotted | Line::Dashed) || a.width.round() == b.width.round())
+        && (!a.line.is_3d() || top_left(ia) == top_left(ib))
 }
 
 /// A run of sides that share one piece: from corner `from` (its first
@@ -651,7 +948,7 @@ struct Run {
 
 /// The corners where the border is cut: the sides on either side differ.
 fn runs_of<C: PartialEq>(sides: &[Side<C>; 4]) -> Vec<Run> {
-    let cut = |c: usize| !same(&sides[(c + 3) % 4], &sides[c]);
+    let cut = |c: usize| !same(&sides[(c + 3) % 4], &sides[c], (c + 3) % 4, c);
     let cuts: Vec<usize> = (0..4).filter(|c| cut(*c)).collect();
     if cuts.is_empty() {
         return vec![Run {
@@ -674,7 +971,7 @@ fn runs_of<C: PartialEq>(sides: &[Side<C>; 4]) -> Vec<Run> {
         .collect()
 }
 
-fn rounded<C: Copy + PartialEq>(b: &BoxBorder<C>, radii: [f32; 4]) -> Vec<Mark<C>> {
+fn rounded<C: Tone>(b: &BoxBorder<C>, radii: [f32; 4], scale: f32) -> Vec<Mark<C>> {
     let s = &b.sides;
     let w = widths(s);
     let [outer, inner, centre] = rrects(b.size, w, radii);
@@ -686,19 +983,53 @@ fn rounded<C: Copy + PartialEq>(b: &BoxBorder<C>, radii: [f32; 4]) -> Vec<Mark<C
             continue;
         }
         let color = s[side].color;
-        match s[side].line {
-            Line::Solid => {
-                let tris = ring(&outer, &inner, &lines, &run);
-                if !tris.is_empty() {
-                    out.push(Mark {
-                        side,
-                        color,
-                        shape: Shape::Tris(tris),
-                    });
-                }
+        // The run's piece of the ring between two rounded rects.
+        let mut ring_mark = |from: &RRect, to: &RRect, color: C| {
+            let tris = ring(from, to, &lines, &run);
+            if !tris.is_empty() {
+                out.push(Mark {
+                    side,
+                    color,
+                    shape: Shape::Tris(tris),
+                });
             }
-            line => {
-                let path = Loop::new(&centre);
+        };
+        match s[side].line {
+            Line::None => {}
+            Line::Solid => ring_mark(&outer, &inner, color),
+            Line::Inset | Line::Outset => {
+                ring_mark(&outer, &inner, color.tone(darkened(side, s[side].line)));
+            }
+            Line::Double => {
+                // `DrawDoubleBorder` / `DrawCurvedDoubleBoxSide`: the rings
+                // a stripe in from the border box and a stripe out from the
+                // padding box.
+                let t = w.map(stripe);
+                let outer_third = inset_rrect(b.size, t, radii);
+                let inner_third = inset_rrect(b.size, std::array::from_fn(|i| w[i] - t[i]), radii);
+                ring_mark(&outer, &outer_third, color);
+                ring_mark(&inner_third, &inner, color);
+            }
+            Line::Groove | Line::Ridge => {
+                // `DrawCurvedRidgeGrooveBoxSide`: the outer half to the
+                // pixel-snapped middle (the larger half on the top and
+                // left), then the inner half.
+                let mid = inset_rrect(
+                    b.size,
+                    [
+                        half_cut(w[TOP]),
+                        w[RIGHT] - half_cut(w[RIGHT]),
+                        w[BOTTOM] - half_cut(w[BOTTOM]),
+                        half_cut(w[LEFT]),
+                    ],
+                    radii,
+                );
+                let (o, i) = halves(s[side].line);
+                ring_mark(&outer, &mid, color.tone(darkened(side, o)));
+                ring_mark(&mid, &inner, color.tone(darkened(side, i)));
+            }
+            line @ (Line::Dotted | Line::Dashed) => {
+                let path = Loop::new(&centre, &outer, w, scale);
                 for shape in path_shapes(&path, &lines, &run, line, w[side], b.size, w) {
                     out.push(Mark { side, color, shape });
                 }
@@ -750,9 +1081,271 @@ fn ring(outer: &RRect, inner: &RRect, lines: &[(Pt, Pt); 4], run: &Run) -> Vec<[
     tris
 }
 
+// ---------------------------------------------------------------------------
+// Skia's path measure (U08k2).
+//
+// Blink strokes a rounded dotted or dashed side along its centre path
+// (`DrawCurvedDashedDottedBoxSide`, box_border_painter.cc:1805-1840), and
+// Skia's dash effect lays the pattern out by `SkContourMeasure`
+// (SkDashPath.cpp:391-447), which measures each corner's conic by chords:
+// a little short of the true arc, the shorter the coarser the canvas's
+// scale. Sources read 2026-12-18 (google/skia, chromium/chromium main).
+
+/// `kMaxTValue` (SkContourMeasure.cpp:27): a curve's t in fixed point.
+const MAX_T: u32 = 0x3FFF_FFFF;
+
+/// `tValue2Scalar` (SkContourMeasure.cpp:29-34).
+fn t_scalar(t: u32) -> f32 {
+    t as f32 * (1.0 / MAX_T as f32)
+}
+
+/// One piece of a rounded rect's path as Skia's `addRRect` lays it.
+#[derive(Clone, Copy, Debug)]
+enum Piece {
+    /// The straight run along side `side`.
+    Line { side: usize, from: Pt, to: Pt },
+    /// Corner `corner`'s quarter: a conic from `p[0]` to `p[2]`, its
+    /// control point the rect's corner, its weight √2/2.
+    Conic { corner: usize, p: [Pt; 3] },
+}
+
+/// `SkConic::evalAt` (SkGeometry.cpp:1367; `SkConicCoeff`,
+/// SkGeometry.h:457-483) for a quarter's weight, `SK_ScalarRoot2Over2`.
+fn conic_at(p: &[Pt; 3], t: f32) -> Pt {
+    let w = std::f32::consts::FRAC_1_SQRT_2;
+    let numer = |i: usize| {
+        let p1w = p[1][i] * w;
+        let a = p[2][i] - (p1w + p1w) + p[0][i];
+        let b = (p1w - p[0][i]) + (p1w - p[0][i]);
+        (a * t + b) * t + p[0][i]
+    };
+    let db = (w - 1.0) + (w - 1.0);
+    let denom = ((0.0 - db) * t + db) * t + 1.0;
+    [numer(0) / denom, numer(1) / denom]
+}
+
+/// `SkScalarInterp`.
+fn lerp(a: Pt, b: Pt, t: f32) -> Pt {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+
+/// A segment of a measure (`SkContourMeasure::Segment`): the distance at
+/// its end, its piece, and the piece's t there.
+#[derive(Clone, Copy, Debug)]
+struct Seg {
+    at: f32,
+    piece: usize,
+    t: u32,
+}
+
+/// A rounded rect's path as `SkContourMeasure` measures it: built as
+/// Skia's `addRRect` builds it for Blink's `AddRoundedRect` (clockwise
+/// from index 0, where the top edge leaves the top-left corner:
+/// path_builder.cc:353-361, SkPathRawShapes.cpp:110-160,
+/// SkPathMakers.h:69-88), and cut into chords at a canvas scale.
+#[derive(Clone, Debug)]
+struct Measure {
+    pieces: Vec<Piece>,
+    segs: Vec<Seg>,
+    /// `CHEAP_DIST_LIMIT` over the scale (SkContourMeasure.cpp:147, 196).
+    tol: f32,
+}
+
+impl Measure {
+    fn new(r: &RRect, scale: f32) -> Measure {
+        // `ComputeResScaleForStroking` (SkMatrix.cpp:1801-1812): 1 unless
+        // a finite positive scale.
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        let [l, t, right, b] = r.edges;
+        let rad = r.radii;
+        // `SkPath_RRectPointIterator` and `SkPath_RectPointIterator`.
+        let pts = [
+            [l + rad[0][0], t],
+            [right - rad[1][0], t],
+            [right, t + rad[1][1]],
+            [right, b - rad[2][1]],
+            [right - rad[2][0], b],
+            [l + rad[3][0], b],
+            [l, b - rad[3][1]],
+            [l, t + rad[0][1]],
+        ];
+        let rect = [[l, t], [right, t], [right, b], [l, b]];
+        let mut m = Measure {
+            pieces: Vec::with_capacity(8),
+            segs: Vec::new(),
+            tol: 0.5 * (1.0 / scale),
+        };
+        // Each side, then the corner after it (`buildSegments`,
+        // SkContourMeasure.cpp:362-457). `close()` adds nothing: the last
+        // corner ends where the path starts.
+        let mut distance = 0.0f32;
+        let mut cur = pts[0];
+        for side in [TOP, RIGHT, BOTTOM, LEFT] {
+            let to = pts[2 * side + 1];
+            m.pieces.push(Piece::Line {
+                side,
+                from: cur,
+                to,
+            });
+            distance = m.line_seg(cur, to, distance);
+            let corner = (side + 1) % 4;
+            let end = pts[(2 * side + 2) % 8];
+            m.pieces.push(Piece::Conic {
+                corner,
+                p: [to, rect[corner], end],
+            });
+            distance = m.conic_segs(distance, (0, to), (MAX_T, end), 0);
+            cur = end;
+        }
+        m
+    }
+
+    /// `compute_line_seg` (SkContourMeasure.cpp:307-321).
+    fn line_seg(&mut self, a: Pt, b: Pt, distance: f32) -> f32 {
+        let d = distance + dist(a, b);
+        if d > distance {
+            self.segs.push(Seg {
+                at: d,
+                piece: self.pieces.len() - 1,
+                t: MAX_T,
+            });
+        }
+        d
+    }
+
+    /// `compute_conic_segs` (SkContourMeasure.cpp:252-279): halve the
+    /// conic while its middle strays more than the tolerance from its
+    /// chord's (`conic_too_curvy`, :161-168), the span is at least 1024
+    /// (`tspan_big_enough`, :139-142) and the depth under 8
+    /// (`kMaxRecursionDepth`, :191); each chord a segment.
+    fn conic_segs(&mut self, distance: f32, lo: (u32, Pt), hi: (u32, Pt), depth: u32) -> f32 {
+        let piece = self.pieces.len() - 1;
+        let Piece::Conic { p, .. } = self.pieces[piece] else {
+            return distance;
+        };
+        let half = (lo.0 + hi.0) >> 1;
+        let mid = conic_at(&p, t_scalar(half));
+        if !(mid[0].is_finite() && mid[1].is_finite()) {
+            return distance;
+        }
+        let ends = [(lo.1[0] + hi.1[0]) * 0.5, (lo.1[1] + hi.1[1]) * 0.5];
+        let curvy = (mid[0] - ends[0]).abs().max((mid[1] - ends[1]).abs()) > self.tol;
+        if depth < 8 && (hi.0 - lo.0) >> 10 != 0 && curvy {
+            let distance = self.conic_segs(distance, lo, (half, mid), depth + 1);
+            return self.conic_segs(distance, (half, mid), hi, depth + 1);
+        }
+        let d = distance + dist(lo.1, hi.1);
+        if d > distance {
+            self.segs.push(Seg {
+                at: d,
+                piece,
+                t: hi.0,
+            });
+        }
+        d
+    }
+
+    fn len(&self) -> f32 {
+        self.segs.last().map_or(0.0, |s| s.at)
+    }
+
+    /// The piece `d` along lands on and its t there (`distanceToSegment`,
+    /// SkContourMeasure.cpp:552-604, `d` pinned to the path as
+    /// `getPosTan` pins it): t interpolated linearly within the chord.
+    fn locate(&self, d: f32) -> Option<(usize, f32)> {
+        let last = self.segs.len().checked_sub(1)?;
+        let d = d.clamp(0.0, self.segs[last].at);
+        // `SkTKSearch`: the first segment ending at or past `d`.
+        let (mut lo, mut hi) = (0, last);
+        while lo < hi {
+            let mid = (lo + hi) >> 1;
+            if self.segs[mid].at < d {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        let k = if self.segs[hi].at < d { hi + 1 } else { hi };
+        let seg = self.segs[k];
+        let (mut start_t, mut start_d) = (0.0, 0.0);
+        if k > 0 {
+            start_d = self.segs[k - 1].at;
+            if self.segs[k - 1].piece == seg.piece {
+                start_t = t_scalar(self.segs[k - 1].t);
+            }
+        }
+        let t = start_t + (t_scalar(seg.t) - start_t) * (d - start_d) / (seg.at - start_d);
+        Some((seg.piece, t))
+    }
+
+    /// The point `d` along (`getPosTan`'s position, :606-631): on the
+    /// curve itself.
+    fn pos(&self, d: f32) -> Pt {
+        let Some((k, t)) = self.locate(d) else {
+            return [0.0, 0.0];
+        };
+        match &self.pieces[k] {
+            Piece::Line { from, to, .. } => lerp(*from, *to, t),
+            Piece::Conic { p, .. } => conic_at(p, t),
+        }
+    }
+}
+
+/// Blink's centre path for a rounded border's pattern
+/// (`BoxBorderPainter::CenterOutsets`, box_border_painter.cc:2432-2439):
+/// the outer rounded rect inset by half each side's width in whole px
+/// (`gfx::Outsets::set_top(int)`, insets_outsets_base.h:66, truncates
+/// `UsedWidth() * 0.5`), each radius less the same
+/// (`FloatRoundedRect::Radii::Outset`, float_rounded_rect.cc:114-131), a
+/// corner with either radius gone square (`clamp_to_zero`,
+/// SkRRect.cpp:95-110).
+fn blink_centre(outer: &RRect, w: [f32; 4]) -> RRect {
+    let k = w.map(|v| (v.round() * 0.5).floor());
+    let [x0, y0, x1, y1] = outer.edges;
+    let edges = [
+        x0 + k[LEFT],
+        y0 + k[TOP],
+        (x1 - k[RIGHT]).max(x0 + k[LEFT]),
+        (y1 - k[BOTTOM]).max(y0 + k[TOP]),
+    ];
+    let (h, v) = ([LEFT, RIGHT, RIGHT, LEFT], [TOP, TOP, BOTTOM, BOTTOM]);
+    let radii = std::array::from_fn(|c| {
+        let [rx, ry] = outer.radii[c];
+        let r = [(rx - k[h[c]]).max(0.0), (ry - k[v[c]]).max(0.0)];
+        if r[0] > 0.0 && r[1] > 0.0 {
+            r
+        } else {
+            [0.0, 0.0]
+        }
+    });
+    RRect { edges, radii }
+}
+
+/// How far round corner `c` of `r` (0 to 1, as [`RRect::at`]'s `t`) the
+/// point `p` on its arc is: its angle about the corner's centre.
+fn corner_angle(r: &RRect, c: usize, p: Pt) -> f32 {
+    let [x0, y0, x1, y1] = r.edges;
+    let [rx, ry] = r.radii[c];
+    if rx <= 0.0 || ry <= 0.0 {
+        return 0.0;
+    }
+    let (sin, cos) = match c {
+        0 => ((y0 + ry - p[1]) / ry, (x0 + rx - p[0]) / rx),
+        1 => ((p[0] - (x1 - rx)) / rx, (y0 + ry - p[1]) / ry),
+        2 => ((p[1] - (y1 - ry)) / ry, (p[0] - (x1 - rx)) / rx),
+        _ => ((x0 + rx - p[0]) / rx, (p[1] - (y1 - ry)) / ry),
+    };
+    (sin.atan2(cos) / std::f32::consts::FRAC_PI_2).clamp(0.0, 1.0)
+}
+
 /// The closed path down the middle of a rounded border, clockwise from
 /// where the top edge leaves the top-left corner, with each point's
-/// distance along it.
+/// distance along it; and Blink's centre path, which the pattern is laid
+/// along (U08k2): its own place, whole px in, and Skia's lengths.
 struct Loop {
     pts: Vec<Pt>,
     at: Vec<f32>,
@@ -760,10 +1353,41 @@ struct Loop {
     nrm: Vec<Pt>,
     /// Each corner's span of points.
     corner: [(usize, usize); 4],
+    /// Blink's centre path ([`blink_centre`]).
+    blink: RRect,
+    /// Blink's centre path as Skia's dash effect measures it, at the
+    /// canvas's scale.
+    skia: Measure,
+    /// The length Blink picks the pattern from:
+    /// `static_cast<int>(centerline_path.length())`
+    /// (box_border_painter.cc:1832-1834), `Path::length` measuring
+    /// without a scale (path.cc:259-267).
+    plen: f32,
+    /// The outer edge, a convex polygon clockwise: Blink clips a rounded
+    /// border to it (box_border_painter.cc:1456-1464).
+    outer: Vec<Pt>,
 }
 
 impl Loop {
-    fn new(r: &RRect) -> Loop {
+    /// The middle path of `r` (drawn), with Blink's centre path for the
+    /// `outer` rounded rect and side widths `w`, measured at `scale`.
+    fn new(r: &RRect, outer: &RRect, w: [f32; 4], scale: f32) -> Loop {
+        let blink = blink_centre(outer, w);
+        let skia = Measure::new(&blink, scale);
+        let plen = Measure::new(&blink, 1.0).len().trunc();
+        let mut edge: Vec<Pt> = Vec::new();
+        for c in [1, 2, 3, 0] {
+            let n = outer.segments(c);
+            for j in 0..=n {
+                let p = outer.at(c, j as f32 / n as f32);
+                if edge.last().is_none_or(|q| dist(*q, p) > 1e-4) {
+                    edge.push(p);
+                }
+            }
+        }
+        if edge.len() > 1 && dist(edge[0], edge[edge.len() - 1]) <= 1e-4 {
+            edge.pop();
+        }
         let mut pts = vec![r.at(0, 1.0)];
         let mut corner = [(0, 0); 4];
         for c in [1, 2, 3, 0] {
@@ -804,11 +1428,73 @@ impl Loop {
             at,
             nrm,
             corner,
+            blink,
+            skia,
+            plen,
+            outer: edge,
         }
     }
 
     fn len(&self) -> f32 {
         *self.at.last().unwrap_or(&0.0)
+    }
+
+    /// How far along this loop the point lies that Skia puts `d` along
+    /// Blink's centre path: on a side, at the same place along it; on a
+    /// corner, at the same angle round it (the two paths' corners share
+    /// their centres, so a dash end square to one is square to the other).
+    fn along(&self, d: f32) -> f32 {
+        let Some((k, t)) = self.skia.locate(d) else {
+            return 0.0;
+        };
+        match &self.skia.pieces[k] {
+            Piece::Line { side, from, to } => {
+                // This loop's run along `side`: from the corner before it
+                // to the one after (the loop starts on the top's run).
+                let a = if *side == TOP {
+                    0
+                } else {
+                    self.corner[*side].1
+                };
+                let b = self.corner[(side + 1) % 4].0;
+                let (pa, pb) = (self.pts[a], self.pts[b]);
+                let p = lerp(*from, *to, t);
+                match unit([pb[0] - pa[0], pb[1] - pa[1]]) {
+                    Some(u) => {
+                        let s = (p[0] - pa[0]) * u[0] + (p[1] - pa[1]) * u[1];
+                        self.at[a] + s.clamp(0.0, self.at[b] - self.at[a])
+                    }
+                    None => self.at[a],
+                }
+            }
+            Piece::Conic { corner, p } => {
+                let u = corner_angle(&self.blink, *corner, conic_at(p, t));
+                let (from, to) = self.corner[*corner];
+                let n = to - from;
+                if n == 0 {
+                    return self.at[from];
+                }
+                let x = u * n as f32;
+                let j = (x.floor() as usize).min(n - 1);
+                let f = x - j as f32;
+                let (a, b) = (self.at[from + j], self.at[from + j + 1]);
+                a + (b - a) * f
+            }
+        }
+    }
+
+    /// The outer edge's sides that a dot `d` across at `c` reaches past
+    /// (by more than the edge's sampling), as half-planes to clip it to.
+    fn outer_clips(&self, c: Pt, d: f32) -> Vec<Half> {
+        let n = self.outer.len();
+        (0..n)
+            .filter_map(|k| {
+                let line = (self.outer[k], self.outer[(k + 1) % n]);
+                let len = dist(line.0, line.1);
+                let h = Half { line, sign: 1.0 };
+                (len > 1e-6 && h.eval(c) / len < d / 2.0 - 0.1).then_some(h)
+            })
+            .collect()
     }
 
     /// The point `s` along, and the outward normal there.
@@ -876,27 +1562,46 @@ fn path_shapes(
 ) -> Vec<Shape> {
     let l = path.len();
     let t = width.round().max(1.0);
-    // `[a, b)` spans along the path, or dot centres.
-    let mut spans = Vec::new();
+    // The pattern as Blink picks it, from the path's length in whole px
+    // at 1x (`DashEffectFromStrokeStyle`, styled_stroke_data.cc), laid
+    // along Blink's centre path as Skia's dash effect lays it
+    // (`SkDashPath::InternalFilter`, SkDashPath.cpp:391-447): from 0, in
+    // double precision, while short of the length Skia measures at the
+    // canvas's scale. The closed path's first piece is drawn last, where
+    // it was; the last one may sit right before it.
+    let (plen, total) = (path.plen, path.skia.len());
+    // `[a, b)` spans along Blink's path, or dot centres.
+    let mut spans: Vec<[f32; 2]> = Vec::new();
     let mut dots = Vec::new();
-    match line {
+    let on_off = match line {
         Line::Dotted if t > 3.0 => {
-            if l < 2.0 * t {
-                dots.push(0.0);
+            let step = if plen < 2.0 * t {
+                // Not enough room for two: a gap past the length.
+                2.0 * t
             } else {
-                let step = select_best_dash_gap(l, t, t, true) + t - 0.01;
-                let mut s = 0.0;
-                // Skia's last dot lands on the first one again: left out.
-                while s < l - step / 2.0 {
-                    dots.push(s);
-                    s += step;
-                }
-            }
+                select_best_dash_gap(plen, t, t, true) + t - 0.01
+            };
+            Some((0.0, step))
         }
-        Line::Dotted => runs(0.0, l, intervals(l, t, t, false, true), &mut spans),
+        Line::Dotted => intervals(plen, t, t, false, true),
         _ => {
             let (dash, gap) = dash_lengths(t);
-            runs(0.0, l, intervals(l, dash, gap, true, true), &mut spans);
+            intervals(plen, dash, gap, true, true)
+        }
+    };
+    match on_off {
+        None => spans.push([0.0, total]),
+        Some((on, off)) => {
+            let mut d = 0.0f64;
+            while d < f64::from(total) {
+                if on > 0.0 {
+                    spans.push([d as f32, ((d + f64::from(on)) as f32).min(total)]);
+                } else {
+                    dots.push(d as f32);
+                }
+                d += f64::from(on);
+                d += f64::from(off);
+            }
         }
     }
     // The run's span along the path, and the cuts at its ends.
@@ -937,6 +1642,10 @@ fn path_shapes(
     };
     let mut out = Vec::new();
     for [a, b] in spans {
+        // A dash is the ring between the cuts square to Blink's path at
+        // its ends (the painter strokes it 2.2 widths wide and clips it to
+        // the ring, box_border_painter.cc:1818-1828, 1456-1468).
+        let (a, b) = (path.along(a), path.along(b));
         let Some(across) = place(a, b) else { continue };
         let shape = Shape::Tris(ribbon(path, a, b, t / 2.0));
         let shape = if across {
@@ -947,12 +1656,18 @@ fn path_shapes(
         out.extend(shape);
     }
     for s in dots {
-        let Some(across) = place(s - t / 2.0, s + t / 2.0) else {
+        let at = path.along(s);
+        let Some(across) = place(at - t / 2.0, at + t / 2.0) else {
             continue;
         };
-        let dot = Shape::Dot(path.point(s).0, t);
-        let shape = if across { clip(dot, &clips) } else { Some(dot) };
-        out.extend(shape);
+        // On Blink's path, whole px in: an odd width's dot reaches half a
+        // px past the outer edge, which cuts it.
+        let c = path.skia.pos(s);
+        let mut cuts = path.outer_clips(c, t);
+        if across {
+            cuts.extend_from_slice(&clips);
+        }
+        out.extend(clip(Shape::Dot(c, t), &cuts));
     }
     out
 }
@@ -1441,8 +2156,11 @@ mod tests {
             ms.iter()
                 .all(|m| matches!(m.shape, Shape::Dot(_, d) if d == 4.0))
         );
-        let l = 2.0 * (96.0 + 36.0) - 48.0 + std::f32::consts::TAU * 6.0;
-        assert_eq!(ms.len(), (l / 8.0).round() as usize);
+        // Blink's path (96 x 36, radius 6) is 252.74 px as Skia measures
+        // it at 1x: 252 in whole px, 32 gaps of 3.875, a dot every 7.865
+        // while short of 252.74. 33: Skia keeps the last one, 1.06 px
+        // before the first.
+        assert_eq!(ms.len(), 33);
     }
 
     /// A rounded box whose top is dotted and the rest solid: the top's
@@ -1482,8 +2200,8 @@ mod tests {
     /// it.
     #[test]
     fn the_middle_path_s_normals_point_out_of_the_arcs() {
-        let [_, _, centre] = rrects([40.0, 20.0], [2.0; 4], [8.0; 4]);
-        let path = Loop::new(&centre);
+        let [outer, _, centre] = rrects([40.0, 20.0], [2.0; 4], [8.0; 4]);
+        let path = Loop::new(&centre, &outer, [2.0; 4], 1.0);
         // The top-left arc: radius 7 about (8, 8).
         let (from, to) = path.corner[0];
         assert!(to > from + 2, "{from}..{to}");
@@ -1496,6 +2214,399 @@ mod tests {
                 path.nrm[k]
             );
         }
+    }
+
+    const ACCENT: C = [0xc9, 0x64, 0x42, 255];
+    const ACCENT_DARK: C = [0x75, 0x3a, 0x26, 255];
+    const BLACK: C = [0, 0, 0, 255];
+
+    fn hex(v: u32) -> C {
+        [(v >> 16) as u8, (v >> 8) as u8, v as u8, 255]
+    }
+
+    /// Blink's `Color::Dark()` / `Light()`: every pair is Chromium's, read
+    /// off its shot of 8 px `outset` boxes in each colour (U08k3; the
+    /// lightened ones are the colours too dark to shade).
+    #[test]
+    fn dark_and_light_are_blinks() {
+        for (c, d) in [
+            (0xc96442, 0x753a26),
+            (0x2563eb, 0x173f97),
+            (0x808080, 0x2c2c2c),
+            (0xe0e0e0, 0x8c8c8c),
+            (0xf0f0f0, 0x9c9c9c),
+            (0xffffff, 0xababab),
+            (0xfefefe, 0xaaaaaa),
+            (0xff0000, 0xab0000),
+            (0x565656, 0x010101),
+            (0x333333, 0x000000),
+            (0x000000, 0x000000),
+        ] {
+            assert_eq!(dark(hex(c)), hex(d), "Dark(#{c:06x})");
+        }
+        for (c, l) in [
+            (0x000000, 0x545454),
+            (0x1a1a1a, 0x6e6e6e),
+            (0x333333, 0x878787),
+            (0x202020, 0x747474),
+            (0x500000, 0xa40000),
+            (0x003000, 0x008400),
+            (0x003c4b, 0x007f9f),
+            (0x0000f0, 0x0000ff),
+        ] {
+            assert_eq!(light(hex(c)), hex(l), "Light(#{c:06x})");
+        }
+        // Alpha is kept.
+        assert_eq!(dark([255, 255, 255, 128]), [0xab, 0xab, 0xab, 128]);
+        assert_eq!(light([0, 0, 0, 128]), [0x54, 0x54, 0x54, 128]);
+    }
+
+    /// The light side is the colour itself unless its darkened shade is
+    /// too close to it (contrast under 1.75): then it is lightened. Each
+    /// pair is Chromium's in its shots of 8 px outset boxes (U08k3).
+    #[test]
+    fn the_light_side_lightens_only_colours_too_dark_to_shade() {
+        for (c, light_side) in [
+            // Lightened (ratio under 1.75).
+            (0x000000, 0x545454),
+            (0x333333, 0x878787),
+            (0x363636, 0x8a8a8a),
+            (0x800000, 0xd40000),
+            (0x004000, 0x009400),
+            (0x0000f8, 0x0000ff),
+            (0x003c4b, 0x007f9f),
+            (0x033f28, 0x07935d),
+            // As is (1.75 and over).
+            (0x373737, 0x373737),
+            (0x535353, 0x535353),
+            (0x840000, 0x840000),
+            (0x004200, 0x004200),
+            (0x0042a5, 0x0042a5),
+            (0x033c4b, 0x033c4b),
+            (0x2563eb, 0x2563eb),
+            (0xc96442, 0xc96442),
+            (0xf0f0f0, 0xf0f0f0),
+        ] {
+            assert_eq!(tone(hex(c), false), hex(light_side), "#{c:06x}");
+            assert_eq!(tone(hex(c), true), dark(hex(c)), "#{c:06x} dark");
+        }
+        // The test ignores alpha, the shade keeps it.
+        assert_eq!(tone([0, 0, 0, 128], false), [0x54, 0x54, 0x54, 128]);
+        assert_eq!(ACCENT.tone(true), ACCENT_DARK);
+        assert_eq!(ACCENT.tone(false), ACCENT);
+    }
+
+    /// The colour of side `side`'s marks covering `p`.
+    fn color_of(ms: &[Mark<C>], side: usize, p: Pt) -> Option<C> {
+        ms.iter()
+            .rev()
+            .find(|m| m.side == side && covers(m, p))
+            .map(|m| m.color)
+    }
+
+    /// A double side is two stripes a third of its width, one at each of
+    /// its edges (Chromium's: 3 px 1-1-1, 4 px 1-2-1, 5 px 2-1-2, 6 px
+    /// 2-2-2, 7 px 2-3-2, 8 px 3-2-3, 9 px 3-3-3); under 3 px it is solid.
+    /// Four alike sides on square corners are two rings of rects that go
+    /// square round the corners.
+    #[test]
+    fn double_sides_are_two_stripes_a_third_wide() {
+        let ring = |w: f32| marks(&boxed([100.0, 30.0], [side(w, Line::Double, RED); 4], 0.0));
+        for (w, stripes) in [
+            (3.0, [(0.0, 1.0), (2.0, 3.0)]),
+            (4.0, [(0.0, 1.0), (3.0, 4.0)]),
+            (5.0, [(0.0, 2.0), (3.0, 5.0)]),
+            (6.0, [(0.0, 2.0), (4.0, 6.0)]),
+            (7.0, [(0.0, 2.0), (5.0, 7.0)]),
+            (8.0, [(0.0, 3.0), (5.0, 8.0)]),
+            (9.0, [(0.0, 3.0), (6.0, 9.0)]),
+        ] {
+            let ms = ring(w);
+            assert!(ms.iter().all(|m| matches!(m.shape, Shape::Rect(..))), "{w}");
+            assert_eq!(ms.len(), 8, "{w}: two rings of four");
+            // Down the top and across the left: inside each stripe, a
+            // quarter px from either edge, and inside the gap.
+            for [a, b] in stripes.map(|(a, b)| [a, b]) {
+                for at in [a + 0.25, b - 0.25] {
+                    assert_eq!(color_at(&ms, [50.0, at]), Some(RED), "{w} top at {at}");
+                    assert_eq!(color_at(&ms, [at, 15.0]), Some(RED), "{w} left at {at}");
+                    assert_eq!(color_at(&ms, [50.0, 30.0 - at]), Some(RED), "{w} bottom");
+                    assert_eq!(color_at(&ms, [100.0 - at, 15.0]), Some(RED), "{w} right");
+                }
+            }
+            for at in [stripes[0].1 + 0.25, stripes[1].0 - 0.25] {
+                assert_eq!(color_at(&ms, [50.0, at]), None, "{w} gap at {at}");
+                assert_eq!(color_at(&ms, [at, 15.0]), None, "{w} left gap at {at}");
+                assert_eq!(color_at(&ms, [50.0, 30.0 - at]), None, "{w} bottom gap");
+                assert_eq!(color_at(&ms, [100.0 - at, 15.0]), None, "{w} right gap");
+            }
+            let gap = (stripes[0].1 + stripes[1].0) / 2.0;
+            // Round the corner: outer stripe, gap, inner stripe.
+            let (o, i) = (stripes[0].1 / 2.0, (stripes[1].0 + w) / 2.0);
+            assert_eq!(color_at(&ms, [o, o]), Some(RED), "{w} corner outer");
+            assert_eq!(color_at(&ms, [gap, gap]), None, "{w} corner gap");
+            assert_eq!(color_at(&ms, [i, i]), Some(RED), "{w} corner inner");
+            assert_eq!(
+                color_at(&ms, [i, o]),
+                Some(RED),
+                "{w} the top's outer stripe"
+            );
+            assert_eq!(color_at(&ms, [gap, i]), None, "{w} the left's gap");
+        }
+        // 1 and 2 px: one solid line.
+        for w in [1.0, 2.0] {
+            let ms = ring(w);
+            assert_eq!(ms.len(), 4, "{w}");
+            assert_eq!(color_at(&ms, [50.0, w / 2.0]), Some(RED), "{w}");
+            assert!(ms.iter().all(|m| match m.shape {
+                Shape::Rect(_, [a, b]) => a.min(b) == w,
+                _ => false,
+            }));
+        }
+    }
+
+    /// Double sides that differ in colour are cut on the corners'
+    /// diagonals, stripe by stripe (Chromium's red-top box); a solid side
+    /// beside a double one is cut too, and the double side's gap stays
+    /// clear in its half of the corner (its 9 px solid box with a double
+    /// top).
+    #[test]
+    fn a_double_side_beside_others_is_cut_on_the_diagonal() {
+        let mut sides = [side(9.0, Line::Double, BLUE); 4];
+        sides[TOP].color = RED;
+        let ms = marks(&boxed([100.0, 30.0], sides, 0.0));
+        for (p, want) in [
+            ([2.5, 0.5], Some(RED)),
+            ([0.5, 2.5], Some(BLUE)),
+            ([8.5, 6.5], Some(RED)),
+            ([6.5, 8.5], Some(BLUE)),
+            ([50.0, 4.5], None),
+            ([97.5, 0.5], Some(RED)),
+            ([99.5, 2.5], Some(BLUE)),
+            ([4.5, 15.0], None),
+        ] {
+            assert_eq!(color_at(&ms, p), want, "{p:?}");
+        }
+        // A double top over black solid sides: painted first (style
+        // priority), whole; the sides cut on the diagonals over it.
+        let mut sides = [side(9.0, Line::Solid, BLACK); 4];
+        sides[TOP].line = Line::Double;
+        let ms = marks(&boxed([100.0, 50.0], sides, 0.0));
+        assert_eq!(ms[0].side, TOP);
+        for (p, want) in [
+            ([50.0, 4.5], None),
+            ([50.0, 1.5], Some(BLACK)),
+            ([50.0, 7.5], Some(BLACK)),
+            // In the top's half of the corner, its gap; in the left's,
+            // the solid left.
+            ([6.0, 4.5], None),
+            ([3.0, 4.5], Some(BLACK)),
+            ([94.0, 4.5], None),
+            ([97.0, 4.5], Some(BLACK)),
+        ] {
+            assert_eq!(color_at(&ms, p), want, "{p:?}");
+        }
+        assert_eq!(color_of(&ms, LEFT, [6.0, 4.5]), None, "the left is cut");
+    }
+
+    /// The 3-D styles' shades side by side and half by half (Chromium's
+    /// 8 px boxes in #c96442): groove's outer halves dark on the top and
+    /// left, light on the bottom and right, its inner halves the reverse;
+    /// ridge the opposite; inset dark on the top and left; outset dark on
+    /// the bottom and right. The shade changes on the top-right and
+    /// bottom-left diagonals.
+    #[test]
+    fn the_3d_styles_shade_their_halves_and_sides() {
+        let (d, l) = (ACCENT_DARK, ACCENT);
+        for (line, t_out, t_in, b_out, b_in) in [
+            (Line::Groove, d, l, l, d),
+            (Line::Ridge, l, d, d, l),
+            (Line::Inset, d, d, l, l),
+            (Line::Outset, l, l, d, d),
+        ] {
+            let ms = marks(&boxed([60.0, 40.0], [side(8.0, line, ACCENT); 4], 0.0));
+            for (p, want, what) in [
+                ([30.0, 2.0], t_out, "top outer"),
+                ([30.0, 6.0], t_in, "top inner"),
+                ([2.0, 20.0], t_out, "left outer"),
+                ([6.0, 20.0], t_in, "left inner"),
+                ([30.0, 38.0], b_out, "bottom outer"),
+                ([30.0, 34.0], b_in, "bottom inner"),
+                ([58.0, 20.0], b_out, "right outer"),
+                ([54.0, 20.0], b_in, "right inner"),
+                ([55.0, 1.5], t_out, "top-right, the top's half"),
+                ([58.5, 5.0], b_out, "top-right, the right's half"),
+                ([1.5, 35.0], t_out, "bottom-left, the left's half"),
+                ([5.0, 38.5], b_out, "bottom-left, the bottom's half"),
+            ] {
+                assert_eq!(color_at(&ms, p), Some(want), "{line:?} {what}");
+            }
+            // Paint order: top, bottom, then the sides cut over them
+            // (`WillOverdraw` spares the top and bottom their miters).
+            let order: Vec<usize> = ms.iter().map(|m| m.side).collect();
+            assert_eq!(order.first(), Some(&TOP), "{line:?}");
+            assert_eq!(order.last(), Some(&LEFT), "{line:?}");
+            let top = ms.iter().filter(|m| m.side == TOP);
+            assert!(
+                top.clone().all(|m| matches!(m.shape, Shape::Rect(..))),
+                "{line:?}"
+            );
+            let right = ms.iter().filter(|m| m.side == RIGHT);
+            assert!(
+                right.clone().all(|m| matches!(m.shape, Shape::Tris(_))),
+                "{line:?}"
+            );
+        }
+        // A groove's top / left band is the larger: 3 px splits 2 and 1, 5
+        // px 3 and 2; the bottom's and right's inner band is the larger.
+        for (w, cut) in [(3.0, 2.0), (5.0, 3.0), (7.0, 4.0)] {
+            let ms = marks(&boxed(
+                [60.0, 30.0],
+                [side(w, Line::Groove, ACCENT); 4],
+                0.0,
+            ));
+            assert_eq!(color_at(&ms, [30.0, cut - 0.5]), Some(d), "{w} top");
+            assert_eq!(color_at(&ms, [30.0, cut + 0.5]), Some(l), "{w} top");
+            assert_eq!(color_at(&ms, [cut - 0.5, 15.0]), Some(d), "{w} left");
+            let b = 30.0 - w + cut;
+            assert_eq!(color_at(&ms, [30.0, b - 0.5]), Some(d), "{w} bottom inner");
+            assert_eq!(color_at(&ms, [30.0, b + 0.5]), Some(l), "{w} bottom outer");
+        }
+        // Under 2 px a groove or ridge is solid, the plain colour; an
+        // inset or outset is shaded at 1 px.
+        for line in [Line::Groove, Line::Ridge] {
+            let ms = marks(&boxed([60.0, 30.0], [side(1.0, line, ACCENT); 4], 0.0));
+            assert!(ms.iter().all(|m| m.color == ACCENT), "{line:?}");
+        }
+        let ms = marks(&boxed(
+            [60.0, 30.0],
+            [side(1.0, Line::Inset, ACCENT); 4],
+            0.0,
+        ));
+        assert_eq!(color_at(&ms, [30.0, 0.5]), Some(d));
+        assert_eq!(color_at(&ms, [30.0, 29.5]), Some(l));
+        // A colour too dark to shade: its light side lightened.
+        let ms = marks(&boxed(
+            [60.0, 40.0],
+            [side(8.0, Line::Outset, hex(0x1a1a1a)); 4],
+            0.0,
+        ));
+        assert_eq!(color_at(&ms, [30.0, 2.0]), Some(hex(0x6e6e6e)));
+        assert_eq!(color_at(&ms, [30.0, 38.0]), Some(BLACK));
+    }
+
+    /// Blink's miter rules for the new styles: a 3-D or solid side still
+    /// to paint fills its strip (no miter beside it), a double one doesn't;
+    /// a 3-D side is cut at its top-right and bottom-left corners even
+    /// beside a side of its own colour and style; a groove, ridge or
+    /// double neighbour always cuts.
+    #[test]
+    fn the_new_styles_miter_as_blinks_do() {
+        let done = [false; 4];
+        let s = |l: Line| side(4.0, l, RED);
+        // Beside a 3-D side not painted yet: no miter; beside a double
+        // one: a miter.
+        assert!(!miter(
+            &[
+                s(Line::Solid),
+                s(Line::Inset),
+                s(Line::Solid),
+                s(Line::Solid)
+            ],
+            TOP,
+            RIGHT,
+            &done
+        ));
+        assert!(miter(
+            &[
+                s(Line::Solid),
+                s(Line::Double),
+                s(Line::Solid),
+                s(Line::Solid)
+            ],
+            TOP,
+            RIGHT,
+            &done
+        ));
+        // Painted already, one colour and style: inset is cut at the
+        // top-right and bottom-left corners only.
+        let inset = [s(Line::Inset); 4];
+        assert!(miter(&inset, RIGHT, TOP, &[true; 4]));
+        assert!(miter(&inset, LEFT, BOTTOM, &[true; 4]));
+        assert!(!miter(&inset, LEFT, TOP, &[true; 4]));
+        assert!(!miter(&inset, RIGHT, BOTTOM, &[true; 4]));
+        // A groove neighbour always cuts; two solid ones don't.
+        let groove = [s(Line::Groove); 4];
+        assert!(miter(&groove, LEFT, TOP, &[true; 4]));
+        assert!(!miter(&[s(Line::Solid); 4], LEFT, TOP, &[true; 4]));
+        // A double side always cuts against a painted neighbour.
+        let double = [s(Line::Double); 4];
+        assert!(miter(&double, LEFT, TOP, &[true; 4]));
+        // Its paint order: dotted / dashed / double, then 3-D, then solid.
+        assert!(style_priority(Line::Double) < style_priority(Line::Inset));
+        assert_eq!(style_priority(Line::Double), style_priority(Line::Dotted));
+        assert!(style_priority(Line::Ridge) < style_priority(Line::Solid));
+    }
+
+    /// Rounded: a double's stripes are rings between rounded rects a
+    /// stripe in from the border box and from the padding box; a ridge's
+    /// halves meet on the middle rounded rect, and the ring splits where
+    /// the shade changes (top-right and bottom-left). The geometry; the
+    /// pixel test `a_rounded_double_and_ridge_follow_the_curve` holds it to
+    /// Chromium's shot.
+    #[test]
+    fn rounded_double_and_3d_borders_are_rings() {
+        let ms = marks(&boxed(
+            [100.0, 50.0],
+            [side(6.0, Line::Double, BLUE); 4],
+            14.0,
+        ));
+        // One closed run: two rings.
+        assert_eq!(ms.len(), 2);
+        for (p, want) in [
+            ([50.0, 1.0], Some(BLUE)),
+            ([50.0, 3.0], None),
+            ([50.0, 5.0], Some(BLUE)),
+            ([4.9, 4.9], Some(BLUE)),
+            ([6.0, 6.0], None),
+            ([7.3, 7.3], Some(BLUE)),
+            ([2.6, 2.6], None),
+            ([9.0, 9.0], None),
+        ] {
+            assert_eq!(color_at(&ms, p), want, "double {p:?}");
+        }
+        let (d, l) = (ACCENT_DARK, ACCENT);
+        let ms = marks(&boxed(
+            [100.0, 50.0],
+            [side(8.0, Line::Ridge, ACCENT); 4],
+            14.0,
+        ));
+        // Two runs (right + bottom, left + top), two halves each.
+        assert_eq!(ms.len(), 4);
+        for (p, want) in [
+            ([50.0, 2.0], Some(l)),
+            ([50.0, 6.0], Some(d)),
+            ([93.0, 25.0], Some(l)),
+            ([97.0, 25.0], Some(d)),
+            ([92.0, 2.0], Some(l)),
+            ([86.0, 3.0], Some(l)),
+            ([93.0, 9.0], Some(l)),
+            ([7.0, 44.0], Some(d)),
+            ([11.0, 49.0], Some(d)),
+            ([3.0, 39.0], Some(l)),
+            ([2.0, 47.0], None),
+        ] {
+            assert_eq!(color_at(&ms, p), want, "ridge {p:?}");
+        }
+        // An inset ring splits at the same two corners.
+        let ms = marks(&boxed(
+            [100.0, 50.0],
+            [side(8.0, Line::Inset, ACCENT); 4],
+            14.0,
+        ));
+        assert_eq!(ms.len(), 2);
+        assert_eq!(color_at(&ms, [50.0, 4.0]), Some(d));
+        assert_eq!(color_at(&ms, [96.0, 25.0]), Some(l));
     }
 
     #[test]
@@ -1514,5 +2625,266 @@ mod tests {
         // A pill: the left end's leftmost point is (0, 10).
         assert_eq!(color_at(&ms, [0.3, 10.0]), Some(BLUE));
         assert_eq!(color_at(&ms, [0.3, 2.0]), None);
+    }
+
+    // U08k2: Skia's measure of Blink's centre path. The expected numbers
+    // come from Skia's own code transcribed in float32
+    // (`par/cl-U08k2/scratch/cpp/skmeasure.cpp`), and the marks from the
+    // same rules, which put every dot and dash of Chromium's 2x shot of
+    // these boxes within 0.1 px past every corner
+    // (`scratch/py/proto.py`).
+
+    fn rr(edges: [f32; 4], r: Pt) -> RRect {
+        RRect {
+            edges,
+            radii: [r; 4],
+        }
+    }
+
+    /// Each piece's length in a measure: its chords summed.
+    fn piece_lens(m: &Measure) -> Vec<f32> {
+        let mut out = vec![0.0; m.pieces.len()];
+        let mut prev = 0.0;
+        for s in &m.segs {
+            out[s.piece] += s.at - prev;
+            prev = s.at;
+        }
+        out
+    }
+
+    fn chords(m: &Measure, piece: usize) -> usize {
+        m.segs.iter().filter(|s| s.piece == piece).count()
+    }
+
+    /// A corner measures as Skia's chords of its conic, which fall short
+    /// of the arc: halved while a chord's middle is more than half a
+    /// device px off the conic's, so a 2x canvas cuts finer than 1x.
+    #[test]
+    fn skia_measures_a_corner_by_its_conic_s_chords() {
+        let ellipse = RRect {
+            edges: [1.0, 3.0, 103.0, 53.0],
+            radii: [[11.0, 9.0]; 4],
+        };
+        // Blink's centre paths of 104 x 56 boxes: 1 px at radius 6, 3 px
+        // at 12, 6 px at 24, and 6 / 2 px at 12.
+        let r6 = rr([0.0, 0.0, 104.0, 56.0], [6.0; 2]);
+        let r11 = rr([1.0, 1.0, 103.0, 55.0], [11.0; 2]);
+        let r21 = rr([3.0, 3.0, 101.0, 53.0], [21.0; 2]);
+        // (path, scale, total, the top-right corner, its chords, the arc)
+        let cases = [
+            (r6, 2.0, 309.4561, 9.364, 4, 9.4248),
+            (r6, 1.0, 308.7376, 9.1844, 2, 9.4248),
+            (r11, 2.0, 292.6697, 17.1674, 4, 17.2788),
+            (r11, 1.0, 292.6697, 17.1674, 4, 17.2788),
+            (r21, 2.0, 259.7337, 32.9334, 8, 32.9867),
+            (r21, 1.0, 259.0966, 32.7742, 4, 32.9867),
+            (ellipse, 2.0, 286.584, 15.646, 4, 15.744),
+        ];
+        for (r, scale, total, corner, n, arc) in cases {
+            let m = Measure::new(&r, scale);
+            let what = format!("{:?} at {scale}x", r.radii[1]);
+            assert!((m.len() - total).abs() < 1e-3, "{what}: {}", m.len());
+            // The pieces: top, top-right, right, ..., top-left.
+            let lens = piece_lens(&m);
+            assert!((lens[1] - corner).abs() < 1e-3, "{what}: {}", lens[1]);
+            assert_eq!(chords(&m, 1), n, "{what}");
+            assert!(
+                lens[1] < arc - 0.05,
+                "{what}: {} vs the arc's {arc}",
+                lens[1]
+            );
+            // The sides are exact.
+            assert!((lens[0] - (r.edges[2] - r.edges[0] - 2.0 * r.radii[0][0])).abs() < 1e-4);
+        }
+        // A scale that isn't one measures as 1x.
+        let r = rr([0.0, 0.0, 104.0, 56.0], [6.0; 2]);
+        assert_eq!(Measure::new(&r, 0.0).len(), Measure::new(&r, 1.0).len());
+    }
+
+    /// A distance lands on the conic itself, at the t Skia interpolates
+    /// within its chord (`getPosTan`).
+    #[test]
+    fn a_distance_lands_on_the_conic_where_skia_puts_it() {
+        let r = rr([0.0, 0.0, 104.0, 56.0], [6.0; 2]);
+        let near = |p: Pt, want: Pt| dist(p, want) < 1e-3;
+        let m = Measure::new(&r, 2.0);
+        for (d, want) in [
+            (0.0, [6.0, 0.0]),
+            (96.0, [101.7233, 1.295]),
+            (100.0, [103.8507, 4.67]),
+            (101.3, [103.9997, 5.9395]),
+            (110.0, [104.0, 14.636]),
+        ] {
+            assert!(near(m.pos(d), want), "{d}: {:?} vs {want:?}", m.pos(d));
+        }
+        // On the arc (radius 6 about (98, 6)), not on a chord.
+        for d in [93.0, 95.0, 96.0, 98.5, 100.0] {
+            let off = (dist(m.pos(d), [98.0, 6.0]) - 6.0).abs();
+            assert!(off < 1e-4, "{d}: {off}");
+        }
+        // At 1x the coarser chords put the same distance elsewhere.
+        let m = Measure::new(&r, 1.0);
+        assert!(near(m.pos(96.0), [101.7665, 1.3295]), "{:?}", m.pos(96.0));
+        assert!(near(m.pos(100.0), [103.8932, 4.8729]), "{:?}", m.pos(100.0));
+        // An elliptical corner: on its ellipse, about (92, 12).
+        let e = RRect {
+            edges: [1.0, 3.0, 103.0, 53.0],
+            radii: [[11.0, 9.0]; 4],
+        };
+        let m = Measure::new(&e, 2.0);
+        assert!(near(m.pos(95.0), [102.9745, 11.3879]), "{:?}", m.pos(95.0));
+        let p = m.pos(85.0);
+        let on = ((p[0] - 92.0) / 11.0).powi(2) + ((p[1] - 12.0) / 9.0).powi(2);
+        assert!((on - 1.0).abs() < 1e-4, "{p:?}: {on}");
+    }
+
+    /// Blink's centre path is half each width in, in whole px, its radii
+    /// less the same; a corner left with one radius is square.
+    #[test]
+    fn blink_s_centre_path_is_whole_px_in() {
+        let outer = rr([0.0, 0.0, 104.0, 56.0], [12.0; 2]);
+        let c = blink_centre(&outer, [6.0, 2.0, 5.0, 1.0]);
+        assert_eq!(c.edges, [0.0, 3.0, 103.0, 54.0]);
+        assert_eq!(
+            c.radii,
+            [[12.0, 9.0], [11.0, 9.0], [11.0, 10.0], [12.0, 10.0]]
+        );
+        let c = blink_centre(&rr([0.0, 0.0, 40.0, 40.0], [3.0; 2]), [6.0, 2.0, 6.0, 2.0]);
+        assert_eq!(c.radii[0], [0.0, 0.0]);
+    }
+
+    /// The pattern runs along Blink's path at Skia's lengths: whole-px
+    /// centre, the gap from its length in whole px at 1x, the dashes at
+    /// the canvas's scale, and Skia's last piece kept.
+    #[test]
+    fn a_rounded_pattern_follows_blink_s_path_and_skia_s_lengths() {
+        let at = |w: f32, line: Line, r: f32, scale: f32| {
+            marks_at(&boxed([104.0, 56.0], [side(w, line, RED); 4], r), scale)
+        };
+        let on = |ms: &[Mark<C>], p: Pt| color_at(ms, p) == Some(RED);
+        // 3 px dotted, radius 12 (a centre radius of 11, not 10.5): 49
+        // dots; past the first corner the right edge's first whole one
+        // spans 16.83 to 19.83, past three the left edge's 38.50 to 41.50.
+        let ms = at(3.0, Line::Dotted, 12.0, 2.0);
+        assert_eq!(ms.len(), 49);
+        for (inside, outside) in [
+            ([102.5, 17.0], [102.5, 16.6]),
+            ([102.5, 19.6], [102.5, 20.1]),
+            ([74.0, 54.5], [73.1, 54.5]),
+            ([1.5, 38.7], [1.5, 38.3]),
+            ([1.5, 41.3], [1.5, 41.7]),
+        ] {
+            assert!(
+                on(&ms, inside) && !on(&ms, outside),
+                "{inside:?} / {outside:?}"
+            );
+        }
+        // 5 px dotted, radius 24: 28 round dots, the last 1.25 px before
+        // the first (Skia draws it); centred 2 px in (5 / 2 in whole px),
+        // so cut by the outer edge.
+        let ms = at(5.0, Line::Dotted, 24.0, 2.0);
+        assert_eq!(ms.len(), 28);
+        // A cut dot about `c`: every corner within its radius, the uncut
+        // rim on it.
+        let dot_at = |m: &Mark<C>, c: Pt| {
+            let Shape::Tris(t) = &m.shape else {
+                panic!("not cut: {:?}", m.shape)
+            };
+            let far = t.iter().flatten().map(|p| dist(*p, c));
+            let far = far.fold(0.0f32, f32::max);
+            assert!((far - 2.5).abs() < 2e-3, "{c:?}: {far}");
+        };
+        // On the top-right curve (radius 22 about (80, 24)), the right
+        // edge, the bottom, the first and the last.
+        for (k, c) in [
+            (9, [101.8872, 21.7750]),
+            (10, [102.0, 31.5465]),
+            (19, [26.7119, 54.0]),
+            (0, [24.0, 2.0]),
+            (27, [22.7513, 2.0355]),
+        ] {
+            dot_at(&ms[k], c);
+        }
+        // Cut at the outer edge, half a px short of the inner one.
+        assert!(on(&ms, [99.7, 31.55]) && on(&ms, [103.9, 31.55]));
+        assert!(!on(&ms, [104.2, 31.55]) && !on(&ms, [99.3, 31.55]));
+        // An even width's dots touch the edge and stay whole.
+        let ms = at(6.0, Line::Dotted, 24.0, 2.0);
+        assert!(
+            ms.iter()
+                .all(|m| matches!(m.shape, Shape::Dot(_, d) if d == 6.0))
+        );
+        // 2 px dashed, radius 24: Skia's chords at 2x leave the left
+        // edge's dash from 29.36 up to 23.38; at 1x, from 28.83.
+        let ms = at(2.0, Line::Dashed, 24.0, 2.0);
+        assert_eq!(ms.len(), 28);
+        assert!(on(&ms, [1.0, 29.2]) && !on(&ms, [1.0, 29.6]));
+        let ms = at(2.0, Line::Dashed, 24.0, 1.0);
+        assert!(!on(&ms, [1.0, 29.2]) && on(&ms, [1.0, 28.6]));
+        // 3 px dashed, radius 12: the gap from 292 (the length in whole
+        // px), 3.125; from 292.67 it would be 2.87.
+        let ms = at(3.0, Line::Dashed, 12.0, 2.0);
+        assert_eq!(ms.len(), 33);
+        for (inside, outside) in [
+            ([102.0, 15.4], [102.0, 15.0]),
+            ([102.0, 21.0], [102.0, 21.4]),
+            ([1.5, 17.1], [1.5, 16.7]),
+            ([1.5, 22.7], [1.5, 23.1]),
+        ] {
+            assert!(
+                on(&ms, inside) && !on(&ms, outside),
+                "{inside:?} / {outside:?}"
+            );
+        }
+        // 1 px dotted, radius 6: the centre path is the outer edge (half
+        // of 1 is 0 in whole px); the right edge's first dot spans 6.64
+        // to 7.64 at 2x, 6.82 to 7.82 at 1x.
+        let ms = at(1.0, Line::Dotted, 6.0, 2.0);
+        assert_eq!(ms.len(), 155);
+        assert!(on(&ms, [103.5, 6.7]) && !on(&ms, [103.5, 6.55]));
+        let ms = at(1.0, Line::Dotted, 6.0, 1.0);
+        assert!(!on(&ms, [103.5, 6.7]) && on(&ms, [103.5, 7.7]));
+    }
+
+    /// A dash maps onto the drawn middle path at the same place along a
+    /// side and the same angle round a corner.
+    #[test]
+    fn skia_s_distances_map_onto_the_drawn_path() {
+        let size = [104.0, 56.0];
+        let w = [3.0; 4];
+        let [outer, _, centre] = rrects(size, w, [12.0; 4]);
+        let path = Loop::new(&centre, &outer, w, 2.0);
+        // Distance 0: where the top edge leaves the top-left corner, on
+        // both paths; the whole of Skia's path is the whole loop.
+        assert!(path.along(0.0).abs() < 1e-4);
+        assert!((path.along(path.skia.len()) - path.len()).abs() < 1e-3);
+        // Along the top: the same x.
+        let d = 30.0;
+        let (p, _) = path.point(path.along(d));
+        assert!((p[0] - path.skia.pos(d)[0]).abs() < 1e-3, "{p:?}");
+        // Round a corner: the same angle about the shared centre (92, 12).
+        for d in [82.0, 85.0, 90.0, 95.0] {
+            let q = path.skia.pos(d);
+            let (p, _) = path.point(path.along(d));
+            let (a, b) = (
+                unit([q[0] - 92.0, q[1] - 12.0]),
+                unit([p[0] - 92.0, p[1] - 12.0]),
+            );
+            let (Some(a), Some(b)) = (a, b) else { panic!() };
+            assert!(dist(a, b) < 2e-3, "{d}: {q:?} vs {p:?}");
+            // Blink's point is half a px out from the drawn path's (whose
+            // chords sit up to 0.05 px inside its arc).
+            let out = dist(q, [92.0, 12.0]) - dist(p, [92.0, 12.0]);
+            assert!((0.49..0.56).contains(&out), "{d}: {out}");
+        }
+        // Monotonic all the way round.
+        let mut last = -1.0;
+        let mut d = 0.0;
+        while d <= path.skia.len() {
+            let s = path.along(d);
+            assert!(s >= last - 1e-4, "{d}: {s} after {last}");
+            last = s;
+            d += 0.25;
+        }
     }
 }

@@ -132,18 +132,43 @@ pub enum TextAlign {
     Justify,
 }
 
-/// A border's line style, as the renderer can draw it.
+/// A border's line style (`border-style`), drawn as Chromium draws it
+/// ([`crate::preview_border`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Line {
     /// `none` / `hidden`: no border (its width counts as 0).
     None,
-    /// `solid` and the styles drawn as solid (`double`, `groove`, ...).
+    /// `solid`.
     Solid,
     /// `dashed`.
     Dashed,
     /// `dotted` (U08k): square dots up to 3 px wide, round ones above, as
     /// Chromium draws them (`view::preview_border`).
     Dotted,
+    /// `double` (U08k3): two lines a third of the width each, a third
+    /// apart; solid under 3 px.
+    Double,
+    /// `groove` (U08k3): the outer half shaded as `inset`, the inner half
+    /// as `outset`; solid under 2 px.
+    Groove,
+    /// `ridge` (U08k3): the outer half shaded as `outset`, the inner half
+    /// as `inset`; solid under 2 px.
+    Ridge,
+    /// `inset` (U08k3): the top and left sides darkened.
+    Inset,
+    /// `outset` (U08k3): the bottom and right sides darkened.
+    Outset,
+}
+
+impl Line {
+    /// `groove`, `ridge`, `inset` or `outset`: the styles drawn in a
+    /// darkened and a light shade of their colour.
+    pub fn is_3d(self) -> bool {
+        matches!(
+            self,
+            Line::Groove | Line::Ridge | Line::Inset | Line::Outset
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -529,9 +554,14 @@ fn all<T>(tokens: &[&str], f: impl Fn(&str) -> Option<T>) -> Option<Vec<T>> {
 fn line(s: &str) -> Option<Line> {
     Some(match s.to_ascii_lowercase().as_str() {
         "none" | "hidden" => Line::None,
-        "solid" | "double" | "groove" | "ridge" | "inset" | "outset" => Line::Solid,
+        "solid" => Line::Solid,
         "dashed" => Line::Dashed,
         "dotted" => Line::Dotted,
+        "double" => Line::Double,
+        "groove" => Line::Groove,
+        "ridge" => Line::Ridge,
+        "inset" => Line::Inset,
+        "outset" => Line::Outset,
         _ => return None,
     })
 }
@@ -1629,9 +1659,15 @@ impl Computed {
         let border_paints: [Option<Paint>; 4] = std::array::from_fn(|i| {
             d.border_color[i].or(if table { parent_border[i] } else { None })
         });
-        let border_colors = border_paints.map(|p| {
-            p.map(|p| match p {
+        // A 3-D side in `currentColor` is rgb(238, 238, 238) (U08k3; Blink's
+        // `ComputedStyleUtils::BorderSideColor`, measured on Chromium's
+        // shot): `border: 4px inset` draws light grey, not the text colour.
+        let border_colors: [Option<Rgba>; 4] = std::array::from_fn(|i| {
+            border_paints[i].map(|p| match p {
                 Paint::Rgba(c) => c,
+                Paint::Current if d.border_style[i].is_some_and(Line::is_3d) => {
+                    [238, 238, 238, 255]
+                }
                 Paint::Current => text.color,
             })
         });
@@ -2003,7 +2039,7 @@ mod tests {
         );
         assert_eq!(
             p("border-bottom-style: double").border_style[2],
-            Some(Line::Solid)
+            Some(Line::Double)
         );
         assert_eq!(
             p("border-right-color: #000").border_color[1],
@@ -2078,6 +2114,76 @@ mod tests {
         assert_eq!(
             c("border: 2px solid red; border-left-style: dotted").uniform_border(),
             None
+        );
+    }
+
+    /// U08k3: `double` and the 3-D styles are lines of their own (they used
+    /// to parse as solid), in the shorthands and the longhands; a 3-D side
+    /// in `currentColor` is rgb(238, 238, 238), as Chromium draws `border:
+    /// 8px outset` (its shot of the same box: #eeeeee and Dark() of it).
+    #[test]
+    fn double_and_the_3d_styles_are_their_own_lines() {
+        let c = |css: &str| Computed::of(&ROOT_TEXT, Decoration::default(), "div", &p(css));
+        for (name, l) in [
+            ("double", Line::Double),
+            ("Groove", Line::Groove),
+            ("RIDGE", Line::Ridge),
+            ("inset", Line::Inset),
+            ("outset", Line::Outset),
+        ] {
+            assert_eq!(line(name), Some(l), "{name}");
+            let d = p(&format!("border: 4px {name} #c96442"));
+            assert_eq!(d.border_style, [Some(l); 4], "{name}");
+            assert_eq!(d.border_width, [Some(Len::Px(4.0)); 4], "{name}");
+            assert_eq!(
+                c(&format!("border-left-style: {name}; border-width: 2px")).border_lines[3],
+                l
+            );
+        }
+        assert!(
+            [Line::Groove, Line::Ridge, Line::Inset, Line::Outset]
+                .iter()
+                .all(|l| l.is_3d())
+        );
+        assert!(
+            [
+                Line::None,
+                Line::Solid,
+                Line::Dashed,
+                Line::Dotted,
+                Line::Double
+            ]
+            .iter()
+            .all(|l| !l.is_3d())
+        );
+        let d = c("border: 4px double #c96442; border-top-style: ridge");
+        assert_eq!(
+            d.border_lines,
+            [Line::Ridge, Line::Double, Line::Double, Line::Double]
+        );
+        assert_eq!(d.uniform_border(), None);
+        assert_eq!(
+            c("border: 3px double #c96442").uniform_border(),
+            Some((Line::Double, Some([0xc9, 0x64, 0x42, 255])))
+        );
+        // `currentColor` (the shorthand's default): light grey on a 3-D
+        // side, the text colour on any other.
+        let grey = Some([238, 238, 238, 255]);
+        let text = Some(ROOT_TEXT.color);
+        assert_eq!(c("border: 8px outset").border_colors, [grey; 4]);
+        assert_eq!(
+            c("border: 4px groove currentColor").border_colors,
+            [grey; 4]
+        );
+        assert_eq!(c("border: 4px double").border_colors, [text; 4]);
+        assert_eq!(
+            c("border: 4px solid; border-top-style: ridge").border_colors,
+            [grey, text, text, text]
+        );
+        // A declared colour is kept.
+        assert_eq!(
+            c("border: 4px inset red").border_colors,
+            [Some([255, 0, 0, 255]); 4]
         );
     }
 

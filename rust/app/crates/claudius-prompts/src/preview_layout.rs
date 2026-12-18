@@ -1605,7 +1605,7 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
     fn side(st: &Computed, i: usize, origin: u8, position: u8) -> Side {
         Side {
             width: st.border_width[i],
-            line: st.border_lines[i],
+            line: collapsed_line(st.border_lines[i]),
             color: st.border_colors[i],
             origin,
             position,
@@ -1757,14 +1757,33 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
 
 /// A collapsed border's style rank (CSS 2.1 §17.6.2.1: "double, solid,
 /// dashed, dotted, ridge, outset, groove, and the lowest: inset"): among
-/// equally wide edges the higher rank wins. Our `Solid` stands for every
-/// style drawn solid, `double` and `ridge` .. `inset` included.
+/// equally wide edges the higher rank wins. A table's own edges never
+/// meet `inset` / `outset` here: [`collapsed_line`] maps them first.
 pub(crate) fn line_rank(l: Line) -> u8 {
     match l {
-        Line::Solid => 3,
-        Line::Dashed => 2,
-        Line::Dotted => 1,
+        Line::Double => 8,
+        Line::Solid => 7,
+        Line::Dashed => 6,
+        Line::Dotted => 5,
+        Line::Ridge => 4,
+        Line::Outset => 3,
+        Line::Groove => 2,
+        Line::Inset => 1,
         Line::None => 0,
+    }
+}
+
+/// A side's line in the collapsing border model (U08k3): `inset` is drawn
+/// as `ridge` and `outset` as `groove` (CSS 2.1 §17.6.3), and Chromium
+/// maps them before it resolves the conflicts (its `CollapsedBorderStyle`):
+/// in its shots an `inset` edge beats an `outset` or `groove` one of the
+/// same width and ties a `ridge` one (the first cell's wins), where §17.6.2.1
+/// alone would rank it last.
+pub(crate) fn collapsed_line(l: Line) -> Line {
+    match l {
+        Line::Inset => Line::Ridge,
+        Line::Outset => Line::Groove,
+        l => l,
     }
 }
 
@@ -2481,6 +2500,83 @@ mod tests {
         let a = &table_of(&t).rows[0].cells[0].cell.style;
         assert_eq!(a.border_lines[1], Line::Dotted);
         assert_eq!(a.border_colors[1], Some([255, 0, 0, 255]));
+    }
+
+    /// U08k3: `double` and the 3-D styles rank as CSS 2.1 §17.6.2.1 says
+    /// (double > solid > dashed > dotted > ridge > outset > groove > inset),
+    /// after the collapsing model maps `inset` to `ridge` and `outset` to
+    /// `groove`. Each pair is a left cell's right edge against the right
+    /// cell's left edge, both 6 px, with the winner Chromium draws in its
+    /// shot of the same tables (`m8-ranks`, `m6-table`).
+    #[test]
+    fn double_and_the_3d_styles_collapse_as_chromium_ranks_them() {
+        let order = [
+            Line::Double,
+            Line::Solid,
+            Line::Dashed,
+            Line::Dotted,
+            Line::Ridge,
+            Line::Outset,
+            Line::Groove,
+            Line::Inset,
+            Line::None,
+        ];
+        for w in order.windows(2) {
+            assert!(line_rank(w[0]) > line_rank(w[1]), "{:?} > {:?}", w[0], w[1]);
+        }
+        assert_eq!(collapsed_line(Line::Inset), Line::Ridge);
+        assert_eq!(collapsed_line(Line::Outset), Line::Groove);
+        for l in [
+            Line::Double,
+            Line::Solid,
+            Line::Groove,
+            Line::Ridge,
+            Line::Dotted,
+        ] {
+            assert_eq!(collapsed_line(l), l);
+        }
+        let pair = |a: &str, b: &str| {
+            let t = tree(&format!(
+                "<table><tr><td style=\"border-right:6px {a} red\">a</td><td style=\"border-left:6px {b} blue\">b</td></tr></table>"
+            ));
+            table_of(&t).rows[0].cells[0].edges[1]
+        };
+        let red = |line| Edge {
+            line,
+            color: Some([255, 0, 0, 255]),
+        };
+        let blue = |line| Edge {
+            line,
+            color: Some([0, 0, 255, 255]),
+        };
+        // Chromium's winners (the left cell wins a tie).
+        assert_eq!(pair("double", "solid"), red(Line::Double));
+        assert_eq!(pair("solid", "double"), blue(Line::Double));
+        assert_eq!(pair("solid", "dashed"), red(Line::Solid));
+        assert_eq!(pair("ridge", "dotted"), blue(Line::Dotted));
+        assert_eq!(pair("dotted", "ridge"), red(Line::Dotted));
+        assert_eq!(pair("inset", "dotted"), blue(Line::Dotted));
+        assert_eq!(pair("ridge", "outset"), red(Line::Ridge));
+        assert_eq!(pair("ridge", "groove"), red(Line::Ridge));
+        assert_eq!(pair("groove", "ridge"), blue(Line::Ridge));
+        // `inset` as `ridge`, `outset` as `groove`.
+        assert_eq!(pair("inset", "outset"), red(Line::Ridge));
+        assert_eq!(pair("outset", "inset"), blue(Line::Ridge));
+        assert_eq!(pair("inset", "groove"), red(Line::Ridge));
+        assert_eq!(pair("groove", "inset"), blue(Line::Ridge));
+        assert_eq!(pair("inset", "ridge"), red(Line::Ridge));
+        assert_eq!(pair("ridge", "inset"), red(Line::Ridge));
+        assert_eq!(pair("outset", "groove"), red(Line::Groove));
+        assert_eq!(pair("groove", "outset"), red(Line::Groove));
+        // Width still comes first.
+        let t = tree(
+            "<table><tr><td style=\"border-right:4px double red\">a</td><td style=\"border-left:5px inset blue\">b</td></tr></table>",
+        );
+        assert_eq!(table_of(&t).rows[0].cells[0].edges[1], blue(Line::Ridge));
+        // The cell's own style takes the mapped line.
+        let t = tree("<table><tr><td style=\"border:8px inset red\">a</td><td>b</td></tr></table>");
+        let a = &table_of(&t).rows[0].cells[0].cell.style;
+        assert_eq!(a.border_lines, [Line::Ridge; 4]);
     }
 
     #[test]

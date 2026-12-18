@@ -42,7 +42,7 @@ use super::preview_scroll::ExtentProbe;
 use super::preview_select::{Group, SelectDoc};
 use super::preview_table::{TableLayout, cell_flex, measure_table, table_width};
 use super::style::{Colors, h};
-use crate::preview_border::{BoxBorder, Mark, Shape, Side, marks};
+use crate::preview_border::{BoxBorder, Mark, Shape, Side, Tone, marks_at};
 use crate::preview_css::{
     Align, Computed, Direction, Display, Justify, Line, Px, PxSize, ResolvedLineHeight, Rgba, Text,
     TextAlign as CssAlign,
@@ -67,6 +67,19 @@ fn color(c: Rgba) -> Hsla {
         a: f32::from(c[3]) / 255.0,
     }
     .into()
+}
+
+/// A 3-D border side's shade of a drawn colour (U08k3): through its 8-bit
+/// RGBA, as the page's colours are, and back.
+impl Tone for Hsla {
+    fn tone(self, dark: bool) -> Self {
+        let c = gpui_kit::Rgba::from(self);
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        color(crate::preview_border::tone(
+            [byte(c.r), byte(c.g), byte(c.b), byte(c.a)],
+            dark,
+        ))
+    }
 }
 
 /// One option's preview, built: the raw HTML, its tree, and what the tree
@@ -619,10 +632,15 @@ impl HtmlPreview {
             s.justify_content = Some(JustifyContent::Center);
         }
         // Edges that differ (they come from different boxes) draw as strips
-        // over the cell's (transparent) border.
+        // over the cell's (transparent) border, and so do double and 3-D
+        // ones (U08k3): Chromium paints each collapsed edge on its own
+        // (`DrawLineForBoxSide` with no miters), so they never miter.
         let w = st.border_width;
         let drawn: Vec<usize> = (0..4).filter(|i| w[*i] > 0.0).collect();
-        let uniform = drawn.windows(2).all(|p| c.edges[p[0]] == c.edges[p[1]]);
+        let uniform = drawn.windows(2).all(|p| c.edges[p[0]] == c.edges[p[1]])
+            && !drawn
+                .iter()
+                .any(|i| c.edges[*i].line == Line::Double || c.edges[*i].line.is_3d());
         let mut strips = Vec::new();
         // Alike edges are the cell's own border (dotted: drawn, U08k).
         let edge = uniform
@@ -648,10 +666,10 @@ impl HtmlPreview {
                     1 => strip.top_0().bottom_0().right(px(-w[1])).w(px(w[1])),
                     _ => strip.top_0().bottom_0().left(px(-w[3])).w(px(w[3])),
                 };
-                strip = if matches!(e.line, Line::Dotted | Line::Dashed) {
-                    strip.child(styled_edge(i, w[i], paint, e.line))
-                } else {
+                strip = if e.line == Line::Solid {
                     strip.bg(paint)
+                } else {
+                    strip.child(styled_edge(i, w[i], paint, e.line))
                 };
                 strips.push(strip.debug_selector(move || format!("ask-preview-cell-{k}-edge-{i}")));
             }
@@ -1577,7 +1595,8 @@ fn corner_px(st: &Computed, r: Px) -> f32 {
 
 /// Whether `st`'s border is drawn by [`border_canvas`] rather than by
 /// GPUI (U08k): its drawn sides differ in line or colour, or they are
-/// dotted or dashed (U08k1: GPUI's dash pattern isn't Chromium's).
+/// dotted or dashed (U08k1: GPUI's dash pattern isn't Chromium's), double
+/// or 3-D (U08k3).
 pub(crate) fn painted_border(st: &Computed) -> bool {
     st.border_width.iter().any(|w| *w > 0.0)
         && !matches!(st.uniform_border(), Some((Line::Solid, _)))
@@ -1596,7 +1615,8 @@ fn border_sides(st: &Computed, page_border: Hsla) -> [Side<Hsla>; 4] {
     })
 }
 
-/// The border of a box whose sides differ or that is dotted (U08k), drawn
+/// The border of a box whose sides differ or that isn't solid (U08k, U08k1,
+/// U08k3), drawn
 /// as Chromium draws it ([`crate::preview_border`]): an absolutely placed
 /// layer over the box's border box (absolute children start at the
 /// padding box, so its insets are the border widths), painted after the
@@ -1623,7 +1643,8 @@ fn border_canvas(st: &Computed, page_border: Hsla, name: String) -> Option<AnyEl
 }
 
 /// A canvas filling its parent that paints the border of `sides` and
-/// `radii` at its size.
+/// `radii` at its size (a rounded dotted or dashed one measured at the
+/// window's scale, as Skia measures it at the canvas's: U08k2).
 fn border_marks(sides: [Side<Hsla>; 4], radii: [f32; 4]) -> impl IntoElement {
     gpui_kit::canvas(
         |_, _, _| {},
@@ -1633,14 +1654,15 @@ fn border_marks(sides: [Side<Hsla>; 4], radii: [f32; 4]) -> impl IntoElement {
                 sides,
                 radii,
             };
-            paint_marks(&marks(&b), bounds.origin, window);
+            paint_marks(&marks_at(&b, window.scale_factor()), bounds.origin, window);
         },
     )
     .size_full()
 }
 
-/// One collapsed table edge drawn dotted (U08k) or dashed (U08k1): its
-/// strip painted as a box with that one side.
+/// One collapsed table edge drawn dotted (U08k), dashed (U08k1), double or
+/// 3-D (U08k3): its strip painted as a box with that one side (no miters,
+/// as Chromium paints a collapsed edge).
 fn styled_edge(side: usize, width: f32, paint: Hsla, line: Line) -> impl IntoElement {
     let none = Side {
         width: 0.0,
@@ -1765,9 +1787,9 @@ fn apply_box(el: Div, st: &Computed, page_border: Hsla) -> Div {
                 Some((Line::Solid, c)) => {
                     s.border_color = Some(c.map(color).unwrap_or(page_border));
                 }
-                // Sides that differ, dotted or dashed: [`border_canvas`]
+                // Sides that differ, or any other line: [`border_canvas`]
                 // draws them over a transparent border of the same widths
-                // (U08k, U08k1).
+                // (U08k, U08k1, U08k3).
                 _ => s.border_color = Some(gpui_kit::transparent_black()),
             }
         }
@@ -2112,14 +2134,20 @@ mod tests {
 
         // A border colour without a width is kept on `Computed` for child
         // tables, but does not paint a border on this box itself.
-        // Sides that differ, dotted or dashed: GPUI's own border stays
-        // transparent (the border layer draws it, U08k, U08k1), and only
-        // alike solid sides are GPUI's.
+        // Sides that differ, dotted, dashed, double or 3-D: GPUI's own
+        // border stays transparent (the border layer draws it, U08k, U08k1,
+        // U08k3), and only alike solid sides are GPUI's.
         for css in [
             "border:2px solid #000;border-top-color:#f00",
             "border:2px dotted #000",
             "border:2px dashed #000",
             "border-top:3px dashed #f00",
+            "border:3px double #000",
+            "border:4px groove #000",
+            "border:4px ridge #000",
+            "border:4px inset #000",
+            "border-left:4px outset #000",
+            "border:4px solid #000;border-top-style:double",
         ] {
             let s = boxed(css);
             assert_eq!(s.border_color, Some(gpui_kit::transparent_black()), "{css}");

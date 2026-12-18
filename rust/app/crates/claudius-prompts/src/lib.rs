@@ -13,7 +13,7 @@
 //!   TS never runs its scripts either); [`preview_css`] its inline-style
 //!   subset, [`preview_layout`] the tree the native renderer draws (U08g),
 //!   [`preview_svg`] its inline SVG (U08h), [`preview_border`] its boxes'
-//!   per-side and dotted borders (U08k).
+//!   per-side, dotted, double and 3-D borders (U08k, U08k3).
 //! - [`unicode`], [`arm`]: the shared guards (hidden characters, the arm
 //!   window, typing focus).
 //! - [`target`]: [`target::PromptTarget`], what the cards read and call.

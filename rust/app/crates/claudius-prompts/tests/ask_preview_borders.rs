@@ -1,5 +1,6 @@
 //! Per-side border colours and dotted borders in the HTML preview (U08k),
-//! read back as drawn: the preview box alone, rendered by gpui's headless
+//! dashed lines (U08k1), `double` and the 3-D styles (U08k3), read back as
+//! drawn: the preview box alone, rendered by gpui's headless
 //! Metal renderer at 2x and read pixel by pixel (as Chromium draws the
 //! same fragments: `preview_border`'s rules), and the border layer's place
 //! in the layout (headless, no Metal).
@@ -8,7 +9,13 @@
 //!   square or rounded; a longhand side colour is that side's alone.
 //! - Dotted lines draw Chromium's dots: up to 3 px square dots at its
 //!   spacing, whole dots at the ends; wider ones round, spread evenly.
+//! - A rounded dotted or dashed box keeps Chromium's phase past each
+//!   corner (U08k2).
 //! - A dotted collapsed table edge is dotted, and a dashed one beats it.
+//! - Double lines are two stripes a third wide; the 3-D styles shade each
+//!   side (and a groove's or ridge's halves) in Blink's dark and light
+//!   shades, square or rounded; a collapsed double or 3-D edge draws on its
+//!   own (even when a cell's four edges agree), `inset` as `ridge`.
 //! - Only boxes GPUI can't draw get the layer, and it covers the border
 //!   box.
 //!
@@ -479,6 +486,455 @@ fn dashed_lines_draw_chromiums_dashes() {
     }
 }
 
+/// The colour runs (not white) down the window column `x` from `y0` to
+/// `y1`, or along the row `y` from `x0` to `x1`, as `(start, length,
+/// colour)` in CSS px from `y0` / `x0`.
+impl Frame {
+    fn col_shades(&self, x: f32, y0: f32, y1: f32) -> Vec<(f32, f32, [u8; 3])> {
+        let p = |v: f32| (v * self.scale) as usize;
+        let col = p(x);
+        self.shades((p(y0)..p(y1)).map(|y| (y, self.device(col, y))), y0)
+    }
+
+    fn row_shades(&self, y: f32, x0: f32, x1: f32) -> Vec<(f32, f32, [u8; 3])> {
+        let p = |v: f32| (v * self.scale) as usize;
+        let row = p(y);
+        self.shades((p(x0)..p(x1)).map(|x| (x, self.device(x, row))), x0)
+    }
+
+    fn shades(
+        &self,
+        pixels: impl Iterator<Item = (usize, [u8; 3])>,
+        origin: f32,
+    ) -> Vec<(f32, f32, [u8; 3])> {
+        let mut out: Vec<(usize, usize, [u8; 3])> = Vec::new();
+        for (i, c) in pixels {
+            if !ink(c) {
+                continue;
+            }
+            match out.last_mut() {
+                Some((start, len, last)) if *start + *len == i && close(*last, c) => *len += 1,
+                _ => out.push((i, 1, c)),
+            }
+        }
+        out.into_iter()
+            .map(|(a, n, c)| (a as f32 / self.scale - origin, n as f32 / self.scale, c))
+            .collect()
+    }
+}
+
+/// Within what the renderer's colour conversion rounds off.
+fn close(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 3)
+}
+
+/// `got` is the runs `want` (start, length, colour), to the device pixel
+/// and within the colour conversion's rounding.
+#[track_caller]
+fn assert_shades(got: &[(f32, f32, [u8; 3])], want: &[(f32, f32, u32)], what: &str) {
+    let hex = |c: u32| [(c >> 16) as u8, (c >> 8) as u8, c as u8];
+    let same = got.len() == want.len()
+        && got.iter().zip(want).all(|((a, n, c), (wa, wn, wc))| {
+            (a - wa).abs() < 0.26 && (n - wn).abs() < 0.26 && close(*c, hex(*wc))
+        });
+    assert!(same, "{what}: drew {got:?}, not {want:x?}");
+}
+
+/// The dark and light shades of #c96442 (Chromium's: its `Color::Dark()`
+/// and the colour itself).
+const ACCENT: u32 = 0xc96442;
+const ACCENT_DARK: u32 = 0x753a26;
+
+/// `double` draws two stripes a third of the width each, a third apart,
+/// at 3 px and up (solid under it), round a square corner as two rings,
+/// and a differently coloured side is cut on the corner's diagonal. Every
+/// position and colour here is Chromium's in its shot of the same fragment
+/// (`t1-double`).
+#[test]
+fn double_lines_draw_two_stripes_a_third_wide() {
+    if !metal() {
+        return;
+    }
+    let f = frame(concat!(
+        r#"<div style="width:100px;height:30px;border:1px double #000"></div>"#,
+        r#"<div style="margin-top:10px;width:100px;height:30px;border:2px double #000"></div>"#,
+        r#"<div style="margin-top:10px;width:100px;height:30px;border:3px double #000"></div>"#,
+        r#"<div style="margin-top:10px;width:100px;height:30px;border:6px double #000"></div>"#,
+        r#"<div style="margin-top:10px;width:100px;height:30px;border:9px double #000"></div>"#,
+        r#"<div style="margin-top:10px;width:100px;height:30px;border:9px double #00f;border-top-color:#f00"></div>"#,
+    ));
+    // Boxes 40 apart: each side's stripes across it, top and left.
+    let stripes: [&[(f32, f32, u32)]; 5] = [
+        &[(0.0, 1.0, BLACK)],
+        &[(0.0, 2.0, BLACK)],
+        &[(0.0, 1.0, BLACK), (2.0, 1.0, BLACK)],
+        &[(0.0, 2.0, BLACK), (4.0, 2.0, BLACK)],
+        &[(0.0, 3.0, BLACK), (6.0, 3.0, BLACK)],
+    ];
+    for (k, want) in stripes.iter().enumerate() {
+        let y = Y0 + 40.0 * k as f32;
+        let what = format!("{} px", [1, 2, 3, 6, 9][k]);
+        assert_shades(
+            &f.col_shades(X0 + 50.0, y, y + 10.0),
+            want,
+            &format!("{what} top"),
+        );
+        assert_shades(
+            &f.row_shades(y + 15.0, X0, X0 + 10.0),
+            want,
+            &format!("{what} left"),
+        );
+    }
+    // The 9 px box's top-left corner: the outer stripe, the gap and the
+    // inner stripe go square round it.
+    let y = Y0 + 160.0;
+    for (dx, dy, want) in [
+        (1.5, 1.5, BLACK),
+        (4.5, 1.5, BLACK),
+        (1.5, 4.5, BLACK),
+        (4.5, 4.5, WHITE),
+        (7.5, 4.5, WHITE),
+        (4.5, 7.5, WHITE),
+        (7.5, 7.5, BLACK),
+        (7.5, 1.5, BLACK),
+        (1.5, 7.5, BLACK),
+    ] {
+        assert_rgb(
+            f.at(X0 + dx, y + dy),
+            want,
+            &format!("9 px corner at ({dx}, {dy})"),
+        );
+    }
+    // A red top on a blue double box: each stripe cut on the diagonals.
+    let y = Y0 + 200.0;
+    for (dx, dy, want) in [
+        (2.5, 0.5, RED),
+        (0.5, 2.5, BLUE),
+        (8.5, 6.5, RED),
+        (6.5, 8.5, BLUE),
+        (50.0, 1.5, RED),
+        (50.0, 4.5, WHITE),
+        (50.0, 7.5, RED),
+        (97.5, 0.5, RED),
+        (99.5, 2.5, BLUE),
+        (1.5, 15.0, BLUE),
+        (4.5, 15.0, WHITE),
+        (7.5, 15.0, BLUE),
+    ] {
+        assert_rgb(
+            f.at(X0 + dx, y + dy),
+            want,
+            &format!("red top at ({dx}, {dy})"),
+        );
+    }
+}
+
+/// The 3-D styles shade each side, and each half of a groove or ridge, in
+/// Blink's dark and light shades: the outer and inner halves of the top
+/// and left sides the other way round from the bottom and right; the
+/// shade changes on the top-right and bottom-left diagonals; a colour too
+/// dark to shade has its light side lightened; `currentColor` is light
+/// grey; a 3 px groove splits 2 and 1 (the top / left band the larger);
+/// a 1 px groove is solid, a 1 px inset still shaded. Every value is
+/// Chromium's in its shot of the same fragment (`t2-3d`).
+#[test]
+fn the_3d_styles_shade_each_half_and_side() {
+    if !metal() {
+        return;
+    }
+    let f = frame(concat!(
+        r#"<div style="display:flex;gap:10px">"#,
+        r#"<div style="width:60px;height:40px;border:8px groove #c96442"></div>"#,
+        r#"<div style="width:60px;height:40px;border:8px ridge #c96442"></div>"#,
+        r#"<div style="width:60px;height:40px;border:8px inset #c96442"></div>"#,
+        r#"<div style="width:60px;height:40px;border:8px outset #c96442"></div></div>"#,
+        r#"<div style="margin-top:10px;display:flex;gap:10px">"#,
+        r#"<div style="width:60px;height:40px;border:8px outset #1a1a1a"></div>"#,
+        r#"<div style="width:60px;height:40px;border:8px inset"></div>"#,
+        r#"<div style="width:60px;height:40px;border:3px groove #c96442"></div>"#,
+        r#"<div style="width:60px;height:40px;border:1px groove #c96442"></div>"#,
+        r#"<div style="width:60px;height:40px;border:1px inset #c96442"></div></div>"#,
+    ));
+    let (d, l) = (ACCENT_DARK, ACCENT);
+    // (style, top outer, top inner, bottom outer, bottom inner): the left
+    // side as the top, the right as the bottom.
+    for (j, (style, t_out, t_in, b_out, b_in)) in [
+        ("groove", d, l, l, d),
+        ("ridge", l, d, d, l),
+        ("inset", d, d, l, l),
+        ("outset", l, l, d, d),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let x = X0 + 70.0 * j as f32;
+        for (dx, dy, want, what) in [
+            (30.0, 2.0, t_out, "top outer"),
+            (30.0, 6.0, t_in, "top inner"),
+            (2.0, 20.0, t_out, "left outer"),
+            (6.0, 20.0, t_in, "left inner"),
+            (30.0, 38.0, b_out, "bottom outer"),
+            (30.0, 34.0, b_in, "bottom inner"),
+            (58.0, 20.0, b_out, "right outer"),
+            (54.0, 20.0, b_in, "right inner"),
+            // The top-right corner, either side of its diagonal.
+            (55.0, 1.5, t_out, "top-right, top's half"),
+            (58.5, 5.0, b_out, "top-right, right's half"),
+            // The bottom-left one.
+            (1.5, 35.0, t_out, "bottom-left, left's half"),
+            (5.0, 38.5, b_out, "bottom-left, bottom's half"),
+        ] {
+            assert_rgb(f.at(x + dx, Y0 + dy), want, &format!("{style} {what}"));
+        }
+    }
+    let y = Y0 + 50.0;
+    // #1a1a1a is too dark to shade: black and Light() of it.
+    assert_rgb(f.at(X0 + 30.0, y + 2.0), 0x6e6e6e, "dark outset top");
+    assert_rgb(f.at(X0 + 2.0, y + 20.0), 0x6e6e6e, "dark outset left");
+    assert_rgb(f.at(X0 + 30.0, y + 38.0), BLACK, "dark outset bottom");
+    assert_rgb(f.at(X0 + 58.0, y + 20.0), BLACK, "dark outset right");
+    // `border: 8px inset`: rgb(238, 238, 238), darkened top and left.
+    let x = X0 + 70.0;
+    assert_rgb(f.at(x + 30.0, y + 2.0), 0x9a9a9a, "currentColor inset top");
+    assert_rgb(f.at(x + 2.0, y + 20.0), 0x9a9a9a, "currentColor inset left");
+    assert_rgb(
+        f.at(x + 30.0, y + 38.0),
+        0xeeeeee,
+        "currentColor inset bottom",
+    );
+    assert_rgb(
+        f.at(x + 58.0, y + 20.0),
+        0xeeeeee,
+        "currentColor inset right",
+    );
+    // 3 px groove: the top / left band 2 px, the other 1.
+    let x = X0 + 140.0;
+    assert_shades(
+        &f.col_shades(x + 30.0, y, y + 4.0),
+        &[(0.0, 2.0, d), (2.0, 1.0, l)],
+        "3 px top",
+    );
+    assert_shades(
+        &f.col_shades(x + 30.0, y + 36.0, y + 40.0),
+        &[(1.0, 2.0, d), (3.0, 1.0, l)],
+        "3 px bottom",
+    );
+    assert_shades(
+        &f.row_shades(y + 20.0, x, x + 4.0),
+        &[(0.0, 2.0, d), (2.0, 1.0, l)],
+        "3 px left",
+    );
+    assert_shades(
+        &f.row_shades(y + 20.0, x + 56.0, x + 60.0),
+        &[(1.0, 2.0, d), (3.0, 1.0, l)],
+        "3 px right",
+    );
+    // 1 px groove: the plain colour all round; 1 px inset: shaded.
+    let x = X0 + 210.0;
+    for (dx, dy) in [(30.0, 0.5), (30.0, 39.5), (0.5, 20.0), (59.5, 20.0)] {
+        assert_rgb(
+            f.at(x + dx, y + dy),
+            ACCENT,
+            &format!("1 px groove at ({dx}, {dy})"),
+        );
+    }
+    let x = X0 + 280.0;
+    for (dx, dy, want) in [
+        (30.0, 0.5, d),
+        (0.5, 20.0, d),
+        (30.0, 39.5, l),
+        (59.5, 20.0, l),
+    ] {
+        assert_rgb(
+            f.at(x + dx, y + dy),
+            want,
+            &format!("1 px inset at ({dx}, {dy})"),
+        );
+    }
+}
+
+/// On a rounded box a double's stripes and a ridge's halves follow the
+/// curve (rings between rounded rects), and the ridge's shade changes on
+/// the top-right and bottom-left diagonals. Chromium's values in its shot
+/// of the same fragment (`t3-rounded`).
+#[test]
+fn a_rounded_double_and_ridge_follow_the_curve() {
+    if !metal() {
+        return;
+    }
+    let f = frame(concat!(
+        r#"<div style="display:flex;gap:10px">"#,
+        r#"<div style="width:100px;height:50px;border:6px double #00f;border-radius:14px"></div>"#,
+        r#"<div style="width:100px;height:50px;border:8px ridge #c96442;border-radius:14px"></div></div>"#,
+    ));
+    let stripes = [(0.0, 2.0, BLUE), (4.0, 2.0, BLUE)];
+    assert_shades(
+        &f.col_shades(X0 + 50.0, Y0, Y0 + 8.0),
+        &stripes,
+        "double top",
+    );
+    assert_shades(
+        &f.row_shades(Y0 + 25.0, X0, X0 + 8.0),
+        &stripes,
+        "double left",
+    );
+    // Down the top-left corner's diagonal: the outer stripe (radius 14 to
+    // 12 about (14, 14)), the gap, the inner stripe (10 to 8).
+    for (d, want) in [
+        (4.9, BLUE),
+        (6.0, WHITE),
+        (7.3, BLUE),
+        (2.6, WHITE),
+        (9.0, WHITE),
+    ] {
+        assert_rgb(f.at(X0 + d, Y0 + d), want, &format!("double corner at {d}"));
+    }
+    let x = X0 + 110.0;
+    let (d, l) = (ACCENT_DARK, ACCENT);
+    assert_shades(
+        &f.col_shades(x + 50.0, Y0, Y0 + 10.0),
+        &[(0.0, 4.0, l), (4.0, 4.0, d)],
+        "ridge top",
+    );
+    assert_shades(
+        &f.row_shades(Y0 + 25.0, x + 90.0, x + 100.0),
+        &[(2.0, 4.0, l), (6.0, 4.0, d)],
+        "ridge right",
+    );
+    for (dx, dy, want, what) in [
+        (92.0, 2.0, l, "top-right, the top's outer half"),
+        (86.0, 3.0, l, "the top's outer half before the corner"),
+        (93.0, 9.0, l, "top-right, the right's inner half"),
+        (7.0, 44.0, d, "bottom-left, the bottom's outer half"),
+        (11.0, 49.0, d, "the bottom's outer half"),
+        (3.0, 39.0, l, "bottom-left, the left's outer half"),
+        (2.0, 47.0, WHITE, "outside the bottom-left curve"),
+    ] {
+        assert_rgb(f.at(x + dx, Y0 + dy), want, &format!("ridge {what}"));
+    }
+}
+
+/// A collapsed double or 3-D edge is drawn on its own, as Chromium paints
+/// collapsed edges: a 6 px double beats a 6 px solid edge and draws its two
+/// stripes; an `inset` edge is drawn (and ranked) as `ridge`, so it beats
+/// an `outset` one (drawn as `groove`); a groove edge beside a solid one
+/// keeps its two shades. Chromium's in its shot of the same tables
+/// (`t4-table`).
+#[test]
+fn a_collapsed_double_or_3d_edge_is_drawn_on_its_own() {
+    if !metal() {
+        return;
+    }
+    let f = frame(concat!(
+        r#"<table style="border-collapse:collapse"><tr><td style="padding:10px 20px;border-right:6px double #f00">a</td>"#,
+        r#"<td style="padding:10px 20px;border-left:6px solid #00f">b</td></tr></table>"#,
+        r#"<table style="margin-top:20px;border-collapse:collapse"><tr><td style="padding:10px 20px;border-right:8px inset #c96442">a</td>"#,
+        r#"<td style="padding:10px 20px;border-left:8px outset #00f">b</td></tr></table>"#,
+        r#"<table style="margin-top:20px;border-collapse:collapse"><tr><td style="padding:10px 20px;border-right:8px groove #c96442;border-bottom:4px solid #00f">a</td>"#,
+        r#"<td style="padding:10px 20px">b</td></tr></table>"#,
+    ));
+    let s = f.scale as usize;
+    // The double: red, 6 px wide, about the row tall; two 2 px stripes
+    // 2 apart; no blue.
+    let (x0, y0, x1, y1) = f
+        .extent(red, X0, Y0 - 2.0, X0 + 200.0, Y0 + 50.0)
+        .expect("a red edge");
+    assert_eq!(x1 + 1 - x0, 6 * s, "6 px wide");
+    assert!(
+        (y1 + 1 - y0) as f32 / f.scale >= 38.0,
+        "the row tall: {y0}..{y1}"
+    );
+    let mid = (y0 + y1) as f32 / 2.0 / f.scale;
+    let left = x0 as f32 / f.scale;
+    assert_shades(
+        &f.row_shades(mid, left, left + 6.0),
+        &[(0.0, 2.0, RED), (4.0, 2.0, RED)],
+        "the double's stripes",
+    );
+    assert!(
+        f.extent(blue, X0, Y0 - 2.0, X0 + 200.0, Y0 + 50.0)
+            .is_none(),
+        "no blue"
+    );
+    // Inset against outset: the inset wins, drawn as a ridge (light, then
+    // dark); no blue.
+    let (top, bottom) = (Y0 + 55.0, Y0 + 110.0);
+    let (x0, y0, x1, y1) = f
+        .extent(accent_dark, X0, top, X0 + 200.0, bottom)
+        .expect("the inset edge's dark half");
+    let mid = (y0 + y1) as f32 / 2.0 / f.scale;
+    let left = x0 as f32 / f.scale - 4.0;
+    assert_eq!(x1 + 1 - x0, 4 * s, "a 4 px dark half");
+    assert_shades(
+        &f.row_shades(mid, left, left + 8.0),
+        &[(0.0, 4.0, ACCENT), (4.0, 4.0, ACCENT_DARK)],
+        "inset as ridge",
+    );
+    assert!(
+        f.extent(blue, X0, top, X0 + 200.0, bottom).is_none(),
+        "the outset edge lost"
+    );
+    // The groove: dark, then light, beside the cell's solid blue bottom.
+    let (top, bottom) = (Y0 + 115.0, Y0 + 175.0);
+    let (x0, y0, _, _) = f
+        .extent(accent_dark, X0, top, X0 + 200.0, bottom)
+        .expect("the groove's dark half");
+    let left = x0 as f32 / f.scale;
+    let mid = y0 as f32 / f.scale + 20.0;
+    assert_shades(
+        &f.row_shades(mid, left, left + 8.0),
+        &[(0.0, 4.0, ACCENT_DARK), (4.0, 4.0, ACCENT)],
+        "groove",
+    );
+    let (bx0, _, bx1, by1) = f
+        .extent(blue, X0, top, X0 + 200.0, bottom)
+        .expect("a blue bottom");
+    assert!((bx1 + 1 - bx0) as f32 / f.scale >= 40.0, "the cell wide");
+    assert!(by1 > y0, "under the cell");
+}
+
+/// A cell whose four collapsed edges are one 3-D line is still drawn edge
+/// by edge, as Chromium paints collapsed edges, not as a mitered box: at
+/// its top-left junction the top edge's two halves run out to the cell's
+/// outer left, over the left edge. Chromium's in its shot of the same
+/// table (`t5-cells`): 2 px in, light 0-4, dark 4-8, light 8-20; 6 px in,
+/// light 0-4, dark 4-20.
+#[test]
+fn an_alike_3d_cell_border_is_drawn_edge_by_edge() {
+    if !metal() {
+        return;
+    }
+    let f = frame(
+        r#"<table style="border-collapse:collapse"><tr><td style="padding:10px 20px;border:8px ridge #c96442">a</td></tr></table>"#,
+    );
+    let (x0, y0, _, _) = f
+        .extent(accent, X0 - 10.0, Y0 - 10.0, X0 + 200.0, Y0 + 100.0)
+        .expect("the ridge");
+    let (left, top) = (x0 as f32 / f.scale, y0 as f32 / f.scale);
+    assert_shades(
+        &f.col_shades(left + 2.0, top, top + 20.0),
+        &[
+            (0.0, 4.0, ACCENT),
+            (4.0, 4.0, ACCENT_DARK),
+            (8.0, 12.0, ACCENT),
+        ],
+        "the top edge over the left at their junction",
+    );
+    assert_shades(
+        &f.col_shades(left + 6.0, top, top + 20.0),
+        &[(0.0, 4.0, ACCENT), (4.0, 16.0, ACCENT_DARK)],
+        "the left edge's inner half under the top's",
+    );
+}
+
+fn accent(c: [u8; 3]) -> bool {
+    close(c, [0xc9, 0x64, 0x42])
+}
+
+fn accent_dark(c: [u8; 3]) -> bool {
+    close(c, [0x75, 0x3a, 0x26])
+}
+
 /// `n` dashes `len` long, starting `step` apart from 0, within what the
 /// device pixels and their antialiasing round off.
 #[track_caller]
@@ -494,6 +950,167 @@ fn assert_dashes(runs: &[(f32, f32)], n: usize, len: f32, step: f32, what: &str)
             (l - len).abs() <= 1.0,
             "{what}: dash {k} {l} long, not {len}: {runs:?}"
         );
+    }
+}
+
+/// Rounded dotted and dashed boxes, 104 x 80, four to a row 12 apart:
+/// (style, width, radius).
+const ROUNDED: [(&str, f32, f32); 6] = [
+    ("dotted", 3.0, 12.0),
+    ("dotted", 5.0, 24.0),
+    ("dashed", 2.0, 24.0),
+    ("dashed", 3.0, 24.0),
+    ("dotted", 1.0, 6.0),
+    ("dotted", 6.0, 24.0),
+];
+
+/// Where Chromium's 2x shot of [`ROUNDED`] has each box's dots and dashes
+/// down its right edge, along its bottom and up its left edge (the
+/// straight parts: past the first, second and third corners), px from
+/// the box's corner ([`mark_centres`] over Chromium's shot:
+/// `par/cl-U08k2/scratch/py/pixexpect.py`).
+const ROUNDED_IN_CHROMIUM: [[&[f32]; 3]; 6] = [
+    [
+        &[
+            18.375, 24.375, 30.375, 36.375, 42.375, 48.375, 54.375, 60.375,
+        ],
+        &[
+            14.833, 20.833, 26.833, 32.833, 38.833, 44.833, 50.833, 56.833, 62.833, 68.833, 74.833,
+            80.833, 86.833,
+        ],
+        &[16.0, 22.0, 28.0, 34.0, 40.0, 46.0, 52.0, 58.0, 64.0],
+    ],
+    [
+        &[34.364, 44.487],
+        &[35.263, 45.351, 55.449, 65.522, 75.605],
+        &[31.072, 41.197, 51.344],
+    ],
+    [
+        &[34.625, 44.625],
+        &[27.794, 37.763, 47.731, 57.700, 67.669],
+        &[36.0, 46.0],
+    ],
+    [
+        &[35.125, 44.250],
+        &[27.5, 36.624, 45.738, 54.854, 63.985, 73.081],
+        &[31.75, 40.875, 50.0],
+    ],
+    [
+        &[
+            7.125, 9.125, 11.125, 13.125, 15.125, 17.125, 19.125, 21.125, 23.125, 25.125, 27.125,
+            29.125, 31.125, 33.125, 35.125, 37.125, 39.125, 41.125, 43.125, 45.125, 47.125, 49.125,
+            51.125, 53.125, 55.125, 57.125, 59.125, 61.125, 63.125, 65.125, 67.125, 69.125, 71.125,
+        ],
+        &[
+            8.227, 10.227, 12.227, 14.227, 16.227, 18.227, 20.227, 22.227, 24.227, 26.227, 28.227,
+            30.227, 32.227, 34.227, 36.227, 38.227, 40.227, 42.227, 44.227, 46.227, 48.227, 50.227,
+            52.227, 54.227, 56.227, 58.227, 60.227, 62.227, 64.227, 66.227, 68.227, 70.227, 72.227,
+            74.227, 76.227, 78.227, 80.227, 82.227, 84.227, 86.227, 88.227, 90.227, 92.227, 94.227,
+            96.227,
+        ],
+        &[
+            7.625, 9.625, 11.625, 13.625, 15.625, 17.625, 19.625, 21.625, 23.625, 25.625, 27.625,
+            29.625, 31.625, 33.625, 35.625, 37.625, 39.625, 41.625, 43.625, 45.625, 47.625, 49.625,
+            51.625, 53.625, 55.625, 57.625, 59.625, 61.625, 63.625, 65.625, 67.625, 69.625, 71.625,
+        ],
+    ],
+    [
+        &[29.499, 41.249],
+        &[33.305, 45.099, 56.929, 68.695],
+        &[27.499, 39.249, 50.999],
+    ],
+];
+
+/// The marks along the device row (or column) through window `fixed`
+/// from `a` to `b`: runs of more than 10% ink, each one's centre its
+/// ink-weighted mean (so antialiasing places it finer than a device px),
+/// those touching the ends left out; window px.
+fn mark_centres(f: &Frame, fixed: f32, a: f32, b: f32, vertical: bool) -> Vec<f32> {
+    let p = |v: f32| (v * f.scale) as usize;
+    let (lo, hi) = (p(a), p(b));
+    let mut out = Vec::new();
+    let mut run: Vec<(usize, f32)> = Vec::new();
+    for i in lo..hi {
+        let c = if vertical {
+            f.device(p(fixed), i)
+        } else {
+            f.device(i, p(fixed))
+        };
+        let v = 1.0 - c.iter().map(|v| f32::from(*v)).sum::<f32>() / (3.0 * 255.0);
+        if v > 0.1 {
+            run.push((i, v));
+            continue;
+        }
+        if run.first().is_some_and(|(j, _)| *j > lo) {
+            let m: f32 = run.iter().map(|(_, v)| v).sum();
+            let c: f32 = run.iter().map(|(j, v)| (*j as f32 + 0.5) * v).sum();
+            out.push(c / m / f.scale);
+        }
+        run.clear();
+    }
+    out
+}
+
+/// A rounded dotted or dashed border keeps Chromium's phase all the way
+/// round (U08k2): the pattern is laid along Blink's centre path (half
+/// each width in, in whole px), its gap picked from that path's length in
+/// whole px, and placed by Skia's measure of its corners at the canvas's
+/// scale. Each dot and dash past the first, second and third corners sits
+/// within half a px of Chromium's, in its 2x shot of the same boxes.
+#[test]
+fn rounded_dots_and_dashes_keep_chromiums_phase_past_each_corner() {
+    if !metal() {
+        return;
+    }
+    let raw: String = std::iter::once(r#"<div style="display:flex;flex-wrap:wrap;gap:12px">"#.to_owned())
+        .chain(ROUNDED.iter().map(|(line, w, r)| {
+            format!(
+                r#"<div style="flex:none;width:104px;height:80px;border-style:{line};border-color:#000;border-width:{w}px;border-radius:{r}px"></div>"#
+            )
+        }))
+        .chain(std::iter::once("</div>".to_owned()))
+        .collect();
+    let f = frame(&raw);
+    let (bw, bh) = (104.0, 80.0);
+    for (k, ((line, w, r), want)) in ROUNDED.iter().zip(ROUNDED_IN_CHROMIUM).enumerate() {
+        let x = X0 + (k % 4) as f32 * (bw + 12.0);
+        let y = Y0 + (k / 4) as f32 * (bh + 12.0);
+        let got = [
+            mark_centres(&f, x + bw - w / 2.0, y + r, y + bh - r, true)
+                .iter()
+                .map(|c| c - y)
+                .collect::<Vec<_>>(),
+            mark_centres(&f, y + bh - w / 2.0, x + r, x + bw - r, false)
+                .iter()
+                .map(|c| c - x)
+                .collect(),
+            mark_centres(&f, x + w / 2.0, y + r, y + bh - r, true)
+                .iter()
+                .map(|c| c - y)
+                .collect(),
+        ];
+        let lens = [bh, bw, bh];
+        for (edge, ((got, want), len)) in ["right", "bottom", "left"]
+            .iter()
+            .zip(got.iter().zip(want).zip(lens))
+        {
+            let what = format!("{w}px {line} radius {r}, {edge} edge");
+            // A mark across a scan's end may count on one side only: each
+            // of Chromium's clear of the ends has one of ours within half a
+            // px, and each of ours a bit further in one of Chromium's.
+            let inside = |c: f32, m: f32| c >= r + m && c <= len - r - m;
+            let near = |c: f32, of: &[f32]| of.iter().any(|g| (g - c).abs() <= 0.5);
+            assert!(want.iter().any(|c| inside(*c, 1.5)), "{what}: {want:?}");
+            for c in want.iter().filter(|c| inside(**c, 1.5)) {
+                assert!(
+                    near(*c, got),
+                    "{what}: Chromium's {c} ({got:?} vs {want:?})"
+                );
+            }
+            for g in got.iter().filter(|g| inside(**g, 2.0)) {
+                assert!(near(*g, want), "{what}: our {g} ({got:?} vs {want:?})");
+            }
+        }
     }
 }
 
@@ -551,6 +1168,8 @@ fn the_border_layer_covers_the_border_box_only_when_needed() {
         r#"<div style="width:100px;height:20px;border:3px dotted #000;border-radius:6px"></div>"#,
         r#"<div style="width:100px;height:20px;border-left:4px solid #f00"></div>"#,
         r#"<div style="width:100px;height:20px;border:1px dashed #000"></div>"#,
+        r#"<div style="width:100px;height:20px;border:6px double #000"></div>"#,
+        r#"<div style="width:100px;height:20px;border:4px inset #000;border-radius:6px"></div>"#,
     );
     let (_, cx) = app.add_window_view(|_, _| host(raw));
     cx.simulate_resize(size(px(WIDTH + 40.0), px(400.0)));
@@ -563,6 +1182,9 @@ fn the_border_layer_covers_the_border_box_only_when_needed() {
         ("ask-preview-box-1-border", "ask-preview-box-1"),
         ("ask-preview-box-2-border", "ask-preview-box-2"),
         ("ask-preview-box-4-border", "ask-preview-box-4"),
+        // Double and 3-D (U08k3).
+        ("ask-preview-box-5-border", "ask-preview-box-5"),
+        ("ask-preview-box-6-border", "ask-preview-box-6"),
     ] {
         assert_eq!(bounds(cx, layer), bounds(cx, own), "{layer}");
     }
