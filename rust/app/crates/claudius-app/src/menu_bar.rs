@@ -32,8 +32,11 @@
 //! - Quit is menu.ts's double press (`handleQuitChord`): the first shows
 //!   the "Press again to quit" HUD for [`QUIT_WARNING_MS`], a second press
 //!   inside it quits.
-//! - About (the app menu's role, and Help → About Claudius) shows menu.ts's
-//!   About dialog: the native app has no standard About panel in GPUI.
+//! - The app menu's About (`role: "about"`) is AppKit's standard About
+//!   panel, as Electron's role shows it, once the app's `main` installs
+//!   [`AboutPanel`] (macOS; U18a4); Help → About Claudius is menu.ts's
+//!   About dialog. Without the hook (tests, other platforms) both show the
+//!   dialog.
 //! - What's New opens `/release-notes` until the What's new window exists
 //!   (U14e1).
 
@@ -793,7 +796,7 @@ pub(crate) fn on_actions(el: Div, cx: &mut Context<Shell>) -> Div {
     .on_action(
         cx.listener(|this: &mut Shell, _: &WhatsNew, window, cx| this.open_whats_new(window, cx)),
     )
-    .on_action(cx.listener(|_: &mut Shell, _: &AboutApp, window, cx| about(window, cx)))
+    .on_action(cx.listener(|_: &mut Shell, _: &AboutApp, window, cx| about_app(window, cx)))
     .on_action(cx.listener(|_: &mut Shell, _: &AboutClaudius, window, cx| about(window, cx)))
     .on_action(cx.listener(|_: &mut Shell, _: &Minimize, window, _| window.minimize_window()))
     .on_action(cx.listener(|_: &mut Shell, _: &ZoomWindow, window, _| window.zoom_window()))
@@ -827,6 +830,79 @@ pub fn about_detail() -> String {
 fn about(window: &mut gpui_kit::Window, cx: &mut App) {
     let detail = about_detail();
     let _answer = window.prompt(PromptLevel::Info, APP, Some(&detail), &["OK"], cx);
+}
+
+/// The packaged Electron app's copyright line: electron-builder.yml's
+/// `copyright: Copyright (c) ${author}`, with package.json's `author`.
+pub const COPYRIGHT: &str = "Copyright (c) Claudius Network";
+
+/// What the app menu's About shows in place of [`about`]'s dialog: AppKit's
+/// standard About panel ([`show_standard_about_panel`]), installed by the
+/// app's `main` on macOS. Tests and other platforms have none.
+#[derive(Clone, Copy)]
+pub struct AboutPanel(pub fn(&mut App));
+
+impl Global for AboutPanel {}
+
+/// Installs the app menu's About panel (see [`AboutPanel`]).
+pub fn set_about_panel(show: fn(&mut App), cx: &mut App) {
+    cx.set_global(AboutPanel(show));
+}
+
+/// The app menu's About (`role: "about"`): Electron shows the standard
+/// About panel (`app.showAboutPanel()`); without one, menu.ts's dialog.
+fn about_app(window: &mut gpui_kit::Window, cx: &mut App) {
+    match cx.try_global::<AboutPanel>().copied() {
+        Some(AboutPanel(show)) => show(cx),
+        None => about(window, cx),
+    }
+}
+
+/// The standard About panel's options, as `(key, value)`: Electron sets none
+/// (no `app.setAboutPanelOptions`), so AppKit reads the packaged app's
+/// Info.plist, where electron-builder writes the product name
+/// (`CFBundleName`), the version as both `CFBundleShortVersionString` and
+/// `CFBundleVersion` (`buildVersion` defaults to it) and the copyright
+/// (`NSHumanReadableCopyright`). The native app passes the same values, as
+/// a bare binary has no such Info.plist. The keys are AppKit's
+/// `NSAboutPanelOption*` strings; "Copyright" has no constant (macOS 10.13+).
+pub fn about_panel_options() -> [(&'static str, String); 4] {
+    let version = crate::VERSION_DISPLAY.trim_start_matches('v').to_string();
+    [
+        ("ApplicationName", APP.to_string()),
+        ("ApplicationVersion", version.clone()),
+        ("Version", version),
+        ("Copyright", COPYRIGHT.to_string()),
+    ]
+}
+
+/// [`about_panel_options`] as the dictionary AppKit takes.
+#[cfg(target_os = "macos")]
+pub fn about_panel_dictionary() -> objc2::rc::Retained<
+    objc2_foundation::NSDictionary<objc2_foundation::NSString, objc2::runtime::AnyObject>,
+> {
+    use objc2_foundation::{NSDictionary, NSString};
+    let options = about_panel_options();
+    let keys: Vec<_> = options.iter().map(|(k, _)| NSString::from_str(k)).collect();
+    let values: Vec<_> = options.iter().map(|(_, v)| NSString::from_str(v)).collect();
+    let keys: Vec<&NSString> = keys.iter().map(|k| &**k).collect();
+    let values: Vec<&objc2::runtime::AnyObject> = values.iter().map(|v| v.as_ref()).collect();
+    NSDictionary::from_slices(&keys, &values)
+}
+
+/// AppKit's standard About panel with [`about_panel_options`]
+/// (`orderFrontStandardAboutPanelWithOptions:`, what Electron's
+/// `app.showAboutPanel()` calls). Menu actions run on the main thread.
+#[cfg(target_os = "macos")]
+pub fn show_standard_about_panel(_cx: &mut App) {
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        return;
+    };
+    let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+    let options = about_panel_dictionary();
+    // SAFETY: the dictionary's keys are AppKit's option keys and its values
+    // the NSStrings they take.
+    unsafe { app.orderFrontStandardAboutPanelWithOptions(&options) };
 }
 
 // ---- the quit chord -------------------------------------------------------

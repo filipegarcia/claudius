@@ -4,7 +4,8 @@
 //! commit box, the branches, and U12b's editor with an unsaved edit, the
 //! split diff, the console with output, a row's context menu and the file
 //! window; U12g's three resize handles at rest and mid-drag, and the busy
-//! icons a quarter turn into their spin.
+//! icons a quarter turn into their spin; U12i1's two Tabs from the Split
+//! old side.
 //!
 //! `cargo run -p claudius-git --example git_shots -- <out-dir>` (from
 //! rust/app) writes `<theme>-git-<scene>.png` at 2x. macOS only.
@@ -34,8 +35,8 @@ mod shots {
     use claudius_gpui_theme::{ThemeName, icons::IconAssets};
     use gpui::{
         AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, HeadlessAppContext,
-        Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, PlatformInput, Window,
-        WindowBounds, WindowOptions, point, px, size,
+        Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+        PlatformInput, Window, WindowBounds, WindowOptions, point, px, size,
     };
     use gpui_apple::{AppleTextSystem, metal_renderer::MetalHeadlessRenderer};
 
@@ -80,6 +81,32 @@ mod shots {
             for _ in 0..n {
                 window.dispatch_keystroke(Keystroke::parse("tab").expect("a key"), cx);
             }
+        }))
+    }
+
+    /// A left click at `(x, y)`: the press and the release.
+    fn click_at(x: f32, y: f32) -> Step {
+        Step::Window(Box::new(move |window, cx| {
+            let at = point(px(x), px(y));
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::none(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::none(),
+                    click_count: 1,
+                }),
+                cx,
+            );
         }))
     }
 
@@ -194,6 +221,24 @@ mod shots {
                     out.extend(p.select_change(Some(viewer())));
                     out
                 })],
+            },
+            // U12i1: a click in the Split old side, then two Tabs: the
+            // first goes straight on to the editable side (no stop on the
+            // old side's minimap between them), the second types two
+            // spaces there (U12i). A headless window draws no caret.
+            Scene {
+                name: "split-tab",
+                draft: None,
+                window: None,
+                steps: vec![
+                    page(|p| {
+                        let mut out = p.set_split_mode(true);
+                        out.extend(p.select_change(Some(viewer())));
+                        out
+                    }),
+                    click_at(550., 500.),
+                    tab(2),
+                ],
             },
             // U12b: the console open, a run that worked and one that failed.
             Scene {

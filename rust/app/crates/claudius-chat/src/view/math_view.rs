@@ -18,6 +18,15 @@
 //!   `TextView`'s text color), centered, and
 //!   scrolls sideways when wider than the bubble (`globals.css`'s
 //!   `.katex-display { overflow-x: auto; padding: 0.25em 0 }`).
+//! - The line (or the display block) holds KaTeX's box, not the ink (U05z7):
+//!   where the raster reaches past the box (`\smash`'s body, a one-symbol
+//!   `\mathop` moved by CSS `top`, `\cancel`'s stroke) it paints over the
+//!   neighbouring lines, unclipped, as KaTeX's spans do. The browser's
+//!   display block also has `overflow-y: hidden`, which clips ink past its
+//!   padding, but its line is at least the `.katex` strut tall
+//!   (`line-height: 1.2`); the native block has no strut, so it draws all
+//!   of the ink instead of cutting off what the browser's strut leaves room
+//!   for.
 //! - TeX RaTeX rejects shows as its source in the muted color, titled with
 //!   the error (`throwOnError: false`, `errorColor: var(--muted)`, the
 //!   global theme's `muted_foreground`), in the text's font, not the math
@@ -51,7 +60,7 @@ const IMAGES: usize = 512;
 
 /// The plugins' names: the custom nodes', and the tests' selectors
 /// (`math-inline:<tex>`, `math-block:<tex>`, `math-image:<tex>`,
-/// `math-error:<tex>`).
+/// `math-scroll:<tex>` (a display block's scroller), `math-error:<tex>`).
 pub const INLINE: &str = "math-inline";
 pub const BLOCK: &str = "math-block";
 pub const ERROR: &str = "math-error";
@@ -188,7 +197,23 @@ fn release(evicted: Vec<Arc<Image>>, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// The formula drawn at `em` logical px per em of the math font.
+/// How far the raster reaches past the box, above it and below it, in
+/// logical px at `em` px per em: the ink KaTeX draws outside its box
+/// (U05z7).
+fn overhang(m: &Metrics, em: f32) -> (f32, f32) {
+    (
+        (m.ink_height - m.height) as f32 * em,
+        (m.ink_depth - m.depth) as f32 * em,
+    )
+}
+
+/// The formula drawn at `em` logical px per em of the math font: an element
+/// the size of KaTeX's box, which is all the line (or the display block)
+/// holds, with the raster painted from the box's top less the ink above it
+/// (U05z7). The raster is an absolutely placed child, so it takes no room
+/// in the layout, and nothing clips it: like KaTeX's spans, ink past the
+/// box (`\smash`'s body, a `\mathop` glyph moved by CSS `top`, `\cancel`'s
+/// stroke) paints over the lines around it.
 fn image(
     images: &MathImages,
     p: &Parsed,
@@ -202,14 +227,25 @@ fn image(
     release(evicted, window, cx);
     let w = (m.width as f32 * em).max(1.);
     let h = ((m.height + m.depth) as f32 * em).max(1.);
-    Ok(img(image)
+    let ink = ((m.ink_height + m.ink_depth) as f32 * em).max(1.);
+    let (above, _) = overhang(m, em);
+    Ok(div()
+        .flex_none()
+        .relative()
         .w(px(w))
         .h(px(h))
-        .flex_none()
-        .debug_selector({
-            let tex = p.formula.tex.clone();
-            move || format!("math-image:{tex}")
-        })
+        .child(
+            img(image)
+                .absolute()
+                .left_0()
+                .top(px(-above))
+                .w(px(w))
+                .h(px(ink))
+                .debug_selector({
+                    let tex = p.formula.tex.clone();
+                    move || format!("math-image:{tex}")
+                }),
+        )
         .into_any_element())
 }
 
@@ -365,33 +401,54 @@ impl MarkdownPlugin for BlockMath {
         let text_px = self.look.text_px;
         let em = text_px * KATEX_SCALE;
         let color = cx.theme().foreground;
-        let drawn = p
-            .metrics
-            .as_ref()
-            .map_err(String::clone)
-            .and_then(|m| image(&self.images, p, m, (em, color), window, cx));
+        let pad = text_px * 0.25;
+        let drawn = p.metrics.as_ref().map_err(String::clone).and_then(|m| {
+            let el = image(&self.images, p, m, (em, color), window, cx)?;
+            Ok((el, overhang(m, em)))
+        });
         match drawn {
-            // Auto margins center it while it fits and pin it left once it
-            // scrolls, so its start stays reachable.
-            Ok(el) => div()
-                .id(SharedString::from(format!(
-                    "math-block-{:x}",
-                    hash(p, node)
-                )))
-                .role(Role::Math)
-                .aria_label(p.formula.tex.clone())
-                .debug_selector({
-                    let tex = p.formula.tex.clone();
-                    move || format!("{BLOCK}:{tex}")
-                })
-                .w_full()
-                .flex()
-                .overflow_x_scroll()
-                .py(px(text_px * 0.25))
-                .child(div().flex_none().mx_auto().child(el))
-                // The probe sees the drawn node (U22c1).
-                .a11y()
-                .into_any_element(),
+            // The block is the box and its padding. GPUI's scroll mask
+            // clips both axes, so the scroller reaches over the ink past
+            // the padding (pulled back by as much margin, so the block
+            // keeps its height) and that ink isn't cut off (U05z7).
+            // Auto margins center the formula while it fits and pin it
+            // left once it scrolls, so its start stays reachable.
+            Ok((el, (above, below))) => {
+                let (above, below) = ((above - pad).max(0.), (below - pad).max(0.));
+                div()
+                    .id(SharedString::from(format!(
+                        "math-block-{:x}",
+                        hash(p, node)
+                    )))
+                    .role(Role::Math)
+                    .aria_label(p.formula.tex.clone())
+                    .debug_selector({
+                        let tex = p.formula.tex.clone();
+                        move || format!("{BLOCK}:{tex}")
+                    })
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("scroll")
+                            .debug_selector({
+                                let tex = p.formula.tex.clone();
+                                move || format!("math-scroll:{tex}")
+                            })
+                            .w_full()
+                            .flex()
+                            .overflow_x_scroll()
+                            .mt(px(-above))
+                            .mb(px(-below))
+                            .pt(px(pad + above))
+                            .pb(px(pad + below))
+                            .child(div().flex_none().mx_auto().child(el)),
+                    )
+                    // The probe sees the drawn node (U22c1).
+                    .a11y()
+                    .into_any_element()
+            }
             Err(e) => error_text(p, node, &e, cx.theme().muted_foreground)
                 .w_full()
                 .into_any_element(),

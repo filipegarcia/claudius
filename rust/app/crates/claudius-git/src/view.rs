@@ -598,8 +598,10 @@ pub struct GitScreen {
     changes_scroll: ScrollHandle,
     /// Where the last frame painted each change row, for ↑ / ↓ (U22k2b).
     row_bounds: Rc<RefCell<RowBounds>>,
-    /// The entries count / open state the body was last scrolled for.
-    console_scrolled: (usize, bool),
+    /// The entries count / open state the body was last scrolled for;
+    /// `None` on a new page, whose first frame scrolls it (GitConsole.tsx:
+    /// 102-107, a layout effect that runs on every mount).
+    console_scrolled: Option<(usize, bool)>,
     menu_focus: Option<FocusHandle>,
     menu_focused: bool,
     /// The pointer over the Git submenu's trigger row / its panel, and
@@ -744,7 +746,7 @@ impl GitScreen {
             branch_scroll: ScrollHandle::new(),
             changes_scroll: ScrollHandle::new(),
             row_bounds: Rc::default(),
-            console_scrolled: (0, false),
+            console_scrolled: None,
             menu_focus: None,
             menu_focused: false,
             sub_hover: (false, false),
@@ -770,6 +772,16 @@ impl GitScreen {
             commit_area: Rc::new(Cell::new(0.)),
             _subscriptions: Vec::new(),
         }
+    }
+
+    /// The changes list's scroll (tests).
+    pub fn changes_scroll(&self) -> &ScrollHandle {
+        &self.changes_scroll
+    }
+
+    /// The console body's scroll (tests).
+    pub fn console_scroll(&self) -> &ScrollHandle {
+        &self.console_scroll
     }
 
     /// The page state (tests, the screenshots).
@@ -802,6 +814,13 @@ impl GitScreen {
                 });
                 self.shown_revision = None;
                 self.focus_arrival = true;
+                // A new page is new DOM (U21p6f): the changes list's
+                // `overflow-y-auto` box opens at the top, and the console's
+                // body is scrolled to its end by the mount's layout effect
+                // (GitConsole.tsx:102-107). A page that stays keeps both.
+                self.changes_scroll = ScrollHandle::new();
+                self.console_scroll = ScrollHandle::new();
+                self.console_scrolled = None;
                 // The page's effects write the console's state on mount.
                 let p = self.prefs.clone();
                 self.store(CONSOLE_OPEN_KEY, flag(p.console_open), cx);
@@ -3973,8 +3992,8 @@ impl GitScreen {
         {
             input.update(cx, |s, cx| s.focus(window, cx));
         }
-        if console != self.console_scrolled {
-            self.console_scrolled = console;
+        if self.console_scrolled != Some(console) {
+            self.console_scrolled = Some(console);
             self.console_scroll.scroll_to_bottom();
         }
         self.sync_code_views(window, cx);
@@ -4919,7 +4938,12 @@ impl GitScreen {
                 .h_full(),
         );
 
-        // ── Minimap (FileEditor.tsx:1063-1122)
+        // ── Minimap (FileEditor.tsx:1063-1122). Pointer-only, as the TS's
+        // `<div role="presentation" onClick>` and its `<div title>` markers
+        // (no `tabIndex`, no overflow: Chromium's Tab skips them, from the
+        // old `<textarea readOnly>` straight to the editable one, U12i1).
+        // `tab_stop(false)` keeps them pressable (a click, VoiceOver's
+        // press), only out of the Tab order.
         let minimap_debug = if editable {
             "git-file-editor-minimap"
         } else {
@@ -4968,6 +4992,7 @@ impl GitScreen {
                 .rounded(px(1.))
                 .bg(marker_color)
                 .pressable(Role::Button, title.clone(), c.accent)
+                .tab_stop(false)
                 .tooltip(tooltip(title))
                 .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                     cx.stop_propagation();
@@ -4987,6 +5012,7 @@ impl GitScreen {
             .bg(a(c.panel, 40.))
             .cursor_pointer()
             .pressable(Role::Button, "Diff marker minimap", c.accent)
+            .tab_stop(false)
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                 this.jump_editor_minimap(editable, None, ev, cx);
             }))

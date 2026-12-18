@@ -372,6 +372,69 @@ fn help_opens_the_links_the_release_notes_and_about() {
     assert_eq!(menu_bar::about_detail(), "Version 0.3.327.0");
 }
 
+/// How often the installed About panel was shown (one test uses it).
+static PANELS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn count_panel(_: &mut gpui::App) {
+    PANELS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[test]
+fn the_app_menus_about_is_the_standard_panel_once_installed() {
+    // U18a4: Electron's `role: "about"` shows AppKit's standard About panel
+    // (`app.showAboutPanel()`), Help → About Claudius menu.ts's dialog.
+    // The app's `main` installs the panel; a test installs a counter, so no
+    // AppKit window opens.
+    let mut app = app();
+    app.update(|cx| menu_bar::set_about_panel(count_panel, cx));
+    let (_shell, cx) = open(&mut app);
+    click(cx, &AboutApp);
+    assert_eq!(PANELS.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(!cx.has_pending_prompt(), "the panel, not the dialog");
+    click(cx, &AboutClaudius);
+    assert!(cx.has_pending_prompt(), "Help's item is the dialog");
+    cx.simulate_prompt_answer("OK");
+    settle(cx);
+    assert_eq!(PANELS.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[test]
+fn the_about_panel_takes_the_packaged_apps_info_plist_values() {
+    // electron-builder's Info.plist: CFBundleName "Claudius", the version as
+    // CFBundleShortVersionString and CFBundleVersion, and its `copyright`.
+    let options = menu_bar::about_panel_options();
+    let want = [
+        ("ApplicationName", "Claudius"),
+        ("ApplicationVersion", "0.3.327.0"),
+        ("Version", "0.3.327.0"),
+        ("Copyright", "Copyright (c) Claudius Network"),
+    ];
+    let got: Vec<(&str, &str)> = options.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    assert_eq!(got, want);
+    // The keys are AppKit's option keys, and the dictionary holds them.
+    // SAFETY: AppKit's extern constants, read on any thread.
+    let appkit = unsafe {
+        [
+            objc2_app_kit::NSAboutPanelOptionApplicationName,
+            objc2_app_kit::NSAboutPanelOptionApplicationVersion,
+            objc2_app_kit::NSAboutPanelOptionVersion,
+        ]
+    };
+    for (key, (want, _)) in appkit.iter().zip(want) {
+        assert_eq!(key.to_string(), want);
+    }
+    let dict = menu_bar::about_panel_dictionary();
+    assert_eq!(dict.count(), 4);
+    for (k, v) in want {
+        let key = objc2_foundation::NSString::from_str(k);
+        let value = dict.objectForKey(&key).expect("the key");
+        let value = value
+            .downcast_ref::<objc2_foundation::NSString>()
+            .expect("an NSString");
+        assert_eq!(value.to_string(), v);
+    }
+}
+
 #[test]
 fn the_window_items_reach_the_window() {
     let mut app = app();

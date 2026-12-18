@@ -17,17 +17,17 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use claudius_a11y::{Role, probe};
-use claudius_git::changes::DiffMode;
+use claudius_git::changes::{DiffMode, DiffSelection};
 use claudius_git::console::ConsoleStatus;
 use claudius_git::data::GitData;
-use claudius_git::fixture::FixtureGitData;
+use claudius_git::fixture::{Call, FixtureGitData};
 use claudius_git::page::{GitPage, Scope};
 use claudius_git::view::{GitEvent, GitScreen, Prefs};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
-    AppContext as _, Bounds, CursorStyle, Entity, FocusHandle, Modifiers, MouseButton,
-    MouseDownEvent, MouseUpEvent, Pixels, Point, TestAppContext, TestDispatcher, VisualTestContext,
-    WindowOptions, point, px, size,
+    AppContext as _, Bounds, CursorStyle, Entity, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke,
+    Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, TestAppContext,
+    TestDispatcher, VisualTestContext, WindowOptions, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use gpui_kit::accesskit::Orientation;
@@ -44,6 +44,7 @@ struct Ui {
     screen: Entity<GitScreen>,
     data: FixtureGitData,
     store: Store,
+    events: Arc<Mutex<Vec<GitEvent>>>,
     cx: VisualTestContext,
 }
 
@@ -89,6 +90,8 @@ fn open_with(app: &mut TestAppContext, store: Store) -> Ui {
     let mut cx = VisualTestContext::from_window(handle, app);
     cx.simulate_resize(size(px(1440.), px(900.)));
     let kept = store.clone();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
     cx.update(|_, cx| {
         let read = store.lock().unwrap().clone();
         screen.update(cx, |s, _| s.load_prefs(|k| read.get(k).cloned()));
@@ -96,6 +99,7 @@ fn open_with(app: &mut TestAppContext, store: Store) -> Ui {
             if let GitEvent::Store { key, value } = ev {
                 kept.lock().unwrap().insert(key.clone(), value.clone());
             }
+            sink.lock().unwrap().push(ev.clone());
         })
         .detach();
         screen.update(cx, |s, cx| s.sync(Some(scope()), ThemeName::Dark, cx));
@@ -104,6 +108,7 @@ fn open_with(app: &mut TestAppContext, store: Store) -> Ui {
         screen,
         data,
         store,
+        events,
         cx,
     };
     ui.settle();
@@ -138,6 +143,7 @@ fn open_file_page(app: &mut TestAppContext, path: &str) -> Ui {
         screen,
         data,
         store: Store::default(),
+        events: Arc::default(),
         cx,
     };
     ui.settle();
@@ -179,6 +185,23 @@ impl Ui {
     fn keys(&mut self, keystrokes: &str) {
         self.cx.simulate_keystrokes(keystrokes);
         self.settle();
+    }
+
+    /// A key's press and release: GPUI clicks the focused control on the
+    /// release (Enter, Space), as a browser does a focused `<button>`.
+    fn key(&mut self, key: &'static str) {
+        let keystroke = Keystroke::parse(key).unwrap();
+        self.cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        self.cx.simulate_event(KeyUpEvent { keystroke });
+        self.settle();
+    }
+
+    fn events(&self) -> Vec<GitEvent> {
+        self.events.lock().unwrap().clone()
     }
 
     fn page<T>(&mut self, f: impl FnOnce(&GitPage) -> T) -> T {
@@ -944,27 +967,261 @@ fn tab_in_a_read_only_file_types_nothing_and_leaves() {
     assert_ne!(ui.focused(), field, "Tab left the field");
 }
 
+/// The Split view of `LIST`, writable and not edited: the old side lost
+/// "beta" and the editable side gained "gamma", so each side's minimap has
+/// a marker (line 2) beside its field.
+fn split_with_marks(app: &mut TestAppContext) -> Ui {
+    let mut ui = open(app);
+    ui.data.put_file(LIST, "alpha\ngamma\n");
+    ui.data.put_shown(LIST, "", "alpha\nbeta\n");
+    ui.data.put_diff(
+        LIST,
+        DiffMode::Worktree,
+        "@@ -1,2 +1,2 @@\n alpha\n-beta\n+gamma\n",
+    );
+    ui.click(&row("worktree", LIST));
+    assert!(ui.drawn("git-file-editor-old-minimap-line-2"));
+    assert!(ui.drawn("git-file-editor-minimap-line-2"));
+    ui
+}
+
+/// The Split view of `VIEWER` as a Latin-1 file, which can't be saved
+/// (FileEditor.tsx:677 `if (readOnly) return;`): Tab leaves the editable
+/// side too, so the whole lap can be walked. Each minimap has a marker.
+fn split_read_only(app: &mut TestAppContext) -> Ui {
+    let mut ui = open(app);
+    let mut latin = claudius_git::fixture::file_payload(VIEWER, "caf\u{e9}\nnew\n");
+    latin.encoding = Some("latin1".into());
+    latin.editable = Some(false);
+    latin.read_only_reason = Some("Saving isn't supported for Latin-1 files.".into());
+    ui.data.put_file_payload(latin);
+    ui.data.put_shown(VIEWER, "", "caf\u{e9}\nold\n");
+    ui.data.put_diff(
+        VIEWER,
+        DiffMode::Worktree,
+        "@@ -1,2 +1,2 @@\n caf\u{e9}\n-old\n+new\n",
+    );
+    ui.click(&row("worktree", VIEWER));
+    assert!(ui.page(|p| p.editor.as_ref().unwrap().read_only()));
+    assert!(ui.drawn("git-file-editor-old-minimap-line-2"));
+    assert!(ui.drawn("git-file-editor-minimap-line-2"));
+    ui
+}
+
+impl Ui {
+    /// The focus a click on one side's editor gives it.
+    fn field(&mut self, side: &str) -> FocusHandle {
+        self.click(side);
+        self.focused()
+            .unwrap_or_else(|| panic!("a click on {side} focused nothing"))
+    }
+
+    /// The focus after `key`.
+    fn step(&mut self, key: &str) -> FocusHandle {
+        self.keys(key);
+        self.focused()
+            .unwrap_or_else(|| panic!("{key} left nothing focused"))
+    }
+
+    fn clear_events(&mut self) {
+        self.events.lock().unwrap().clear();
+    }
+
+    fn old_text(&mut self) -> Option<String> {
+        let screen = self.screen.clone();
+        self.cx.read(|cx| screen.read(cx).old_text(cx))
+    }
+}
+
 #[test]
 fn tab_on_the_old_side_leaves_it() {
     // The Split old side is a `<textarea readOnly>` with no key handler
-    // (FileEditor.tsx:797-808): the browser's Tab and Shift+Tab leave it,
-    // and the other key comes straight back.
+    // (FileEditor.tsx:797-808). The browser's Tab goes straight on to the
+    // editable `<textarea>`: the old minimap and its markers between them
+    // (:1063-1122, a `<div role="presentation">` and `<div title>`s, no
+    // `tabIndex`) are no stops (U12i1). Shift+Tab goes back to "Open in
+    // new window" (page.tsx:1890): Discard and Save (FileEditor.tsx:
+    // 735-759) are disabled while nothing is edited.
     let mut app = app();
-    let mut ui = open(&mut app);
-    ui.data.put_file(LIST, "alpha\nbeta\n");
-    ui.data.put_shown(LIST, "", "alpha\n");
-    ui.click(&row("worktree", LIST));
-    assert!(ui.drawn("git-file-editor-readonly"));
-    for (key, back) in [("tab", "shift-tab"), ("shift-tab", "tab")] {
-        ui.click("git-file-editor-readonly");
-        let field = ui.focused();
-        assert!(field.is_some());
-        ui.keys(key);
-        assert_ne!(ui.focused(), field, "{key} left the old side");
-        assert_eq!(ui.editor_text().as_deref(), Some("alpha\nbeta\n"));
-        ui.keys(back);
-        assert_eq!(ui.focused(), field, "{back} came back");
+    let mut ui = split_with_marks(&mut app);
+    let new = ui.field("git-file-editor-textarea");
+    let old = ui.field("git-file-editor-readonly");
+    assert_ne!(old, new);
+    assert_eq!(ui.step("tab"), new, "Tab: the editable side");
+    assert_eq!(ui.editor_text().as_deref(), Some("alpha\ngamma\n"));
+    assert_eq!(ui.step("shift-tab"), old, "Shift+Tab: the old side");
+    let open = ui.step("shift-tab");
+    assert_ne!(open, old);
+    ui.clear_events();
+    ui.key("enter");
+    assert_eq!(
+        ui.events(),
+        vec![GitEvent::OpenInWindow(DiffSelection::new(
+            LIST,
+            DiffMode::Worktree
+        ))],
+        "Shift+Tab from the old side: Open in new window"
+    );
+    assert_eq!(ui.step("tab"), old, "and Tab from it, the old side");
+    assert_eq!(ui.old_text().as_deref(), Some("alpha\nbeta\n"));
+}
+
+#[test]
+fn tab_walks_the_split_view_in_the_ts_dom_order() {
+    // The TS's stops, in DOM order: the layout tabs Unified and Split
+    // (GitFileView.tsx:182-222; no mode tabs for a change on one side),
+    // "Open in new window" (page.tsx:1890), Discard and Save
+    // (FileEditor.tsx:735-759, disabled here), the old side's `<textarea
+    // readOnly>` (:797-808), the editable side's (:818-832), then the
+    // closed console's toggle (GitConsole.tsx:233). No minimap or marker
+    // (:1063-1122) is one.
+    let mut app = app();
+    let mut ui = split_read_only(&mut app);
+    let new = ui.field("git-file-editor-textarea");
+    let old = ui.field("git-file-editor-readonly");
+    let open = ui.step("shift-tab");
+    let split = ui.step("shift-tab");
+    let unified = ui.step("shift-tab");
+    let forth: Vec<FocusHandle> = (0..5).map(|_| ui.step("tab")).collect();
+    let console = forth[4].clone();
+    assert_eq!(
+        forth,
+        vec![
+            split.clone(),
+            open.clone(),
+            old.clone(),
+            new.clone(),
+            console.clone()
+        ],
+        "Tab from Unified retraces Shift+Tab's steps, on to the console"
+    );
+    let lap = [unified, split, open, old.clone(), new.clone(), console];
+    for (i, stop) in lap.iter().enumerate() {
+        assert!(!lap[i + 1..].contains(stop), "stop {i} comes once");
     }
+    assert_eq!(ui.step("shift-tab"), new);
+    assert_eq!(ui.step("shift-tab"), old);
+
+    // What each stop is, pressed in a page of its own.
+    let mut app = self::app();
+    let mut ui = split_read_only(&mut app);
+    ui.click("git-file-editor-readonly");
+    ui.keys("shift-tab");
+    ui.clear_events();
+    ui.key("enter");
+    assert_eq!(
+        ui.events(),
+        vec![GitEvent::OpenInWindow(DiffSelection::new(
+            VIEWER,
+            DiffMode::Worktree
+        ))],
+        "one back: Open in new window"
+    );
+    ui.keys("shift-tab shift-tab");
+    ui.key("space");
+    assert!(!ui.page(|p| p.split_mode), "three back: Unified");
+    assert!(!ui.drawn("git-file-editor-readonly"));
+    ui.keys("tab");
+    ui.key("space");
+    assert!(ui.page(|p| p.split_mode), "two back: Split");
+    assert!(ui.drawn("git-file-editor-readonly"));
+    assert!(!ui.page(|p| p.console.open));
+    ui.click("git-file-editor-readonly");
+    ui.keys("tab tab");
+    ui.key("enter");
+    assert!(ui.page(|p| p.console.open), "two on: the console's toggle");
+}
+
+#[test]
+fn an_edit_puts_discard_and_save_before_the_old_side() {
+    // FileEditor.tsx:735-759: once the draft differs, Discard and Save are
+    // enabled, so Shift+Tab from the old side reaches Save, then Discard,
+    // then "Open in new window"; Tab comes back the same way.
+    let edited = |app: &mut TestAppContext| {
+        let mut ui = split_with_marks(app);
+        ui.click("git-file-editor-textarea");
+        ui.keys("cmd-down");
+        ui.cx.simulate_input("x");
+        ui.settle();
+        assert!(ui.page(|p| p.editor.as_ref().unwrap().dirty()));
+        ui
+    };
+    let mut app = app();
+    let mut ui = edited(&mut app);
+    let old = ui.field("git-file-editor-readonly");
+    let save = ui.step("shift-tab");
+    let discard = ui.step("shift-tab");
+    let open = ui.step("shift-tab");
+    assert_eq!(ui.step("tab"), discard);
+    assert_eq!(ui.step("tab"), save);
+    assert_eq!(ui.step("tab"), old);
+    assert!(save != discard && discard != open && open != old && save != old);
+
+    let mut app = self::app();
+    let mut ui = edited(&mut app);
+    ui.click("git-file-editor-readonly");
+    ui.keys("shift-tab");
+    ui.data.clear_calls();
+    ui.key("enter");
+    assert_eq!(
+        ui.data.actions(),
+        vec![Call::SaveFile {
+            path: LIST.into(),
+            text: "alpha\ngamma\nx".into(),
+        }],
+        "one back: Save"
+    );
+
+    let mut app = self::app();
+    let mut ui = edited(&mut app);
+    ui.click("git-file-editor-readonly");
+    ui.keys("shift-tab shift-tab");
+    ui.key("enter");
+    assert_eq!(
+        ui.editor_text().as_deref(),
+        Some("alpha\ngamma\n"),
+        "two back: Discard edits"
+    );
+    // Nothing to save or discard now: the old side's Shift+Tab is "Open
+    // in new window" again.
+    ui.click("git-file-editor-readonly");
+    ui.keys("shift-tab");
+    ui.clear_events();
+    ui.key("enter");
+    assert_eq!(
+        ui.events(),
+        vec![GitEvent::OpenInWindow(DiffSelection::new(
+            LIST,
+            DiffMode::Worktree
+        ))]
+    );
+}
+
+#[test]
+fn the_file_pages_split_view_has_no_stop_between_its_sides() {
+    // U31: `GitFileWindow` (GitFileWindow.tsx:91-97) draws the same
+    // `GitFileView` and `FileEditor`, without "Open in new window": from
+    // the old side Tab reaches the editable side, and two Shift+Tabs
+    // Unified.
+    let mut app = app();
+    let mut ui = open_file_page(&mut app, VIEWER);
+    let screen = ui.screen.clone();
+    let marked = ui.cx.read(|cx| {
+        let s = screen.read(cx);
+        (
+            s.old_minimap_markers().map(<[usize]>::len),
+            s.editor_minimap_markers().map(<[usize]>::len),
+        )
+    });
+    assert!(matches!(marked, (Some(1..), Some(1..))), "{marked:?}");
+    assert!(!ui.drawn("diff-open-window"));
+    let new = ui.field("git-file-editor-textarea");
+    let old = ui.field("git-file-editor-readonly");
+    assert_eq!(ui.step("tab"), new, "Tab: the editable side");
+    assert_eq!(ui.step("shift-tab"), old, "Shift+Tab: the old side");
+    ui.keys("shift-tab shift-tab");
+    ui.key("space");
+    assert!(!ui.drawn("git-file-editor-readonly"), "two back: Unified");
 }
 
 #[test]

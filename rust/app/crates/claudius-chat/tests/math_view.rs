@@ -489,3 +489,150 @@ fn each_drawn_formula_is_a_math_node_named_by_its_tex() {
     assert_eq!(block.2.as_deref(), Some("\\int_0^1 x\\,dx"));
     assert!(block.3, "in the tree");
 }
+
+/// Logical px per em of the math font: KaTeX's 1.21 of the reply's 14 px
+/// text (`inline_formulas_sit_on_the_texts_baseline` checks it).
+const EM: f32 = 14. * claudius_chat::math::KATEX_SCALE;
+
+/// Within a pixel: GPUI snaps each edge to the 2x device grid.
+fn near(got: Pixels, want: f32, what: &str) {
+    assert!(
+        (f32::from(got) - want).abs() <= 1.,
+        "{what}: {got:?}, want {want}"
+    );
+}
+
+/// U05z7: ink KaTeX draws past its box (`\smash`'s body, a one-symbol
+/// `\mathop` moved by CSS `top`, `\cancel`'s stroke) is the raster's, not
+/// the line's. The inline element is KaTeX's box on the text's baseline,
+/// which is all gpui-base's line holds; the raster is drawn past it,
+/// offset by the ink above the box (until U05z7 the element was the
+/// raster).
+#[test]
+fn an_inline_formula_is_its_box_and_its_ink_is_drawn_past_it() {
+    let mut app = app();
+    // (tex, KaTeX's height and depth, the raster's), em of the math font
+    // (`math_golden`'s `ink_past_katexs_box_is_the_rasters_not_the_lines`).
+    let cases = [
+        (r"\smash{x^2}", 0.0, 0.0, 0.8141, 0.0),
+        (r"\coloneqq", 0.4306, 0.0, 0.4653, 0.0),
+        (r"\mathop{\Huge x}", 1.0712, 0.0, 1.0712, 0.2856),
+        (r"\cancel{x}", 0.4306, 0.0, 0.6306, 0.2),
+        (r"\smash[b]{\rule[-2em]{0.5em}{2em}}", 0.0, 0.0, 0.0, 2.0),
+    ];
+    let reply = format!(
+        "See $$x$$ and {}.",
+        cases.map(|c| format!("$${}$$", c.0)).join(" and ")
+    );
+    let (_, cx) = open(&mut app, "q", &reply);
+    // `x` has no depth: its bottom is the line's baseline.
+    let x = image(cx, "x");
+    near(x.size.height, 0.4306 * EM, "x");
+    let baseline = f32::from(x.bottom());
+    for (tex, kh, kd, ih, id) in cases {
+        let el = at(cx, "math-inline", tex).unwrap_or_else(|| panic!("{tex} is drawn"));
+        let img = image(cx, tex);
+        near(
+            el.size.height,
+            ((kh + kd) * EM).max(1.),
+            &format!("{tex}'s box"),
+        );
+        near(el.origin.y, baseline - kh * EM, &format!("{tex}'s box top"));
+        near(
+            img.origin.y,
+            baseline - ih * EM,
+            &format!("{tex}'s raster top"),
+        );
+        near(img.size.height, (ih + id) * EM, &format!("{tex}'s raster"));
+        assert_eq!(img.origin.x, el.origin.x, "{tex}");
+        assert_eq!(img.size.width, el.size.width, "{tex}");
+    }
+}
+
+/// U05z7: a line holding a formula whose ink reaches far past its box is
+/// as tall as one holding a plain formula (the browser's line holds
+/// KaTeX's struts, and its ink overflows). Before U05z7 a smashed 2 em
+/// rule made its line 2 em tall.
+#[test]
+fn ink_past_the_box_does_not_make_the_line_taller() {
+    let mut app = app();
+    // From the baseline of the paragraph above to the one below.
+    let mut pitch = |mid: &str| {
+        let (_, cx) = open(
+            &mut app,
+            "q",
+            &format!("One $$a$$ line.\n\nTwo {mid} line.\n\nThree $$b$$ line."),
+        );
+        f32::from(image(cx, "b").bottom() - image(cx, "a").bottom())
+    };
+    let plain = pitch("$$c$$");
+    for mid in [
+        r"$$\smash{\rule{0.5em}{2em}}$$",
+        r"$$\smash[b]{\rule[-2em]{0.5em}{2em}}$$",
+        r"$$\smash{\left( \frac{\frac{a}{b}}{\frac{c}{d}} \right)}$$",
+        r"$$\smash{x^2}$$ and $$\cancel{x}$$ and $$\coloneqq$$",
+    ] {
+        let got = pitch(mid);
+        assert!(
+            (got - plain).abs() <= 0.5,
+            "{mid}: {got} px, plain {plain} px"
+        );
+    }
+}
+
+/// U05z7: a display block is its formula's box and the padding
+/// (`.katex-display`'s `0.25em`); ink past the box is drawn over the
+/// margins around it. The scroller (GPUI's scroll mask clips both axes)
+/// reaches over that ink, so none of it is cut off, while the block keeps
+/// its height.
+#[test]
+fn a_display_block_is_its_box_and_its_ink_is_drawn_past_it() {
+    let mut app = app();
+    // (tex, KaTeX's height and depth, the raster's), display style.
+    let cases = [
+        (r"\smash{x^2}", 0.0, 0.0, 0.8641, 0.0),
+        (r"\coloneqq", 0.4306, 0.0, 0.4653, 0.0),
+        (r"\mathop{\Huge x}", 1.0712, 0.0, 1.0712, 0.2856),
+        (r"\cancel{x}", 0.4306, 0.0, 0.6306, 0.2),
+        (r"\smash{\rule{0.5em}{2em}}", 0.0, 0.0, 2.0, 0.0),
+        (r"\smash[b]{\rule[-2em]{0.5em}{2em}}", 0.0, 0.0, 0.0, 2.0),
+        (r"\frac{a}{b}", 1.1076, 0.686, 1.1076, 0.686),
+    ];
+    let reply = cases
+        .map(|c| format!("$$\n{}\n$$", c.0))
+        .join("\n\nBetween the blocks.\n\n");
+    let (_, cx) = open(&mut app, "q", &reply);
+    let pad = 14. * 0.25;
+    for (tex, kh, kd, ih, id) in cases {
+        let block = at(cx, "math-block", tex).unwrap_or_else(|| panic!("{tex} is drawn"));
+        let scroll = at(cx, "math-scroll", tex).expect("its scroller");
+        let img = image(cx, tex);
+        let box_h = ((kh + kd) * EM).max(1.);
+        near(
+            block.size.height,
+            box_h + 2. * pad,
+            &format!("{tex}'s block"),
+        );
+        // The box's top is the block's less the padding.
+        let top = f32::from(block.origin.y) + pad;
+        near(
+            img.origin.y,
+            top - (ih - kh) * EM,
+            &format!("{tex}'s raster top"),
+        );
+        near(img.size.height, (ih + id) * EM, &format!("{tex}'s raster"));
+        // The scroller holds the block and the raster, no more.
+        let y = |p: Pixels| f32::from(p);
+        near(
+            scroll.origin.y,
+            y(block.origin.y).min(y(img.origin.y)),
+            &format!("{tex}'s scroller top"),
+        );
+        near(
+            scroll.bottom(),
+            y(block.bottom()).max(y(img.bottom())),
+            &format!("{tex}'s scroller bottom"),
+        );
+        assert_eq!(scroll.size.width, block.size.width, "{tex}");
+    }
+}

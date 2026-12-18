@@ -23,6 +23,8 @@
 //! MIT; the fonts OFL-1.1): parse → layout → display list, in em of the
 //! math font, which is KaTeX's 1.21× the text ([`KATEX_SCALE`]).
 //! [`svg`] draws the list as an SVG with the glyph outlines embedded.
+//! [`layout`]'s box is KaTeX's, the one the text line holds; the raster may
+//! reach past it, where KaTeX's ink overflows its box (U05z7).
 //!
 //! Recorded from the TS by `rust/scripts/markdown-math-golden.mjs`
 //! (`tests/math_golden.rs`).
@@ -600,12 +602,25 @@ pub fn claim(node: &mdast::Node, source: Option<&str>) -> Option<Formula> {
     }
 }
 
-/// A laid-out formula's box, in em of the math font.
+/// A laid-out formula, in em of the math font: KaTeX's box, which the text
+/// line holds, and the raster's extent, which may reach past it (U05z7).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
+    /// The advance: the box's width, or a zero-width formula's ink's
+    /// (`to_display_list` widens only a zero-width root, `\mathllap{x}`;
+    /// U05z7a).
     pub width: f64,
+    /// KaTeX's box above the baseline and below it (its `.strut`): what
+    /// the line holds.
     pub height: f64,
     pub depth: f64,
+    /// The raster above the baseline and below it: the box, grown to the
+    /// ink RaTeX draws past it (`\smash`'s body, a one-symbol `\mathop`
+    /// moved by CSS `top`, `\cancel`'s stroke), never less than the box.
+    /// KaTeX's spans don't clip, so that ink paints over the lines around
+    /// the formula without making its line taller.
+    pub ink_height: f64,
+    pub ink_depth: f64,
 }
 
 /// The environments KaTeX 0.19 allows only in display mode
@@ -673,9 +688,15 @@ fn katex_rejects(tex: &str, display: bool) -> Option<String> {
     None
 }
 
-/// RaTeX's display list for `tex`, or KaTeX-style error text. A panic in
-/// RaTeX is an error too (the text comes from a model).
-fn display_list(tex: &str, display: bool, color: Color) -> Result<DisplayList, String> {
+/// RaTeX's display list for `tex` and the formula's [`Metrics`], or
+/// KaTeX-style error text. A panic in RaTeX is an error too (the text comes
+/// from a model).
+///
+/// The box is RaTeX's layout box, KaTeX's. `to_display_list` grows the
+/// list (the raster) to hold ink past that box: it moves the items down by
+/// the ink above the box, so the list's baseline is at its `height`, and
+/// only ever grows its height and depth.
+fn display_list(tex: &str, display: bool, color: Color) -> Result<(DisplayList, Metrics), String> {
     if let Some(e) = katex_rejects(tex, display) {
         return Err(format!("ParseError: {e}"));
     }
@@ -694,32 +715,37 @@ fn display_list(tex: &str, display: bool, color: Color) -> Result<DisplayList, S
         let lbox = ratex_layout(&nodes, &opts);
         validate_layout(&lbox)?;
         let list = to_display_list(&lbox);
-        let finite = [list.width, list.height, list.depth]
+        let m = Metrics {
+            width: list.width,
+            height: lbox.height,
+            depth: lbox.depth,
+            ink_height: list.height,
+            ink_depth: list.depth,
+        };
+        let finite = [m.width, m.height, m.depth, m.ink_height, m.ink_depth]
             .iter()
             .all(|v| v.is_finite());
         if !finite {
             return Err("Layout error: not a finite size".to_owned());
         }
-        Ok(list)
+        Ok((list, m))
     })
     .unwrap_or_else(|_| Err("Layout error: RaTeX panicked".to_owned()))
 }
 
-/// The box of `tex`, or the error KaTeX-style options show as source.
+/// The box of `tex` and its raster's extent, or the error KaTeX-style
+/// options show as source.
 pub fn layout(tex: &str, display: bool) -> Result<Metrics, String> {
-    let list = display_list(tex, display, Color::BLACK)?;
-    Ok(Metrics {
-        width: list.width,
-        height: list.height,
-        depth: list.depth,
-    })
+    display_list(tex, display, Color::BLACK).map(|(_, m)| m)
 }
 
 /// `tex` as an SVG `font_px` per em (device pixels: the window's scale
 /// times the math font), drawn in `rgba` (0–1) where the TeX sets no color.
+/// The SVG is the raster: [`Metrics::width`] wide, [`Metrics::ink_height`]
+/// above the baseline and [`Metrics::ink_depth`] below it.
 pub fn svg(tex: &str, display: bool, font_px: f64, rgba: [f32; 4]) -> Result<String, String> {
     let [r, g, b, a] = rgba;
-    let list = display_list(tex, display, Color::new(r, g, b, a))?;
+    let (list, _) = display_list(tex, display, Color::new(r, g, b, a))?;
     let w = list.width * font_px;
     let h = (list.height + list.depth) * font_px;
     if w > f64::from(MAX_RASTER_PX) || h > f64::from(MAX_RASTER_PX) {

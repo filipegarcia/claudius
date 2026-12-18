@@ -16,7 +16,8 @@ use claudius_git::fixture::{Call, FixtureGitData};
 use claudius_git::page::{GitPage, Scope};
 use claudius_git::types::CommitPrefixConfig;
 use claudius_git::types::{
-    BranchInfo, CommitOk, DiffPayload, FilePayload, GitStatusPayload, PrBadge, ShellOut,
+    BranchInfo, CommitOk, DiffPayload, FilePayload, GitFileChange, GitStatusPayload, PrBadge,
+    ShellOut,
 };
 use claudius_git::view::{GitEvent, GitScreen};
 use claudius_gpui_theme::ThemeName;
@@ -25,7 +26,7 @@ use futures::channel::oneshot;
 use futures::future::BoxFuture;
 use gpui::{
     AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
-    WindowOptions, px, size,
+    WindowOptions, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -944,4 +945,108 @@ fn an_answer_for_an_unmounted_page_is_dropped() {
         ui.page(|p| p.branch_label()),
         Some("feat/4715-add-search-filter".into())
     );
+}
+
+#[test]
+fn coming_back_to_the_page_opens_the_changes_list_at_the_top() {
+    // U21p6f: the browser mounts a new `/git` page on a return, so the
+    // changes list's `overflow-y-auto` box opens at the top and the
+    // console's body is scrolled to its end by the mount's layout effect
+    // (GitConsole.tsx:102-107). A page that stays keeps both offsets.
+    let mut app = app();
+    let data = FixtureGitData::demo();
+    let mut status = data.repo().status;
+    for i in 0..60 {
+        let path = format!("notes/n{i:02}.md");
+        status.files.push(GitFileChange::untracked(&path));
+    }
+    data.set_status(status);
+    let mut ui = open_with(&mut app, data, None);
+    let screen = ui.screen.clone();
+    let offsets = |ui: &mut Ui| {
+        ui.cx.read(|cx| {
+            let s = screen.read(cx);
+            (
+                f32::from(s.changes_scroll().offset().y),
+                f32::from(s.console_scroll().offset().y),
+            )
+        })
+    };
+    // The console open with more entries than its body shows.
+    ui.click("git-console-toggle");
+    ui.cx.update(|_, cx| {
+        screen.update(cx, |s, cx| {
+            s.act(
+                |p| {
+                    for i in 0..30 {
+                        p.console
+                            .push(format!("git log -{i}"), ConsoleStatus::Ok, "ok");
+                    }
+                    vec![]
+                },
+                cx,
+            )
+        })
+    });
+    ui.settle();
+    let max = ui.cx.read(|cx| {
+        let s = screen.read(cx);
+        (
+            f32::from(s.changes_scroll().max_offset().y),
+            f32::from(s.console_scroll().max_offset().y),
+        )
+    });
+    assert!(max.0 > 300. && max.1 > 100., "both scroll: {max:?}");
+    // At the end of its entries, as the layout effect leaves it.
+    assert_eq!(offsets(&mut ui).1, -max.1);
+    // The reader scrolls both; the page's own frames keep them.
+    ui.cx.update(|_, cx| {
+        let s = screen.read(cx);
+        s.changes_scroll().set_offset(point(px(0.), px(-300.)));
+        s.console_scroll().set_offset(point(px(0.), px(-40.)));
+    });
+    ui.settle();
+    assert_eq!(offsets(&mut ui), (-300., -40.));
+    ui.click(&format!("change-row-worktree-{LIST}"));
+    assert_eq!(
+        offsets(&mut ui).0,
+        -300.,
+        "a selection keeps the list's offset"
+    );
+    // The route showing the same workspace's page again keeps the page.
+    let s = screen.clone();
+    ui.cx
+        .update(|_, cx| s.update(cx, |s, cx| s.sync(Some(scope(None)), ThemeName::Dark, cx)));
+    ui.settle();
+    assert_eq!(offsets(&mut ui).0, -300., "the same page");
+    // Leaving and coming back: a new page, at the top from its mount on,
+    // before any frame (read in the update that mounts it: the test
+    // context draws after an update, and a first frame whose list hasn't
+    // loaded would clamp a kept offset to 0 by itself). The console's body
+    // starts empty, and its first frame scrolls it to its end.
+    let s = screen.clone();
+    let at_mount = ui.cx.update(|_, cx| {
+        s.update(cx, |s, cx| {
+            s.sync(None, ThemeName::Dark, cx);
+            s.sync(Some(scope(None)), ThemeName::Dark, cx);
+            (
+                f32::from(s.changes_scroll().offset().y),
+                f32::from(s.console_scroll().offset().y),
+            )
+        })
+    });
+    assert_eq!(at_mount, (0., 0.), "at the mount");
+    ui.settle();
+    assert_eq!(offsets(&mut ui), (0., 0.), "after the new page's frames");
+    let entries = ui.page(|p| p.console.entries.len());
+    assert_eq!(entries, 0, "a new page's console is empty");
+    // The new page's list scrolls, and keeps it.
+    ui.cx.update(|_, cx| {
+        screen
+            .read(cx)
+            .changes_scroll()
+            .set_offset(point(px(0.), px(-200.)));
+    });
+    ui.settle();
+    assert_eq!(offsets(&mut ui).0, -200.);
 }

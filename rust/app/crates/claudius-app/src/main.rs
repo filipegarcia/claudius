@@ -281,6 +281,12 @@ fn main() -> anyhow::Result<()> {
         .with_assets(IconAssets)
         .run(move |cx| {
             claudius_app::init(ThemeName::DEFAULT, cx);
+            // The app menu's About is AppKit's standard panel (U18a4).
+            #[cfg(target_os = "macos")]
+            claudius_app::menu_bar::set_about_panel(
+                claudius_app::menu_bar::show_standard_about_panel,
+                cx,
+            );
             if let Some(guard) = single_instance_guard {
                 let mut guard = Some(guard);
                 cx.on_app_quit(move |_| {

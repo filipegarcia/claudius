@@ -215,17 +215,13 @@ const BOX_GAPS: &[(&str, bool)] = &[];
 /// cause). Each difference is held to its number (within 0.001 em), so a
 /// change either way shows.
 ///
-/// - Ink past KaTeX's box: KaTeX's struts leave it out (the browser draws
-///   over the next line), while RaTeX's box is the raster's size, so it
-///   holds the ink. `\cancel`'s stroke reaches 0.2 em past a single
-///   character, and KaTeX's `enclose` resets the box to the body's
-///   (`vlist.height = inner.height`). A CJK character's box is an `M`'s in
-///   KaTeX (0.683 / 0, `getCharacterMetrics`' text-mode fallback), its
-///   system-font ink taller; RaTeX boxes the fallback glyph as its ink
-///   (0.92 em) so the raster doesn't clip it. `\smash` zeroes the box in
-///   both (`smash.js`, the layout box is KaTeX's 0 / 0), but RaTeX's
-///   display list grows to the body's ink (`to_display_list`), or a
-///   formula that is all `\smash` would rasterize to nothing.
+/// - Ink past KaTeX's box that RaTeX's layout boxes: a CJK character's box
+///   is an `M`'s in KaTeX (0.683 / 0, `getCharacterMetrics`' text-mode
+///   fallback), its system-font ink taller; RaTeX boxes the fallback glyph
+///   as its ink (0.92 em). (Ink past a box RaTeX lays out as KaTeX does,
+///   `\smash`'s body, a moved `\mathop` glyph or `\cancel`'s stroke, is the
+///   raster's, not the box's, since U05z7: see
+///   `ink_past_katexs_box_is_the_rasters_not_the_lines`.)
 /// - `trust: false` (`Markdown.tsx`): KaTeX draws the command's name in
 ///   `errorColor` (`formatUnsupportedCmd`, 0.75 / 0.25); RaTeX has no trust
 ///   setting and draws the link text (`\href`, `\url`) or, for
@@ -239,20 +235,6 @@ const BOX_GAPS: &[(&str, bool)] = &[];
 ///   diagram sits 0.78 em up with no depth (1.702 / 0); RaTeX centres the
 ///   row on the axis (0.897 / 0.397).
 const NON_LAYOUT_GAPS: &[(&str, bool, f64, f64, &str)] = &[
-    (
-        r"\cancel{x}",
-        true,
-        0.2,
-        0.2,
-        "ink: the stroke past the box",
-    ),
-    (
-        r"\cancel{x}",
-        false,
-        0.2,
-        0.2,
-        "ink: the stroke past the box",
-    ),
     ("\u{4f60}\u{597d}", true, 0.2367, 0.0, "ink: CJK, not an M"),
     ("\u{4f60}\u{597d}", false, 0.2367, 0.0, "ink: CJK, not an M"),
     (
@@ -284,20 +266,6 @@ const NON_LAYOUT_GAPS: &[(&str, bool, f64, f64, &str)] = &[
         -0.0556,
         -0.25,
         "trust: `\\htmlClass`",
-    ),
-    (
-        r"\smash{x^2}",
-        true,
-        0.8641,
-        0.0,
-        "ink: `\\smash`'s body past its zero box",
-    ),
-    (
-        r"\smash{x^2}",
-        false,
-        0.8141,
-        0.0,
-        "ink: `\\smash`'s body past its zero box",
     ),
     (r"a \\ b", true, 0.9362, 0.0, "lines: a strut per line"),
     (r"a \\ b", false, 0.9362, 0.0, "lines: a strut per line"),
@@ -898,8 +866,9 @@ fn op_base_shift_moves_only_a_symbol_base() {
     );
 }
 
-/// RaTeX's own layout box (before `to_display_list` grows it to hold ink).
-fn layout_box(tex: &str, display: bool) -> (f64, f64) {
+/// RaTeX's own layout box, before `to_display_list` grows the raster to
+/// hold ink: (width, height, depth).
+fn layout_box(tex: &str, display: bool) -> (f64, f64, f64) {
     let nodes = ratex_parser::parse(tex).unwrap_or_else(|e| panic!("{tex}: {e}"));
     let opts = ratex_layout::LayoutOptions {
         style: if display {
@@ -910,38 +879,91 @@ fn layout_box(tex: &str, display: bool) -> (f64, f64) {
         ..Default::default()
     };
     let lbox = ratex_layout::layout(&nodes, &opts);
-    (lbox.height, lbox.depth)
+    (lbox.width, lbox.height, lbox.depth)
 }
 
-/// Ink KaTeX draws past its box: `\smash`'s body (`smash.js` zeroes the
-/// box) and a one-symbol `\mathop` without limits (moved by CSS `top`).
-/// RaTeX's layout box is KaTeX's; the display list (the raster) grows to
-/// hold the ink, so the formula's measured box is the ink's
-/// ([`NON_LAYOUT_GAPS`]).
+/// Ink KaTeX draws past its box (U05z7): `\smash`'s body (`smash.js`
+/// zeroes the box), a one-symbol `\mathop` without limits (`op.js` moves
+/// the glyph by CSS `top`; the colons are such `\mathop`s), and
+/// `\cancel`'s stroke (`enclose.js` resets the box to the body's,
+/// `vlist.height = inner.height`). The box `math::layout` gives, the one
+/// the text line holds, is RaTeX's layout box and KaTeX's (0.16.47's
+/// struts, measured with `katex.renderToString`); the raster
+/// (`ink_height` / `ink_depth`) reaches past it to hold the ink, which
+/// paints over the lines around the formula. Until U05z7 the box was the
+/// raster's, so these formulas were as tall as their ink in the line.
+///
+/// `(tex, display, KaTeX's height, depth, the raster's height, depth)`.
 #[test]
-fn ink_past_katexs_box_grows_the_raster_not_the_layout() {
+fn ink_past_katexs_box_is_the_rasters_not_the_lines() {
     let mut bad = Vec::new();
-    for &(tex, display, kh, kd) in &[
-        (r"\smash{x^2}", true, 0.0, 0.0),
-        (r"\smash[t]{y}", false, 0.0, 0.1944),
-        (r"\smash[b]{x^2}", true, 0.8641, 0.0),
-        (r"a\smash{y}", false, 0.4306, 0.0),
-        (r"x^{\smash{y}}", true, 0.4306, 0.0),
-        (r"\left( \smash{\frac{a}{b}} \right)", true, 0.75, 0.25),
-        (r"\mathop{x}", false, 0.4306, 0.0),
-        (r"\vcentcolon", true, 0.4306, 0.0),
+    for &(tex, display, kh, kd, ih, id) in &[
+        (r"\smash{x^2}", true, 0.0, 0.0, 0.8641, 0.0),
+        (r"\smash{x^2}", false, 0.0, 0.0, 0.8141, 0.0),
+        (r"\smash[t]{y}", false, 0.0, 0.1944, 0.4306, 0.1944),
+        (r"\smash[b]{x^2}", true, 0.8641, 0.0, 0.8641, 0.0),
+        (r"\smash{\rule{0.5em}{2em}}", false, 0.0, 0.0, 2.0, 0.0),
+        (
+            r"\smash[b]{\rule[-2em]{0.5em}{2em}}",
+            true,
+            0.0,
+            0.0,
+            0.0,
+            2.0,
+        ),
+        (r"a\smash{y}", false, 0.4306, 0.0, 0.4306, 0.1944),
+        (r"x^{\smash{y}}", true, 0.4306, 0.0, 0.7144, 0.0),
+        (
+            r"\left( \smash{\frac{a}{b}} \right)",
+            true,
+            0.75,
+            0.25,
+            1.1076,
+            0.686,
+        ),
+        (r"\mathop{x}", false, 0.4306, 0.0, 0.4653, 0.0),
+        (r"\vcentcolon", true, 0.4306, 0.0, 0.4653, 0.0),
+        (r"\coloneqq", false, 0.4306, 0.0, 0.4653, 0.0),
+        (r"\Coloneqq", true, 0.4306, 0.0, 0.4653, 0.0),
+        (r"\dblcolon", false, 0.4306, 0.0, 0.4653, 0.0),
+        (r"x^{\coloneqq}", false, 0.6644, 0.0, 0.6887, 0.0),
+        (r"\mathop{\Huge x}", true, 1.0712, 0.0, 1.0712, 0.2856),
+        (r"\mathop{\Huge 1}", false, 1.6034, 0.0, 1.6034, 0.5517),
+        (r"\cancel{x}", true, 0.4306, 0.0, 0.6306, 0.2),
+        (r"\cancel{y}", false, 0.4306, 0.1944, 0.6306, 0.3944),
+        (r"\bcancel{x}", false, 0.4306, 0.0, 0.6306, 0.2),
+        (r"\xcancel{y}", true, 0.4306, 0.1944, 0.6306, 0.3944),
+        // No ink past the box: the raster is the box.
+        (r"a \coloneqq b", false, 0.6944, 0.0, 0.6944, 0.0),
+        (r"\frac{a}{b}", true, 1.1076, 0.686, 1.1076, 0.686),
     ] {
-        let (h, d) = layout_box(tex, display);
-        if (h - kh).abs() > 0.001 || (d - kd).abs() > 0.001 {
+        let m = math::layout(tex, display).unwrap_or_else(|e| panic!("{tex}: {e}"));
+        let off = |a: f64, b: f64| (a - b).abs() > 0.001;
+        if off(m.height, kh) || off(m.depth, kd) || off(m.ink_height, ih) || off(m.ink_depth, id) {
             bad.push(format!(
-                "  {tex:?} display {display}: {h:.4} / {d:.4}, KaTeX {kh} / {kd}"
+                "  {tex:?} display {display}: box {:.4} / {:.4}, ink {:.4} / {:.4}; \
+                 KaTeX {kh} / {kd}, ink {ih} / {id}",
+                m.height, m.depth, m.ink_height, m.ink_depth
+            ));
+        }
+        let (w, h, d) = layout_box(tex, display);
+        if (m.width, m.height, m.depth) != (w, h, d) {
+            bad.push(format!(
+                "  {tex:?} display {display}: {m:?}, not the layout box {w} x {h} / {d}"
             ));
         }
     }
-    assert!(bad.is_empty(), "layout box:\n{}", bad.join("\n"));
-    // The raster holds the ink: `x^2` whole, the colon 0.035 em up.
-    let m = math::layout(r"\smash{x^2}", false).expect("lays out");
-    assert!((m.height - 0.8141).abs() < 0.001, "{m:?}");
-    let m = math::layout(r"\vcentcolon", false).expect("lays out");
-    assert!((m.height - 0.4653).abs() < 0.001, "{m:?}");
+    assert!(
+        bad.is_empty(),
+        "the box and the raster:\n{}",
+        bad.join("\n")
+    );
+    // A zero-width formula is still as wide as its ink (U05z7a): for a
+    // zero-width root `to_display_list` moves the ink right by however far
+    // it reaches left of the box and widens the raster, and the list
+    // doesn't say how far, so the image can't be drawn from a 0-wide box
+    // (KaTeX's `\mathllap{x}` is 0 wide, its ink over the text before it).
+    let m = math::layout(r"\mathllap{x}", false).expect("lays out");
+    assert_eq!(layout_box(r"\mathllap{x}", false).0, 0.0);
+    assert!((m.width - 0.5715).abs() < 0.001, "{m:?}");
 }
