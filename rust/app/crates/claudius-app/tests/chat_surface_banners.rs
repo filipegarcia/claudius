@@ -1,0 +1,735 @@
+//! Headless GPUI tests for the U26 chat-surface banners and error list:
+//! `LoadingBar`, `RecapBanner` (session header: title, inline rename, shortcut
+//! chip, "show goal"), `TodosAutoClearedToast`, `TodosBanner`,
+//! `FeedbackBanner`, `OpusOverloadNudgePanel`, `LongContextCreditsPanel`,
+//! `AuthFailedPanel`, `TokenExpiringPanel`, chat error list (`session-error` +
+//! `session-ended-hint`, including CC 2.1.311 and CC 2.1.216 compaction-failed
+//! streams), `TabClaimBanner`, and `SessionRecapBanner`.
+//!
+//! macOS (the CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use claudius_a11y::{Live, Role, probe};
+use claudius_app::chat_surface_banners::{
+    FEEDBACK_COOLDOWN_KEY, FeedbackResult, SESSION_ENDED_HINT, SurfaceBannerAct, SurfaceBannerSink,
+    TODOS_AUTO_CLEARED_DISMISS_MS, TODOS_EXPANDED_KEY,
+};
+use claudius_app::data::ShellData;
+use claudius_app::fixture::FixtureShellData;
+use claudius_app::nav::FocusLevel;
+use claudius_app::route::{Route, WorkspacePage};
+use claudius_app::shell::{Appearance, Shell};
+use claudius_chat::TranscriptSource;
+use claudius_chat::fixture::FixtureTranscripts;
+use claudius_chat::source::TranscriptChange;
+use claudius_client::boot_guard::SkippedBoot;
+use claudius_client::effect::Effect;
+use claudius_client::event::JsObject;
+use claudius_client::state::{ChatState, RecapStatus, SessionRecap};
+use claudius_client::{AgentTodo, FixedEnv};
+use claudius_gpui_theme::ThemeName;
+use claudius_ui_driver::Drive as _;
+use futures::channel::mpsc;
+use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px, size};
+use serde_json::{Value, json};
+
+const W1: &str = "wks_3f2a9c81d0e4";
+const SSE: &str = "e2a96d07-4b1c-4f3e-8d5a-6c7b8a9f0e1d";
+
+struct Overlay {
+    state: ChatState,
+    acts: Vec<(String, SurfaceBannerAct)>,
+    effects: Vec<Effect>,
+}
+
+struct SurfaceTranscripts {
+    inner: Arc<FixtureTranscripts>,
+    overlay: Mutex<Overlay>,
+}
+
+impl SurfaceTranscripts {
+    fn new(inner: Arc<FixtureTranscripts>) -> Arc<Self> {
+        let mut state = ChatState::new("tab-self");
+        state.ready = true;
+        state.replaying = false;
+        Arc::new(Self {
+            inner,
+            overlay: Mutex::new(Overlay {
+                state,
+                acts: Vec::new(),
+                effects: Vec::new(),
+            }),
+        })
+    }
+
+    fn edit(&self, f: impl FnOnce(&mut ChatState)) {
+        f(&mut self.overlay.lock().unwrap().state);
+    }
+
+    fn state(&self) -> ChatState {
+        self.overlay.lock().unwrap().state.clone()
+    }
+
+    fn acts(&self) -> Vec<(String, SurfaceBannerAct)> {
+        self.overlay.lock().unwrap().acts.clone()
+    }
+
+    fn clear_acts(&self) {
+        self.overlay.lock().unwrap().acts.clear();
+    }
+
+    fn sink(self: &Arc<Self>) -> SurfaceBannerSink {
+        let me = self.clone();
+        Arc::new(move |sid: &str, act: &SurfaceBannerAct| {
+            let mut o = me.overlay.lock().unwrap();
+            o.state.session_id = Some(sid.to_owned());
+            let mut env = FixedEnv::new(0.0);
+            let effects = act.apply(&mut o.state, &mut env);
+            o.effects.extend(effects);
+            o.acts.push((sid.to_owned(), act.clone()));
+        })
+    }
+}
+
+impl TranscriptSource for SurfaceTranscripts {
+    fn read(&self, session_id: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
+        let o = self.overlay.lock().unwrap();
+        self.inner.read(session_id, &mut |base| {
+            let mut s = base.clone();
+            s.session_id = Some(session_id.to_owned());
+            s.my_tab_id = o.state.my_tab_id.clone();
+            s.ready = o.state.ready;
+            s.pending = o.state.pending;
+            s.replaying = o.state.replaying;
+            s.session_title = o.state.session_title.clone();
+            s.goal = o.state.goal.clone();
+            s.todos_auto_cleared = o.state.todos_auto_cleared.clone();
+            s.latest_todos = o.state.latest_todos.clone();
+            s.todos_stale = o.state.todos_stale.clone();
+            s.feedback_survey = o.state.feedback_survey.clone();
+            s.opus_overload_nudge = o.state.opus_overload_nudge.clone();
+            s.long_context_credits_nudge = o.state.long_context_credits_nudge.clone();
+            s.auth_failed_nudge = o.state.auth_failed_nudge.clone();
+            s.token_expiring_nudge = o.state.token_expiring_nudge.clone();
+            s.auto_mode_off_notice = o.state.auto_mode_off_notice.clone();
+            s.skipped_boot = o.state.skipped_boot.clone();
+            s.errors = o.state.errors.clone();
+            s.process_exited = o.state.process_exited;
+            s.holder_tab_id = o.state.holder_tab_id.clone();
+            s.session_recap = o.state.session_recap.clone();
+            f(&s);
+        })
+    }
+
+    fn subscribe(&self) -> mpsc::UnboundedReceiver<TranscriptChange> {
+        self.inner.subscribe()
+    }
+}
+
+fn app() -> TestAppContext {
+    let cx = claudius_ui_driver::app();
+    cx.update(|cx| {
+        claudius_app::init(ThemeName::Dark, cx);
+        cx.set_reduce_motion(true);
+    });
+    cx
+}
+
+fn open(
+    app: &mut TestAppContext,
+) -> (
+    Entity<Shell>,
+    &mut VisualTestContext,
+    Arc<SurfaceTranscripts>,
+) {
+    probe::enable();
+    let transcripts = SurfaceTranscripts::new(FixtureTranscripts::builtin());
+    let src: Arc<dyn TranscriptSource> = transcripts.clone();
+    let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+    let (shell, cx) = claudius_ui_driver::window(app, size(px(1440.), px(900.)), |window, cx| {
+        let mut s =
+            Shell::with_transcripts(data, src, Appearance::Fixed(ThemeName::Dark), window, cx);
+        s.set_surface_banner_sink(transcripts.sink());
+        s
+    });
+    cx.settle();
+    shell.update(cx, |s, cx| {
+        s.navigate(
+            Route::Workspace {
+                id: W1.into(),
+                page: WorkspacePage::Chat {
+                    session: Some(SSE.into()),
+                },
+            },
+            cx,
+        );
+    });
+    cx.settle();
+    (shell, cx, transcripts)
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    cx.settle();
+}
+
+fn bounds(cx: &mut VisualTestContext, sel: &str) -> Option<Bounds<Pixels>> {
+    cx.try_bounds(sel)
+}
+
+fn click(cx: &mut VisualTestContext, sel: &str) {
+    cx.click(sel);
+    cx.settle();
+}
+
+fn find(cx: &mut VisualTestContext, id: &str) -> probe::Snapshot {
+    cx.update(|window, _| probe::find(window, id))
+        .unwrap_or_else(|| panic!("no probed node with id {id:?}"))
+}
+
+fn obj(v: Value) -> JsObject {
+    v.as_object().cloned().expect("json object")
+}
+
+#[test]
+fn loading_bar_reflects_ready_pending_and_replaying_with_busy_role() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+
+    // Ready & idle -> reserved 3px bar, not busy, no indicator.
+    let bar = find(cx, "loading-bar");
+    assert_eq!(bar.role(), Some(Role::ProgressIndicator));
+    assert!(!bar.busy());
+    assert!(bounds(cx, "loading-bar").is_some());
+    assert!(bounds(cx, "loading-bar-indicator").is_none());
+
+    // Pending -> active & busy.
+    tr.edit(|s| s.pending = true);
+    shell.update(cx, |_, cx| cx.notify());
+    settle(cx);
+    let bar = find(cx, "loading-bar");
+    assert!(
+        bounds(cx, "loading-bar-indicator").is_some(),
+        "indicator missing; bar={bar:?}"
+    );
+    assert!(bar.busy(), "bar not busy; bar={bar:?}");
+    assert_eq!(bar.name(), Some("Claude is working"));
+
+    // Replaying suppresses active indicator even when !ready && pending.
+    tr.edit(|s| {
+        s.ready = false;
+        s.pending = true;
+        s.replaying = true;
+    });
+    shell.update(cx, |_, cx| cx.notify());
+    settle(cx);
+    assert!(!find(cx, "loading-bar").busy());
+    assert!(bounds(cx, "loading-bar-indicator").is_none());
+}
+
+#[test]
+fn all_banners_mount_in_chat_surface_order() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    shell.update(cx, |s, _| {
+        s.set_surface_banner_clock(1_700_000_000_000.0);
+    });
+    tr.edit(|s| {
+        s.pending = true;
+        s.session_title = json!("Ordering check");
+        s.todos_auto_cleared = json!({"id": 7, "reason": "completed", "count": 2});
+        s.latest_todos = vec![AgentTodo {
+            id: "t1".into(),
+            content: "Ship U26".into(),
+            status: "in_progress".into(),
+            active_form: Some("Shipping U26".into()),
+        }];
+        s.feedback_survey = Some(obj(json!({"id": "fb-1"})));
+        s.opus_overload_nudge = Some(obj(json!({"model": "claude-opus-4-6"})));
+        s.long_context_credits_nudge = Some(obj(json!({"reason": "billing"})));
+        s.auth_failed_nudge = Some(obj(json!({"reason": "invalid"})));
+        s.token_expiring_nudge = Some(obj(json!({
+            "expiresAt": 1_700_000_000_000.0 + 4.0 * 3_600_000.0,
+            "kind": "access_token"
+        })));
+        s.auto_mode_off_notice = json!({"uuid": "n-auto", "model": "Haiku 4.5"});
+        s.skipped_boot = Some(SkippedBoot {
+            id: "deadbeef-0000-0000-0000-000000000000".into(),
+            fresh_id: Some(SSE.into()),
+        });
+        s.errors = vec![json!("Something went wrong")];
+        s.process_exited = true;
+        s.holder_tab_id = Some(json!("other-tab"));
+        s.session_recap = SessionRecap {
+            status: RecapStatus::Ready,
+            text: Some(json!("Wrapping up U26.")),
+            ..SessionRecap::idle()
+        };
+    });
+    settle(cx);
+
+    let ordered = [
+        "loading-bar",
+        "session-header",
+        "todos-auto-cleared-toast",
+        "todos-banner",
+        "feedback-banner",
+        "opus-overload-nudge",
+        "long-context-credits",
+        "auth-failed",
+        "token-expiring-panel",
+        "auto-mode-off-notice",
+        "skipped-session-notice",
+        "session-errors",
+        "session-ended-hint",
+        "tab-claim-banner",
+        "session-recap-banner",
+    ];
+    assert_eq!(find(cx, "session-error").role(), Some(Role::Alert));
+    let tops: Vec<(&str, Pixels)> = ordered
+        .iter()
+        .map(|sel| {
+            let b = bounds(cx, sel).unwrap_or_else(|| panic!("{sel} should be drawn"));
+            (*sel, b.origin.y)
+        })
+        .collect();
+    for pair in tops.windows(2) {
+        assert!(
+            pair[0].1 < pair[1].1,
+            "expected {} (y={:?}) above {} (y={:?})",
+            pair[0].0,
+            pair[0].1,
+            pair[1].0,
+            pair[1].1
+        );
+    }
+}
+
+#[test]
+fn recap_banner_inline_rename_shortcut_and_show_goal() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+
+    // Untitled session shows placeholder & shortcut chip.
+    assert!(bounds(cx, "session-header").is_some());
+    assert!(bounds(cx, "recap-banner").is_some());
+    assert!(bounds(cx, "recap-banner-title").is_some());
+    assert!(bounds(cx, "recap-rename-shortcut").is_some());
+
+    // Clicking title button opens inline editor.
+    click(cx, "recap-banner-button");
+    assert!(shell.read_with(cx, |s, _| s.recap_editing()));
+    assert!(bounds(cx, "recap-title-input").is_some());
+
+    // Set draft and commit -> RenameTitle action updates session_title.
+    shell.update_in(cx, |s, window, cx| {
+        s.set_recap_draft("Refactor auth flow", window, cx);
+        s.commit_recap_edit(true, cx);
+    });
+    settle(cx);
+    assert!(!shell.read_with(cx, |s, _| s.recap_editing()));
+    assert_eq!(
+        tr.acts(),
+        vec![(
+            SSE.into(),
+            SurfaceBannerAct::RenameTitle("Refactor auth flow".into())
+        )]
+    );
+    assert_eq!(tr.state().session_title, json!("Refactor auth flow"));
+
+    // Escape cancels inline edit without emitting RenameTitle.
+    tr.clear_acts();
+    click(cx, "recap-rename-button");
+    assert!(shell.read_with(cx, |s, _| s.recap_editing()));
+    shell.update(cx, |s, cx| s.cancel_recap_edit(cx));
+    settle(cx);
+    assert!(!shell.read_with(cx, |s, _| s.recap_editing()));
+    assert!(tr.acts().is_empty());
+
+    // "Show goal" button appears only when goal is hidden and no goal is set.
+    assert!(bounds(cx, "recap-show-goal").is_none());
+    shell.update(cx, |s, cx| {
+        s.set_goal_banner_hidden(true, cx);
+    });
+    settle(cx);
+    assert!(bounds(cx, "recap-show-goal").is_some());
+    click(cx, "recap-show-goal");
+    assert_eq!(
+        shell.read_with(cx, |s, _| s
+            .store()
+            .get(claudius_panels::goal::GOAL_HIDDEN_KEY)
+            .map(str::to_owned)),
+        Some("0".into())
+    );
+    assert!(bounds(cx, "recap-show-goal").is_none());
+
+    // Zen mode hides the session header.
+    shell.update(cx, |s, cx| {
+        s.update_state(cx, |st| {
+            st.set_focus(FocusLevel::Zen);
+            Vec::new()
+        });
+    });
+    settle(cx);
+    assert!(bounds(cx, "session-header").is_none());
+}
+
+#[test]
+fn todos_banner_and_auto_cleared_toast_interactions_and_auto_dismiss() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+
+    tr.edit(|s| {
+        s.todos_auto_cleared = json!({"id": 11, "reason": "stale", "count": 1});
+        s.todos_stale = json!(true);
+        s.latest_todos = vec![
+            AgentTodo {
+                id: "a".into(),
+                content: "Write parser".into(),
+                status: "completed".into(),
+                active_form: None,
+            },
+            AgentTodo {
+                id: "b".into(),
+                content: "Add tests".into(),
+                status: "pending".into(),
+                active_form: None,
+            },
+        ];
+    });
+    settle(cx);
+
+    // TodosAutoClearedToast a11y + copy.
+    let toast = find(cx, "todos-auto-cleared-toast");
+    assert_eq!(toast.role(), Some(Role::Status));
+    assert_eq!(toast.live(), Some(Live::Polite));
+    assert_eq!(toast.value(), Some("Cleared 1 stale to-do (24h idle)"));
+
+    // TodosBanner expanded by default, shows stale badge and items.
+    assert!(bounds(cx, "todos-banner").is_some());
+    assert!(bounds(cx, "todos-banner-stale").is_some());
+    assert!(bounds(cx, "todos-banner-list").is_some());
+
+    // Collapse & persist in store.
+    click(cx, "todos-banner-toggle");
+    assert!(bounds(cx, "todos-banner-list").is_none());
+    assert_eq!(
+        shell.read_with(cx, |s, _| s
+            .store()
+            .get(TODOS_EXPANDED_KEY)
+            .map(str::to_owned)),
+        Some("0".into())
+    );
+    // Re-expand.
+    click(cx, "todos-banner-chevron");
+    assert!(bounds(cx, "todos-banner-list").is_some());
+
+    // Per-item toggle & delete.
+    click(cx, "todos-banner-toggle-b");
+    click(cx, "todos-banner-toggle-a");
+    click(cx, "todos-banner-delete-b");
+    click(cx, "todos-banner-clear");
+    assert_eq!(
+        tr.acts(),
+        vec![
+            (
+                SSE.into(),
+                SurfaceBannerAct::UpdateTodoItem {
+                    item_id: "b".into(),
+                    action: "complete".into(),
+                }
+            ),
+            (
+                SSE.into(),
+                SurfaceBannerAct::UpdateTodoItem {
+                    item_id: "a".into(),
+                    action: "reopen".into(),
+                }
+            ),
+            (
+                SSE.into(),
+                SurfaceBannerAct::UpdateTodoItem {
+                    item_id: "b".into(),
+                    action: "delete".into(),
+                }
+            ),
+            (SSE.into(), SurfaceBannerAct::ClearTodos),
+        ]
+    );
+
+    // Auto-dismiss timer clears TodosAutoClearedToast after 6s.
+    cx.executor()
+        .advance_clock(Duration::from_millis(TODOS_AUTO_CLEARED_DISMISS_MS + 50));
+    settle(cx);
+    assert!(tr.state().todos_auto_cleared.is_null());
+    assert!(bounds(cx, "todos-auto-cleared-toast").is_none());
+}
+
+#[test]
+fn feedback_banner_prompt_submit_ok_fail_and_cooldown() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    let t0 = 1_700_000_000_000.0;
+    shell.update(cx, |s, _| s.set_surface_banner_clock(t0));
+    tr.edit(|s| s.feedback_survey = Some(obj(json!({"id": "s1"}))));
+    settle(cx);
+
+    let fb = find(cx, "feedback-banner");
+    assert_eq!(fb.role(), Some(Role::Status));
+    assert_eq!(fb.live(), Some(Live::Polite));
+
+    // Toggle thumbs up + attach transcript + Send.
+    click(cx, "feedback-thumbs-up");
+    click(cx, "feedback-attach-transcript");
+    click(cx, "feedback-send");
+    assert_eq!(
+        tr.acts(),
+        vec![(
+            SSE.into(),
+            SurfaceBannerAct::SubmitFeedback {
+                rating: Some("up".into()),
+                comment: String::new(),
+                attach_transcript: true,
+            }
+        )]
+    );
+
+    // Graceful fail with refusal reason (CC 2.1.309).
+    shell.update(cx, |s, cx| {
+        s.resolve_feedback_result(
+            FeedbackResult {
+                ok: false,
+                stored: true,
+                forwarded: false,
+                reason: Some("Your organization does not accept feedback.".into()),
+            },
+            cx,
+        );
+    });
+    settle(cx);
+    let fail = find(cx, "feedback-banner-fail");
+    assert_eq!(fail.role(), Some(Role::Status));
+    assert_eq!(fail.live(), Some(Live::Polite));
+    assert!(bounds(cx, "feedback-refusal-reason").is_some());
+    assert_eq!(find(cx, "feedback-open-issue").role(), Some(Role::Link));
+
+    // Dismiss records 7-day cooldown and suppresses another survey immediately.
+    click(cx, "feedback-dismiss");
+    assert!(bounds(cx, "feedback-banner-fail").is_none());
+    assert!(shell.read_with(cx, |s, _| s.store().get(FEEDBACK_COOLDOWN_KEY).is_some()));
+    tr.edit(|s| s.feedback_survey = Some(obj(json!({"id": "s2"}))));
+    settle(cx);
+    assert!(bounds(cx, "feedback-banner").is_none());
+}
+
+#[test]
+fn nudges_switch_dismiss_and_navigate() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    let now = 1_700_000_000_000.0;
+    shell.update(cx, |s, _| s.set_surface_banner_clock(now));
+
+    tr.edit(|s| {
+        s.opus_overload_nudge = Some(obj(json!({"model": "claude-opus-4-6"})));
+        s.long_context_credits_nudge = Some(obj(json!({"reason": "billing"})));
+        s.auth_failed_nudge = Some(obj(json!({"reason": "oauth_revoked"})));
+        s.token_expiring_nudge = Some(obj(json!({
+            "expiresAt": now + 72.0 * 3_600_000.0,
+            "kind": "sign_in"
+        })));
+    });
+    settle(cx);
+
+    // Live region roles & copy checks.
+    assert_eq!(find(cx, "opus-overload-nudge").role(), Some(Role::Status));
+    assert_eq!(find(cx, "opus-overload-nudge").live(), Some(Live::Polite));
+    assert_eq!(find(cx, "long-context-credits").role(), Some(Role::Status));
+    assert_eq!(
+        find(cx, "long-context-usage-credits-link").role(),
+        Some(Role::Link)
+    );
+    assert!(bounds(cx, "long-context-restart").is_some());
+    assert_eq!(find(cx, "auth-failed").role(), Some(Role::Alert));
+    assert_eq!(find(cx, "auth-failed").live(), Some(Live::Polite));
+    assert!(bounds(cx, "auth-failed-oauth-revoked").is_some());
+    let tok = find(cx, "token-expiring-panel");
+    assert_eq!(tok.role(), Some(Role::Status));
+    assert_eq!(tok.live(), Some(Live::Polite));
+    assert!(
+        tok.value()
+            .unwrap_or_default()
+            .contains("claude.ai sign-in ends in about 3 days")
+    );
+
+    // OpusOverload: Switch to Sonnet dismisses and sets model to "sonnet".
+    click(cx, "opus-overload-switch-sonnet");
+    assert!(tr.state().opus_overload_nudge.is_none());
+    assert!(bounds(cx, "opus-overload-nudge").is_none());
+    assert!(
+        tr.acts()
+            .contains(&(SSE.into(), SurfaceBannerAct::SwitchToSonnet))
+    );
+
+    // LongContextCredits: Switch model dismisses nudge.
+    click(cx, "long-context-switch-model");
+    assert!(tr.state().long_context_credits_nudge.is_none());
+    assert!(bounds(cx, "long-context-credits").is_none());
+
+    // TokenExpiring: Dismiss clears it.
+    click(cx, "token-expiring-dismiss");
+    assert!(tr.state().token_expiring_nudge.is_none());
+    assert!(bounds(cx, "token-expiring-panel").is_none());
+
+    // AuthFailed: Open accounts dismisses and navigates to Route::Usage.
+    click(cx, "auth-failed-open-accounts");
+    assert!(tr.state().auth_failed_nudge.is_none());
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.state().route().clone()),
+        Route::Usage
+    );
+}
+
+#[test]
+fn tab_claim_banner_and_session_recap_banner() {
+    let mut app = app();
+    let (_shell, cx, tr) = open(&mut app);
+
+    // Unclaimed (U23 resting/none) and self-held -> no TabClaimBanner.
+    assert!(bounds(cx, "tab-claim-banner").is_none());
+    tr.edit(|s| s.holder_tab_id = Some(json!("tab-self")));
+    settle(cx);
+    assert!(bounds(cx, "tab-claim-banner").is_none());
+
+    // Held by another tab -> TabClaimBanner shows.
+    tr.edit(|s| s.holder_tab_id = Some(json!("tab-other")));
+    settle(cx);
+    let claim = find(cx, "tab-claim-banner");
+    assert_eq!(claim.role(), Some(Role::Status));
+    assert_eq!(claim.live(), Some(Live::Polite));
+    click(cx, "tab-claim-take-over");
+    click(cx, "tab-claim-open-new");
+    assert_eq!(
+        tr.acts(),
+        vec![
+            (SSE.into(), SurfaceBannerAct::TakeOver),
+            (SSE.into(), SurfaceBannerAct::CreateNewSession),
+        ]
+    );
+
+    // SessionRecapBanner: Idle hidden, Loading / Ready / Error visible, dismiss clears.
+    assert!(bounds(cx, "session-recap-banner").is_none());
+    tr.edit(|s| {
+        s.session_recap = SessionRecap {
+            status: RecapStatus::Ready,
+            text: Some(json!("Finished banner layout.")),
+            ..SessionRecap::idle()
+        };
+    });
+    settle(cx);
+    let recap = find(cx, "session-recap-banner");
+    assert_eq!(recap.role(), Some(Role::Status));
+    assert_eq!(recap.live(), Some(Live::Polite));
+    assert_eq!(recap.value(), Some("recap: Finished banner layout."));
+    assert!(bounds(cx, "session-recap-text").is_some());
+
+    click(cx, "session-recap-dismiss");
+    assert_eq!(tr.state().session_recap.status, RecapStatus::Idle);
+    assert!(bounds(cx, "session-recap-banner").is_none());
+}
+
+/// Replays a compact-turn SSE stream through `ChatState` (matching
+/// `claudius-chat/tests/spec_rows.rs::a_compact_turn_that_ends_without_a_boundary_leaves_compaction_failed`).
+fn replay_compact_turn(result_msg: Value) -> ChatState {
+    let mut state = ChatState::new("tab-self");
+    let mut env = FixedEnv::new(0.0);
+    let events = [
+        json!({"type": "ready", "sessionId": SSE, "cwd": "/tmp", "model": "claude-opus-4-6", "permissionMode": "default"}),
+        json!({"type": "replay_done", "hasMoreAbove": false}),
+        json!({"type": "sdk", "message": {
+            "type": "system", "subtype": "slash_invoked", "uuid": "sys-2", "command": "/compact", "args": ""
+        }}),
+        json!({"type": "sdk", "message": result_msg}),
+    ];
+    for ev in events {
+        let _ = state.on_message(&ev.to_string(), &mut env);
+    }
+    state
+}
+
+#[test]
+fn error_list_session_ended_hint_and_2_1_216_compaction_failed_streams() {
+    let mut app = app();
+    let (_shell, cx, tr) = open(&mut app);
+
+    // No errors -> neither session-error nor session-ended-hint drawn.
+    assert!(bounds(cx, "session-error").is_none());
+    assert!(bounds(cx, "session-ended-hint").is_none());
+
+    // CC 2.1.216 test 3: /compact ending with error_during_execution ->
+    // renders `session-error` with "Compaction failed: compaction summarization failed".
+    let s1 = replay_compact_turn(json!({
+        "type": "result",
+        "uuid": "result-1",
+        "subtype": "error_during_execution",
+        "errors": ["compaction summarization failed"],
+        "num_turns": 1,
+        "duration_ms": 500,
+        "duration_api_ms": 500
+    }));
+    tr.edit(|s| {
+        s.errors = s1.errors.clone();
+        s.process_exited = false;
+    });
+    settle(cx);
+    let err_node = find(cx, "session-error");
+    assert_eq!(err_node.role(), Some(Role::Alert));
+    assert_eq!(err_node.live(), Some(Live::Polite));
+    assert_eq!(
+        err_node.value(),
+        Some("Compaction failed: compaction summarization failed")
+    );
+    assert!(bounds(cx, "session-ended-hint").is_none());
+
+    // CC 2.1.216 test 4: /compact ending with error_max_budget_usd ->
+    // renders only the budget error, NOT a second "Compaction failed" error.
+    let s2 = replay_compact_turn(json!({
+        "type": "result",
+        "uuid": "result-2",
+        "subtype": "error_max_budget_usd",
+        "total_cost_usd": 5,
+        "num_turns": 1,
+        "duration_ms": 500,
+        "duration_api_ms": 500
+    }));
+    tr.edit(|s| {
+        s.errors = s2.errors.clone();
+        s.process_exited = false;
+    });
+    settle(cx);
+    let err_node = find(cx, "session-error");
+    let err_text = err_node.value().unwrap_or_default();
+    assert!(
+        err_text.starts_with("Session stopped: max budget reached"),
+        "unexpected error text: {err_text}"
+    );
+    assert!(!err_text.contains("Compaction failed"));
+    assert!(
+        cx.update(|window, _| probe::find(window, "session-error-1"))
+            .is_none()
+    );
+
+    // CC 2.1.311: processExited renders `session-ended-hint` with exact copy.
+    tr.edit(|s| {
+        s.errors = vec![json!("Process exited with code 1")];
+        s.process_exited = true;
+    });
+    settle(cx);
+    let hint = find(cx, "session-ended-hint");
+    assert_eq!(hint.role(), Some(Role::Status));
+    assert_eq!(hint.live(), Some(Live::Polite));
+    assert_eq!(hint.value(), Some(SESSION_ENDED_HINT));
+    assert!(bounds(cx, "session-ended-hint").is_some());
+}

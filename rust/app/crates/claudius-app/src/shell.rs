@@ -284,6 +284,8 @@ pub struct Shell {
     pub(crate) downloads: crate::download::Downloads,
     /// The chat's notice panels (U04m).
     pub(crate) notices: crate::chat_banners::Notices,
+    /// The chat's surface banners (U26).
+    pub(crate) surface_banners: crate::chat_surface_banners::SurfaceBanners,
     /// The session cost cap (U07g).
     pub(crate) limits: crate::limits::Limits,
     /// `claudius://` links (U18b): the ones waiting for the workspaces.
@@ -526,6 +528,7 @@ impl Shell {
             slash: Default::default(),
             downloads: Default::default(),
             notices: Default::default(),
+            surface_banners: Default::default(),
             limits: Default::default(),
             deep_links: crate::deep_links::DeepLinksSlot::new(window.window_handle()),
             pills: Default::default(),
@@ -649,6 +652,11 @@ impl Shell {
             || self.file_permissions_modal().is_some()
             || self.bash_viewer().is_some()
         {
+            return;
+        }
+        if e.keystroke.key == "escape" && self.recap_editing() {
+            self.cancel_recap_edit(cx);
+            cx.stop_propagation();
             return;
         }
         let prompts = self.chat_tab().and_then(|t| self.chat_prompts(&t));
@@ -1775,8 +1783,9 @@ impl Shell {
             Some(e @ ChatEffect::ActionResolved { .. }) => {
                 let taken = self.live_composer.as_ref().is_some_and(|c| c.resolve(&e));
                 // The rail's `setGoal` (U09b).
-                if !taken && let Some(r) = &self.live_rail {
-                    r.resolve(&e);
+                let taken = taken || self.live_rail.as_ref().is_some_and(|r| r.resolve(&e));
+                if !taken {
+                    crate::chat_surface_banners::on_action_resolved(self, &e, cx);
                 }
             }
             Some(ChatEffect::ConsoleWarn { text }) => eprintln!("[chat] {text}"),
@@ -2039,6 +2048,7 @@ impl Render for Shell {
         self.sync_rail_view(window, cx);
         self.sync_composer(window, cx);
         crate::chat_banners::sync_notices(self, window, cx);
+        crate::chat_surface_banners::sync_surface_banners(self, window, cx);
         crate::limits::sync_limits(self, window, cx);
         crate::pill_host::sync(self, cx);
         crate::files::sync(self, window, cx);

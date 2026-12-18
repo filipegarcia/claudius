@@ -1,0 +1,2786 @@
+//! The chat route's surface banners (U26): every chat-surface banner, panel,
+//! toast, and error list that `ChatSurface.tsx` mounts around the transcript
+//! and composer alongside the notice panels (`chat_banners.rs`):
+//!
+//! - [`loading_bar_el`]: `LoadingBar` (`ChatSurface.tsx:2515`), thin 3px
+//!   indeterminate progress bar under `StatusLine`.
+//! - [`session_header_el`]: `session-header` (`ChatSurface.tsx:2527-2568`),
+//!   framing `RecapBanner` (session title, inline rename + `session.focusTitle`
+//!   shortcut chip, "show goal" affordance) above `GoalBanner`.
+//! - [`todos_auto_cleared_el`]: `TodosAutoClearedToast` (`:2569`), 6s polite
+//!   status toast when the server auto-clears todos.
+//! - [`todos_banner_el`]: `TodosBanner` (`:2573`), collapsible pinned to-do
+//!   list with per-item complete/reopen/delete, stale badge, and durable Clear.
+//! - [`feedback_banner_el`]: `FeedbackBanner` (`:2593`), session-quality survey
+//!   with 7-day localStorage cooldown, 30s auto-fade, 3s thanks linger, and
+//!   graceful-fail fallback link.
+//! - [`opus_overload_el`]: `OpusOverloadNudgePanel` (`:2598`), high-load nudge
+//!   with one-click "Switch to Sonnet".
+//! - [`long_context_credits_el`]: `LongContextCreditsPanel` (`:2609`), 1M
+//!   credits nudge with usage-credits link, Restart, and Switch model (`/model `).
+//! - [`auth_failed_el`]: `AuthFailedPanel` (`:2627`), reactive auth-failure
+//!   alert with `oauth_revoked` copy and `/usage#accounts` link.
+//! - [`token_expiring_el`]: `TokenExpiringPanel` (`:2631`), proactive expiry
+//!   warning (`access_token` vs `sign_in`) with `/usage#accounts` link.
+//! - [`error_list_el`]: `session.errors` (`session-error`) and
+//!   `session.processExited` (`session-ended-hint`, `ChatSurface.tsx:2821-2853`,
+//!   CC 2.1.311 & CC 2.1.216).
+//! - [`tab_claim_el`]: `TabClaimBanner` (`:2867`), read-only tab banner with
+//!   Take over and Open as new session.
+//! - [`session_recap_el`]: `SessionRecapBanner` (`:2903`), "Where were we?"
+//!   recap strip above the composer.
+
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use chrono::{DateTime, Local};
+use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role as A11yRole};
+use claudius_agent::js::truthy;
+use claudius_client::AgentTodo;
+use claudius_client::ClientEnv;
+use claudius_client::effect::{Action, Effect};
+use claudius_client::event::JsObject;
+use claudius_client::queue::FeedbackInput;
+use claudius_client::state::{ChatState, RecapStatus, SessionRecap};
+use claudius_gpui_theme::{density, fonts};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px, relative,
+};
+use serde_json::Value;
+
+use crate::chat_banners::read_bound;
+use crate::nav::FocusLevel;
+use crate::shell::Shell;
+use crate::shortcuts;
+use crate::ui::{Colors, icon, tooltip};
+
+/// Placeholder shown by `RecapBanner` before the session has a title.
+pub const RECAP_PLACEHOLDER: &str = "Untitled session";
+/// Default Sonnet alias targeted by `OpusOverloadNudgePanel` (CC 2.1.284).
+pub const OPUS_OVERLOAD_NUDGE_SONNET_TARGET: &str = "sonnet";
+/// External billing settings URL linked by `LongContextCreditsPanel`.
+pub const USAGE_CREDITS_URL: &str = "https://claude.ai/settings/usage";
+/// In-app route linked by `AuthFailedPanel` and `TokenExpiringPanel`.
+pub const ACCOUNTS_URL: &str = "/usage#accounts";
+/// Fallback issue tracker URL shown by `FeedbackBanner` when forwarding fails.
+pub const FEEDBACK_FALLBACK_URL: &str = "https://github.com/anthropics/claude-code/issues";
+/// `TodosBanner` expanded-state localStorage key.
+pub const TODOS_EXPANDED_KEY: &str = "claudius.todos-banner.expanded";
+/// `FeedbackBanner` cooldown localStorage key.
+pub const FEEDBACK_COOLDOWN_KEY: &str = "claudius.feedback.lastClosedAt";
+/// 7-day cooldown between feedback nudges.
+pub const FEEDBACK_COOLDOWN_MS: f64 = 7.0 * 24.0 * 60.0 * 60.0 * 1000.0;
+/// `FeedbackBanner` prompt auto-dismiss delay (ms).
+pub const FEEDBACK_AUTO_DISMISS_MS: u64 = 30_000;
+/// `FeedbackBanner` thanks linger delay (ms).
+pub const FEEDBACK_THANKS_LINGER_MS: u64 = 3_000;
+/// `TodosAutoClearedToast` auto-dismiss delay (ms).
+pub const TODOS_AUTO_CLEARED_DISMISS_MS: u64 = 6_000;
+/// `session-ended-hint` copy (ChatSurface.tsx:2848, CC 2.1.311).
+pub const SESSION_ENDED_HINT: &str = "The session's process exited. Send a message to restart it \u{2014} the conversation so far is kept.";
+
+// ── Pure view models ─────────────────────────────────────────────────────────
+
+/// `LoadingBar` state: active when not replaying and either `!ready` or `pending`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoadingBarState {
+    pub active: bool,
+}
+
+pub fn loading_bar_state(ready: bool, pending: bool, replaying: bool) -> LoadingBarState {
+    LoadingBarState {
+        active: !replaying && (!ready || pending),
+    }
+}
+
+/// `TodosAutoClearedToast` reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TodosAutoClearedReason {
+    Completed,
+    Stale,
+}
+
+/// Parsed `session.todosAutoCleared` payload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TodosAutoCleared {
+    pub id: i64,
+    pub reason: TodosAutoClearedReason,
+    pub count: i64,
+}
+
+impl TodosAutoCleared {
+    pub fn headline(self) -> String {
+        match self.reason {
+            TodosAutoClearedReason::Completed => {
+                if self.count == 1 {
+                    "Cleared 1 completed to-do".into()
+                } else {
+                    format!("Cleared {} completed to-dos", self.count)
+                }
+            }
+            TodosAutoClearedReason::Stale => {
+                if self.count == 1 {
+                    "Cleared 1 stale to-do (24h idle)".into()
+                } else {
+                    format!("Cleared {} stale to-dos (24h idle)", self.count)
+                }
+            }
+        }
+    }
+}
+
+pub fn todos_auto_cleared(v: &Value) -> Option<TodosAutoCleared> {
+    let obj = v.as_object()?;
+    let id = obj
+        .get("id")?
+        .as_i64()
+        .or_else(|| obj.get("id").and_then(Value::as_f64).map(|n| n as i64))?;
+    let reason = match obj.get("reason").and_then(Value::as_str)? {
+        "completed" => TodosAutoClearedReason::Completed,
+        "stale" => TodosAutoClearedReason::Stale,
+        _ => return None,
+    };
+    let count = obj
+        .get("count")
+        .and_then(|c| c.as_i64().or_else(|| c.as_f64().map(|n| n as i64)))
+        .unwrap_or(0);
+    Some(TodosAutoCleared { id, reason, count })
+}
+
+/// Summary header for `TodosBanner`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TodosBannerSummary {
+    pub total: usize,
+    pub done: usize,
+    pub active_text: Option<String>,
+    pub stale: bool,
+}
+
+pub fn todos_summary(todos: &[AgentTodo], stale: &Value) -> Option<TodosBannerSummary> {
+    if todos.is_empty() {
+        return None;
+    }
+    let total = todos.len();
+    let done = todos.iter().filter(|t| t.status == "completed").count();
+    let active_text = todos.iter().find(|t| t.status == "in_progress").map(|t| {
+        t.active_form
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&t.content)
+            .to_owned()
+    });
+    Some(TodosBannerSummary {
+        total,
+        done,
+        active_text,
+        stale: truthy(stale),
+    })
+}
+
+/// Parsed `AuthFailedPanel` view model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AuthFailedView {
+    pub oauth_revoked: bool,
+    pub message: &'static str,
+}
+
+pub fn auth_failed_view(nudge: Option<&JsObject>) -> Option<AuthFailedView> {
+    let obj = nudge?;
+    let oauth_revoked = obj.get("reason").and_then(Value::as_str) == Some("oauth_revoked");
+    let message = if oauth_revoked {
+        "Your claude.ai login was revoked (OAuth token revoked). Sign in again or switch profile to keep going."
+    } else {
+        "Failed to authenticate \u{2014} the active credential was rejected. Add a new one or switch profile to keep going."
+    };
+    Some(AuthFailedView {
+        oauth_revoked,
+        message,
+    })
+}
+
+/// Parsed `TokenExpiringPanel` view model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenExpiringView {
+    pub is_sign_in: bool,
+    pub eta_label: String,
+    pub end_date: String,
+    pub message: String,
+}
+
+pub fn token_expiring_view(nudge: Option<&JsObject>, now_ms: f64) -> Option<TokenExpiringView> {
+    let obj = nudge?;
+    let expires_at = obj
+        .get("expiresAt")
+        .and_then(Value::as_f64)
+        .unwrap_or(now_ms);
+    let hours_left = ((expires_at - now_ms) / 3_600_000.0).round().max(1.0) as i64;
+    let eta_label = if hours_left <= 1 {
+        "within the hour".to_owned()
+    } else if hours_left >= 48 {
+        let days = ((hours_left as f64) / 24.0).round() as i64;
+        format!("in about {days} days")
+    } else {
+        format!("in about {hours_left}h")
+    };
+    let is_sign_in = obj.get("kind").and_then(Value::as_str) == Some("sign_in");
+    let end_date = format_short_date(expires_at);
+    let message = if is_sign_in {
+        format!(
+            "Your claude.ai sign-in ends {eta_label} (around {end_date}) \u{2014} sign in again before then so a background session doesn\u{2019}t get interrupted."
+        )
+    } else {
+        format!(
+            "Your login expires {eta_label} \u{2014} re-authenticate now so a background session doesn\u{2019}t get interrupted."
+        )
+    };
+    Some(TokenExpiringView {
+        is_sign_in,
+        eta_label,
+        end_date,
+        message,
+    })
+}
+
+fn format_short_date(epoch_ms: f64) -> String {
+    if !epoch_ms.is_finite() {
+        return String::new();
+    }
+    DateTime::from_timestamp_millis(epoch_ms as i64)
+        .map(|dt| dt.with_timezone(&Local).format("%b %-d").to_string())
+        .unwrap_or_default()
+}
+
+/// Parsed chat error list (`session.errors` + `session.processExited`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionErrorList {
+    pub errors: Vec<String>,
+    pub process_exited: bool,
+}
+
+pub fn session_error_list(errors: &[Value], process_exited: bool) -> Option<SessionErrorList> {
+    if errors.is_empty() {
+        return None;
+    }
+    let texts = errors
+        .iter()
+        .map(|e| match e {
+            Value::String(s) => s.clone(),
+            Value::Null => String::new(),
+            other => other.to_string(),
+        })
+        .collect();
+    Some(SessionErrorList {
+        errors: texts,
+        process_exited,
+    })
+}
+
+/// Parsed `SessionRecapBanner` view model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SessionRecapView {
+    Loading,
+    Ready(String),
+    Error(Option<String>),
+}
+
+impl SessionRecapView {
+    pub fn announcement(&self) -> String {
+        match self {
+            SessionRecapView::Loading => "Generating recap\u{2026}".into(),
+            SessionRecapView::Ready(text) => format!("recap: {text}"),
+            SessionRecapView::Error(Some(r)) => format!("Couldn't generate a recap. ({r})"),
+            SessionRecapView::Error(None) => "Couldn't generate a recap.".into(),
+        }
+    }
+}
+
+pub fn session_recap_view(recap: &SessionRecap) -> Option<SessionRecapView> {
+    match recap.status {
+        RecapStatus::Idle => None,
+        RecapStatus::Loading => Some(SessionRecapView::Loading),
+        RecapStatus::Error => {
+            let reason = recap
+                .error_reason
+                .as_ref()
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            Some(SessionRecapView::Error(reason))
+        }
+        RecapStatus::Ready => {
+            let text = recap
+                .text
+                .as_ref()
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            Some(SessionRecapView::Ready(text))
+        }
+    }
+}
+
+// ── Actions & test sink ──────────────────────────────────────────────────────
+
+/// Every chat action triggered by the surface banners.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SurfaceBannerAct {
+    RenameTitle(String),
+    DismissTodosAutoCleared,
+    ClearTodos,
+    UpdateTodoItem {
+        item_id: String,
+        action: String,
+    },
+    SubmitFeedback {
+        rating: Option<String>,
+        comment: String,
+        attach_transcript: bool,
+    },
+    DismissFeedback,
+    SwitchToSonnet,
+    DismissOpusOverload,
+    DismissLongContextCredits,
+    DismissAuthFailed,
+    DismissTokenExpiring,
+    TakeOver,
+    CreateNewSession,
+    DismissRecap,
+}
+
+impl SurfaceBannerAct {
+    /// Applies the action to `ChatState`, matching `ChatSurface.tsx`.
+    pub fn apply(&self, s: &mut ChatState, env: &mut dyn ClientEnv) -> Vec<Effect> {
+        match self {
+            SurfaceBannerAct::RenameTitle(title) => s.rename_title(title, env),
+            SurfaceBannerAct::DismissTodosAutoCleared => {
+                s.dismiss_todos_auto_cleared();
+                Vec::new()
+            }
+            SurfaceBannerAct::ClearTodos => s.clear_todos(env),
+            SurfaceBannerAct::UpdateTodoItem { item_id, action } => {
+                s.update_todo_item(item_id, action, env)
+            }
+            SurfaceBannerAct::SubmitFeedback {
+                rating,
+                comment,
+                attach_transcript,
+            } => s.submit_feedback(
+                &FeedbackInput {
+                    rating: rating.clone(),
+                    comment: comment.clone(),
+                    attach_transcript: Some(*attach_transcript),
+                },
+                env,
+            ),
+            SurfaceBannerAct::DismissFeedback => {
+                s.dismiss_feedback();
+                Vec::new()
+            }
+            SurfaceBannerAct::SwitchToSonnet => {
+                s.dismiss_opus_overload_nudge();
+                s.set_model(Some(OPUS_OVERLOAD_NUDGE_SONNET_TARGET), None, env)
+            }
+            SurfaceBannerAct::DismissOpusOverload => {
+                s.dismiss_opus_overload_nudge();
+                Vec::new()
+            }
+            SurfaceBannerAct::DismissLongContextCredits => {
+                s.dismiss_long_context_credits_nudge();
+                Vec::new()
+            }
+            SurfaceBannerAct::DismissAuthFailed => {
+                s.dismiss_auth_failed_nudge();
+                Vec::new()
+            }
+            SurfaceBannerAct::DismissTokenExpiring => {
+                s.dismiss_token_expiring_nudge();
+                Vec::new()
+            }
+            SurfaceBannerAct::TakeOver => s.take_over(env),
+            SurfaceBannerAct::CreateNewSession => s.create_new_session(env),
+            SurfaceBannerAct::DismissRecap => {
+                s.dismiss_recap();
+                Vec::new()
+            }
+        }
+    }
+}
+
+/// Test sink for banner actions over a fixture shell (mirrors `NoticeSink`).
+pub type SurfaceBannerSink = Arc<dyn Fn(&str, &SurfaceBannerAct) + Send + Sync>;
+
+// ── Shell-owned UI state ─────────────────────────────────────────────────────
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FeedbackPhase {
+    #[default]
+    Prompt,
+    Submitting,
+    Ok,
+    Fail,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeedbackRating {
+    Up,
+    Down,
+}
+
+impl FeedbackRating {
+    fn as_str(self) -> &'static str {
+        match self {
+            FeedbackRating::Up => "up",
+            FeedbackRating::Down => "down",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeedbackResult {
+    pub ok: bool,
+    pub stored: bool,
+    pub forwarded: bool,
+    pub reason: Option<String>,
+}
+
+/// Shell-owned interactive state for the U26 chat surface banners.
+#[derive(Default)]
+pub struct SurfaceBanners {
+    width: Pixels,
+    sink: Option<SurfaceBannerSink>,
+    now_ms: Option<f64>,
+    // RecapBanner inline rename state
+    recap_editing: bool,
+    recap_input: Option<Entity<InputState>>,
+    _recap_sub: Option<Subscription>,
+    recap_save_err: Option<String>,
+    recap_seen_nonce: u64,
+    recap_pending_focus_composer: bool,
+    // TodosAutoClearedToast auto-dismiss timer (keyed by payload.id)
+    todos_cleared_timer: Option<(i64, Task<()>)>,
+    // FeedbackBanner state
+    feedback_active: Option<JsObject>,
+    feedback_closed: Option<JsObject>,
+    feedback_phase: FeedbackPhase,
+    feedback_rating: Option<FeedbackRating>,
+    feedback_input: Option<Entity<InputState>>,
+    _feedback_sub: Option<Subscription>,
+    feedback_attach_transcript: bool,
+    feedback_result: Option<FeedbackResult>,
+    feedback_timer: Option<Task<()>>,
+    // TokenExpiringPanel mount timestamp snapshot
+    token_expiring_mounted_at: Option<f64>,
+}
+
+fn current_epoch_ms(override_ms: Option<f64>) -> f64 {
+    override_ms.unwrap_or_else(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs_f64() * 1000.0)
+            .unwrap_or(0.0)
+    })
+}
+
+fn in_feedback_cooldown(this: &Shell) -> bool {
+    let Some(raw) = this.store.get(FEEDBACK_COOLDOWN_KEY) else {
+        return false;
+    };
+    let Ok(last) = raw.parse::<f64>() else {
+        return false;
+    };
+    let now = current_epoch_ms(this.surface_banners.now_ms);
+    last.is_finite() && (now - last) < FEEDBACK_COOLDOWN_MS
+}
+
+fn mark_feedback_cooldown(this: &mut Shell) {
+    let now = current_epoch_ms(this.surface_banners.now_ms) as i64;
+    this.store.set(FEEDBACK_COOLDOWN_KEY, &now.to_string());
+}
+
+fn todos_expanded(this: &Shell) -> bool {
+    match this.store.get(TODOS_EXPANDED_KEY) {
+        None => true,
+        Some(v) => v == "1",
+    }
+}
+
+/// Before each render: sync timers, `titleEditNonce`, feedback survey adoption,
+/// and `TokenExpiringPanel` mount timestamp.
+pub(crate) fn sync_surface_banners(this: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    this.surface_banners.width = window.viewport_size().width;
+    // 1. Focus composer after a committed Enter rename (deferred one frame).
+    if this.surface_banners.recap_pending_focus_composer {
+        this.surface_banners.recap_pending_focus_composer = false;
+        if let Some(c) = this.composer() {
+            let handle = c.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+        }
+    }
+
+    // 2. `session.focusTitle` nonce bump -> open RecapBanner inline editor.
+    let nonce = this.title_edit_nonce();
+    if nonce != this.surface_banners.recap_seen_nonce {
+        this.surface_banners.recap_seen_nonce = nonce;
+        if nonce > 0 && this.chat_tab().is_some() {
+            this.start_recap_edit(window, cx);
+        }
+    }
+
+    let tab = this.chat_tab();
+    let (cleared, survey, has_token_expiring) = tab
+        .as_deref()
+        .and_then(|t| {
+            read_bound(this, t, |s| {
+                (
+                    todos_auto_cleared(&s.todos_auto_cleared),
+                    s.feedback_survey.clone(),
+                    s.token_expiring_nudge.is_some(),
+                )
+            })
+        })
+        .unwrap_or((None, None, false));
+
+    // 3. TodosAutoClearedToast 6s auto-dismiss timer, re-armed per payload.id.
+    match cleared {
+        Some(payload) => {
+            let armed_for = this
+                .surface_banners
+                .todos_cleared_timer
+                .as_ref()
+                .map(|(id, _)| *id);
+            if armed_for != Some(payload.id) {
+                let id = payload.id;
+                let task = cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(TODOS_AUTO_CLEARED_DISMISS_MS))
+                        .await;
+                    this.update(cx, |this, cx| {
+                        let same = this
+                            .chat_tab()
+                            .and_then(|t| {
+                                read_bound(this, &t, |s| todos_auto_cleared(&s.todos_auto_cleared))
+                            })
+                            .flatten()
+                            .is_some_and(|p| p.id == id);
+                        if same {
+                            this.surface_banners.todos_cleared_timer = None;
+                            this.surface_banner_act(SurfaceBannerAct::DismissTodosAutoCleared, cx);
+                        }
+                    })
+                    .ok();
+                });
+                this.surface_banners.todos_cleared_timer = Some((id, task));
+            }
+        }
+        None => {
+            this.surface_banners.todos_cleared_timer = None;
+        }
+    }
+
+    // 4. FeedbackBanner adoption & auto-dismiss timers.
+    let should_adopt = survey.as_ref().is_some_and(|s| {
+        this.surface_banners.feedback_active.as_ref() != Some(s)
+            && this.surface_banners.feedback_closed.as_ref() != Some(s)
+            && !in_feedback_cooldown(this)
+    });
+    if should_adopt {
+        this.surface_banners.feedback_active = survey;
+        this.surface_banners.feedback_phase = FeedbackPhase::Prompt;
+        this.surface_banners.feedback_rating = None;
+        this.surface_banners.feedback_attach_transcript = false;
+        this.surface_banners.feedback_result = None;
+        if let Some(input) = &this.surface_banners.feedback_input {
+            input.update(cx, |i, cx| i.set_value(String::new(), window, cx));
+        }
+        arm_feedback_timer(this, FEEDBACK_AUTO_DISMISS_MS, cx);
+    } else if survey.is_none()
+        && this.surface_banners.feedback_active.is_some()
+        && matches!(
+            this.surface_banners.feedback_phase,
+            FeedbackPhase::Prompt | FeedbackPhase::Submitting
+        )
+    {
+        this.surface_banners.feedback_active = None;
+        this.surface_banners.feedback_timer = None;
+    }
+
+    // Ensure feedback input exists when active in Prompt/Submitting phase.
+    if this.surface_banners.feedback_active.is_some()
+        && matches!(
+            this.surface_banners.feedback_phase,
+            FeedbackPhase::Prompt | FeedbackPhase::Submitting
+        )
+        && this.surface_banners.feedback_input.is_none()
+    {
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Optional: tell us more\u{2026}"));
+        let sub = cx.subscribe_in(
+            &input,
+            window,
+            |this: &mut Shell, _, ev: &InputEvent, _window, cx| {
+                if let InputEvent::PressEnter { shift: false, .. } = ev {
+                    this.submit_feedback_banner(cx);
+                }
+            },
+        );
+        this.surface_banners.feedback_input = Some(input);
+        this.surface_banners._feedback_sub = Some(sub);
+    }
+
+    // 5. TokenExpiringPanel mount timestamp snapshot.
+    if has_token_expiring {
+        if this.surface_banners.token_expiring_mounted_at.is_none() {
+            this.surface_banners.token_expiring_mounted_at =
+                Some(current_epoch_ms(this.surface_banners.now_ms));
+        }
+    } else {
+        this.surface_banners.token_expiring_mounted_at = None;
+    }
+}
+
+fn arm_feedback_timer(this: &mut Shell, ms: u64, cx: &mut Context<Shell>) {
+    let task = cx.spawn(async move |this, cx| {
+        cx.background_executor()
+            .timer(Duration::from_millis(ms))
+            .await;
+        this.update(cx, |this, cx| this.close_feedback_banner(cx))
+            .ok();
+    });
+    this.surface_banners.feedback_timer = Some(task);
+}
+
+/// Handles `ActionResolved` effects from the live chat for `RenameTitle` and
+/// `SubmitFeedback`.
+pub(crate) fn on_action_resolved(this: &mut Shell, effect: &Effect, cx: &mut Context<Shell>) {
+    let Effect::ActionResolved {
+        action,
+        outcome: value,
+    } = effect
+    else {
+        return;
+    };
+    match action {
+        Action::RenameTitle => {
+            let ok = value.get("ok").and_then(Value::as_bool).unwrap_or(false);
+            if ok {
+                this.surface_banners.recap_editing = false;
+                this.surface_banners.recap_save_err = None;
+            } else {
+                let err = value
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Failed to rename")
+                    .to_owned();
+                this.surface_banners.recap_save_err = Some(err);
+                this.surface_banners.recap_pending_focus_composer = false;
+            }
+            cx.notify();
+        }
+        Action::SubmitFeedback => {
+            let res = FeedbackResult {
+                ok: value.get("ok").and_then(Value::as_bool).unwrap_or(false),
+                stored: value
+                    .get("stored")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                forwarded: value
+                    .get("forwarded")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                reason: value
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
+            };
+            this.resolve_feedback_result(res, cx);
+        }
+        _ => {}
+    }
+}
+
+// ── Shell methods ────────────────────────────────────────────────────────────
+
+impl Shell {
+    /// Installs a test sink for surface banner actions (mirrors `set_notice_sink`).
+    pub fn set_surface_banner_sink(&mut self, sink: SurfaceBannerSink) {
+        self.surface_banners.sink = Some(sink);
+    }
+
+    /// Overrides the clock used by `TokenExpiringPanel` and `FeedbackBanner`
+    /// cooldown (tests).
+    pub fn set_surface_banner_clock(&mut self, now_ms: f64) {
+        self.surface_banners.now_ms = Some(now_ms);
+    }
+
+    /// Delivers a `FeedbackResult` directly (tests without a live backend).
+    pub fn resolve_feedback_result(&mut self, res: FeedbackResult, cx: &mut Context<Self>) {
+        let ok = res.ok && res.forwarded;
+        self.surface_banners.feedback_result = Some(res);
+        self.surface_banners.feedback_phase = if ok {
+            FeedbackPhase::Ok
+        } else {
+            FeedbackPhase::Fail
+        };
+        if ok {
+            arm_feedback_timer(self, FEEDBACK_THANKS_LINGER_MS, cx);
+        } else {
+            self.surface_banners.feedback_timer = None;
+        }
+        cx.notify();
+    }
+
+    /// Runs a surface banner action on the sink (tests) or bound live chat.
+    pub fn surface_banner_act(&mut self, act: SurfaceBannerAct, cx: &mut Context<Self>) {
+        if let Some(sink) = &self.surface_banners.sink {
+            if let Some(tab) = self.chat_tab() {
+                sink(&tab, &act);
+            }
+            cx.notify();
+            return;
+        }
+        if let Some(tab) = self.chat_tab()
+            && let Some(chat) = self.chat_for_session(&tab)
+        {
+            match &act {
+                SurfaceBannerAct::CreateNewSession => {
+                    chat.start_fresh();
+                }
+                _ => {
+                    let a = act.clone();
+                    chat.act(move |s, env| a.apply(s, env));
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Opens the inline session title editor in `RecapBanner`.
+    pub fn start_recap_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self
+            .chat_tab()
+            .and_then(|t| read_bound(self, &t, |s| s.session_title.as_str().map(str::to_owned)))
+            .flatten()
+            .unwrap_or_default();
+        let input = match &self.surface_banners.recap_input {
+            Some(e) => {
+                e.update(cx, |e, cx| e.set_value(current, window, cx));
+                e.clone()
+            }
+            None => {
+                let e = cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder(RECAP_PLACEHOLDER)
+                        .default_value(current)
+                });
+                let sub = cx.subscribe_in(
+                    &e,
+                    window,
+                    |this: &mut Self, _, ev: &InputEvent, _window, cx| match ev {
+                        InputEvent::PressEnter { shift: false, .. } => {
+                            this.commit_recap_edit(true, cx);
+                        }
+                        InputEvent::Blur if this.surface_banners.recap_editing => {
+                            this.commit_recap_edit(false, cx);
+                        }
+                        _ => {}
+                    },
+                );
+                self.surface_banners._recap_sub = Some(sub);
+                self.surface_banners.recap_input = Some(e.clone());
+                e
+            }
+        };
+        self.surface_banners.recap_editing = true;
+        self.surface_banners.recap_save_err = None;
+        input.update(cx, |e, cx| e.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Cancels the inline title editor (`Escape`).
+    pub fn cancel_recap_edit(&mut self, cx: &mut Context<Self>) {
+        self.surface_banners.recap_editing = false;
+        self.surface_banners.recap_save_err = None;
+        self.surface_banners.recap_pending_focus_composer = false;
+        cx.notify();
+    }
+
+    /// Commits the inline title editor (`Enter` or blur).
+    pub fn commit_recap_edit(&mut self, focus_composer: bool, cx: &mut Context<Self>) {
+        let draft = self
+            .surface_banners
+            .recap_input
+            .as_ref()
+            .map(|i| i.read(cx).value().to_string())
+            .unwrap_or_default();
+        let trimmed: String = draft.trim().chars().take(120).collect();
+        let current = self
+            .chat_tab()
+            .and_then(|t| read_bound(self, &t, |s| s.session_title.as_str().map(str::to_owned)))
+            .flatten()
+            .unwrap_or_default();
+        if trimmed.is_empty() || trimmed == current {
+            self.surface_banners.recap_editing = false;
+            self.surface_banners.recap_save_err = None;
+            if focus_composer {
+                self.surface_banners.recap_pending_focus_composer = true;
+            }
+            cx.notify();
+            return;
+        }
+        self.surface_banners.recap_editing = false;
+        self.surface_banners.recap_save_err = None;
+        if focus_composer {
+            self.surface_banners.recap_pending_focus_composer = true;
+        }
+        self.surface_banner_act(SurfaceBannerAct::RenameTitle(trimmed), cx);
+    }
+
+    /// Whether `RecapBanner` is currently in inline edit mode.
+    pub fn recap_editing(&self) -> bool {
+        self.surface_banners.recap_editing
+    }
+
+    /// Sets the `RecapBanner` input draft (tests).
+    pub fn set_recap_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(e) = &self.surface_banners.recap_input {
+            let t = text.to_owned();
+            e.update(cx, |e, cx| e.set_value(t, window, cx));
+        }
+    }
+
+    /// Sets `claudius.goalBannerHidden` in the store (and syncs `goal_view` if
+    /// mounted).
+    pub fn set_goal_banner_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        self.store.set(
+            claudius_panels::goal::GOAL_HIDDEN_KEY,
+            if hidden { "1" } else { "0" },
+        );
+        if let Some(g) = self.goal_view() {
+            g.update(cx, |g, cx| g.set_hidden(hidden, cx));
+        }
+        cx.notify();
+    }
+
+    /// Click on `RecapBanner`'s "show goal" button: un-hides the goal banner
+    /// and opens its inline editor immediately.
+    pub fn show_goal_from_recap(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.store.set(claudius_panels::goal::GOAL_HIDDEN_KEY, "0");
+        if let Some(g) = self.goal_view() {
+            g.update(cx, |g, cx| {
+                g.set_hidden(false, cx);
+                g.open_editor(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// Toggles `TodosBanner` expanded/collapsed state in `localStorage`.
+    pub fn toggle_todos_banner(&mut self, cx: &mut Context<Self>) {
+        let next = !todos_expanded(self);
+        self.store
+            .set(TODOS_EXPANDED_KEY, if next { "1" } else { "0" });
+        cx.notify();
+    }
+
+    /// Toggles the `FeedbackBanner` rating (`up` / `down`).
+    pub fn toggle_feedback_rating(&mut self, rating: FeedbackRating, cx: &mut Context<Self>) {
+        if self.surface_banners.feedback_phase == FeedbackPhase::Submitting {
+            return;
+        }
+        self.surface_banners.feedback_rating =
+            if self.surface_banners.feedback_rating == Some(rating) {
+                None
+            } else {
+                Some(rating)
+            };
+        cx.notify();
+    }
+
+    /// Toggles `FeedbackBanner`'s "Transcript" attachment switch.
+    pub fn toggle_feedback_transcript(&mut self, cx: &mut Context<Self>) {
+        if self.surface_banners.feedback_phase == FeedbackPhase::Submitting {
+            return;
+        }
+        self.surface_banners.feedback_attach_transcript =
+            !self.surface_banners.feedback_attach_transcript;
+        cx.notify();
+    }
+
+    /// Submits `FeedbackBanner` if a rating or non-empty comment is present.
+    pub fn submit_feedback_banner(&mut self, cx: &mut Context<Self>) {
+        if self.surface_banners.feedback_phase != FeedbackPhase::Prompt {
+            return;
+        }
+        let comment = self
+            .surface_banners
+            .feedback_input
+            .as_ref()
+            .map(|i| i.read(cx).value().trim().to_owned())
+            .unwrap_or_default();
+        let rating = self
+            .surface_banners
+            .feedback_rating
+            .map(|r| r.as_str().to_owned());
+        if rating.is_none() && comment.is_empty() {
+            return;
+        }
+        let attach_transcript = self.surface_banners.feedback_attach_transcript;
+        self.surface_banners.feedback_phase = FeedbackPhase::Submitting;
+        self.surface_banners.feedback_timer = None;
+        self.surface_banner_act(
+            SurfaceBannerAct::SubmitFeedback {
+                rating,
+                comment,
+                attach_transcript,
+            },
+            cx,
+        );
+    }
+
+    /// Closes `FeedbackBanner`, records the 7-day cooldown, and dismisses the
+    /// survey in `ChatState`.
+    pub fn close_feedback_banner(&mut self, cx: &mut Context<Self>) {
+        mark_feedback_cooldown(self);
+        self.surface_banners.feedback_closed = self.surface_banners.feedback_active.take();
+        self.surface_banners.feedback_timer = None;
+        self.surface_banner_act(SurfaceBannerAct::DismissFeedback, cx);
+    }
+
+    /// `LongContextCreditsPanel` "Switch model": dismisses the nudge and
+    /// prefills the composer with `"/model "`.
+    pub fn switch_model_from_long_context(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.surface_banner_act(SurfaceBannerAct::DismissLongContextCredits, cx);
+        if let Some(c) = self.composer() {
+            c.update(cx, |c, cx| c.inject("/model ", window, cx));
+        }
+        cx.notify();
+    }
+
+    /// `LongContextCreditsPanel` "Restart": reloads the current chat route.
+    pub fn restart_from_long_context(&mut self, cx: &mut Context<Self>) {
+        self.surface_banner_act(SurfaceBannerAct::DismissLongContextCredits, cx);
+        let path = self.state.route().path();
+        self.open_url(&path, cx);
+    }
+}
+
+// ── Helper styling ───────────────────────────────────────────────────────────
+
+fn step_alpha(name: &str, pct: f32) -> Hsla {
+    Hsla {
+        a: pct,
+        ..Colors::step(name)
+    }
+}
+
+fn chat_col(this: &Shell) -> Pixels {
+    let (col, _) = density::chat_column(this.surface_banners.width, this.chat_size());
+    col
+}
+
+// ── Rendered elements (in ChatSurface.tsx order) ─────────────────────────────
+
+/// `LoadingBar` (`ChatSurface.tsx:2515`). Always reserves 3px height so the
+/// layout doesn't jump as turns start/stop.
+pub(crate) fn loading_bar_el(this: &Shell, tab: &str) -> AnyElement {
+    let state = read_bound(this, tab, |s| {
+        loading_bar_state(s.ready, s.pending, s.replaying)
+    })
+    .unwrap_or(LoadingBarState { active: false });
+    let c = Colors::of(this.theme);
+    let mut bar = div()
+        .id("loading-bar")
+        .debug_selector(|| "loading-bar".into())
+        .role(A11yRole::ProgressIndicator)
+        .relative()
+        .flex_none()
+        .h(px(3.))
+        .w_full()
+        .overflow_hidden()
+        .when(state.active, |d| {
+            d.bg(c.alpha(c.accent, 10.)).child(
+                div()
+                    .debug_selector(|| "loading-bar-indicator".into())
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left_0()
+                    .w(relative(0.25))
+                    .rounded_full()
+                    .bg(c.accent),
+            )
+        });
+    if state.active {
+        bar = bar.aria_label("Claude is working");
+    }
+    bar.a11y_busy(state.active).into_any_element()
+}
+
+/// `session-header` (`ChatSurface.tsx:2527-2568`): `RecapBanner` + `GoalBanner`
+/// sharing one border and background, hidden in Zen mode.
+pub(crate) fn session_header_el(
+    this: &Shell,
+    tab: &str,
+    goal_el: Option<AnyElement>,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    if this.state.effective_focus() == FocusLevel::Zen {
+        return None;
+    }
+    let (session_id, title, has_goal) = read_bound(this, tab, |s| {
+        let sid = s.session_id.clone().filter(|id| !id.is_empty());
+        let title = s
+            .session_title
+            .as_str()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned);
+        (sid, title, s.goal.is_some())
+    })?;
+    let _sid = session_id.or_else(|| Some(tab.to_owned()))?;
+    let goal_hidden = this
+        .goal_view()
+        .map(|g| g.read(cx).hidden())
+        .unwrap_or_else(|| this.store.get(claudius_panels::goal::GOAL_HIDDEN_KEY) == Some("1"));
+    let goal_row_below = has_goal || !goal_hidden;
+    let show_goal = !has_goal && goal_hidden;
+
+    let c = Colors::of(this.theme);
+    let col = chat_col(this);
+    let rename_shortcut = shortcuts::active(cx)
+        .resolve("session.focusTitle")
+        .map(|b| shortcuts::format_binding(b, cfg!(target_os = "macos")));
+    let shortcut_suffix = rename_shortcut
+        .as_deref()
+        .map(|s| format!(" ({s})"))
+        .unwrap_or_default();
+    let has_title = title.is_some();
+    let editing = this.surface_banners.recap_editing;
+
+    let mut inner = div()
+        .mx_auto()
+        .w_full()
+        .max_w(col)
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(16.))
+        .text_size(px(12.))
+        .when(goal_row_below, |d| d.pt(px(8.)).pb(px(2.)))
+        .when(!goal_row_below, |d| d.py(px(8.)))
+        .child(
+            div()
+                .id("recap-banner-icon")
+                .debug_selector(|| "recap-banner-icon".into())
+                .flex()
+                .flex_none()
+                .child(icon(IconName::ScrollText, 14., c.muted))
+                .tooltip(tooltip(format!("Rename session{shortcut_suffix}"))),
+        );
+
+    if editing {
+        if let Some(input) = &this.surface_banners.recap_input {
+            let err_border = this.surface_banners.recap_save_err.is_some();
+            inner = inner.child(
+                div()
+                    .debug_selector(|| "recap-title-input".into())
+                    .min_w_0()
+                    .flex_1()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(if err_border {
+                        step_alpha("red-500", 0.6)
+                    } else {
+                        c.alpha(c.accent, 60.)
+                    })
+                    .bg(c.panel)
+                    .child(Input::new(input).small().cleanable(false)),
+            );
+        }
+        if let Some(err) = &this.surface_banners.recap_save_err {
+            inner = inner.child(
+                div()
+                    .debug_selector(|| "recap-title-error".into())
+                    .flex_none()
+                    .text_size(px(10.))
+                    .text_color(Colors::step("red-300"))
+                    .child(err.clone()),
+            );
+        }
+    } else {
+        let display_title = title
+            .clone()
+            .unwrap_or_else(|| RECAP_PLACEHOLDER.to_owned());
+        let title_tip = format!(
+            "{}{shortcut_suffix}",
+            if has_title {
+                "Click to rename"
+            } else {
+                "Click to name this session"
+            }
+        );
+        let rename_label = if has_title {
+            "Rename session"
+        } else {
+            "Name this session"
+        };
+        inner = inner
+            .child(
+                div()
+                    .id("recap-banner-button")
+                    .pressable(A11yRole::Button, display_title.clone(), c.accent)
+                    .debug_selector(|| "recap-banner-button".into())
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .cursor_text()
+                    .text_color(if has_title {
+                        c.alpha(c.foreground, 90.)
+                    } else {
+                        c.muted
+                    })
+                    .when(!has_title, |d| d.italic())
+                    .tooltip(tooltip(title_tip))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.start_recap_edit(window, cx);
+                    }))
+                    .child(
+                        div()
+                            .debug_selector(|| "recap-banner-title".into())
+                            .truncate()
+                            .child(display_title),
+                    )
+                    .a11y(),
+            )
+            .child(
+                div()
+                    .id("recap-rename-button")
+                    .pressable(A11yRole::Button, rename_label, c.accent)
+                    .debug_selector(|| "recap-rename-button".into())
+                    .flex_none()
+                    .rounded(px(4.))
+                    .p(px(2.))
+                    .text_color(c.muted)
+                    .hover({
+                        let bg = c.panel;
+                        move |d| d.bg(bg)
+                    })
+                    .cursor_pointer()
+                    .tooltip(tooltip(format!("{rename_label}{shortcut_suffix}")))
+                    .child(icon(IconName::Pencil, 12., c.muted))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.start_recap_edit(window, cx);
+                    }))
+                    .a11y(),
+            );
+        if let Some(chord) = rename_shortcut {
+            inner = inner.child(
+                div()
+                    .debug_selector(|| "recap-rename-shortcut".into())
+                    .flex_none()
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(c.border)
+                    .bg(c.panel_2)
+                    .px(px(4.))
+                    .py(px(2.))
+                    .font_family(fonts::MONO)
+                    .text_size(px(10.))
+                    .text_color(c.muted)
+                    .child(chord),
+            );
+        }
+        if show_goal {
+            inner = inner.child(
+                div()
+                    .id("recap-show-goal")
+                    .pressable(A11yRole::Button, "Set a session goal", c.accent)
+                    .debug_selector(|| "recap-show-goal".into())
+                    .flex_none()
+                    .rounded(px(4.))
+                    .p(px(2.))
+                    .hover({
+                        let bg = c.panel;
+                        move |d| d.bg(bg)
+                    })
+                    .cursor_pointer()
+                    .tooltip(tooltip("Set a session goal".into()))
+                    .child(icon(IconName::Target, 12., c.muted))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.show_goal_from_recap(window, cx);
+                    }))
+                    .a11y(),
+            );
+        }
+    }
+
+    let recap = div().debug_selector(|| "recap-banner".into()).child(inner);
+
+    Some(
+        div()
+            .debug_selector(|| "session-header".into())
+            .flex_none()
+            .border_b_1()
+            .border_color(c.border)
+            .bg(c.alpha(c.panel_2, 40.))
+            .child(recap)
+            .children(goal_el)
+            .into_any_element(),
+    )
+}
+
+/// 3. `TodosAutoClearedToast` (`ChatSurface.tsx:2569`).
+pub(crate) fn todos_auto_cleared_el(
+    this: &Shell,
+    tab: &str,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    let payload = read_bound(this, tab, |s| todos_auto_cleared(&s.todos_auto_cleared))??;
+    let c = Colors::of(this.theme);
+    let col = chat_col(this);
+    let headline = payload.headline();
+    let (ic, tone_text, tone_border, tone_bg) = match payload.reason {
+        TodosAutoClearedReason::Completed => (
+            IconName::CircleCheck,
+            Colors::step("emerald-300"),
+            step_alpha("emerald-500", 0.3),
+            step_alpha("emerald-500", 0.05),
+        ),
+        TodosAutoClearedReason::Stale => (
+            IconName::Clock,
+            Colors::step("amber-300"),
+            step_alpha("amber-500", 0.3),
+            step_alpha("amber-500", 0.05),
+        ),
+    };
+    Some(
+        div()
+            .id("todos-auto-cleared-toast")
+            .debug_selector(|| "todos-auto-cleared-toast".into())
+            .role(A11yRole::Status)
+            .aria_value(headline.clone())
+            .flex_none()
+            .border_b_1()
+            .border_color(c.border)
+            .bg(c.alpha(c.panel_2, 40.))
+            .child(
+                div()
+                    .mx_auto()
+                    .w_full()
+                    .max_w(col)
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .border_l_2()
+                    .border_color(tone_border)
+                    .bg(tone_bg)
+                    .px(px(16.))
+                    .py(px(6.))
+                    .text_size(px(12.))
+                    .text_color(tone_text)
+                    .child(icon(ic, 14., tone_text))
+                    .child(div().flex_1().min_w_0().truncate().child(headline))
+                    .child(
+                        div()
+                            .id("todos-auto-cleared-dismiss")
+                            .pressable(A11yRole::Button, "Dismiss notification", c.accent)
+                            .debug_selector(|| "todos-auto-cleared-dismiss".into())
+                            .flex_none()
+                            .rounded(px(4.))
+                            .p(px(2.))
+                            .hover({
+                                let bg = c.panel;
+                                move |d| d.bg(bg)
+                            })
+                            .cursor_pointer()
+                            .child(icon(IconName::X, 12., c.muted))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.surface_banner_act(
+                                    SurfaceBannerAct::DismissTodosAutoCleared,
+                                    cx,
+                                );
+                            }))
+                            .a11y(),
+                    ),
+            )
+            .a11y_live(Live::Polite)
+            .into_any_element(),
+    )
+}
+
+/// 4. `TodosBanner` (`ChatSurface.tsx:2573`).
+pub(crate) fn todos_banner_el(
+    this: &Shell,
+    tab: &str,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    let (todos, summary) = read_bound(this, tab, |s| {
+        let sum = todos_summary(&s.latest_todos, &s.todos_stale)?;
+        Some((s.latest_todos.clone(), sum))
+    })??;
+    let c = Colors::of(this.theme);
+    let col = chat_col(this);
+    let expanded = todos_expanded(this);
+    let toggle_label = if expanded {
+        "Collapse todos"
+    } else {
+        "Expand todos"
+    };
+    let progress = format!("{}/{}", summary.done, summary.total);
+
+    let mut toggle_btn = div()
+        .id("todos-banner-toggle")
+        .pressable(A11yRole::Button, toggle_label, c.accent)
+        .disclosure(expanded)
+        .debug_selector(|| "todos-banner-toggle".into())
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .items_center()
+        .gap(px(8.))
+        .cursor_pointer()
+        .tooltip(tooltip(toggle_label.into()))
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_todos_banner(cx)))
+        .child(
+            div()
+                .debug_selector(|| "todos-banner-progress".into())
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(c.foreground)
+                .child(progress),
+        );
+
+    if summary.stale {
+        toggle_btn = toggle_btn.child(
+            div()
+                .debug_selector(|| "todos-banner-stale".into())
+                .flex_none()
+                .rounded(px(2.))
+                .border_1()
+                .border_color(step_alpha("amber-400", 0.4))
+                .bg(step_alpha("amber-400", 0.1))
+                .px(px(4.))
+                .text_size(px(10.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(Colors::step("amber-300"))
+                .child("STALE"),
+        );
+    }
+
+    if let Some(active_text) = &summary.active_text {
+        toggle_btn = toggle_btn.child(
+            div()
+                .debug_selector(|| "todos-banner-active".into())
+                .flex()
+                .min_w_0()
+                .items_center()
+                .gap(px(4.))
+                .text_color(c.muted)
+                .child(icon(IconName::LoaderCircle, 12., Colors::step("sky-300")))
+                .child(div().min_w_0().truncate().child(active_text.clone())),
+        );
+    } else {
+        let rest = if summary.done == summary.total {
+            "All done".to_owned()
+        } else {
+            format!("{} remaining", summary.total - summary.done)
+        };
+        toggle_btn = toggle_btn.child(div().text_color(c.muted).child(rest));
+    }
+
+    let header = div()
+        .mx_auto()
+        .w_full()
+        .max_w(col)
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(16.))
+        .py(px(6.))
+        .text_size(px(12.))
+        .child(icon(IconName::ListChecks, 14., c.accent))
+        .child(toggle_btn.a11y())
+        .child(
+            div()
+                .id("todos-banner-chevron")
+                .pressable(A11yRole::Button, toggle_label, c.accent)
+                .debug_selector(|| "todos-banner-chevron".into())
+                .flex_none()
+                .rounded(px(4.))
+                .p(px(2.))
+                .hover({
+                    let bg = c.panel;
+                    move |d| d.bg(bg)
+                })
+                .cursor_pointer()
+                .child(icon(
+                    if expanded {
+                        IconName::ChevronUp
+                    } else {
+                        IconName::ChevronDown
+                    },
+                    12.,
+                    c.muted,
+                ))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_todos_banner(cx)))
+                .a11y(),
+        )
+        .child(
+            div()
+                .id("todos-banner-clear")
+                .pressable(A11yRole::Button, "Clear todos for this session", c.accent)
+                .debug_selector(|| "todos-banner-clear".into())
+                .flex_none()
+                .rounded(px(4.))
+                .px(px(4.))
+                .text_size(px(10.))
+                .text_color(c.muted)
+                .hover({
+                    let bg = c.panel;
+                    move |d| d.bg(bg)
+                })
+                .cursor_pointer()
+                .tooltip(tooltip(
+                    "Clear this list \u{2014} the agent will start fresh next time it tracks todos"
+                        .into(),
+                ))
+                .child("Clear")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.surface_banner_act(SurfaceBannerAct::ClearTodos, cx);
+                }))
+                .a11y(),
+        );
+
+    let mut root = div()
+        .debug_selector(|| "todos-banner".into())
+        .flex_none()
+        .border_b_1()
+        .border_color(c.border)
+        .bg(c.alpha(c.panel_2, 40.))
+        .when(summary.stale, |d| d.opacity(0.6))
+        .child(header);
+
+    if expanded {
+        let mut list = div()
+            .debug_selector(|| "todos-banner-list".into())
+            .mx_auto()
+            .w_full()
+            .max_w(col)
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .px(px(16.))
+            .pb(px(8.));
+
+        for t in todos {
+            let status_str = t.status.as_str();
+            let (ic, ic_color) = match status_str {
+                "in_progress" => (IconName::LoaderCircle, Colors::step("sky-300")),
+                "completed" => (IconName::CircleCheck, Colors::step("emerald-300")),
+                _ => (IconName::Circle, c.muted),
+            };
+            let completed = status_str == "completed";
+            let text = if status_str == "in_progress" {
+                t.active_form
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&t.content)
+                    .to_owned()
+            } else {
+                t.content.clone()
+            };
+            let toggle_id = format!("todos-banner-toggle-{}", t.id);
+            let delete_id = format!("todos-banner-delete-{}", t.id);
+            let row_sel = format!("todos-banner-item-{status_str}");
+            let item_id_toggle = t.id.clone();
+            let item_id_delete = t.id.clone();
+            let next_action = if completed { "reopen" } else { "complete" };
+            let toggle_item_label = if completed {
+                "Reopen item"
+            } else {
+                "Mark item done"
+            };
+            let toggle_item_tip = if completed {
+                "Reopen \u{2014} mark not done"
+            } else {
+                "Mark done"
+            };
+
+            list = list.child(
+                div()
+                    .debug_selector(move || row_sel.clone())
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(11.))
+                    .child(
+                        div()
+                            .id(gpui_kit::SharedString::from(toggle_id.clone()))
+                            .pressable(A11yRole::Button, toggle_item_label, c.accent)
+                            .debug_selector(move || toggle_id.clone())
+                            .flex_none()
+                            .rounded(px(2.))
+                            .cursor_pointer()
+                            .tooltip(tooltip(toggle_item_tip.into()))
+                            .child(icon(ic, 12., ic_color))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.surface_banner_act(
+                                    SurfaceBannerAct::UpdateTodoItem {
+                                        item_id: item_id_toggle.clone(),
+                                        action: next_action.to_owned(),
+                                    },
+                                    cx,
+                                );
+                            }))
+                            .a11y(),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .text_color(c.foreground)
+                            .when(completed, |d| d.line_through().opacity(0.6))
+                            .child(text),
+                    )
+                    .child(
+                        div()
+                            .id(gpui_kit::SharedString::from(delete_id.clone()))
+                            .pressable(A11yRole::Button, "Delete item", c.accent)
+                            .debug_selector(move || delete_id.clone())
+                            .flex_none()
+                            .rounded(px(2.))
+                            .p(px(2.))
+                            .hover({
+                                let bg = c.panel;
+                                move |d| d.bg(bg)
+                            })
+                            .cursor_pointer()
+                            .tooltip(tooltip("Delete this item from the list".into()))
+                            .child(icon(IconName::X, 12., c.muted))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.surface_banner_act(
+                                    SurfaceBannerAct::UpdateTodoItem {
+                                        item_id: item_id_delete.clone(),
+                                        action: "delete".to_owned(),
+                                    },
+                                    cx,
+                                );
+                            }))
+                            .a11y(),
+                    ),
+            );
+        }
+        root = root.child(list);
+    }
+
+    Some(root.into_any_element())
+}
+
+/// 5. `FeedbackBanner` (`ChatSurface.tsx:2593`).
+pub(crate) fn feedback_banner_el(this: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    this.surface_banners.feedback_active.as_ref()?;
+    let c = Colors::of(this.theme);
+    let phase = this.surface_banners.feedback_phase;
+
+    match phase {
+        FeedbackPhase::Ok => Some(
+            div()
+                .id("feedback-banner")
+                .debug_selector(|| "feedback-banner".into())
+                .role(A11yRole::Status)
+                .aria_value("Thanks for the feedback!")
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_b_1()
+                .border_color(step_alpha("emerald-500", 0.4))
+                .bg(step_alpha("emerald-500", 0.1))
+                .px(px(16.))
+                .py(px(6.))
+                .text_size(px(12.))
+                .child(icon(IconName::Check, 14., Colors::step("emerald-400")))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(c.foreground)
+                        .child("Thanks for the feedback!"),
+                )
+                .child(
+                    div()
+                        .text_color(c.muted)
+                        .child("\u{2014} sent to Anthropic."),
+                )
+                .child(
+                    div()
+                        .id("feedback-dismiss")
+                        .pressable(A11yRole::Button, "Dismiss", c.accent)
+                        .debug_selector(|| "feedback-dismiss".into())
+                        .ml_auto()
+                        .flex_none()
+                        .rounded(px(4.))
+                        .p(px(2.))
+                        .hover(|d| d.bg(step_alpha("emerald-500", 0.2)))
+                        .cursor_pointer()
+                        .child(icon(IconName::X, 14., c.muted))
+                        .on_click(cx.listener(|this, _, _, cx| this.close_feedback_banner(cx)))
+                        .a11y(),
+                )
+                .a11y_live(Live::Polite)
+                .into_any_element(),
+        ),
+        FeedbackPhase::Fail => {
+            let res = this.surface_banners.feedback_result.as_ref();
+            let saved_locally = res.is_some_and(|r| r.stored);
+            let refusal = res.and_then(|r| r.reason.clone());
+            let announcement = match &refusal {
+                Some(r) => format!(
+                    "{} {r}",
+                    if saved_locally {
+                        "Saved locally \u{2014} not sent:"
+                    } else {
+                        "Feedback not sent:"
+                    }
+                ),
+                None => {
+                    if saved_locally {
+                        "Saved \u{2014} but couldn't reach Anthropic".into()
+                    } else {
+                        "Couldn't submit your feedback".into()
+                    }
+                }
+            };
+            let mut row = div()
+                .id("feedback-banner-fail")
+                .debug_selector(|| "feedback-banner-fail".into())
+                .role(A11yRole::Status)
+                .aria_value(announcement)
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_b_1()
+                .border_color(step_alpha("amber-500", 0.4))
+                .bg(step_alpha("amber-500", 0.1))
+                .px(px(16.))
+                .py(px(6.))
+                .text_size(px(12.))
+                .child(icon(
+                    IconName::TriangleAlert,
+                    14.,
+                    Colors::step("amber-400"),
+                ));
+
+            if let Some(reason) = refusal {
+                row = row
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(c.foreground)
+                            .child(if saved_locally {
+                                "Saved locally \u{2014} not sent:"
+                            } else {
+                                "Feedback not sent:"
+                            }),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "feedback-refusal-reason".into())
+                            .min_w_0()
+                            .truncate()
+                            .text_color(c.foreground)
+                            .child(reason),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(c.muted)
+                            .child("To report a bug:"),
+                    );
+            } else {
+                row = row
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(c.foreground)
+                            .child(if saved_locally {
+                                "Saved \u{2014} but couldn't reach Anthropic"
+                            } else {
+                                "Couldn't submit your feedback"
+                            }),
+                    )
+                    .child(div().text_color(c.muted).child(if saved_locally {
+                        "kept a local copy. You can also share it directly:"
+                    } else {
+                        "you can still share it directly:"
+                    }));
+            }
+
+            Some(
+                row.child(
+                    div()
+                        .id("feedback-open-issue")
+                        .pressable(A11yRole::Link, "Open an issue", c.accent)
+                        .debug_selector(|| "feedback-open-issue".into())
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(4.))
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(step_alpha("amber-500", 0.4))
+                        .bg(step_alpha("amber-500", 0.15))
+                        .px(px(8.))
+                        .py(px(2.))
+                        .text_color(c.foreground)
+                        .hover(|d| d.bg(step_alpha("amber-500", 0.25)))
+                        .cursor_pointer()
+                        .child("Open an issue")
+                        .child(icon(IconName::ExternalLink, 12., c.foreground))
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            crate::link_target::open(FEEDBACK_FALLBACK_URL, cx);
+                        }))
+                        .a11y(),
+                )
+                .child(
+                    div()
+                        .id("feedback-dismiss")
+                        .pressable(A11yRole::Button, "Dismiss", c.accent)
+                        .debug_selector(|| "feedback-dismiss".into())
+                        .ml_auto()
+                        .flex_none()
+                        .rounded(px(4.))
+                        .p(px(2.))
+                        .hover(|d| d.bg(step_alpha("amber-500", 0.2)))
+                        .cursor_pointer()
+                        .child(icon(IconName::X, 14., c.muted))
+                        .on_click(cx.listener(|this, _, _, cx| this.close_feedback_banner(cx)))
+                        .a11y(),
+                )
+                .a11y_live(Live::Polite)
+                .into_any_element(),
+            )
+        }
+        FeedbackPhase::Prompt | FeedbackPhase::Submitting => {
+            let submitting = phase == FeedbackPhase::Submitting;
+            let rating = this.surface_banners.feedback_rating;
+            let attach = this.surface_banners.feedback_attach_transcript;
+            let has_comment = this
+                .surface_banners
+                .feedback_input
+                .as_ref()
+                .is_some_and(|i| !i.read(cx).value().trim().is_empty());
+            let can_send = !submitting && (rating.is_some() || has_comment);
+
+            let mut row = div()
+                .id("feedback-banner")
+                .debug_selector(|| "feedback-banner".into())
+                .role(A11yRole::Status)
+                .aria_value("How's Claude doing?")
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_b_1()
+                .border_color(c.alpha(c.accent, 40.))
+                .bg(c.alpha(c.accent, 10.))
+                .px(px(16.))
+                .py(px(6.))
+                .text_size(px(12.))
+                .text_color(c.foreground)
+                .child(icon(IconName::MessageSquareHeart, 14., c.accent))
+                .child(
+                    div()
+                        .flex_none()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("How's Claude doing?"),
+                )
+                .child(
+                    div()
+                        .id("feedback-thumbs-up")
+                        .pressable(A11yRole::Button, "Thumbs up", c.accent)
+                        .toggle(rating == Some(FeedbackRating::Up))
+                        .debug_selector(|| "feedback-thumbs-up".into())
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(if rating == Some(FeedbackRating::Up) {
+                            step_alpha("emerald-500", 0.6)
+                        } else {
+                            c.alpha(c.accent, 40.)
+                        })
+                        .bg(if rating == Some(FeedbackRating::Up) {
+                            step_alpha("emerald-500", 0.2)
+                        } else {
+                            c.alpha(c.accent, 15.)
+                        })
+                        .px(px(6.))
+                        .py(px(2.))
+                        .cursor_pointer()
+                        .child(icon(
+                            IconName::ThumbsUp,
+                            12.,
+                            if rating == Some(FeedbackRating::Up) {
+                                Colors::step("emerald-300")
+                            } else {
+                                c.foreground
+                            },
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_feedback_rating(FeedbackRating::Up, cx);
+                        }))
+                        .a11y_disabled(submitting),
+                )
+                .child(
+                    div()
+                        .id("feedback-thumbs-down")
+                        .pressable(A11yRole::Button, "Thumbs down", c.accent)
+                        .toggle(rating == Some(FeedbackRating::Down))
+                        .debug_selector(|| "feedback-thumbs-down".into())
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(if rating == Some(FeedbackRating::Down) {
+                            step_alpha("red-500", 0.6)
+                        } else {
+                            c.alpha(c.accent, 40.)
+                        })
+                        .bg(if rating == Some(FeedbackRating::Down) {
+                            step_alpha("red-500", 0.2)
+                        } else {
+                            c.alpha(c.accent, 15.)
+                        })
+                        .px(px(6.))
+                        .py(px(2.))
+                        .cursor_pointer()
+                        .child(icon(
+                            IconName::ThumbsDown,
+                            12.,
+                            if rating == Some(FeedbackRating::Down) {
+                                Colors::step("red-300")
+                            } else {
+                                c.foreground
+                            },
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_feedback_rating(FeedbackRating::Down, cx);
+                        }))
+                        .a11y_disabled(submitting),
+                );
+
+            if let Some(input) = &this.surface_banners.feedback_input {
+                row = row.child(
+                    div()
+                        .debug_selector(|| "feedback-comment-input".into())
+                        .min_w_0()
+                        .flex_1()
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(c.alpha(c.accent, 30.))
+                        .child(Input::new(input).small().cleanable(false)),
+                );
+            }
+
+            Some(
+                row.child(
+                    div()
+                        .id("feedback-attach-transcript")
+                        .pressable(A11yRole::Button, "Transcript", c.accent)
+                        .toggle(attach)
+                        .debug_selector(|| "feedback-attach-transcript".into())
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(4.))
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(if attach {
+                            c.alpha(c.accent, 60.)
+                        } else {
+                            c.alpha(c.accent, 40.)
+                        })
+                        .bg(if attach {
+                            c.alpha(c.accent, 25.)
+                        } else {
+                            c.alpha(c.accent, 15.)
+                        })
+                        .px(px(6.))
+                        .py(px(2.))
+                        .text_color(if attach { c.accent } else { c.muted })
+                        .cursor_pointer()
+                        .tooltip(tooltip(
+                            "Share this session's transcript (including model settings) with your feedback"
+                                .into(),
+                        ))
+                        .child(icon(
+                            IconName::FileText,
+                            12.,
+                            if attach { c.accent } else { c.muted },
+                        ))
+                        .child("Transcript")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_feedback_transcript(cx);
+                        }))
+                        .a11y_disabled(submitting),
+                )
+                .child(
+                    div()
+                        .id("feedback-send")
+                        .pressable(A11yRole::Button, "Send", c.accent)
+                        .debug_selector(|| "feedback-send".into())
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(4.))
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(c.alpha(c.accent, 40.))
+                        .bg(c.alpha(c.accent, 15.))
+                        .px(px(8.))
+                        .py(px(2.))
+                        .when(!can_send, |d| d.opacity(0.5))
+                        .cursor_pointer()
+                        .child(icon(
+                            if submitting {
+                                IconName::LoaderCircle
+                            } else {
+                                IconName::Send
+                            },
+                            12.,
+                            c.foreground,
+                        ))
+                        .child("Send")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.submit_feedback_banner(cx);
+                        }))
+                        .a11y_disabled(!can_send),
+                )
+                .child(
+                    div()
+                        .id("feedback-dismiss")
+                        .pressable(A11yRole::Button, "Dismiss", c.accent)
+                        .debug_selector(|| "feedback-dismiss".into())
+                        .flex_none()
+                        .rounded(px(4.))
+                        .p(px(2.))
+                        .hover({
+                            let bg = c.alpha(c.accent, 20.);
+                            move |d| d.bg(bg)
+                        })
+                        .cursor_pointer()
+                        .child(icon(IconName::X, 14., c.muted))
+                        .on_click(cx.listener(|this, _, _, cx| this.close_feedback_banner(cx)))
+                        .a11y(),
+                )
+                .a11y_live(Live::Polite)
+                .into_any_element(),
+            )
+        }
+    }
+}
+
+/// 6. `OpusOverloadNudgePanel` (`ChatSurface.tsx:2598`).
+pub(crate) fn opus_overload_el(
+    this: &Shell,
+    tab: &str,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    let shown = read_bound(this, tab, |s| s.opus_overload_nudge.is_some())?;
+    if !shown {
+        return None;
+    }
+    let c = Colors::of(this.theme);
+    let col = chat_col(this);
+    let msg = "Opus is experiencing high load \u{2014} use /model to switch to Sonnet.";
+    Some(
+        div()
+            .id("opus-overload-nudge")
+            .debug_selector(|| "opus-overload-nudge".into())
+            .role(A11yRole::Status)
+            .aria_value(msg)
+            .flex_none()
+            .border_t_1()
+            .border_b_1()
+            .border_color(step_alpha("amber-500", 0.4))
+            .bg(step_alpha("amber-500", 0.1))
+            .px(px(16.))
+            .py(px(6.))
+            .text_size(px(12.))
+            .text_color(Colors::step("amber-100"))
+            .child(
+                div()
+                    .mx_auto()
+                    .w_full()
+                    .max_w(col)
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon(
+                        IconName::TriangleAlert,
+                        14.,
+                        Colors::step("amber-400"),
+                    ))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(4.))
+                            .child("Opus is experiencing high load \u{2014} use")
+                            .child(
+                                div()
+                                    .rounded(px(4.))
+                                    .bg(step_alpha("amber-500", 0.15))
+                                    .px(px(4.))
+                                    .font_family(fonts::MONO)
+                                    .text_size(px(11.))
+                                    .child("/model"),
+                            )
+                            .child("to switch to Sonnet."),
+                    )
+                    .child(
+                        div()
+                            .id("opus-overload-switch-sonnet")
+                            .pressable(A11yRole::Button, "Switch to Sonnet", c.accent)
+                            .debug_selector(|| "opus-overload-switch-sonnet".into())
+                            .flex_none()
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(step_alpha("amber-500", 0.4))
+                            .bg(step_alpha("amber-500", 0.2))
+                            .px(px(8.))
+                            .py(px(2.))
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .hover(|d| d.bg(step_alpha("amber-500", 0.3)))
+                            .cursor_pointer()
+                            .tooltip(tooltip(format!(
+                                "Switch this session to {OPUS_OVERLOAD_NUDGE_SONNET_TARGET}"
+                            )))
+                            .child("Switch to Sonnet")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.surface_banner_act(SurfaceBannerAct::SwitchToSonnet, cx);
+                            }))
+                            .a11y(),
+                    )
+                    .child(
+                        div()
+                            .id("opus-overload-dismiss")
+                            .pressable(A11yRole::Button, "Dismiss", c.accent)
+                            .debug_selector(|| "opus-overload-dismiss".into())
+                            .flex_none()
+                            .rounded(px(4.))
+                            .p(px(2.))
+                            .hover(|d| d.bg(step_alpha("amber-500", 0.2)))
+                            .cursor_pointer()
+                            .child(icon(IconName::X, 14., c.muted))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.surface_banner_act(SurfaceBannerAct::DismissOpusOverload, cx);
+                            }))
+                            .a11y(),
+                    ),
+            )
+            .a11y_live(Live::Polite)
+            .into_any_element(),
+    )
+}
+
+/// 7. `LongContextCreditsPanel` (`ChatSurface.tsx:2609`).
+pub(crate) fn long_context_credits_el(
+    this: &Shell,
+    tab: &str,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    let shown = read_bound(this, tab, |s| s.long_context_credits_nudge.is_some())?;
+    if !shown {
+        return None;
+    }
+    let c = Colors::of(this.theme);
+    let col = chat_col(this);
+    let announcement = "Extra usage is required for long context. Turn on usage credits to keep the 1M window, or switch to a standard-context model. Credits enabled now take effect after restarting the session.";
+    Some(
+        div()
+            .id("long-context-credits")
+            .debug_selector(|| "long-context-credits".into())
+            .role(A11yRole::Status)
+            .aria_value(announcement)
+            .flex_none()
+            .border_t_1()
+            .border_b_1()
+            .border_color(step_alpha("amber-500", 0.4))
+            .bg(step_alpha("amber-500", 0.1))
+            .px(px(16.))
+            .py(px(6.))
+            .text_size(px(12.))
+            .text_color(Colors::step("amber-100"))
+            .child(
+                div()
+                    .mx_auto()
+                    .w_full()
+                    .max_w(col)
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon(
+                        IconName::TriangleAlert,
+                        14.,
+                        Colors::step("amber-400"),
+                    ))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(4.))
+                            .child("Extra usage is required for long context. Turn on")
+                            .child(
+                                div()
+                                    .id("long-context-usage-credits-link")
+                                    .pressable(A11yRole::Link, "usage credits", c.accent)
+                                    .debug_selector(|| "long-context-usage-credits-link".into())
+                                    .underline()
+                                    .cursor_pointer()
+                                    .child("usage credits")
+                                    .on_click(cx.listener(|_, _, _, cx| {
+                                        crate::link_target::open(USAGE_CREDITS_URL, cx);
+                                    }))
+                                    .a11y(),
+                            )
+                            .child("to keep the 1M window, or switch to a standard-context model. Credits enabled now take effect after restarting the session."),
+                    )
+                    .child(
+                        div()
+                            .id("long-context-restart")
+                            .pressable(A11yRole::Button, "Restart", c.accent)
+                            .debug_selector(|| "long-context-restart".into())
+                            .flex_none()
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(step_alpha("amber-500", 0.4))
+                            .bg(step_alpha("amber-500", 0.2))
+                            .px(px(8.))
+                            .py(px(2.))
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .hover(|d| d.bg(step_alpha("amber-500", 0.3)))
+                            .cursor_pointer()
+                            .tooltip(tooltip(
+                                "Reload to restart the session and pick up newly-enabled usage credits"
+                                    .into(),
+                            ))
+                            .child("Restart")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.restart_from_long_context(cx);
+                            }))
+                            .a11y(),
+                    )
+                    .child(
+                        div()
+                            .id("long-context-switch-model")
+                            .pressable(A11yRole::Button, "Switch model", c.accent)
+                            .debug_selector(|| "long-context-switch-model".into())
+                            .flex_none()
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(step_alpha("amber-500", 0.4))
+                            .bg(step_alpha("amber-500", 0.2))
+                            .px(px(8.))
+                            .py(px(2.))
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .hover(|d| d.bg(step_alpha("amber-500", 0.3)))
+                            .cursor_pointer()
+                            .tooltip(tooltip(
+                                "Open the model picker to switch to standard context".into(),
+                            ))
+                            .child("Switch model")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.switch_model_from_long_context(window, cx);
+                            }))
+                            .a11y(),
+                    )
+                    .child(
+                        div()
+                            .id("long-context-dismiss")
+                            .pressable(A11yRole::Button, "Dismiss", c.accent)
+                            .debug_selector(|| "long-context-dismiss".into())
+                            .flex_none()
+                            .rounded(px(4.))
+                            .p(px(2.))
+                            .hover(|d| d.bg(step_alpha("amber-500", 0.2)))
+                            .cursor_pointer()
+                            .child(icon(IconName::X, 14., c.muted))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.surface_banner_act(
+                                    SurfaceBannerAct::DismissLongContextCredits,
+                                    cx,
+                                );
+                            }))
+                            .a11y(),
+                    ),
+            )
+            .a11y_live(Live::Polite)
+            .into_any_element(),
+    )
+}
+
+/// 8. `AuthFailedPanel` (`ChatSurface.tsx:2627`).
+pub(crate) fn auth_failed_el(
+    this: &Shell,
+    tab: &str,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    let view = read_bound(this, tab, |s| {
+        auth_failed_view(s.auth_failed_nudge.as_ref())
+    })??;
+    let c = Colors::of(this.theme);
+    let col = chat_col(this);
+    let copy_el = if view.oauth_revoked {
+        div()
+            .debug_selector(|| "auth-failed-oauth-revoked".into())
+            .min_w_0()
+            .flex_1()
+            .child(view.message)
+    } else {
+        div().min_w_0().flex_1().child(view.message)
+    };
+    Some(
+        div()
+            .id("auth-failed")
+            .debug_selector(|| "auth-failed".into())
+            .role(A11yRole::Alert)
+            .aria_value(view.message)
+            .flex_none()
+            .border_t_1()
+            .border_b_1()
+            .border_color(step_alpha("red-500", 0.4))
+            .bg(step_alpha("red-500", 0.1))
+            .px(px(16.))
+            .py(px(6.))
+            .text_size(px(12.))
+            .text_color(Colors::step("red-100"))
+            .child(
+                div()
+                    .mx_auto()
+                    .w_full()
+                    .max_w(col)
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon(IconName::KeyRound, 14., Colors::step("red-400")))
+                    .child(copy_el)
+                    .child(
+                        div()
+                            .id("auth-failed-open-accounts")
+                            .pressable(A11yRole::Link, "Open accounts", c.accent)
+                            .debug_selector(|| "auth-failed-open-accounts".into())
+                            .flex_none()
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(step_alpha("red-500", 0.4))
+                            .bg(step_alpha("red-500", 0.2))
+                            .px(px(8.))
+                            .py(px(2.))
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .hover(|d| d.bg(step_alpha("red-500", 0.3)))
+                            .cursor_pointer()
+                            .tooltip(tooltip(
+                                "Open the accounts section to fix your credential".into(),
+                            ))
+                            .child("Open accounts")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.surface_banner_act(SurfaceBannerAct::DismissAuthFailed, cx);
+                                this.open_url(ACCOUNTS_URL, cx);
+                            }))
+                            .a11y(),
+                    )
+                    .child(
+                        div()
+                            .id("auth-failed-dismiss")
+                            .pressable(A11yRole::Button, "Dismiss", c.accent)
+                            .debug_selector(|| "auth-failed-dismiss".into())
+                            .flex_none()
+                            .rounded(px(4.))
+                            .p(px(2.))
+                            .hover(|d| d.bg(step_alpha("red-500", 0.2)))
+                            .cursor_pointer()
+                            .child(icon(IconName::X, 14., c.muted))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.surface_banner_act(SurfaceBannerAct::DismissAuthFailed, cx);
+                            }))
+                            .a11y(),
+                    ),
+            )
+            .a11y_live(Live::Polite)
+            .into_any_element(),
+    )
+}
+
+/// 9. `TokenExpiringPanel` (`ChatSurface.tsx:2631`).
+pub(crate) fn token_expiring_el(
+    this: &Shell,
+    tab: &str,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    let now_ms = this
+        .surface_banners
+        .token_expiring_mounted_at
+        .unwrap_or_else(|| current_epoch_ms(this.surface_banners.now_ms));
+    let view = read_bound(this, tab, |s| {
+        token_expiring_view(s.token_expiring_nudge.as_ref(), now_ms)
+    })??;
+    let c = Colors::of(this.theme);
+    let col = chat_col(this);
+    Some(
+        div()
+            .id("token-expiring-panel")
+            .debug_selector(|| "token-expiring-panel".into())
+            .role(A11yRole::Status)
+            .aria_value(view.message.clone())
+            .flex_none()
+            .border_t_1()
+            .border_b_1()
+            .border_color(step_alpha("amber-500", 0.4))
+            .bg(step_alpha("amber-500", 0.1))
+            .px(px(16.))
+            .py(px(6.))
+            .text_size(px(12.))
+            .text_color(Colors::step("amber-100"))
+            .child(
+                div()
+                    .mx_auto()
+                    .w_full()
+                    .max_w(col)
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon(IconName::Clock, 14., Colors::step("amber-400")))
+                    .child(div().min_w_0().flex_1().child(view.message))
+                    .child(
+                        div()
+                            .id("token-expiring-open-accounts")
+                            .pressable(A11yRole::Link, "Open accounts", c.accent)
+                            .debug_selector(|| "token-expiring-open-accounts".into())
+                            .flex_none()
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(step_alpha("amber-500", 0.4))
+                            .bg(step_alpha("amber-500", 0.2))
+                            .px(px(8.))
+                            .py(px(2.))
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .hover(|d| d.bg(step_alpha("amber-500", 0.3)))
+                            .cursor_pointer()
+                            .tooltip(tooltip(
+                                "Open the accounts section to re-authenticate".into(),
+                            ))
+                            .child("Open accounts")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.surface_banner_act(SurfaceBannerAct::DismissTokenExpiring, cx);
+                                this.open_url(ACCOUNTS_URL, cx);
+                            }))
+                            .a11y(),
+                    )
+                    .child(
+                        div()
+                            .id("token-expiring-dismiss")
+                            .pressable(A11yRole::Button, "Dismiss", c.accent)
+                            .debug_selector(|| "token-expiring-dismiss".into())
+                            .flex_none()
+                            .rounded(px(4.))
+                            .p(px(2.))
+                            .hover(|d| d.bg(step_alpha("amber-500", 0.2)))
+                            .cursor_pointer()
+                            .child(icon(IconName::X, 14., c.muted))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.surface_banner_act(SurfaceBannerAct::DismissTokenExpiring, cx);
+                            }))
+                            .a11y(),
+                    ),
+            )
+            .a11y_live(Live::Polite)
+            .into_any_element(),
+    )
+}
+
+/// Chat error list (`session-error`) and `session-ended-hint`
+/// (`ChatSurface.tsx:2821-2853`, CC 2.1.311 & CC 2.1.216).
+pub(crate) fn error_list_el(this: &Shell, tab: &str) -> Option<AnyElement> {
+    let list = read_bound(this, tab, |s| {
+        session_error_list(&s.errors, s.process_exited)
+    })??;
+    let c = Colors::of(this.theme);
+    let col = chat_col(this);
+    let mut wrap = div()
+        .debug_selector(|| "session-errors".into())
+        .mx_auto()
+        .w_full()
+        .max_w(col)
+        .flex()
+        .flex_none()
+        .flex_col()
+        .gap(px(4.))
+        .px(px(16.))
+        .pb(px(8.));
+
+    for (i, err) in list.errors.into_iter().enumerate() {
+        let id = if i == 0 {
+            gpui_kit::SharedString::from("session-error")
+        } else {
+            gpui_kit::SharedString::from(format!("session-error-{i}"))
+        };
+        wrap = wrap.child(
+            div()
+                .id(id)
+                .debug_selector(|| "session-error".into())
+                .role(A11yRole::Alert)
+                .aria_value(err.clone())
+                .rounded(px(6.))
+                .border_1()
+                .border_color(step_alpha("red-500", 0.3))
+                .bg(step_alpha("red-500", 0.1))
+                .px(px(12.))
+                .py(px(8.))
+                .text_size(px(12.))
+                .text_color(Colors::step("red-300"))
+                .child(err)
+                .a11y_live(Live::Polite),
+        );
+    }
+
+    if list.process_exited {
+        wrap = wrap.child(
+            div()
+                .id("session-ended-hint")
+                .debug_selector(|| "session-ended-hint".into())
+                .role(A11yRole::Status)
+                .aria_value(SESSION_ENDED_HINT)
+                .mt(px(4.))
+                .px(px(12.))
+                .text_size(px(12.))
+                .text_color(c.muted)
+                .child(SESSION_ENDED_HINT)
+                .a11y_live(Live::Polite),
+        );
+    }
+
+    Some(wrap.into_any_element())
+}
+
+/// `TabClaimBanner` (`ChatSurface.tsx:2867`). Shown when `session.readOnly`
+/// (another tab holds the write lock; U23 resting tabs have `holder_tab_id: None`
+/// so `read_only()` is false).
+pub(crate) fn tab_claim_el(this: &Shell, tab: &str, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let read_only = read_bound(this, tab, |s| s.read_only())?;
+    if !read_only {
+        return None;
+    }
+    let c = Colors::of(this.theme);
+    let col = chat_col(this);
+    let msg = "Active in another tab \u{2014} this view is read-only.";
+    Some(
+        div()
+            .id("tab-claim-banner")
+            .debug_selector(|| "tab-claim-banner".into())
+            .role(A11yRole::Status)
+            .aria_value(msg)
+            .flex_none()
+            .border_t_1()
+            .border_b_1()
+            .border_color(step_alpha("amber-500", 0.3))
+            .bg(step_alpha("amber-500", 0.1))
+            .px(px(16.))
+            .py(px(8.))
+            .text_size(px(12.))
+            .text_color(Colors::step("amber-200"))
+            .child(
+                div()
+                    .mx_auto()
+                    .w_full()
+                    .max_w(col)
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon(IconName::Eye, 14., Colors::step("amber-200")))
+                    .child(div().min_w_0().flex_1().child(msg))
+                    .child(
+                        div()
+                            .id("tab-claim-take-over")
+                            .pressable(A11yRole::Button, "Take over", c.accent)
+                            .debug_selector(|| "tab-claim-take-over".into())
+                            .flex_none()
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(step_alpha("amber-500", 0.4))
+                            .bg(step_alpha("amber-500", 0.2))
+                            .px(px(8.))
+                            .py(px(2.))
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .hover(|d| d.bg(step_alpha("amber-500", 0.3)))
+                            .cursor_pointer()
+                            .tooltip(tooltip(
+                                "Disable input in the other tab and resume here".into(),
+                            ))
+                            .child("Take over")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.surface_banner_act(SurfaceBannerAct::TakeOver, cx);
+                            }))
+                            .a11y(),
+                    )
+                    .child(
+                        div()
+                            .id("tab-claim-open-new")
+                            .pressable(A11yRole::Button, "Open as new session", c.accent)
+                            .debug_selector(|| "tab-claim-open-new".into())
+                            .flex_none()
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(c.border)
+                            .bg(c.panel_2)
+                            .px(px(8.))
+                            .py(px(2.))
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(c.foreground)
+                            .hover({
+                                let bg = c.panel;
+                                move |d| d.bg(bg)
+                            })
+                            .cursor_pointer()
+                            .tooltip(tooltip("Start a fresh session in this tab".into()))
+                            .child("Open as new session")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.surface_banner_act(SurfaceBannerAct::CreateNewSession, cx);
+                            }))
+                            .a11y(),
+                    ),
+            )
+            .a11y_live(Live::Polite)
+            .into_any_element(),
+    )
+}
+
+/// 12. `SessionRecapBanner` (`ChatSurface.tsx:2903`).
+pub(crate) fn session_recap_el(
+    this: &Shell,
+    tab: &str,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    let view = read_bound(this, tab, |s| session_recap_view(&s.session_recap))??;
+    let c = Colors::of(this.theme);
+    let col = chat_col(this);
+    let announcement = view.announcement();
+
+    let (lead_icon, body) = match view {
+        SessionRecapView::Loading => (
+            icon(IconName::LoaderCircle, 14., c.muted),
+            div()
+                .min_w_0()
+                .flex_1()
+                .italic()
+                .text_color(c.muted)
+                .child("Generating recap\u{2026}"),
+        ),
+        SessionRecapView::Error(reason) => (
+            icon(IconName::ScrollText, 14., c.accent),
+            div()
+                .min_w_0()
+                .flex_1()
+                .italic()
+                .text_color(c.muted)
+                .child(match reason {
+                    Some(r) => format!("Couldn't generate a recap. ({r})"),
+                    None => "Couldn't generate a recap.".into(),
+                }),
+        ),
+        SessionRecapView::Ready(text) => (
+            icon(IconName::ScrollText, 14., c.accent),
+            div()
+                .min_w_0()
+                .flex_1()
+                .flex()
+                .flex_wrap()
+                .items_baseline()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(c.foreground)
+                        .child("recap:"),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "session-recap-text".into())
+                        .italic()
+                        .text_color(c.alpha(c.foreground, 85.))
+                        .child(text),
+                )
+                .child(
+                    div()
+                        .text_color(c.muted)
+                        .child("(disable recaps in /settings)"),
+                ),
+        ),
+    };
+
+    Some(
+        div()
+            .id("session-recap-banner")
+            .debug_selector(|| "session-recap-banner".into())
+            .role(A11yRole::Status)
+            .aria_value(announcement)
+            .flex_none()
+            .border_t_1()
+            .border_b_1()
+            .border_color(c.border)
+            .bg(c.alpha(c.panel_2, 60.))
+            .px(px(16.))
+            .py(px(6.))
+            .text_size(px(12.))
+            .child(
+                div()
+                    .mx_auto()
+                    .w_full()
+                    .max_w(col)
+                    .flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .child(div().mt(px(2.)).flex_none().child(lead_icon))
+                    .child(body)
+                    .child(
+                        div()
+                            .id("session-recap-dismiss")
+                            .pressable(A11yRole::Button, "Dismiss recap", c.accent)
+                            .debug_selector(|| "session-recap-dismiss".into())
+                            .flex_none()
+                            .rounded(px(4.))
+                            .p(px(2.))
+                            .hover({
+                                let bg = c.panel;
+                                move |d| d.bg(bg)
+                            })
+                            .cursor_pointer()
+                            .child(icon(IconName::X, 14., c.muted))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.surface_banner_act(SurfaceBannerAct::DismissRecap, cx);
+                            }))
+                            .a11y(),
+                    ),
+            )
+            .a11y_live(Live::Polite)
+            .into_any_element(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn loading_bar_active_logic_matches_ts() {
+        assert!(loading_bar_state(false, false, false).active);
+        assert!(loading_bar_state(true, true, false).active);
+        assert!(!loading_bar_state(true, false, false).active);
+        assert!(!loading_bar_state(false, true, true).active);
+    }
+
+    #[test]
+    fn todos_auto_cleared_headlines_match_singular_and_plural() {
+        let p = todos_auto_cleared(&json!({"id": 1, "reason": "completed", "count": 1})).unwrap();
+        assert_eq!(p.headline(), "Cleared 1 completed to-do");
+        let p = todos_auto_cleared(&json!({"id": 2, "reason": "completed", "count": 4})).unwrap();
+        assert_eq!(p.headline(), "Cleared 4 completed to-dos");
+        let p = todos_auto_cleared(&json!({"id": 3, "reason": "stale", "count": 1})).unwrap();
+        assert_eq!(p.headline(), "Cleared 1 stale to-do (24h idle)");
+        let p = todos_auto_cleared(&json!({"id": 4, "reason": "stale", "count": 3})).unwrap();
+        assert_eq!(p.headline(), "Cleared 3 stale to-dos (24h idle)");
+        assert!(todos_auto_cleared(&Value::Null).is_none());
+    }
+
+    #[test]
+    fn auth_failed_distinguishes_oauth_revoked() {
+        let mut obj = JsObject::new();
+        obj.insert("reason".into(), json!("oauth_revoked"));
+        let v = auth_failed_view(Some(&obj)).unwrap();
+        assert!(v.oauth_revoked);
+        assert!(v.message.contains("OAuth token revoked"));
+
+        let empty = JsObject::new();
+        let v = auth_failed_view(Some(&empty)).unwrap();
+        assert!(!v.oauth_revoked);
+        assert!(v.message.contains("Failed to authenticate"));
+    }
+
+    #[test]
+    fn token_expiring_formats_hours_and_days() {
+        let now = 1_700_000_000_000.0;
+        let mut soon = JsObject::new();
+        soon.insert("expiresAt".into(), json!(now + 30.0 * 60_000.0));
+        let v = token_expiring_view(Some(&soon), now).unwrap();
+        assert!(!v.is_sign_in);
+        assert_eq!(v.eta_label, "within the hour");
+
+        let mut hours = JsObject::new();
+        hours.insert("expiresAt".into(), json!(now + 5.0 * 3_600_000.0));
+        let v = token_expiring_view(Some(&hours), now).unwrap();
+        assert_eq!(v.eta_label, "in about 5h");
+
+        let mut days = JsObject::new();
+        days.insert("expiresAt".into(), json!(now + 72.0 * 3_600_000.0));
+        days.insert("kind".into(), json!("sign_in"));
+        let v = token_expiring_view(Some(&days), now).unwrap();
+        assert!(v.is_sign_in);
+        assert_eq!(v.eta_label, "in about 3 days");
+        assert!(v.message.contains("claude.ai sign-in ends in about 3 days"));
+    }
+
+    #[test]
+    fn session_recap_states_match_ts() {
+        assert!(session_recap_view(&SessionRecap::idle()).is_none());
+        let loading = SessionRecap {
+            status: RecapStatus::Loading,
+            ..SessionRecap::idle()
+        };
+        assert_eq!(
+            session_recap_view(&loading),
+            Some(SessionRecapView::Loading)
+        );
+        let ready = SessionRecap {
+            status: RecapStatus::Ready,
+            text: Some(json!("We fixed the parser.")),
+            ..SessionRecap::idle()
+        };
+        assert_eq!(
+            session_recap_view(&ready),
+            Some(SessionRecapView::Ready("We fixed the parser.".into()))
+        );
+        let err = SessionRecap {
+            status: RecapStatus::Error,
+            error_reason: Some(json!("timeout")),
+            ..SessionRecap::idle()
+        };
+        assert_eq!(
+            session_recap_view(&err),
+            Some(SessionRecapView::Error(Some("timeout".into())))
+        );
+    }
+}

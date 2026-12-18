@@ -740,8 +740,9 @@ fn tab_walks_rail_then_side_nav_then_tabs_then_page_then_composer() {
     // row's tip: its "x", and its command when the tip the app rolled
     // names one (13 or 14), plus since U22l the 11 focusable controls
     // in the right-rail panels (section toggles, plan usage, etc.),
-    // so 24 or 25.
-    assert!(matches!(count("page"), 24 | 25), "{runs:?}");
+    // plus since U26 RecapBanner's title and rename buttons (+2),
+    // so 26 or 27.
+    assert!(matches!(count("page"), 26 | 27), "{runs:?}");
     // The resize handle over the frame (U21c2l: `tabIndex={0}`,
     // PromptInput.tsx:2028), the paperclip, the box, and Stop: this tab's
     // turn is running (U22g).
@@ -872,10 +873,11 @@ fn cmd_alt_t_asks_for_the_rename_editor_on_the_chat() {
     let (shell, mut cx) = open(&mut app, 1440., true);
     let cx = &mut cx;
     assert_eq!(nonce(&shell, cx), 0);
-    // From the composer, which keeps the focus.
+    // From the composer: U26's RecapBanner opens its inline rename input
+    // inside the page region and focuses it.
     keys(cx, "cmd-alt-t");
     assert_eq!(nonce(&shell, cx), 1);
-    assert_eq!(region(&shell, cx), "composer");
+    assert_eq!(region(&shell, cx), "page");
     keys(cx, "cmd-alt-t");
     assert_eq!(nonce(&shell, cx), 2);
     // Not another chord.

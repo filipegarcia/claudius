@@ -395,8 +395,34 @@ fn chat(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
             .flex_1()
             .min_h_0()
             .size_full()
+            // ChatSurface.tsx:2515-2689 in exact mount order.
+            .child(crate::chat_surface_banners::loading_bar_el(this, &tab.id))
             .children(prompts.as_ref().map(|p| p.banner.clone()))
-            .children(goal_banner(this, &tab.id))
+            .children(crate::chat_surface_banners::session_header_el(
+                this,
+                &tab.id,
+                goal_banner(this, &tab.id),
+                cx,
+            ))
+            .children(crate::chat_surface_banners::todos_auto_cleared_el(
+                this, &tab.id, cx,
+            ))
+            .children(crate::chat_surface_banners::todos_banner_el(
+                this, &tab.id, cx,
+            ))
+            .children(crate::chat_surface_banners::feedback_banner_el(this, cx))
+            .children(crate::chat_surface_banners::opus_overload_el(
+                this, &tab.id, cx,
+            ))
+            .children(crate::chat_surface_banners::long_context_credits_el(
+                this, &tab.id, cx,
+            ))
+            .children(crate::chat_surface_banners::auth_failed_el(
+                this, &tab.id, cx,
+            ))
+            .children(crate::chat_surface_banners::token_expiring_el(
+                this, &tab.id, cx,
+            ))
             // The notice panels (U04m), then SkippedSessionNotice and
             // ClearedFromBanner (U04j, U07j).
             .children(crate::chat_banners::notice_panels_el(this, &tab.id, cx))
@@ -410,12 +436,20 @@ fn chat(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
                     .min_h_0()
                     .children(transcript),
             )
+            // ChatSurface.tsx:2821-2853: session errors + session-ended-hint.
+            .children(crate::chat_surface_banners::error_list_el(this, &tab.id))
             .children(prompts.as_ref().map(|p| p.inline.clone()))
+            // ChatSurface.tsx:2867: TabClaimBanner when read-only.
+            .children(crate::chat_surface_banners::tab_claim_el(this, &tab.id, cx))
             // CapBreachBanner (U07g) over the composer, then
-            // ContextWarningBanner (U09n).
+            // ResumeFromSummaryPanel, ContextWarningBanner (U09n), and
+            // SessionRecapBanner (ChatSurface.tsx:2903).
             .children(crate::limits::cap_banner_el(this, cx))
             .children(crate::chat_banners::resume_offer_el(this, cx))
             .children(crate::chat_banners::context_banner_el(this, cx))
+            .children(crate::chat_surface_banners::session_recap_el(
+                this, &tab.id, cx,
+            ))
             .children(this.composer())
             .children(prompts.map(|p| p.overlays))
             // The whole chat is the composer's drop zone (U07c4).
