@@ -103,7 +103,7 @@ impl Shell {
             center.update(cx, |c, cx| c.jump(&row, cx));
         }
         // A community toast (U16c): `window.location.href = "/community"`,
-        // a new document (U21p6b4).
+        // a new document (U21p6b4, U21p6b5).
         if claudius_community::notify::is_community_tag(tag) {
             self.document_load(cx);
             self.navigate(crate::route::Route::Community, cx);

@@ -326,16 +326,29 @@ impl ShellState {
 
     /// `GET /api/workspaces` answered. The first answer opens `/`; later
     /// ones re-check the route (a deleted workspace's page goes to `/`).
+    /// When the server's `activeId` hint changes to another known workspace
+    /// (e.g. another tab or window selected it; U21p6i10), `selected` follows
+    /// it so global pages like `/plugins` see the new workspace's root on
+    /// their next sync, matching `useWorkspaces.ts`'s `resolveActiveId`; a
+    /// re-read with the same hint, `None`, or an unknown id keeps this
+    /// window's local selection.
     /// A route whose workspace the guard is asking about, and which the
     /// list now holds, arrives at once: the guard renders a `known` id
     /// without waiting for its ask (WorkspaceRedirects.tsx:159, :183).
     pub fn workspaces_loaded(&mut self, list: WorkspaceList) -> Vec<Effect> {
+        let prev_active = self.store_active.clone();
         self.workspaces = list.workspaces;
         self.store_active = list.active_id;
         let first = !self.listed;
         self.listed = true;
         if first {
             return self.replace_url("/");
+        }
+        if self.store_active != prev_active
+            && let Some(id) = self.store_active.as_deref()
+            && route::Workspaces::exists(self, id)
+        {
+            self.selected = Some(id.to_owned());
         }
         if let Some(id) = self.route().workspace()
             && !route::Workspaces::exists(self, id)
@@ -820,5 +833,120 @@ impl ShellState {
                 ..Default::default()
             },
         )]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const W1: &str = "wks_111111111111";
+    const W2: &str = "wks_222222222222";
+    const W3: &str = "wks_333333333333";
+
+    fn ws(id: &str, name: &str, root: &str) -> Workspace {
+        Workspace {
+            id: id.into(),
+            name: name.into(),
+            root_path: root.into(),
+            icon: serde_json::json!({"kind": "letter", "color": "#000"}),
+            created_at: 0.,
+            updated_at: 0.,
+            last_opened_at: None,
+            kind: None,
+            nav_order: None,
+            extra: Default::default(),
+        }
+    }
+
+    fn list(active_id: Option<&str>) -> WorkspaceList {
+        WorkspaceList {
+            workspaces: vec![
+                ws(W1, "one", "/tmp/one"),
+                ws(W2, "two", "/tmp/two"),
+                ws(W3, "three", "/tmp/three"),
+            ],
+            active_id: active_id.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn initial_load_uses_server_hint_then_local_selection_wins() {
+        let mut s = ShellState::new();
+        let effects = s.workspaces_loaded(list(Some(W2)));
+        assert_eq!(s.route(), &Route::chat(W2));
+        assert_eq!(s.active_workspace().unwrap().id, W2);
+        assert!(effects.contains(&Effect::SelectWorkspace(W2.into())));
+
+        // Explicit local selection moves active_workspace immediately.
+        let effects = s.select_workspace(W3);
+        assert_eq!(s.route(), &Route::chat(W3));
+        assert_eq!(s.active_workspace().unwrap().id, W3);
+        assert!(effects.contains(&Effect::SelectWorkspace(W3.into())));
+    }
+
+    #[test]
+    fn changed_server_hint_on_reread_moves_active_workspace_on_global_pages() {
+        let mut s = ShellState::new();
+        s.workspaces_loaded(list(Some(W1)));
+        assert_eq!(s.active_workspace().unwrap().root_path, "/tmp/one");
+
+        // Navigate to `/plugins` (global page).
+        assert!(s.navigate(Route::Plugins).is_empty());
+        assert_eq!(s.route(), &Route::Plugins);
+        assert_eq!(s.active_workspace().unwrap().id, W1);
+
+        // Another tab/window selects W2 -> next list re-read carries active_id = W2.
+        assert!(s.workspaces_loaded(list(Some(W2))).is_empty());
+        assert_eq!(s.route(), &Route::Plugins, "page stays on /plugins");
+        assert_eq!(s.active_workspace().unwrap().id, W2);
+        assert_eq!(s.active_workspace().unwrap().root_path, "/tmp/two");
+
+        // Another tab/window selects W3 -> follows again.
+        assert!(s.workspaces_loaded(list(Some(W3))).is_empty());
+        assert_eq!(s.route(), &Route::Plugins);
+        assert_eq!(s.active_workspace().unwrap().id, W3);
+
+        // Navigating back to W1's chat emits SelectWorkspace(W1) since server had W3.
+        let effects = s.select_workspace(W1);
+        assert!(effects.contains(&Effect::SelectWorkspace(W1.into())));
+        assert_eq!(s.active_workspace().unwrap().id, W1);
+    }
+
+    #[test]
+    fn unchanged_or_missing_server_hint_preserves_local_selection() {
+        let mut s = ShellState::new();
+        s.workspaces_loaded(list(Some(W1)));
+        s.select_workspace(W2);
+        assert_eq!(s.active_workspace().unwrap().id, W2);
+
+        // Same server hint as before (e.g. in-flight refresh before POST /select settled).
+        assert!(s.workspaces_loaded(list(Some(W1))).is_empty());
+        assert_eq!(s.active_workspace().unwrap().id, W2);
+
+        // Server hint omitted (`None`).
+        assert!(s.workspaces_loaded(list(None)).is_empty());
+        assert_eq!(s.active_workspace().unwrap().id, W2);
+
+        // Unknown workspace id in server hint.
+        assert!(
+            s.workspaces_loaded(list(Some("wks_000000000000")))
+                .is_empty()
+        );
+        assert_eq!(s.active_workspace().unwrap().id, W2);
+    }
+
+    #[test]
+    fn initial_none_hint_still_follows_later_server_hint() {
+        let mut s = ShellState::new();
+        s.workspaces_loaded(list(None));
+        // Falls back to first workspace on initial load.
+        assert_eq!(s.active_workspace().unwrap().id, W1);
+        s.navigate(Route::Settings);
+
+        // Later server hint appears -> active_workspace follows it.
+        assert!(s.workspaces_loaded(list(Some(W3))).is_empty());
+        assert_eq!(s.route(), &Route::Settings);
+        assert_eq!(s.active_workspace().unwrap().id, W3);
     }
 }

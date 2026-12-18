@@ -1688,3 +1688,50 @@ fn recap_banner_reveal_fades_over_150ms_and_applies_icon_hover_colours() {
     assert_eq!(rested.pencil_color, muted);
     assert_eq!(rested.goal_color, muted);
 }
+
+#[test]
+fn long_context_restart_dismisses_nudge_and_remounts_composer() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    shell.update(cx, |s, cx| {
+        s.set_composer_target(
+            claudius_composer::fixture::FixtureComposer::builtin(
+                claudius_chat::fixture::FixtureTranscripts::builtin(),
+                None,
+            ),
+            cx,
+        );
+    });
+    settle(cx);
+    let route_before = shell.read_with(cx, |s, _| s.state().route().clone());
+
+    tr.edit(|s| {
+        s.long_context_credits_nudge = Some(obj(json!({"reason": "billing"})));
+    });
+    settle(cx);
+    assert!(bounds(cx, "long-context-restart").is_some());
+
+    // Show a composer toast before clicking Restart so we can observe the
+    // composer remount (U07o / U21p6b5) while the route stays the same.
+    let composer = shell.read_with(cx, |s, _| s.composer().expect("the composer"));
+    composer.update(cx, |v, cx| v.show_toast("before restart", cx));
+    settle(cx);
+    assert_eq!(
+        composer.read_with(cx, |v, _| v.toast().map(str::to_owned)),
+        Some("before restart".to_owned())
+    );
+
+    click(cx, "long-context-restart");
+    assert!(tr.state().long_context_credits_nudge.is_none());
+    assert!(bounds(cx, "long-context-credits").is_none());
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.state().route().clone()),
+        route_before,
+        "Restart keeps the chat route"
+    );
+    assert_eq!(
+        composer.read_with(cx, |v, _| v.toast().map(str::to_owned)),
+        None,
+        "Restart remounts the composer even on the same route"
+    );
+}

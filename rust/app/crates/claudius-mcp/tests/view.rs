@@ -1106,3 +1106,43 @@ fn a_list_for_a_root_the_page_left_is_dropped() {
     });
     assert!(!ui.drawn("mcp-error"));
 }
+
+/// A sessions read sent before the root moved is dropped when it lands
+/// late (U21p6i11; the lookup's `cancelled`, page.tsx:67-87): it neither
+/// overwrites the new root's session nor triggers a stale list read.
+#[test]
+fn a_sessions_reply_for_a_root_the_page_left_is_dropped() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.hold(Gate::Sessions);
+    let mut ui = open(&mut app, data.clone());
+    ui.page(|p| assert_eq!(p.session_id(), None));
+    assert!(ui.drawn("mcp-no-session"));
+
+    // The root moves while the first sessions read is still in flight.
+    ui.sync(Some(route_at(DEMO_WORKSPACE, OTHER_CWD)));
+    // The new root's lookup lands first and reads the list with its session.
+    data.release_newest(Gate::Sessions);
+    ui.settle();
+    ui.page(|p| {
+        assert_eq!(p.cwd(), OTHER_CWD);
+        assert_eq!(p.session_id(), Some(OTHER_SESSION));
+        assert_eq!(p.error, None);
+    });
+    assert!(!ui.drawn("mcp-no-session"));
+    assert!(ui.drawn("mcp-status-badge-github"));
+
+    // The old root's lookup now lands with a different session for OTHER_CWD:
+    // its stale generation drops it without changing session_id or re-reading.
+    data.clear_calls();
+    data.set_sessions(json!([{"id": "stale-session", "cwd": OTHER_CWD}]));
+    data.release(Gate::Sessions);
+    ui.settle();
+    assert_eq!(data.calls(), []);
+    ui.page(|p| {
+        assert_eq!(p.session_id(), Some(OTHER_SESSION));
+        assert_eq!(p.error, None);
+    });
+    assert!(!ui.drawn("mcp-no-session"));
+    assert!(ui.drawn("mcp-status-badge-github"));
+}

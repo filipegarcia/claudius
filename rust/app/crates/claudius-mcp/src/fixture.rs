@@ -62,6 +62,7 @@ pub enum Call {
 /// The answers that can be held back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gate {
+    Sessions,
     List,
     Upsert,
     Reconnect,
@@ -300,14 +301,19 @@ impl FixtureMcpData {
 
 impl McpData for FixtureMcpData {
     fn sessions(&self) -> McpFuture<Value> {
-        let reply = self.with(|s| {
-            s.calls.push(Call::Sessions);
-            match &s.sessions_error {
+        let gate = self.gate(Gate::Sessions);
+        let me = self.clone();
+        self.with(|s| s.calls.push(Call::Sessions));
+        async move {
+            if let Some(rx) = gate {
+                let _ = rx.await;
+            }
+            me.with(|s| match &s.sessions_error {
                 Some(e) => Err(e.clone()),
                 None => Ok(s.sessions.clone()),
-            }
-        });
-        async move { reply }.boxed()
+            })
+        }
+        .boxed()
     }
 
     fn list(&self, cwd: &str, session: Option<&str>) -> McpFuture<McpList> {

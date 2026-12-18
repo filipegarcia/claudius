@@ -53,23 +53,6 @@ impl Shell {
         self.workspace_page.screen.as_ref().map(|(s, _)| s.clone())
     }
 
-    /// The window loads a new document that keeps the workspace (U21p6b4):
-    /// the Workspace page on screen and every page it left stop at once
-    /// ([`WorkspaceScreen::document_loaded`]). The arrivals that are hard
-    /// navigations in the TS call it: a scheduled-run notification's and a
-    /// cross-workspace jump's `location.assign` (NotificationsProvider.tsx:185,
-    /// :189; `crate::notifications`), a community toast's `/community`
-    /// (use-community-notifications.ts:559, :695; `crate::os_notifications`),
-    /// the chat's `location.assign` ("Open anyway", use-session.ts:5650;
-    /// `ChatEffect::AssignUrl`) and the long-context panel's Restart
-    /// (`location.reload()`, LongContextCreditsPanel.tsx:64). A client-side
-    /// route change doesn't.
-    pub(crate) fn document_load(&mut self, cx: &mut Context<Self>) {
-        if let Some((s, _)) = &self.workspace_page.screen {
-            s.update(cx, |s, cx| s.document_loaded(cx));
-        }
-    }
-
     /// `refresh()`: re-reads the workspace list, then opens `url`.
     fn reread_workspaces(&mut self, url: Option<&'static str>, cx: &mut Context<Self>) {
         let fut = self.data.workspaces();
@@ -89,6 +72,14 @@ impl Shell {
             .ok();
         })
         .detach();
+    }
+}
+
+/// Stops the Workspace page on screen and any page it left when the window
+/// loads a new document (U21p6b4; called from [`Shell::document_load`]).
+pub(crate) fn document_loaded(shell: &mut Shell, cx: &mut Context<Shell>) {
+    if let Some((s, _)) = &shell.workspace_page.screen {
+        s.update(cx, |s, cx| s.document_loaded(cx));
     }
 }
 

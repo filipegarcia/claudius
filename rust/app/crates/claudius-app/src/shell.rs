@@ -1123,6 +1123,29 @@ impl Shell {
         &self.hidden
     }
 
+    /// The window loads a new document (U04f, U07o, U21p6b4, U21p6b5):
+    /// the mounted chat drops so it remounts even on the same route, the
+    /// composer remounts on the next frame (`page_gone`), the window tab
+    /// renews its page load (`tab.reload()`, `performance.timeOrigin` for
+    /// the boot guard), and the Workspace settings page stops any save or
+    /// delete it left in flight (`workspace_page::document_loaded`).
+    ///
+    /// Called by the hard navigations in the TS:
+    /// - the chat's `location.assign` ("Open anyway", `ChatEffect::AssignUrl`)
+    /// - the long-context panel's Restart (`location.reload()`,
+    ///   `restart_from_long_context`)
+    /// - a finished run's notification (`location.assign`, `Jump::Path`)
+    /// - a community toast's `/community` (`location.href = "/community"`,
+    ///   `os_notification_clicked`)
+    ///
+    /// A client-side route change does not call this.
+    pub(crate) fn document_load(&mut self, cx: &mut Context<Self>) {
+        self.chat = None;
+        self.page_gone();
+        self.tab.reload();
+        crate::workspace_page::document_loaded(self, cx);
+    }
+
     /// Opens a URL as a link would (the redirect rules apply).
     pub fn open_url(&mut self, url: &str, cx: &mut Context<Self>) {
         let effects = self.state.open_url(url);
@@ -1823,11 +1846,8 @@ impl Shell {
             Some(ChatEffect::AssignUrl { url }) => {
                 // A page load: the chat mounts again at the new URL, on a
                 // new page of the window (U04f), and so does the composer
-                // (U07o); what the Workspace page left stops (U21p6b4).
+                // (U07o); what the Workspace page left stops (U21p6b4, U21p6b5).
                 if let Some(path) = url.strip_prefix(PAGE_ORIGIN) {
-                    self.chat = None;
-                    self.page_gone();
-                    self.tab.reload();
                     self.document_load(cx);
                     let effects = self.state.open_url(path);
                     self.run(effects, cx);

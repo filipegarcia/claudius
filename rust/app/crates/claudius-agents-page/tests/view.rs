@@ -914,6 +914,45 @@ fn a_reply_for_a_root_the_page_left_is_dropped() {
     assert!(ui.drawn("agents-banner-no-session"));
 }
 
+/// A sessions read sent before the root moved is dropped when it lands
+/// late (U21p6i11; the lookup's `cancelled`, page.tsx:111-138): it neither
+/// overwrites the new root's session/banner nor starts a stale SDK read.
+#[test]
+fn a_sessions_reply_for_a_root_the_page_left_is_dropped() {
+    let mut app = app();
+    let data = FixtureAgentsData::demo();
+    data.hold(Gate::Sessions);
+    let mut ui = open(&mut app, data.clone());
+    ui.page(|p| assert_eq!(p.session_id, None));
+
+    // The root moves while the first sessions read is still in flight.
+    ui.sync(Some(moved_route(OTHER_CWD)));
+    // The new root's lookup lands first and loads its SDK agents.
+    data.release_newest(Gate::Sessions);
+    ui.settle();
+    ui.page(|p| {
+        assert_eq!(p.cwd(), OTHER_CWD);
+        assert_eq!(p.session_id, Some(json!(OTHER_SESSION)));
+        assert!(p.loaded_agents.is_some());
+        assert_eq!(p.loaded_error, None);
+    });
+    assert!(ui.drawn("agents-loaded-toggle"));
+
+    // The old root's lookup now lands with a different session for OTHER_CWD:
+    // its stale ticket drops it without overwriting the banner or calling the SDK.
+    data.clear_calls();
+    data.set_sessions(Ok(json!([{"id": "stale-session", "cwd": OTHER_CWD}])));
+    data.release(Gate::Sessions);
+    ui.settle();
+    assert_eq!(data.calls(), []);
+    ui.page(|p| {
+        assert_eq!(p.session_id, Some(json!(OTHER_SESSION)));
+        assert!(p.loaded_agents.is_some());
+        assert_eq!(p.loaded_error, None);
+    });
+    assert!(ui.drawn("agents-loaded-toggle"));
+}
+
 // ---- U13d4: the header and its ScopeToggle on the TS's lines ----------------
 
 /// Where GPUI's 2x edge snap puts an absolute `y` (gpui-pre `taffy.rs`:

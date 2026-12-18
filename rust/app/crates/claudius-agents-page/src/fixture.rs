@@ -60,6 +60,7 @@ pub enum Call {
 pub enum Gate {
     List,
     Put,
+    Sessions,
     SessionAgents,
 }
 
@@ -289,6 +290,19 @@ impl FixtureAgentsData {
         }
     }
 
+    /// Lets only the latest held answer of that kind through: the earlier
+    /// ones stay held, and the gate keeps holding (a newer reply landing
+    /// first).
+    pub fn release_newest(&self, gate: Gate) {
+        let tx = self.with(|s| {
+            let i = s.held.iter().rposition(|(g, _)| *g == gate)?;
+            Some(s.held.remove(i).1)
+        });
+        if let Some(tx) = tx {
+            let _ = tx.send(());
+        }
+    }
+
     /// Every request so far.
     pub fn calls(&self) -> Vec<Call> {
         self.with(|s| s.calls.clone())
@@ -419,11 +433,16 @@ impl AgentsData for FixtureAgentsData {
     }
 
     fn sessions(&self) -> BoxFuture<'static, Result<Value, String>> {
-        let reply = self.with(|s| {
-            s.calls.push(Call::Sessions);
-            s.sessions.clone()
-        });
-        async move { reply }.boxed()
+        let gate = self.gate(Gate::Sessions);
+        let me = self.clone();
+        self.with(|s| s.calls.push(Call::Sessions));
+        async move {
+            if let Some(rx) = gate {
+                let _ = rx.await;
+            }
+            me.with(|s| s.sessions.clone())
+        }
+        .boxed()
     }
 
     fn session_agents(&self, id: &str) -> BoxFuture<'static, LoadedReply> {

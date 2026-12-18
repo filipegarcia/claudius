@@ -1498,6 +1498,31 @@ mod shell {
             c,
             PluginsCall::List { cwd, .. } if *cwd == next.root_path
         )));
+
+        // ── U21p6i10: another client selects another workspace; on the next
+        // list re-read `/plugins` stays on its route and Local tab, and its
+        // cwd follows the new active workspace
+        let target_id = if next.id == W2 { W3 } else { W2 };
+        let target_root = entry(&fixture, target_id).root_path;
+        plugins_data.clear_calls();
+        now(fixture.select_workspace(target_id)).unwrap();
+        settle(cx);
+        assert_eq!(route(cx, &shell), Route::Plugins);
+        assert_eq!(
+            cx.read(|cx| shell
+                .read(cx)
+                .state()
+                .active_workspace()
+                .map(|w| w.id.clone())),
+            Some(target_id.to_owned())
+        );
+        assert_eq!(tab(cx), Some((target_root.clone(), PluginsScope::Local)));
+        let calls = plugins_data.calls();
+        assert_eq!(calls[0], PluginsCall::Sessions);
+        assert!(calls.iter().any(|c| matches!(
+            c,
+            PluginsCall::List { cwd, .. } if *cwd == target_root
+        )));
     }
 
     #[test]
