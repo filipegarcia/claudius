@@ -3249,8 +3249,7 @@ fn make_custom_sized_delim(delim: &str, height: f64, options: &LayoutOptions) ->
             .map(|g| style_wrap_centered(g, 1.0, options)),
         DelimType::Stack => make_centered_stacked_delim(delim, height, options),
     };
-    // No KaTeX glyph or stack for it (an arrow's stack, a font without the
-    // character): RaTeX's own pick at the current size.
+    // Missing font glyph: fall back to RaTeX's own pick at the current size.
     made.unwrap_or_else(|| make_stretchy_delim(delim, height / options.size_multiplier(), options))
 }
 
@@ -3271,14 +3270,17 @@ fn layout_delim_sizing(size: u8, delim: &str, options: &LayoutOptions) -> Layout
 
 /// [`layout_delim_sizing`]'s delimiter at the text size.
 fn make_sized_delim(size: u8, delim: &str, options: &LayoutOptions) -> LayoutBox {
-    // stackAlwaysDelimiters: render as SVG path at the fixed size height
-    if is_vert_delim(delim) {
-        let total = SIZE_TO_MAX_HEIGHT[size.min(4) as usize];
-        return make_vert_delim_box(total, false, VertDelimKind::Sized, options);
+    let total = SIZE_TO_MAX_HEIGHT[size.min(4) as usize];
+    if is_vert_delim(delim) || is_double_vert_delim(delim) {
+        return make_vert_delim_box(
+            total,
+            is_double_vert_delim(delim),
+            VertDelimKind::Sized,
+            options,
+        );
     }
-    if is_double_vert_delim(delim) {
-        let total = SIZE_TO_MAX_HEIGHT[size.min(4) as usize];
-        return make_vert_delim_box(total, true, VertDelimKind::Sized, options);
+    if let Some(stack) = crate::stacked_delim::make_end_stack(delim, total, false, options) {
+        return stack;
     }
 
     // Normalize angle brackets to proper math angle bracket glyphs

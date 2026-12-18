@@ -1,6 +1,6 @@
 diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.rs
 --- a/crates/ratex-layout/src/engine.rs	2006-07-24 03:21:28
-+++ b/crates/ratex-layout/src/engine.rs	2026-12-05 10:38:53
++++ b/crates/ratex-layout/src/engine.rs	2026-12-17 17:12:45
 @@ -1,7 +1,7 @@
  use std::collections::HashMap;
  use std::sync::Arc;
@@ -436,20 +436,20 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  
      let width = left_box.width + inner.width + right_box.width;
      let height = left_box.height.max(right_box.height).max(inner_height);
-@@ -2614,13 +2629,6 @@
+@@ -2613,13 +2628,6 @@
+     Stretchy,
      Sized,
  }
- 
+-
 -/// Fixed em scale of the locked KaTeX reference wrapper (`.katex` is 1.21em).
 -///
 -/// The golden renderer uses a 40px base em while the browser SVG is rasterized
 -/// through that wrapper. Apply one suite-wide scale to sized paths instead of
 -/// the previous height-dependent per-command multipliers.
 -const KATEX_SIZED_DELIM_SCALE: f64 = 1.2;
--
+
  /// KaTeX `delimiter.makeStackedDelim`: total span of one repeat piece (U+2223 / U+2225) in Size1-Regular.
  fn vert_repeat_piece_height(is_double: bool) -> f64 {
-     let code = if is_double { 8741_u32 } else { 8739 };
 @@ -2644,18 +2652,24 @@
      let minimum_total = 2.0 * piece;
      let repeat_count = ((requested_total - minimum_total) / piece).ceil().max(0.0);
@@ -482,10 +482,15 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
          view_box_height: (logical_total * 1000.0).round() as i64,
          middle_height: ((logical_total - minimum_total) * 1000.0).round() as i64,
      }
-@@ -3024,15 +3038,239 @@
-     }
- }
- 
+@@ -3019,28 +3033,254 @@
+         content: BoxContent::Glyph {
+             font_id: best_font,
+             char_code,
++        },
++        color: options.color,
++    }
++}
++
 +/// KaTeX `delimiter.ts`'s sequences: the delimiter types `traverseSequence`
 +/// tries, smallest first. A small delimiter is Main-Regular's glyph in a
 +/// style, a large one a Size1–4 glyph at the text size, a stack is built to
@@ -625,11 +630,11 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
 +        content: BoxContent::RaiseBox {
 +            body: Box::new(scaled),
 +            shift: -shift,
-+        },
-+        color: options.color,
-+    }
-+}
-+
+         },
+         color: options.color,
+     }
+ }
+
 +/// KaTeX `styleWrap`: a delimiter built in another size (`to_multiplier`,
 +/// `havingBaseStyle(toStyle).sizeMultiplier`: the base size, whatever
 +/// sizing command is in force), scaled into the current one.
@@ -697,8 +702,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
 +            .map(|g| style_wrap_centered(g, 1.0, options)),
 +        DelimType::Stack => make_centered_stacked_delim(delim, height, options),
 +    };
-+    // No KaTeX glyph or stack for it (an arrow's stack, a font without the
-+    // character): RaTeX's own pick at the current size.
++    // Missing font glyph: fall back to RaTeX's own pick at the current size.
 +    made.unwrap_or_else(|| make_stretchy_delim(delim, height / options.size_multiplier(), options))
 +}
 +
@@ -718,12 +722,30 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
 +    style_wrap(make_sized_delim(size, delim, options), 1.0, options)
 +}
  
+-    // stackAlwaysDelimiters: render as SVG path at the fixed size height
+-    if is_vert_delim(delim) {
+-        let total = SIZE_TO_MAX_HEIGHT[size.min(4) as usize];
+-        return make_vert_delim_box(total, false, VertDelimKind::Sized, options);
 +/// [`layout_delim_sizing`]'s delimiter at the text size.
 +fn make_sized_delim(size: u8, delim: &str, options: &LayoutOptions) -> LayoutBox {
-     // stackAlwaysDelimiters: render as SVG path at the fixed size height
-     if is_vert_delim(delim) {
-         let total = SIZE_TO_MAX_HEIGHT[size.min(4) as usize];
-@@ -3188,7 +3426,7 @@
++    let total = SIZE_TO_MAX_HEIGHT[size.min(4) as usize];
++    if is_vert_delim(delim) || is_double_vert_delim(delim) {
++        return make_vert_delim_box(
++            total,
++            is_double_vert_delim(delim),
++            VertDelimKind::Sized,
++            options,
++        );
+     }
+-    if is_double_vert_delim(delim) {
+-        let total = SIZE_TO_MAX_HEIGHT[size.min(4) as usize];
+-        return make_vert_delim_box(total, true, VertDelimKind::Sized, options);
++    if let Some(stack) = crate::stacked_delim::make_end_stack(delim, total, false, options) {
++        return stack;
+     }
+
+     // Normalize angle brackets to proper math angle bracket glyphs
+@@ -3188,7 +3428,7 @@
          Some("small") => {
              // smallmatrix: thickspace × (script_multiplier / current_multiplier)
              // KaTeX: arraycolsep = 0.2778em × (scriptMultiplier / sizeMultiplier)
@@ -732,7 +754,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
                  / options.size_multiplier()
          }
          Some("align") | Some("alignat") => 0.0,
-@@ -3445,7 +3683,7 @@
+@@ -3445,7 +3685,7 @@
      // KaTeX `Options.havingSize`: inner is built in `this.style.text()` (≥ textstyle).
      // Keep the requested size as absolute layout state so nested sizing resets
      // replace, rather than compound with, the surrounding explicit size.
@@ -741,7 +763,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
      let inner_opts = options
          .with_style(options.style.text())
          .with_explicit_size_multiplier(multiplier);
-@@ -4573,23 +4811,46 @@
+@@ -4573,23 +4813,46 @@
  // Measurement conversion
  // ============================================================================
  
@@ -801,7 +823,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
          _ => m.number,
      }
  }
-@@ -4797,8 +5058,8 @@
+@@ -4797,8 +5060,8 @@
  ) -> LayoutBox {
      let sup_style = options.style.superscript();
      let sub_style = options.style.subscript();
@@ -812,7 +834,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  
      let sup_opts = options.with_style(sup_style);
      let body_box = layout_node(body, &sup_opts);
-@@ -4855,21 +5116,24 @@
+@@ -4855,21 +5118,24 @@
      // Center the arrow on the math axis by shifting it up.
      let base_shift = -axis;
  
@@ -846,7 +868,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
      // Depth: arrow bottom below baseline = arrow_half - axis
      let mut depth = (arrow_half - axis).max(0.0);
  
-@@ -5586,7 +5850,7 @@
+@@ -5586,7 +5852,7 @@
  fn cd_side_label_scaled(body: &ParseNode, options: &LayoutOptions) -> LayoutBox {
      let sup_style = options.style.superscript();
      let sup_opts = options.with_style(sup_style);
@@ -855,7 +877,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
      let inner = layout_node(body, &sup_opts);
      if (sup_ratio - 1.0).abs() < 1e-6 {
          inner
-@@ -5759,8 +6023,8 @@
+@@ -5759,8 +6025,8 @@
              let sub_style = options.style.subscript();
              let sup_opts = options.with_style(sup_style);
              let sub_opts = options.with_style(sub_style);
@@ -866,7 +888,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  
              let above_has_ink = cd_label_has_ink(label_above);
              let below_has_ink = cd_label_has_ink(label_below);
-@@ -6752,13 +7016,10 @@
+@@ -6752,13 +7018,10 @@
  
          for (requested, repeats) in [(1.2, 0.0), (1.8, 1.0), (2.4, 2.0), (3.0, 3.0)] {
              let geometry = stacked_vert_geometry(requested, false, VertDelimKind::Sized, &options);
@@ -882,7 +904,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
                      < 1e-9
              );
          }
-@@ -6816,7 +7077,7 @@
+@@ -6816,7 +7079,7 @@
          let options = LayoutOptions::default()
              .with_style(style)
              .with_explicit_size_multiplier(explicit_size_multiplier);
@@ -891,7 +913,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
          let accent =
              layout_multidot_accent(test_box(0.4 / scale, 0.4 / scale, 0.1 / scale), 3, &options);
          let mark = match &accent.content {
-@@ -7115,7 +7376,7 @@
+@@ -7115,7 +7378,7 @@
              color: Color::BLACK,
          };
  
@@ -900,10 +922,12 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
          let BoxContent::OpLimits {
              sup,
              sup_kern,
-@@ -7352,5 +7613,515 @@
+@@ -7350,7 +7613,517 @@
+             assert_eq!(
+                 serde_json::to_value(render(ragged)).unwrap(),
                  serde_json::to_value(render(dense)).unwrap()
-             );
-         }
++            );
++        }
 +    }
 +}
 +
@@ -1349,13 +1373,13 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
 +                line_y - thickness / 2.0,
 +                glyph_y - main_height * scale,
 +                &format!("{tex} {style:?} bar top"),
-+            );
-+        }
+             );
+         }
 +        // Size1 at the base script size: drawn at 1 / 0.7 too.
 +        let ((_, glyph_scale, font), _) = surd(r"\sqrt{\rule{1pt}{1em}}", MathStyle::Script);
 +        assert_eq!(font, FontId::Size1Regular.as_str());
 +        assert_near(glyph_scale, 1.0 / 0.7, "Size1 scale");
-+    }
+     }
 +
 +    /// KaTeX `array`'s `smallmatrix` column gap, `0.2778 em *
 +    /// havingStyle(SCRIPT).sizeMultiplier / sizeMultiplier`: under
@@ -1414,7 +1438,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
 +        assert_near(paren.depth * 1.2, 0.19, "\\large ( depth");
 +        let normal = make_custom_sized_delim("(", 0.6, &opts(MathStyle::Text, 1.0));
 +        assert_near(normal.height, 0.75, "( height");
-     }
++    }
  }
 diff -ruN a/crates/ratex-layout/src/layout_box.rs b/crates/ratex-layout/src/layout_box.rs
 --- a/crates/ratex-layout/src/layout_box.rs	2006-07-24 03:21:28
@@ -1587,11 +1611,65 @@ diff -ruN a/crates/ratex-layout/src/layout_options.rs b/crates/ratex-layout/src/
  }
 diff -ruN a/crates/ratex-layout/src/stacked_delim.rs b/crates/ratex-layout/src/stacked_delim.rs
 --- a/crates/ratex-layout/src/stacked_delim.rs	2006-07-24 03:21:28
-+++ b/crates/ratex-layout/src/stacked_delim.rs	2026-12-05 10:06:33
-@@ -84,6 +84,18 @@
++++ b/crates/ratex-layout/src/stacked_delim.rs	2026-12-17 17:12:45
+@@ -20,7 +20,6 @@
+     RFloor,
+     LCeil,
+     RCeil,
+-    Group { open: bool },
+ }
+
+ fn normalize_for_stack(delim: &str) -> &str {
+@@ -44,8 +43,6 @@
+         "\\rfloor" | "\u{230b}" => Some(StackDelimKind::RFloor),
+         "\\lceil" | "\u{2308}" => Some(StackDelimKind::LCeil),
+         "\\rceil" | "\u{2309}" => Some(StackDelimKind::RCeil),
+-        "\\lgroup" | "\u{27ee}" => Some(StackDelimKind::Group { open: true }),
+-        "\\rgroup" | "\u{27ef}" => Some(StackDelimKind::Group { open: false }),
+         _ => None,
+     }
+ }
+@@ -66,16 +63,13 @@
+     )
+ }
+
+-fn size4_glyph(char_code: u32, options: &LayoutOptions) -> LayoutBox {
+-    let m = get_char_metrics(FontId::Size4Regular, char_code).expect("stacked delim piece");
++fn piece(font_id: FontId, char_code: u32, options: &LayoutOptions) -> LayoutBox {
++    let m = get_char_metrics(font_id, char_code).expect("stacked delim piece");
+     LayoutBox {
+         width: m.width,
+         height: m.height,
+         depth: m.depth,
+-        content: BoxContent::Glyph {
+-            font_id: FontId::Size4Regular,
+-            char_code,
+-        },
++        content: BoxContent::Glyph { font_id, char_code },
+         color: options.color,
+     }
+ }
+@@ -84,25 +78,43 @@
      m.height + m.depth
  }
  
+-fn brace_repeat_svg(inner_height_em: f64, options: &LayoutOptions) -> LayoutBox {
+-    let m = get_char_metrics(FontId::Size4Regular, 0x23aa).expect("brace repeat");
+-    let x0 = 384.0 / 1000.0;
+-    let x1 = 504.0 / 1000.0;
+-    let cmds = vec![
+-        PathCommand::MoveTo {
+-            x: x0,
+-            y: -inner_height_em,
+-        },
+-        PathCommand::LineTo {
+-            x: x1,
+-            y: -inner_height_em,
+-        },
+-        PathCommand::LineTo { x: x1, y: 0.0 },
+-        PathCommand::LineTo { x: x0, y: 0.0 },
+-        PathCommand::Close,
+-    ];
 +/// KaTeX `makeStackedDelim`'s `realHeightTotal`: a stack is its top, bottom
 +/// (and middle) pieces plus as many whole repeat pieces as reach the
 +/// requested height (`middle_factor` 2 when a middle splits the repeat), so
@@ -1604,10 +1682,103 @@ diff -ruN a/crates/ratex-layout/src/stacked_delim.rs b/crates/ratex-layout/src/s
 +    min_h + ((height_total - min_h) / step).ceil().max(0.0) * step
 +}
 +
- fn brace_repeat_svg(inner_height_em: f64, options: &LayoutOptions) -> LayoutBox {
-     let m = get_char_metrics(FontId::Size4Regular, 0x23aa).expect("brace repeat");
-     let x0 = 384.0 / 1000.0;
-@@ -263,25 +275,27 @@
++/// KaTeX innerPath strips, in em, overlapping both end glyphs by LAP.
++fn repeat_svg(
++    width: f64,
++    inner_height_em: f64,
++    strips: &[(f64, f64)],
++    options: &LayoutOptions,
++) -> LayoutBox {
++    let mut cmds = Vec::new();
++    for &(x0, x1) in strips {
++        cmds.extend([
++            PathCommand::MoveTo {
++                x: x0,
++                y: -inner_height_em,
++            },
++            PathCommand::LineTo {
++                x: x1,
++                y: -inner_height_em,
++            },
++            PathCommand::LineTo { x: x1, y: 0.0 },
++            PathCommand::LineTo { x: x0, y: 0.0 },
++            PathCommand::Close,
++        ]);
++    }
+     LayoutBox {
+-        width: m.width,
++        width,
+         height: inner_height_em,
+         depth: 0.0,
+         content: BoxContent::SvgPath {
+@@ -111,6 +123,66 @@
+         },
+         color: options.color,
+     }
++}
++
++const BRACE: &[(f64, f64)] = &[(0.384, 0.504)];
++const SINGLE: &[(f64, f64)] = &[(0.312, 0.355)];
++const DOUBLE: &[(f64, f64)] = &[(0.257, 0.300), (0.478, 0.521)];
++
++/// KaTeX makeStackedDelim for the two-ended stack-always delimiters.
++/// A moustache swaps one end of a group. One-way arrows use the shaft
++/// glyph for the end without a head, including its full height and depth.
++pub(crate) fn make_end_stack(
++    delim: &str,
++    requested: f64,
++    center: bool,
++    options: &LayoutOptions,
++) -> Option<LayoutBox> {
++    use FontId::{Size1Regular as Arrow, Size4Regular as Group};
++    let (font, top, repeat, bottom, strips) = match delim {
++        "\\uparrow" | "↑" => (Arrow, '↑', '⏐', '⏐', SINGLE),
++        "\\downarrow" | "↓" => (Arrow, '⏐', '⏐', '↓', SINGLE),
++        "\\updownarrow" | "↕" => (Arrow, '↑', '⏐', '↓', SINGLE),
++        "\\Uparrow" | "⇑" => (Arrow, '⇑', '‖', '‖', DOUBLE),
++        "\\Downarrow" | "⇓" => (Arrow, '‖', '‖', '⇓', DOUBLE),
++        "\\Updownarrow" | "⇕" => (Arrow, '⇑', '‖', '⇓', DOUBLE),
++        "\\lgroup" | "⟮" => (Group, '⎧', '⎪', '⎩', BRACE),
++        "\\rgroup" | "⟯" => (Group, '⎫', '⎪', '⎭', BRACE),
++        "\\lmoustache" | "⎰" => (Group, '⎧', '⎪', '⎭', BRACE),
++        "\\rmoustache" | "⎱" => (Group, '⎫', '⎪', '⎩', BRACE),
++        _ => return None,
++    };
++    let mut top = piece(font, top as u32, options);
++    let mut bottom = piece(font, bottom as u32, options);
++    let rep = get_char_metrics(font, repeat as u32)?;
++    let min = (top.height + top.depth) + (bottom.height + bottom.depth);
++    let total = real_height_total(requested, min, height_depth(&rep), 1.0);
++    // KaTeX measures the raw pieces above, then makeGlyphSpan clamps
++    // negative depths (the one-way arrow shaft has depth -0.00099).
++    // Only the ascent grows: the vlist keeps its computed depth.
++    top.depth = top.depth.max(0.0);
++    bottom.depth = bottom.depth.max(0.0);
++    let inner = repeat_svg(rep.width, total - min + 2.0 * LAP, strips, options);
++    let bx = |b| VBoxChild {
++        kind: VBoxChildKind::Box(Box::new(b)),
++        shift: 0.0,
++    };
++    let lap = || VBoxChild {
++        kind: VBoxChildKind::Kern(-LAP),
++        shift: 0.0,
++    };
++    let axis = options.metrics().axis_height
++        * if center {
++            options.size_multiplier()
++        } else {
++            1.0
++        };
++    let mut stack = crate::vbox::make_vbox_with_depth(
++        vec![bx(top), lap(), bx(inner), lap(), bx(bottom)],
++        total / 2.0 - axis,
++    );
++    stack.color = options.color;
++    Some(stack)
+ }
+
+ fn axis_center_stacked_vbox(body: LayoutBox, options: &LayoutOptions) -> LayoutBox {
+@@ -263,25 +335,27 @@
          return None;
      }
  
@@ -1650,7 +1821,7 @@ diff -ruN a/crates/ratex-layout/src/stacked_delim.rs b/crates/ratex-layout/src/s
      let mid_em = (height_total - min_h).max(0.0);
      let mid_th = (mid_em * 1000.0).round() as i64;
  
-@@ -327,7 +341,7 @@
+@@ -327,7 +401,7 @@
  
      match kind {
          StackDelimKind::Brace { open } => {
@@ -1659,7 +1830,7 @@ diff -ruN a/crates/ratex-layout/src/stacked_delim.rs b/crates/ratex-layout/src/s
                  (0x23a7u32, 0x23a8, 0x23a9, 0x23aa)
              } else {
                  (0x23abu32, 0x23ac, 0x23ad, 0x23aa)
-@@ -335,10 +349,12 @@
+@@ -335,49 +409,28 @@
              let top = get_char_metrics(FontId::Size4Regular, top_c)?;
              let mid = get_char_metrics(FontId::Size4Regular, mid_c)?;
              let bot = get_char_metrics(FontId::Size4Regular, bot_c)?;
@@ -1672,27 +1843,51 @@ diff -ruN a/crates/ratex-layout/src/stacked_delim.rs b/crates/ratex-layout/src/s
              let inner_h = ((height_total - min_h) / 2.0).max(0.0) + 2.0 * LAP;
  
              let ch: Vec<VBoxChild> = vec![
-@@ -356,16 +372,18 @@
+-                bx(size4_glyph(top_c, options)),
++                bx(piece(FontId::Size4Regular, top_c, options)),
+                 lap_kern(LAP),
+-                bx(brace_repeat_svg(inner_h, options)),
++                bx(repeat_svg(rep.width, inner_h, BRACE, options)),
+                 lap_kern(LAP),
+-                bx(size4_glyph(mid_c, options)),
++                bx(piece(FontId::Size4Regular, mid_c, options)),
+                 lap_kern(LAP),
+-                bx(brace_repeat_svg(inner_h, options)),
++                bx(repeat_svg(rep.width, inner_h, BRACE, options)),
+                 lap_kern(LAP),
+-                bx(size4_glyph(bot_c, options)),
++                bx(piece(FontId::Size4Regular, bot_c, options)),
+             ];
+
              Some(axis_center_stacked_vbox(make_vbox(ch), options))
          }
-         StackDelimKind::Group { open } => {
+-        StackDelimKind::Group { open } => {
 -            let (top_c, bot_c, _) = if open {
-+            let (top_c, bot_c, rep_c) = if open {
-                 (0x23a7u32, 0x23a9, 0x23aa)
-             } else {
-                 (0x23abu32, 0x23ad, 0x23aa)
-             };
-             let top = get_char_metrics(FontId::Size4Regular, top_c)?;
-             let bot = get_char_metrics(FontId::Size4Regular, bot_c)?;
-+            let rep = get_char_metrics(FontId::Size4Regular, rep_c)?;
-             let top_ht = height_depth(&top);
-             let bot_ht = height_depth(&bot);
-             let min_h = top_ht + bot_ht;
-+            let height_total = real_height_total(height_total, min_h, height_depth(&rep), 1.0);
-             let inner_h = (height_total - min_h).max(0.0) + 2.0 * LAP;
- 
-             let ch: Vec<VBoxChild> = vec![
-@@ -389,10 +407,22 @@
+-                (0x23a7u32, 0x23a9, 0x23aa)
+-            } else {
+-                (0x23abu32, 0x23ad, 0x23aa)
+-            };
+-            let top = get_char_metrics(FontId::Size4Regular, top_c)?;
+-            let bot = get_char_metrics(FontId::Size4Regular, bot_c)?;
+-            let top_ht = height_depth(&top);
+-            let bot_ht = height_depth(&bot);
+-            let min_h = top_ht + bot_ht;
+-            let inner_h = (height_total - min_h).max(0.0) + 2.0 * LAP;
+-
+-            let ch: Vec<VBoxChild> = vec![
+-                bx(size4_glyph(top_c, options)),
+-                lap_kern(LAP),
+-                bx(brace_repeat_svg(inner_h, options)),
+-                lap_kern(LAP),
+-                bx(size4_glyph(bot_c, options)),
+-            ];
+-
+-            Some(axis_center_stacked_vbox(make_vbox(ch), options))
+-        }
+         _ => None,
+     }
+ }
+@@ -389,18 +442,31 @@
      best_glyph_total: f64,
      options: &LayoutOptions,
  ) -> Option<LayoutBox> {
@@ -1707,7 +1902,7 @@ diff -ruN a/crates/ratex-layout/src/stacked_delim.rs b/crates/ratex-layout/src/s
 +/// KaTeX `makeStackedDelim` (centred) for the stackable delimiters RaTeX
 +/// draws (`( ) [ ] \{ \} \lfloor \rfloor \lceil \rceil \lgroup \rgroup`):
 +/// at least `total_height` tall, centred on `axisHeight * sizeMultiplier`.
-+/// None for the rest (stack-never delimiters, arrows, moustaches).
++/// Arrows and moustaches use the same end stacks as fixed sizes.
 +pub(crate) fn make_stacked_delim(
 +    delim: &str,
 +    total_height: f64,
@@ -1716,13 +1911,23 @@ diff -ruN a/crates/ratex-layout/src/stacked_delim.rs b/crates/ratex-layout/src/s
 +    if is_stack_never_delim(delim) {
          return None;
      }
-     let kind = classify_stackable(delim)?;
-@@ -407,5 +437,46 @@
-         | StackDelimKind::RFloor
-         | StackDelimKind::LCeil
-         | StackDelimKind::RCeil => make_tall_svg_delim(kind, total_height, options),
++    if let Some(stack) = make_end_stack(delim, total_height, true, options) {
++        return Some(stack);
 +    }
-+}
+     let kind = classify_stackable(delim)?;
+
+     match kind {
+-        StackDelimKind::Brace { .. } | StackDelimKind::Group { .. } => {
+-            make_glyph_stack_delim(kind, total_height, options)
+-        }
++        StackDelimKind::Brace { .. } => make_glyph_stack_delim(kind, total_height, options),
+         StackDelimKind::Bracket { .. }
+         | StackDelimKind::Paren { .. }
+         | StackDelimKind::LFloor
+@@ -409,3 +475,44 @@
+         | StackDelimKind::RCeil => make_tall_svg_delim(kind, total_height, options),
+     }
+ }
 +
 +#[cfg(test)]
 +mod tests {
@@ -1762,8 +1967,8 @@ diff -ruN a/crates/ratex-layout/src/stacked_delim.rs b/crates/ratex-layout/src/s
 +    fn real_height_total_without_a_repeat_piece_keeps_the_request() {
 +        assert_eq!(real_height_total(4.2, MIN, 0.0, 1.0), 4.2);
 +        assert_eq!(real_height_total(2.0, MIN, 0.0, 2.0), 3.0);
-     }
- }
++    }
++}
 diff -ruN a/crates/ratex-layout/src/surd.rs b/crates/ratex-layout/src/surd.rs
 --- a/crates/ratex-layout/src/surd.rs	2006-07-24 03:21:28
 +++ b/crates/ratex-layout/src/surd.rs	2026-12-05 10:06:33

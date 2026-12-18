@@ -43,9 +43,7 @@ patch takes them out, each change commented with the KaTeX rule it follows:
   to_multiplier) * axisHeight`, as KaTeX's box (its ink sits up to 0.032
   em lower; RaTeX keeps ink and box together). Stack-always delimiters
   (`|`, arrows, `\lgroup`) skip the Size fonts, stack-never ones never
-  stack, and a type is taken only when strictly taller; where RaTeX builds
-  no stack (arrows, moustaches) it keeps its own pick, the first glyph
-  tall enough or else the largest, as before. `make_vert_delim_box`'s
+  stack, and a type is taken only when strictly taller. `make_vert_delim_box`'s
   centred stack sits on `axisHeight * sizeMultiplier`. Script-size
   delimiters were 0.16 em short (`x_{\left( \sum_i a_i \right)}`). Unit
   tests in `custom_sized_delimiter_tests`. U05p.
@@ -84,6 +82,11 @@ patch takes them out, each change commented with the KaTeX rule it follows:
   `.katex` wrapper's font size its DOM references were measured through;
   upstream's `stacked_vertical_delimiters_use_exact_katex_repeat_counts`
   changes with it). U05z4.
+- `stacked_delim.rs` `make_end_stack` (KaTeX `makeStackedDelim`): fixed
+  and stretchy arrows, groups and moustaches use Size1 arrow or Size4 brace
+  ends with overlapping SVG strips. The shaft glyph's negative depth counts
+  toward repeat sizing, then `makeGlyphSpan` clamps it to zero. This adds
+  0.00099 em to a one-way arrow's ascent. U05z5.
 - `tests/layout_vs_katex.rs`: the 13 expectations these rules change, set to
   KaTeX's `.strut` box (KaTeX 0.16.47 and 0.19.0 agree; U05p, U05q and U05z
   change none of upstream's). The crate's own tests pass, 179 with the

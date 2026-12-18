@@ -711,3 +711,86 @@ fn style_wrap_draws_delimiters_at_the_base_size() {
         ],
     );
 }
+
+/// KaTeX 0.16.47 struts for the Size1 arrows and Size4 brace ends.
+/// Fixed sizes use the text axis, stretchy stacks the current axis.
+#[test]
+fn always_stacked_delimiters_use_whole_repeat_pieces() {
+    assert_katex_boxes(
+        "makeStackedDelim",
+        0.001,
+        &[
+            (r"\big\uparrow", false, 0.851, 0.35),
+            (r"\Big\downarrow", false, 1.151, 0.65),
+            (r"\bigg\updownarrow", false, 1.45, 0.95),
+            (r"\Bigg\Downarrow", false, 1.751, 1.25),
+            (r"\big\Uparrow", false, 0.851, 0.35),
+            (r"\Big\Updownarrow", false, 1.15, 0.65),
+            (r"\big\lmoustache", false, 1.15, 0.65),
+            (r"\Bigg\rmoustache", false, 1.75, 1.25),
+            (r"\bigg\lgroup", false, 1.45, 0.95),
+            (r"\Bigg\rgroup", false, 1.75, 1.25),
+            (r"x^{\big\uparrow}", false, 1.3088, 0.0),
+            (r"\left\uparrow \rule{1pt}{2em} \right.", false, 2.051, 1.55),
+            (
+                r"\left\Updownarrow \rule{1pt}{2em} \right.",
+                false,
+                2.0501,
+                1.55,
+            ),
+            (
+                r"\left\lgroup \rule{1pt}{2em} \right\rgroup",
+                false,
+                2.0,
+                1.4,
+            ),
+            (
+                r"\large \left\lmoustache \rule{1pt}{2em} \right\rmoustache",
+                false,
+                2.4,
+                1.65,
+            ),
+        ],
+    );
+}
+
+/// Swapping a pair of ends or dropping a stroke preserves the strut.
+#[test]
+fn stacked_delimiters_draw_the_requested_ends_and_shafts() {
+    use ratex_types::display_item::DisplayItem;
+    use ratex_types::path_command::PathCommand;
+
+    for (tex, ends, strokes) in [
+        (r"\Bigg\uparrow", "↑⏐", 1),
+        (r"\Bigg\downarrow", "⏐↓", 1),
+        (r"\Bigg\updownarrow", "↑↓", 1),
+        (r"\Bigg\Uparrow", "⇑‖", 2),
+        (r"\Bigg\Downarrow", "‖⇓", 2),
+        (r"\Bigg\Updownarrow", "⇑⇓", 2),
+        (r"\Bigg\lmoustache", "⎧⎭", 1),
+        (r"\Bigg\rmoustache", "⎫⎩", 1),
+        (r"\Bigg\lgroup", "⎧⎩", 1),
+        (r"\Bigg\rgroup", "⎫⎭", 1),
+    ] {
+        let nodes = ratex_parser::parse(tex).unwrap();
+        let layout = ratex_layout::layout(&nodes, &Default::default());
+        let mut glyphs = String::new();
+        let mut strips = 0;
+        for item in ratex_layout::to_display_list(&layout).items {
+            match item {
+                DisplayItem::GlyphPath { char_code, .. } => {
+                    glyphs.push(char::from_u32(char_code).unwrap())
+                }
+                DisplayItem::Path { commands, .. } => {
+                    strips += commands
+                        .iter()
+                        .filter(|c| matches!(c, PathCommand::Close))
+                        .count()
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(glyphs, ends, "{tex}");
+        assert_eq!(strips, strokes, "{tex}");
+    }
+}

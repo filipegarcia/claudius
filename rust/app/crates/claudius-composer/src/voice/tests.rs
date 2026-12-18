@@ -910,3 +910,53 @@ fn the_language_comes_from_the_posix_locale_or_the_fallback() {
         "pt"
     );
 }
+
+// Recorded from the TS helpers and the real AudioWorklet processor by
+// rust/scripts/voice-client-golden.mjs.
+fn voice_golden() -> Value {
+    serde_json::from_str(include_str!(
+        "../../tests/fixtures/voice_client_golden.json"
+    ))
+    .unwrap()
+}
+
+#[test]
+fn self_stop_matches_the_typescript_frames_and_notices() {
+    let golden = voice_golden();
+    assert_eq!(describe_self_stop(&SelfStop::Gone), golden["gone"]);
+    for frame in golden["frames"].as_array().unwrap() {
+        let data = frame["data"].as_str();
+        let (code, reason) = parse_close_frame(data);
+        assert_eq!(code, frame["code"].as_f64(), "{data:?}");
+        assert_eq!(reason.as_deref(), frame["reason"].as_str(), "{data:?}");
+        let notice = describe_self_stop(&SelfStop::Close { code, reason });
+        assert_eq!(notice, frame["notice"], "{data:?}");
+    }
+}
+
+#[test]
+fn resampler_matches_every_worklet_message_at_each_quantum() {
+    use std::fmt::Write;
+
+    let golden = voice_golden();
+    let waveform: Vec<f32> = serde_json::from_value(golden["waveform"].clone()).unwrap();
+    for capture in golden["captures"].as_array().unwrap() {
+        let rate = capture["rate"].as_f64().unwrap();
+        let mut resampler = Resampler::new(rate);
+        let mut samples = waveform.iter().copied().cycle();
+        for (i, call) in capture["calls"].as_array().unwrap().iter().enumerate() {
+            let len = call["length"].as_u64().unwrap() as usize;
+            let input: Vec<_> = samples.by_ref().take(len).collect();
+            let chunks = resampler.process(&input);
+            let expected = call["chunks"].as_array().unwrap();
+            assert_eq!(chunks.len(), expected.len(), "{rate} Hz, call {i}");
+            for (chunk, want) in chunks.iter().zip(expected) {
+                let mut hex = String::with_capacity(chunk.len() * 2);
+                for byte in chunk {
+                    write!(hex, "{byte:02x}").unwrap();
+                }
+                assert_eq!(hex, *want, "{rate} Hz, call {i}");
+            }
+        }
+    }
+}

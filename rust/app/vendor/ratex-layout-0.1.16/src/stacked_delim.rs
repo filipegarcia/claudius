@@ -20,7 +20,6 @@ enum StackDelimKind {
     RFloor,
     LCeil,
     RCeil,
-    Group { open: bool },
 }
 
 fn normalize_for_stack(delim: &str) -> &str {
@@ -44,8 +43,6 @@ fn classify_stackable(delim: &str) -> Option<StackDelimKind> {
         "\\rfloor" | "\u{230b}" => Some(StackDelimKind::RFloor),
         "\\lceil" | "\u{2308}" => Some(StackDelimKind::LCeil),
         "\\rceil" | "\u{2309}" => Some(StackDelimKind::RCeil),
-        "\\lgroup" | "\u{27ee}" => Some(StackDelimKind::Group { open: true }),
-        "\\rgroup" | "\u{27ef}" => Some(StackDelimKind::Group { open: false }),
         _ => None,
     }
 }
@@ -66,16 +63,13 @@ pub(crate) fn is_stack_never_delim(delim: &str) -> bool {
     )
 }
 
-fn size4_glyph(char_code: u32, options: &LayoutOptions) -> LayoutBox {
-    let m = get_char_metrics(FontId::Size4Regular, char_code).expect("stacked delim piece");
+fn piece(font_id: FontId, char_code: u32, options: &LayoutOptions) -> LayoutBox {
+    let m = get_char_metrics(font_id, char_code).expect("stacked delim piece");
     LayoutBox {
         width: m.width,
         height: m.height,
         depth: m.depth,
-        content: BoxContent::Glyph {
-            font_id: FontId::Size4Regular,
-            char_code,
-        },
+        content: BoxContent::Glyph { font_id, char_code },
         color: options.color,
     }
 }
@@ -96,25 +90,31 @@ fn real_height_total(height_total: f64, min_h: f64, repeat_h: f64, middle_factor
     min_h + ((height_total - min_h) / step).ceil().max(0.0) * step
 }
 
-fn brace_repeat_svg(inner_height_em: f64, options: &LayoutOptions) -> LayoutBox {
-    let m = get_char_metrics(FontId::Size4Regular, 0x23aa).expect("brace repeat");
-    let x0 = 384.0 / 1000.0;
-    let x1 = 504.0 / 1000.0;
-    let cmds = vec![
-        PathCommand::MoveTo {
-            x: x0,
-            y: -inner_height_em,
-        },
-        PathCommand::LineTo {
-            x: x1,
-            y: -inner_height_em,
-        },
-        PathCommand::LineTo { x: x1, y: 0.0 },
-        PathCommand::LineTo { x: x0, y: 0.0 },
-        PathCommand::Close,
-    ];
+/// KaTeX innerPath strips, in em, overlapping both end glyphs by LAP.
+fn repeat_svg(
+    width: f64,
+    inner_height_em: f64,
+    strips: &[(f64, f64)],
+    options: &LayoutOptions,
+) -> LayoutBox {
+    let mut cmds = Vec::new();
+    for &(x0, x1) in strips {
+        cmds.extend([
+            PathCommand::MoveTo {
+                x: x0,
+                y: -inner_height_em,
+            },
+            PathCommand::LineTo {
+                x: x1,
+                y: -inner_height_em,
+            },
+            PathCommand::LineTo { x: x1, y: 0.0 },
+            PathCommand::LineTo { x: x0, y: 0.0 },
+            PathCommand::Close,
+        ]);
+    }
     LayoutBox {
-        width: m.width,
+        width,
         height: inner_height_em,
         depth: 0.0,
         content: BoxContent::SvgPath {
@@ -123,6 +123,66 @@ fn brace_repeat_svg(inner_height_em: f64, options: &LayoutOptions) -> LayoutBox 
         },
         color: options.color,
     }
+}
+
+const BRACE: &[(f64, f64)] = &[(0.384, 0.504)];
+const SINGLE: &[(f64, f64)] = &[(0.312, 0.355)];
+const DOUBLE: &[(f64, f64)] = &[(0.257, 0.300), (0.478, 0.521)];
+
+/// KaTeX makeStackedDelim for the two-ended stack-always delimiters.
+/// A moustache swaps one end of a group. One-way arrows use the shaft
+/// glyph for the end without a head, including its full height and depth.
+pub(crate) fn make_end_stack(
+    delim: &str,
+    requested: f64,
+    center: bool,
+    options: &LayoutOptions,
+) -> Option<LayoutBox> {
+    use FontId::{Size1Regular as Arrow, Size4Regular as Group};
+    let (font, top, repeat, bottom, strips) = match delim {
+        "\\uparrow" | "↑" => (Arrow, '↑', '⏐', '⏐', SINGLE),
+        "\\downarrow" | "↓" => (Arrow, '⏐', '⏐', '↓', SINGLE),
+        "\\updownarrow" | "↕" => (Arrow, '↑', '⏐', '↓', SINGLE),
+        "\\Uparrow" | "⇑" => (Arrow, '⇑', '‖', '‖', DOUBLE),
+        "\\Downarrow" | "⇓" => (Arrow, '‖', '‖', '⇓', DOUBLE),
+        "\\Updownarrow" | "⇕" => (Arrow, '⇑', '‖', '⇓', DOUBLE),
+        "\\lgroup" | "⟮" => (Group, '⎧', '⎪', '⎩', BRACE),
+        "\\rgroup" | "⟯" => (Group, '⎫', '⎪', '⎭', BRACE),
+        "\\lmoustache" | "⎰" => (Group, '⎧', '⎪', '⎭', BRACE),
+        "\\rmoustache" | "⎱" => (Group, '⎫', '⎪', '⎩', BRACE),
+        _ => return None,
+    };
+    let mut top = piece(font, top as u32, options);
+    let mut bottom = piece(font, bottom as u32, options);
+    let rep = get_char_metrics(font, repeat as u32)?;
+    let min = (top.height + top.depth) + (bottom.height + bottom.depth);
+    let total = real_height_total(requested, min, height_depth(&rep), 1.0);
+    // KaTeX measures the raw pieces above, then makeGlyphSpan clamps
+    // negative depths (the one-way arrow shaft has depth -0.00099).
+    // Only the ascent grows: the vlist keeps its computed depth.
+    top.depth = top.depth.max(0.0);
+    bottom.depth = bottom.depth.max(0.0);
+    let inner = repeat_svg(rep.width, total - min + 2.0 * LAP, strips, options);
+    let bx = |b| VBoxChild {
+        kind: VBoxChildKind::Box(Box::new(b)),
+        shift: 0.0,
+    };
+    let lap = || VBoxChild {
+        kind: VBoxChildKind::Kern(-LAP),
+        shift: 0.0,
+    };
+    let axis = options.metrics().axis_height
+        * if center {
+            options.size_multiplier()
+        } else {
+            1.0
+        };
+    let mut stack = crate::vbox::make_vbox_with_depth(
+        vec![bx(top), lap(), bx(inner), lap(), bx(bottom)],
+        total / 2.0 - axis,
+    );
+    stack.color = options.color;
+    Some(stack)
 }
 
 fn axis_center_stacked_vbox(body: LayoutBox, options: &LayoutOptions) -> LayoutBox {
@@ -358,40 +418,15 @@ fn make_glyph_stack_delim(
             let inner_h = ((height_total - min_h) / 2.0).max(0.0) + 2.0 * LAP;
 
             let ch: Vec<VBoxChild> = vec![
-                bx(size4_glyph(top_c, options)),
+                bx(piece(FontId::Size4Regular, top_c, options)),
                 lap_kern(LAP),
-                bx(brace_repeat_svg(inner_h, options)),
+                bx(repeat_svg(rep.width, inner_h, BRACE, options)),
                 lap_kern(LAP),
-                bx(size4_glyph(mid_c, options)),
+                bx(piece(FontId::Size4Regular, mid_c, options)),
                 lap_kern(LAP),
-                bx(brace_repeat_svg(inner_h, options)),
+                bx(repeat_svg(rep.width, inner_h, BRACE, options)),
                 lap_kern(LAP),
-                bx(size4_glyph(bot_c, options)),
-            ];
-
-            Some(axis_center_stacked_vbox(make_vbox(ch), options))
-        }
-        StackDelimKind::Group { open } => {
-            let (top_c, bot_c, rep_c) = if open {
-                (0x23a7u32, 0x23a9, 0x23aa)
-            } else {
-                (0x23abu32, 0x23ad, 0x23aa)
-            };
-            let top = get_char_metrics(FontId::Size4Regular, top_c)?;
-            let bot = get_char_metrics(FontId::Size4Regular, bot_c)?;
-            let rep = get_char_metrics(FontId::Size4Regular, rep_c)?;
-            let top_ht = height_depth(&top);
-            let bot_ht = height_depth(&bot);
-            let min_h = top_ht + bot_ht;
-            let height_total = real_height_total(height_total, min_h, height_depth(&rep), 1.0);
-            let inner_h = (height_total - min_h).max(0.0) + 2.0 * LAP;
-
-            let ch: Vec<VBoxChild> = vec![
-                bx(size4_glyph(top_c, options)),
-                lap_kern(LAP),
-                bx(brace_repeat_svg(inner_h, options)),
-                lap_kern(LAP),
-                bx(size4_glyph(bot_c, options)),
+                bx(piece(FontId::Size4Regular, bot_c, options)),
             ];
 
             Some(axis_center_stacked_vbox(make_vbox(ch), options))
@@ -416,7 +451,7 @@ pub(crate) fn make_stacked_delim_if_needed(
 /// KaTeX `makeStackedDelim` (centred) for the stackable delimiters RaTeX
 /// draws (`( ) [ ] \{ \} \lfloor \rfloor \lceil \rceil \lgroup \rgroup`):
 /// at least `total_height` tall, centred on `axisHeight * sizeMultiplier`.
-/// None for the rest (stack-never delimiters, arrows, moustaches).
+/// Arrows and moustaches use the same end stacks as fixed sizes.
 pub(crate) fn make_stacked_delim(
     delim: &str,
     total_height: f64,
@@ -425,12 +460,13 @@ pub(crate) fn make_stacked_delim(
     if is_stack_never_delim(delim) {
         return None;
     }
+    if let Some(stack) = make_end_stack(delim, total_height, true, options) {
+        return Some(stack);
+    }
     let kind = classify_stackable(delim)?;
 
     match kind {
-        StackDelimKind::Brace { .. } | StackDelimKind::Group { .. } => {
-            make_glyph_stack_delim(kind, total_height, options)
-        }
+        StackDelimKind::Brace { .. } => make_glyph_stack_delim(kind, total_height, options),
         StackDelimKind::Bracket { .. }
         | StackDelimKind::Paren { .. }
         | StackDelimKind::LFloor
