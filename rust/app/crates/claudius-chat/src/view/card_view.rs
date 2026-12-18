@@ -17,7 +17,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use claudius_a11y::{A11yExt as _, Pressable as _, Role as AxRole};
+use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role as AxRole};
 use claudius_gpui_theme::fonts;
 use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
 use gpui_kit::component::tooltip::Tooltip;
@@ -1038,18 +1038,67 @@ impl TranscriptView {
                         .as_ref()
                         .map(|l| PathBuf::from(&l.cwd))
                         .unwrap_or_default();
+                    let path = root.join(&p.rel_path);
+                    let zoom_key = p.key.clone();
+                    let zoom_name = p.file_name.clone();
+                    let zoom_path = path.clone();
                     div().flex().justify_center().p(px(8.)).child(
                         div()
+                            .id(sid(format!("preview-zoom-{}", p.key)))
+                            .debug_selector(|| "file-preview-zoom".into())
+                            // FilePreview.tsx:75-87: a button named by its
+                            // image's `alt`, its `title` the description; the
+                            // image covers it so the ring sits outside
+                            // (`focus-visible:ring-2`, :79).
+                            .pressable(
+                                AxRole::Button,
+                                p.file_name.clone(),
+                                Ring::from(c.accent).outer(),
+                            )
+                            .aria_description("Click to zoom")
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.open_file_preview_lightbox(
+                                    zoom_key.clone(),
+                                    zoom_name.clone(),
+                                    zoom_path.clone(),
+                                    cx,
+                                );
+                                window.focus(&this.lightbox_focus, cx);
+                            }))
+                            .relative()
+                            .max_w_full()
                             .overflow_hidden()
                             .rounded(px(4.))
                             .border_1()
                             .border_color(h(c.border))
+                            .cursor_pointer()
+                            // FilePreview.tsx:78.
+                            .tooltip(tip("Click to zoom".to_owned()))
                             .child(
-                                img(root.join(&p.rel_path))
-                                    .max_h(px(320.))
+                                // FilePreview.tsx:82-86: `<img alt={fileName}>`.
+                                div()
+                                    .id(sid(format!("preview-image-{}", p.key)))
+                                    .debug_selector(|| "file-preview-image".into())
+                                    .role(AxRole::Image)
+                                    .aria_label(p.file_name.clone())
                                     .max_w_full()
-                                    .object_fit(ObjectFit::Contain),
-                            ),
+                                    .child(
+                                        img(path)
+                                            .max_h(px(320.))
+                                            .max_w_full()
+                                            .object_fit(ObjectFit::Contain),
+                                    )
+                                    .a11y(),
+                            )
+                            // `hover:brightness-110`, as a light veil.
+                            .child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .hover(|d| d.bg(gpui_kit::white().opacity(0.1))),
+                            )
+                            .a11y(),
                     )
                 }
                 // An `<iframe>` of the page: the embedded web view (U12).

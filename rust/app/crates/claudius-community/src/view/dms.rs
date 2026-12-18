@@ -593,6 +593,7 @@ impl CommunityScreen {
                             .tooltip(tip("Close"))
                             // NewDMModal.tsx:74-81: named by its `title`.
                             .pressable(Role::Button, "Close", c.accent)
+                            .when_some(inputs, |d, n| d.track_focus(&n.close))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.act(
@@ -631,6 +632,7 @@ impl CommunityScreen {
                             .child("Cancel")
                             // NewDMModal.tsx:113-119
                             .pressable(Role::Button, "Cancel", c.accent)
+                            .when_some(inputs, |d, n| d.track_focus(&n.cancel))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.act(
@@ -656,6 +658,9 @@ impl CommunityScreen {
                             .child(send_label)
                             // NewDMModal.tsx:120-128
                             .pressable(Role::Button, send_label, c.accent)
+                            .when_some(inputs, |d, n| {
+                                d.track_focus(&n.send.clone().tab_stop(!send_off))
+                            })
                             .when(!send_off, |d| {
                                 d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
                                     cx.stop_propagation();

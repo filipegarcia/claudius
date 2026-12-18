@@ -667,6 +667,129 @@ fn the_file_preview_toggle_names_the_file_and_says_whether_it_is_open() {
 }
 
 #[test]
+fn the_file_preview_image_is_an_image_node_and_its_zoom_button_opens_the_lightbox() {
+    // Write a real 1x1 PNG so both the inline preview and the lightbox decode it.
+    let dir = std::env::temp_dir().join(format!("claudius-u22f4b-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let img_path = dir.join("shot.png");
+    let png_bytes = claudius_core::asset_ingest::buffer_from_base64(script::THUMB_PNG_B64);
+    std::fs::write(&img_path, &png_bytes).expect("write test png");
+    let cwd = dir.to_string_lossy().into_owned();
+    let full = img_path.to_string_lossy().into_owned();
+
+    let src = source(
+        "one",
+        &single(
+            "Write",
+            json!({"file_path": full, "content": ""}),
+            Some(("ok", false)),
+        ),
+    );
+
+    let app = app();
+    let (handle, host) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                let source: Arc<dyn claudius_chat::TranscriptSource> = src.clone();
+                let view = cx.new(|cx| {
+                    let mut v = TranscriptView::new(source, "one", ThemeName::Light, cx);
+                    v.set_now(DEMO_START_MS + 3_600_000.0, cx);
+                    v.set_file_link(
+                        Some(FileLink {
+                            workspace_id: "ws1".into(),
+                            cwd: cwd.clone(),
+                        }),
+                        cx,
+                    );
+                    v
+                });
+                cx.new(|cx| Host {
+                    focus: cx.focus_handle(),
+                    view,
+                })
+            })
+        })
+        .unwrap();
+    let mut vcx = VisualTestContext::from_window(handle, &app);
+    let cx = &mut vcx;
+    cx.simulate_resize(size(px(1000.), px(900.)));
+    let (host_focus, view) = cx.update(|_, cx| {
+        let h = host.read(cx);
+        (h.focus.clone(), h.view.clone())
+    });
+    settle(cx);
+
+    // Image previews open by default (`FilePreview.tsx:38`).
+    let toggle = named(cx, Role::Button, "shot.png preview").expect("the preview toggle");
+    control(&toggle, Role::Button, "shot.png preview");
+    assert_eq!(toggle.expanded(), Some(true));
+
+    // FilePreview.tsx:82-86: `<img alt={fileName}>` is an Image node named by its alt.
+    let image = named(cx, Role::Image, "shot.png").expect("the preview image node");
+    assert!(image.in_tree());
+    assert_eq!(image.role(), Some(Role::Image));
+    assert_eq!(image.name(), Some("shot.png"));
+    assert!(!image.focusable(), "the image itself is not a tab stop");
+
+    // FilePreview.tsx:75-87: the zoom button is a Button named by its image's alt,
+    // with `title="Click to zoom"` as its description.
+    let zoom = named(cx, Role::Button, "shot.png").expect("the zoom button");
+    control(&zoom, Role::Button, "shot.png");
+    assert_eq!(zoom.description(), Some("Click to zoom"));
+
+    // Mouse click opens the lightbox labelled with the file name and focuses it.
+    click(cx, "file-preview-zoom");
+    assert_eq!(
+        cx.update(|_, cx| view.read(cx).lightbox()).as_deref(),
+        Some("shot.png")
+    );
+    assert!(cx.update(|window, cx| view.read(cx).lightbox_focus().is_focused(window)));
+    let dialog = must(cx, "transcript-lightbox");
+    assert_eq!(dialog.role(), Some(Role::Dialog));
+    assert_eq!(dialog.name(), Some("Image preview shot.png"));
+    assert!(dialog.modal());
+
+    // Escape closes the lightbox.
+    press(cx, "escape");
+    assert_eq!(cx.update(|_, cx| view.read(cx).lightbox()), None);
+
+    // Keyboard activation: Tab to the zoom button and activate with Enter, then Space.
+    for key in ["enter", "space"] {
+        cx.update(|window, cx| window.focus(&host_focus, cx));
+        settle(cx);
+        // Tab order: Copy, Rewind here, Write tool toggle, file preview toggle, zoom button.
+        let mut opened = false;
+        for _ in 0..8 {
+            cx.update(|window, cx| window.focus_next(cx));
+            settle(cx);
+            press(cx, key);
+            if cx.update(|_, cx| view.read(cx).lightbox()).as_deref() == Some("shot.png") {
+                opened = true;
+                break;
+            }
+            // If Enter/Space toggled a disclosure on the way, flip it back so the
+            // preview stays open for the zoom button.
+            if named(cx, Role::Image, "shot.png").is_none() {
+                press(cx, key);
+            }
+        }
+        assert!(
+            opened,
+            "{key} on the focused zoom button opens the lightbox"
+        );
+        press(cx, "escape");
+        assert_eq!(cx.update(|_, cx| view.read(cx).lightbox()), None);
+    }
+
+    // Collapsing the preview removes both the Image node and its zoom button.
+    click(cx, "file-preview-toggle");
+    assert!(named(cx, Role::Image, "shot.png").is_none());
+    assert!(named(cx, Role::Button, "shot.png").is_none());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn catching_up_is_a_polite_status() {
     let mut s = Script::new("one", DEMO_START_MS);
     s.ready().replay_done();

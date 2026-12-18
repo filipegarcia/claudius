@@ -15,6 +15,7 @@
 //! element on the click that opens it, as the clicked `<button>` takes it
 //! in the TS (so a focused composer box doesn't see the keys meanwhile).
 
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -23,22 +24,59 @@ use claudius_gpui_theme::{fonts, icons};
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnchoredPositionMode, AnyElement, App, Context, FocusHandle, Image, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Pixels, SharedString, Size,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, anchored, deferred,
-    div, img, point, px, size,
+    AnchoredPositionMode, AnyElement, App, Context, FocusHandle, Image, ImageFormat,
+    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, SharedString,
+    Size, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, anchored,
+    deferred, div, img, point, px, size,
 };
 
 use super::TranscriptView;
-use crate::rows::{Row, Thumb};
+use crate::cards::Card;
+use crate::rows::{AssistantBlock, Row, Thumb};
 
-/// What the transcript's lightbox shows: a prompt's attached image.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Zoom {
-    /// The prompt's message uuid (the lightbox is `InlineUserText`'s state:
-    /// it goes when the message does).
-    pub uuid: String,
-    pub thumb: Thumb,
+/// What the transcript's lightbox shows: a prompt's attached image
+/// (`UserMessage.tsx:325`) or a tool card's file preview
+/// (`FilePreview.tsx:104`).
+#[derive(Clone, Debug)]
+pub(super) enum Zoom {
+    Thumb {
+        /// The prompt's message uuid (the lightbox is `InlineUserText`'s
+        /// state: it goes when the message does).
+        uuid: String,
+        thumb: Thumb,
+    },
+    FilePreview {
+        /// The preview card's key (`FilePreviewCard::key`): the lightbox
+        /// goes when that preview leaves the rows.
+        key: String,
+        /// The file basename (`FilePreview.tsx:106` `label={fileName}`).
+        file_name: String,
+        /// The decoded file bytes, loaded once when the preview is zoomed.
+        image: Option<Arc<Image>>,
+    },
+}
+
+/// The image format for a file preview path's extension.
+fn file_image_format(path: &Path) -> Option<ImageFormat> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => Some(ImageFormat::Png),
+        "jpg" | "jpeg" => Some(ImageFormat::Jpeg),
+        "webp" => Some(ImageFormat::Webp),
+        "gif" => Some(ImageFormat::Gif),
+        "bmp" => Some(ImageFormat::Bmp),
+        "tif" | "tiff" => Some(ImageFormat::Tiff),
+        "svg" => Some(ImageFormat::Svg),
+        "ico" => Some(ImageFormat::Ico),
+        _ => None,
+    }
+}
+
+/// Reads and wraps a file preview's image bytes for [`image_lightbox`].
+fn load_file_image(path: &Path) -> Option<Arc<Image>> {
+    let format = file_image_format(path)?;
+    let bytes = std::fs::read(path).ok()?;
+    Some(Arc::new(Image::from_bytes(format, bytes)))
 }
 
 /// `Image #N`: both callers' `label={`Image #${lightbox.ordinal}`}`
@@ -236,9 +274,27 @@ pub fn image_lightbox(
 impl TranscriptView {
     /// A thumbnail's click: its image over the window.
     pub fn open_lightbox(&mut self, uuid: &str, thumb: Thumb, cx: &mut Context<Self>) {
-        self.lightbox = Some(Zoom {
+        self.lightbox = Some(Zoom::Thumb {
             uuid: uuid.to_owned(),
             thumb,
+        });
+        cx.notify();
+    }
+
+    /// A file preview's zoom button (`FilePreview.tsx:77`, `:104`): its
+    /// image over the window, labelled with its file name.
+    pub fn open_file_preview_lightbox(
+        &mut self,
+        key: String,
+        file_name: String,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        let image = load_file_image(&path);
+        self.lightbox = Some(Zoom::FilePreview {
+            key,
+            file_name,
+            image,
         });
         cx.notify();
     }
@@ -249,9 +305,13 @@ impl TranscriptView {
         }
     }
 
-    /// The open lightbox's label (`Image #N`).
+    /// The open lightbox's label (`Image #N` for a prompt thumbnail, or the
+    /// file basename for a file preview).
     pub fn lightbox(&self) -> Option<String> {
-        self.lightbox.as_ref().map(|z| label(z.thumb.ordinal))
+        self.lightbox.as_ref().map(|z| match z {
+            Zoom::Thumb { thumb, .. } => label(thumb.ordinal),
+            Zoom::FilePreview { file_name, .. } => file_name.clone(),
+        })
     }
 
     /// The lightbox's focus (a thumbnail's click moves the window's there).
@@ -265,17 +325,35 @@ impl TranscriptView {
         self.lightbox.is_some() && closes_on(key, self.window, window.window_handle())
     }
 
-    /// Whether the prompt that opened the lightbox is still in the rows
-    /// (else the React component holding it unmounted). Like that state,
-    /// the image is the one clicked, whatever the prompt shows later.
+    /// Whether the prompt or file preview that opened the lightbox is still
+    /// in the rows (else the React component holding it unmounted). Like
+    /// that state, the image is the one clicked, whatever the row shows later.
     pub(super) fn lightbox_still_shown(&self) -> bool {
         let Some(z) = &self.lightbox else {
             return true;
         };
-        self.transcript
-            .rows
-            .iter()
-            .any(|r| matches!(r, Row::User(u) if u.uuid == z.uuid))
+        match z {
+            Zoom::Thumb { uuid, .. } => self
+                .transcript
+                .rows
+                .iter()
+                .any(|r| matches!(r, Row::User(u) if u.uuid == *uuid)),
+            Zoom::FilePreview { key, .. } => self.transcript.rows.iter().any(|r| {
+                let Row::Assistant(a) = r else {
+                    return false;
+                };
+                a.blocks.iter().any(|b| {
+                    matches!(
+                        b,
+                        AssistantBlock::Tool(t)
+                            if matches!(
+                                &t.card,
+                                Card::Call(c) if c.preview.as_ref().is_some_and(|p| p.key == *key)
+                            )
+                    )
+                })
+            }),
+        }
     }
 
     /// The open lightbox ([`image_lightbox`]).
@@ -285,12 +363,17 @@ impl TranscriptView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let zoom = self.lightbox.clone()?;
-        let image = self.thumb_image(&zoom.thumb);
+        let (image, lbl) = match zoom {
+            Zoom::Thumb { thumb, .. } => (self.thumb_image(&thumb), label(thumb.ordinal)),
+            Zoom::FilePreview {
+                file_name, image, ..
+            } => (image, file_name),
+        };
         let this = cx.entity().downgrade();
         Some(image_lightbox(
             "transcript-lightbox",
             image,
-            Some(label(zoom.thumb.ordinal).into()),
+            Some(lbl.into()),
             &self.lightbox_focus,
             window,
             move |_, cx| {

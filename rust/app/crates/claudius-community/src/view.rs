@@ -53,9 +53,9 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter,
-    FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled, StyledText,
-    Subscription, Task, TextRun, Window, div, font, px, relative,
+    FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Render, ScrollHandle, Stateful, StatefulInteractiveElement as _, Styled,
+    StyledText, Subscription, Task, TextRun, Window, div, font, px, relative,
 };
 
 mod admin;
@@ -117,6 +117,9 @@ struct Inputs {
     /// while it wasn't.
     composer_seen: Option<(Option<String>, bool)>,
     nick: Entity<InputState>,
+    /// The picker's "Join" button's focus handle, so unmounting the picker
+    /// blurs it too (U22k5c2).
+    nick_join: FocusHandle,
     /// Whether the nickname picker was drawn at the last sync: its field's
     /// `autoFocus` (NicknameModal.tsx:47) runs when it mounts (U22k5c).
     nick_shown: bool,
@@ -131,13 +134,27 @@ struct Inputs {
     _subs: Vec<Subscription>,
 }
 
-/// The New DM modal's "To" and "Message", made when it opens.
+/// The New DM modal's "To" and "Message" fields and its buttons' focus
+/// handles, made when it opens (U22k5c2).
 struct NewDmInputs {
     /// The opening they belong to.
     instance: u64,
     peer: Entity<InputState>,
     body: Entity<TextareaState>,
+    close: FocusHandle,
+    cancel: FocusHandle,
+    send: FocusHandle,
     _subs: Vec<Subscription>,
+}
+
+impl NewDmInputs {
+    fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        gpui_kit::Focusable::focus_handle(self.peer.read(cx), cx).is_focused(window)
+            || gpui_kit::Focusable::focus_handle(self.body.read(cx), cx).is_focused(window)
+            || self.close.is_focused(window)
+            || self.cancel.is_focused(window)
+            || self.send.is_focused(window)
+    }
 }
 
 /// See the module docs.
@@ -746,6 +763,7 @@ impl CommunityScreen {
                 placeholder: "",
                 composer_seen: None,
                 nick,
+                nick_join: cx.focus_handle().tab_stop(true),
                 nick_shown: false,
                 dm,
                 dm_placeholder: String::new(),
@@ -807,6 +825,7 @@ impl CommunityScreen {
                     s.focus(window, cx);
                 });
             } else if gpui_kit::Focusable::focus_handle(inputs.nick.read(cx), cx).is_focused(window)
+                || inputs.nick_join.is_focused(window)
             {
                 window.blur(cx);
             }
@@ -872,7 +891,13 @@ impl CommunityScreen {
             s.set_disabled(!enabled, cx);
         });
         match modal {
-            None => inputs.new_dm = None,
+            None => {
+                if let Some(old) = inputs.new_dm.take()
+                    && old.has_focus(window, cx)
+                {
+                    window.blur(cx);
+                }
+            }
             Some(instance) if inputs.new_dm.as_ref().map(|n| n.instance) != Some(instance) => {
                 let peer = cx.new(|cx| InputState::new(window, cx).placeholder("nickname"));
                 let body = cx.new(|cx| {
@@ -922,6 +947,9 @@ impl CommunityScreen {
                     instance,
                     peer,
                     body,
+                    close: cx.focus_handle().tab_stop(true),
+                    cancel: cx.focus_handle().tab_stop(true),
+                    send: cx.focus_handle().tab_stop(true),
                     _subs: vec![s1, s2],
                 });
             }
@@ -2422,6 +2450,7 @@ impl CommunityScreen {
                                 .px(px(16.))
                                 // NicknameModal.tsx:74-79
                                 .pressable(Role::Button, "Join", c.accent)
+                                .when_some(self.inputs.as_ref(), |d, i| d.track_focus(&i.nick_join))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.act(CommunityPage::submit_nick, cx)
                                 }))
