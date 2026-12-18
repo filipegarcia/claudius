@@ -236,6 +236,8 @@ pub fn compact_stats(s: &claudius_client::CompactStats) -> Option<String> {
 pub fn user_markdown(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 16);
     let mut fence: Option<(char, usize)> = None;
+    let mut in_list = false;
+    let mut at_block_start = true;
     let lines: Vec<&str> = text.split('\n').collect();
     for (i, line) in lines.iter().enumerate() {
         let last = i + 1 == lines.len();
@@ -243,15 +245,28 @@ pub fn user_markdown(text: &str) -> String {
             out.push_str(line);
             if fence_marker(line).is_some_and(|(c, m, info)| c == ch && m >= n && info.is_empty()) {
                 fence = None;
+                at_block_start = true;
             }
         } else if let Some((ch, n, _)) = fence_marker(line) {
             fence = Some((ch, n));
+            in_list = false;
+            at_block_start = true;
             out.push_str(line);
         } else {
             out.push_str(&escape_dollars(line));
+            let inner = strip_blockquotes(line);
+            if js_trim(inner).is_empty() || is_leaf_block(inner) {
+                in_list = false;
+                at_block_start = true;
+            } else {
+                if list_item_marker(inner, in_list, !in_list && !at_block_start) {
+                    in_list = true;
+                }
+                at_block_start = false;
+            }
             let next_is_prose = lines
                 .get(i + 1)
-                .is_some_and(|n| !js_trim(n).is_empty() && fence_marker(n).is_none());
+                .is_some_and(|n| line_continues_paragraph(line, n, in_list));
             // A line ending in an odd run of backslashes already ends in a
             // hard break; an even run is escaped backslashes (`\\`).
             let trailing = line.bytes().rev().take_while(|b| *b == b'\\').count();
@@ -266,14 +281,149 @@ pub fn user_markdown(text: &str) -> String {
     out
 }
 
+/// Strip up to 3 leading CommonMark spaces; returns `None` for 4+ spaces
+/// (which starts an indented code block, not a block marker).
+fn strip_indent(line: &str) -> Option<&str> {
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    (indent <= 3).then(|| &line[indent..])
+}
+
+/// Strip a single CommonMark blockquote marker (`>` with 0-3 leading spaces
+/// and an optional following space).
+fn strip_blockquote(line: &str) -> Option<&str> {
+    let rest = strip_indent(line)?;
+    let after = rest.strip_prefix('>')?;
+    Some(after.strip_prefix(' ').unwrap_or(after))
+}
+
+fn strip_blockquotes(mut line: &str) -> &str {
+    while let Some(rest) = strip_blockquote(line) {
+        line = rest;
+    }
+    line
+}
+
+/// CommonMark §4.2 ATX heading: 0-3 spaces, 1-6 `#`, then space/tab/EOL.
+fn is_atx_heading(line: &str) -> bool {
+    let Some(rest) = strip_indent(line) else {
+        return false;
+    };
+    let hashes = rest.bytes().take_while(|&b| b == b'#').count();
+    if !(1..=6).contains(&hashes) {
+        return false;
+    }
+    matches!(
+        rest.as_bytes().get(hashes),
+        None | Some(b' ' | b'\t' | b'\r')
+    )
+}
+
+/// CommonMark §4.1 thematic break: 0-3 spaces, 3+ matching `-`/`_`/`*` with
+/// optional spaces or tabs between/after them.
+fn is_thematic_break(line: &str) -> bool {
+    let Some(rest) = strip_indent(line) else {
+        return false;
+    };
+    let rest = rest.strip_suffix('\r').unwrap_or(rest);
+    let Some(&marker) = rest.as_bytes().first() else {
+        return false;
+    };
+    if !matches!(marker, b'-' | b'_' | b'*') {
+        return false;
+    }
+    let mut count = 0usize;
+    for &b in rest.as_bytes() {
+        if b == marker {
+            count += 1;
+        } else if !matches!(b, b' ' | b'\t') {
+            return false;
+        }
+    }
+    count >= 3
+}
+
+/// CommonMark §4.3 Setext heading underline: 0-3 spaces, 1+ `=` or 1+ `-`,
+/// then optional trailing spaces/tabs.
+fn is_setext_underline(line: &str) -> bool {
+    let Some(rest) = strip_indent(line) else {
+        return false;
+    };
+    let trimmed = rest.trim_end_matches([' ', '\t', '\r']);
+    let Some(&marker) = trimmed.as_bytes().first() else {
+        return false;
+    };
+    matches!(marker, b'=' | b'-') && trimmed.bytes().all(|b| b == marker)
+}
+
+/// Single-line leaf blocks that terminate at EOL and must not receive a
+/// trailing hard-break backslash.
+fn is_leaf_block(line: &str) -> bool {
+    is_atx_heading(line) || is_thematic_break(line) || is_setext_underline(line)
+}
+
+/// CommonMark §5.2 list item marker. When `interrupting_paragraph` is true
+/// (not inside an open list), only non-empty bullet items and ordered items
+/// starting at `1` interrupt a paragraph.
+fn list_item_marker(line: &str, allow_deep_indent: bool, interrupting_paragraph: bool) -> bool {
+    let rest = if allow_deep_indent {
+        line.trim_start_matches(' ')
+    } else {
+        let Some(r) = strip_indent(line) else {
+            return false;
+        };
+        r
+    };
+    let bytes = rest.as_bytes();
+    let after = match bytes.first() {
+        Some(b'-' | b'*' | b'+') => &rest[1..],
+        Some(b) if b.is_ascii_digit() => {
+            let digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+            if digits > 9 || !matches!(bytes.get(digits), Some(b'.' | b')')) {
+                return false;
+            }
+            if interrupting_paragraph && rest[..digits].parse::<u32>() != Ok(1) {
+                return false;
+            }
+            &rest[digits + 1..]
+        }
+        _ => return false,
+    };
+    if interrupting_paragraph {
+        matches!(after.as_bytes().first(), Some(b' ' | b'\t')) && !js_trim(after).is_empty()
+    } else {
+        matches!(after.as_bytes().first(), None | Some(b' ' | b'\t' | b'\r'))
+    }
+}
+
+/// Whether `next` continues the paragraph on `line` (so `line` needs a
+/// trailing `\` hard break to match `remark-breaks`).
+fn line_continues_paragraph(mut line: &str, mut next: &str, in_list: bool) -> bool {
+    while let (Some(l), Some(n)) = (strip_blockquote(line), strip_blockquote(next)) {
+        line = l;
+        next = n;
+    }
+    if js_trim(line).is_empty() || js_trim(next).is_empty() {
+        return false;
+    }
+    if is_leaf_block(strip_blockquotes(line)) {
+        return false;
+    }
+    if fence_marker(next).is_some()
+        || strip_blockquote(next).is_some()
+        || is_atx_heading(next)
+        || is_thematic_break(next)
+        || is_setext_underline(next)
+        || list_item_marker(next, in_list, !in_list)
+    {
+        return false;
+    }
+    true
+}
+
 /// A CommonMark fence opener / closer: up to 3 spaces, then 3+ backticks or
 /// tildes; the marker, its length and the info string.
 fn fence_marker(line: &str) -> Option<(char, usize, &str)> {
-    let indent = line.len() - line.trim_start_matches(' ').len();
-    if indent > 3 {
-        return None;
-    }
-    let rest = &line[indent..];
+    let rest = strip_indent(line)?;
     let ch = rest.chars().next().filter(|c| *c == '`' || *c == '~')?;
     let n = rest.chars().take_while(|c| *c == ch).count();
     if n < 3 {
@@ -546,6 +696,105 @@ mod tests {
             user_markdown("ends with \\\\\nnext"),
             "ends with \\\\\\\nnext"
         );
+    }
+
+    #[test]
+    fn user_markdown_skips_hard_break_before_interrupting_blocks() {
+        // Unordered list items (-, *, +) with 0-3 leading spaces.
+        assert_eq!(
+            user_markdown("Requirements:\n- item 1\n- item 2"),
+            "Requirements:\n- item 1\n- item 2"
+        );
+        assert_eq!(
+            user_markdown("Items:\n  * star\n   + plus"),
+            "Items:\n  * star\n   + plus"
+        );
+        // 4 spaces is not a list marker outside a list (stays a paragraph continuation).
+        assert_eq!(
+            user_markdown("Para\n    - not a list"),
+            "Para\\\n    - not a list"
+        );
+
+        // Ordered list items: `1.` / `1)` interrupt a paragraph; sibling `2.` / `3)`
+        // inside the list also skip the trailing backslash.
+        assert_eq!(
+            user_markdown("Intro:\n1. first\n2. second"),
+            "Intro:\n1. first\n2. second"
+        );
+        assert_eq!(
+            user_markdown("Intro:\n1) first\n2) second"),
+            "Intro:\n1) first\n2) second"
+        );
+        // Continuation line inside a list item still gets a hard break, while the
+        // following sibling item does not.
+        assert_eq!(
+            user_markdown("1. first\n   continuation\n2. second"),
+            "1. first\\\n   continuation\n2. second"
+        );
+        // Ordered list starting at a number other than 1 cannot interrupt a paragraph
+        // in CommonMark, so the preceding line still gets a soft-break `\`.
+        assert_eq!(
+            user_markdown("In the year\n2024. That was great."),
+            "In the year\\\n2024. That was great."
+        );
+        // At block start, a list starting at 2+ is a valid list, so item 3 skips `\`.
+        assert_eq!(user_markdown("2. second\n3. third"), "2. second\n3. third");
+
+        // ATX headings (1-6 `#` followed by space/tab/EOL) and body after them.
+        assert_eq!(
+            user_markdown("Note:\n# Heading\nBody"),
+            "Note:\n# Heading\nBody"
+        );
+        assert_eq!(
+            user_markdown("Note:\n   ###### H6\nBody"),
+            "Note:\n   ###### H6\nBody"
+        );
+        // 7 `#` or `#tag` without space are prose, not ATX headings.
+        assert_eq!(
+            user_markdown("Note:\n####### not heading"),
+            "Note:\\\n####### not heading"
+        );
+        assert_eq!(user_markdown("Note:\n#hashtag"), "Note:\\\n#hashtag");
+
+        // Blockquotes: interrupting a paragraph skips `\`, while consecutive lines
+        // inside the same blockquote keep their hard break.
+        assert_eq!(
+            user_markdown("Said:\n> quote 1\n> quote 2"),
+            "Said:\n> quote 1\\\n> quote 2"
+        );
+        assert_eq!(
+            user_markdown("> para 1\n>\n> para 2"),
+            "> para 1\n>\n> para 2"
+        );
+        assert_eq!(user_markdown("> List:\n> - item"), "> List:\n> - item");
+
+        // Thematic breaks and Setext underlines (both before and after).
+        assert_eq!(user_markdown("End:\n---\nAfter"), "End:\n---\nAfter");
+        assert_eq!(user_markdown("End:\n***\nAfter"), "End:\n***\nAfter");
+        assert_eq!(user_markdown("End:\n___\nAfter"), "End:\n___\nAfter");
+        assert_eq!(user_markdown("End:\n- - -\nAfter"), "End:\n- - -\nAfter");
+        assert_eq!(user_markdown("Title\n===\nAfter"), "Title\n===\nAfter");
+
+        // Normal paragraph soft breaks still get `\`.
+        assert_eq!(user_markdown("line1\nline2"), "line1\\\nline2");
+
+        // Verify markdown-rs renders zero literal backslashes for interrupting blocks.
+        for sample in [
+            "Requirements:\n- item 1\n- item 2",
+            "Intro:\n1. first\n2. second",
+            "Note:\n# Heading\nBody",
+            "Said:\n> quote 1\n> quote 2",
+            "End:\n---\nAfter",
+            "End:\n***\nAfter",
+        ] {
+            let html =
+                markdown::to_html_with_options(&user_markdown(sample), &markdown::Options::gfm())
+                    .unwrap();
+            assert!(
+                !html.contains('\\'),
+                "unexpected literal backslash in rendered HTML for {sample:?}: {html}"
+            );
+        }
     }
 
     #[test]
