@@ -1,0 +1,483 @@
+//! End-to-end headless tests for U10d1b's 5 wired slash overlays in `Shell`:
+//! - `/output-style` (`cc-parity-2.1.269-output-style-command`)
+//! - `/status` (`cc-parity-2.1.275-status-account`)
+//! - `/rename` (`cc-parity-2.1.319-rename-warning`)
+//! - `/worktrees`
+//! - `/mobile`
+//!
+//! macOS (CoreText text system).
+
+#![cfg(target_os = "macos")]
+
+use std::sync::{Arc, Mutex};
+
+use claudius_app::data::ShellData;
+use claudius_app::fixture::FixtureShellData;
+use claudius_app::overlays::OverlayKind;
+use claudius_app::shell::{Appearance, Shell};
+use claudius_chat::TranscriptSource;
+use claudius_chat::fixture::FixtureTranscripts;
+use claudius_chat::source::TranscriptChange;
+use claudius_client::effect::{FetchOutcome, FetchRequest};
+use claudius_client::state::ChatState;
+use claudius_composer::fixture::FixtureComposer;
+use claudius_composer::{ComposerTarget, SessionCall};
+use claudius_git::fixture::FixtureGitData;
+use claudius_gpui_theme::ThemeName;
+use claudius_overlays::data::OverlayRequest;
+use claudius_overlays::output_style::Body as OutputStyleBody;
+use claudius_overlays::status::{Account, Value as StatusValue, rows as status_rows};
+use claudius_overlays::{FixtureOverlayData, OverlaySources};
+use futures::channel::mpsc::UnboundedReceiver;
+use futures::channel::oneshot;
+use gpui::{
+    Entity, Focusable as _, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, point,
+    px, size,
+};
+use gpui_apple::AppleTextSystem;
+use serde_json::{Value, json};
+
+fn app() -> TestAppContext {
+    TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    )
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..4 {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+    cx.run_until_parked();
+}
+
+/// Wrapper over `FixtureComposer` that lets a test override `ChatState` fields
+/// (account, cwd, model) and `SessionCall::RenameTitle` responses.
+struct TestComposerTarget {
+    inner: Arc<FixtureComposer>,
+    account: Mutex<Option<Value>>,
+    cwd: Mutex<Option<String>>,
+    rename_reply: Mutex<Option<Value>>,
+    renames: Mutex<Vec<String>>,
+}
+
+impl TestComposerTarget {
+    fn new(inner: Arc<FixtureComposer>) -> Arc<Self> {
+        Arc::new(Self {
+            inner,
+            account: Mutex::new(None),
+            cwd: Mutex::new(None),
+            rename_reply: Mutex::new(None),
+            renames: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn set_account(&self, account: Value) {
+        *self.account.lock().unwrap() = Some(account);
+    }
+
+    fn set_cwd(&self, cwd: &str) {
+        *self.cwd.lock().unwrap() = Some(cwd.to_owned());
+    }
+
+    fn set_rename_reply(&self, reply: Value) {
+        *self.rename_reply.lock().unwrap() = Some(reply);
+    }
+
+    fn renames(&self) -> Vec<String> {
+        self.renames.lock().unwrap().clone()
+    }
+}
+
+impl ComposerTarget for TestComposerTarget {
+    fn read(&self, id: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
+        let account = self.account.lock().unwrap().clone();
+        let cwd = self.cwd.lock().unwrap().clone();
+        self.inner.read(id, &mut |s| {
+            if account.is_none() && cwd.is_none() {
+                f(s);
+                return;
+            }
+            let mut patched = s.clone();
+            if patched.session_id.is_none() {
+                patched.session_id = Some(id.to_owned());
+            }
+            if !patched.model.is_string() {
+                patched.model = Value::String("claude-sonnet-4-6".into());
+            }
+            if let Some(a) = &account {
+                patched.account = Some(a.clone());
+            }
+            if let Some(c) = &cwd {
+                patched.cwd = Value::String(c.clone());
+            }
+            f(&patched);
+        })
+    }
+
+    fn subscribe(&self) -> UnboundedReceiver<TranscriptChange> {
+        self.inner.subscribe()
+    }
+
+    fn call(&self, id: &str, call: SessionCall) -> oneshot::Receiver<Value> {
+        if let SessionCall::RenameTitle { ref title } = call {
+            self.renames.lock().unwrap().push(title.clone());
+            if let Some(reply) = self.rename_reply.lock().unwrap().clone() {
+                let (tx, rx) = oneshot::channel();
+                let _ = tx.send(reply);
+                return rx;
+            }
+        }
+        self.inner.call(id, call)
+    }
+
+    fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
+        self.inner.fetch(req)
+    }
+}
+
+struct Harness {
+    shell: Entity<Shell>,
+    composer: Arc<TestComposerTarget>,
+    overlay_data: Arc<FixtureOverlayData>,
+}
+
+fn open(app: &mut TestAppContext) -> (Harness, &mut VisualTestContext) {
+    app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+    let src = FixtureTranscripts::builtin();
+    let fx = FixtureComposer::builtin(src.clone(), None);
+    let composer = TestComposerTarget::new(fx);
+    let overlay_data = Arc::new(FixtureOverlayData::demo());
+    let git_data = Arc::new(FixtureGitData::demo());
+    let transcripts: Arc<dyn TranscriptSource> = src;
+    let (shell, cx) = app.add_window_view(|window, cx| {
+        Shell::with_transcripts(
+            data,
+            transcripts,
+            Appearance::Fixed(ThemeName::Dark),
+            window,
+            cx,
+        )
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    let composer_dyn: Arc<dyn ComposerTarget> = composer.clone();
+    let sources = OverlaySources {
+        data: overlay_data.clone(),
+        git: git_data,
+    };
+    shell.update(cx, |s, cx| {
+        s.set_composer_target(composer_dyn, cx);
+        s.set_overlay_data(sources, cx);
+    });
+    settle(cx);
+    (
+        Harness {
+            shell,
+            composer,
+            overlay_data,
+        },
+        cx,
+    )
+}
+
+fn send(shell: &Entity<Shell>, cx: &mut VisualTestContext, text: &str) {
+    cx.update(|window, cx| {
+        let c = shell.read(cx).composer().expect("the composer");
+        let f = c.read(cx).focus_handle(cx);
+        window.focus(&f, cx);
+    });
+    settle(cx);
+    cx.simulate_input(text);
+    settle(cx);
+    let c = cx.read(|cx| shell.read(cx).composer().expect("the composer"));
+    c.update_in(cx, |v, window, cx| v.submit(window, cx));
+    settle(cx);
+}
+
+fn toast(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.read(|cx| {
+        shell
+            .read(cx)
+            .composer()
+            .and_then(|c| c.read(cx).toast().map(str::to_owned))
+    })
+}
+
+fn kind(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<OverlayKind> {
+    cx.read(|cx| shell.read(cx).overlay_kind())
+}
+
+/// `cc-parity-2.1.269-output-style-command`: `/output-style` opens the picker,
+/// lists styles from `OverlayData`, clicking a style PATCHes the session,
+/// shows the toast, and closes; reopening reflects the updated current style.
+#[test]
+fn output_style_command_opens_lists_picks_and_patches() {
+    let mut app = app();
+    let (h, cx) = open(&mut app);
+
+    send(&h.shell, cx, "/output-style");
+    assert_eq!(kind(&h.shell, cx), Some(OverlayKind::OutputStyle));
+    assert!(cx.debug_bounds("output-style-overlay").is_some());
+    assert!(cx.debug_bounds("output-style-row-default").is_some());
+    let concise = cx
+        .debug_bounds("output-style-row-concise")
+        .expect("concise row rendered");
+
+    // Picking a row sends PATCH /api/sessions/<id>/output-style, toasts, and closes.
+    cx.simulate_click(concise.center(), Modifiers::none());
+    settle(cx);
+
+    assert_eq!(kind(&h.shell, cx), None);
+    assert_eq!(
+        toast(&h.shell, cx).as_deref(),
+        Some("Output style set to concise")
+    );
+    let reqs = h.overlay_data.requests();
+    assert!(
+        reqs.iter()
+            .any(|r| matches!(r, OverlayRequest::OutputStyles { .. })),
+        "expected GET output-styles, got {reqs:?}"
+    );
+    assert!(
+        reqs.iter().any(
+            |r| matches!(r, OverlayRequest::SetOutputStyle { style, .. } if style == "concise")
+        ),
+        "expected PATCH output-style=concise, got {reqs:?}"
+    );
+
+    // Reopening shows "concise" as current, and Escape closes.
+    send(&h.shell, cx, "/output-style");
+    assert_eq!(kind(&h.shell, cx), Some(OverlayKind::OutputStyle));
+    let current = cx.read(|cx| {
+        match h
+            .shell
+            .read(cx)
+            .output_style_overlay()
+            .unwrap()
+            .read(cx)
+            .model()
+            .body()
+        {
+            OutputStyleBody::Rows(rows) => rows.into_iter().find(|r| r.current).map(|r| r.style),
+            _ => None,
+        }
+    });
+    assert_eq!(current.as_deref(), Some("concise"));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(kind(&h.shell, cx), None);
+}
+
+/// `cc-parity-2.1.275-status-account`: `/status` opens the status card with
+/// session, model, and account rows (including account drift note) and closes
+/// on Escape or backdrop click.
+#[test]
+fn status_overlay_shows_session_model_and_account_rows() {
+    let mut app = app();
+    let (h, cx) = open(&mut app);
+    h.composer.set_account(json!({
+        "id": "acct_1",
+        "label": "work@example.com",
+        "driftFromActive": { "label": "personal@example.com" }
+    }));
+
+    send(&h.shell, cx, "/status");
+    assert_eq!(kind(&h.shell, cx), Some(OverlayKind::Status));
+    assert!(cx.debug_bounds("status-overlay").is_some());
+    assert!(cx.debug_bounds("status-account").is_some());
+
+    let facts = cx.read(|cx| {
+        h.shell
+            .read(cx)
+            .status_overlay()
+            .expect("status overlay")
+            .read(cx)
+            .facts()
+            .clone()
+    });
+    assert!(facts.session_id.is_some());
+    assert_eq!(
+        facts.account,
+        Some(Account {
+            label: "work@example.com".into(),
+            drift_to: Some("personal@example.com".into()),
+        })
+    );
+    let rows = status_rows(&facts);
+    assert!(rows.iter().any(|r| r.label == "Session id"));
+    assert!(rows.iter().any(|r| r.label == "Model"));
+    assert!(rows.iter().any(|r| {
+        r.label == "Account"
+            && matches!(
+                &r.value,
+                StatusValue::Account { label, note }
+                    if label == "work@example.com"
+                        && note.as_deref() == Some("(switched default to “personal@example.com”)")
+            )
+    }));
+
+    // Escape closes.
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(kind(&h.shell, cx), None);
+
+    // Backdrop click closes.
+    send(&h.shell, cx, "/status");
+    assert_eq!(kind(&h.shell, cx), Some(OverlayKind::Status));
+    cx.simulate_click(point(px(20.), px(880.)), Modifiers::none());
+    settle(cx);
+    assert_eq!(kind(&h.shell, cx), None);
+}
+
+/// `cc-parity-2.1.319-rename-warning`: bare `/rename` opens the rename form,
+/// submits the trimmed title via `RenameTitle`, closes once settled, and
+/// surfaces a rename warning toast when the server returns `{ ok: true, warning }`.
+#[test]
+fn rename_overlay_submits_title_and_surfaces_warning_toast() {
+    let mut app = app();
+    let (h, cx) = open(&mut app);
+    h.composer.set_rename_reply(json!({
+        "ok": true,
+        "warning": "Title saved locally; remote sync skipped"
+    }));
+
+    send(&h.shell, cx, "/rename");
+    assert_eq!(kind(&h.shell, cx), Some(OverlayKind::Rename));
+    assert!(cx.debug_bounds("rename-overlay").is_some());
+    assert!(cx.debug_bounds("rename-field").is_some());
+
+    // Save is disabled while empty.
+    let can_save_empty = cx.read(|cx| {
+        h.shell
+            .read(cx)
+            .rename_overlay()
+            .unwrap()
+            .read(cx)
+            .model()
+            .can_save()
+    });
+    assert!(!can_save_empty);
+
+    // Type title and click Save.
+    cx.update(|window, cx| {
+        let v = h.shell.read(cx).rename_overlay().unwrap();
+        v.update(cx, |v, cx| v.type_title("  Release prep  ", window, cx));
+    });
+    settle(cx);
+    let save = cx.debug_bounds("rename-save").expect("save button");
+    cx.simulate_click(save.center(), Modifiers::none());
+    settle(cx);
+
+    assert_eq!(kind(&h.shell, cx), None);
+    assert_eq!(h.composer.renames(), vec!["Release prep".to_owned()]);
+    assert_eq!(
+        toast(&h.shell, cx).as_deref(),
+        Some("Renamed — title saved locally; remote sync skipped")
+    );
+
+    // Plain ok rename shows "Renamed".
+    h.composer.set_rename_reply(json!({ "ok": true }));
+    send(&h.shell, cx, "/rename");
+    cx.update(|window, cx| {
+        let v = h.shell.read(cx).rename_overlay().unwrap();
+        v.update(cx, |v, cx| v.type_title("Final title", window, cx));
+        v.update(cx, |v, cx| v.submit(cx));
+    });
+    settle(cx);
+    assert_eq!(kind(&h.shell, cx), None);
+    assert_eq!(toast(&h.shell, cx).as_deref(), Some("Renamed"));
+}
+
+/// `/worktrees` opens the picker, lists worktrees for the session cwd,
+/// supports Refresh and "Open session" (closing and toasting), and closes on Escape.
+#[test]
+fn worktrees_overlay_lists_refreshes_opens_and_closes() {
+    let mut app = app();
+    let (h, cx) = open(&mut app);
+    h.composer.set_cwd("/demo");
+
+    send(&h.shell, cx, "/worktrees");
+    assert_eq!(kind(&h.shell, cx), Some(OverlayKind::Worktrees));
+    assert!(cx.debug_bounds("worktrees-overlay").is_some());
+    assert!(cx.debug_bounds("worktree-0").is_some());
+    assert!(cx.debug_bounds("worktree-current-0").is_some());
+    assert!(cx.debug_bounds("worktree-1").is_some());
+
+    // Refresh re-fetches worktrees.
+    let before = h.overlay_data.requests().len();
+    let refresh = cx
+        .debug_bounds("worktrees-refresh")
+        .expect("refresh button");
+    cx.simulate_click(refresh.center(), Modifiers::none());
+    settle(cx);
+    assert_eq!(h.overlay_data.requests().len(), before + 1);
+
+    // Clicking "Open session" on a non-current worktree closes and toasts.
+    let open_btn = cx
+        .debug_bounds("worktree-open-1")
+        .expect("open button for row 1");
+    cx.simulate_click(open_btn.center(), Modifiers::none());
+    settle(cx);
+    assert_eq!(kind(&h.shell, cx), None);
+    assert_eq!(
+        toast(&h.shell, cx).as_deref(),
+        Some("New session in /demo/.claude/worktrees/search-ui")
+    );
+
+    // Reopening and pressing Escape closes.
+    send(&h.shell, cx, "/worktrees");
+    assert_eq!(kind(&h.shell, cx), Some(OverlayKind::Worktrees));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(kind(&h.shell, cx), None);
+}
+
+/// `/mobile` opens the QR overlay with the Claude mobile app URL, renders the
+/// QR code and link, restores composer focus on Escape, and follows theme changes.
+#[test]
+fn mobile_overlay_renders_qr_and_restores_focus_on_escape() {
+    let mut app = app();
+    let (h, cx) = open(&mut app);
+
+    // Focus composer first.
+    cx.update(|window, cx| {
+        let c = h.shell.read(cx).composer().expect("composer");
+        let f = c.read(cx).focus_handle(cx);
+        window.focus(&f, cx);
+    });
+    settle(cx);
+
+    send(&h.shell, cx, "/mobile");
+    assert_eq!(kind(&h.shell, cx), Some(OverlayKind::Mobile));
+    assert!(cx.debug_bounds("mobile-overlay").is_some());
+    assert!(cx.debug_bounds("mobile-qr").is_some());
+    assert!(cx.debug_bounds("mobile-link").is_some());
+
+    let (url, has_code) = cx.read(|cx| {
+        let v = h.shell.read(cx).mobile_overlay().expect("mobile overlay");
+        let v = v.read(cx);
+        (v.url().to_owned(), v.code().is_some())
+    });
+    assert_eq!(url, claudius_overlays::mobile::URL);
+    assert!(has_code);
+
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(kind(&h.shell, cx), None);
+    let composer_focused = cx.update(|window, cx| {
+        h.shell
+            .read(cx)
+            .composer()
+            .unwrap()
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window)
+    });
+    assert!(composer_focused, "focus returns to composer after Escape");
+}

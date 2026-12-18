@@ -491,8 +491,9 @@ impl Shell {
                 }
             }
             Host::Copy(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-            // The context, skills and diff overlays (U10b1); the others
-            // stay seams.
+            // The context, skills, diff, transcript (U10b1/U10b2) and
+            // status, rename, worktrees, output-style, mobile (U10d1)
+            // overlays; `cost` stays a seam until U10d2.
             Host::Overlay(name) => {
                 if !self.open_named_overlay(name, window, cx) {
                     self.slash.seams.push(Seam::Overlay(name))

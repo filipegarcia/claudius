@@ -216,21 +216,21 @@ fn theme_light_fixes_the_appearance() {
 fn an_overlay_not_built_yet_reaches_its_seam() {
     let mut app = app();
     let (shell, _fx, cx) = open(&mut app);
-    send(&shell, cx, "/status");
     send(&shell, cx, "/cost");
     // A bare `/advisor` opens the rail card's picker (U09d); over the
     // fixture no card is mounted, so no one listens.
     send(&shell, cx, "/advisor");
     assert_eq!(
         cx.read(|cx| shell.read(cx).slash_seams().to_vec()),
-        [Seam::Overlay("status"), Seam::Overlay("cost")]
+        [Seam::Overlay("cost")]
     );
     assert_eq!(cx.read(|cx| shell.read(cx).overlay_kind()), None);
     assert!(cx.debug_bounds("model-picker-panel").is_none());
 }
 
-/// `/context`, `/skill-doctor`, `/skills` and `/diff` open their overlays
-/// (U10b1), no longer seams; Escape closes each.
+/// `/context`, `/skill-doctor`, `/skills`, `/diff` (U10b1) and `/status`,
+/// `/rename`, `/worktrees`, `/output-style`, `/mobile` (U10d1) open their
+/// overlays, no longer seams; Escape closes each.
 #[test]
 fn the_context_skills_and_diff_overlays_open() {
     let mut app = app();
@@ -240,6 +240,15 @@ fn the_context_skills_and_diff_overlays_open() {
         ("/skill-doctor", OverlayKind::Context, "context-overlay"),
         ("/skills", OverlayKind::Skills, "skills-overlay"),
         ("/diff", OverlayKind::Diff, "diff-overlay"),
+        ("/status", OverlayKind::Status, "status-overlay"),
+        ("/rename", OverlayKind::Rename, "rename-overlay"),
+        ("/worktrees", OverlayKind::Worktrees, "worktrees-overlay"),
+        (
+            "/output-style",
+            OverlayKind::OutputStyle,
+            "output-style-overlay",
+        ),
+        ("/mobile", OverlayKind::Mobile, "mobile-overlay"),
     ] {
         send(&shell, cx, cmd);
         assert_eq!(

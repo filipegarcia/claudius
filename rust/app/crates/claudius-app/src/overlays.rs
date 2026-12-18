@@ -9,30 +9,43 @@
 //! over the routes [`Shell::set_overlay_data`] gave (without, they stay
 //! loading, as the TS without a session).
 //!
+//! U10d1 adds the slash commands' status (`/status`), rename (`/rename`),
+//! worktrees (`/worktrees`), output-style (`/output-style`) and mobile
+//! (`/mobile`) overlays through the same [`Shell::open_named_overlay`].
+//!
 //! One shows at a time: opening one replaces the other, and its chord
 //! closes it again (`togglePalette`). Closing gives the focus back to what
 //! had it before the first one opened, or to the shell when that left
 //! with the page (a palette row's navigation goes through the shell's
 //! router, [`Shell::open_url`], as `router.push`; [`sync`]'s fallback).
 
+use std::sync::Arc;
+
 use claudius_chat::rows::{AssistantBlock, InlinePart, Pill, Row, ThinkingBody, UserSegment};
 use claudius_chat::view::TranscriptView;
+use claudius_client::state::ChatState;
+use claudius_composer::SessionCall;
+use claudius_composer::dispatch::{Action, Settled, Then, settle};
 use claudius_overlays::diff::diff_refresh_token;
 use claudius_overlays::help::{CheatsheetModel, HelpModel};
 use claudius_overlays::palette::{build_items, workspace_id_from_pathname};
 use claudius_overlays::skills::SkillsModel;
 use claudius_overlays::slash::SLASH_COMMANDS;
+use claudius_overlays::status::{Account, StatusFacts};
 use claudius_overlays::transcript_search::SearchEntry;
 use claudius_overlays::transcript_viewer::{TranscriptBlock, TranscriptRow, TranscriptViewerModel};
 use claudius_overlays::view::help::HelpContent;
+use claudius_overlays::worktrees::opened_toast;
 use claudius_overlays::{
-    CommandPaletteView, ContextOverlayView, DiffOverlayView, HelpEvent, HelpOverlayView,
-    OverlayEvent, OverlaySources, PaletteEvent, SkillsOverlayView, TranscriptSearchEvent,
-    TranscriptSearchView, TranscriptViewerEvent, TranscriptViewerOverlayView,
+    CommandPaletteView, ContextOverlayView, DiffOverlayView, FixtureOverlayData, HelpEvent,
+    HelpOverlayView, MobileEvent, MobileQrOverlayView, OutputStyleEvent, OutputStyleOverlayView,
+    OverlayData, OverlayEvent, OverlaySources, PaletteEvent, RenameEvent, RenameOverlayView,
+    SkillsOverlayView, StatusEvent, StatusOverlayView, TranscriptSearchEvent, TranscriptSearchView,
+    TranscriptViewerEvent, TranscriptViewerOverlayView, WorktreesEvent, WorktreesOverlayView,
 };
 use gpui_kit::{
-    AnyElement, AppContext as _, ClipboardItem, Context, Entity, FocusHandle, IntoElement as _,
-    Subscription, Task, Window,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle,
+    IntoElement as _, Subscription, Task, Window,
 };
 
 use crate::shell::Shell;
@@ -51,6 +64,24 @@ pub enum OverlayKind {
     Diff,
     /// Modal transcript viewer (`TranscriptViewer.tsx`, U10b2).
     TranscriptViewer,
+    /// `/status` (`StatusOverlay`, U10d1).
+    Status,
+    /// A bare `/rename` (`RenameOverlay`, U10d1).
+    Rename,
+    /// `/worktrees` (`WorktreesOverlay`, U10d1).
+    Worktrees,
+    /// A bare `/output-style` with a session (`OutputStyleOverlay`, U10d1).
+    OutputStyle,
+    /// `/mobile` (`MobileQrOverlay`, U10d1).
+    Mobile,
+}
+
+impl OverlayKind {
+    /// One of ChatSurface's `overlay` states, which its `setOverlay(null)`
+    /// closes (the palette and the cheatsheet are the layout's own).
+    pub fn is_chat_surface(self) -> bool {
+        !matches!(self, OverlayKind::Palette | OverlayKind::Cheatsheet)
+    }
 }
 
 enum OverlayView {
@@ -60,6 +91,11 @@ enum OverlayView {
     Skills(Entity<SkillsOverlayView>),
     Diff(Entity<DiffOverlayView>),
     TranscriptViewer(Entity<TranscriptViewerOverlayView>),
+    Status(Entity<StatusOverlayView>),
+    Rename(Entity<RenameOverlayView>),
+    Worktrees(Entity<WorktreesOverlayView>),
+    OutputStyle(Entity<OutputStyleOverlayView>),
+    Mobile(Entity<MobileQrOverlayView>),
 }
 
 /// Maximum older history pages the find bar will load for a single query
@@ -171,6 +207,46 @@ impl Shell {
     pub fn transcript_viewer(&self) -> Option<Entity<TranscriptViewerOverlayView>> {
         match &self.overlay.view {
             Some((_, OverlayView::TranscriptViewer(v))) => Some(v.clone()),
+            _ => None,
+        }
+    }
+
+    /// The status card, while it's open (U10d1).
+    pub fn status_overlay(&self) -> Option<Entity<StatusOverlayView>> {
+        match &self.overlay.view {
+            Some((_, OverlayView::Status(v))) => Some(v.clone()),
+            _ => None,
+        }
+    }
+
+    /// The rename form, while it's open (U10d1).
+    pub fn rename_overlay(&self) -> Option<Entity<RenameOverlayView>> {
+        match &self.overlay.view {
+            Some((_, OverlayView::Rename(v))) => Some(v.clone()),
+            _ => None,
+        }
+    }
+
+    /// The worktree picker, while it's open (U10d1).
+    pub fn worktrees_overlay(&self) -> Option<Entity<WorktreesOverlayView>> {
+        match &self.overlay.view {
+            Some((_, OverlayView::Worktrees(v))) => Some(v.clone()),
+            _ => None,
+        }
+    }
+
+    /// The output-style picker, while it's open (U10d1).
+    pub fn output_style_overlay(&self) -> Option<Entity<OutputStyleOverlayView>> {
+        match &self.overlay.view {
+            Some((_, OverlayView::OutputStyle(v))) => Some(v.clone()),
+            _ => None,
+        }
+    }
+
+    /// The mobile QR card, while it's open (U10d1).
+    pub fn mobile_overlay(&self) -> Option<Entity<MobileQrOverlayView>> {
+        match &self.overlay.view {
+            Some((_, OverlayView::Mobile(v))) => Some(v.clone()),
             _ => None,
         }
     }
@@ -587,8 +663,10 @@ impl Shell {
         }
     }
 
-    /// ChatSurface's `setOverlay(name)` for the overlays U10b1 built
-    /// (`context`, `skills`, `diff`); false for the others (still seams).
+    /// ChatSurface's `setOverlay(name)` for the built overlays (`context`,
+    /// `skills`, `diff`, `transcript`, `status`, `rename`, `worktrees`,
+    /// `output-style`, `mobile`); false for the others (`cost` stays a seam
+    /// until U10d2).
     pub fn open_named_overlay(
         &mut self,
         name: &str,
@@ -597,12 +675,21 @@ impl Shell {
     ) -> bool {
         let theme = self.theme;
         let sources = self.overlay.sources.clone();
-        let (kind, view) = match name {
+        match name {
             "context" => {
                 let sid = self.overlay_session();
                 let data = sources.map(|s| s.data);
+                self.remember_focus(window, cx);
                 let v = cx.new(|cx| ContextOverlayView::new(sid, data, theme, cx));
-                (OverlayKind::Context, OverlayView::Context(v))
+                let sub = self.close_on(&v, window, cx);
+                self.show(
+                    OverlayKind::Context,
+                    OverlayView::Context(v),
+                    sub,
+                    window,
+                    cx,
+                );
+                true
             }
             "skills" => {
                 let sid = self.overlay_session();
@@ -621,30 +708,235 @@ impl Shell {
                 };
                 let model = SkillsModel::new(agents, skills, commands, cwd);
                 let data = sources.map(|s| s.data);
+                self.remember_focus(window, cx);
                 let v = cx.new(|cx| SkillsOverlayView::new(model, sid, data, theme, cx));
-                (OverlayKind::Skills, OverlayView::Skills(v))
+                let sub = self.close_on(&v, window, cx);
+                self.show(OverlayKind::Skills, OverlayView::Skills(v), sub, window, cx);
+                true
             }
             "diff" => {
                 let ws = self.state.active_workspace().map(|w| w.id.clone());
                 let token = self.diff_token();
                 let git = sources.map(|s| s.git);
+                self.remember_focus(window, cx);
                 let v = cx.new(|cx| DiffOverlayView::new(ws, &token, git, theme, cx));
-                (OverlayKind::Diff, OverlayView::Diff(v))
+                let sub = self.close_on(&v, window, cx);
+                self.show(OverlayKind::Diff, OverlayView::Diff(v), sub, window, cx);
+                true
             }
-            "transcript" => {
-                return self.open_transcript_viewer_from_chat(window, cx);
+            "transcript" => self.open_transcript_viewer_from_chat(window, cx),
+            "status" => {
+                let facts = self.status_facts(cx);
+                self.remember_focus(window, cx);
+                let view = cx.new(|cx| StatusOverlayView::new(facts, theme, window, cx));
+                let sub = cx.subscribe_in(
+                    &view,
+                    window,
+                    |this: &mut Shell, _, e: &StatusEvent, window, cx| match e {
+                        StatusEvent::Close => this.close_overlay(window, cx),
+                    },
+                );
+                self.show(
+                    OverlayKind::Status,
+                    OverlayView::Status(view),
+                    sub,
+                    window,
+                    cx,
+                );
+                true
             }
-            _ => return false,
+            "rename" => {
+                self.remember_focus(window, cx);
+                let view = cx.new(|cx| RenameOverlayView::new(theme, window, cx));
+                let sub = cx.subscribe_in(
+                    &view,
+                    window,
+                    |this: &mut Shell, _, e: &RenameEvent, window, cx| match e {
+                        RenameEvent::Close => this.close_overlay(window, cx),
+                        RenameEvent::Submit(title) => {
+                            this.rename_submit(title.clone(), window, cx);
+                        }
+                    },
+                );
+                self.show(
+                    OverlayKind::Rename,
+                    OverlayView::Rename(view),
+                    sub,
+                    window,
+                    cx,
+                );
+                true
+            }
+            "worktrees" => {
+                let cwd = self
+                    .read_chat(cx, |s| s.cwd.as_str().map(str::to_owned))
+                    .flatten();
+                let data = self.overlay_data_arc();
+                self.remember_focus(window, cx);
+                let view =
+                    cx.new(|cx| WorktreesOverlayView::new(cwd.as_deref(), data, theme, window, cx));
+                let sub = cx.subscribe_in(
+                    &view,
+                    window,
+                    |this: &mut Shell, _, e: &WorktreesEvent, window, cx| match e {
+                        WorktreesEvent::Close => this.close_overlay(window, cx),
+                        WorktreesEvent::Open(path) => this.open_worktree(path.clone(), window, cx),
+                    },
+                );
+                self.show(
+                    OverlayKind::Worktrees,
+                    OverlayView::Worktrees(view),
+                    sub,
+                    window,
+                    cx,
+                );
+                true
+            }
+            "output-style" => {
+                // `overlay === "output-style" && session.sessionId`: the
+                // command checked for a session first.
+                let Some(sid) = self.chat_session_id(cx) else {
+                    return true;
+                };
+                let data = self.overlay_data_arc();
+                self.remember_focus(window, cx);
+                let view = cx.new(|cx| OutputStyleOverlayView::new(&sid, data, theme, window, cx));
+                let sub = cx.subscribe_in(
+                    &view,
+                    window,
+                    |this: &mut Shell, _, e: &OutputStyleEvent, window, cx| match e {
+                        OutputStyleEvent::Close => this.close_overlay(window, cx),
+                        OutputStyleEvent::Notice(text) => this.chat_toast(text.clone(), cx),
+                    },
+                );
+                self.show(
+                    OverlayKind::OutputStyle,
+                    OverlayView::OutputStyle(view),
+                    sub,
+                    window,
+                    cx,
+                );
+                true
+            }
+            "mobile" => {
+                self.remember_focus(window, cx);
+                let view = cx.new(|cx| {
+                    MobileQrOverlayView::new(claudius_overlays::mobile::URL, theme, window, cx)
+                });
+                let sub = cx.subscribe_in(
+                    &view,
+                    window,
+                    |this: &mut Shell, _, e: &MobileEvent, window, cx| match e {
+                        MobileEvent::Close => this.close_overlay(window, cx),
+                        MobileEvent::OpenLink(url) => {
+                            crate::link_target::open(url, cx);
+                        }
+                    },
+                );
+                self.show(
+                    OverlayKind::Mobile,
+                    OverlayView::Mobile(view),
+                    sub,
+                    window,
+                    cx,
+                );
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Reads the chat on screen: the mounted live chat, else the
+    /// composer's bound session over its target.
+    fn read_chat<T>(&self, cx: &App, f: impl FnOnce(&ChatState) -> T) -> Option<T> {
+        if let Some(chat) = self.live_chat() {
+            return Some(f(&chat.state()));
+        }
+        let target = self.composer_target.clone()?;
+        let id = self.composer()?.read(cx).model().session_id()?.to_owned();
+        let mut f = Some(f);
+        let mut out = None;
+        target.read(&id, &mut |s| {
+            if let Some(f) = f.take() {
+                out = Some(f(s));
+            }
+        });
+        out
+    }
+
+    /// `session.sessionId`.
+    fn chat_session_id(&self, cx: &App) -> Option<String> {
+        match self.live_chat() {
+            Some(chat) => chat.session_id(),
+            None => self
+                .composer()
+                .and_then(|c| c.read(cx).model().session_id().map(str::to_owned)),
+        }
+    }
+
+    /// The status card's facts now (a chat with no session: the hook's
+    /// initial state).
+    fn status_facts(&self, cx: &App) -> StatusFacts {
+        self.read_chat(cx, status_facts_of).unwrap_or_default()
+    }
+
+    /// The `OverlayData` for output-style / worktrees overlays: the shell's
+    /// wired sources, else the demo fixture.
+    fn overlay_data_arc(&self) -> Arc<dyn OverlayData> {
+        self.overlay
+            .sources
+            .as_ref()
+            .map(|s| s.data.clone())
+            .unwrap_or_else(|| Arc::new(FixtureOverlayData::demo()))
+    }
+
+    /// ChatSurface's `showToast(text)`: the chat's toast, the composer's.
+    fn chat_toast(&self, text: String, cx: &mut Context<Self>) {
+        if let Some(c) = self.composer() {
+            c.update(cx, |c, cx| c.show_toast(text, cx));
+        }
+    }
+
+    /// `onRenameSubmit(title)` (ChatSurface.tsx:2237-2246): with no
+    /// session nothing happens (the form stays); otherwise
+    /// `renameTitle(title)`, and once it settles `setOverlay(null)` (any
+    /// of ChatSurface's overlays open then) and the toast `/rename <title>`
+    /// shows (`Renamed`, the warning, or `Rename failed: …`).
+    fn rename_submit(&mut self, title: String, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(target), Some(sid)) = (self.composer_target.clone(), self.chat_session_id(cx))
+        else {
+            return;
         };
-        self.remember_focus(window, cx);
-        let sub = match &view {
-            OverlayView::Context(v) => self.close_on(v, window, cx),
-            OverlayView::Skills(v) => self.close_on(v, window, cx),
-            OverlayView::Diff(v) => self.close_on(v, window, cx),
-            _ => unreachable!("built above"),
-        };
-        self.show(kind, view, sub, window, cx);
-        true
+        let rx = target.call(&sid, SessionCall::RenameTitle { title });
+        cx.spawn_in(window, async move |this, cx| {
+            let v = rx.await.ok();
+            this.update_in(cx, |this, window, cx| {
+                if this
+                    .overlay_kind()
+                    .is_some_and(OverlayKind::is_chat_surface)
+                {
+                    this.close_overlay(window, cx);
+                }
+                for a in settle(&Then::Renamed, Settled::Call(v.as_ref())) {
+                    if let Action::Toast { text, .. } = a {
+                        this.chat_toast(text, cx);
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// WorktreesOverlay's `onOpen(path)` (ChatSurface.tsx:3083-3088):
+    /// `setOverlay(null)`, `createSessionAt(path)` on the chat, the toast.
+    fn open_worktree(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_overlay(window, cx);
+        let toast = opened_toast(&path);
+        if let Some(chat) = self.live_chat() {
+            chat.act(move |s, env| s.create_session_at(&path, env));
+        }
+        self.chat_toast(toast, cx);
     }
 
     fn close_on<V: gpui_kit::EventEmitter<OverlayEvent>>(
@@ -788,6 +1080,11 @@ impl Shell {
             Some((_, OverlayView::Skills(v))) => v.read(cx).focus(cx),
             Some((_, OverlayView::Diff(v))) => v.read(cx).focus(cx),
             Some((_, OverlayView::TranscriptViewer(v))) => v.read(cx).focus(cx),
+            Some((_, OverlayView::Status(v))) => v.read(cx).focus(cx),
+            Some((_, OverlayView::Rename(v))) => v.read(cx).focus(cx),
+            Some((_, OverlayView::Worktrees(v))) => v.read(cx).focus(cx),
+            Some((_, OverlayView::OutputStyle(v))) => v.read(cx).focus(cx),
+            Some((_, OverlayView::Mobile(v))) => v.read(cx).focus(cx),
             None => return,
         };
         window.focus(&focus, cx);
@@ -881,7 +1178,60 @@ pub(crate) fn element(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
             v.update(cx, |v, cx| v.set_theme(theme, cx));
             Some(v.clone().into_any_element())
         }
+        Some((_, OverlayView::Status(v))) => {
+            let facts = shell.status_facts(cx);
+            v.update(cx, |v, cx| {
+                v.set_theme(theme, cx);
+                v.set_facts(facts, cx);
+            });
+            Some(v.clone().into_any_element())
+        }
+        Some((_, OverlayView::Rename(v))) => {
+            v.update(cx, |v, cx| v.set_theme(theme, cx));
+            Some(v.clone().into_any_element())
+        }
+        Some((_, OverlayView::Worktrees(v))) => {
+            v.update(cx, |v, cx| v.set_theme(theme, cx));
+            Some(v.clone().into_any_element())
+        }
+        Some((_, OverlayView::OutputStyle(v))) => {
+            v.update(cx, |v, cx| v.set_theme(theme, cx));
+            Some(v.clone().into_any_element())
+        }
+        Some((_, OverlayView::Mobile(v))) => {
+            v.update(cx, |v, cx| v.set_theme(theme, cx));
+            Some(v.clone().into_any_element())
+        }
         None => None,
+    }
+}
+
+/// The status card's facts off a chat's state (ChatSurface.tsx:3056-3070),
+/// through claudius-status's own reading of it (`StatusProps::of`, the
+/// status line's props) and its worktree badge rule.
+pub fn status_facts_of(s: &ChatState) -> StatusFacts {
+    let p = claudius_status::line::StatusProps::of(s);
+    let worktree =
+        claudius_status::line::worktree_badge(p.agent_cwd.as_deref(), p.session_root.as_deref())
+            .is_some();
+    StatusFacts {
+        session_id: p.session_id,
+        cwd: p.session_root,
+        model: p.model,
+        permission_mode: p.permission_mode,
+        ready: p.ready,
+        pending: p.pending,
+        // `toolCount={0}`.
+        tool_count: 0,
+        agent_count: s.agents.len(),
+        skill_count: s.skills.len(),
+        slash_count: s.slash_commands.len(),
+        main_agent: p.main_agent,
+        worktree,
+        account: p.account.map(|a| Account {
+            label: a.label,
+            drift_to: a.drift_to,
+        }),
     }
 }
 
