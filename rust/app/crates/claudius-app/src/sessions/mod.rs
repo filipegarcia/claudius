@@ -8,7 +8,7 @@
 //! logic without GPUI, with the TS rules they rank and label by in
 //! [`search`] and the transcript's rows and texts in [`transcript`];
 //! [`view::SessionsScreen`] puts them on screen inside the shell, the
-//! texts through the chat's markdown ([`markdown`]).
+//! texts through claudius-chat's markdown ([`claudius_chat::markdown::MarkdownBlocks`]).
 //! [`fixture::FixtureSessionsData`] answers from a JSON file;
 //! [`live::TransportSessionsData`] sends each request to the engine's
 //! routes. The rows' unread badges read the notifications center's map
@@ -19,7 +19,6 @@ pub mod detail;
 pub mod fixture;
 pub mod list;
 pub mod live;
-pub mod markdown;
 pub mod search;
 pub mod transcript;
 pub mod unread;

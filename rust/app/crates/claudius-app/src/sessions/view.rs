@@ -7,7 +7,7 @@
 //!
 //! The one-session page's transcript (`TranscriptViewer.tsx`) is a GPUI
 //! `list` (virtualized, as the chat's): its rows are the viewer's, its
-//! texts the chat's markdown ([`super::markdown`]).
+//! texts claudius-chat's markdown ([`MarkdownBlocks`]).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, Live, Pressable as _, Role};
+use claudius_chat::markdown::MarkdownBlocks;
 use claudius_dialog::{Answer, Ids, Look, PageDialog, Spec};
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_notifications::NotificationCenter;
@@ -33,7 +34,6 @@ use gpui_kit::{
 use super::data::{SessionsChange, SessionsData};
 use super::detail::{DetailEffect, SessionDetail};
 use super::list::{EmptyState, ListEffect, RowView, SessionsList, badge_count};
-use super::markdown::PageMarkdown;
 use super::transcript::{
     Block, COMPACTION_LABEL, Prose, Row, Shown, fold, prompt_prose, reply_prose, summary_parts,
 };
@@ -118,7 +118,7 @@ pub struct SessionsScreen {
     transcript_for: Option<(u64, u64, ThemeName)>,
     /// The transcript's texts as `<Markdown>` gets them, by block.
     prose: HashMap<String, Arc<Prose>>,
-    md: PageMarkdown,
+    md: MarkdownBlocks,
     /// The notifications center whose map badges the list's rows (U15a1),
     /// once the shell made it.
     notifications: CenterLink,
@@ -214,7 +214,7 @@ impl SessionsScreen {
             transcript: ListState::new(0, ListAlignment::Top, px(TRANSCRIPT_OVERDRAW)),
             transcript_for: None,
             prose: HashMap::new(),
-            md: PageMarkdown::default(),
+            md: MarkdownBlocks::default(),
             notifications: CenterLink::default(),
             _tasks: vec![listen],
             _subscriptions: subscriptions,
@@ -2033,7 +2033,8 @@ impl SessionsScreen {
         let md = if prose.too_deep {
             plain_fallback(&md_text, c)
         } else {
-            self.md.element(&md_key, &md_text, self.theme, TEXT_PX, cx)
+            self.md
+                .element(&md_key, &md_text, reply, self.theme, TEXT_PX, cx)
         };
         let (label, less) = match shown {
             Shown::Whole => return md,

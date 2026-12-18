@@ -219,18 +219,18 @@ fn the_open_summary_splits_out_its_tools() {
     assert_eq!(plain.body, "no tags");
 }
 
-/// The page's markdown style is the chat's (`TranscriptView::md_style`):
+/// The page's markdown style is the chat's (`claudius_chat::markdown::md_style`):
 /// the code block on Shiki's github-dark-default background and text at
 /// `0.86em` on every palette, the inline code on `--panel-2`, dark-mode
 /// highlighting only on a dark theme.
 #[test]
 fn the_markdown_style_is_the_chats() {
-    use claudius_app::sessions::markdown::style;
+    use claudius_chat::markdown::md_style;
     use claudius_gpui_theme::{ThemeName, code, density, hsla};
     use claudius_theme::{Theme, color};
     let fill = |hex: &str| Some(gpui::Fill::from(hsla(color::parse(hex).unwrap())));
     for theme in [ThemeName::Dark, ThemeName::Light] {
-        let s = style(theme, 14.);
+        let s = md_style(theme, 14.);
         assert_eq!(s.is_dark, theme.is_dark());
         assert_eq!(
             s.inline_code.background_color,
@@ -944,5 +944,116 @@ mod screen {
         assert!(ui.drawn("transcript-text-1-1"));
         assert_eq!(ui.screen(|s| s.markdown_stats().created), created);
         assert_eq!(ui.cx.read(|cx| shell.read(cx).theme()), ThemeName::Light);
+    }
+
+    /// U11d (`TranscriptViewer.tsx:203` `<Markdown math>`): the one-session
+    /// page renders reply math formulas via `MarkdownBlocks` instead of raw
+    /// TeX source, while prompts and prices stay text.
+    #[test]
+    fn a_replys_math_formulas_render_instead_of_tex_source() {
+        let mut app = app(ThemeName::Dark);
+        let data = data_with(json!({"messages": [
+            {"type": "user", "uuid": "u-0",
+             "message": {"role": "user", "content": "Typeset $$x^2$$ please"}},
+            {"type": "assistant", "uuid": "a-0",
+             "message": {"role": "assistant", "content": [{
+                 "type": "text",
+                 "text": "Inline $a^2+b^2=c^2$ and a block:\n\n$$\n\\int_0^1 x\\,dx = \\tfrac12\n$$\n\nIt costs $5 and $10."
+             }]}},
+        ]}));
+        let mut ui = open(&mut app, ThemeName::Dark, data);
+        assert!(ui.drawn("math-inline:a^2+b^2=c^2"));
+        assert!(ui.drawn("math-image:a^2+b^2=c^2"));
+        assert!(ui.drawn("math-block:\\int_0^1 x\\,dx = \\tfrac12"));
+        assert!(ui.drawn("math-image:\\int_0^1 x\\,dx = \\tfrac12"));
+        // The prompt's `$$x^2$$` and the reply's prices are not typeset as math.
+        assert!(!ui.drawn("math-image:x^2"));
+        assert!(!ui.drawn("math-image:5 and "));
+    }
+
+    /// U11d: `claudius_chat::markdown::MarkdownBlocks` public host API
+    /// (`element`, `state`, `stats`, `evict`, `clear`).
+    #[test]
+    fn markdown_blocks_api_renders_evicts_and_clears() {
+        use claudius_chat::markdown::MarkdownBlocks;
+        use gpui::{Context, IntoElement, ParentElement as _, Render, Window, div};
+
+        struct Host {
+            md: MarkdownBlocks,
+            blocks: Vec<(String, Arc<str>, bool)>,
+        }
+
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let mut root = div();
+                for (key, text, math) in &self.blocks {
+                    root = root.child(self.md.element(key, text, *math, ThemeName::Dark, 14., cx));
+                }
+                root
+            }
+        }
+
+        let mut app = app(ThemeName::Dark);
+        let (view, cx) = app.add_window_view(|_, _| Host {
+            md: MarkdownBlocks::with_capacity(2),
+            blocks: vec![
+                ("a".into(), Arc::from("Hello **world**"), false),
+                ("b".into(), Arc::from("Formula $$e^{i\\pi}+1=0$$"), true),
+            ],
+        });
+        cx.simulate_resize(size(px(800.), px(600.)));
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        assert!(cx.debug_bounds("math-image:e^{i\\pi}+1=0").is_some());
+        cx.read(|cx| {
+            let h = view.read(cx);
+            assert!(h.md.state("a").is_some());
+            assert!(h.md.state("b").is_some());
+            assert!(h.md.state("missing").is_none());
+            assert_eq!(h.md.stats().live, 2);
+            assert_eq!(h.md.stats().created, 2);
+            assert_eq!(h.md.stats().evicted, 0);
+        });
+        // Add a third block and touch "a" so "b" is least recently used.
+        cx.update(|_, cx| {
+            view.update(cx, |h, cx| {
+                h.blocks = vec![
+                    ("c".into(), Arc::from("Third"), false),
+                    ("a".into(), Arc::from("Hello **world**"), false),
+                ];
+                cx.notify();
+            });
+        });
+        for _ in 0..2 {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        cx.update(|_, cx| {
+            view.update(cx, |h, _| h.md.evict());
+        });
+        cx.read(|cx| {
+            let h = view.read(cx);
+            assert!(h.md.state("a").is_some());
+            assert!(h.md.state("c").is_some());
+            assert!(h.md.state("b").is_none());
+            assert_eq!(h.md.stats().live, 2);
+            assert_eq!(h.md.stats().evicted, 1);
+        });
+        cx.update(|_, cx| {
+            view.update(cx, |h, _| h.md.clear());
+        });
+        cx.read(|cx| {
+            let h = view.read(cx);
+            assert_eq!(h.md.stats().live, 0);
+            assert!(h.md.state("a").is_none());
+        });
     }
 }

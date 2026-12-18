@@ -12,11 +12,17 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gpui_kit::component::text::TextViewState;
-use gpui_kit::{AppContext as _, Context, Entity};
+use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla};
+use claudius_theme::{Theme as Tokens, color};
+use gpui_kit::component::text::{MarkdownExtensions, TextView, TextViewState, TextViewStyle};
+use gpui_kit::{
+    AnyElement, AppContext as _, Context, Entity, HighlightStyle, IntoElement as _, Styled as _,
+    px, relative,
+};
 
 use crate::markdown_a11y::{self, Plan};
 use crate::text_a11y::{self, TextShape};
+use crate::view::math_view::{self, MathImages};
 
 /// The note under a message that nests too deeply to format
 /// (`Markdown.tsx:534`).
@@ -199,6 +205,165 @@ impl MarkdownCache {
 
     pub fn clear(&mut self) {
         self.entries.clear();
+    }
+}
+
+/// The chat's `TextViewStyle` at `text_px`: Shiki's github-dark-default
+/// code block on every palette at `0.86em`, inline code on `--panel-2`,
+/// and dark-mode highlighting only on a dark theme.
+pub fn md_style(theme: ThemeName, text_px: f32) -> TextViewStyle {
+    let p = Tokens::of(theme).palette;
+    let block_bg = color::parse(code::CODE_BLOCK_BACKGROUND).expect("a color");
+    let block_fg = color::parse(code::FOREGROUND).expect("a color");
+    let code_block = fonts::code_style()
+        .bg(hsla(block_bg))
+        .text_color(hsla(block_fg))
+        .border_color(hsla(p.border))
+        .rounded(px(8.))
+        .text_size(px(text_px * density::CODE_EM as f32))
+        .line_height(relative(1.5));
+    TextViewStyle {
+        code_block,
+        inline_code: HighlightStyle {
+            background_color: Some(hsla(p.panel_2)),
+            ..Default::default()
+        },
+        is_dark: theme.is_dark(),
+        ..Default::default()
+    }
+}
+
+/// The chat's `<Markdown>` blocks for any host view: cached parsed states
+/// ([`MarkdownCache`]), the chat's [`md_style`], link context menus, and
+/// RaTeX math plugins when `math` is enabled (`<Markdown math>`).
+pub struct MarkdownBlocks {
+    cache: MarkdownCache,
+    ext: MarkdownExtensions,
+    /// Registrations with the math plugins, per text size (U05b).
+    /// The plugins take their colors from the global theme as they draw.
+    math_ext: Vec<(u32, MarkdownExtensions)>,
+    math_images: Arc<MathImages>,
+    style: Option<(ThemeName, u32, TextViewStyle)>,
+}
+
+impl Default for MarkdownBlocks {
+    fn default() -> Self {
+        Self::with_capacity(CAPACITY)
+    }
+}
+
+impl MarkdownBlocks {
+    /// A block cache keeping at most `capacity` live states after [`Self::evict`].
+    pub fn with_capacity(capacity: usize) -> Self {
+        MarkdownBlocks {
+            cache: MarkdownCache::with_capacity(capacity),
+            // `Markdown.tsx` renders no raw HTML (no `rehype-raw`).
+            ext: MarkdownExtensions::default().raw_html(false),
+            math_ext: Vec::new(),
+            math_images: Arc::default(),
+            style: None,
+        }
+    }
+
+    fn style(&mut self, theme: ThemeName, text_px: f32) -> TextViewStyle {
+        let key = (theme, text_px.to_bits());
+        if let Some((t, s, style)) = &self.style
+            && (*t, *s) == key
+        {
+            return style.clone();
+        }
+        let style = md_style(theme, text_px);
+        self.style = Some((key.0, key.1, style.clone()));
+        style
+    }
+
+    /// The registration with the math plugins at `text_px` (U05b). The
+    /// parser revision is fixed, so a new size swaps the renderers without
+    /// parsing again; a new theme needs no new registration (the plugins
+    /// read the global theme's colors as they draw).
+    fn math_ext(&mut self, text_px: f32) -> MarkdownExtensions {
+        if let Some((_, ext)) = self
+            .math_ext
+            .iter()
+            .find(|(px, _)| *px == text_px.to_bits())
+        {
+            return ext.clone();
+        }
+        let look = math_view::MathLook { text_px };
+        let ext = MarkdownExtensions::default()
+            .raw_html(false)
+            .parser_revision(math_view::PARSER_REVISION)
+            .plugin(math_view::InlineMath {
+                look: look.clone(),
+                images: self.math_images.clone(),
+            })
+            .plugin(math_view::BlockMath {
+                look,
+                images: self.math_images.clone(),
+            });
+        self.math_ext.push((text_px.to_bits(), ext.clone()));
+        ext
+    }
+
+    /// Block `key` showing `text` (already through the pre-passes).
+    /// `math`: `<Markdown math>`. A text with no `$$` and no `math` fence
+    /// keeps the plain registration, so it parses once.
+    pub fn element<V: 'static>(
+        &mut self,
+        key: &str,
+        text: &Arc<str>,
+        math: bool,
+        theme: ThemeName,
+        text_px: f32,
+        cx: &mut Context<V>,
+    ) -> AnyElement {
+        let ext = if math && (text.contains("$$") || text.contains("math")) {
+            self.math_ext(text_px)
+        } else {
+            self.ext.clone()
+        };
+        let state = self.cache.get(key, text, cx);
+        TextView::new(&state)
+            .selectable(true)
+            // A right click on a link opens its menu (U18c); other clicks
+            // open it as before.
+            .on_link_click(claudius_context_menu::on_link_click)
+            .style(self.style(theme, text_px))
+            .markdown_extensions(ext)
+            .w_full()
+            .into_any_element()
+    }
+
+    /// Brings block `key`'s live state up to date with `text` ahead of its
+    /// render ([`MarkdownCache::feed`]).
+    pub fn feed<V: 'static>(&mut self, key: &str, text: &Arc<str>, cx: &mut Context<V>) -> bool {
+        self.cache.feed(key, text, cx)
+    }
+
+    /// Drops the states past the cache's size, least recently drawn first
+    /// (once a frame, after the rows drew).
+    pub fn evict(&mut self) {
+        self.cache.evict();
+    }
+
+    /// Clears all live parsed states.
+    pub fn clear(&mut self) {
+        self.cache.clear();
+    }
+
+    /// What the cache did (for tests and benchmarks).
+    pub fn stats(&self) -> MarkdownStats {
+        self.cache.stats()
+    }
+
+    /// Block `key`'s live state, if any (for tests).
+    pub fn state(&self, key: &str) -> Option<Entity<TextViewState>> {
+        self.cache.state(key)
+    }
+
+    /// The rasterized math formula cache (for tests).
+    pub fn math_images(&self) -> &MathImages {
+        &self.math_images
     }
 }
 

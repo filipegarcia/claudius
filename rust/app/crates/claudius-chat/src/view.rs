@@ -1,7 +1,6 @@
 //! [`TranscriptView`]: the transcript on screen. One GPUI `list` item per
 //! [`Row`] (virtualized, variable heights: only the rows near the viewport
-//! are laid out), its markdown through gpui-component's `TextView` with
-//! the parsed states in a [`MarkdownCache`].
+//! are laid out), its markdown through [`MarkdownBlocks`].
 //!
 //! The view reads its session's `ChatState` from a [`TranscriptSource`]
 //! and rebuilds the rows on each change notification (several queued ones
@@ -27,7 +26,7 @@ mod frames;
 mod ghost;
 pub mod lightbox;
 mod limit_panels;
-mod math_view;
+pub(crate) mod math_view;
 mod peer_view;
 mod pill_view;
 pub mod pre_wrap;
@@ -58,14 +57,14 @@ use claudius_theme::chat::ChatSize;
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
 use gpui_kit::component::Icon;
-use gpui_kit::component::text::{MarkdownExtensions, TextView, TextViewState, TextViewStyle};
+use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor, Bounds, BoxShadow, Context, Div,
-    ElementId, Entity, FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image,
-    ImageFormat, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState,
-    MouseButton, ObjectFit, ParentElement as _, Pixels, Render, SharedString, Stateful,
+    ElementId, Entity, FocusHandle, FollowMode, FontWeight, Hsla, Image, ImageFormat,
+    InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, MouseButton,
+    ObjectFit, ParentElement as _, Pixels, Render, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task,
     Transformation, Window, div, img, list, percentage, point, px, relative,
 };
@@ -73,7 +72,7 @@ use gpui_kit::{
 use crate::cards::{Card, CardKind, FileLink};
 use crate::clock::{self, ClockOptions};
 pub use crate::markdown::TOO_DEEP_NOTE;
-use crate::markdown::{A11yCache, A11yStats, MarkdownCache, MarkdownStats, Shown};
+use crate::markdown::{A11yCache, A11yStats, MarkdownBlocks, MarkdownStats, Shown};
 use crate::markdown_a11y::Plan;
 use crate::rate_limit::{self, Levers};
 use crate::rows::{
@@ -287,7 +286,7 @@ const THUMB_CACHE: usize = 64;
 /// A tooltip with `text` (the TS's `title=`), in a view whose test
 /// selector is `tooltip: {text}` (as claudius-composer's `tip`), so a test
 /// can see which one a hover opened.
-fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
+pub(crate) fn tip(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
     move |window, cx| {
         let tip = Tooltip::new(text.clone()).build(window, cx);
         let text = text.clone();
@@ -446,7 +445,7 @@ pub struct TranscriptView {
     seen: Option<Revision>,
     transcript: Transcript,
     list: ListState,
-    md: MarkdownCache,
+    md: MarkdownBlocks,
     /// The text blocks' accessibility nodes (U22f).
     a11y: A11yCache,
     /// Whether this frame builds them: an assistive technology is
@@ -456,11 +455,6 @@ pub struct TranscriptView {
     a11y_always: bool,
     /// The last frame's pushes, while [`Self::set_a11y_always`] is on.
     a11y_log: block_a11y::PushLog,
-    ext: MarkdownExtensions,
-    /// The registrations with the math plugins, per text size (U05b).
-    /// The plugins take their colors from the global theme as they draw.
-    math_ext: Vec<(u32, MarkdownExtensions)>,
-    math_images: Arc<MathImages>,
     /// `lastUserUuid` at the last jump to the bottom.
     anchored_user: Option<String>,
     /// The stamps' "today" (the wall clock when `None`).
@@ -468,7 +462,6 @@ pub struct TranscriptView {
     /// [`Self::follow_executor_clock`]: a start, and the executor's time
     /// then (its fake clock in tests).
     executor_clock: Option<(f64, Instant, BackgroundExecutor)>,
-    style: Option<(ThemeName, u32, TextViewStyle)>,
     rebuilds: usize,
     on_action: Option<ActionHandler>,
     /// Every card action so far (the tests read them).
@@ -587,18 +580,14 @@ impl TranscriptView {
                 replaying: false,
             },
             list,
-            md: MarkdownCache::default(),
+            md: MarkdownBlocks::default(),
             a11y: A11yCache::default(),
             a11y_on: false,
             a11y_always: false,
             a11y_log: Default::default(),
-            ext: MarkdownExtensions::default().raw_html(false),
-            math_ext: Vec::new(),
-            math_images: Arc::default(),
             anchored_user: None,
             now_ms: None,
             executor_clock: None,
-            style: None,
             rebuilds: 0,
             on_action: None,
             actions: Vec::new(),
@@ -783,7 +772,7 @@ impl TranscriptView {
 
     /// The rasterized formulas (U05b).
     pub fn math_images(&self) -> &MathImages {
-        &self.math_images
+        self.md.math_images()
     }
 
     /// How many times the rows were rebuilt.
@@ -1549,62 +1538,6 @@ impl TranscriptView {
         }
     }
 
-    fn md_style(&mut self, text_px: f32) -> TextViewStyle {
-        let key = (self.theme, text_px.to_bits());
-        if let Some((t, s, style)) = &self.style
-            && (*t, *s) == key
-        {
-            return style.clone();
-        }
-        let c = Colors::of(self.theme);
-        let code_block = fonts::code_style()
-            .bg(h(hex(code::CODE_BLOCK_BACKGROUND)))
-            .text_color(h(hex(code::FOREGROUND)))
-            .border_color(h(c.border))
-            .rounded(px(8.))
-            .text_size(px(text_px * density::CODE_EM as f32))
-            .line_height(relative(1.5));
-        let style = TextViewStyle {
-            code_block,
-            inline_code: HighlightStyle {
-                background_color: Some(h(c.panel_2)),
-                ..Default::default()
-            },
-            is_dark: self.theme.is_dark(),
-            ..Default::default()
-        };
-        self.style = Some((key.0, key.1, style.clone()));
-        style
-    }
-
-    /// The registration with the math plugins at `text_px` (U05b). The
-    /// parser revision is fixed, so a new size swaps the renderers without
-    /// parsing again; a new theme needs no new registration (the plugins
-    /// read the global theme's colors as they draw).
-    fn math_ext(&mut self, text_px: f32) -> MarkdownExtensions {
-        if let Some((_, ext)) = self
-            .math_ext
-            .iter()
-            .find(|(px, _)| *px == text_px.to_bits())
-        {
-            return ext.clone();
-        }
-        let look = math_view::MathLook { text_px };
-        let ext = MarkdownExtensions::default()
-            .raw_html(false)
-            .parser_revision(math_view::PARSER_REVISION)
-            .plugin(math_view::InlineMath {
-                look: look.clone(),
-                images: self.math_images.clone(),
-            })
-            .plugin(math_view::BlockMath {
-                look,
-                images: self.math_images.clone(),
-            });
-        self.math_ext.push((text_px.to_bits(), ext.clone()));
-        ext
-    }
-
     /// `math`: `<Markdown math>`. A text with no `$$` and no `math` fence
     /// keeps the plain registration, so it parses once.
     fn markdown(
@@ -1615,21 +1548,7 @@ impl TranscriptView {
         math: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let ext = if math && (text.contains("$$") || text.contains("math")) {
-            self.math_ext(text_px)
-        } else {
-            self.ext.clone()
-        };
-        let state = self.md.get(&key, text, cx);
-        let el = TextView::new(&state)
-            .selectable(true)
-            // A right click on a link opens its menu (U18c); other clicks
-            // open it as before.
-            .on_link_click(claudius_context_menu::on_link_click)
-            .style(self.md_style(text_px))
-            .markdown_extensions(ext)
-            .w_full()
-            .into_any_element();
+        let el = self.md.element(&key, text, math, self.theme, text_px, cx);
         self.with_a11y(&key, text, Shown::Markdown { math }, el)
     }
 

@@ -44,7 +44,7 @@ use crate::math::{self, Formula, KATEX_SCALE, Metrics};
 
 /// Bumped when what the plugins parse changes, so a state parsed by an
 /// older registration parses again (`MarkdownExtensions::parser_revision`).
-pub(super) const PARSER_REVISION: u64 = 0x05b1;
+pub(crate) const PARSER_REVISION: u64 = 0x05b1;
 
 /// Rasterized formulas kept (a few screens of math, at two scales).
 const IMAGES: usize = 512;
