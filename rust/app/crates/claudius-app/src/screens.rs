@@ -325,7 +325,7 @@ fn placeholder(route: &Route, c: &Colors) -> AnyElement {
 }
 
 /// The chat: the bound session's id, title and status, or the empty state.
-fn chat(this: &Shell, c: &Colors, window: &Window, cx: &mut Context<Shell>) -> AnyElement {
+fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let state = &this.state;
     let Some(ws) = state.active_workspace() else {
         return placeholder(state.route(), c);

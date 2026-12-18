@@ -1407,6 +1407,83 @@ fn cc_2_1_309_the_fail_banner_s_copy_as_drawn() {
     );
 }
 
+/// U21p3a: the refusal reason's hover tooltip (`title={refusal}`,
+/// FeedbackBanner.tsx:186) shows the full refusal reason string, and the
+/// `hidden sm:inline` (640 px) breakpoint hides "To report a bug:" and the
+/// fail banner's second line below 640 px and shows them at >= 640 px.
+#[test]
+fn feedback_banner_refusal_tooltip_and_sm_breakpoint() {
+    refused_feedback(
+        200,
+        json!({"ok": true, "stored": true, "forwarded": false, "reason": REFUSAL}),
+        |cx| {
+            // Hovering the refusal reason opens the tooltip with the full reason.
+            assert_eq!(
+                recap_tooltip(cx, "feedback-refusal-reason", REFUSAL),
+                REFUSAL
+            );
+            // At >= 640 px, "To report a bug:" is shown.
+            assert!(cx.contains_text("feedback-banner-fail", "To report a bug:"));
+            // Below 640 px (sm breakpoint), "To report a bug:" is hidden while
+            // the prefix and refusal reason remain.
+            cx.simulate_resize(size(px(639.), px(900.)));
+            settle(cx);
+            assert!(!cx.contains_text("feedback-banner-fail", "To report a bug:"));
+            assert_eq!(
+                cx.drawn_texts("feedback-banner-fail"),
+                ["Saved locally \u{2014} not sent:", REFUSAL]
+            );
+            // Back at 640 px (>= sm), "To report a bug:" is shown again.
+            cx.simulate_resize(size(px(640.), px(900.)));
+            settle(cx);
+            assert!(cx.contains_text("feedback-banner-fail", "To report a bug:"));
+        },
+    );
+
+    // Without a refusal reason: the second line ("kept a local copy. You can
+    // also share it directly:") follows the same 640 px `hidden sm:inline`
+    // breakpoint.
+    refused_feedback(
+        200,
+        json!({"ok": true, "stored": true, "forwarded": false}),
+        |cx| {
+            let second = "kept a local copy. You can also share it directly:";
+            assert!(cx.contains_text("feedback-banner-fail", second));
+            cx.simulate_resize(size(px(639.), px(900.)));
+            settle(cx);
+            assert!(!cx.contains_text("feedback-banner-fail", second));
+            assert_eq!(
+                cx.drawn_texts("feedback-banner-fail"),
+                ["Saved \u{2014} but couldn't reach Anthropic"]
+            );
+            cx.simulate_resize(size(px(640.), px(900.)));
+            settle(cx);
+            assert!(cx.contains_text("feedback-banner-fail", second));
+        },
+    );
+
+    // Unstored failure without a refusal reason: "you can still share it directly:"
+    // also follows the 640 px `hidden sm:inline` breakpoint.
+    refused_feedback(
+        409,
+        json!({"ok": false, "stored": false, "forwarded": false}),
+        |cx| {
+            let second = "you can still share it directly:";
+            assert!(cx.contains_text("feedback-banner-fail", second));
+            cx.simulate_resize(size(px(639.), px(900.)));
+            settle(cx);
+            assert!(!cx.contains_text("feedback-banner-fail", second));
+            assert_eq!(
+                cx.drawn_texts("feedback-banner-fail"),
+                ["Couldn't submit your feedback"]
+            );
+            cx.simulate_resize(size(px(640.), px(900.)));
+            settle(cx);
+            assert!(cx.contains_text("feedback-banner-fail", second));
+        },
+    );
+}
+
 /// session-rename-shortcut :57-62 (U21p2): the chord opens the inline
 /// editor with the keys going to it (`toBeFocused`: what is typed is what
 /// Enter saves), and Escape closes it without saving.
@@ -1439,4 +1516,164 @@ fn session_rename_shortcut_the_chord_opens_the_editor_and_escape_closes_it() {
             SurfaceBannerAct::RenameTitle("Typed title".into())
         )]
     );
+}
+
+/// U21p2a: hovering the RecapBanner row fades the pencil, shortcut chip, and
+/// "show goal" button over 150 ms (`transition`, `cubic-bezier(0.4, 0, 0.2, 1)`),
+/// fades them back out on unhover, snaps instantaneously under reduced motion,
+/// and applies `hover:text-[var(--foreground)]` (pencil) and
+/// `hover:text-[var(--accent)]` (show goal) on icon hover (`RecapBanner.tsx:257, :287`).
+#[test]
+fn recap_banner_reveal_fades_over_150ms_and_applies_icon_hover_colours() {
+    let mut app = app();
+    let (shell, cx, tr) = open(&mut app);
+    let away = gpui::point(px(1400.), px(880.));
+
+    // Start with a titled session and hidden goal banner settled at rest, then
+    // enable normal motion so the 150 ms TransitionState fade runs.
+    tr.edit(|s| s.session_title = json!("Fade test"));
+    shell.update(cx, |s, cx| {
+        s.set_goal_banner_hidden(true, cx);
+        cx.notify();
+    });
+    settle(cx);
+    cx.update(|_, cx| cx.set_reduce_motion(false));
+
+    let snap = |cx: &mut VisualTestContext| {
+        shell
+            .read_with(cx, |s, _| s.recap_reveal())
+            .expect("recap reveal snapshot")
+    };
+
+    // At rest: all three controls hidden.
+    cx.hover(away);
+    let s = snap(cx);
+    assert!(!s.row_hovered);
+    assert_eq!(s.pencil_opacity, 0.);
+    assert_eq!(s.chip_opacity, 0.);
+    assert_eq!(s.goal_opacity, 0.);
+    assert_eq!(recap_chip_opacity(cx), 0.);
+
+    // Hover the row: starts transitioning at t = 0 ms.
+    cx.hover("recap-banner-title");
+    let s = snap(cx);
+    assert!(s.row_hovered);
+    assert_eq!(s.pencil_opacity, 0., "starts at 0 before clock advances");
+    assert_eq!(s.chip_opacity, 0.);
+    assert_eq!(s.goal_opacity, 0.);
+
+    // Halfway (75 ms < 150 ms): intermediate opacity strictly between 0 and 1.
+    cx.advance(Duration::from_millis(75));
+    let mid = snap(cx);
+    let mid_chip_drawn = recap_chip_opacity(cx);
+    assert!(
+        mid.pencil_opacity > 0. && mid.pencil_opacity < 1.,
+        "expected intermediate pencil opacity, got {}",
+        mid.pencil_opacity
+    );
+    assert!(
+        mid.chip_opacity > 0. && mid.chip_opacity < 1.,
+        "expected intermediate chip opacity, got {}",
+        mid.chip_opacity
+    );
+    assert!(
+        mid.goal_opacity > 0. && mid.goal_opacity < 1.,
+        "expected intermediate goal opacity, got {}",
+        mid.goal_opacity
+    );
+    assert!(
+        mid_chip_drawn > 0. && mid_chip_drawn < 1.,
+        "expected intermediate drawn chip opacity, got {mid_chip_drawn}"
+    );
+
+    // At >= 150 ms: settled at full opacity.
+    cx.advance(Duration::from_millis(75));
+    let full = snap(cx);
+    assert_eq!(full.pencil_opacity, 1.);
+    assert_eq!(full.chip_opacity, 1.);
+    assert_eq!(full.goal_opacity, 1.);
+    assert_eq!(recap_chip_opacity(cx), 1.);
+
+    // Unhover: fades back through an intermediate opacity to 0 over 150 ms.
+    cx.hover(away);
+    assert!(!snap(cx).row_hovered);
+    cx.advance(Duration::from_millis(75));
+    let back = snap(cx);
+    let back_chip_drawn = recap_chip_opacity(cx);
+    assert!(
+        back.pencil_opacity > 0. && back.pencil_opacity < 1.,
+        "expected intermediate fade-out pencil opacity, got {}",
+        back.pencil_opacity
+    );
+    assert!(
+        back.chip_opacity > 0. && back.chip_opacity < 1.,
+        "expected intermediate fade-out chip opacity, got {}",
+        back.chip_opacity
+    );
+    assert!(
+        back.goal_opacity > 0. && back.goal_opacity < 1.,
+        "expected intermediate fade-out goal opacity, got {}",
+        back.goal_opacity
+    );
+    assert!(
+        back_chip_drawn > 0. && back_chip_drawn < 1.,
+        "expected intermediate drawn fade-out chip opacity, got {back_chip_drawn}"
+    );
+
+    cx.advance(Duration::from_millis(75));
+    let gone = snap(cx);
+    assert_eq!(gone.pencil_opacity, 0.);
+    assert_eq!(gone.chip_opacity, 0.);
+    assert_eq!(gone.goal_opacity, 0.);
+    assert_eq!(recap_chip_opacity(cx), 0.);
+
+    // Reduced motion: reveal and hide snap instantaneously with no clock advance.
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    cx.hover("recap-banner-title");
+    let instant_in = snap(cx);
+    assert_eq!(instant_in.pencil_opacity, 1.);
+    assert_eq!(instant_in.chip_opacity, 1.);
+    assert_eq!(instant_in.goal_opacity, 1.);
+    assert_eq!(recap_chip_opacity(cx), 1.);
+
+    cx.hover(away);
+    let instant_out = snap(cx);
+    assert_eq!(instant_out.pencil_opacity, 0.);
+    assert_eq!(instant_out.chip_opacity, 0.);
+    assert_eq!(instant_out.goal_opacity, 0.);
+    assert_eq!(recap_chip_opacity(cx), 0.);
+
+    // Icon hover colours: pencil -> --foreground, show goal -> --accent, rest -> --muted.
+    let palette = claudius_theme::Theme::of(ThemeName::Dark).palette;
+    let muted = claudius_gpui_theme::hsla(palette.muted);
+    let foreground = claudius_gpui_theme::hsla(palette.foreground);
+    let accent = claudius_gpui_theme::hsla(palette.accent);
+
+    cx.hover("recap-banner-title");
+    let on_title = snap(cx);
+    assert_eq!(on_title.pencil_color, muted);
+    assert_eq!(on_title.goal_color, muted);
+
+    cx.hover("recap-rename-button");
+    let on_pencil = snap(cx);
+    assert!(on_pencil.row_hovered);
+    assert!(on_pencil.pencil_hovered);
+    assert!(!on_pencil.goal_hovered);
+    assert_eq!(on_pencil.pencil_color, foreground);
+    assert_eq!(on_pencil.goal_color, muted);
+
+    cx.hover("recap-show-goal");
+    let on_goal = snap(cx);
+    assert!(on_goal.row_hovered);
+    assert!(!on_goal.pencil_hovered);
+    assert!(on_goal.goal_hovered);
+    assert_eq!(on_goal.pencil_color, muted);
+    assert_eq!(on_goal.goal_color, accent);
+
+    cx.hover(away);
+    let rested = snap(cx);
+    assert!(!rested.pencil_hovered);
+    assert!(!rested.goal_hovered);
+    assert_eq!(rested.pencil_color, muted);
+    assert_eq!(rested.goal_color, muted);
 }

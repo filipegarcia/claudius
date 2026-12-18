@@ -141,7 +141,10 @@ impl Stage {
             Arc::new(IconAssets),
             || Ok(Some(Box::new(MetalHeadlessRenderer::new()?))),
         );
-        cx.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+        cx.update(|cx| {
+            claudius_app::init(ThemeName::Dark, cx);
+            cx.set_reduce_motion(true);
+        });
         probe::enable();
         let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
         let src = Arc::new(Titled {

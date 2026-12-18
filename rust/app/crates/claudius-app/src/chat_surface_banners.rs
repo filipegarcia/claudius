@@ -30,6 +30,7 @@
 //! - [`session_recap_el`]: `SessionRecapBanner` (`:2903`), "Where were we?"
 //!   recap strip above the composer.
 
+use std::cell::Cell;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -44,7 +45,7 @@ use claudius_client::queue::FeedbackInput;
 use claudius_client::state::{ChatState, RecapStatus, SessionRecap};
 use claudius_gpui_theme::{density, fonts};
 use gpui_kit::assets::IconName;
-use gpui_kit::base::TestTextExt as _;
+use gpui_kit::base::{Easing, ReducedMotion, TestTextExt as _, Transition, TransitionState};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -55,7 +56,7 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
-use crate::chat_banners::read_bound;
+use crate::chat_banners::{SM_BREAKPOINT_PX, read_bound};
 use crate::nav::FocusLevel;
 use crate::shell::Shell;
 use crate::shortcuts;
@@ -63,6 +64,9 @@ use crate::ui::{Colors, icon, tooltip};
 
 /// Placeholder shown by `RecapBanner` before the session has a title.
 pub const RECAP_PLACEHOLDER: &str = "Untitled session";
+/// Tailwind's default `transition` duration (150 ms) for `RecapBanner`'s
+/// reveal controls (`RecapBanner.tsx:257, :275, :287`).
+pub const RECAP_REVEAL_DURATION: Duration = Duration::from_millis(150);
 /// Default Sonnet alias targeted by `OpusOverloadNudgePanel` (CC 2.1.284).
 pub const OPUS_OVERLOAD_NUDGE_SONNET_TARGET: &str = "sonnet";
 /// External billing settings URL linked by `LongContextCreditsPanel`.
@@ -464,6 +468,7 @@ pub struct SurfaceBanners {
     recap_seen_nonce: u64,
     recap_pending_focus_composer: bool,
     recap_focus: Option<RecapFocus>,
+    recap_reveal: RecapReveal,
     // TodosAutoClearedToast auto-dismiss timer (keyed by payload.id)
     todos_cleared_timer: Option<(i64, Task<()>)>,
     // FeedbackBanner state
@@ -481,8 +486,47 @@ pub struct SurfaceBanners {
 }
 
 /// `RecapBanner`'s row is a `group` (RecapBanner.tsx:171): the pencil, the
-/// chord chip and "show goal" show while it is hovered.
+/// chord chip and "show goal" fade in over 150 ms while it is hovered.
 const RECAP_ROW_GROUP: &str = "recap-banner-row";
+
+/// Tailwind's default `transition`: 150 ms `cubic-bezier(0.4, 0, 0.2, 1)`,
+/// instant under reduced motion (`globals.css:337-354`).
+fn recap_reveal_transition() -> Transition {
+    Transition::new(RECAP_REVEAL_DURATION)
+        .easing(Easing::CubicBezier {
+            x1: 0.4,
+            y1: 0.0,
+            x2: 0.2,
+            y2: 1.0,
+        })
+        .reduced_motion(ReducedMotion::Finish)
+}
+
+/// Last sampled `RecapBanner` reveal opacities and icon hover colours (U21p2a).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RecapRevealSnapshot {
+    pub row_hovered: bool,
+    pub pencil_hovered: bool,
+    pub goal_hovered: bool,
+    pub pencil_opacity: f32,
+    pub chip_opacity: f32,
+    pub goal_opacity: f32,
+    pub pencil_color: Hsla,
+    pub goal_color: Hsla,
+}
+
+/// Hover and 150 ms opacity transition state for `RecapBanner`'s reveal
+/// controls (`RecapBanner.tsx:257, :275, :287`, U21p2a).
+#[derive(Default)]
+struct RecapReveal {
+    row_hovered: bool,
+    pencil_hovered: bool,
+    goal_hovered: bool,
+    pencil: TransitionState<f32>,
+    chip: TransitionState<f32>,
+    goal: TransitionState<f32>,
+    last: Cell<Option<RecapRevealSnapshot>>,
+}
 
 /// The focus handles of `RecapBanner`'s three controls (the title, the
 /// pencil, "show goal"), so the row knows when the keyboard is in it: the
@@ -869,6 +913,8 @@ impl Shell {
         };
         self.surface_banners.recap_editing = true;
         self.surface_banners.recap_save_err = None;
+        self.surface_banners.recap_reveal.pencil_hovered = false;
+        self.surface_banners.recap_reveal.goal_hovered = false;
         input.update(cx, |e, cx| e.focus(window, cx));
         cx.notify();
     }
@@ -926,6 +972,12 @@ impl Shell {
             .is_some_and(|f| f.within(window))
     }
 
+    /// Last sampled `RecapBanner` reveal opacities and icon hover colours
+    /// (U21p2a, tests).
+    pub fn recap_reveal(&self) -> Option<RecapRevealSnapshot> {
+        self.surface_banners.recap_reveal.last.get()
+    }
+
     /// Sets the `RecapBanner` input draft (tests).
     pub fn set_recap_draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(e) = &self.surface_banners.recap_input {
@@ -950,6 +1002,8 @@ impl Shell {
     /// Click on `RecapBanner`'s "show goal" button: un-hides the goal banner
     /// and opens its inline editor immediately.
     pub fn show_goal_from_recap(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.surface_banners.recap_reveal.goal_hovered = false;
+        self.surface_banners.recap_reveal.goal = TransitionState::default();
         self.store.set(claudius_panels::goal::GOAL_HIDDEN_KEY, "0");
         if let Some(g) = self.goal_view() {
             g.update(cx, |g, cx| {
@@ -1108,7 +1162,7 @@ pub(crate) fn session_header_el(
     this: &Shell,
     tab: &str,
     goal_el: Option<AnyElement>,
-    window: &Window,
+    window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
     if this.state.effective_focus() == FocusLevel::Zen {
@@ -1145,9 +1199,20 @@ pub(crate) fn session_header_el(
     let editing = this.surface_banners.recap_editing;
     let focus = this.surface_banners.recap_focus.as_ref();
     let focus_within = focus.is_some_and(|f| f.within(window));
+    let pencil_focused = focus.is_some_and(|f| f.pencil.is_focused(window));
+    let goal_focused = focus.is_some_and(|f| f.goal.is_focused(window));
+    let reveal = &this.surface_banners.recap_reveal;
+    let row_hovered = reveal.row_hovered;
 
     let mut inner = div()
+        .id(RECAP_ROW_GROUP)
         .group(RECAP_ROW_GROUP)
+        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+            if this.surface_banners.recap_reveal.row_hovered != *hovered {
+                this.surface_banners.recap_reveal.row_hovered = *hovered;
+                cx.notify();
+            }
+        }))
         .mx_auto()
         .w_full()
         .max_w(col)
@@ -1217,6 +1282,69 @@ pub(crate) fn session_header_el(
         } else {
             "Name this session"
         };
+        let policy = recap_reveal_transition();
+        // RecapBanner.tsx:256-261: on the hovered row, or at 70 % while there
+        // is no title; `focus:` shows it.
+        let pencil_target = if pencil_focused {
+            1.0
+        } else if !has_title {
+            0.7
+        } else if row_hovered {
+            1.0
+        } else {
+            0.0
+        };
+        let pencil_opacity = reveal
+            .pencil
+            .sample(pencil_target, policy.clone(), window, cx)
+            .value;
+        // RecapBanner.tsx:275: on the hovered row or while the keyboard is in it.
+        let chip_target = if row_hovered || focus_within {
+            1.0
+        } else {
+            0.0
+        };
+        let chip_opacity = if rename_shortcut.is_some() {
+            reveal
+                .chip
+                .sample(chip_target, policy.clone(), window, cx)
+                .value
+        } else {
+            0.0
+        };
+        // RecapBanner.tsx:287: as the pencil with a title.
+        let goal_target = if row_hovered || goal_focused {
+            1.0
+        } else {
+            0.0
+        };
+        let goal_opacity = if show_goal {
+            reveal.goal.sample(goal_target, policy, window, cx).value
+        } else {
+            0.0
+        };
+        // RecapBanner.tsx:257 (`hover:text-[var(--foreground)]`) and :287
+        // (`hover:text-[var(--accent)]`).
+        let pencil_color = if reveal.pencil_hovered {
+            c.foreground
+        } else {
+            c.muted
+        };
+        let goal_color = if reveal.goal_hovered {
+            c.accent
+        } else {
+            c.muted
+        };
+        reveal.last.set(Some(RecapRevealSnapshot {
+            row_hovered,
+            pencil_hovered: reveal.pencil_hovered,
+            goal_hovered: reveal.goal_hovered,
+            pencil_opacity,
+            chip_opacity,
+            goal_opacity,
+            pencil_color,
+            goal_color,
+        }));
         inner = inner
             .child(
                 div()
@@ -1255,25 +1383,22 @@ pub(crate) fn session_header_el(
                     .flex_none()
                     .rounded(px(4.))
                     .p(px(2.))
-                    .text_color(c.muted)
-                    // RecapBanner.tsx:256-261: on the hovered row, or at
-                    // 70 % while there is no title; `focus:` shows it.
-                    .map(|d| {
-                        if has_title {
-                            d.opacity(0.)
-                                .group_hover(RECAP_ROW_GROUP, |s| s.opacity(1.))
-                        } else {
-                            d.opacity(0.7)
-                        }
-                    })
-                    .focus(|s| s.opacity(1.))
+                    .text_color(pencil_color)
+                    .opacity(pencil_opacity)
                     .hover({
                         let bg = c.panel;
-                        move |d| d.bg(bg)
+                        let fg = c.foreground;
+                        move |d| d.bg(bg).text_color(fg)
                     })
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        if this.surface_banners.recap_reveal.pencil_hovered != *hovered {
+                            this.surface_banners.recap_reveal.pencil_hovered = *hovered;
+                            cx.notify();
+                        }
+                    }))
                     .cursor_pointer()
                     .tooltip(tip(format!("{rename_label}{shortcut_suffix}")))
-                    .child(icon(IconName::Pencil, 12., c.muted))
+                    .child(icon(IconName::Pencil, 12., pencil_color))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.start_recap_edit(window, cx);
                     }))
@@ -1293,12 +1418,7 @@ pub(crate) fn session_header_el(
                     .font_family(fonts::MONO)
                     .text_size(px(10.))
                     .text_color(c.muted)
-                    // RecapBanner.tsx:275: on the hovered row or while the
-                    // keyboard is in it.
-                    .when(!focus_within, |d| {
-                        d.opacity(0.)
-                            .group_hover(RECAP_ROW_GROUP, |s| s.opacity(1.))
-                    })
+                    .opacity(chip_opacity)
                     .test_text(chord.clone())
                     .child(chord),
             );
@@ -1313,17 +1433,22 @@ pub(crate) fn session_header_el(
                     .flex_none()
                     .rounded(px(4.))
                     .p(px(2.))
-                    // RecapBanner.tsx:287: as the pencil with a title.
-                    .opacity(0.)
-                    .group_hover(RECAP_ROW_GROUP, |s| s.opacity(1.))
-                    .focus(|s| s.opacity(1.))
+                    .text_color(goal_color)
+                    .opacity(goal_opacity)
                     .hover({
                         let bg = c.panel;
-                        move |d| d.bg(bg)
+                        let accent = c.accent;
+                        move |d| d.bg(bg).text_color(accent)
                     })
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        if this.surface_banners.recap_reveal.goal_hovered != *hovered {
+                            this.surface_banners.recap_reveal.goal_hovered = *hovered;
+                            cx.notify();
+                        }
+                    }))
                     .cursor_pointer()
                     .tooltip(tip("Set a session goal".into()))
-                    .child(icon(IconName::Target, 12., c.muted))
+                    .child(icon(IconName::Target, 12., goal_color))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.show_goal_from_recap(window, cx);
                     }))
@@ -1701,6 +1826,7 @@ pub(crate) fn feedback_banner_el(
 ) -> Option<AnyElement> {
     this.surface_banners.feedback_active.as_ref()?;
     let c = Colors::of(this.theme);
+    let wide = this.surface_banners.width >= px(SM_BREAKPOINT_PX);
     let phase = this.surface_banners.feedback_phase;
 
     match phase {
@@ -1727,11 +1853,14 @@ pub(crate) fn feedback_banner_el(
                         .text_color(c.foreground)
                         .child("Thanks for the feedback!"),
                 )
-                .child(
-                    div()
-                        .text_color(c.muted)
-                        .child("\u{2014} sent to Anthropic."),
-                )
+                .when(wide, |d| {
+                    d.child(
+                        div()
+                            .text_color(c.muted)
+                            .test_text("\u{2014} sent to Anthropic.")
+                            .child("\u{2014} sent to Anthropic."),
+                    )
+                })
                 .child(
                     div()
                         .id("feedback-dismiss")
@@ -1799,17 +1928,21 @@ pub(crate) fn feedback_banner_el(
                     )
                     .child(
                         div()
+                            .id("feedback-refusal-reason")
                             .debug_selector(|| "feedback-refusal-reason".into())
                             .min_w_0()
                             .truncate()
                             .text_color(c.foreground)
+                            .tooltip(tip(reason.clone()))
                             .test_text(reason.clone())
                             .child(reason),
                     )
-                    .child(div().flex_none().text_color(c.muted).map(|d| {
-                        let lead = "To report a bug:";
-                        d.test_text(lead).child(lead)
-                    }));
+                    .when(wide, |d| {
+                        d.child(div().flex_none().text_color(c.muted).map(|d| {
+                            let lead = "To report a bug:";
+                            d.test_text(lead).child(lead)
+                        }))
+                    });
             } else {
                 let share = if saved_locally {
                     "kept a local copy. You can also share it directly:"
@@ -1824,7 +1957,9 @@ pub(crate) fn feedback_banner_el(
                             .test_text(headline)
                             .child(headline),
                     )
-                    .child(div().text_color(c.muted).test_text(share).child(share));
+                    .when(wide, |d| {
+                        d.child(div().text_color(c.muted).test_text(share).child(share))
+                    });
             }
 
             Some(
@@ -2037,7 +2172,7 @@ pub(crate) fn feedback_banner_el(
                             12.,
                             if attach { c.accent } else { c.muted },
                         ))
-                        .child("Transcript")
+                        .when(wide, |d| d.child("Transcript"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.toggle_feedback_transcript(cx);
                         }))
