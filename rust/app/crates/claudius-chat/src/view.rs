@@ -456,6 +456,9 @@ pub struct TranscriptView {
     pill_actions: Vec<PillAction>,
     /// The row under the pointer (its [`Row::key`]): the hover-only stamps.
     hovered: Option<String>,
+    /// The message uuid currently highlighted by in-session transcript search
+    /// (U10b2).
+    search_highlight: Option<String>,
     /// Decoded thumbnails by their base64 text (kept alive here, so the
     /// pointer compare is sound).
     thumbs: VecDeque<(Arc<str>, Arc<Image>)>,
@@ -575,6 +578,7 @@ impl TranscriptView {
             on_pill_action: None,
             pill_actions: Vec::new(),
             hovered: None,
+            search_highlight: None,
             thumbs: VecDeque::new(),
             pin: None,
             pin_stuck: false,
@@ -1069,6 +1073,43 @@ impl TranscriptView {
         cx.notify();
     }
 
+    /// The message uuid highlighted by in-session transcript search (U10b2).
+    pub fn search_highlight(&self) -> Option<&str> {
+        self.search_highlight.as_deref()
+    }
+
+    /// Sets or clears the highlighted message uuid for in-session transcript
+    /// search (U10b2).
+    pub fn set_search_highlight(&mut self, uuid: Option<String>, cx: &mut Context<Self>) {
+        if self.search_highlight != uuid {
+            self.search_highlight = uuid;
+            cx.notify();
+        }
+    }
+
+    /// Jumps to and highlights any transcript row (user, assistant, or system)
+    /// matching `uuid` (U10b2 in-session `TranscriptSearch`). Returns `true`
+    /// when a matching row was found.
+    pub fn jump_to_row_uuid(&mut self, uuid: &str, cx: &mut Context<Self>) -> bool {
+        let Some(ix) = self.transcript.rows.iter().position(|r| match r {
+            Row::User(u) => u.uuid == uuid,
+            Row::Assistant(a) => a.uuid == uuid,
+            Row::System(s) => s.uuid == uuid,
+            _ => false,
+        }) else {
+            return false;
+        };
+        self.pending_center = None;
+        self.search_highlight = Some(uuid.to_owned());
+        self.list.pause_following_tail();
+        self.list.scroll_to(ListOffset {
+            item_ix: ix,
+            offset_in_item: px(0.),
+        });
+        cx.notify();
+        true
+    }
+
     /// The rail's "Earlier in this session" → Open (`openTaskInTranscript`,
     /// U28a / U28a1): the Task card of that Agent tool-use id opens
     /// (TaskBlock.tsx:88-97, `setOpen(true)`: an open card stays open) and
@@ -1495,6 +1536,15 @@ impl TranscriptView {
         let covered = pinned.is_some() && self.pin_stuck;
         let max_pin = window.viewport_size().height * 0.2;
         let hoverable = matches!(row, Row::User(_) | Row::Assistant(_));
+        let highlighted = self
+            .search_highlight
+            .as_deref()
+            .is_some_and(|u| match &row {
+                Row::User(r) => r.uuid == u,
+                Row::Assistant(r) => r.uuid == u,
+                Row::System(r) => r.uuid == u,
+                _ => false,
+            });
         // The web has one prompt, and stuck it is the one on top: the copy
         // over the list carries the Article, the controls and the text
         // nodes, and this row only keeps its height (U22e2).
@@ -1544,7 +1594,14 @@ impl TranscriptView {
                 }),
             None => body,
         };
-        let column = div().mx_auto().w_full().max_w(col);
+        let column = div().mx_auto().w_full().max_w(col).when(highlighted, |d| {
+            d.debug_selector(|| "transcript-search-highlight".into())
+                .rounded(px(8.))
+                .bg(a(c.accent, 10.))
+                .border_1()
+                .border_color(a(c.accent, 40.))
+                .px(px(6.))
+        });
         let id = SharedString::from(format!("row-{key}"));
         div()
             .id(id)

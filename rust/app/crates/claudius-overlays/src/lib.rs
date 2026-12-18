@@ -39,6 +39,8 @@ pub mod help;
 pub mod palette;
 pub mod skills;
 pub mod slash;
+pub mod transcript_search;
+pub mod transcript_viewer;
 pub mod view;
 
 pub use data::{OverlayData, OverlaySources, TransportOverlayData};
@@ -50,6 +52,8 @@ pub use view::frame::{Dismiss, Overlay};
 pub use view::help::{HelpEvent, HelpOverlayView};
 pub use view::palette::{CommandPaletteView, PaletteEvent};
 pub use view::skills::SkillsOverlayView;
+pub use view::transcript_search::{TranscriptSearchEvent, TranscriptSearchView};
+pub use view::transcript_viewer::{TranscriptViewerEvent, TranscriptViewerOverlayView};
 
 /// A keyboard shortcut as the palette and the cheatsheet show it: one
 /// `SHORTCUT_ACTIONS` entry with its binding already formatted

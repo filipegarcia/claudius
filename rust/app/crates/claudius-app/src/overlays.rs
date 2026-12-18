@@ -15,19 +15,24 @@
 //! with the page (a palette row's navigation goes through the shell's
 //! router, [`Shell::open_url`], as `router.push`; [`sync`]'s fallback).
 
+use claudius_chat::rows::{AssistantBlock, InlinePart, Pill, Row, ThinkingBody, UserSegment};
+use claudius_chat::view::TranscriptView;
 use claudius_overlays::diff::diff_refresh_token;
 use claudius_overlays::help::{CheatsheetModel, HelpModel};
 use claudius_overlays::palette::{build_items, workspace_id_from_pathname};
 use claudius_overlays::skills::SkillsModel;
 use claudius_overlays::slash::SLASH_COMMANDS;
+use claudius_overlays::transcript_search::SearchEntry;
+use claudius_overlays::transcript_viewer::{TranscriptBlock, TranscriptRow, TranscriptViewerModel};
 use claudius_overlays::view::help::HelpContent;
 use claudius_overlays::{
     CommandPaletteView, ContextOverlayView, DiffOverlayView, HelpEvent, HelpOverlayView,
-    OverlayEvent, OverlaySources, PaletteEvent, SkillsOverlayView,
+    OverlayEvent, OverlaySources, PaletteEvent, SkillsOverlayView, TranscriptSearchEvent,
+    TranscriptSearchView, TranscriptViewerEvent, TranscriptViewerOverlayView,
 };
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, IntoElement as _, Subscription,
-    Window,
+    AnyElement, AppContext as _, ClipboardItem, Context, Entity, FocusHandle, IntoElement as _,
+    Subscription, Window,
 };
 
 use crate::shell::Shell;
@@ -44,6 +49,8 @@ pub enum OverlayKind {
     Skills,
     /// `/diff` (U10b1).
     Diff,
+    /// Modal transcript viewer (`TranscriptViewer.tsx`, U10b2).
+    TranscriptViewer,
 }
 
 enum OverlayView {
@@ -52,6 +59,7 @@ enum OverlayView {
     Context(Entity<ContextOverlayView>),
     Skills(Entity<SkillsOverlayView>),
     Diff(Entity<DiffOverlayView>),
+    TranscriptViewer(Entity<TranscriptViewerOverlayView>),
 }
 
 /// The shell's open overlay, and the focus to give back when it closes.
@@ -64,6 +72,13 @@ pub(crate) struct OverlaySlot {
     focus_lost: Option<Subscription>,
     /// The context / skills / diff overlays' routes (U10b1).
     sources: Option<OverlaySources>,
+    /// In-session transcript find bar (`TranscriptSearch.tsx`, U10b2).
+    search: Option<Entity<TranscriptSearchView>>,
+    search_sub: Option<Subscription>,
+    search_restore: Option<FocusHandle>,
+    search_tab: Option<String>,
+    /// Last exported transcript `(filename, content)` from the viewer (tests / host).
+    last_export: Option<(String, String)>,
 }
 
 fn mac() -> bool {
@@ -114,6 +129,158 @@ impl Shell {
             Some((_, OverlayView::Diff(v))) => Some(v.clone()),
             _ => None,
         }
+    }
+
+    /// The transcript viewer overlay, while it's open (U10b2).
+    pub fn transcript_viewer(&self) -> Option<Entity<TranscriptViewerOverlayView>> {
+        match &self.overlay.view {
+            Some((_, OverlayView::TranscriptViewer(v))) => Some(v.clone()),
+            _ => None,
+        }
+    }
+
+    /// Last transcript export emitted by the viewer `(filename, content)`.
+    pub fn last_transcript_export(&self) -> Option<(&str, &str)> {
+        self.overlay
+            .last_export
+            .as_ref()
+            .map(|(f, c)| (f.as_str(), c.as_str()))
+    }
+
+    /// Whether the in-session transcript find bar is open (U10b2).
+    pub fn transcript_search_open(&self) -> bool {
+        self.overlay.search.is_some()
+    }
+
+    /// The in-session transcript find bar, while it's open (U10b2).
+    pub fn transcript_search_view(&self) -> Option<Entity<TranscriptSearchView>> {
+        self.overlay.search.clone()
+    }
+
+    /// Opens the in-session transcript find bar on the active chat tab, or
+    /// re-focuses and selects its query if already open (`Cmd/Ctrl+F`).
+    pub fn open_transcript_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(tab) = self.chat_tab() else {
+            return false;
+        };
+        if let Some(existing) = self.overlay.search.clone() {
+            existing.update(cx, |v, cx| v.focus_and_select(window, cx));
+            return true;
+        }
+        let entries = self
+            .chat_view(&tab)
+            .map(|v| extract_search_entries(v.read(cx)))
+            .unwrap_or_default();
+        self.overlay.search_restore = window.focused(cx);
+        let theme = self.theme;
+        let view = cx.new(|cx| TranscriptSearchView::new(entries, theme, window, cx));
+        let tab_for_sub = tab.clone();
+        let sub = cx.subscribe_in(
+            &view,
+            window,
+            move |this: &mut Shell, _, e: &TranscriptSearchEvent, window, cx| match e {
+                TranscriptSearchEvent::Close => this.close_transcript_search(window, cx),
+                TranscriptSearchEvent::JumpTo { message_uuid } => {
+                    if let Some(chat) = this.chat_view(&tab_for_sub) {
+                        chat.update(cx, |v, cx| {
+                            v.jump_to_row_uuid(message_uuid, cx);
+                        });
+                    }
+                }
+                TranscriptSearchEvent::QueryChanged { query } => {
+                    if query.is_empty()
+                        && let Some(chat) = this.chat_view(&tab_for_sub)
+                    {
+                        chat.update(cx, |v, cx| v.set_search_highlight(None, cx));
+                    }
+                }
+            },
+        );
+        self.overlay.search = Some(view);
+        self.overlay.search_sub = Some(sub);
+        self.overlay.search_tab = Some(tab);
+        cx.notify();
+        true
+    }
+
+    /// Closes the in-session transcript find bar, clears the highlight on the
+    /// chat transcript, and restores focus.
+    pub fn close_transcript_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay.search.take().is_none() {
+            return;
+        }
+        self.overlay.search_sub = None;
+        if let Some(tab) = self.overlay.search_tab.take()
+            && let Some(chat) = self.chat_view(&tab)
+        {
+            chat.update(cx, |v, cx| v.set_search_highlight(None, cx));
+        }
+        let restore = self
+            .overlay
+            .search_restore
+            .take()
+            .unwrap_or_else(|| self.focus.clone());
+        window.focus(&restore, cx);
+        cx.notify();
+    }
+
+    /// Opens the modal transcript viewer overlay over `model` (U10b2).
+    pub fn open_transcript_viewer(
+        &mut self,
+        model: TranscriptViewerModel,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.remember_focus(window, cx);
+        let theme = self.theme;
+        let view = cx.new(|cx| TranscriptViewerOverlayView::new(model, theme, window, cx));
+        let sub = cx.subscribe_in(
+            &view,
+            window,
+            |this: &mut Shell, _, e: &TranscriptViewerEvent, window, cx| match e {
+                TranscriptViewerEvent::Close => this.close_overlay(window, cx),
+                TranscriptViewerEvent::Copy(text) => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                }
+                TranscriptViewerEvent::Export { filename, content } => {
+                    this.overlay.last_export = Some((filename.clone(), content.clone()));
+                    cx.write_to_clipboard(ClipboardItem::new_string(content.clone()));
+                    cx.notify();
+                }
+            },
+        );
+        self.show(
+            OverlayKind::TranscriptViewer,
+            OverlayView::TranscriptViewer(view),
+            sub,
+            window,
+            cx,
+        );
+    }
+
+    /// Opens the modal transcript viewer overlay over the active chat's
+    /// transcript (U10b2).
+    pub fn open_transcript_viewer_from_chat(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(tab) = self.chat_tab() else {
+            return false;
+        };
+        let (rows, raw_json) = self
+            .chat_view(&tab)
+            .map(|v| extract_viewer_rows(v.read(cx)))
+            .unwrap_or_default();
+        let title = self
+            .tab_views()
+            .into_iter()
+            .find(|t| t.id == tab)
+            .map(|t| t.label)
+            .unwrap_or_default();
+        let model = TranscriptViewerModel::from_rows(Some(tab), title, rows, raw_json);
+        self.open_transcript_viewer(model, window, cx);
+        true
     }
 
     /// The routes the context, skills and diff overlays read (U10b1).
@@ -190,6 +357,9 @@ impl Shell {
                 let git = sources.map(|s| s.git);
                 let v = cx.new(|cx| DiffOverlayView::new(ws, &token, git, theme, cx));
                 (OverlayKind::Diff, OverlayView::Diff(v))
+            }
+            "transcript" => {
+                return self.open_transcript_viewer_from_chat(window, cx);
             }
             _ => return false,
         };
@@ -344,6 +514,7 @@ impl Shell {
             Some((_, OverlayView::Context(v))) => v.read(cx).focus(cx),
             Some((_, OverlayView::Skills(v))) => v.read(cx).focus(cx),
             Some((_, OverlayView::Diff(v))) => v.read(cx).focus(cx),
+            Some((_, OverlayView::TranscriptViewer(v))) => v.read(cx).focus(cx),
             None => return,
         };
         window.focus(&focus, cx);
@@ -383,6 +554,31 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
         let token = shell.diff_token();
         v.update(cx, |v, cx| v.set_refresh_token(&token, cx));
     }
+    // Keep the in-session find bar's entries in sync with the active chat
+    // transcript (and close it if the user navigated away from chat).
+    if let Some(search) = shell.overlay.search.clone() {
+        if !shell.state.on_chat() {
+            shell.close_transcript_search(window, cx);
+        } else if let Some(tab) = shell.chat_tab() {
+            if shell.overlay.search_tab.as_deref() != Some(tab.as_str()) {
+                shell.close_transcript_search(window, cx);
+            } else if let Some(chat) = shell.chat_view(&tab) {
+                let entries = extract_search_entries(chat.read(cx));
+                search.update(cx, |v, cx| v.set_entries(entries, cx));
+            }
+        }
+    }
+}
+
+/// The in-session transcript search bar, when open on the chat route (U10b2).
+pub(crate) fn transcript_search_element(
+    shell: &Shell,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
+    let theme = shell.theme;
+    let v = shell.overlay.search.as_ref()?;
+    v.update(cx, |v, cx| v.set_theme(theme, cx));
+    Some(v.clone().into_any_element())
 }
 
 /// The open overlay, over the whole window (its theme follows the shell's).
@@ -409,6 +605,259 @@ pub(crate) fn element(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyEleme
             v.update(cx, |v, cx| v.set_theme(theme, cx));
             Some(v.clone().into_any_element())
         }
+        Some((_, OverlayView::TranscriptViewer(v))) => {
+            v.update(cx, |v, cx| v.set_theme(theme, cx));
+            Some(v.clone().into_any_element())
+        }
         None => None,
+    }
+}
+
+/// Extracts searchable entries from a mounted `TranscriptView` (U10b2).
+pub fn extract_search_entries(view: &TranscriptView) -> Vec<SearchEntry> {
+    let mut out = Vec::new();
+    for row in &view.transcript().rows {
+        match row {
+            Row::User(u) => {
+                let text = user_row_text(u);
+                if !text.is_empty() {
+                    out.push(SearchEntry::new(u.uuid.clone(), "user", text));
+                }
+            }
+            Row::Assistant(a) => {
+                let text = assistant_row_text(a);
+                if !text.is_empty() {
+                    out.push(SearchEntry::new(a.uuid.clone(), "assistant", text));
+                }
+            }
+            Row::System(s) => {
+                let text = system_row_text(&s.pill);
+                if !text.is_empty() {
+                    out.push(SearchEntry::new(s.uuid.clone(), "system", text));
+                }
+            }
+            Row::Older { .. } | Row::Beginning | Row::Working { .. } => {}
+        }
+    }
+    out
+}
+
+/// Extracts [`TranscriptRow`]s and a JSONL summary from a mounted
+/// `TranscriptView` for [`TranscriptViewerOverlayView`] (U10b2).
+pub fn extract_viewer_rows(view: &TranscriptView) -> (Vec<TranscriptRow>, String) {
+    let mut rows = Vec::new();
+    let mut raw_lines = Vec::new();
+    for row in &view.transcript().rows {
+        match row {
+            Row::User(u) => {
+                let text = user_row_text(u);
+                raw_lines.push(
+                    serde_json::json!({
+                        "type": "user",
+                        "uuid": u.uuid,
+                        "message": { "content": text }
+                    })
+                    .to_string(),
+                );
+                rows.push(TranscriptRow::User {
+                    uuid: u.uuid.clone(),
+                    text,
+                });
+            }
+            Row::Assistant(a) => {
+                let mut blocks = Vec::new();
+                for b in &a.blocks {
+                    match b {
+                        AssistantBlock::Text { text, .. } => {
+                            blocks.push(TranscriptBlock::Text(text.to_string()));
+                        }
+                        AssistantBlock::Thinking { body, .. } => match body {
+                            ThinkingBody::Text(t) => {
+                                blocks.push(TranscriptBlock::Thinking(t.to_string()));
+                            }
+                            ThinkingBody::Note(n) => {
+                                blocks.push(TranscriptBlock::Thinking((*n).to_owned()));
+                            }
+                        },
+                        AssistantBlock::Tool(tool) => {
+                            blocks.push(TranscriptBlock::ToolUse {
+                                id: tool.id.clone(),
+                                name: tool.name.clone(),
+                                input: String::new(),
+                            });
+                        }
+                    }
+                }
+                raw_lines.push(
+                    serde_json::json!({
+                        "type": "assistant",
+                        "uuid": a.uuid,
+                        "message": { "content": assistant_row_text(a) }
+                    })
+                    .to_string(),
+                );
+                rows.push(TranscriptRow::Assistant {
+                    uuid: a.uuid.clone(),
+                    blocks,
+                });
+            }
+            Row::System(s) => match &s.pill {
+                Pill::Compaction { stats, summary, .. } => {
+                    rows.push(TranscriptRow::Compaction {
+                        uuid: s.uuid.clone(),
+                        stats: stats.clone(),
+                        summary: summary.as_deref().map(str::to_owned),
+                    });
+                }
+                other => {
+                    rows.push(TranscriptRow::System {
+                        uuid: s.uuid.clone(),
+                        text: system_row_text(other),
+                    });
+                }
+            },
+            Row::Older { .. } | Row::Beginning | Row::Working { .. } => {}
+        }
+    }
+    (rows, raw_lines.join("\n"))
+}
+
+/// Converts `sessions::transcript::Row`s into overlay [`TranscriptRow`]s.
+pub fn viewer_rows_from_session_rows(
+    session_rows: &[crate::sessions::transcript::Row],
+) -> Vec<TranscriptRow> {
+    use crate::sessions::transcript::{Block as SBlock, Row as SRow};
+    session_rows
+        .iter()
+        .map(|r| match r {
+            SRow::Compaction {
+                uuid,
+                stats,
+                summary,
+            } => TranscriptRow::Compaction {
+                uuid: uuid.clone(),
+                stats: stats.clone(),
+                summary: summary.clone(),
+            },
+            SRow::System { uuid, text } => TranscriptRow::System {
+                uuid: uuid.clone(),
+                text: text.clone(),
+            },
+            SRow::User { uuid, text } => TranscriptRow::User {
+                uuid: uuid.clone(),
+                text: text.clone(),
+            },
+            SRow::Assistant { uuid, blocks } => TranscriptRow::Assistant {
+                uuid: uuid.clone(),
+                blocks: blocks
+                    .iter()
+                    .map(|b| match b {
+                        SBlock::Text(t) => TranscriptBlock::Text(t.clone()),
+                        SBlock::Thinking(t) => TranscriptBlock::Thinking(t.clone()),
+                        SBlock::ToolUse { id, name, input } => TranscriptBlock::ToolUse {
+                            id: id.clone(),
+                            name: name.clone(),
+                            input: input.clone(),
+                        },
+                        SBlock::ToolResult { id, text, is_error } => TranscriptBlock::ToolResult {
+                            id: id.clone(),
+                            text: text.clone(),
+                            is_error: *is_error,
+                        },
+                    })
+                    .collect(),
+            },
+        })
+        .collect()
+}
+
+fn user_row_text(u: &claudius_chat::rows::UserRow) -> String {
+    if let Some(copy) = &u.copy {
+        return copy.to_string();
+    }
+    u.body
+        .iter()
+        .filter_map(|seg| match seg {
+            UserSegment::Markdown { text, .. } | UserSegment::Plain { text } => {
+                Some(text.to_string())
+            }
+            UserSegment::Images { parts } => {
+                let s: String = parts
+                    .iter()
+                    .filter_map(|p| match p {
+                        InlinePart::Text(t) => Some(t.as_ref()),
+                        InlinePart::Image(_) => None,
+                    })
+                    .collect();
+                (!s.is_empty()).then_some(s)
+            }
+            UserSegment::Bash {
+                command,
+                stdout,
+                stderr,
+                ..
+            } => {
+                let mut s = format!("! {command}");
+                if !stdout.is_empty() {
+                    s.push('\n');
+                    s.push_str(stdout);
+                }
+                if !stderr.is_empty() {
+                    s.push('\n');
+                    s.push_str(stderr);
+                }
+                Some(s)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn assistant_row_text(a: &claudius_chat::rows::AssistantRow) -> String {
+    a.blocks
+        .iter()
+        .filter_map(|b| match b {
+            AssistantBlock::Text { text, .. } => Some(text.to_string()),
+            AssistantBlock::Thinking { body, .. } => match body {
+                ThinkingBody::Text(t) => Some(t.to_string()),
+                ThinkingBody::Note(_) => None,
+            },
+            AssistantBlock::Tool(t) => Some(t.name.clone()),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn system_row_text(pill: &Pill) -> String {
+    match pill {
+        Pill::Plain { label, detail, .. } => match detail {
+            Some(d) => format!("{label} \u{2014} {d}"),
+            None => label.clone(),
+        },
+        Pill::Compaction {
+            label,
+            stats,
+            summary,
+            ..
+        } => {
+            let mut s = label.clone();
+            if let Some(st) = stats {
+                s.push(' ');
+                s.push_str(st);
+            }
+            if let Some(sum) = summary {
+                s.push('\n');
+                s.push_str(sum);
+            }
+            s
+        }
+        Pill::Reset { label, detail, .. }
+        | Pill::HookFailure { label, detail, .. }
+        | Pill::Refusal { label, detail } => match detail {
+            Some(d) => format!("{label} \u{2014} {d}"),
+            None => label.clone(),
+        },
+        Pill::RateLimit { headline, .. } => headline.clone(),
+        Pill::Reminder { title, body, .. } => format!("{title}\n{body}"),
     }
 }

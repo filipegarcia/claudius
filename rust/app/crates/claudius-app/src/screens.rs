@@ -437,6 +437,7 @@ fn chat(this: &Shell, c: &Colors, window: &Window, cx: &mut Context<Shell>) -> A
                     .flex_col()
                     .flex_1()
                     .min_h_0()
+                    .children(crate::overlays::transcript_search_element(this, cx))
                     .children(transcript),
             )
             // ChatSurface.tsx:2821-2853: session errors + session-ended-hint.

@@ -9,6 +9,8 @@ pub mod help;
 pub mod palette;
 pub mod skills;
 pub mod style;
+pub mod transcript_search;
+pub mod transcript_viewer;
 
 /// What the context, skills and diff overlays ask of their host (U10b1).
 #[derive(Clone, Debug, PartialEq, Eq)]

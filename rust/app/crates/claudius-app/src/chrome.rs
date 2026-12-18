@@ -419,6 +419,39 @@ pub(crate) fn on_key(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
+    let m = e.keystroke.modifiers;
+    let mod_key = m.platform || m.control;
+    if shell.state.on_chat() && shell.overlay_kind().is_none() {
+        if mod_key
+            && !m.alt
+            && !m.shift
+            && e.keystroke.key.eq_ignore_ascii_case("f")
+            && shell.open_transcript_search(window, cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+        if shell.transcript_search_open() {
+            if e.keystroke.key == "escape" && !m.platform && !m.control && !m.alt {
+                shell.close_transcript_search(window, cx);
+                cx.stop_propagation();
+                return;
+            }
+            if mod_key && !m.alt && e.keystroke.key.eq_ignore_ascii_case("g") {
+                if let Some(search) = shell.transcript_search_view() {
+                    search.update(cx, |v, cx| {
+                        if m.shift {
+                            v.prev(cx);
+                        } else {
+                            v.next(cx);
+                        }
+                    });
+                }
+                cx.stop_propagation();
+                return;
+            }
+        }
+    }
     if e.keystroke.key == "escape" {
         if shell.drawer_open() {
             shell.close_drawer(cx);

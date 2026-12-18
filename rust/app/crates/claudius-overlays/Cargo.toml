@@ -25,6 +25,8 @@ claudius-theme.workspace = true
 claudius-transport.workspace = true
 futures = "0.3"
 gpui-kit.workspace = true
+# Client-side literal & regex transcript search (U10b2).
+regex = "1"
 serde_json.workspace = true
 # The transport's futures need the engine's runtime (as the pages' do).
 tokio.workspace = true
