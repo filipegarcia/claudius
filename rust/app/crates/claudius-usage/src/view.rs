@@ -36,6 +36,15 @@
 //! `disabled` control is a disabled node out of the Tab order; the inputs
 //! and selects are named by their `<label>`s; "Usage & account" is the
 //! page's level-1 Heading, the `<h2>`s and `<h3>`s keep their levels.
+//!
+//! The By project / By account `<table>`s (U22i4): a Table (no name, as
+//! the TS's) with its row count (the header row and the rows shown) and
+//! column count, a header Row of ColumnHeaders and a Row of Cells per
+//! entity, each with its index (rows from 0, the header row; columns from
+//! 0); headers and cells are named by their text, "Sess." described by its
+//! `title`; a name cell holding a Link leaves the name to the Link. No
+//! column sorts, so no header carries a sort direction. "Show all" is
+//! after the `<table>`, outside it.
 
 use std::sync::Arc;
 
@@ -2527,22 +2536,61 @@ impl UsageScreen {
                 .when(right, |d| d.justify_end())
                 .whitespace_nowrap()
         };
+        // A table part (U22i4): its role, its name (the cell's text), its
+        // column; the probe sees it.
+        let part = |d: Div, role: Role, id: String, name: Option<String>, col: usize| {
+            d.id(ElementId::Name(id.into()))
+                .role(role)
+                .when_some(name, |d, n| d.aria_label(n))
+                .aria_column_index(col)
+                .a11y()
+        };
+        // SpendOverview.tsx:456-462.
+        const COLUMNS: usize = 4;
+        let range_head = format!("{}d", o.range);
         let head = div()
             .flex()
             .bg(a(c.panel_2, 60.))
             .map(text_px(10., 14.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(muted)
-            .child(cell(None, false).child("NAME"))
-            .child(cell(Some(W_USD), true).child(format!("{}D", o.range)))
-            .child(cell(Some(W_USD), true).child("ALL TIME"))
+            .child(part(
+                cell(None, false).child("NAME"),
+                Role::ColumnHeader,
+                format!("{test_id}-th-name"),
+                Some("Name".into()),
+                0,
+            ))
+            .child(part(
+                cell(Some(W_USD), true).child(range_head.to_uppercase()),
+                Role::ColumnHeader,
+                format!("{test_id}-th-range"),
+                Some(range_head),
+                1,
+            ))
+            .child(part(
+                cell(Some(W_USD), true).child("ALL TIME"),
+                Role::ColumnHeader,
+                format!("{test_id}-th-all"),
+                Some("All time".into()),
+                2,
+            ))
             .child(
-                cell(Some(W_SESS), true).child(
-                    div()
-                        .id("sess-head")
-                        .tooltip(tooltip("Sessions".into()))
-                        .child("SESS."),
-                ),
+                // `<th title="Sessions">Sess.</th>`: named by its text,
+                // described by its `title`.
+                part(
+                    cell(Some(W_SESS), true).child(
+                        div()
+                            .id("sess-head")
+                            .tooltip(tooltip("Sessions".into()))
+                            .child("SESS."),
+                    ),
+                    Role::ColumnHeader,
+                    format!("{test_id}-th-sessions"),
+                    Some("Sess.".into()),
+                    3,
+                )
+                .aria_description("Sessions"),
             );
         let mut body = div().flex().flex_col();
         let shown: Vec<usize> = if show_all {
@@ -2550,19 +2598,32 @@ impl UsageScreen {
         } else {
             order.iter().copied().take(TABLE_ROWS).collect()
         };
-        for i in shown {
+        let row_count = 1 + shown.len();
+        for (at, i) in shown.into_iter().enumerate() {
             let r = &rows[i];
             let in_range = overview::total_of(totals, &r.key);
             let color = groups.and_then(|g| overview::group_of(g, &r.key).map(|j| c.hue(g[j].hue)));
             let frac = overview::bar_fraction(in_range, max);
-            let name = self.entity_label(label_of(i), c, cx);
+            let label = label_of(i);
+            // The name cell's text; a Link inside it carries its own name.
+            let label_text = match &label {
+                Label::Project(p) => p.workspace_id.is_none().then(|| p.label.clone()),
+                Label::Account(acc) if acc.removed => Some(format!("{} removed", acc.label)),
+                Label::Account(acc) => Some(acc.label.clone()),
+            };
+            let name = self.entity_label(label, c, cx);
+            let in_range_text = fmt_usd(in_range);
+            let all_time = fmt_usd(r.usd);
+            let sessions = claudius_agent::js::number_to_string(r.sessions);
+            let row_id = format!("{test_id}-row-{}", r.key);
+            let cell_id = |col: &str| format!("{test_id}-{}-{col}", r.key);
             body = body.child(
-                tagged(format!("{test_id}-row-{}", r.key))
+                tagged(row_id.clone())
                     .flex()
                     .border_t_1()
                     .border_color(h(c.border))
                     .map(text_px(11., 16.))
-                    .child(
+                    .child(part(
                         cell(None, false).child(
                             div()
                                 .flex()
@@ -2592,18 +2653,41 @@ impl UsageScreen {
                                     ),
                                 ),
                         ),
-                    )
-                    .child(cell(Some(W_USD), true).child(fmt_usd(in_range)))
-                    .child(
+                        Role::Cell,
+                        cell_id("name"),
+                        label_text,
+                        0,
+                    ))
+                    .child(part(
+                        cell(Some(W_USD), true).child(in_range_text.clone()),
+                        Role::Cell,
+                        cell_id("range"),
+                        Some(in_range_text),
+                        1,
+                    ))
+                    .child(part(
                         cell(Some(W_USD), true)
                             .text_color(muted)
-                            .child(fmt_usd(r.usd)),
-                    )
-                    .child(
+                            .child(all_time.clone()),
+                        Role::Cell,
+                        cell_id("all"),
+                        Some(all_time),
+                        2,
+                    ))
+                    .child(part(
                         cell(Some(W_SESS), true)
                             .text_color(muted)
-                            .child(claudius_agent::js::number_to_string(r.sessions)),
-                    ),
+                            .child(sessions.clone()),
+                        Role::Cell,
+                        cell_id("sessions"),
+                        Some(sessions),
+                        3,
+                    ))
+                    .id(ElementId::Name(row_id.into()))
+                    .role(Role::Row)
+                    // Row 0 is the header row.
+                    .aria_row_index(at + 1)
+                    .a11y(),
             );
         }
         let fg = h(c.foreground);
@@ -2648,8 +2732,22 @@ impl UsageScreen {
                     .rounded(px(8.))
                     .border_1()
                     .border_color(h(c.border))
-                    .child(head)
-                    .child(body)
+                    // The `<table>`; "Show all" is after it, as in the DOM.
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("{test_id}-table").into()))
+                            .role(Role::Table)
+                            .aria_row_count(row_count)
+                            .aria_column_count(COLUMNS)
+                            .child(
+                                head.id(ElementId::Name(format!("{test_id}-head").into()))
+                                    .role(Role::Row)
+                                    .aria_row_index(0)
+                                    .a11y(),
+                            )
+                            .child(body)
+                            .a11y(),
+                    )
                     .children(more),
             )
     }

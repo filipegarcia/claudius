@@ -20,9 +20,12 @@ unicode-normalization = "0.1"
 
 [dev-dependencies]
 anyhow = "1"
+# The screenshot example's PNGs (U37c).
+image = { version = "0.25", default-features = false, features = ["png"] }
 # `TestAppContext` and `VisualTestContext` (as the pages' view tests).
 gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-# CoreText (real glyph widths), as the pages' view tests.
+# CoreText (real glyph widths), as the pages' view tests, and the offscreen
+# Metal renderer (the screenshot example).
 gpui_apple = { package = "gpui-pre-apple", version = "=0.3.12", features = ["font-kit", "test-support"] }

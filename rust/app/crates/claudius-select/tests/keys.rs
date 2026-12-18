@@ -21,7 +21,7 @@ use gpui::{
 use gpui_apple::AppleTextSystem;
 use gpui_kit::component::input::{Input, InputState};
 
-gpui::actions!(host, [HostEscape, HostEnter, HostHome]);
+gpui::actions!(host, [HostEscape, HostEnter, HostHome, HostPageDown]);
 
 const EVENTS: [&str; 30] = [
     "PreToolUse",
@@ -127,6 +127,7 @@ impl Render for Host {
             .on_action(cx.listener(|h, _: &HostEscape, _, _| h.host_keys.push("escape")))
             .on_action(cx.listener(|h, _: &HostEnter, _, _| h.host_keys.push("enter")))
             .on_action(cx.listener(|h, _: &HostHome, _, _| h.host_keys.push("home")))
+            .on_action(cx.listener(|h, _: &HostPageDown, _, _| h.host_keys.push("pagedown")))
             .relative()
             .size_full()
             .flex()
@@ -170,6 +171,7 @@ fn app() -> TestAppContext {
             KeyBinding::new("escape", HostEscape, Some("Host")),
             KeyBinding::new("enter", HostEnter, Some("Host")),
             KeyBinding::new("home", HostHome, Some("Host")),
+            KeyBinding::new("pagedown", HostPageDown, Some("Host")),
         ]);
     });
     cx
@@ -414,6 +416,42 @@ fn arrows_home_and_end_move_and_enter_picks() {
         ui.read(|h| h.event_select.as_ref().unwrap().spec().text().to_string()),
         "PostToolBatch"
     );
+}
+
+/// U37c: the popup's list box pages by what it shows less one (Blink's
+/// `NextSelectableOptionPageAway`), stopping at the ends; on the closed
+/// select the keys are the page's, as Home and End are on macOS.
+#[test]
+fn page_up_and_page_down_move_a_page_and_on_the_closed_select_go_to_the_page() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.focus_event();
+    ui.keys("pagedown");
+    assert!(!ui.is_open());
+    assert!(ui.answers().is_empty());
+    assert_eq!(ui.read(|h| h.host_keys.clone()), vec!["pagedown"]);
+    ui.keys("space");
+    let list = ui.bounds("event-list");
+    let row = ui.bounds("event-option-PreToolUse").size.height;
+    let shown = ((list.size.height - px(10.) + px(0.5)) / row).floor() as usize;
+    let page = shown - 1;
+    assert!((8..=20).contains(&page), "a page of {page}");
+    ui.keys("pagedown");
+    assert_eq!(ui.active(), 1 + page);
+    ui.keys("pagedown pagedown pagedown");
+    assert_eq!(ui.active(), EVENTS.len() - 1, "stops at the last");
+    ui.keys("pageup");
+    assert_eq!(ui.active(), EVENTS.len() - 1 - page);
+    ui.keys("pageup pageup pageup");
+    assert_eq!(ui.active(), 0, "stops at the first");
+    assert_eq!(ui.read(|h| h.event), 1, "paging doesn't pick");
+    assert_eq!(
+        ui.read(|h| h.host_keys.len()),
+        1,
+        "the page's PageDown didn't fire while open"
+    );
+    ui.keys("pagedown enter");
+    assert_eq!(ui.last(), Some(("event", Answer::Pick(page))));
 }
 
 #[test]

@@ -26,11 +26,21 @@
 //! Rows, ColumnHeaders and Cells named by their text; the limits fields
 //! are named by their `<label>`. Tab visits the controls in the DOM's
 //! order.
+//!
+//! Table semantics (U22i4, `claudius_a11y::table`): each Table carries its
+//! row count (the header row and the rows drawn, the page's for the paged
+//! sessions) and its column count, each Row its index (0 the header row),
+//! each ColumnHeader and Cell its column, a `colSpan` cell its span, and
+//! the sortable headers their sort direction: the sorted column's
+//! ascending or descending (its arrow, SessionCostTable.tsx:85-86), the
+//! others none. The TS's `<th>`s have no `aria-sort`; the browser derives
+//! the rest from the `<table>`.
 
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
 
+use claudius_a11y::table::{SortDirection, TableExt as _};
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -1433,22 +1443,26 @@ fn session_table(
     cx: &mut Context<CostScreen>,
 ) -> Div {
     let show_accounts = accounts > 1.0;
+    // The columns: Session, Model, (Account), then the four sortable ones.
+    let sortable_from = if show_accounts { 3 } else { 2 };
+    let columns = sortable_from + SortKey::COLUMNS.len();
     let muted = h(c.muted);
-    let th = |d: Div, key: &str, label: &str| {
+    let th = |d: Div, key: &str, label: &str, col: usize| {
         part(
             d.child(label.to_uppercase()),
             Role::ColumnHeader,
             format!("cost-sessions-th-{key}"),
             Some(label.to_owned()),
         )
+        .aria_column_index(col)
     };
     let mut head = head_row(c)
-        .child(th(cell(None, false), "session", "Session"))
-        .child(th(cell(Some(W_MODEL), false), "model", "Model"))
+        .child(th(cell(None, false), "session", "Session", 0))
+        .child(th(cell(Some(W_MODEL), false), "model", "Model", 1))
         .when(show_accounts, |d| {
-            d.child(th(cell(Some(W_ACCOUNT), false), "account", "Account"))
+            d.child(th(cell(Some(W_ACCOUNT), false), "account", "Account", 2))
         });
-    for (key, label, right) in SortKey::COLUMNS {
+    for (col, (key, label, right)) in (sortable_from..).zip(SortKey::COLUMNS) {
         let width = match key {
             SortKey::LastSeenMs | SortKey::FirstSeenMs => W_DATE,
             SortKey::NumTurns => W_TURNS,
@@ -1464,6 +1478,13 @@ fn session_table(
                 12.,
                 muted,
             )
+        });
+        // The arrow's direction, said (U22i4): `dir` 1 sorts ascending
+        // (SessionCostTable.tsx:53, `(a - b) * dir`).
+        let sort = (table.sort_key == key).then_some(if table.dir == 1 {
+            SortDirection::Ascending
+        } else {
+            SortDirection::Descending
         });
         head = head.child(
             hit(format!("cost-sort-{}", key.id()))
@@ -1486,6 +1507,7 @@ fn session_table(
                 // its label. The DOM's has no tab stop; here the keyboard
                 // reaches it (U22i).
                 .pressable(Role::ColumnHeader, label, c.accent)
+                .aria_column_index(col)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.act(
                         |p| {
@@ -1495,7 +1517,8 @@ fn session_table(
                         cx,
                     );
                 }))
-                .a11y(),
+                .a11y()
+                .a11y_sort(sort),
         );
     }
     let slice = table.slice(sessions);
@@ -1503,95 +1526,116 @@ fn session_table(
     let mut body = tagged("cost-sessions").flex().flex_col();
     for (i, s) in slice.into_iter().enumerate() {
         let tip = s.title.clone().unwrap_or_else(|| s.session_id.clone());
-        let td = |d: Div, key: &str, text: Option<String>| {
-            part(d, Role::Cell, format!("cost-sessions-{i}-{key}"), text)
+        let td = |d: Div, key: &str, text: Option<String>, col: usize| {
+            part(d, Role::Cell, format!("cost-sessions-{i}-{key}"), text).aria_column_index(col)
         };
+        let sc = sortable_from;
         let model = s.model.clone().unwrap_or_else(|| DASH.into());
         let account = s.account_label.clone().unwrap_or_else(|| DASH.into());
         let last_seen = format::fmt_rel(&chrono::Local, s.last_seen_ms, now);
         let first_seen = format::fmt_rel(&chrono::Local, s.first_seen_ms, now);
         let turns = claudius_agent::js::number_to_string(s.num_turns);
         let cost = format::fmt_usd(s.total_usd);
-        body = body.child(part(
-            body_row(i + 1 == n, c)
-                .child(td(
-                    cell(None, false).child(session_cell(
-                        "cost-session",
-                        &s.session_id,
-                        s.title.as_deref(),
-                        tip,
-                        c,
-                        cx,
-                    )),
-                    "session",
-                    None,
-                ))
-                .child(td(
-                    cell(Some(W_MODEL), false)
-                        .font_family(fonts::MONO)
-                        .text_color(muted)
-                        .child(div().truncate().child(model.clone())),
-                    "model",
-                    Some(model),
-                ))
-                .when(show_accounts, |d| {
-                    d.child(td(
-                        cell(Some(W_ACCOUNT), false)
-                            .text_color(muted)
-                            .child(div().truncate().child(account.clone())),
-                        "account",
-                        Some(account),
+        body = body.child(
+            part(
+                body_row(i + 1 == n, c)
+                    .child(td(
+                        cell(None, false).child(session_cell(
+                            "cost-session",
+                            &s.session_id,
+                            s.title.as_deref(),
+                            tip,
+                            c,
+                            cx,
+                        )),
+                        "session",
+                        None,
+                        0,
                     ))
-                })
-                .child(td(
-                    cell(Some(W_DATE), false).child(last_seen.clone()),
-                    "last",
-                    Some(last_seen),
-                ))
-                .child(td(
-                    cell(Some(W_DATE), false).child(first_seen.clone()),
-                    "first",
-                    Some(first_seen),
-                ))
-                .child(td(
-                    cell(Some(W_TURNS), true)
-                        .font_family(fonts::MONO)
-                        .child(turns.clone()),
-                    "turns",
-                    Some(turns),
-                ))
-                .child(td(
-                    cell(Some(W_COST), true)
-                        .font_family(fonts::MONO)
-                        .child(cost.clone()),
-                    "cost",
-                    Some(cost),
-                )),
-            Role::Row,
-            format!("cost-sessions-row-{i}"),
-            None,
-        ));
+                    .child(td(
+                        cell(Some(W_MODEL), false)
+                            .font_family(fonts::MONO)
+                            .text_color(muted)
+                            .child(div().truncate().child(model.clone())),
+                        "model",
+                        Some(model),
+                        1,
+                    ))
+                    .when(show_accounts, |d| {
+                        d.child(td(
+                            cell(Some(W_ACCOUNT), false)
+                                .text_color(muted)
+                                .child(div().truncate().child(account.clone())),
+                            "account",
+                            Some(account),
+                            2,
+                        ))
+                    })
+                    .child(td(
+                        cell(Some(W_DATE), false).child(last_seen.clone()),
+                        "last",
+                        Some(last_seen),
+                        sc,
+                    ))
+                    .child(td(
+                        cell(Some(W_DATE), false).child(first_seen.clone()),
+                        "first",
+                        Some(first_seen),
+                        sc + 1,
+                    ))
+                    .child(td(
+                        cell(Some(W_TURNS), true)
+                            .font_family(fonts::MONO)
+                            .child(turns.clone()),
+                        "turns",
+                        Some(turns),
+                        sc + 2,
+                    ))
+                    .child(td(
+                        cell(Some(W_COST), true)
+                            .font_family(fonts::MONO)
+                            .child(cost.clone()),
+                        "cost",
+                        Some(cost),
+                        sc + 3,
+                    )),
+                Role::Row,
+                format!("cost-sessions-row-{i}"),
+                None,
+            )
+            // Row 0 is the header row.
+            .aria_row_index(i + 1),
+        );
     }
     if n == 0 {
         // SessionCostTable.tsx:131-137: a row of one `colSpan` cell.
-        body = body.child(part(
-            div().child(part(
-                tagged("cost-sessions-empty")
-                    .px(px(12.))
-                    .py(px(32.))
-                    .flex()
-                    .justify_center()
-                    .text_color(muted)
-                    .child("No sessions."),
-                Role::Cell,
-                "cost-sessions-empty-cell".into(),
-                Some("No sessions.".into()),
-            )),
-            Role::Row,
-            "cost-sessions-empty-row".into(),
-            None,
-        ));
+        body = body.child(
+            part(
+                div().child(
+                    part(
+                        tagged("cost-sessions-empty")
+                            .px(px(12.))
+                            .py(px(32.))
+                            .flex()
+                            .justify_center()
+                            .text_color(muted)
+                            .child("No sessions."),
+                        Role::Cell,
+                        "cost-sessions-empty-cell".into(),
+                        Some("No sessions.".into()),
+                    )
+                    .aria_column_index(0)
+                    .a11y_column_span(columns),
+                ),
+                Role::Row,
+                "cost-sessions-empty-row".into(),
+                None,
+            )
+            .aria_row_index(1),
+        );
     }
+    // The header row and the rows drawn (the page's, or the empty one).
+    let row_count = 1 + n.max(1);
     let total_pages = SessionTable::total_pages(sessions.len());
     let page = table.page;
     table_frame(c)
@@ -1601,7 +1645,9 @@ fn session_table(
             div()
                 .id("cost-sessions-table")
                 .role(Role::Table)
-                .child(part(head, Role::Row, "cost-sessions-head".into(), None))
+                .aria_row_count(row_count)
+                .aria_column_count(columns)
+                .child(part(head, Role::Row, "cost-sessions-head".into(), None).aria_row_index(0))
                 .child(body)
                 .a11y(),
         )
@@ -1760,20 +1806,23 @@ fn loops_table(
     }
     let muted = h(c.muted);
     const W_NUM: f32 = 120.;
-    let th = |d: Div, key: &str, label: &str| {
+    // LoopsBreakdown.tsx:89-93: five columns, none sortable.
+    const COLUMNS: usize = 5;
+    let th = |d: Div, key: &str, label: &str, col: usize| {
         part(
             d.child(label.to_uppercase()),
             Role::ColumnHeader,
             format!("loops-th-{key}"),
             Some(label.to_owned()),
         )
+        .aria_column_index(col)
     };
     let head = head_row(c)
-        .child(th(cell(None, false), "session", "Session"))
-        .child(th(cell(Some(80.), true), "runs", "Runs"))
-        .child(th(cell(Some(W_NUM), true), "total", "Total tokens"))
-        .child(th(cell(Some(W_NUM), true), "per-run", "Tokens / run"))
-        .child(th(cell(Some(W_DATE), false), "last", "Last run"));
+        .child(th(cell(None, false), "session", "Session", 0))
+        .child(th(cell(Some(80.), true), "runs", "Runs", 1))
+        .child(th(cell(Some(W_NUM), true), "total", "Total tokens", 2))
+        .child(th(cell(Some(W_NUM), true), "per-run", "Tokens / run", 3))
+        .child(th(cell(Some(W_DATE), false), "last", "Last run", 4));
     let list = rows.as_deref().unwrap_or_default();
     let n = list.len();
     let mut body = div().flex().flex_col();
@@ -1783,79 +1832,98 @@ fn loops_table(
         } else {
             r.last_prompt.clone()
         };
-        let td = |d: Div, key: &str, text: Option<String>| {
-            part(d, Role::Cell, format!("loops-{i}-{key}"), text)
+        let td = |d: Div, key: &str, text: Option<String>, col: usize| {
+            part(d, Role::Cell, format!("loops-{i}-{key}"), text).aria_column_index(col)
         };
         let runs = claudius_agent::js::number_to_string(r.run_count);
         let total = format::fmt_tok(r.total_tokens);
         let per_run = format::fmt_tok(r.tokens_per_run);
         let last_run = format::fmt_rel(&chrono::Local, r.last_run, now);
-        body = body.child(part(
-            body_row(i + 1 == n && rows.is_some(), c)
-                .debug_selector(|| "loops-breakdown-row".into())
-                .child(td(
-                    cell(None, false).child(session_cell(
-                        "loops-session",
-                        &r.session_id,
-                        r.session_title.as_deref().filter(|t| !t.is_empty()),
-                        tip,
-                        c,
-                        cx,
+        body = body.child(
+            part(
+                body_row(i + 1 == n && rows.is_some(), c)
+                    .debug_selector(|| "loops-breakdown-row".into())
+                    .child(td(
+                        cell(None, false).child(session_cell(
+                            "loops-session",
+                            &r.session_id,
+                            r.session_title.as_deref().filter(|t| !t.is_empty()),
+                            tip,
+                            c,
+                            cx,
+                        )),
+                        "session",
+                        None,
+                        0,
+                    ))
+                    .child(td(
+                        cell(Some(80.), true)
+                            .font_family(fonts::MONO)
+                            .child(runs.clone()),
+                        "runs",
+                        Some(runs),
+                        1,
+                    ))
+                    .child(td(
+                        cell(Some(W_NUM), true)
+                            .font_family(fonts::MONO)
+                            .child(total.clone()),
+                        "total",
+                        Some(total),
+                        2,
+                    ))
+                    .child(td(
+                        cell(Some(W_NUM), true)
+                            .font_family(fonts::MONO)
+                            .child(per_run.clone()),
+                        "per-run",
+                        Some(per_run),
+                        3,
+                    ))
+                    .child(td(
+                        cell(Some(W_DATE), false).child(last_run.clone()),
+                        "last",
+                        Some(last_run),
+                        4,
                     )),
-                    "session",
-                    None,
-                ))
-                .child(td(
-                    cell(Some(80.), true)
-                        .font_family(fonts::MONO)
-                        .child(runs.clone()),
-                    "runs",
-                    Some(runs),
-                ))
-                .child(td(
-                    cell(Some(W_NUM), true)
-                        .font_family(fonts::MONO)
-                        .child(total.clone()),
-                    "total",
-                    Some(total),
-                ))
-                .child(td(
-                    cell(Some(W_NUM), true)
-                        .font_family(fonts::MONO)
-                        .child(per_run.clone()),
-                    "per-run",
-                    Some(per_run),
-                ))
-                .child(td(
-                    cell(Some(W_DATE), false).child(last_run.clone()),
-                    "last",
-                    Some(last_run),
-                )),
-            Role::Row,
-            format!("loops-row-{i}"),
-            None,
-        ));
+                Role::Row,
+                format!("loops-row-{i}"),
+                None,
+            )
+            // Row 0 is the header row.
+            .aria_row_index(i + 1),
+        );
     }
     if rows.is_none() {
         // LoopsBreakdown.tsx:129-135: a row of one `colSpan` cell.
-        body = body.child(part(
-            div().child(part(
-                tagged("loops-breakdown-loading")
-                    .px(px(12.))
-                    .py(px(32.))
-                    .flex()
-                    .justify_center()
-                    .text_color(muted)
-                    .child("Loading\u{2026}"),
-                Role::Cell,
-                "loops-loading-cell".into(),
-                Some("Loading\u{2026}".into()),
-            )),
-            Role::Row,
-            "loops-loading-row".into(),
-            None,
-        ));
+        body = body.child(
+            part(
+                div().child(
+                    part(
+                        tagged("loops-breakdown-loading")
+                            .px(px(12.))
+                            .py(px(32.))
+                            .flex()
+                            .justify_center()
+                            .text_color(muted)
+                            .child("Loading\u{2026}"),
+                        Role::Cell,
+                        "loops-loading-cell".into(),
+                        Some("Loading\u{2026}".into()),
+                    )
+                    .aria_column_index(0)
+                    .a11y_column_span(COLUMNS),
+                ),
+                Role::Row,
+                "loops-loading-row".into(),
+                None,
+            )
+            .aria_row_index(1),
+        );
     }
+    // The header row and the loops (or the loading row; an empty list
+    // draws no table).
+    let row_count = 1 + n.max(1);
     table_frame(c)
         .debug_selector(|| "loops-breakdown-table".into())
         // The `<table>` (no caption or name in the TS).
@@ -1863,7 +1931,9 @@ fn loops_table(
             div()
                 .id("loops-table")
                 .role(Role::Table)
-                .child(part(head, Role::Row, "loops-head".into(), None))
+                .aria_row_count(row_count)
+                .aria_column_count(COLUMNS)
+                .child(part(head, Role::Row, "loops-head".into(), None).aria_row_index(0))
                 .child(body)
                 .a11y(),
         )

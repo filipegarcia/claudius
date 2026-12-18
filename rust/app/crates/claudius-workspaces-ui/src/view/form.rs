@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Role, scroll, tab_leaves};
+use claudius_gpui_theme::resize::{self, Heights, ResizeY};
 use claudius_gpui_theme::{ThemeName, fonts};
 use claudius_overlays::frame::FrameProps;
 use claudius_overlays::{Dismiss, Overlay};
@@ -17,10 +18,10 @@ use claudius_select::{self as select, Answer, PageSelect};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle,
-    FontWeight, Hsla, Image, InteractiveElement as _, IntoElement, KeyDownEvent, MouseDownEvent,
-    ParentElement as _, PathPromptOptions, Pixels, Point, Render, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, deferred, div, px,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, Entity, EventEmitter,
+    FocusHandle, FontWeight, Hsla, Image, InteractiveElement as _, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, ParentElement as _, PathPromptOptions, Pixels, Point, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, deferred, div, px,
 };
 use serde_json::Value;
 
@@ -118,6 +119,13 @@ pub struct WorkspaceForm {
     agent_select: Option<PageSelect>,
     /// The select whose list is open (the browser's state, not the form's).
     select_open: Option<FormSelect>,
+    /// The textareas' `resize-y` heights (U14c5a): the network allow-list's,
+    /// drawn while Sandbox is on (WorkspaceForm.tsx:651), and the three
+    /// under Advanced (:564), in [`area_slot`]'s order. A section that
+    /// closes takes its `<textarea>`s with it, so they start over when it
+    /// opens again.
+    allow_list_height: Heights,
+    advanced_heights: Heights,
 }
 
 impl EventEmitter<FormEvent> for WorkspaceForm {}
@@ -153,6 +161,8 @@ impl WorkspaceForm {
             mode_select: None,
             agent_select: None,
             select_open: None,
+            allow_list_height: Heights::default(),
+            advanced_heights: Heights::default(),
         };
         f.run(outs, cx);
         f
@@ -707,7 +717,7 @@ impl WorkspaceForm {
         }
     }
 
-    fn line(&self, field: Field, c: &Colors, mono: bool) -> AnyElement {
+    fn line(&self, field: Field, c: &Colors, mono: bool, cx: &mut Context<Self>) -> AnyElement {
         let sel = format!("ws-form-{}", field_slug(field));
         let name = field_name(field);
         // (Tab's focus scrolls a field's frame into view, U22k2e.)
@@ -726,19 +736,122 @@ impl WorkspaceForm {
             // Tab and Shift-Tab leave the field, as the `<textarea>`s
             // (WorkspaceForm.tsx:659, :724, :733, :742), and stay in the
             // dialog (U22i1).
-            Some(Text::Area(i)) => scroll::field(
-                tab_leaves(input_frame(sel, c))
-                    .when(mono, |d| d.font_family(fonts::MONO))
-                    .child(
-                        Textarea::new(i)
-                            .text_size(px(12.))
-                            .when_some(name, |i, name| i.aria_label(name)),
-                    ),
-            )
-            .into_any_element(),
+            // `resize-y` (Tailwind's preflight gives every `<textarea>`
+            // `resize: vertical`): the corner drags the box's height
+            // (U14c5a).
+            Some(Text::Area(i)) => {
+                let (_, font, line, _) = area_metrics(field);
+                let corner = format!("{sel}-resize");
+                scroll::field(
+                    tab_leaves(input_frame(sel, c))
+                        .relative()
+                        .h(px(self.area_height(field)))
+                        .when(mono, |d| d.font_family(fonts::MONO))
+                        .child(
+                            Textarea::new(i)
+                                .h_full()
+                                .text_size(px(font))
+                                .line_height(px(line))
+                                .when_some(name, |i, name| i.aria_label(name)),
+                        )
+                        .child(resize::resizer(corner).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, e: &MouseDownEvent, _, _| {
+                                this.press_area_resizer(field, f32::from(e.position.y))
+                            }),
+                        )),
+                )
+                .into_any_element()
+            }
             None => div().into_any_element(),
         }
     }
+
+    /// Textarea `field`'s height: [`area_px`] until a drag of its corner
+    /// (U14c5a).
+    pub fn area_height(&self, field: Field) -> f32 {
+        let default = area_px(field);
+        match area_slot(field) {
+            Some((true, ix)) => self.allow_list_height.height(ix, default),
+            Some((false, ix)) => self.advanced_heights.height(ix, default),
+            None => default,
+        }
+    }
+
+    /// Textarea `field`'s editor (none for a one-line field, or before the
+    /// first frame).
+    pub fn area(&self, field: Field) -> Option<&Entity<TextareaState>> {
+        match self.inputs.get(&field)? {
+            Text::Area(i) => Some(i),
+            Text::Line(_) => None,
+        }
+    }
+
+    /// A press on textarea `field`'s resizer at `y`: a drag starts there.
+    ///
+    /// The press before it is over: a mouse-up can't say so, since GPUI
+    /// calls `capture_any_mouse_up` only while the element is hovered
+    /// (gpui-pre 0.3.12 `elements/div.rs:236`) and the dialog covers the
+    /// root, so a press left in the other [`Heights`] would move its box
+    /// too.
+    fn press_area_resizer(&mut self, field: Field, y: f32) {
+        self.allow_list_height.release();
+        self.advanced_heights.release();
+        let default = area_px(field);
+        match area_slot(field) {
+            Some((true, ix)) => self.allow_list_height.press(ix, y, default),
+            Some((false, ix)) => self.advanced_heights.press(ix, y, default),
+            None => {}
+        }
+    }
+
+    /// The textareas of a closed section are gone: the next ones start at
+    /// their own height.
+    fn forget_closed_areas(&mut self) {
+        if !self.model.show_advanced {
+            self.advanced_heights = Heights::default();
+        }
+        if !self.model.show_advanced || !self.model.sandbox {
+            self.allow_list_height = Heights::default();
+        }
+    }
+}
+
+/// Where textarea `field`'s height lives: the allow-list's [`Heights`]
+/// (`true`) or Advanced's, and its index there. None for a one-line field.
+fn area_slot(field: Field) -> Option<(bool, usize)> {
+    match field {
+        Field::SandboxDomains => Some((true, 0)),
+        Field::SysAppend => Some((false, 0)),
+        Field::PlanInstr => Some((false, 1)),
+        Field::AddlDirs => Some((false, 2)),
+        _ => None,
+    }
+}
+
+/// A textarea's `rows`, font size, line height and vertical padding:
+/// - the network allow-list (WorkspaceForm.tsx:659): `rows={3}`, `py-1`
+///   and `text-[11px]`, which sets no line height, so its lines take the
+///   `text-xs` ratio of the `<div>` around it (:651; 4/3, through the
+///   preflight's `font: inherit`): 11 x 4/3 px (GPUI's editor draws them
+///   on whole pixels, 15 px; the box keeps the TS's height);
+/// - System prompt append and Plan-mode instructions (:724, :733):
+///   `rows={3}`, `py-1.5`, `text-xs` (16 px lines);
+/// - Additional directories (:742): `rows={2}`, the same.
+fn area_metrics(field: Field) -> (f32, f32, f32, f32) {
+    match field {
+        Field::SandboxDomains => (3., 11., 11. * 4. / 3., 4.),
+        Field::AddlDirs => (2., 12., 16., 6.),
+        _ => (3., 12., 16., 6.),
+    }
+}
+
+/// Textarea `field`'s height until a drag of its corner (U14c5a), as
+/// Chromium sizes a `<textarea>`: its `rows` lines, its vertical padding
+/// and a 1 px border ([`area_metrics`]).
+pub fn area_px(field: Field) -> f32 {
+    let (rows, _, line, pad) = area_metrics(field);
+    rows * line + 2. * pad + 2.
 }
 
 /// A field's accessible name: its `Field` `<label>` (WorkspaceForm.tsx:324,
@@ -789,6 +902,7 @@ fn field(label_text: &str, control: impl IntoElement, c: &Colors) -> Div {
 impl Render for WorkspaceForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
+        self.forget_closed_areas();
         if self.letter_stale || self.root_follows {
             self.sync_letter(window, cx);
         }
@@ -835,6 +949,16 @@ impl Render for WorkspaceForm {
             .top_0()
             .left_0()
             .size_full()
+            // A textarea corner's drag follows the pointer anywhere
+            // (U14c5a). GPUI sends it only while the drag is on, and drops
+            // the drag at the mouse-up.
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizeY>, _, cx| {
+                let y = f32::from(e.event.position.y);
+                // Both: only the pressed one moves.
+                if this.allow_list_height.drag(y) | this.advanced_heights.drag(y) {
+                    cx.notify();
+                }
+            }))
             .child(frame)
             .when_some(self.picker.as_ref(), |d, (p, _)| d.child(p.clone()))
     }
@@ -851,7 +975,7 @@ impl WorkspaceForm {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(self.line(Field::RootPath, c, true)),
+                    .child(self.line(Field::RootPath, c, true, cx)),
             )
             .child(
                 hit("ws-form-browse")
@@ -1000,7 +1124,7 @@ impl WorkspaceForm {
             .gap(px(12.))
             .px(px(16.))
             .py(px(16.))
-            .child(field("Name", self.line(Field::Name, c, false), c))
+            .child(field("Name", self.line(Field::Name, c, false, cx), c))
             .child(field("Root folder (absolute path)", root_row, c))
             .child(icon_block)
             .child(defaults)
@@ -1496,12 +1620,12 @@ impl WorkspaceForm {
                     .gap(px(8.))
                     .child(field(
                         "Spend cap (USD)",
-                        self.line(Field::Budget, c, false),
+                        self.line(Field::Budget, c, false, cx),
                         c,
                     ))
                     .child(field(
                         "Fallback model",
-                        self.line(Field::Fallback, c, true),
+                        self.line(Field::Fallback, c, true, cx),
                         c,
                     )),
             )
@@ -1511,10 +1635,14 @@ impl WorkspaceForm {
                     .gap(px(8.))
                     .child(field(
                         "Token budget (soft)",
-                        self.line(Field::TaskBudget, c, false),
+                        self.line(Field::TaskBudget, c, false, cx),
                         c,
                     ))
-                    .child(field("Max turns", self.line(Field::MaxTurns, c, false), c)),
+                    .child(field(
+                        "Max turns",
+                        self.line(Field::MaxTurns, c, false, cx),
+                        c,
+                    )),
             );
         let sandbox_extra = m.sandbox.then(|| {
             div()
@@ -1544,7 +1672,7 @@ impl WorkspaceForm {
                                         .child("One domain per line (e.g. api.github.com)."),
                                 ),
                         )
-                        .child(self.line(Field::SandboxDomains, c, true))
+                        .child(self.line(Field::SandboxDomains, c, true, cx))
                         .child(check(
                             "workspace-sandbox-strict",
                             Toggle::SandboxStrict,
@@ -1586,9 +1714,9 @@ impl WorkspaceForm {
                 "Blocks command/code tools (Bash) and web fetch, and refuses bypass-permissions. File edits stay confined to the workspace.",
                 cx,
             ))
-            .child(div().mt(px(8.)).child(field("System prompt append", self.line(Field::SysAppend, c, false), c)))
-            .child(div().mt(px(8.)).child(field("Plan-mode instructions", self.line(Field::PlanInstr, c, false), c)))
-            .child(div().mt(px(8.)).child(field("Additional directories", self.line(Field::AddlDirs, c, true), c)))
+            .child(div().mt(px(8.)).child(field("System prompt append", self.line(Field::SysAppend, c, false, cx), c)))
+            .child(div().mt(px(8.)).child(field("Plan-mode instructions", self.line(Field::PlanInstr, c, false, cx), c)))
+            .child(div().mt(px(8.)).child(field("Additional directories", self.line(Field::AddlDirs, c, true, cx), c)))
             .into_any_element()
     }
 

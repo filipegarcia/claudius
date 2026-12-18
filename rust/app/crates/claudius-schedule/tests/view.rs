@@ -733,6 +733,67 @@ fn the_effort_select_takes_the_browsers_keys() {
     assert!(!ui.drawn("schedule-effort-select-list"));
 }
 
+/// U37c (claudius-select's placement): the effort select is the form's
+/// last field, so in a window that ends under the form's buttons its list
+/// doesn't fit below it. As Chromium's popup does, it opens above the
+/// trigger, inside the window, clear of the form's Cancel and Create,
+/// rather than over them and past the window's bottom.
+#[test]
+fn the_effort_list_opens_above_when_it_does_not_fit_below() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureScheduleData::demo());
+    ui.click("schedule-new");
+    // With room below (the 1200 px window), its own height, below.
+    ui.click("schedule-effort-select");
+    let trigger = ui.cx.debug_bounds("schedule-effort-select").unwrap();
+    let below = ui.cx.debug_bounds("schedule-effort-select-list").unwrap();
+    assert!(below.top() > trigger.bottom());
+    ui.cx.simulate_keystrokes("escape");
+    ui.settle();
+    // A window that ends 8 px under the form's buttons.
+    let cancel = ui.cx.debug_bounds("schedule-form-cancel").unwrap();
+    let create = ui.cx.debug_bounds("schedule-form-save").unwrap();
+    let height = cancel.bottom().max(create.bottom()) + px(8.);
+    assert!(
+        height - trigger.bottom() < below.size.height,
+        "the list must not fit below: {height:?} tall, list {:?}",
+        below.size.height
+    );
+    ui.cx.simulate_resize(size(px(1400.), height));
+    ui.settle();
+    assert_eq!(
+        ui.cx.debug_bounds("schedule-effort-select").unwrap(),
+        trigger,
+        "the form didn't move"
+    );
+    ui.click("schedule-effort-select");
+    let list = ui.cx.debug_bounds("schedule-effort-select-list").unwrap();
+    assert!(
+        list.bottom() <= trigger.top(),
+        "above the trigger: {list:?} / {trigger:?}"
+    );
+    assert_eq!(list.size.height, below.size.height, "all six levels");
+    assert!(list.top() >= px(0.) && list.bottom() <= height);
+    assert!(!list.intersects(&cancel), "Cancel stays clear");
+    assert!(!list.intersects(&create), "Create stays clear");
+    for key in ["default", "low", "medium", "high", "xhigh", "max"] {
+        let option = ui
+            .cx
+            .debug_bounds(Box::leak(format!("schedule-effort-{key}").into_boxed_str()))
+            .unwrap();
+        assert!(
+            option.top() >= list.top() && option.bottom() <= list.bottom(),
+            "{key}"
+        );
+    }
+    ui.click("schedule-effort-high");
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().fields.effort.clone()),
+        "high"
+    );
+    assert!(!ui.screen(ScheduleScreen::effort_open));
+}
+
 /// `cc-parity-2.1.221-schedule-run-attached`: the spec's three runs. Each
 /// live run has its chip (attached / unattended), the finished one has
 /// none; a press on the unattended chip opens the run's pane, whose stats

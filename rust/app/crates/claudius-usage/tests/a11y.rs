@@ -4,17 +4,21 @@
 //! `<button>`s, the auto-rotate checkbox, `Segmented`'s `aria-pressed`
 //! buttons in their named groups, the `disabled` ones), the headings'
 //! levels, the selects' names, the Tab order against the DOM's, and Enter /
-//! Space pressing the focused control. macOS (the CoreText text system).
+//! Space pressing the focused control; the By project / By account tables'
+//! roles, names, indices and counts (U22i4). macOS (the CoreText text
+//! system).
 
 #![cfg(target_os = "macos")]
 
 use std::sync::{Arc, Mutex};
 
+use claudius_a11y::table::{self, TableNode as _};
 use claudius_a11y::{Role, Toggled, probe};
 use claudius_gpui_theme::ThemeName;
 use claudius_usage::data::UsageData;
 use claudius_usage::fixture::{Answer, Call, DEMO_AUTH_URL, FixtureUsageData};
-use claudius_usage::overview::{ACCOUNT_USAGE_URL, Mode};
+use claudius_usage::format::fmt_usd;
+use claudius_usage::overview::{self, ACCOUNT_USAGE_URL, Mode};
 use claudius_usage::page::UsagePage;
 use claudius_usage::types::AccountsState;
 use claudius_usage::view::{UsageEvent, UsageScreen};
@@ -181,6 +185,13 @@ impl Ui {
     fn find(&mut self, id: &str) -> probe::Snapshot {
         self.cx
             .update(|window, _| probe::find(window, id))
+            .unwrap_or_else(|| panic!("{id} wasn't drawn"))
+    }
+
+    /// The table drawn with the id `id`, read back row by row.
+    fn table(&mut self, id: &str) -> table::Drawn {
+        self.cx
+            .update(|window, _| table::drawn(window, id))
             .unwrap_or_else(|| panic!("{id} wasn't drawn"))
     }
 
@@ -832,4 +843,183 @@ fn tab_scrolls_the_focused_field_into_the_page() {
     ui.cx.simulate_input("ork");
     ui.settle();
     assert_eq!(value(&mut ui), "work", "the field Shift-Tab focused");
+}
+
+// ---- the breakdown tables (U22i4) -----------------------------------------
+
+/// `t` is a grid of `rows` rows (the header row first) and four columns:
+/// the counts, each Row's place from 0, each cell's column from 0, the
+/// header row's ColumnHeaders (none sorted: no column sorts) and the
+/// others' Cells.
+#[track_caller]
+fn grid(t: &table::Drawn, rows: usize) {
+    assert_eq!(t.table.role(), Some(Role::Table));
+    // No caption or label in the TS.
+    assert_eq!(t.table.name(), None);
+    assert_eq!(
+        (t.table.row_count(), t.table.column_count()),
+        (Some(rows), Some(4))
+    );
+    assert_eq!(t.rows.len(), rows);
+    for (r, row) in t.rows.iter().enumerate() {
+        assert_eq!(row.row.role(), Some(Role::Row));
+        assert_eq!(row.row.row_index(), Some(r), "{:?}", row.row.path);
+        assert_eq!(row.cells.len(), 4, "{:?}", row.row.path);
+        let role = if r == 0 {
+            Role::ColumnHeader
+        } else {
+            Role::Cell
+        };
+        for (k, cell) in row.cells.iter().enumerate() {
+            assert_eq!(cell.column_index(), Some(k), "{:?}", cell.path);
+            assert_eq!(cell.role(), Some(role), "{:?}", cell.path);
+            assert_eq!(cell.sort(), None, "{:?}", cell.path);
+            assert!(cell.in_tree() && !cell.focusable() && !cell.clickable());
+        }
+    }
+}
+
+fn header_names(t: &table::Drawn) -> Vec<String> {
+    t.rows[0]
+        .cells
+        .iter()
+        .map(|c| c.name().unwrap_or_default().to_owned())
+        .collect()
+}
+
+/// The body rows' entities as the table orders them (BreakdownTable's
+/// `sorted`), with their range totals.
+fn ordered(ui: &mut Ui, mode: Mode, range: u32) -> Vec<(overview::Entity, f64)> {
+    let data = ui.page(|p| p.overview.data.clone().expect("loaded"));
+    let totals = overview::range_totals_for(&data, NOW, range, mode, &chrono::Local);
+    let rows = overview::entities(&data, mode);
+    overview::breakdown_order(&rows, &totals)
+        .into_iter()
+        .map(|i| {
+            let total = overview::total_of(&totals, &rows[i].key);
+            (rows[i].clone(), total)
+        })
+        .collect()
+}
+
+/// Each body row is its entity's, in the table's order: the Row's id, the
+/// three number cells named by their text.
+#[track_caller]
+fn rows_match(t: &table::Drawn, test_id: &str, want: &[(overview::Entity, f64)]) {
+    assert_eq!(t.rows.len(), want.len() + 1);
+    for (row, (e, in_range)) in t.rows[1..].iter().zip(want) {
+        assert_eq!(
+            row.row.path.last().cloned(),
+            Some(format!("{test_id}-row-{}", e.key))
+        );
+        let names: Vec<Option<String>> = row.cells[1..]
+            .iter()
+            .map(|c| c.name().map(str::to_owned))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                Some(fmt_usd(*in_range)),
+                Some(fmt_usd(e.usd)),
+                Some(claudius_agent::js::number_to_string(e.sessions)),
+            ],
+            "{}",
+            e.key
+        );
+    }
+}
+
+#[test]
+fn the_project_table_is_a_table_of_named_cells_with_their_indices() {
+    let app = &mut app();
+    let mut ui = demo(app);
+    let t = ui.table("spend-overview-projects-table");
+    // The header row and the first eight of the ten projects.
+    grid(&t, 1 + 8);
+    assert_eq!(header_names(&t), ["Name", "30d", "All time", "Sess."]);
+    // `<th title="Sessions">`.
+    assert_eq!(t.rows[0].cells[3].description(), Some("Sessions"));
+    assert_eq!(t.rows[0].cells[0].description(), None);
+    let want = ordered(&mut ui, Mode::Project, 30);
+    assert_eq!(want.len(), 10);
+    rows_match(&t, "spend-overview-projects", &want[..8]);
+    // The name cell: a project with a workspace holds its Link, which
+    // carries the name; one without is named by its label.
+    let projects = ui.page(|p| p.overview.data.clone().unwrap().projects);
+    let (mut linked, mut plain) = (0, 0);
+    for (row, (e, _)) in t.rows[1..].iter().zip(&want) {
+        let p = projects.iter().find(|p| p.key == e.key).unwrap();
+        let cell = &row.cells[0];
+        if p.workspace_id.is_some() {
+            linked += 1;
+            assert_eq!(cell.name(), None, "{}", e.key);
+            let link = ui.find(&format!("spend-project-link-{}", e.key));
+            assert!(link.path.starts_with(&cell.path), "{}", e.key);
+        } else {
+            plain += 1;
+            assert_eq!(cell.name(), Some(p.label.as_str()), "{}", e.key);
+        }
+    }
+    assert!(linked > 0 && plain > 0, "{linked} {plain}");
+    // "Show all" comes after the `<table>`, outside it.
+    let more = ui.find("spend-overview-projects-show-all");
+    assert!(!more.path.starts_with(&t.table.path));
+}
+
+#[test]
+fn show_all_and_the_range_change_the_table() {
+    let app = &mut app();
+    let mut ui = demo(app);
+    ui.click("spend-overview-projects-show-all");
+    let t = ui.table("spend-overview-projects-table");
+    grid(&t, 1 + 10);
+    let want = ordered(&mut ui, Mode::Project, 30);
+    rows_match(&t, "spend-overview-projects", &want);
+    ui.click("spend-overview-projects-show-all");
+    grid(&ui.table("spend-overview-projects-table"), 1 + 8);
+    // The range column's header and the totals follow the range.
+    ui.click("spend-range-90");
+    let t = ui.table("spend-overview-projects-table");
+    assert_eq!(header_names(&t), ["Name", "90d", "All time", "Sess."]);
+    let want = ordered(&mut ui, Mode::Project, 90);
+    rows_match(&t, "spend-overview-projects", &want[..8]);
+    // Grouping by account changes the swatches, not the table.
+    ui.click("spend-mode-account");
+    grid(&ui.table("spend-overview-projects-table"), 1 + 8);
+}
+
+#[test]
+fn the_account_table_too_with_the_removed_badge_in_the_name() {
+    let app = &mut app();
+    let mut ui = demo(app);
+    let t = ui.table("spend-overview-accounts-table");
+    // Five accounts: no "Show all".
+    grid(&t, 1 + 5);
+    assert_eq!(header_names(&t), ["Name", "30d", "All time", "Sess."]);
+    let want = ordered(&mut ui, Mode::Account, 30);
+    rows_match(&t, "spend-overview-accounts", &want);
+    let names: Vec<Option<String>> = t.rows[1..]
+        .iter()
+        .map(|r| r.cells[0].name().map(str::to_owned))
+        .collect();
+    let labels: Vec<Option<String>> = want
+        .iter()
+        .map(|(e, _)| {
+            Some(if e.key == "acc_old_trial" {
+                format!("{} removed", e.label)
+            } else {
+                e.label.clone()
+            })
+        })
+        .collect();
+    assert_eq!(names, labels);
+    assert!(names.contains(&Some("Old trial removed".into())));
+    // The two tables are apart.
+    let projects = ui.table("spend-overview-projects-table");
+    assert!(
+        projects
+            .rows
+            .iter()
+            .all(|r| !r.row.path.starts_with(&t.table.path))
+    );
 }

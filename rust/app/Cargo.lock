@@ -1817,6 +1817,7 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-apple",
+ "image",
  "unicode-normalization",
 ]
 

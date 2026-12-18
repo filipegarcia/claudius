@@ -14,11 +14,19 @@
 //! - a printable character picks the option type-ahead finds
 //!   (`TypeAheadFind`, which selects it and fires `input` / `change`, Mac
 //!   included);
-//! - Home, End, Escape and Tab are the page's (Blink returns `false`).
+//! - Home, End, PageUp, PageDown, Escape and Tab are the page's (Blink
+//!   returns `false`: on macOS the closed select's own Home / End / PageUp /
+//!   PageDown handling is skipped, as for the arrows).
 //!
 //! **Open** (the list; on macOS Chromium shows a native menu):
 //! - Up / Down move the active option, stopping at the ends; Home / End go
 //!   to the first / last;
+//! - PageUp / PageDown move it a page, stopping at the first / last (U37c):
+//!   the popup's list box (`ListBoxSelectType`, `NextSelectableOptionPageAway`,
+//!   `select_type.cc`) pages by its size less one, "so we still show
+//!   context", and goes to the farthest option when a page would pass the
+//!   end; here a page is the options the list shows less one ([`page`]), at
+//!   least one;
 //! - Enter, or Space outside a type-ahead session, picks the active option;
 //! - a printable character moves the active option by type-ahead;
 //! - Escape closes without picking; Tab closes and moves on.
@@ -56,6 +64,8 @@ pub enum Key {
     F4,
     Home,
     End,
+    PageUp,
+    PageDown,
     Enter,
     Space,
     Escape,
@@ -91,13 +101,28 @@ impl Outcome {
     }
 }
 
-/// The select's own state: the active option while the list is open, and
-/// the type-ahead session.
+/// The select's own state: the active option while the list is open, the
+/// type-ahead session, and how far PageUp / PageDown move.
 #[derive(Clone, Debug, Default)]
 pub struct Core {
     /// The option the keys and the mouse are on while the list is open.
     pub active: usize,
     pub type_ahead: TypeAhead,
+    /// How many options PageUp / PageDown move ([`page`] of the drawn
+    /// list); 0 (not drawn yet) moves one.
+    pub page: usize,
+}
+
+/// A page of the open list: the options a list `view` tall shows, rows
+/// `row` tall, less one ("-1 so we still show context", Blink's
+/// `NextSelectableOptionPageAway`), at least one. Half a pixel of slack so
+/// a list exactly n rows tall shows n.
+pub fn page(view: f32, row: f32) -> usize {
+    if row <= 0. || view <= 0. {
+        return 1;
+    }
+    let rows = ((view + 0.5) / row).floor() as usize;
+    rows.saturating_sub(1).max(1)
 }
 
 impl Core {
@@ -140,7 +165,9 @@ impl Core {
             Key::Space => Outcome::answer(Answer::Open),
             Key::Enter => Outcome::answer(Answer::Submit),
             Key::Char(c) => self.find_closed(c, now, selected, labels),
-            Key::Home | Key::End | Key::Escape | Key::Tab => Outcome::IGNORED,
+            Key::Home | Key::End | Key::PageUp | Key::PageDown | Key::Escape | Key::Tab => {
+                Outcome::IGNORED
+            }
         }
     }
 
@@ -181,6 +208,14 @@ impl Core {
             }
             Key::End => {
                 self.active = last;
+                Outcome::HANDLED
+            }
+            Key::PageUp => {
+                self.active = self.active.saturating_sub(self.page.max(1)).min(last);
+                Outcome::HANDLED
+            }
+            Key::PageDown => {
+                self.active = self.active.saturating_add(self.page.max(1)).min(last);
                 Outcome::HANDLED
             }
             Key::F4 => Outcome::HANDLED,

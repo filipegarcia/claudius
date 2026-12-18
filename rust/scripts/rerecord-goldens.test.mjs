@@ -297,6 +297,8 @@ describe("--deps", () => {
     "rust/scripts/sdk-golden.mjs": "const doc = { sdkVersion: '1.0.0' };\n",
     // The script's own tables name these.
     "rust/scripts/theme-golden.mjs": "// Tailwind\n",
+    "rust/scripts/e2e-streams-golden.mjs": '// reads "lib/shared/x.ts" and the specs\n',
+    "tests/e2e/x.spec.ts": 'import { x } from "@/lib/shared/x";\n',
     "rust/scripts/date-parse-golden.mjs": "// Date.parse\n",
     "rust/scripts/json-parse-golden.mjs": "// JSON.parse\n",
   };
@@ -311,6 +313,8 @@ describe("--deps", () => {
     assert.doesNotMatch(r.out, /^self-update-golden\.mjs \(no /m);
     // EXTRA_READS: theme reads every source file.
     assert.match(r.out, /^theme-golden\.mjs lib\/server\/db\.ts$/m);
+    // ... and e2e-streams the Playwright specs (U21e).
+    assert.match(r.out, /^e2e-streams-golden\.mjs tests\/e2e\/x\.spec\.ts$/m);
     assert.match(r.out, /^sdk-golden\.mjs \(no lib\/app\/components\/electron file; SDK-stamped/m);
     assert.match(r.out, /^date-parse-golden\.mjs \(no lib\/app\/components\/electron file: /m);
   });

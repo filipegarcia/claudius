@@ -55,6 +55,7 @@ pub mod press;
 pub mod probe;
 pub mod scroll;
 pub mod tab;
+pub mod table;
 
 pub use announce::{Announcer, Politeness};
 pub use block::{A11yNode, BlockA11y, Kind, Plan, block_a11y};

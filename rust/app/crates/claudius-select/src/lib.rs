@@ -10,7 +10,8 @@
 //!   **Alt+Down** or **F4** opens the list; **Enter** on the closed select
 //!   submits its form, as on macOS (`PopsMenuByReturnKey() == false`);
 //! - in the list, **Up** / **Down** move, **Home** / **End** jump to the ends,
-//!   typing finds an option by its text, **Enter** (or Space, or a click)
+//!   **PageUp** / **PageDown** move a page (the options the list shows, less
+//!   one; U37c), typing finds an option by its text, **Enter** (or Space, or a click)
 //!   picks, **Escape** or a press outside closes without picking, Tab closes
 //!   and moves on; the mouse over an option makes it the active one;
 //! - typing on the closed select picks what type-ahead finds;
@@ -30,6 +31,11 @@
 //! `panel` with a shadow, the selected option in the accent, the active one
 //! on `panel-2`. The TS selects say `focus:outline-none`, so a focused
 //! trigger draws no ring.
+//!
+//! Where the list goes is Chromium's popup's rule ([`place`], U37c): under
+//! the trigger when it fits, above it when it doesn't and there is more
+//! room above, no taller than the room on its side (it scrolls), inside the
+//! window.
 //!
 //! U37a, for the remaining pages' selects (MCP, Usage, Schedule, Settings,
 //! the workspace form): [`Spec::keys`] names the options' selectors by
@@ -58,6 +64,7 @@
 //! node`).
 
 pub mod keys;
+pub mod place;
 pub mod type_ahead;
 
 use std::cell::RefCell;
@@ -70,9 +77,8 @@ use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, FocusHandle, Global, Hsla, InteractiveElement as _,
-    IntoElement, KeyBinding, KeyDownEvent, MouseButton, ParentElement as _, Pixels, ScrollHandle,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled, Window, canvas, deferred, div,
-    px,
+    IntoElement, KeyBinding, KeyDownEvent, MouseButton, ParentElement as _, ScrollHandle,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled, Window, deferred, div, px,
 };
 
 pub use keys::{Answer, Core, Key, Outcome};
@@ -80,12 +86,21 @@ pub use keys::{Answer, Core, Key, Outcome};
 gpui_kit::actions!(
     page_select,
     [
-        Up, Down, AltUp, AltDown, F4, Home, End, Enter, Space, Escape, Tab
+        Up, Down, AltUp, AltDown, F4, Home, End, PageUp, PageDown, Enter, Space, Escape, Tab
     ]
 );
 
 /// The trigger's key context.
 pub const CONTEXT: &str = "PageSelect";
+
+/// The space between the trigger and its list (the list's `mt-1` before
+/// U37c), above or below.
+pub const LIST_GAP: f32 = 4.;
+
+/// The list's vertical padding (`py-1`) and border (`border_1`), around
+/// its options.
+const LIST_PAD_Y: f32 = 4.;
+const LIST_BORDER: f32 = 1.;
 
 /// Whether [`bind`] ran in this app.
 struct Bound;
@@ -108,6 +123,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("f4", F4, ctx),
         KeyBinding::new("home", Home, ctx),
         KeyBinding::new("end", End, ctx),
+        KeyBinding::new("pageup", PageUp, ctx),
+        KeyBinding::new("pagedown", PageDown, ctx),
         KeyBinding::new("enter", Enter, ctx),
         KeyBinding::new("space", Space, ctx),
         KeyBinding::new("escape", Escape, ctx),
@@ -299,9 +316,6 @@ struct State {
     pressed_out: bool,
     /// The option the list last scrolled to.
     scrolled_to: Option<usize>,
-    /// Where the trigger was last painted (`top`, `bottom`, viewport height),
-    /// so the popup flips above the trigger when it wouldn't fit below.
-    trigger_y: Option<(Pixels, Pixels, Pixels)>,
 }
 
 impl State {
@@ -396,10 +410,15 @@ impl PageSelect {
         let (open, selected, look) = (*open, *selected, *look);
         let key = |k: Key| {
             let state = self.state.clone();
+            let scroll = self.scroll.clone();
             let on_answer = on_answer.clone();
             move |view: &mut V, window: &mut Window, cx: &mut Context<V>| {
                 let now = cx.background_executor().now();
-                let out = state.borrow_mut().key(k, now);
+                let out = {
+                    let mut s = state.borrow_mut();
+                    s.core.page = page_of(&scroll);
+                    s.key(k, now)
+                };
                 if out.propagate {
                     cx.propagate();
                 } else {
@@ -512,24 +531,15 @@ impl PageSelect {
         trigger = action!(trigger, F4, Key::F4);
         trigger = action!(trigger, Home, Key::Home);
         trigger = action!(trigger, End, Key::End);
+        trigger = action!(trigger, PageUp, Key::PageUp);
+        trigger = action!(trigger, PageDown, Key::PageDown);
         trigger = action!(trigger, Enter, Key::Enter);
         trigger = action!(trigger, Space, Key::Space);
         trigger = action!(trigger, Escape, Key::Escape);
         trigger = action!(trigger, Tab, Key::Tab);
-        let pos = self.state.clone();
-        let probe = canvas(
-            move |bounds, window, _| {
-                pos.borrow_mut().trigger_y =
-                    Some((bounds.top(), bounds.bottom(), window.viewport_size().height));
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .inset_0();
         let mut root = div()
             .relative()
             .when(!look.fit, |d| d.w_full())
-            .child(probe)
             .child(trigger.a11y());
         if open {
             root = root.child(self.list(ids, options, selected, look, &c, &on_answer, cx));
@@ -537,7 +547,8 @@ impl PageSelect {
         root.into_any_element()
     }
 
-    /// The open list, under the trigger and over the page.
+    /// The open list, over the page, under or above the trigger
+    /// ([`place::placed`] gives it its width, height and place).
     #[allow(clippy::too_many_arguments)]
     fn list<V: 'static>(
         &self,
@@ -549,28 +560,26 @@ impl PageSelect {
         on_answer: &OnAnswer<V>,
         cx: &mut Context<V>,
     ) -> AnyElement {
-        let active = {
+        let (active, again) = {
             let mut s = self.state.borrow_mut();
             let active = s.core.active;
+            let mut again = false;
             if s.scrolled_to != Some(active) {
                 self.scroll.scroll_to_item(active);
-                s.scrolled_to = Some(active);
+                // gpui-pre's `ScrollHandle::scroll_to_active_item` (div.rs
+                // 4404-4447) drops the request while the handle doesn't know
+                // yet that its element scrolls, which it learns in the list's
+                // first prepaint (div.rs:2506-2508): a list opened for the
+                // first time stayed at its top (U37c). Until the handle has
+                // drawn the list, ask again on the next frame.
+                if self.scroll.children_count() > 0 {
+                    s.scrolled_to = Some(active);
+                } else {
+                    again = !options.is_empty();
+                }
             }
-            active
+            (active, again)
         };
-        // Flip above the trigger when the list would overflow the viewport's
-        // bottom and there is more room above than below.
-        let est_h = ((options.len() as f32) * (look.text_size * 1.4 + 8.) + 14.)
-            .min(look.list_max_height + 14.);
-        let open_up = self
-            .state
-            .borrow()
-            .trigger_y
-            .is_some_and(|(top, bottom, vh)| {
-                let space_below = f32::from(vh - bottom);
-                let space_above = f32::from(top);
-                space_below < est_h && space_above > space_below
-            });
         let panel_2 = h(c.panel_2);
         let sel = ids.list.to_string();
         let mut list = div()
@@ -580,20 +589,14 @@ impl PageSelect {
             .when_some(self.spec.label.clone(), |d, l| d.aria_label(l))
             .track_scroll(&self.scroll)
             .occlude()
-            .absolute()
-            .left_0()
-            .when(!open_up, |d| d.top_full().mt(px(4.)))
-            .when(open_up, |d| d.bottom_full().mb(px(4.)))
-            .w_full()
             .min_w(px(look.list_min_width))
-            .max_h(px(look.list_max_height))
             .overflow_y_scroll()
             .rounded(px(6.))
             .border_1()
             .border_color(h(c.border))
             .bg(h(c.panel))
             .shadow_2xl()
-            .py(px(4.))
+            .py(px(LIST_PAD_Y))
             .text_size(px(look.text_size))
             .when(look.mono, |d| d.font_family(fonts::MONO));
         let count = options.len();
@@ -649,10 +652,22 @@ impl PageSelect {
             }
             on_answer(view, Answer::Close, window, cx);
         }));
-        deferred(list.a11y())
-            .with_priority(look.priority)
-            .into_any_element()
+        deferred(
+            place::placed(list.a11y(), px(look.list_max_height), px(LIST_GAP)).next_frame(again),
+        )
+        .with_priority(look.priority)
+        .into_any_element()
     }
+}
+
+/// How far PageUp / PageDown move in the list as last drawn: [`keys::page`]
+/// of its height inside its border and padding, by its first option's.
+fn page_of(scroll: &ScrollHandle) -> usize {
+    let Some(row) = scroll.bounds_for_item(0) else {
+        return 1;
+    };
+    let view = scroll.bounds().size.height.as_f32() - 2. * (LIST_BORDER + LIST_PAD_Y);
+    keys::page(view, row.size.height.as_f32())
 }
 
 /// The page's answer handler, shared by every listener.

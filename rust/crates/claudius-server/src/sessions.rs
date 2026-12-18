@@ -17,8 +17,8 @@ use axum::routing::{any, get, patch, post};
 use claudius_core::managed_settings;
 use claudius_core::session::create_options;
 use claudius_core::session::{
-    PermissionDecision, PlanDecision, SendOptions, Session, TodoItemAction, TodosClearReason,
-    TurnStatus,
+    PermissionDecision, PlanDecision, SendOptions, Session, SetModelError, TodoItemAction,
+    TodosClearReason, TurnStatus,
 };
 use claudius_core::{is_uuid, sessions_db, sessions_store, settings, trusted_cwd, workspaces};
 use futures::StreamExt;
@@ -778,6 +778,11 @@ async fn mode_get(State(app): State<AppState>, Path(id): Path<String>) -> Respon
     ok(json!({"mode": s.permission_mode()}))
 }
 
+/// `POST /:id/model` `{model?, source?}`. CC 2.1.316: a chat-command switch
+/// to an id the engine won't recognize answers with the warning too
+/// (`unrecognizedModelWarning`, `unrecognizedModelWarningId`, after `ok` and
+/// `model`), so the tab that typed `/model <id>` shows it whichever of the
+/// reply and the `model_changed` broadcast lands first.
 async fn model_post(State(app): State<AppState>, Path(id): Path<String>, body: Bytes) -> Response {
     let Some(s) = session(&app, &id) else {
         return not_found();
@@ -793,11 +798,22 @@ async fn model_post(State(app): State<AppState>, Path(id): Path<String>, body: B
         "picker"
     };
     match s.set_model(model, source).await {
-        Ok(m) => ok(json!({"ok": true, "model": m})),
-        Err((e, m)) => json(
+        Ok(switched) => {
+            let mut out = json!({"ok": true, "model": switched.model});
+            if let Some(w) = switched.warning {
+                out["unrecognizedModelWarning"] = json!(w.text);
+                out["unrecognizedModelWarningId"] = json!(w.id);
+            }
+            ok(out)
+        }
+        Err(SetModelError::Refused { error, model }) => json(
             StatusCode::CONFLICT,
-            json!({"ok": false, "error": e, "model": m}),
+            json!({"ok": false, "error": error, "model": model}),
         ),
+        Err(SetModelError::Thrown(e)) => {
+            tracing::error!(target: log::API, "[api/sessions/model] POST threw: {e}");
+            crate::body::thrown()
+        }
     }
 }
 

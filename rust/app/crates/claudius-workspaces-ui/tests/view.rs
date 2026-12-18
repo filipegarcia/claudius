@@ -1471,3 +1471,134 @@ fn model_picker_overlay_error_empty_and_more_models() {
         "claude-opus-4-5-20251101"
     );
 }
+
+impl<V: 'static, E: Clone> Ui<V, E> {
+    fn height(&mut self, selector: &str) -> f32 {
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let b = self
+            .cx
+            .debug_bounds(s)
+            .unwrap_or_else(|| panic!("{selector} isn't on screen"));
+        f32::from(b.size.height)
+    }
+
+    /// A left-button drag from the centre of `selector` by `dy`, in steps.
+    fn drag_by(&mut self, selector: &str, dy: f32) {
+        let from = self.center(selector);
+        self.cx
+            .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        for step in 1..=4 {
+            let at = from + gpui::point(px(0.), px(dy * step as f32 / 4.));
+            self.cx
+                .simulate_mouse_move(at, Some(MouseButton::Left), Modifiers::none());
+            self.settle();
+        }
+        let to = from + gpui::point(px(0.), px(dy));
+        self.cx
+            .simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+        self.settle();
+    }
+}
+
+/// The form's four textareas: their selectors, their height until a drag
+/// (WorkspaceForm.tsx's `rows`, padding and 1 px border; the allow-list's
+/// 11 px text has the 4/3 lines of the `text-xs` around it, 14.67 px) and
+/// their drawn line height (GPUI's editor lays lines out on whole pixels:
+/// 15 px for the allow-list's).
+const AREAS: [(Field, &str, f32, f32); 4] = [
+    (Field::SandboxDomains, "ws-form-sandbox-domains", 54., 15.),
+    (Field::SysAppend, "ws-form-sys-append", 62., 16.),
+    (Field::PlanInstr, "ws-form-plan-instr", 62., 16.),
+    (Field::AddlDirs, "ws-form-addl-dirs", 46., 16.),
+];
+
+fn area_heights(ui: &mut FormUi) -> Vec<f32> {
+    AREAS.iter().map(|(_, s, _, _)| ui.height(s)).collect()
+}
+
+#[test]
+fn the_textareas_corners_drag_their_heights() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = form(app, FixtureWorkspacesData::demo(), None);
+    ui.click("ws-form-advanced");
+    ui.click("ws-form-sandbox");
+    let view = ui.view.clone();
+    for (field, sel, height, line) in AREAS {
+        assert_eq!(ui.height(sel), height, "{sel}");
+        assert_eq!(ui.read(|f| f.area_height(field)), height, "{sel}");
+        let lh = ui.cx.read(|cx| {
+            let i = view.read(cx).area(field).unwrap();
+            i.read(cx).line_height().map(f32::from)
+        });
+        assert_eq!(lh, Some(line), "{sel}");
+        // The browser's 15 px resizer, in the box's bottom right (inside
+        // its 1 px border).
+        let area = ui
+            .cx
+            .debug_bounds(Box::leak(sel.to_owned().into_boxed_str()))
+            .unwrap();
+        let corner_sel = format!("{sel}-resize");
+        let corner = ui
+            .cx
+            .debug_bounds(Box::leak(corner_sel.into_boxed_str()))
+            .unwrap();
+        assert_eq!(f32::from(corner.size.width), 15., "{sel}");
+        assert_eq!(f32::from(corner.size.height), 15., "{sel}");
+        assert_eq!(
+            corner.bottom_right(),
+            area.bottom_right() - gpui::point(px(1.), px(1.)),
+            "{sel}"
+        );
+    }
+    let before = ui.read(|f| f.model().clone());
+    // Down 40, then far up (Chromium's 15 px floor), then down again: only
+    // that box moves.
+    ui.drag_by("ws-form-sys-append-resize", 40.);
+    assert_eq!(area_heights(&mut ui), [54., 102., 62., 46.]);
+    ui.drag_by("ws-form-sys-append-resize", -500.);
+    assert_eq!(area_heights(&mut ui), [54., 15., 62., 46.]);
+    ui.drag_by("ws-form-sys-append-resize", 20.);
+    assert_eq!(area_heights(&mut ui), [54., 35., 62., 46.]);
+    ui.drag_by("ws-form-addl-dirs-resize", 10.);
+    ui.drag_by("ws-form-sandbox-domains-resize", 6.);
+    ui.drag_by("ws-form-plan-instr-resize", -7.);
+    assert_eq!(area_heights(&mut ui), [60., 35., 55., 56.]);
+    // A drag types nothing.
+    assert_eq!(ui.read(|f| f.model().clone()), before);
+    // Sandbox off and on: a new allow-list, at its own height; the others
+    // keep theirs.
+    ui.click("ws-form-sandbox");
+    ui.click("ws-form-sandbox");
+    assert_eq!(area_heights(&mut ui), [54., 35., 55., 56.]);
+    // Advanced closed and opened: new textareas.
+    ui.drag_by("ws-form-sandbox-domains-resize", 6.);
+    ui.click("ws-form-advanced");
+    ui.click("ws-form-advanced");
+    assert_eq!(area_heights(&mut ui), [54., 62., 62., 46.]);
+}
+
+/// The allow-list's `text-[11px]` against Additional directories'
+/// `text-xs` (both monospace): the same text, 11/12 as wide.
+#[test]
+fn the_allow_list_s_text_is_11_px() {
+    let mut app = app();
+    let app = &mut app;
+    let mut ui = form(app, FixtureWorkspacesData::demo(), None);
+    ui.click("ws-form-advanced");
+    ui.click("ws-form-sandbox");
+    let view = ui.view.clone();
+    let width = |ui: &mut FormUi, field: Field, sel: &str| {
+        ui.click(sel);
+        ui.cx.simulate_input("abcdefghij");
+        ui.settle();
+        ui.cx.read(|cx| {
+            let i = view.read(cx).area(field).unwrap();
+            f32::from(i.read(cx).range_to_bounds(&(0..10)).unwrap().size.width)
+        })
+    };
+    let small = width(&mut ui, Field::SandboxDomains, "ws-form-sandbox-domains");
+    let xs = width(&mut ui, Field::AddlDirs, "ws-form-addl-dirs");
+    assert!(xs > 0., "{xs}");
+    assert!((small * 12. - xs * 11.).abs() < 1., "{small} vs {xs}");
+}

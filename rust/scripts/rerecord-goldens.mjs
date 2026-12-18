@@ -187,6 +187,9 @@ const EXTRA_READS = new Map([
   // Tailwind's scanner reads every file under these for class names, and the
   // compiled stylesheet's theme, spacing and color-mix sets follow them.
   ["theme-golden.mjs", ["app", "components", "lib"]],
+  // The Playwright specs whose canned streams it replays (U21e), and the
+  // test helper they import: a new or changed spec re-records it.
+  ["e2e-streams-golden.mjs", ["tests/e2e", "tests/helpers"]],
 ]);
 
 /** Files a module reads by path at run time, beyond its imports. */

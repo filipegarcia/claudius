@@ -4,13 +4,15 @@
 //! components/cost/{SessionCostTable,LoopsBreakdown,LimitsPanel}.tsx), the
 //! scope radios' checked state, the two tables' rows, headers and cells,
 //! the headings, the disabled buttons, and the Tab order against the DOM's
-//! with Enter / Space pressing the focused control. macOS (the CoreText text
+//! with Enter / Space pressing the focused control; the tables' indices,
+//! counts, spans and the sort direction (U22i4). macOS (the CoreText text
 //! system).
 
 #![cfg(target_os = "macos")]
 
 use std::sync::{Arc, Mutex};
 
+use claudius_a11y::table::{self, SortDirection, TableNode as _};
 use claudius_a11y::{Role, Toggled, probe};
 use claudius_cost::data::CostData;
 use claudius_cost::fixture::{Answer, Call, DEMO_CWD, FixtureCostData, demo_loops, demo_report};
@@ -177,6 +179,20 @@ impl Ui {
         self.cx
             .update(|window, _| probe::find(window, id))
             .unwrap_or_else(|| panic!("{id} wasn't drawn"))
+    }
+
+    /// The table drawn with the id `id`, read back row by row.
+    fn table(&mut self, id: &str) -> table::Drawn {
+        self.cx
+            .update(|window, _| table::drawn(window, id))
+            .unwrap_or_else(|| panic!("{id} wasn't drawn"))
+    }
+
+    /// A pointer click on the probed element `id`.
+    fn click(&mut self, id: &str) {
+        let b = self.find(id).bounds.expect("drawn");
+        self.cx.simulate_click(b.center(), Modifiers::none());
+        self.settle();
     }
 
     fn probed(&mut self, id: &str) -> bool {
@@ -794,4 +810,243 @@ fn tab_scrolls_the_focused_field_into_the_page() {
     let after = ui.fields();
     assert_eq!(after[..3], before[..3]);
     assert_eq!(after[3], format!("{}7", before[3]), "the field Tab focused");
+}
+
+// ---- table semantics (U22i4) ----------------------------------------------
+
+/// `t` is a grid: `rows` rows (the header row first) of `columns` cells,
+/// the Table's counts say so, each Row its place from 0 and each cell its
+/// column from 0; the header row holds ColumnHeaders and the others Cells.
+#[track_caller]
+fn grid(t: &table::Drawn, rows: usize, columns: usize) {
+    assert_eq!(
+        (t.table.row_count(), t.table.column_count()),
+        (Some(rows), Some(columns))
+    );
+    assert_eq!(t.rows.len(), rows);
+    for (r, row) in t.rows.iter().enumerate() {
+        assert_eq!(row.row.row_index(), Some(r), "{:?}", row.row.path);
+        assert_eq!(row.cells.len(), columns, "{:?}", row.row.path);
+        let role = if r == 0 {
+            Role::ColumnHeader
+        } else {
+            Role::Cell
+        };
+        for (k, cell) in row.cells.iter().enumerate() {
+            assert_eq!(cell.column_index(), Some(k), "{:?}", cell.path);
+            assert_eq!(cell.role(), Some(role), "{:?}", cell.path);
+            assert_eq!(cell.column_span(), None, "{:?}", cell.path);
+        }
+    }
+}
+
+/// The header row's names and sort directions.
+fn headers(t: &table::Drawn) -> Vec<(String, Option<SortDirection>)> {
+    t.rows[0]
+        .cells
+        .iter()
+        .map(|c| (c.name().unwrap_or_default().to_owned(), c.sort()))
+        .collect()
+}
+
+fn name(t: &table::Drawn, row: usize, col: usize) -> Option<String> {
+    t.rows[row].cells[col].name().map(str::to_owned)
+}
+
+const ASC: Option<SortDirection> = Some(SortDirection::Ascending);
+const DESC: Option<SortDirection> = Some(SortDirection::Descending);
+
+#[test]
+fn the_sessions_table_has_its_indices_counts_and_sort_direction() {
+    let mut app = app();
+    let mut ui = open(&mut app, small());
+    let t = ui.table("cost-sessions-table");
+    // The header row and the two sessions; Session, Model and the four
+    // sortable columns (one account profile: no Account column).
+    grid(&t, 3, 6);
+    // By cost, highest first (SessionCostTable.tsx:46-47): the Cost
+    // column's arrow points down; no other column is sorted.
+    assert_eq!(
+        headers(&t),
+        [
+            ("Session".to_owned(), None),
+            ("Model".to_owned(), None),
+            ("Last activity".to_owned(), None),
+            ("First seen".to_owned(), None),
+            ("Turns".to_owned(), None),
+            ("Cost".to_owned(), DESC),
+        ]
+    );
+    // The rows in the order shown, each its session's cells.
+    let shown = ui.shown();
+    for (r, (id, _)) in shown.iter().enumerate() {
+        let row = &t.rows[r + 1];
+        assert_eq!(
+            row.row.path.last().cloned(),
+            Some(format!("cost-sessions-row-{r}"))
+        );
+        // The session's link is in the first cell (which leaves the name
+        // to it), not a cell of its own.
+        let link = ui.find(&format!("cost-session-{id}"));
+        assert!(link.path.starts_with(&row.cells[0].path), "{id}");
+        assert_eq!(name(&t, r + 1, 0), None);
+    }
+    assert_eq!(name(&t, 1, 1).as_deref(), Some("claude-sonnet-4-5"));
+    assert_eq!(name(&t, 1, 5).as_deref(), Some("$9.173"));
+    assert_eq!(name(&t, 2, 5).as_deref(), Some("$0.00"));
+    // The pager is under the table, outside it.
+    assert!(!ui.probed("cost-page-next"));
+}
+
+#[test]
+fn the_sort_direction_follows_the_header_clicks() {
+    let mut app = app();
+    let mut ui = open(&mut app, small());
+    let sorts = |ui: &mut Ui| -> Vec<Option<SortDirection>> {
+        headers(&ui.table("cost-sessions-table"))
+            .into_iter()
+            .map(|(_, s)| s)
+            .collect()
+    };
+    // A new column sorts descending first (SessionCostTable.tsx:60-65).
+    ui.click("cost-sort-numTurns");
+    assert_eq!(ui.sort(), (SortKey::NumTurns, -1));
+    assert_eq!(sorts(&mut ui), [None, None, None, None, DESC, None]);
+    // Again: ascending (`dir` 1, `(a - b) * dir`, the up arrow).
+    ui.click("cost-sort-numTurns");
+    assert_eq!(ui.sort(), (SortKey::NumTurns, 1));
+    assert_eq!(sorts(&mut ui), [None, None, None, None, ASC, None]);
+    // The rows follow, and keep their places from 1.
+    let t = ui.table("cost-sessions-table");
+    grid(&t, 3, 6);
+    let turns: Vec<f64> = (1..3)
+        .map(|r| name(&t, r, 4).unwrap().parse().unwrap())
+        .collect();
+    assert!(turns[0] <= turns[1], "{turns:?}");
+    // Another column.
+    ui.click("cost-sort-firstSeenMs");
+    assert_eq!(sorts(&mut ui), [None, None, None, DESC, None, None]);
+    // A click focuses the header (U22i), and Enter on it sorts too.
+    ui.click("cost-sort-firstSeenMs");
+    assert_eq!(sorts(&mut ui), [None, None, None, ASC, None, None]);
+    ui.press("enter");
+    assert_eq!(sorts(&mut ui), [None, None, None, DESC, None, None]);
+}
+
+#[test]
+fn the_account_column_moves_the_sortable_columns_along() {
+    let mut app = app();
+    let data = FixtureCostData::demo_at(NOW);
+    let mut report = demo_report(NOW);
+    report.by_session.truncate(2);
+    report.by_session[0].account_label = Some("Work".into());
+    report.accounts_configured = 2.0;
+    data.set_cost(Answer::Ready(Ok(report)));
+    let mut ui = open(&mut app, data);
+    let t = ui.table("cost-sessions-table");
+    grid(&t, 3, 7);
+    assert_eq!(
+        headers(&t)
+            .into_iter()
+            .map(|(n, s)| (n, s.is_some()))
+            .collect::<Vec<_>>(),
+        [
+            ("Session".to_owned(), false),
+            ("Model".to_owned(), false),
+            ("Account".to_owned(), false),
+            ("Last activity".to_owned(), false),
+            ("First seen".to_owned(), false),
+            ("Turns".to_owned(), false),
+            ("Cost".to_owned(), true),
+        ]
+    );
+    assert_eq!(ui.find("cost-sort-totalUsd").column_index(), Some(6));
+    assert_eq!(ui.find("cost-sort-lastSeenMs").column_index(), Some(3));
+}
+
+#[test]
+fn a_page_of_sessions_counts_its_own_rows() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureCostData::demo_at(NOW));
+    // 32 sessions, 25 a page: the DOM's table holds the page's.
+    grid(&ui.table("cost-sessions-table"), 1 + 25, 6);
+    ui.act(|p| {
+        p.table(|t, n| t.next(n));
+        Vec::new()
+    });
+    grid(&ui.table("cost-sessions-table"), 1 + 7, 6);
+}
+
+#[test]
+fn the_empty_and_loading_rows_span_every_column() {
+    let mut app = app();
+    let data = FixtureCostData::empty();
+    data.set_loops(Answer::Pending);
+    let mut ui = open(&mut app, data);
+    let t = ui.table("cost-sessions-table");
+    assert_eq!(
+        (t.table.row_count(), t.table.column_count()),
+        (Some(2), Some(6))
+    );
+    assert_eq!(t.rows.len(), 2);
+    assert_eq!(t.rows[1].row.row_index(), Some(1));
+    let empty = &t.rows[1].cells;
+    assert_eq!(empty.len(), 1);
+    assert_eq!(empty[0].name(), Some("No sessions."));
+    assert_eq!(
+        (empty[0].column_index(), empty[0].column_span()),
+        (Some(0), Some(6))
+    );
+    let loops = ui.table("loops-table");
+    assert_eq!(
+        (loops.table.row_count(), loops.table.column_count()),
+        (Some(2), Some(5))
+    );
+    assert_eq!(loops.rows[1].row.row_index(), Some(1));
+    let loading = &loops.rows[1].cells;
+    assert_eq!(loading.len(), 1);
+    assert_eq!(loading[0].name(), Some("Loading\u{2026}"));
+    assert_eq!(
+        (loading[0].column_index(), loading[0].column_span()),
+        (Some(0), Some(5))
+    );
+}
+
+#[test]
+fn the_empty_row_spans_the_account_column_too() {
+    let mut app = app();
+    let data = FixtureCostData::demo_at(NOW);
+    let mut report = demo_report(NOW);
+    report.by_session.clear();
+    report.accounts_configured = 2.0;
+    data.set_cost(Answer::Ready(Ok(report)));
+    let mut ui = open(&mut app, data);
+    let t = ui.table("cost-sessions-table");
+    assert_eq!(t.table.column_count(), Some(7));
+    assert_eq!(t.rows[1].cells[0].column_span(), Some(7));
+}
+
+#[test]
+fn the_loops_table_has_its_indices_and_counts_and_no_sort() {
+    let mut app = app();
+    let mut ui = open(&mut app, small());
+    let t = ui.table("loops-table");
+    let loops = demo_loops(NOW);
+    grid(&t, 1 + loops.len(), 5);
+    assert_eq!(
+        headers(&t),
+        [
+            ("Session".to_owned(), None),
+            ("Runs".to_owned(), None),
+            ("Total tokens".to_owned(), None),
+            ("Tokens / run".to_owned(), None),
+            ("Last run".to_owned(), None),
+        ]
+    );
+    for (r, l) in loops.iter().enumerate() {
+        let link = ui.find(&format!("loops-session-{}", l.session_id));
+        assert!(link.path.starts_with(&t.rows[r + 1].cells[0].path));
+    }
+    assert_eq!(name(&t, 1, 1).as_deref(), Some("46"));
+    assert_eq!(name(&t, 1, 4).as_deref(), Some("4m ago"));
 }

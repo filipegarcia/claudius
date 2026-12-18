@@ -1,12 +1,15 @@
 //! The select's rules without a window: Blink's type-ahead
-//! (`type_ahead.cc`) and what each key does open and closed (Chromium on
-//! macOS; see the crate docs).
+//! (`type_ahead.cc`), what each key does open and closed (Chromium on
+//! macOS; see the crate docs), and where the open list goes (Chromium's
+//! popup placement, `picker_common.js`; U37c).
 
 use std::time::{Duration, Instant};
 
-use claudius_select::keys::{Answer, Core, Key, Outcome};
+use claudius_select::keys::{Answer, Core, Key, Outcome, page};
+use claudius_select::place::{layout_cap, place, room};
 use claudius_select::type_ahead::{TIMEOUT, TypeAhead};
 use claudius_select::{Ids, Spec};
+use gpui::{Bounds, Pixels, Size, point, px, size};
 
 const EVENTS: [&str; 7] = [
     "PreToolUse",
@@ -183,9 +186,227 @@ fn closed_keys_open_submit_or_go_to_the_page() {
         c.key(Key::Enter, t0, false, Some(1), &TYPES),
         answer(Answer::Submit)
     );
-    for k in [Key::Home, Key::End, Key::Escape, Key::Tab] {
+    for k in [
+        Key::Home,
+        Key::End,
+        Key::PageUp,
+        Key::PageDown,
+        Key::Escape,
+        Key::Tab,
+    ] {
         assert_eq!(c.key(k, t0, false, Some(1), &TYPES), ignored(), "{k:?}");
     }
+}
+
+// ---- PageUp / PageDown (U37c) ----------------------------------------------
+
+/// Blink's `NextSelectableOptionPageAway`: a page away, or the farthest
+/// option when a page would pass the end.
+#[test]
+fn open_page_keys_move_a_page_and_stop_at_the_ends() {
+    let t0 = Instant::now();
+    let labels: Vec<String> = (0..30).map(|i| format!("option {i}")).collect();
+    let mut c = Core {
+        page: 10,
+        ..Core::default()
+    };
+    c.opened(Some(3));
+    assert_eq!(c.key(Key::PageDown, t0, true, Some(3), &labels), handled());
+    assert_eq!(c.active, 13);
+    c.key(Key::PageDown, t0, true, Some(3), &labels);
+    assert_eq!(c.active, 23);
+    c.key(Key::PageDown, t0, true, Some(3), &labels);
+    assert_eq!(c.active, 29, "stops at the last");
+    c.key(Key::PageDown, t0, true, Some(3), &labels);
+    assert_eq!(c.active, 29);
+    assert_eq!(c.key(Key::PageUp, t0, true, Some(3), &labels), handled());
+    assert_eq!(c.active, 19);
+    c.key(Key::PageUp, t0, true, Some(3), &labels);
+    c.key(Key::PageUp, t0, true, Some(3), &labels);
+    assert_eq!(c.active, 0, "stops at the first");
+    // Moving doesn't pick: Enter does.
+    c.key(Key::PageDown, t0, true, Some(3), &labels);
+    assert_eq!(
+        c.key(Key::Enter, t0, true, Some(3), &labels),
+        answer(Answer::Pick(10))
+    );
+    // No page measured yet (the list not drawn): one option.
+    let mut c = Core::default();
+    c.opened(Some(3));
+    c.key(Key::PageDown, t0, true, Some(3), &labels);
+    assert_eq!(c.active, 4);
+    c.key(Key::PageUp, t0, true, Some(3), &labels);
+    c.key(Key::PageUp, t0, true, Some(3), &labels);
+    assert_eq!(c.active, 2);
+    // A short list: a page past the end is the last.
+    let mut c = Core {
+        page: 10,
+        ..Core::default()
+    };
+    c.opened(Some(1));
+    c.key(Key::PageDown, t0, true, Some(1), &TYPES);
+    assert_eq!(c.active, 3);
+}
+
+#[test]
+fn a_page_is_the_rows_the_list_shows_less_one() {
+    // 10 rows of 24 px: 9.
+    assert_eq!(page(240., 24.), 9);
+    // A list exactly n rows tall, give or take a rounding, shows n.
+    assert_eq!(page(239.8, 24.), 9);
+    // A row cut off at the bottom isn't shown.
+    assert_eq!(page(250., 24.), 9);
+    assert_eq!(page(263.9, 24.), 10);
+    // At least one: a list of one or two rows, or none drawn.
+    assert_eq!(page(48., 24.), 1);
+    assert_eq!(page(24., 24.), 1);
+    assert_eq!(page(10., 24.), 1);
+    assert_eq!(page(240., 0.), 1);
+    assert_eq!(page(0., 24.), 1);
+}
+
+// ---- placement (U37c) -------------------------------------------------------
+
+fn trigger(x: f32, y: f32, w: f32, hh: f32) -> Bounds<Pixels> {
+    Bounds::new(point(px(x), px(y)), size(px(w), px(hh)))
+}
+
+fn win(w: f32, hh: f32) -> Size<Pixels> {
+    size(px(w), px(hh))
+}
+
+const GAP: f32 = 4.;
+
+/// Chromium's `_adjustWindowRectVertically`: below when it fits.
+#[test]
+fn a_list_that_fits_below_goes_below_at_its_own_height() {
+    let t = trigger(20., 100., 240., 30.);
+    let p = place(t, size(px(240.), px(150.)), win(800., 600.), px(GAP));
+    assert!(!p.above);
+    assert_eq!(p.origin, point(px(20.), px(134.)));
+    assert_eq!(p.height, px(150.));
+    // Exactly the room below still fits.
+    let p = place(t, size(px(240.), px(466.)), win(800., 600.), px(GAP));
+    assert!(!p.above);
+    assert_eq!(p.height, px(466.));
+    // A pixel more doesn't fit, but there is less room above: still below,
+    // a pixel short.
+    let p = place(t, size(px(240.), px(467.)), win(800., 600.), px(GAP));
+    assert!(!p.above);
+    assert_eq!(p.height, px(466.));
+}
+
+/// The Schedule effort case: it doesn't fit below, there is more room
+/// above, so it goes above, its bottom a gap over the trigger's top.
+#[test]
+fn a_list_that_does_not_fit_below_goes_above_when_there_is_more_room() {
+    let t = trigger(1000., 720., 160., 34.);
+    let p = place(t, size(px(160.), px(166.)), win(1224., 790.), px(GAP));
+    assert!(p.above);
+    assert_eq!(p.height, px(166.));
+    assert_eq!(p.origin, point(px(1000.), px(720. - 4. - 166.)));
+    // Taller than the room above too: capped to it, at the window's top.
+    let p = place(t, size(px(160.), px(900.)), win(1224., 790.), px(GAP));
+    assert!(p.above);
+    assert_eq!(p.height, px(716.));
+    assert_eq!(p.origin.y, px(0.));
+}
+
+#[test]
+fn a_list_stays_below_capped_when_below_has_as_much_room_or_more() {
+    // Neither side fits; below has more: below, as tall as the room.
+    let t = trigger(0., 100., 200., 20.);
+    let p = place(t, size(px(200.), px(400.)), win(400., 300.), px(GAP));
+    assert!(!p.above);
+    assert_eq!(p.height, px(176.));
+    assert_eq!(p.origin.y, px(124.));
+    // The same room on both sides: below (`availableSpaceBelow <
+    // availableSpaceAbove` is strict).
+    let t = trigger(0., 140., 200., 20.);
+    let (above, below) = room(t, win(400., 300.), px(GAP));
+    assert_eq!((above, below), (px(136.), px(136.)));
+    let p = place(t, size(px(200.), px(200.)), win(400., 300.), px(GAP));
+    assert!(!p.above);
+    assert_eq!(p.height, px(136.));
+    // One pixel more above: above.
+    let t = trigger(0., 141., 200., 20.);
+    assert!(place(t, size(px(200.), px(200.)), win(400., 300.), px(GAP)).above);
+}
+
+#[test]
+fn the_room_is_inside_the_window() {
+    // A trigger scrolled half out at the top: no room above.
+    let t = trigger(0., -10., 200., 30.);
+    assert_eq!(room(t, win(400., 300.), px(GAP)), (px(0.), px(276.)));
+    // Below the window's bottom: no room below, all of it above.
+    let t = trigger(0., 320., 200., 30.);
+    assert_eq!(room(t, win(400., 300.), px(GAP)), (px(300.), px(0.)));
+    let p = place(t, size(px(200.), px(100.)), win(400., 300.), px(GAP));
+    assert!(p.above);
+    // Its place, a gap over the trigger, would be past the window's
+    // bottom: kept inside.
+    assert_eq!(p.origin.y, px(200.));
+    // Scrolled out at the top, the list below starts at the window's top.
+    let t = trigger(0., -100., 200., 30.);
+    let p = place(t, size(px(200.), px(100.)), win(400., 300.), px(GAP));
+    assert!(!p.above);
+    assert_eq!(p.origin.y, px(0.));
+}
+
+/// Chromium's `_adjustWindowRectHorizontally`: the trigger's left edge, or
+/// its right edge when the list runs off the right and that keeps it in.
+#[test]
+fn a_list_running_off_the_right_lines_up_with_the_triggers_right_edge() {
+    let list = size(px(160.), px(100.));
+    // Fits: the left edges line up.
+    let p = place(
+        trigger(300., 50., 100., 24.),
+        list,
+        win(500., 400.),
+        px(GAP),
+    );
+    assert_eq!(p.origin.x, px(300.));
+    // Runs off the right: the right edges line up.
+    let p = place(
+        trigger(380., 50., 100., 24.),
+        list,
+        win(500., 400.),
+        px(GAP),
+    );
+    assert_eq!(p.origin.x, px(320.));
+    // Right-aligned it would run off the left: neither; kept inside the
+    // window on the right (`anchored()`'s snap).
+    let p = place(trigger(30., 50., 20., 24.), list, win(170., 400.), px(GAP));
+    assert_eq!(p.origin.x, px(10.));
+    // Wider than the window: at its left edge.
+    let p = place(trigger(10., 50., 100., 24.), list, win(120., 400.), px(GAP));
+    assert_eq!(p.origin.x, px(0.));
+}
+
+/// One layout is enough: laid out at [`layout_cap`], the list fits as it is
+/// on whichever side `place` picks.
+#[test]
+fn a_list_laid_out_at_the_cap_fits_on_the_side_place_picks() {
+    let w = win(400., 300.);
+    for top in (-40..=340).step_by(5) {
+        let t = trigger(10., top as f32, 120., 28.);
+        for natural in (0..=600).step_by(7) {
+            let natural = px(natural as f32);
+            let cap = layout_cap(t, w, px(GAP), px(280.));
+            let laid_out = natural.min(cap);
+            let p = place(t, size(px(160.), laid_out), w, px(GAP));
+            assert_eq!(p.height, laid_out, "top {top}, natural {natural:?}");
+            assert!(p.origin.y >= px(0.), "top {top}, natural {natural:?}");
+            assert!(
+                p.origin.y + p.height <= w.height,
+                "top {top}, natural {natural:?}"
+            );
+        }
+    }
+    // The cap is the list's max, or the larger room when that is less.
+    let t = trigger(0., 200., 100., 20.);
+    assert_eq!(layout_cap(t, w, px(GAP), px(280.)), px(196.));
+    assert_eq!(layout_cap(t, w, px(GAP), px(150.)), px(150.));
 }
 
 #[test]

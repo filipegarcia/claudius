@@ -38,6 +38,7 @@ use crate::events::{
     select_replay_window, should_buffer_event,
 };
 use crate::jsonl_watch::{self, Fired, JsonlWatch};
+use crate::model_recognition::{self, JsObject};
 use crate::permission_mode_record::permission_mode_record;
 use crate::prompt_events;
 use crate::queue_db::{self, ImageInput, NewQueued, QueuedRow};
@@ -1489,6 +1490,38 @@ pub struct SetPermissionModeResult {
 pub struct PermissionModeRefusal {
     pub requested: String,
     pub reason: String,
+}
+
+/// What `setModel` resolves to on success: `{ok: true, model}`, plus
+/// `{unrecognizedModelWarning, unrecognizedModelWarningId}` when the switch
+/// warned (CC 2.1.316).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelSwitched {
+    pub model: Option<String>,
+    pub warning: Option<UnrecognizedModelWarning>,
+}
+
+/// CC 2.1.316's unknown-model warning ([`model_recognition`]) and the id
+/// minted for it (`randomUUID()`), the same on the `model_changed`
+/// broadcast.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnrecognizedModelWarning {
+    pub text: String,
+    pub id: String,
+}
+
+/// Why `setModel` didn't switch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SetModelError {
+    /// `{ok: false, error, model}`: the engine refused the switch; `model`
+    /// is the one still in use. The route answers 409.
+    Refused {
+        error: String,
+        model: Option<String>,
+    },
+    /// A throw out of `setModel` (after the engine took the switch, before
+    /// the broadcast); the route answers Next's empty 500.
+    Thrown(String),
 }
 
 impl SetPermissionModeResult {
@@ -4293,12 +4326,15 @@ impl Session {
         &self,
         model: Option<String>,
         source: &str,
-    ) -> Result<Option<String>, (String, Option<String>)> {
+    ) -> Result<ModelSwitched, SetModelError> {
         let previous = self.model();
         if let Some(h) = self.handle()
             && let Err(e) = h.set_model(model.as_deref()).await
         {
-            return Err((e.to_string(), previous));
+            return Err(SetModelError::Refused {
+                error: e.to_string(),
+                model: previous,
+            });
         }
         let title = self.with(|st| {
             st.model = model.clone();
@@ -4346,6 +4382,25 @@ impl Session {
             }
             None => None,
         };
+        // CC 2.1.316: a chat-command switch to an id the engine won't
+        // recognize warns (`unrecognizedModelWarningFor`, same catalog as
+        // above), with one id on both the broadcast and the reply so the
+        // client shows it at most once. Its throw (a `null` settings file, a
+        // malformed catalog row) rejects `setModel` before the broadcast.
+        let warning = if source == "chat_command" {
+            let env = match &self.opts.runtime.env_override {
+                Some(env) => JsObject::from_env(env.clone()),
+                None => JsObject::process_env(),
+            };
+            model_recognition::warning_for_cwd(&self.cwd, model.as_deref(), models.as_ref(), env)
+                .map_err(|e| SetModelError::Thrown(e.to_string()))?
+        } else {
+            None
+        }
+        .map(|text| UnrecognizedModelWarning {
+            text,
+            id: uuid::Uuid::new_v4().to_string(),
+        });
         // TS's `model: undefined` (a reset to the default) is left out.
         let mut ev = json!({"type": "model_changed"});
         if let Some(m) = &model {
@@ -4357,6 +4412,10 @@ impl Session {
         }
         if let Some(o) = off {
             ev["autoModeOffFor"] = json!(o);
+        }
+        if let Some(w) = &warning {
+            ev["unrecognizedModelWarning"] = json!(w.text);
+            ev["unrecognizedModelWarningId"] = json!(w.id);
         }
         self.broadcast(ev);
         // Auto-disable the advisor on any model change: not every model pairs
@@ -4376,7 +4435,7 @@ impl Session {
             }
             self.broadcast(ev);
         }
-        Ok(model)
+        Ok(ModelSwitched { model, warning })
     }
 
     /// `setAdvisorModel` — mid-session apply via the flag-settings layer.
