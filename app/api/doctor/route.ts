@@ -18,6 +18,7 @@ import {
 } from "@/lib/server/prompt-audit";
 import { configFileChecks, listConfigFileProblems, telemetryEnv } from "@/lib/server/config-file-problems";
 import { macosDoctorChecks } from "@/lib/server/doctor-macos";
+import { sandboxDoctorChecks } from "@/lib/server/doctor-sandbox";
 import { configDirTilde } from "@/lib/server/claude-config-dir";
 import { getActiveProfile } from "@/lib/server/accounts-store";
 
@@ -507,6 +508,11 @@ export async function GET() {
 
   // CC 2.1.352 parity — see `lib/server/doctor-macos.ts`.
   checks.push(...(await macosP));
+
+  // CC 2.1.353 parity — Windows-style sandbox paths in your own settings and
+  // a managed `sandbox.enabled: false` overriding your own `true` (macOS and
+  // Linux). See `lib/server/doctor-sandbox.ts`.
+  checks.push(...(await sandboxDoctorChecks()));
 
   // Checked-in CLAUDE.md files that have grown large enough to be worth
   // trimming (CC 2.1.206 parity — see `claudeMdSizeChecks` above).
