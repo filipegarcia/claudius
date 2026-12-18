@@ -531,6 +531,29 @@ impl HtmlPreview {
         let layout = self.tables.get(n).cloned().unwrap_or_default();
         let scale = self.scale.get();
         let (width, min) = table_width(t, &layout, scale);
+        // Its border box holds the outer halves of its collapsed lines,
+        // split on the device's pixels (U08k12); the layer draws them.
+        let rim = table_borders(&t.style, scale);
+        let edge = rim[1] + rim[3];
+        // Columns are measured in Chromium's 1/64 px `LayoutUnit` (U08k17),
+        // while GPUI's `to_taffy` snaps `px(...)` to the nearest device px:
+        // ceil each column's box width to a device px so a single line that
+        // fits by a fraction never wraps.
+        let min_dp = layout
+            .cols
+            .iter()
+            .map(|c| ceil_dp(c.min, scale))
+            .sum::<f32>()
+            + edge;
+        let width_dp = match width {
+            PxSize::Px(_) if t.style.width == PxSize::Auto => {
+                let cols: f32 = layout.cols.iter().map(|c| ceil_dp(c.max, scale)).sum();
+                PxSize::Px((cols + edge).max(min_dp))
+            }
+            PxSize::Px(w) => PxSize::Px(ceil_dp(w, scale).max(min_dp)),
+            PxSize::Pct(p) => PxSize::Pct(p),
+            PxSize::Auto => PxSize::Auto,
+        };
         // Each cell's border box as laid out this frame, in row order, for
         // the collapsed borders' layer (U08k8).
         let slots: Vec<usize> = t
@@ -593,14 +616,11 @@ impl HtmlPreview {
                 }
             })
             .collect();
-        // Its border box holds the outer halves of its collapsed lines,
-        // split on the device's pixels (U08k12); the layer draws them.
-        let rim = table_borders(&t.style, scale);
         let mut el = self.extent.listen(apply_box(div(), &t.style, border));
         {
             let s = el.style();
-            s.size.width = length(width);
-            s.min_size.width = Some(Length::Definite(px(min).into()));
+            s.size.width = length(width_dp);
+            s.min_size.width = Some(Length::Definite(px(min_dp.max(min)).into()));
             if t.style.width == PxSize::Auto {
                 // As wide as its content, never wider than its line.
                 s.max_size.width = Some(Length::Definite(relative(1.0)));
@@ -659,11 +679,29 @@ impl HtmlPreview {
             ] {
                 *m = Some(Length::Definite(px(0.).into()));
             }
-            s.flex_basis = Some(length(f.basis).unwrap_or(Length::Auto));
+            let scale = self.scale.get();
+            let basis = match f.basis {
+                PxSize::Px(_) => {
+                    let cols = l
+                        .cols
+                        .get(c.col..(c.col + c.colspan).min(l.cols.len()))
+                        .unwrap_or(&[]);
+                    PxSize::Px(cols.iter().map(|col| ceil_dp(col.max, scale)).sum())
+                }
+                other => other,
+            };
+            let min_w: f32 = l
+                .cols
+                .get(c.col..(c.col + c.colspan).min(l.cols.len()))
+                .unwrap_or(&[])
+                .iter()
+                .map(|col| ceil_dp(col.min, scale))
+                .sum();
+            s.flex_basis = Some(length(basis).unwrap_or(Length::Auto));
             s.flex_grow = Some(f.grow);
             // The flex algorithm shrinks in proportion to `shrink` times
             // the content-box basis: make that what the cell can give up.
-            let inner = match f.basis {
+            let inner = match basis {
                 PxSize::Px(b) => {
                     b - w[1]
                         - w[3]
@@ -676,7 +714,7 @@ impl HtmlPreview {
                 _ => 0.0,
             };
             s.flex_shrink = Some(if inner > 0.0 { f.give / inner } else { 0.0 });
-            s.min_size.width = Some(Length::Definite(px(f.min).into()));
+            s.min_size.width = Some(Length::Definite(px(min_w).into()));
             // `vertical-align: middle` (the row groups' UA default, which
             // cells inherit).
             s.justify_content = Some(JustifyContent::Center);
@@ -2156,6 +2194,20 @@ fn gpui_format(f: image::ImageFormat) -> ImageFormat {
         image::ImageFormat::WebP => ImageFormat::Webp,
         image::ImageFormat::Bmp => ImageFormat::Bmp,
         _ => ImageFormat::Png,
+    }
+}
+
+/// Round `v` up to a whole device pixel at `scale` device px per CSS px
+/// so GPUI's `round_to_device_pixel` never shrinks a measured cell box below
+/// its content (U08k17).
+fn ceil_dp(v: f32, scale: f32) -> f32 {
+    if !v.is_finite() || v <= 0.0 {
+        return 0.0;
+    }
+    if scale > 0.0 {
+        (v * scale).ceil() / scale
+    } else {
+        v.ceil()
     }
 }
 

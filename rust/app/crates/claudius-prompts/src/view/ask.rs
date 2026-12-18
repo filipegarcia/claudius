@@ -13,6 +13,7 @@ use gpui_kit::{
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role, tab_leaves};
 use claudius_gpui_theme::density;
+use claudius_gpui_theme::tab_text::tab_text;
 use claudius_gpui_theme::thin_scroll::thin_scroll;
 use claudius_theme::chat::ChatSize;
 
@@ -820,7 +821,7 @@ impl AskView {
                                                             .debug_selector(move || {
                                                                 format!("ask-preview-text-line-{i}")
                                                             })
-                                                            .child(l.to_owned())
+                                                            .child(tab_text(l.to_owned()))
                                                     })
                                                     .collect::<Vec<_>>(),
                                             ),

@@ -53,6 +53,7 @@ use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role as AxRole};
 use claudius_client::{DisplayBlock, Role};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::clamp::{Drawn, clamped_text, wrapped_text};
+use claudius_gpui_theme::tab_text::{TabText, tab_text};
 use claudius_gpui_theme::thin_scroll::{thin_scroll, thin_scroll_y};
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons};
 use claudius_theme::chat::ChatSize;
@@ -2491,7 +2492,8 @@ impl TranscriptView {
             Fold::Folded { hidden_bytes, .. } => Some(format!("Show more ({})", kb(*hidden_bytes))),
         };
         let md = if too_deep {
-            let styled = self.find_styled_text(uuid, &shown, row_occ);
+            let highlights = self.find_pre_wrap_highlights(uuid, &shown, row_occ);
+            let styled = tab_text(shown.to_string()).with_highlights(highlights);
             let el = plain_fallback(styled, text, c);
             self.with_a11y(&format!("plain:{key}"), &shown, Shown::TooDeep, el)
         } else {
@@ -3416,7 +3418,7 @@ pub fn kb(bytes: usize) -> String {
 
 /// `PlainMarkdownFallback` (`Markdown.tsx:389-398`) with the depth note
 /// (`:514-519`): the raw text, `whitespace-pre-wrap`, and an italic note.
-fn plain_fallback(text: StyledText, text_px: f32, c: &Colors) -> AnyElement {
+fn plain_fallback(text: TabText, text_px: f32, c: &Colors) -> AnyElement {
     div()
         .debug_selector(|| "markdown-plain-fallback".into())
         .flex()

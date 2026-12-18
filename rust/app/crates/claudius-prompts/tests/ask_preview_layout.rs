@@ -537,7 +537,7 @@ fn a_styled_table_lays_out_its_cells_with_padding_and_borders() {
         bounds(cx, "ask-preview-cell-5"),
     );
     let ratio = b.size.width / a.size.width;
-    assert!((ratio - 3.0).abs() < 0.15, "{ratio}: {a:?} {b:?}");
+    assert!((ratio - 3.0).abs() < 0.02, "{ratio}: {a:?} {b:?}");
     assert!(close(a.size.width + b.size.width, t1.size.width));
 }
 
@@ -646,8 +646,8 @@ fn at_1x_an_odd_collapsed_line_gives_its_extra_px_to_the_side_after_it() {
         bounds(cx, "ask-preview-box-0"),
     );
     assert_at(d0.origin.x - c0.origin.x, 1.5 + 15.);
-    // `ab` (15.94 px) + 30 + half of 2 + half of 3: 48.44, a 49 px column.
-    assert_at(bounds(cx, "ask-preview-cell-2").size.width, 49.);
+    // `ab` (15.94 px) + 30 + half of 2 + half of 3: 48.44, a 48.5 px column at 2x (U08k17).
+    assert_at(bounds(cx, "ask-preview-cell-2").size.width, 48.5);
     cx.simulate_scale_factor_change(1.0);
     settle(cx);
     // At 1x its lines take 1 (after the 2 px line) and 1 (before the 3 px
@@ -687,6 +687,68 @@ fn at_1x_an_odd_collapsed_line_gives_its_extra_px_to_the_side_after_it() {
     // One line each.
     assert_at(d0.size.height, 20.);
     assert_at(d1.size.height, 20.);
+}
+
+/// U08k17: fractional 1/64 px column measurements keep a `width: 100%`
+/// table's column distribution accurate without 0.5 px whole-px-ceil drift,
+/// align `colspan` cells and collapsed borders cleanly with their spanned
+/// columns, and keep single-line fractional cells unwrapped at both 2x and 1x.
+#[test]
+fn fractional_table_columns_preserve_100pct_distribution_and_colspan_alignment() {
+    let mut app = app();
+    let (_view, cx) = open(
+        &mut app,
+        &[concat!(
+            "<table style=\"width:100%\"><tr><td>aaaa</td><td>aaaaaaaaaaaa</td></tr></table>",
+            "<table style=\"margin-top:8px;border:1px solid #c33\">",
+            "<tr><td colspan=\"2\" style=\"padding:4px 8px;border:3px solid #c33\">span across two</td></tr>",
+            "<tr><td style=\"padding:4px 8px;border:3px solid #c33\">auto width</td>",
+            "<td style=\"padding:4px 8px;border:3px solid #c33\">shrinks to its text</td></tr>",
+            "</table>",
+        )],
+    );
+    // `width: 100%` table: 1 : 3 distribution within 0.5 px (1 device px at 2x).
+    let t0 = bounds(cx, "ask-preview-table-0");
+    let (c0, c1) = (
+        bounds(cx, "ask-preview-cell-0"),
+        bounds(cx, "ask-preview-cell-1"),
+    );
+    let expected_c0 = f32::from(t0.size.width) * 0.25;
+    assert!(
+        (f32::from(c0.size.width) - expected_c0).abs() <= 0.5,
+        "c0={c0:?}, expected~{expected_c0} in t0={t0:?}"
+    );
+    assert!(close(c0.size.width + c1.size.width, t0.size.width));
+
+    // Spanning cell aligns with the two columns underneath and neither
+    // single-line cell wraps at 2x or 1x.
+    for scale in [2.0_f32, 1.0_f32] {
+        if (scale - 1.0).abs() < 0.01 {
+            cx.simulate_scale_factor_change(1.0);
+            settle(cx);
+        }
+        let t1 = bounds(cx, "ask-preview-table-1");
+        let layer = bounds(cx, "ask-preview-table-1-borders");
+        let span = bounds(cx, "ask-preview-cell-2");
+        let left = bounds(cx, "ask-preview-cell-3");
+        let right = bounds(cx, "ask-preview-cell-4");
+        assert!(close(layer.origin.x, t1.origin.x) && close(layer.size.width, t1.size.width));
+        assert!(close(span.origin.x, left.origin.x), "scale={scale}");
+        assert!(
+            close(
+                span.origin.x + span.size.width,
+                right.origin.x + right.size.width
+            ),
+            "scale={scale}: span={span:?}, right={right:?}"
+        );
+        assert!(
+            close(left.origin.x + left.size.width, right.origin.x),
+            "scale={scale}"
+        );
+        // Single-line cells: 20 px text + 8 px vertical padding + 3 px borders = 31 px.
+        assert_at(left.size.height, 31.);
+        assert_at(right.size.height, 31.);
+    }
 }
 
 /// Lists (U08m): preflight's `ul` / `ol` have no bullets or indent, so the

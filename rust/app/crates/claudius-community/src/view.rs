@@ -47,6 +47,7 @@ use claudius_a11y::{
     A11yExt as _, A11yExtra, FocusScroll as _, Live, Pressable as _, Ring, Role, scroll,
 };
 use claudius_dialog::{Ids, PageDialog, Spec};
+use claudius_gpui_theme::tab_text::tab_text;
 use claudius_gpui_theme::tracking::{TRACKING_WIDER, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
@@ -2627,7 +2628,7 @@ fn message_body(id: &str, body: &str, c: &Colors, cx: &mut Context<CommunityScre
     );
     if !segments.iter().any(|s| matches!(s, Segment::Url(_))) {
         return root
-            .when(!body.is_empty(), |d| d.child(body.to_owned()))
+            .when(!body.is_empty(), |d| d.child(tab_text(body.to_owned())))
             .into_any_element();
     }
     let mut lines: Vec<Vec<Segment>> = vec![Vec::new()];
@@ -2668,13 +2669,13 @@ fn message_body(id: &str, body: &str, c: &Colors, cx: &mut Context<CommunityScre
                     Segment::Text(t) | Segment::Url(t) => t,
                 })
                 .collect();
-            return div().child(text).into_any_element();
+            return div().child(tab_text(text)).into_any_element();
         }
         let mut row = div().flex().flex_wrap();
         for seg in line {
             match seg {
                 Segment::Text(t) => {
-                    row = row.child(div().max_w_full().child(t));
+                    row = row.child(div().max_w_full().child(tab_text(t)));
                 }
                 Segment::Url(u) => {
                     let link_id = format!("community-message-link-{id}-{link_index}");

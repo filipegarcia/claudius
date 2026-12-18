@@ -25,6 +25,7 @@ use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Role, area_handle};
 use claudius_context_menu::MenuKeys as _;
+use claudius_gpui_theme::tab_text::tab_text;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -1583,7 +1584,7 @@ impl FilesScreen {
                 .font_family(fonts::MONO)
                 .text_size(px(12.))
                 .line_height(px(20.))
-                .child(self.page.draft.clone())
+                .child(tab_text(self.page.draft.clone()))
                 .into_any_element(),
         };
         div()

@@ -72,6 +72,7 @@ mod compact;
 
 use std::sync::Arc;
 
+use claudius_gpui_theme::tab_text::tab_text;
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
@@ -994,7 +995,7 @@ fn danger(selector: String, text: &'static str, enabled: bool) -> Stateful<Div> 
 
 /// Plain text in a monospace block (`<pre … whitespace-pre-wrap>`).
 fn pre_text(selector: String, text: String, c: &Colors) -> Div {
-    pre_box(selector, c).child(text)
+    pre_box(selector, c).child(tab_text(text))
 }
 
 /// [`pre_text`]'s block, empty.
@@ -2252,7 +2253,7 @@ impl MemoryScreen {
                         // The text in a box of its own: a GPUI scroll area
                         // measures its children's boxes (gpui-pre `div.rs`
                         // ~2035-2062), and a test reads where it went.
-                        .child(tag("auto-edit-raw-text").child(e.raw.clone())),
+                        .child(tag("auto-edit-raw-text").child(tab_text(e.raw.clone()))),
                 );
         }
         let read_only = |text: String, mono: bool, selector: String| {

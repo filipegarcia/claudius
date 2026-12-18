@@ -256,12 +256,19 @@ pub fn measure_table(t: &TableNode, m: Measure, scale: f32) -> TableLayout {
         }
     }
     for c in &mut cols {
-        // Whole pixels, rounded up: the layout snaps boxes to pixels, and
-        // a line that fits by a fraction mustn't wrap.
-        c.min = c.min.ceil();
-        c.max = c.max.max(c.min).ceil();
+        // Chromium's `LayoutUnit` (1/64 px), rounded up (U08k17).
+        c.min = layout_unit_ceil(c.min);
+        c.max = layout_unit_ceil(c.max.max(c.min));
     }
     TableLayout { cols }
+}
+
+/// Chromium's `LayoutUnit::FromFloatCeil`: 1/64 px, rounded up (U08k17).
+pub fn layout_unit_ceil(v: f32) -> f32 {
+    if !v.is_finite() || v <= 0.0 {
+        return 0.0;
+    }
+    (v * 64.0).ceil() / 64.0
 }
 
 /// A node's (min-content, max-content) width, margins included, at
@@ -564,7 +571,73 @@ mod tests {
             "<table><tr><td style=\"border-left:2px solid red;border-right:3px solid red\">abc</td></tr></table>",
         );
         assert_eq!(measure_table(&t, &seven, 1.0).cols[0].max, 21.0 + 1.0 + 1.0);
-        assert_eq!(measure_table(&t, &seven, 2.0).cols[0].max, 24.0);
+        assert_eq!(measure_table(&t, &seven, 2.0).cols[0].max, 21.0 + 1.0 + 1.5);
+    }
+
+    /// U08k17: column widths round up to Chromium's `LayoutUnit` (1/64 px)
+    /// rather than whole CSS pixels, avoiding up to 1 px bloat per column.
+    #[test]
+    fn columns_round_up_to_layout_unit_64ths_not_whole_px() {
+        assert_eq!(layout_unit_ceil(0.0), 0.0);
+        assert_eq!(layout_unit_ceil(-1.0), 0.0);
+        assert_eq!(layout_unit_ceil(15.9375), 15.9375);
+        assert_eq!(layout_unit_ceil(15.93), 15.9375);
+        assert_eq!(layout_unit_ceil(7.1), (7.1_f32 * 64.0).ceil() / 64.0);
+
+        let frac = |s: &str, _: &Run| s.chars().count() as f32 * 7.1;
+        let t = first_table("<table><tr><td>a</td><td>ab</td><td>abc</td></tr></table>");
+        let l = measure_table(&t, &frac, 2.0);
+        let expected = [
+            layout_unit_ceil(7.1),
+            layout_unit_ceil(14.2),
+            layout_unit_ceil(21.3),
+        ];
+        assert_eq!(l.cols.iter().map(|c| c.max).collect::<Vec<_>>(), expected);
+        // Whole-px ceil would bloat this 3-column table to 8 + 15 + 22 = 45 px;
+        // 1/64 px stays within 3/64 px of the exact sum (42.6 px).
+        let total = l.max();
+        assert!((total - 42.6).abs() < 3.0 / 64.0, "total={total}");
+        assert_eq!(table_width(&t, &l, 2.0), (PxSize::Px(total), total));
+    }
+
+    /// U08k17: a `width: 100%` table's `flex_grow` ratios stay in 1/64 px,
+    /// avoiding the ~0.5 px column drift from whole-px ceiling.
+    #[test]
+    fn full_width_table_flex_grow_keeps_exact_fractional_ratios() {
+        let frac = |s: &str, _: &Run| s.chars().count() as f32 * 7.78;
+        let t = first_table(
+            "<table style=\"width:100%\"><tr><td>aaaa</td><td>aaaaaaaaaaaa</td></tr></table>",
+        );
+        let l = measure_table(&t, &frac, 2.0);
+        let f0 = cell_flex(&l, 0, 1);
+        let f1 = cell_flex(&l, 1, 1);
+        // 4 * 7.78 = 31.12 -> 31.125; 12 * 7.78 = 93.36 -> 93.375: exact 1 : 3.
+        assert_eq!(f0.grow, 31.125);
+        assert_eq!(f1.grow, 93.375);
+        assert_eq!(f1.grow / f0.grow, 3.0);
+    }
+
+    /// U08k17: a spanning cell distributes missing width in 1/64 px without
+    /// accumulating whole-px rounding per spanned column.
+    #[test]
+    fn spanning_cells_distribute_in_fractional_layout_units() {
+        let frac = |s: &str, _: &Run| s.chars().count() as f32 * 7.1;
+        let t = first_table(
+            "<table><tr><td colspan=\"2\" style=\"border:3px solid red\">abcdefghij</td></tr>\
+             <tr><td style=\"border:3px solid red\">a</td><td style=\"border:3px solid red\">abc</td></tr></table>",
+        );
+        let l = measure_table(&t, &frac, 2.0);
+        // Span needs 71.0 + 3.0 = 74.0; single cols have 7.1 + 3.0 = 10.1 and
+        // 21.3 + 3.0 = 24.3 (sum 34.4), so 39.6 is split in proportion 10.1 : 24.3.
+        let span = cell_flex(&l, 0, 2);
+        let PxSize::Px(span_basis) = span.basis else {
+            panic!("expected px basis");
+        };
+        assert_eq!(span_basis, l.cols[0].max + l.cols[1].max);
+        assert!(
+            (span_basis - 74.0).abs() <= 2.0 / 64.0,
+            "span_basis={span_basis}"
+        );
     }
 
     /// U08k15: a column no cell starts in (one only spanning cells cross:

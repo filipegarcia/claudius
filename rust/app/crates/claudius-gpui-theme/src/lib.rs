@@ -18,8 +18,8 @@
 //!   ligatures off with [`fonts::code_style`].
 //! - What GPUI's styles lack, for every page: [`motion`] (`animate-pulse`),
 //!   [`tracking`] (`letter-spacing`, `tracking-wide`), [`resize`]
-//!   (`resize-y`'s corner) and [`clamp`] (`line-clamp-N` with Chromium's
-//!   last line).
+//!   (`resize-y`'s corner), [`clamp`] (`line-clamp-N` with Chromium's
+//!   last line) and [`tab_text`] (`tab-size: 8` for `pre` / `pre-wrap`).
 
 pub mod clamp;
 pub mod code;
@@ -29,6 +29,7 @@ pub mod fonts;
 pub mod icons;
 pub mod motion;
 pub mod resize;
+pub mod tab_text;
 pub mod thin_scroll;
 pub mod tracking;
 
