@@ -120,15 +120,27 @@ impl Shell {
             == Some(session_id)
     }
 
+    /// Marks `session_id` read in the active workspace's notification center
+    /// (`notifications.markSessionRead(id)`). The center's cheap exit makes it
+    /// a no-op when the session has nothing to clear.
+    pub(crate) fn mark_session_read(&mut self, session_id: &str, cx: &mut Context<Self>) {
+        if let Some(c) = self.notifications.center.clone() {
+            c.update(cx, |c, cx| c.mark_session_read(session_id, cx));
+            // If this session's tab is also dropped before the next frame
+            // (e.g. `clear_confirmed`), don't let `sync`'s closed-tab diff
+            // fire a duplicate `mark_session_read` before the counts update
+            // arrives.
+            self.notifications.seen.tabs.retain(|t| t != session_id);
+        }
+    }
+
     /// A click on the tab already on screen (U15a3): `onSelect`'s
     /// `markSessionRead(id)` (ChatSurface.tsx:2366-2373, from the tab's
     /// button, SessionTabs.tsx:770-777). The center's cheap exit makes it
     /// nothing when the session has nothing to clear. A click that switches
     /// is read by [`sync`] when the session on screen changes.
     pub(crate) fn mark_tab_read(&mut self, session_id: &str, cx: &mut Context<Self>) {
-        if let Some(c) = self.notifications.center.clone() {
-            c.update(cx, |c, cx| c.mark_session_read(session_id, cx));
-        }
+        self.mark_session_read(session_id, cx);
     }
 
     fn on_center_event(&mut self, ev: &CenterEvent, cx: &mut Context<Self>) {

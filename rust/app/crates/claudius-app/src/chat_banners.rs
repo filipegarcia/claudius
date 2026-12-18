@@ -428,10 +428,10 @@ impl Shell {
     }
 
     /// Clear, confirmed: the composer's `createNewSession()` (its new
-    /// session remembers this one), then this session's tab goes without
-    /// binding a neighbour; the new session binds (and joins the strip)
-    /// when the chat makes it. (`notifications.markSessionRead(oldId)` is
-    /// U15's.)
+    /// session remembers this one), then marks the previous session read
+    /// (`notifications.markSessionRead(oldId)`, ChatSurface.tsx:2509, U15a2)
+    /// and drops its tab without binding a neighbour; the new session binds
+    /// (and joins the strip) when the chat makes it.
     pub fn clear_confirmed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(composer) = self.composer() else {
             return;
@@ -439,6 +439,7 @@ impl Shell {
         let old = composer.read(cx).model().session_id().map(str::to_owned);
         composer.update(cx, |c, cx| c.clear_session(window, cx));
         if let Some(old) = old {
+            self.mark_session_read(&old, cx);
             let effects = self.state.drop_tab(&old);
             self.run(effects, cx);
         }

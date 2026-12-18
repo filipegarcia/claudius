@@ -32,6 +32,8 @@ use claudius_client::state::ChatState;
 use claudius_composer::fixture::FixtureComposer;
 use claudius_composer::{ComposerTarget, SessionCall};
 use claudius_gpui_theme::ThemeName;
+use claudius_notifications::NotificationsData;
+use claudius_notifications::fixture::{Call as NotificationCall, FixtureNotificationsData, row};
 use futures::channel::{mpsc, oneshot};
 use gpui::{
     Bounds, Entity, Focusable as _, Modifiers, Pixels, TestAppContext, TestDispatcher,
@@ -612,6 +614,105 @@ fn the_header_clear_asks_first_then_replaces_the_tab() {
     assert_eq!(
         composer_on(&shell, cx),
         (Some("fresh-2".into()), Some("fresh-1".into()))
+    );
+}
+
+#[test]
+fn the_header_clear_marks_the_previous_session_read() {
+    let mut app = app();
+    let (shell, _src, _target, cx) = open_clearing(&mut app);
+    let ws = workspace(&shell, cx);
+    let old = bound_tab(&shell, cx);
+
+    let fixture = FixtureNotificationsData::new(vec![]);
+    let data: Arc<dyn NotificationsData> = Arc::new(fixture.clone());
+    shell.update(cx, |s, cx| s.set_notifications_data(data, cx));
+    settle(cx);
+
+    let session_reads = |fixture: &FixtureNotificationsData| -> Vec<(String, String)> {
+        fixture
+            .calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                NotificationCall::MarkSession { workspace, session } => Some((workspace, session)),
+                _ => None,
+            })
+            .collect()
+    };
+    let unread_for = |shell: &Entity<Shell>, cx: &mut VisualTestContext, sid: &str| -> u32 {
+        cx.read(|cx| {
+            shell
+                .read(cx)
+                .notification_center()
+                .and_then(|c| c.read(cx).unread().per_session(&ws).get(sid).copied())
+                .unwrap_or(0)
+        })
+    };
+
+    // An unread notification arrives on the active session.
+    fixture.push(row(
+        "n1",
+        &ws,
+        Some(&old),
+        "session_idle",
+        "Claude finished a turn",
+        None,
+        1.,
+    ));
+    settle(cx);
+    assert_eq!(unread_for(&shell, cx, &old), 1);
+    assert_eq!(session_reads(&fixture), vec![]);
+
+    // Cancel on the confirmation prompt: nothing marked read.
+    shell.update_in(cx, |s, window, cx| s.clear_session(window, cx));
+    settle(cx);
+    cx.simulate_prompt_answer("Cancel");
+    settle(cx);
+    assert_eq!(unread_for(&shell, cx, &old), 1);
+    assert_eq!(session_reads(&fixture), vec![]);
+
+    // Confirmed clear: `clear_confirmed` marks `old` read immediately (even
+    // before the next frame's `notifications::sync` sees the tab dropped).
+    shell.update_in(cx, |s, window, cx| s.clear_session(window, cx));
+    settle(cx);
+    cx.simulate_prompt_answer("OK");
+    cx.run_until_parked();
+    assert_eq!(
+        session_reads(&fixture),
+        vec![(ws.clone(), old.clone())],
+        "mark_session_read fires inside clear_confirmed"
+    );
+    settle(cx);
+    assert_eq!(unread_for(&shell, cx, &old), 0);
+    assert_eq!(session_reads(&fixture), vec![(ws.clone(), old.clone())]);
+
+    // Immediate clear (no messages, no prompt): also marks the previous
+    // session read and clears its unread count.
+    chat_binds(&shell, cx, &ws, "fresh-1");
+    fixture.push(row(
+        "n2",
+        &ws,
+        Some("fresh-1"),
+        "session_idle",
+        "Claude finished a turn",
+        None,
+        2.,
+    ));
+    settle(cx);
+    assert_eq!(unread_for(&shell, cx, "fresh-1"), 1);
+
+    shell.update_in(cx, |s, window, cx| s.clear_session(window, cx));
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(
+        session_reads(&fixture),
+        vec![(ws.clone(), old.clone()), (ws.clone(), "fresh-1".into())],
+        "immediate clear marks the previous session read before the next frame"
+    );
+    settle(cx);
+    assert_eq!(unread_for(&shell, cx, "fresh-1"), 0);
+    assert_eq!(
+        session_reads(&fixture),
+        vec![(ws, old), (workspace(&shell, cx), "fresh-1".into())]
     );
 }
 
