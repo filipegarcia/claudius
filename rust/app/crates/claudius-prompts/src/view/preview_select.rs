@@ -51,6 +51,16 @@ pub struct SelectDoc {
 }
 
 impl SelectDoc {
+    #[cfg(test)]
+    pub(super) fn empty() -> SelectDoc {
+        SelectDoc {
+            handles: Vec::new(),
+            copies: Vec::new(),
+            base: 0,
+            _refresh: Vec::new(),
+        }
+    }
+
     /// `count` participants; a selection change redraws the window (a drag
     /// moves it without a frame of its own).
     pub fn new(count: usize, window: &mut Window, cx: &mut App) -> SelectDoc {

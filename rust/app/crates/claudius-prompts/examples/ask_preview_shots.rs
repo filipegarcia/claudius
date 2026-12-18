@@ -79,7 +79,7 @@ mod shots {
             let canvas = self
                 .preview
                 .as_ref()
-                .map(|p| p.element(&self.colors))
+                .map(|p| p.element(&self.colors, window))
                 .unwrap_or_else(|| div().into_any_element());
             div()
                 .size_full()

@@ -24,7 +24,7 @@
 //! images) are freed from the window's atlas and gpui's asset cache when
 //! the preview changes.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -92,8 +92,9 @@ pub struct HtmlPreview {
     extent: ExtentProbe,
     /// The texts the last frame drew, in order (for the baseline tests).
     texts: RefCell<Vec<(SharedString, TextLayout)>>,
-    /// The window's device scale at build (gpui snaps line heights to it).
-    scale: f32,
+    /// The window's device scale on the last render/sync (gpui snaps line
+    /// heights to it, U08u).
+    scale: Cell<f32>,
     builds: usize,
 }
 
@@ -103,7 +104,7 @@ impl FontMetrics for HtmlPreview {
     }
 
     fn scale(&self) -> f32 {
-        self.scale
+        self.scale.get()
     }
 }
 
@@ -152,7 +153,8 @@ impl HtmlPreview {
     /// (the TS memoizes the content the same way). The old images leave
     /// the atlas and the asset cache.
     pub fn sync(slot: &mut Option<HtmlPreview>, raw: &str, window: &mut Window, cx: &mut App) {
-        if slot.as_ref().is_some_and(|p| p.raw == raw) {
+        if let Some(p) = slot.as_ref().filter(|p| p.raw == raw) {
+            p.scale.set(window.scale_factor());
             return;
         }
         let tree = build(&sanitize(raw));
@@ -293,7 +295,7 @@ impl HtmlPreview {
             nowrap,
             extent: old_extent,
             texts: RefCell::default(),
-            scale,
+            scale: Cell::new(scale),
             builds,
         });
     }
@@ -351,7 +353,7 @@ impl HtmlPreview {
 
     /// `v` px of line height as gpui draws text at it.
     fn snap(&self, v: f32) -> f32 {
-        snap_line(v, self.scale)
+        snap_line(v, self.scale.get())
     }
 
     fn width(&self, spec: FontSpec, text: &str) -> f32 {
@@ -400,8 +402,17 @@ impl HtmlPreview {
         self.builds
     }
 
-    /// The light box with the rendered preview.
-    pub fn element(&self, c: &Colors) -> AnyElement {
+    /// The light box with the rendered preview, snapped to `window`'s current
+    /// device scale (U08u).
+    pub fn element(&self, c: &Colors, window: &Window) -> AnyElement {
+        self.element_at_scale(c, window.scale_factor())
+    }
+
+    /// [`Self::element`] at an explicit device `scale`: updates the cached
+    /// scale so line-height snapping and marker geometry follow display
+    /// changes on the next frame without re-running [`Self::sync`].
+    fn element_at_scale(&self, c: &Colors, scale: f32) -> AnyElement {
+        self.scale.set(scale);
         self.texts.borrow_mut().clear();
         let mut cur = Cursor {
             accent: Some(c.accent),
@@ -662,6 +673,12 @@ impl HtmlPreview {
     /// first line; a counter's text ending at the content box's left edge,
     /// a symbol `ascent·2/3 + 8` px left of it, drawn as Skia's shape.
     fn outside_marker(&self, b: &BoxNode, m: &Marker, n: usize) -> AnyElement {
+        self.outside_marker_div(b, m)
+            .debug_selector(move || format!("ask-preview-marker-{n}"))
+            .into_any_element()
+    }
+
+    fn outside_marker_div(&self, b: &BoxNode, m: &Marker) -> Div {
         let st = &b.style;
         let spec = FontSpec::of_run(&m.style);
         let (a, d) = self.metric(spec);
@@ -680,7 +697,7 @@ impl HtmlPreview {
             Px::Px(v) => v,
             Px::Pct(_) => 0.0,
         };
-        let el = match m.symbol {
+        match m.symbol {
             Some(sym) => {
                 let r = symbol_rect(a, sym);
                 symbol_shape(sym, color(m.style.color), r.size)
@@ -704,9 +721,7 @@ impl HtmlPreview {
                     .text_size(px(spec.size))
                     .child(text)
             }
-        };
-        el.debug_selector(move || format!("ask-preview-marker-{n}"))
-            .into_any_element()
+        }
     }
 
     /// An inside symbol marker (U08q): an inline box of Chromium's symbol
@@ -1895,6 +1910,75 @@ mod tests {
                 .tag_value_list()
                 .iter()
                 .any(|(t, _)| t == "tnum")
+        );
+    }
+
+    #[test]
+    fn scale_change_recomputes_line_snapping_and_marker_geometry_without_sync() {
+        let html = r#"<ol style="list-style-type:decimal; line-height:15.5px"><li>item</li></ol>
+                      <ul style="list-style-type:disc; line-height:16.6px"><li>dot</li></ul>"#;
+        let preview = HtmlPreview {
+            raw: html.to_owned(),
+            tree: build(&sanitize(html)),
+            svgs: Vec::new(),
+            images: Vec::new(),
+            tables: Vec::new(),
+            select: SelectDoc::empty(),
+            metrics: Vec::new(),
+            widths: Vec::new(),
+            nowrap: Vec::new(),
+            extent: ExtentProbe::default(),
+            texts: RefCell::default(),
+            scale: Cell::new(1.0),
+            builds: 1,
+        };
+        let colors = Colors::of(claudius_gpui_theme::ThemeName::Light);
+
+        let Node::Box(ol) = &preview.tree.children[0] else {
+            panic!("expected <ol>");
+        };
+        let Node::Box(ol_li) = &ol.children[0] else {
+            panic!("expected <ol> <li>");
+        };
+        let Node::Para(ol_para) = &ol_li.children[0] else {
+            panic!("expected <ol> <li> paragraph");
+        };
+        let counter_marker = ol_li.marker.as_ref().expect("outside counter marker");
+
+        let Node::Box(ul) = &preview.tree.children[1] else {
+            panic!("expected <ul>");
+        };
+        let Node::Box(ul_li) = &ul.children[0] else {
+            panic!("expected <ul> <li>");
+        };
+        let symbol_marker = ul_li.marker.as_ref().expect("outside symbol marker");
+
+        // Initial render at 1x scale: 15.5 snaps to 15.0, 16.6 snaps to 17.0.
+        let _ = preview.element_at_scale(&colors, 1.0);
+        assert_eq!(preview.scale(), 1.0);
+        assert_eq!(preview.builds(), 1);
+        assert_eq!(para_first_line(ol_para, &preview).height, 15.0);
+        let mut counter_1x = preview.outside_marker_div(ol_li, counter_marker);
+        assert_eq!(counter_1x.style().text.line_height, Some(px(15.0).into()));
+        let mut sym_1x = preview.outside_marker_div(ul_li, symbol_marker);
+        assert_eq!(
+            sym_1x.style().inset.top,
+            Some(Length::Definite(px(8.0).into()))
+        );
+
+        // Moving to a 2x display updates snapping and marker geometry on the
+        // next render without calling `sync` again: 15.5 stays 15.5, 16.6
+        // snaps to 16.5 (moving the symbol marker's top from 8px to 7px).
+        let _ = preview.element_at_scale(&colors, 2.0);
+        assert_eq!(preview.scale(), 2.0);
+        assert_eq!(preview.builds(), 1);
+        assert_eq!(para_first_line(ol_para, &preview).height, 15.5);
+        let mut counter_2x = preview.outside_marker_div(ol_li, counter_marker);
+        assert_eq!(counter_2x.style().text.line_height, Some(px(15.5).into()));
+        let mut sym_2x = preview.outside_marker_div(ul_li, symbol_marker);
+        assert_eq!(
+            sym_2x.style().inset.top,
+            Some(Length::Definite(px(7.0).into()))
         );
     }
 }

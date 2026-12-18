@@ -704,35 +704,77 @@ pub fn atom_depth(n: &Node, m: Metrics) -> f32 {
     }
 }
 
-/// How far above `n`'s border-box bottom its last line box's baseline is;
-/// `None` when its last in-flow child has no line.
+/// How far above `n`'s border-box bottom its last baseline is; `None` when
+/// its last in-flow child has no baseline, it is an empty flex container,
+/// or `overflow` clips it.
 pub fn last_depth(n: &Node, m: Metrics) -> Option<f32> {
     match n {
         Node::Para(p) => Some(para_last_depth(p, m)),
         Node::Box(b) => {
-            // A flex row's last baseline isn't its last child's.
-            if b.style.display.is_flex()
-                && matches!(
-                    b.style.direction,
-                    crate::preview_css::Direction::Row | crate::preview_css::Direction::RowReverse
-                )
-            {
+            if b.style.overflow_hidden {
                 return None;
             }
+            if b.style.display.is_flex() {
+                return flex_last_depth(b, m);
+            }
             let child = b.children.last()?;
-            let below = match style_of(child).map(|s| s.margin[2]) {
-                Some(PxSize::Px(v)) => v,
-                _ => 0.0,
-            };
-            let st = &b.style;
-            let pad = match st.padding[2] {
-                Px::Px(v) => v,
-                Px::Pct(_) => 0.0,
-            };
-            Some(last_depth(child, m)? + below + pad + st.border_width[2])
+            Some(last_depth(child, m)? + child_margin_bottom(child) + box_bottom_inset(&b.style))
         }
         Node::Svg(_) | Node::Image(_) | Node::Table(_) => None,
     }
+}
+
+/// CSS Flexbox §8.5: a flex container's last baseline above its border-box
+/// bottom (`None` when empty or clipped by `overflow`).
+fn flex_last_depth(b: &BoxNode, m: Metrics) -> Option<f32> {
+    use crate::preview_css::{Align, Direction};
+
+    if b.style.overflow_hidden || b.children.is_empty() {
+        return None;
+    }
+    let inset = box_bottom_inset(&b.style);
+    // When the chosen flex item has no baseline parallel to the container's
+    // axis, CSS Flexbox §8.5 synthesizes one from its border edge (0.0).
+    let item_depth = |c: &Node| last_depth(c, m).unwrap_or(0.0) + child_margin_bottom(c);
+    let inner = match b.style.direction {
+        Direction::Row | Direction::RowReverse => {
+            // Single-line row with baseline-aligned items: shared alignment
+            // baseline of those items (CSS Flexbox §8.5 step 1).
+            let aligned = (!b.style.wrap)
+                .then(|| {
+                    b.children
+                        .iter()
+                        .filter(|c| {
+                            style_of(c)
+                                .and_then(|s| s.align_self)
+                                .or(b.style.align_items)
+                                == Some(Align::Baseline)
+                        })
+                        .map(item_depth)
+                        .reduce(f32::max)
+                })
+                .flatten();
+            aligned.unwrap_or_else(|| item_depth(b.children.last().expect("non-empty")))
+        }
+        Direction::Column => item_depth(b.children.last().expect("non-empty")),
+        Direction::ColumnReverse => item_depth(b.children.first().expect("non-empty")),
+    };
+    Some(inner + inset)
+}
+
+fn child_margin_bottom(n: &Node) -> f32 {
+    match style_of(n).map(|s| s.margin[2]) {
+        Some(PxSize::Px(v)) => v,
+        _ => 0.0,
+    }
+}
+
+fn box_bottom_inset(st: &Computed) -> f32 {
+    let pad = match st.padding[2] {
+        Px::Px(v) => v,
+        Px::Pct(_) => 0.0,
+    };
+    pad + st.border_width[2]
 }
 
 /// A paragraph's last line's baseline above its bottom: a simple one's from
@@ -3194,9 +3236,115 @@ mod tests {
             "{}",
             atom_depth(&a[0], &m)
         );
-        // A flex row has no last line for this rule: its margin edge.
+        // CSS Flexbox §8.5 (U08s): an inline-block whose last in-flow child
+        // is a flex container sits on that flex container's last baseline.
         let t = tree(
             r#"<p><span style="display:inline-block"><span style="display:flex">e</span></span></p>"#,
+        );
+        assert!(
+            close(atom_depth(&atoms(&t)[0], &m), 5.8),
+            "{}",
+            atom_depth(&atoms(&t)[0], &m)
+        );
+    }
+
+    #[test]
+    fn inline_block_baseline_uses_last_flex_child_baseline() {
+        let m = Fake(1.0);
+
+        // Row flex container with multiple text items, padding, border, margin:
+        // uses the last flex item's baseline (28 px -> 40 tall, 28.4 above -> 11.6 below).
+        let t = tree(concat!(
+            r#"<p><span style="display:inline-block;padding-bottom:3px;margin-bottom:2px">"#,
+            r#"<span style="display:flex;padding-bottom:4px;border-bottom:1px solid #000;margin-bottom:5px">"#,
+            r#"<span>a</span><span style="font-size:28px;margin-bottom:6px">B</span>"#,
+            r#"</span></span></p>"#
+        ));
+        assert!(
+            close(
+                atom_depth(&atoms(&t)[0], &m),
+                11.6 + 6.0 + 4.0 + 1.0 + 5.0 + 3.0 + 2.0
+            ),
+            "{}",
+            atom_depth(&atoms(&t)[0], &m)
+        );
+
+        // Single-line row with align-items: baseline: shared baseline of the
+        // baseline-aligned items (even when the taller item comes first).
+        let t = tree(concat!(
+            r#"<p><span style="display:inline-block">"#,
+            r#"<span style="display:flex;align-items:baseline">"#,
+            r#"<span style="font-size:28px">B</span><span>a</span>"#,
+            r#"</span></span></p>"#
+        ));
+        assert!(
+            close(atom_depth(&atoms(&t)[0], &m), 11.6),
+            "{}",
+            atom_depth(&atoms(&t)[0], &m)
+        );
+
+        // Column flex container: last child's baseline.
+        let t = tree(concat!(
+            r#"<p><span style="display:inline-block">"#,
+            r#"<span style="display:flex;flex-direction:column;padding-bottom:4px">"#,
+            r#"<span>a</span><span style="font-size:28px">B</span>"#,
+            r#"</span></span></p>"#
+        ));
+        assert!(
+            close(atom_depth(&atoms(&t)[0], &m), 11.6 + 4.0),
+            "{}",
+            atom_depth(&atoms(&t)[0], &m)
+        );
+
+        // Column-reverse flex container: bottom-most item is the first child.
+        let t = tree(concat!(
+            r#"<p><span style="display:inline-block">"#,
+            r#"<span style="display:flex;flex-direction:column-reverse;padding-bottom:4px">"#,
+            r#"<span>a</span><span style="font-size:28px">B</span>"#,
+            r#"</span></span></p>"#
+        ));
+        assert!(
+            close(atom_depth(&atoms(&t)[0], &m), 5.8 + 4.0),
+            "{}",
+            atom_depth(&atoms(&t)[0], &m)
+        );
+
+        // Recursively nested block -> flex -> flex.
+        let t = tree(concat!(
+            r#"<p><span style="display:inline-block">"#,
+            r#"<span style="display:block;padding-bottom:2px">"#,
+            r#"<span style="display:flex;padding-bottom:3px">"#,
+            r#"<span style="display:flex;padding-bottom:4px">e</span>"#,
+            r#"</span></span></span></p>"#
+        ));
+        assert!(
+            close(atom_depth(&atoms(&t)[0], &m), 5.8 + 4.0 + 3.0 + 2.0),
+            "{}",
+            atom_depth(&atoms(&t)[0], &m)
+        );
+
+        // Flex item with no baseline: synthesized from the item's bottom border edge.
+        let t = tree(concat!(
+            r#"<p><span style="display:inline-block">"#,
+            r#"<span style="display:flex;padding-bottom:4px">"#,
+            r#"<span style="width:10px;height:10px"></span>"#,
+            r#"</span></span></p>"#
+        ));
+        assert!(
+            close(atom_depth(&atoms(&t)[0], &m), 4.0),
+            "{}",
+            atom_depth(&atoms(&t)[0], &m)
+        );
+
+        // Empty flex container has no baseline: falls back to bottom margin edge.
+        let t = tree(
+            r#"<p><span style="display:inline-block;padding-bottom:4px"><span style="display:flex"></span></span></p>"#,
+        );
+        assert_eq!(atom_depth(&atoms(&t)[0], &m), 0.0);
+
+        // Flex container with overflow: hidden clips its baseline: falls back to bottom margin edge.
+        let t = tree(
+            r#"<p><span style="display:inline-block;padding-bottom:4px"><span style="display:flex;overflow:hidden">e</span></span></p>"#,
         );
         assert_eq!(atom_depth(&atoms(&t)[0], &m), 0.0);
     }

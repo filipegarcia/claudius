@@ -705,7 +705,7 @@ impl AskView {
             .child(list)
     }
 
-    fn right(&self, pane: RightPane) -> Option<AnyElement> {
+    fn right(&self, pane: RightPane, window: &Window) -> Option<AnyElement> {
         let c = self.colors;
         match pane {
             RightPane::Empty => None,
@@ -761,7 +761,7 @@ impl AskView {
                     // Rendered natively on the TS's light box (U08b);
                     // `sync_preview` parsed it before this frame.
                     PreviewContent::Html(_) => match &self.html_preview {
-                        Some(p) => p.element(&c),
+                        Some(p) => p.element(&c, window),
                         None => div().into_any_element(),
                     },
                     // Plain text (`<pre class="whitespace-pre overflow-x-auto ...">`,
@@ -968,7 +968,7 @@ impl Render for AskView {
                     .min_h_0()
                     .flex_1()
                     .child(self.options(&q, pane, cx))
-                    .children(self.right(pane)),
+                    .children(self.right(pane, window)),
             )
             .child(self.footer(cx));
 
