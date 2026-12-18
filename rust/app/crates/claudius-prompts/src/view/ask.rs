@@ -56,11 +56,13 @@ pub struct AskView {
     html_preview: Option<HtmlPreview>,
     /// The preview pane's scroll, both axes (U08p).
     preview_scroll: ScrollHandle,
-    /// The card's focus (U08e): where the TS's option buttons hold it. A
-    /// press anywhere on the card takes it (Chromium focuses a clicked
-    /// button), and the resurrected modal takes it when it opens (its
-    /// first option's `focus()`, AskUserQuestionPrompt.tsx:183). While the
-    /// card has it, a paste goes into "Other" (`onPaste`).
+    /// The card's focus (U08e): a press on the card background takes it,
+    /// while a press on a pressable option focuses that option (inside the
+    /// card, since U22l — matching Chromium focusing a clicked button), and
+    /// the resurrected modal takes it when it opens (its first option's
+    /// `focus()`, AskUserQuestionPrompt.tsx:183). While focus is on the
+    /// card or any non-field control inside it, a paste goes into "Other"
+    /// (`onPaste`).
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -264,7 +266,8 @@ impl AskView {
     /// (AskUserQuestionPrompt.tsx:321): it hears a paste whose target is
     /// inside the card, and returns for a field's own (:134). Here the
     /// card's key listener sees Cmd+V (Ctrl+V off macOS, the inputs'
-    /// binding) only while the card itself has focus: a focused field
+    /// binding) while focus is on the card or a descendant control inside
+    /// it (such as a focused option button since U22l): a focused field
     /// inside it (the "Other" box) takes its `Paste` binding first. The
     /// key goes on to the window's listeners: the browser's paste is an
     /// event of its own, and the keydown still bubbles.
