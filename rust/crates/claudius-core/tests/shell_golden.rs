@@ -134,3 +134,28 @@ async fn a_dropped_call_still_times_out() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
+
+/// Regression test for I41: when the parent ignores `SIGHUP` (e.g. launched
+/// under `nohup` or a background gate runner), the child shell still receives
+/// `SIGHUP` with `SIG_DFL` disposition, matching Node's `child_process.spawn`.
+#[tokio::test]
+async fn resets_ignored_sighup_in_child() {
+    struct RestoreSighup(libc::sighandler_t);
+    impl Drop for RestoreSighup {
+        fn drop(&mut self) {
+            // SAFETY: restoring the process's previous SIGHUP disposition.
+            unsafe {
+                libc::signal(libc::SIGHUP, self.0);
+            }
+        }
+    }
+    // SAFETY: temporarily ignoring SIGHUP and restoring on drop.
+    let prev = unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };
+    let _guard = RestoreSighup(prev);
+
+    let res = exec_shell_command(None, "kill -HUP $$", &ShellOpts::default())
+        .await
+        .expect("spawn bash");
+    assert_eq!(res.exit_code, -1);
+    assert_eq!(res.signal, Some("SIGHUP"));
+}

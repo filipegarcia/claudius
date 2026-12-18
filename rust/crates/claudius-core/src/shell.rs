@@ -264,11 +264,12 @@ pub async fn exec_shell_command(
     // this a fork (see `prepare_fork`).
     claudius_agent::prepare_fork();
     #[cfg(unix)]
-    // SAFETY: setsid, fcntl and close are async-signal-safe and touch no
-    // Rust state.
+    // SAFETY: setsid, signal, sigemptyset, sigprocmask, fcntl and close are
+    // async-signal-safe and touch no Rust state.
     unsafe {
         cmd.pre_exec(|| {
             libc::setsid();
+            reset_signals();
             // Possibly long-lived: drop descriptors leaked by a concurrent
             // spawn (see `close_leaked_fds`).
             claudius_agent::close_leaked_fds()
@@ -305,6 +306,34 @@ pub async fn exec_shell_command(
     ))
     .await
     .map_err(|e| e.to_string())
+}
+
+/// Reset signal dispositions to `SIG_DFL` and unblock all signals in the
+/// forked child before `exec`, matching libuv's `uv__process_child_init` /
+/// `POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK`.
+///
+/// POSIX preserves `SIG_IGN` across `exec`, so without this a parent launched
+/// under `nohup` or a background runner with `SIGHUP` ignored causes child
+/// shells to ignore `SIGHUP` (e.g. `kill -HUP $$` exits 0 instead of dying on
+/// `SIGHUP`), unlike Node's `child_process.spawn`.
+#[cfg(unix)]
+unsafe fn reset_signals() {
+    for sig in 1..32 {
+        if sig == libc::SIGKILL || sig == libc::SIGSTOP {
+            continue;
+        }
+        // SAFETY: async-signal-safe; called in the child between fork and exec.
+        unsafe {
+            libc::signal(sig, libc::SIG_DFL);
+        }
+    }
+    let mut set = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+    // SAFETY: sigemptyset initializes `set`, and sigprocmask is async-signal-safe.
+    unsafe {
+        if libc::sigemptyset(set.as_mut_ptr()) == 0 {
+            libc::sigprocmask(libc::SIG_SETMASK, set.as_ptr(), std::ptr::null_mut());
+        }
+    }
 }
 
 /// The child's stdio as Node sets it up for `stdio: "pipe"`: on Unix each
