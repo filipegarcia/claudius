@@ -487,13 +487,15 @@ pub struct TranscriptView {
     /// Whether U27's session-backed row actions (Restore files, Rewind
     /// here) are active (false on a resting tab, U23d).
     row_actions_enabled: bool,
-    /// The Restore files dialog's focus (the clicked button's, in the TS).
-    dialog_focus: FocusHandle,
     on_row_action: Option<RowActionHandler>,
     /// Every row action so far (the tests read them).
     row_actions: Vec<RowAction>,
     /// Monotonic token for [`Self::pending_center`].
     center_gen: u64,
+    /// Whether a live `AskUserQuestion` waits (`!state.pending_asks.is_empty()`):
+    /// switches the jump pill to "Answer question" / "Jump to pending question"
+    /// (`MessageList.tsx:765-777`, U22e3).
+    pending_ask: bool,
     /// Task card awaiting prepaint bounds so it can be centered (U28a1).
     pending_center: Option<PendingCenter>,
     _listen: Task<()>,
@@ -529,10 +531,6 @@ impl TranscriptView {
             let Some(view) = weak.upgrade() else { return };
             if view.read(cx).lightbox_closes_on(&ev.keystroke.key, window) {
                 view.update(cx, |v, cx| v.close_lightbox(cx));
-                cx.stop_propagation();
-            } else if view.read(cx).restore_closes_on(&ev.keystroke.key, window) {
-                // RewindFilesButton's window `keydown` (CC 2.1.326).
-                view.update(cx, |v, cx| v.close_restore(cx));
                 cx.stop_propagation();
             }
         });
@@ -590,10 +588,10 @@ impl TranscriptView {
             spin: Default::default(),
             acts: Default::default(),
             row_actions_enabled: true,
-            dialog_focus: cx.focus_handle(),
             on_row_action: None,
             row_actions: Vec::new(),
             center_gen: 0,
+            pending_ask: false,
             pending_center: None,
             _listen: listen,
             _escape: escape,
@@ -1202,20 +1200,21 @@ impl TranscriptView {
     /// doesn't fold under the reader when it finishes ("Show less" folds
     /// it).
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        let (tips, session) = self.refresh_rows(cx);
+        let (tips, redraw) = self.refresh_rows(cx);
         self.drop_gone_actions();
         self.sync_spinner(tips, cx);
-        if session {
+        if redraw {
             cx.notify();
         }
     }
 
-    /// [`Self::refresh`]'s rows; whether the spinner's inputs and the
-    /// session id moved (U27: read with the rows, drawn by the view).
+    /// [`Self::refresh`]'s rows; whether the spinner's inputs and any
+    /// view-only state (the session id, `pending_ask`) moved (U27, U22e3).
     fn refresh_rows(&mut self, cx: &mut Context<Self>) -> (bool, bool) {
         let mut updated = None;
         let mut seen = None;
-        let (mut tips, mut session) = (false, false);
+        let (mut tips, mut redraw) = (false, false);
+        let mut pending_ask = false;
         let (builder, opts, transcript) = (&mut self.builder, &mut self.opts, &mut self.transcript);
         let (spin, acts) = (&mut self.spin, &mut self.acts);
         let since = self.seen;
@@ -1223,7 +1222,8 @@ impl TranscriptView {
             .read_since(&self.session_id, since, &mut |state, rev, changed| {
                 seen = Some(rev);
                 tips |= spin.observe(state);
-                session |= acts.observe(&state.session_id);
+                redraw |= acts.observe(&state.session_id);
+                pending_ask = !state.pending_asks.is_empty();
                 // Only the changed messages can have started streaming or a
                 // live card (U05d: a delta doesn't walk the transcript).
                 let scan = changed.messages(state.messages.len());
@@ -1259,6 +1259,10 @@ impl TranscriptView {
         // Not found (no read): the next read starts over.
         self.seen = seen;
         self.rebuilds += 1;
+        if self.pending_ask != pending_ask {
+            self.pending_ask = pending_ask;
+            redraw = true;
+        }
         let old = match updated {
             // Only these rows changed, each in place under its key: no row
             // moved, so the pin and the lightbox (by uuid) hold (a prompt
@@ -1279,7 +1283,7 @@ impl TranscriptView {
                     }
                     cx.notify();
                 }
-                return (tips, session);
+                return (tips, redraw);
             }
             // Rows spliced in or out (U05w: an append, pills, the working
             // row) and replaced in place; the pin, the lightbox, the
@@ -1302,7 +1306,7 @@ impl TranscriptView {
                     self.list.remeasure_items(r..r + 1);
                 }
                 self.after_change(cx);
-                return (tips, session);
+                return (tips, redraw);
             }
             Some(Updated::Built(old)) => old,
             None => std::mem::replace(
@@ -1317,7 +1321,7 @@ impl TranscriptView {
         };
         self.splice(&old.rows);
         self.after_change(cx);
-        (tips, session)
+        (tips, redraw)
     }
 
     /// After the rows moved: the lightbox closes when its prompt left, the
@@ -2951,6 +2955,12 @@ impl Render for TranscriptView {
                     .child(gpui_kit::component::scroll::Scrollbar::vertical(&self.list)),
             )
             .when(show_jump, |d| {
+                let pending_ask = self.pending_ask;
+                let text = if pending_ask {
+                    "Answer question"
+                } else {
+                    "Jump to latest"
+                };
                 d.child(
                     div()
                         .absolute()
@@ -2962,30 +2972,51 @@ impl Render for TranscriptView {
                         .child(
                             text_px(div(), 11., 16.)
                                 .id("jump-to-latest")
-                                // MessageList.tsx:761-765.
+                                // MessageList.tsx:761-783 (U22e, U22e3).
                                 // Opaque (the accent), so the toolkit's outer
                                 // ring shows as a ring.
                                 .pressable(
                                     AxRole::Button,
-                                    "Jump to latest",
+                                    if pending_ask {
+                                        "Jump to pending question"
+                                    } else {
+                                        "Jump to latest"
+                                    },
                                     Ring::from(c.accent).outer(),
                                 )
+                                .on_click(cx.listener(|this, _, _, cx| this.jump_to_latest(cx)))
                                 .debug_selector(|| "jump-to-latest".into())
                                 .flex()
                                 .items_center()
                                 .gap(px(4.))
                                 .rounded_full()
                                 .border_1()
-                                .border_color(h(c.border))
+                                .border_color(h(if pending_ask { c.accent } else { c.border }))
                                 .bg(h(c.accent))
                                 .px(px(12.))
                                 .py(px(4.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(h(step("white")))
+                                .hover(|s| s.opacity(0.9))
                                 .cursor_pointer()
-                                .children(icon("ChevronDown", 12., h(step("white"))))
-                                .child("Jump to latest")
-                                .on_click(cx.listener(|this, _, _, cx| this.jump_to_latest(cx)))
+                                .map(|d| {
+                                    if pending_ask {
+                                        let dot =
+                                            div().size(px(6.)).rounded_full().bg(h(step("white")));
+                                        d.child(card_view::pulsing(
+                                            dot,
+                                            "pulse-jump-pending-ask".into(),
+                                            "jump-to-latest-pulse",
+                                        ))
+                                    } else {
+                                        d.children(icon("ChevronDown", 12., h(step("white"))))
+                                    }
+                                })
+                                .child(
+                                    div()
+                                        .debug_selector(move || format!("jump-to-latest: {text}"))
+                                        .child(text),
+                                )
                                 .a11y(),
                         ),
                 )

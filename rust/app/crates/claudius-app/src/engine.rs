@@ -16,8 +16,9 @@
 //!   `true`, `yes`, `on`). The server runs it by default; two schedulers on
 //!   one `jobs.json` (the desktop app's and this one) would run every job
 //!   twice, so the app opts in.
-//! - Dev routes, the Next proxy (`/api/**` the server doesn't port answers
-//!   404 here), the listener and `preview_server::reserve_port`.
+//! - **Dev routes**, unless [`EngineOptions::dev_routes`] is set (for tests).
+//! - The Next proxy (`/api/**` the server doesn't port answers 404 here),
+//!   the listener and `preview_server::reserve_port`.
 //!
 //! [`Backend::Remote`] talks to a running server over HTTP instead
 //! (`CLAUDIUS_APP_REMOTE=http://host:port`). That server checks no token,
@@ -49,6 +50,11 @@ pub struct EngineOptions {
     pub env_override: Option<HashMap<String, String>>,
     /// Run scheduled jobs here.
     pub scheduler: bool,
+    /// Enable the server's dev-only `dev-*` routes (`dev-broadcast`,
+    /// `dev-reap`, `dev-inject-denial`, `notifications/dev-emit`). Off by
+    /// default; tests opt in so flows can POST `dev-broadcast` through the
+    /// in-process engine instead of calling `Session::broadcast` directly.
+    pub dev_routes: bool,
 }
 
 impl EngineOptions {
@@ -62,6 +68,7 @@ impl EngineOptions {
             claude_bin: resolve_claude_bin(env_bin.as_deref(), exe.as_deref()),
             env_override: None,
             scheduler: scheduler_opt_in(std::env::var("CLAUDIUS_APP_SCHEDULER").ok().as_deref()),
+            dev_routes: false,
         }
     }
 }
@@ -136,7 +143,7 @@ impl Engine {
             }
         }
         Engine {
-            state: AppState::new(mgr, None, false),
+            state: AppState::new(mgr, None, opts.dev_routes),
             scheduler: opts.scheduler,
         }
     }
@@ -371,5 +378,52 @@ mod tests {
         assert_eq!(version_line("0.3.327", None), "claudius-app 0.3.327");
         assert_eq!(version_line("0.3.327", Some("")), "claudius-app 0.3.327");
         assert_eq!(version_line("0.3.327", Some("4")), "claudius-app 0.3.327.4");
+    }
+
+    #[test]
+    fn dev_routes_are_off_by_default_and_opt_in_on_the_in_process_engine() {
+        use std::sync::Arc;
+
+        use claudius_transport::{CookieJar, Request};
+        use serde_json::{Value, json};
+
+        use super::{Backend, EngineOptions};
+
+        assert!(!EngineOptions::default().dev_routes);
+        assert!(!EngineOptions::from_env().dev_routes);
+
+        let body = json!({"event": {"type": "sdk"}}).to_string();
+
+        // Default (dev_routes: false) refuses with the dev-only 404 before
+        // touching the session manager.
+        let off = Backend::in_process(EngineOptions::default()).unwrap();
+        let t_off = off.transport(Arc::new(CookieJar::new()));
+        let res_off = off
+            .handle()
+            .block_on(t_off.fetch(Request::post("/api/sessions/missing/dev-broadcast").json(&body)))
+            .unwrap();
+        assert_eq!(res_off.status, 404);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&res_off.body).unwrap(),
+            json!({"error": "dev-only endpoint"})
+        );
+
+        // Opt-in (dev_routes: true) passes the dev gate and reaches the
+        // session lookup.
+        let on = Backend::in_process(EngineOptions {
+            dev_routes: true,
+            ..EngineOptions::default()
+        })
+        .unwrap();
+        let t_on = on.transport(Arc::new(CookieJar::new()));
+        let res_on = on
+            .handle()
+            .block_on(t_on.fetch(Request::post("/api/sessions/missing/dev-broadcast").json(&body)))
+            .unwrap();
+        assert_eq!(res_on.status, 404);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&res_on.body).unwrap(),
+            json!({"error": "session not bound"})
+        );
     }
 }

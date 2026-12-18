@@ -103,6 +103,7 @@ pub fn world_env(
             claude_bin: Some(claude_bin),
             env_override: Some(env),
             scheduler: false,
+            dev_routes: true,
         })
         .unwrap(),
     );
@@ -146,6 +147,27 @@ impl World {
             .block_on(async move { t.fetch(Request::post(url).json(body)).await })
             .unwrap();
         assert_eq!(res.status, 200, "{}", res.text());
+    }
+
+    /// `POST /api/sessions/<id>/dev-broadcast` with `{ "event": event }`
+    /// through the in-process engine's dev route (U21f3). Returns the JSON
+    /// response body.
+    pub fn dev_broadcast(
+        &self,
+        ws: &str,
+        sid: &str,
+        event: serde_json::Value,
+    ) -> serde_json::Value {
+        let t = self.data.page(ws);
+        let url = format!("/api/sessions/{sid}/dev-broadcast");
+        let body = json!({ "event": event }).to_string();
+        let res = self
+            .backend
+            .handle()
+            .block_on(async move { t.fetch(Request::post(url).json(body)).await })
+            .unwrap();
+        assert_eq!(res.status, 200, "{}", res.text());
+        serde_json::from_slice(&res.body).unwrap()
     }
 
     /// The control requests the CLIs got so far, one JSON line each.

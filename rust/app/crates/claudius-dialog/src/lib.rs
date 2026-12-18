@@ -40,13 +40,14 @@ use std::rc::Rc;
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_gpui_theme::{ThemeName, fonts, hsla};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, FocusHandle, Focusable as _,
-    Global, Hsla, InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent,
-    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, StyleRefinement,
-    Styled, Window, deferred, div, px,
+    AnchoredPositionMode, AnyElement, App, AppContext as _, Context, Div, ElementId, Entity,
+    FocusHandle, Focusable as _, Global, Hsla, InteractiveElement as _, IntoElement, KeyBinding,
+    KeyDownEvent, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, Window, anchored, deferred, div, point, px,
 };
 
 gpui_kit::actions!(page_dialog, [Cancel, Confirm, FocusNext, FocusPrev]);
@@ -54,14 +55,18 @@ gpui_kit::actions!(page_dialog, [Cancel, Confirm, FocusNext, FocusPrev]);
 /// The dialog's key context.
 pub const CONTEXT: &str = "PageDialog";
 
+/// The custom-body modal dialog's key context (U27b): Escape closes, Tab /
+/// Shift-Tab stay inside the modal, and Enter is left to the focused button.
+pub const MODAL_CONTEXT: &str = "ModalDialog";
+
 /// Whether [`bind`] ran in this app.
 struct Bound;
 
 impl Global for Bound {}
 
-/// Escape, Enter, Tab and Shift-Tab in the dialog. [`sync`] calls it when a
-/// dialog opens, so neither the app nor a page has to; binding twice is a
-/// no-op.
+/// Escape, Enter, Tab and Shift-Tab in the dialog. [`sync`] and [`sync_modal`]
+/// call it when a dialog opens, so neither the app nor a page has to; binding
+/// twice is a no-op.
 pub fn bind(cx: &mut App) {
     if cx.has_global::<Bound>() {
         return;
@@ -72,6 +77,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("enter", Confirm, Some(CONTEXT)),
         KeyBinding::new("tab", FocusNext, Some(CONTEXT)),
         KeyBinding::new("shift-tab", FocusPrev, Some(CONTEXT)),
+        KeyBinding::new("escape", Cancel, Some(MODAL_CONTEXT)),
+        KeyBinding::new("tab", FocusNext, Some(MODAL_CONTEXT)),
+        KeyBinding::new("shift-tab", FocusPrev, Some(MODAL_CONTEXT)),
     ]);
 }
 
@@ -509,6 +517,9 @@ impl PageDialog {
 /// The page's answer handler, shared by every way the dialog closes.
 type OnAnswer<V> = Rc<dyn Fn(&mut V, Answer, &mut Window, &mut Context<V>)>;
 
+/// The modal's close handler, shared by Escape and backdrop click.
+type OnClose<V> = Rc<dyn Fn(&mut V, &mut Window, &mut Context<V>)>;
+
 /// Open, replace or close `slot`'s dialog to match `want` (the model's
 /// pending dialog), moving the focus in or back. A page calls it at the top
 /// of `render`. A dialog that replaces another (a prompt's alert) keeps the
@@ -529,6 +540,229 @@ pub fn sync(slot: &mut Option<PageDialog>, want: Option<Spec>, window: &mut Wind
                 None => window.focused(cx),
             };
             *slot = Some(PageDialog::open(want, restore, window, cx));
+        }
+    }
+}
+
+/// A custom-body modal dialog (U27b): same `aria-modal`, focus trap, Escape
+/// and focus restoration as [`PageDialog`], with a caller-supplied body
+/// element and optional backdrop click-to-close.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModalSpec {
+    /// The backdrop's id and debug selector.
+    pub backdrop: SharedString,
+    /// The dialog card's id and debug selector.
+    pub card: SharedString,
+    /// Optional accessible name (`aria-label`) on the dialog card.
+    pub label: Option<SharedString>,
+    /// Number of focusable controls (tab stops) inside the dialog.
+    pub stops: usize,
+    /// Maximum card width, px (e.g. 448 for Tailwind `max-w-md`).
+    pub max_width: u16,
+    /// Drawn `deferred` at this priority; `None` draws in place.
+    pub priority: Option<usize>,
+    /// Whether clicking outside the card (on the backdrop) closes it.
+    pub dismiss_on_backdrop: bool,
+    /// Whether the backdrop anchors to the whole window (`fixed inset-0`)
+    /// rather than the nearest positioned ancestor (`absolute inset-0`).
+    pub window_anchored: bool,
+}
+
+/// An open custom-body modal dialog: owns the container focus handle, the
+/// tab-stop handles for its controls, and where to restore focus on close.
+pub struct Modal {
+    spec: ModalSpec,
+    focus: FocusHandle,
+    stops: Vec<FocusHandle>,
+    /// Where focus was when the modal opened.
+    restore: Option<FocusHandle>,
+}
+
+impl Modal {
+    fn open(
+        spec: ModalSpec,
+        restore: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self {
+        bind(cx);
+        let focus = cx.focus_handle();
+        let stops: Vec<FocusHandle> = (0..spec.stops)
+            .map(|_| cx.focus_handle().tab_stop(true))
+            .collect();
+        window.focus(&focus, cx);
+        Modal {
+            spec,
+            focus,
+            stops,
+            restore,
+        }
+    }
+
+    /// Give focus back to where it was, unless whoever closed the modal moved
+    /// it somewhere else already.
+    fn close(self, window: &mut Window, cx: &mut App) {
+        let ours = self.has_focus(window, cx) || window.focused(cx).is_none();
+        if !ours {
+            return;
+        }
+        match self.restore {
+            Some(h) => window.focus(&h, cx),
+            None => window.blur(cx),
+        }
+    }
+
+    pub fn spec(&self) -> &ModalSpec {
+        &self.spec
+    }
+
+    /// The modal container's focus handle (not a tab stop).
+    pub fn focus_handle(&self) -> &FocusHandle {
+        &self.focus
+    }
+
+    /// The focus handles for the modal's focusable controls, in tab order.
+    pub fn stops(&self) -> &[FocusHandle] {
+        &self.stops
+    }
+
+    /// The `index`-th control's focus handle.
+    pub fn stop(&self, index: usize) -> &FocusHandle {
+        &self.stops[index]
+    }
+
+    /// Whether focus is on the modal container or any of its controls.
+    pub fn has_focus(&self, window: &Window, _cx: &App) -> bool {
+        self.focus.is_focused(window) || self.stops.iter().any(|h| h.is_focused(window))
+    }
+
+    /// The modal dialog over the window or page, wrapping `body`. `on_close`
+    /// fires on Escape and (when `dismiss_on_backdrop` is set) a click outside
+    /// the card.
+    pub fn render<V: 'static>(
+        &self,
+        theme: ThemeName,
+        body: AnyElement,
+        window: &Window,
+        cx: &mut Context<V>,
+        on_close: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+    ) -> AnyElement {
+        let on_close: OnClose<V> = Rc::new(on_close);
+        let c = Colors::of(theme);
+        let ModalSpec {
+            backdrop,
+            card,
+            label,
+            max_width,
+            priority,
+            dismiss_on_backdrop,
+            window_anchored,
+            ..
+        } = &self.spec;
+        let backdrop_close = on_close.clone();
+        let card_el = hit(card)
+            .role(Role::Dialog)
+            .when_some(label.clone(), |d, name| d.aria_label(name))
+            .w_full()
+            .max_w(px(f32::from(*max_width)))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(h(c.border))
+            .bg(h(c.panel))
+            .p(px(16.))
+            .shadow_xl()
+            .text_color(h(c.foreground))
+            .when(*dismiss_on_backdrop, |d| {
+                d.on_mouse_down_out(cx.listener(move |view, _, window, cx| {
+                    backdrop_close(view, window, cx);
+                }))
+            })
+            .child(body)
+            .a11y_modal(true);
+        let esc_close = on_close;
+        let next_stops = self.stops.clone();
+        let prev_stops = self.stops.clone();
+        let mut backdrop_el = hit(backdrop)
+            .key_context(MODAL_CONTEXT)
+            .on_action(cx.listener(move |view, _: &Cancel, window, cx| {
+                esc_close(view, window, cx);
+            }))
+            .on_action(cx.listener(move |_, _: &FocusNext, window, cx| {
+                cycle_stops(&next_stops, true, window, cx);
+            }))
+            .on_action(cx.listener(move |_, _: &FocusPrev, window, cx| {
+                cycle_stops(&prev_stops, false, window, cx);
+            }))
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(a(step("black"), 40.))
+            .p(px(16.))
+            .child(card_el);
+        backdrop_el = if *window_anchored {
+            let vp = window.viewport_size();
+            backdrop_el.w(vp.width).h(vp.height)
+        } else {
+            backdrop_el.absolute().inset_0()
+        };
+        let trapped = backdrop_el.focus_trap(backdrop.clone(), &self.focus);
+        let positioned = if *window_anchored {
+            anchored()
+                .position_mode(AnchoredPositionMode::Window)
+                .position(point(px(0.), px(0.)))
+                .child(trapped)
+                .into_any_element()
+        } else {
+            trapped.into_any_element()
+        };
+        match priority {
+            Some(p) => deferred(positioned).with_priority(*p).into_any_element(),
+            None => positioned,
+        }
+    }
+}
+
+/// Tab / Shift-Tab inside a [`Modal`]: move to the next or previous stop,
+/// wrapping so focus never escapes to the content behind the modal.
+fn cycle_stops(stops: &[FocusHandle], forward: bool, window: &mut Window, cx: &mut App) {
+    let n = stops.len();
+    if n == 0 {
+        return;
+    }
+    let at = stops.iter().position(|h| h.is_focused(window));
+    let next = match (at, forward) {
+        (Some(i), true) => (i + 1) % n,
+        (Some(i), false) => (i + n - 1) % n,
+        (None, true) => 0,
+        (None, false) => n - 1,
+    };
+    window.focus(&stops[next], cx);
+}
+
+/// Open, replace or close `slot`'s [`Modal`] to match `want`, moving focus in
+/// or back.
+pub fn sync_modal(
+    slot: &mut Option<Modal>,
+    want: Option<ModalSpec>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    match want {
+        None => {
+            if let Some(m) = slot.take() {
+                m.close(window, cx);
+            }
+        }
+        Some(want) => {
+            if slot.as_ref().is_some_and(|m| m.spec == want) {
+                return;
+            }
+            let restore = match slot.take() {
+                Some(m) => m.restore,
+                None => window.focused(cx),
+            };
+            *slot = Some(Modal::open(want, restore, window, cx));
         }
     }
 }

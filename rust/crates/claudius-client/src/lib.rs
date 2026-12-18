@@ -37,6 +37,7 @@ pub mod effect;
 pub mod effort_wait;
 pub mod env;
 pub mod event;
+mod fast_parse;
 pub mod idle_reconcile;
 pub mod labels;
 pub mod lifecycle;

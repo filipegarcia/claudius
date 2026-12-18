@@ -653,6 +653,7 @@ impl Render for PromptOverlays {
 pub struct InlineAsk {
     target: Arc<dyn PromptTarget>,
     colors: Colors,
+    chat_size: ChatSize,
     view: Option<Entity<AskView>>,
     _sub: Option<Subscription>,
     _listen: Task<()>,
@@ -664,6 +665,7 @@ impl InlineAsk {
         let mut this = InlineAsk {
             target,
             colors: Colors::of(theme),
+            chat_size: ChatSize::default(),
             view: None,
             _sub: None,
             _listen: listen,
@@ -674,6 +676,22 @@ impl InlineAsk {
 
     pub fn view(&self) -> Option<&Entity<AskView>> {
         self.view.as_ref()
+    }
+
+    pub fn chat_size(&self) -> ChatSize {
+        self.chat_size
+    }
+
+    /// Settings → Chat size, as the host reads it (the inline ask's
+    /// `--chat-col`); an ask shown later starts with it.
+    pub fn set_chat_size(&mut self, size: ChatSize, cx: &mut Context<Self>) {
+        if self.chat_size == size {
+            return;
+        }
+        self.chat_size = size;
+        if let Some(v) = &self.view {
+            v.update(cx, |v, cx| v.set_chat_size(size, cx));
+        }
     }
 
     pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
@@ -712,8 +730,12 @@ impl InlineAsk {
             cx.notify();
             return;
         }
-        let (colors, label) = (self.colors, self.target.session_label());
-        let v = cx.new(|cx| AskView::new(id, questions, AskMode::Inline, label, colors, cx));
+        let (colors, label, size) = (self.colors, self.target.session_label(), self.chat_size);
+        let v = cx.new(|cx| {
+            let mut v = AskView::new(id, questions, AskMode::Inline, label, colors, cx);
+            v.set_chat_size(size, cx);
+            v
+        });
         let sub = cx.subscribe(&v, |this: &mut Self, v, e: &AskEvent, cx| {
             let id = v.read(cx).request_id().to_owned();
             let answers = match e {

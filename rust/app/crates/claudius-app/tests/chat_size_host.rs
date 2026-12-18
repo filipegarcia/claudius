@@ -266,3 +266,214 @@ fn a_change_on_the_settings_page_reaches_the_open_chat() {
     assert_eq!(preview_height(cx), auto);
     assert_eq!(aligned(cx), px(768.));
 }
+
+/// U21c2a: the inline ask's column (`InlineAsk` / `AskView`) receives the
+/// shell's saved and live-updated `ChatSize` via `sync_chat_prompts`.
+#[test]
+fn inline_ask_follows_the_saved_and_updated_column_width() {
+    let mut app = app();
+    app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+    let mut s = Script::new(ids::DEMO, DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Ask me a question.");
+    let src = FixtureTranscripts::new();
+    src.insert(ids::DEMO, &s.lines());
+    let src = Arc::new(src);
+    let composer: Arc<dyn ComposerTarget> = FixtureComposer::new(src.clone(), None);
+    let transcripts: Arc<dyn TranscriptSource> = src;
+    let mut store = LocalStore::in_memory();
+    store.set("claudius.chatColRem", "40");
+    let prompts = FixturePromptSource::new();
+    prompts.session(ids::DEMO).event(json!({
+        "type": "ask_user_question",
+        "requestId": "req-ask-u21c2a",
+        "toolUseId": "toolu_ask_u21c2a",
+        "questions": [{
+            "question": "Which layout?",
+            "header": "Layout",
+            "options": [
+                { "label": "Cards", "description": "" },
+                { "label": "List", "description": "" }
+            ],
+            "multiSelect": false
+        }]
+    }));
+    let prompts: Arc<dyn PromptSource> = prompts;
+    let (shell, cx) = app.add_window_view(|window, cx| {
+        let mut shell = Shell::with_parts(
+            data,
+            transcripts,
+            Appearance::Fixed(ThemeName::Dark),
+            store,
+            window,
+            cx,
+        );
+        shell.set_prompt_source(prompts, cx);
+        shell.set_composer_target(composer, cx);
+        shell.set_settings_data(
+            Arc::new(FixtureSettingsData::demo()),
+            "/Users/demo/src/claudius".into(),
+            cx,
+        );
+        shell
+    });
+    cx.simulate_resize(size(px(1440.), px(1200.)));
+    settle(cx);
+
+    let ask_bounds = |cx: &mut VisualTestContext| {
+        cx.debug_bounds("ask-user-question")
+            .expect("the inline ask card")
+    };
+    let frame = |cx: &mut VisualTestContext| {
+        cx.debug_bounds("composer-frame")
+            .expect("the composer frame")
+    };
+    assert_eq!(ask_bounds(cx).size.width, px(640.));
+    assert_eq!(ask_bounds(cx).left(), frame(cx).left());
+
+    let inline_size = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let s = shell.read(cx);
+            let tab = s.chat_tab().expect("the chat route");
+            let p = s.chat_prompts(&tab).expect("its prompt cards");
+            let inline = p.inline.read(cx);
+            (
+                inline.chat_size(),
+                inline
+                    .view()
+                    .expect("the inline ask view")
+                    .read(cx)
+                    .chat_size(),
+            )
+        })
+    };
+    let saved_40 = size_of(Some(40.), None);
+    assert_eq!(inline_size(cx), (saved_40, saved_40));
+
+    let emit = |cx: &mut VisualTestContext, col: Option<f32>| {
+        let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned());
+        let screen = screen.expect("the Settings page");
+        cx.update(|_, cx| {
+            screen.update(cx, |_, cx| {
+                cx.emit(SettingsEvent::ChatSize { col, text: None })
+            })
+        });
+        settle(cx);
+    };
+
+    emit(cx, Some(60.));
+    assert_eq!(ask_bounds(cx).size.width, px(960.));
+    assert_eq!(ask_bounds(cx).left(), frame(cx).left());
+
+    emit(cx, None);
+    assert_eq!(ask_bounds(cx).size.width, px(768.));
+    assert_eq!(ask_bounds(cx).left(), frame(cx).left());
+}
+
+/// U21c2a: `context_banner_el` and `resume_offer_el` in `chat_banners.rs`
+/// use the shell's `chat_size()` for their `max-w-[var(--chat-col)]` column.
+#[test]
+fn context_and_resume_banners_follow_the_column_width() {
+    use std::time::Duration;
+
+    use claudius_app::status::FixtureShellStatus;
+    use claudius_client::types::DisplayMessage;
+
+    const NOW: f64 = 1_795_000_000_000.0;
+    const TWO_HOURS_MS: f64 = 120.0 * 60_000.0;
+
+    let mut app = app();
+    app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+    let fixture = FixtureShellData::builtin();
+    let status = FixtureShellStatus::new(fixture.clone());
+    let chat = status.chat().clone();
+    let data: Arc<dyn ShellData> = Arc::new(fixture);
+    let src = FixtureTranscripts::builtin();
+    let composer: Arc<dyn ComposerTarget> = FixtureComposer::builtin(src.clone(), None);
+    let transcripts: Arc<dyn TranscriptSource> = src;
+    let mut store = LocalStore::in_memory();
+    store.set("claudius.chatColRem", "40");
+    let (shell, cx) = app.add_window_view(|window, cx| {
+        let mut shell = Shell::with_parts(
+            data,
+            transcripts,
+            Appearance::Fixed(ThemeName::Dark),
+            store,
+            window,
+            cx,
+        );
+        shell.set_status_target(status, cx);
+        shell.set_composer_target(composer, cx);
+        shell.set_settings_data(
+            Arc::new(FixtureSettingsData::demo()),
+            "/Users/demo/src/claudius".into(),
+            cx,
+        );
+        shell
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    settle(cx);
+
+    let status_view = cx.read(|cx| shell.read(cx).status_view().expect("the status line"));
+    status_view.update(cx, |v, cx| v.set_now(NOW, cx));
+    let tab = cx.read(|cx| shell.read(cx).chat_tab().expect("the chat route"));
+    let old_msg: DisplayMessage = serde_json::from_value(json!({
+        "uuid": "old",
+        "role": "assistant",
+        "blocks": [{ "kind": "text", "text": "hi" }],
+        "createdAt": NOW - TWO_HOURS_MS,
+    }))
+    .unwrap();
+    chat.update(|s| {
+        s.pending = false;
+        s.replaying = false;
+        s.messages = vec![Arc::new(old_msg)];
+    });
+    chat.reply(
+        &claudius_status::picker::context_url(&tab),
+        200,
+        json!({ "percentage": 95.0, "totalTokens": 150_000.0, "maxTokens": 200_000 }),
+    );
+    settle(cx);
+    cx.executor().advance_clock(Duration::from_millis(1_500));
+    settle(cx);
+
+    // Resume offer takes precedence over the context warning banner; check its width first.
+    let offer = cx
+        .debug_bounds("resume-summary-offer")
+        .expect("the resume summary offer");
+    assert_eq!(offer.size.width, px(640.));
+
+    // Dismissing the resume offer reveals the context warning banner.
+    let key = cx
+        .read(|cx| {
+            claudius_app::chat_banners::resume_inputs(shell.read(cx), cx)
+                .as_ref()
+                .and_then(claudius_app::chat_banners::resume_offer)
+                .map(|(_, k)| k)
+        })
+        .expect("the offer key");
+    shell.update(cx, |s, cx| s.answer_resume_offer(&key, cx));
+    settle(cx);
+
+    let ctx_banner = |cx: &mut VisualTestContext| {
+        cx.debug_bounds("context-warning-banner")
+            .expect("the context warning banner")
+    };
+    assert_eq!(ctx_banner(cx).size.width, px(640.));
+
+    // Updating Settings → Chat size resizes the banner immediately.
+    let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned());
+    let screen = screen.expect("the Settings page");
+    cx.update(|_, cx| {
+        screen.update(cx, |_, cx| {
+            cx.emit(SettingsEvent::ChatSize {
+                col: Some(60.),
+                text: None,
+            })
+        })
+    });
+    settle(cx);
+    assert_eq!(ctx_banner(cx).size.width, px(960.));
+}

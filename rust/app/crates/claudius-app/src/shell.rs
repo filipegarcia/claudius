@@ -290,6 +290,8 @@ pub struct Shell {
     pub(crate) deep_links: crate::deep_links::DeepLinksSlot,
     /// The rate-limit pills' setting and Cancel (U33).
     pub(crate) pills: crate::pill_host::PillHost,
+    /// `CLAUDIUS_A11Y_DUMP=<path>` post-frame tree dumper (U22n).
+    pub(crate) a11y_dump: crate::a11y_dump::A11yDumpSlot,
     pub(crate) chat: Option<ChatSlot>,
     /// The window's `sessionStorage` and page loads, which its chats
     /// share (U04f).
@@ -527,6 +529,7 @@ impl Shell {
             limits: Default::default(),
             deep_links: crate::deep_links::DeepLinksSlot::new(window.window_handle()),
             pills: Default::default(),
+            a11y_dump: crate::a11y_dump::A11yDumpSlot::from_env(),
             chat: None,
             tab: WindowTab::new(),
             icons: HashMap::new(),
@@ -544,6 +547,11 @@ impl Shell {
         shell.load_workspaces(cx);
         shell.load_customizations(cx);
         shell
+    }
+
+    /// Overrides the `CLAUDIUS_A11Y_DUMP` output path for this window (U22n).
+    pub fn set_a11y_dump_path(&mut self, path: Option<std::path::PathBuf>) {
+        self.a11y_dump.set_path(path);
     }
 
     /// The chat route's bound session: the active tab of the active
@@ -604,15 +612,13 @@ impl Shell {
             return;
         };
         let theme = self.theme;
-        // The plan overlay's preview follows Settings → Chat size (U21c2).
+        // The plan overlay's preview and the inline ask's column follow
+        // Settings → Chat size (U21c2, U21c2a).
         let chat_size = self.chat_size();
         if let Some(i) = self.prompts.iter().position(|(id, _)| *id == tab) {
             let entry = self.prompts.remove(i);
             entry.1.set_theme(theme, cx);
-            entry
-                .1
-                .overlays
-                .update(cx, |v, cx| v.set_chat_size(chat_size, cx));
+            entry.1.set_chat_size(chat_size, cx);
             self.prompts.push(entry);
             return;
         }
@@ -622,10 +628,10 @@ impl Shell {
         let prompts = ChatPrompts::new(target, theme, cx);
         // What the focused field holds, for the cards' focus (U08e).
         let probe = crate::composer_host::field_probe(&self.slash);
-        prompts.overlays.update(cx, |v, cx| {
+        prompts.overlays.update(cx, |v, _| {
             v.set_field_probe(probe);
-            v.set_chat_size(chat_size, cx);
         });
+        prompts.set_chat_size(chat_size, cx);
         self.prompts.push((tab, prompts));
         if self.prompts.len() > KEPT_CHAT_VIEWS {
             self.prompts.remove(0);
@@ -702,6 +708,16 @@ impl Shell {
         cx.notify();
     }
 
+    /// The active status target: the live chat's when live, else the
+    /// fixture/test target set by [`Self::set_status_target`].
+    pub(crate) fn active_status_target(&self) -> Option<Arc<dyn claudius_status::StatusTarget>> {
+        match (&self.live_status, &self.status_target) {
+            (Some(l), _) => Some(Arc::new(l.clone())),
+            (None, Some(t)) => Some(t.clone()),
+            (None, None) => None,
+        }
+    }
+
     fn sync_status_view(&mut self, cx: &mut Context<Self>) {
         let theme = self.theme;
         match &self.status_view {
@@ -714,12 +730,9 @@ impl Shell {
                 })
             }
             None if self.chat_tab().is_some() => {
-                let target: Arc<dyn claudius_status::StatusTarget> =
-                    match (&self.live_status, &self.status_target) {
-                        (Some(l), _) => Arc::new(l.clone()),
-                        (None, Some(t)) => t.clone(),
-                        (None, None) => return,
-                    };
+                let Some(target) = self.active_status_target() else {
+                    return;
+                };
                 let host = crate::status::host(self);
                 // The header's Clear (U07j), live and over the fixture.
                 let shell = cx.entity().downgrade();
@@ -1386,6 +1399,7 @@ impl Shell {
                 }
             },
         ));
+        self.observe_settings_for_pills(&screen, cx);
         self.settings = Some(screen);
         self.sync_settings(cx);
         cx.notify();
@@ -2056,6 +2070,7 @@ impl Render for Shell {
         self.sync_chat_prompts(cx);
         crate::chrome::sync(self, window, cx);
         crate::close_all::sync(self, window, cx);
+        crate::a11y_dump::sync(self, window, cx);
         let root = div()
             .track_focus(&self.focus)
             .size_full()

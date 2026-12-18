@@ -31,6 +31,7 @@
 //!
 //! [`App::set_reduce_motion`]: gpui_kit::App::set_reduce_motion
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use claudius_settings::{Scope, SettingsData};
@@ -95,6 +96,8 @@ pub(crate) struct Chrome {
     motion: Motion,
     /// Made on the first render.
     pub(crate) overflow_focus: Option<OverflowFocus>,
+    /// Focus handles for session tabs, keyed by tab id (U22d4).
+    pub(crate) tab_focus: BTreeMap<String, FocusHandle>,
     /// `titleEditNonce`.
     title_edit: u64,
 }
@@ -163,6 +166,72 @@ impl Shell {
             window.focus(&f.chevron, cx);
         }
         cx.notify();
+    }
+
+    /// The focus handle for a session tab, keyed by tab id (U22d4).
+    pub(crate) fn tab_focus_handle(&self, id: &str) -> Option<FocusHandle> {
+        self.chrome.tab_focus.get(id).cloned()
+    }
+
+    /// The visible session tab ids in strip order (excluding hidden overflow tabs).
+    fn visible_tab_ids(&self) -> Vec<String> {
+        let hidden = self.hidden_tabs();
+        self.tab_views()
+            .into_iter()
+            .filter(|t| !hidden.contains(&t.id))
+            .map(|t| t.id)
+            .collect()
+    }
+
+    /// The id of the visible session tab that currently holds keyboard focus,
+    /// if any (U22d4).
+    pub fn focused_tab(&self, window: &Window) -> Option<String> {
+        self.visible_tab_ids().into_iter().find(|id| {
+            self.chrome
+                .tab_focus
+                .get(id)
+                .is_some_and(|h| h.is_focused(window))
+        })
+    }
+
+    /// ARIA Tabs keyboard navigation on the session tab list (U22d4):
+    /// `ArrowRight` / `ArrowLeft` move focus between visible tabs (wrapping at
+    /// the ends), and `Home` / `End` move focus to the first / last visible tab.
+    pub(crate) fn on_tab_list_key(
+        &mut self,
+        e: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let m = e.keystroke.modifiers;
+        if m.platform || m.control || m.alt || m.shift {
+            return;
+        }
+        let key = e.keystroke.key.as_str();
+        if !matches!(key, "right" | "left" | "home" | "end") {
+            return;
+        }
+        let visible = self.visible_tab_ids();
+        let Some(cur) = visible.iter().position(|id| {
+            self.chrome
+                .tab_focus
+                .get(id)
+                .is_some_and(|h| h.is_focused(window))
+        }) else {
+            return;
+        };
+        let len = visible.len();
+        let next = match key {
+            "right" => (cur + 1) % len,
+            "left" => (cur + len - 1) % len,
+            "home" => 0,
+            "end" => len - 1,
+            _ => unreachable!(),
+        };
+        if let Some(handle) = self.chrome.tab_focus.get(&visible[next]) {
+            window.focus(handle, cx);
+            cx.stop_propagation();
+        }
     }
 
     // ---- the glyph --------------------------------------------------------
@@ -416,6 +485,15 @@ pub(crate) fn sync(shell: &mut Shell, _window: &mut Window, cx: &mut Context<She
             chevron: cx.focus_handle().tab_stop(true),
             first: cx.focus_handle().tab_stop(true),
         });
+    }
+    let ids = shell.strip_ids();
+    shell.chrome.tab_focus.retain(|id, _| ids.contains(id));
+    for id in ids {
+        shell
+            .chrome
+            .tab_focus
+            .entry(id)
+            .or_insert_with(|| cx.focus_handle().tab_stop(true));
     }
     sync_motion_setting(shell, cx);
     let running = shell.chat_pending();

@@ -1,6 +1,7 @@
 //! The plan approval on screen: `PlanOverlay.tsx` (the review panel and
 //! its minimized pill) and `PlanModeBanner.tsx`.
 
+use claudius_a11y::tab_leaves;
 use claudius_context_menu::MenuKeys as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -313,7 +314,7 @@ impl Render for PlanView {
         }
 
         let body = match (&self.editor, editing) {
-            (Some(editor), true) => div()
+            (Some(editor), true) => tab_leaves(div())
                 .debug_selector(|| "plan-overlay-editor".into())
                 .px(px(16.))
                 .py(px(16.))

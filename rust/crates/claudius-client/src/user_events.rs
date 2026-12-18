@@ -47,6 +47,7 @@ use crate::blocks::{
     extract_user_content, tool_progress_info_from_sdk_message,
 };
 use crate::compact::merge_compact_boundary;
+use crate::fast_parse::{FastUserContent, FastUserMsg};
 use crate::idle_reconcile::apply_thinking_tokens_estimate;
 use crate::messages::trailing_bubble_uuid;
 use crate::sdk_filters::{
@@ -155,7 +156,7 @@ impl ChatState {
             prop(m, "tool_result_meta"),
         )?;
         if let Some(result) = result {
-            return self.on_tool_result(msg, &result, at, cx);
+            return self.on_tool_result(prop(m, "tool_use_result"), &result, at, cx);
         }
         // `if (parent && inner)`: a falsy message has no content, which
         // adds nothing to the trail either.
@@ -242,6 +243,133 @@ impl ChatState {
         Ok(())
     }
 
+    /// Single-pass typed fast path for `sdk` / `user` (U04s).
+    pub(crate) fn on_user_fast(
+        &mut self,
+        msg: FastUserMsg,
+        at: Option<f64>,
+        cx: &mut Cx<'_>,
+    ) -> Result<(), JsThrow> {
+        if let FastUserContent::Blocks(ref blocks) = msg.content
+            && let Some(b) = blocks
+                .iter()
+                .find(|b| b.kind.as_deref() == Some("tool_result"))
+        {
+            let result = ToolResultInfo {
+                tool_use_id: b.tool_use_id.clone().unwrap_or_default(),
+                text: b.content.clone().unwrap_or_default(),
+                is_error: b.is_error,
+                staged: false,
+                detached: false,
+                not_run: false,
+                rejected: false,
+            };
+            return self.on_tool_result(None, &result, at, cx);
+        }
+        let parent = msg.parent_tool_use_id.as_deref().filter(|p| !p.is_empty());
+        let (text, has_non_text, has_empty_text) = match &msg.content {
+            FastUserContent::Text(s) => (s.clone(), false, false),
+            FastUserContent::Blocks(blocks) => {
+                let mut acc = String::new();
+                let mut non_text = false;
+                let mut empty_text = false;
+                for b in blocks {
+                    if b.kind.as_deref() == Some("text") {
+                        match b.text.as_deref() {
+                            Some(t) if !t.is_empty() => push_js(&mut acc, t),
+                            _ => empty_text = true,
+                        }
+                    } else {
+                        non_text = true;
+                    }
+                }
+                (acc, non_text, empty_text)
+            }
+        };
+        if let Some(parent) = parent {
+            if text.is_empty() {
+                return Ok(());
+            }
+            let uuid = msg.uuid.unwrap_or_else(|| cx.env.random_uuid());
+            let mut list = self
+                .subagent_messages
+                .get(parent)
+                .cloned()
+                .unwrap_or_default();
+            if list.iter().any(|m| m.uuid == uuid) {
+                return Ok(());
+            }
+            let mut m = DisplayMessage::new(uuid, Role::User, vec![DisplayBlock::text(text)]);
+            m.parent_tool_use_id = Some(parent.to_owned());
+            m.created_at = at;
+            list.push(Arc::new(m));
+            record_set(&mut self.subagent_messages, parent, list);
+            return Ok(());
+        }
+        let trimmed = claudius_agent::js::trim(&text);
+        if trimmed.starts_with(claudius_core::user_prompt::COMPACT_SUMMARY_PREFIX) {
+            let uuid = msg.uuid.unwrap_or_else(|| cx.env.random_uuid());
+            let anchor = self.last_assistant_uuid.clone();
+            merge_compact_boundary(
+                &mut self.system_entries,
+                &uuid,
+                &anchor,
+                None,
+                Some(trimmed),
+            );
+            return Ok(());
+        }
+        // Only construct a Value probe if the trimmed text could possibly match
+        // one of the CLI / SDK wrapper filters (`<...`, `/...`, `[Image: ...`).
+        if trimmed.starts_with('<') || trimmed.starts_with('/') || trimmed.starts_with('[') {
+            let probe = Value::String(text.clone());
+            if is_local_command_caveat_content(Some(&probe))
+                || (!has_non_text && is_image_resize_note_content(Some(&probe)))
+                || is_synthetic_task_notification(Some(&probe))
+            {
+                return Ok(());
+            }
+            if !has_non_text
+                && !has_empty_text
+                && let Some(slash) = is_sdk_slash_user_message(Some(&probe))?
+            {
+                let uuid = msg.uuid.unwrap_or_else(|| cx.env.random_uuid());
+                self.push_info_pill(uuid, ran_label(&slash.command, &slash.args));
+                return Ok(());
+            }
+            if let Some(cli) = parse_synthetic_cli_wrapper(Some(&probe)) {
+                self.on_cli_wrapper_with_uuid(msg.uuid, &cli, cx);
+                return Ok(());
+            }
+        }
+        let (reminders, rest) = claudius_core::user_prompt::split_leading_system_reminders(
+            &claudius_core::user_prompt::strip_goal_reminder(&text),
+        );
+        let uuid = msg.uuid.unwrap_or_else(|| cx.env.random_uuid());
+        let anchor = self.last_assistant_uuid.clone();
+        for (i, body) in reminders.iter().enumerate() {
+            let id = format!("{uuid}-reminder-{i}");
+            if self.system_entries.iter().any(|e| e.uuid == id) {
+                continue;
+            }
+            let mut entry = SystemEntry::new(
+                id,
+                anchor.clone(),
+                SystemEntryKind::SystemReminder,
+                "System reminder",
+            );
+            entry.reminder_body = Some(body.clone());
+            self.system_entries.push(entry);
+        }
+        if rest.is_empty() || self.has_message(&uuid) {
+            return Ok(());
+        }
+        let mut bubble = DisplayMessage::new(uuid, Role::User, vec![DisplayBlock::text(rest)]);
+        bubble.created_at = at;
+        self.messages.push(Arc::new(bubble));
+        Ok(())
+    }
+
     /// A subagent's user-shaped message (its spawning prompt) joins its
     /// Task's trail once.
     fn on_subagent_prompt(
@@ -276,6 +404,19 @@ impl ChatState {
     /// The CLI's plumbing around a slash command run, as a pill; the
     /// "Set model to" confirmation only moves the model.
     fn on_cli_wrapper(&mut self, msg: &Value, cli: &CliWrapper, cx: &mut Cx<'_>) {
+        let uuid = match prop(Some(msg), "uuid") {
+            Some(Value::String(s)) => Some(s.clone()),
+            _ => None,
+        };
+        self.on_cli_wrapper_with_uuid(uuid, cli, cx);
+    }
+
+    fn on_cli_wrapper_with_uuid(
+        &mut self,
+        uuid: Option<String>,
+        cli: &CliWrapper,
+        cx: &mut Cx<'_>,
+    ) {
         if let CliWrapper::Stdout { text, .. } = cli
             && let Some(c) = SET_MODEL.captures(text)
         {
@@ -288,7 +429,7 @@ impl ChatState {
             }
             return;
         }
-        let uuid = Self::record_uuid(msg, cx);
+        let uuid = uuid.unwrap_or_else(|| cx.env.random_uuid());
         let label = match cli {
             CliWrapper::Command { command, args, .. } => ran_label(command, args),
             CliWrapper::Stdout { text, .. } if text.is_empty() => "CLI ran".to_owned(),
@@ -316,7 +457,7 @@ impl ChatState {
     /// A `tool_result`: everything that waits on a tool call finishing.
     fn on_tool_result(
         &mut self,
-        msg: &Value,
+        tool_use_result: Option<&Value>,
         r: &ToolResultInfo,
         at: Option<f64>,
         cx: &mut Cx<'_>,
@@ -389,7 +530,7 @@ impl ChatState {
         // id (use-session.ts:3801).
         if name == "CronDelete"
             && r.is_error != Some(true)
-            && crate::loops::read_ended_loop_wakeup(prop(Some(msg), "tool_use_result"))
+            && crate::loops::read_ended_loop_wakeup(tool_use_result)
             && !self.applied_wakeup_stops.contains(id)
         {
             self.applied_wakeup_stops.insert(id.to_owned());
@@ -410,12 +551,12 @@ impl ChatState {
                 &mut self.background_bashes,
                 id,
                 command,
-                prop(Some(msg), "tool_use_result"),
+                tool_use_result,
                 at.unwrap_or(now),
             );
         }
         // The CronCreate promotion, TaskCreate re-key, TaskList rebuild.
-        self.task_tool_result(msg, r, name);
+        self.task_tool_result(tool_use_result, r, name);
         Ok(())
     }
 

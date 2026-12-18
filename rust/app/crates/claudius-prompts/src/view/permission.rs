@@ -2,6 +2,7 @@
 //! request (ChatSurface keys it by `requestId`), reporting the user's
 //! choice as a [`PermissionEvent`].
 
+use claudius_a11y::tab_leaves;
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -496,7 +497,7 @@ impl Render for PermissionView {
                             .mb(px(4.)),
                     )
                     .child(
-                        div()
+                        tab_leaves(div())
                             .debug_selector(|| "permission-deny-feedback".into())
                             .child(Textarea::new(&feedback).h(px(56.))),
                     )

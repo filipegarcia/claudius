@@ -8,13 +8,13 @@
 
 use std::sync::Arc;
 
-use claudius_a11y::{Role, probe};
-use claudius_dialog::{Ids, PageDialog, Spec, sync};
+use claudius_a11y::{A11yExt as _, Pressable as _, Role, probe};
+use claudius_dialog::{Ids, Modal, ModalSpec, PageDialog, Spec, sync, sync_modal};
 use claudius_gpui_theme::ThemeName;
 use gpui::{
-    AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, TestAppContext, TestDispatcher, VisualTestContext,
-    Window, WindowOptions, div, px, size,
+    AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, Modifiers,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, TestAppContext,
+    TestDispatcher, VisualTestContext, Window, WindowOptions, div, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 
@@ -242,4 +242,169 @@ fn the_prompt_s_field_is_named() {
         .expect("the prompt's field");
     assert_eq!(field.role(), Some(Role::TextInput));
     assert_eq!(field.value(), Some("draft"));
+}
+
+struct ModalHost {
+    focus: FocusHandle,
+    page_button: FocusHandle,
+    open: bool,
+    modal: Option<Modal>,
+    closes: usize,
+}
+
+impl Render for ModalHost {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let want = self.open.then(|| ModalSpec {
+            backdrop: "custom-backdrop".into(),
+            card: "custom-card".into(),
+            label: None,
+            stops: 2,
+            max_width: 448,
+            priority: Some(1),
+            dismiss_on_backdrop: true,
+            window_anchored: true,
+        });
+        sync_modal(&mut self.modal, want, window, cx);
+        let modal = self.modal.as_ref().map(|m| {
+            let body = div()
+                .child(
+                    div()
+                        .id("custom-cancel")
+                        .pressable(Role::Button, "Cancel", ThemeName::Dark)
+                        .track_focus(m.stop(0))
+                        .on_click(cx.listener(|h, _, _, cx| {
+                            h.open = false;
+                            h.closes += 1;
+                            cx.notify();
+                        }))
+                        .child("Cancel")
+                        .a11y(),
+                )
+                .child(
+                    div()
+                        .id("custom-ok")
+                        .pressable(Role::Button, "Confirm", ThemeName::Dark)
+                        .track_focus(m.stop(1))
+                        .on_click(cx.listener(|h, _, _, cx| {
+                            h.open = false;
+                            h.closes += 1;
+                            cx.notify();
+                        }))
+                        .child("Confirm")
+                        .a11y(),
+                )
+                .into_any_element();
+            m.render(ThemeName::Dark, body, window, cx, |h, _, cx| {
+                h.open = false;
+                h.closes += 1;
+                cx.notify();
+            })
+        });
+        div()
+            .track_focus(&self.focus)
+            .relative()
+            .size_full()
+            .child(
+                div()
+                    .id("behind-page-button")
+                    .track_focus(&self.page_button)
+                    .w(px(80.))
+                    .h(px(24.)),
+            )
+            .children(modal)
+    }
+}
+
+#[test]
+fn custom_modal_traps_focus_has_aria_modal_and_closes_on_escape_or_backdrop() {
+    let app = app();
+    app.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Dark, cx);
+    });
+    probe::enable();
+    let (handle, host) = app
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|cx| ModalHost {
+                    focus: cx.focus_handle(),
+                    page_button: cx.focus_handle().tab_stop(true),
+                    open: false,
+                    modal: None,
+                    closes: 0,
+                })
+            })
+        })
+        .unwrap();
+    let mut cx = VisualTestContext::from_window(handle, &app);
+    cx.simulate_resize(size(px(900.), px(600.)));
+    let settle = |cx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+        }
+        cx.run_until_parked();
+    };
+    cx.update(|window, cx| {
+        let f = host.read(cx).focus.clone();
+        window.focus(&f, cx);
+    });
+    settle(&mut cx);
+
+    // Open the custom modal.
+    host.update(&mut cx, |h, cx| {
+        h.open = true;
+        cx.notify();
+    });
+    settle(&mut cx);
+
+    let card = cx
+        .update(|window, _| probe::find(window, "custom-card"))
+        .expect("custom-card");
+    assert_eq!(card.role(), Some(Role::Dialog));
+    assert!(card.modal(), "aria-modal");
+    assert_eq!(card.name(), None);
+    assert!(!card.focusable(), "card is not a tab stop");
+
+    // Tab and Shift-Tab stay inside the modal and never reach page_button.
+    for key in ["tab", "tab", "tab", "shift-tab", "shift-tab"] {
+        cx.simulate_keystrokes(key);
+        settle(&mut cx);
+        let (in_modal, on_page) = cx.update(|window, cx| {
+            let h = host.read(cx);
+            (
+                h.modal.as_ref().is_some_and(|m| m.has_focus(window, cx)),
+                h.page_button.is_focused(window),
+            )
+        });
+        assert!(!on_page, "{key}: page behind modal not focused");
+        assert!(in_modal, "{key}: focus stays in modal");
+    }
+
+    // Escape closes and restores focus.
+    cx.simulate_keystrokes("escape");
+    settle(&mut cx);
+    assert_eq!(host.read_with(&cx, |h, _| h.closes), 1);
+    let restored = cx.update(|window, cx| host.read(cx).focus.is_focused(window));
+    assert!(restored, "Escape restores focus");
+
+    // Reopen and verify backdrop click closes while clicking inside does not.
+    host.update(&mut cx, |h, cx| {
+        h.open = true;
+        cx.notify();
+    });
+    settle(&mut cx);
+    let card_b = cx.debug_bounds("custom-card").unwrap();
+    cx.simulate_click(card_b.origin + point(px(4.), px(4.)), Modifiers::none());
+    settle(&mut cx);
+    assert!(host.read_with(&cx, |h, _| h.open), "card click keeps open");
+
+    let backdrop_b = cx.debug_bounds("custom-backdrop").unwrap();
+    cx.simulate_click(backdrop_b.origin + point(px(4.), px(4.)), Modifiers::none());
+    settle(&mut cx);
+    assert!(!host.read_with(&cx, |h, _| h.open), "backdrop click closes");
+    assert_eq!(host.read_with(&cx, |h, _| h.closes), 2);
 }

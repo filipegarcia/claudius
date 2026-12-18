@@ -10,22 +10,23 @@
 //! still pending ([`crate::rows::UserRow::actions`]).
 //!
 //! The requests go over the source's transport
-//! ([`crate::TranscriptSource::fetch`]); the dialog is a window-wide
-//! overlay like the lightbox's (`fixed inset-0 z-50 bg-black/40`), which
-//! Escape, the backdrop or its buttons close.
+//! ([`crate::TranscriptSource::fetch`]); the dialog is rendered on
+//! `claudius-dialog` ([`claudius_dialog::Modal`], U27b) for its focus trap,
+//! `aria-modal`, Escape/Tab/Shift-Tab handling, and backdrop click-to-close.
 
 use std::rc::Rc;
 use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, Pressable as _, Ring, Role as AxRole};
 use claudius_client::effect::{FetchOutcome, FetchRequest};
+use claudius_dialog::{Modal, ModalSpec};
 use claudius_gpui_theme::fonts;
 use claudius_gpui_theme::thin_scroll::thin_scroll_y;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnchoredPositionMode, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId,
-    FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, anchored, deferred, div, point, px,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
 };
 
 use super::{Colors, RowAction, TranscriptView, a, h, icon, spinning_icon, step, tip};
@@ -58,6 +59,8 @@ pub(super) struct Acts {
     /// `rewindingUuid`: the record a fork is on its way from.
     forking: Option<String>,
     rewind: Option<Rewind>,
+    /// The open Restore files modal dialog (`claudius-dialog`, U27b).
+    dialog: Option<Modal>,
     seq: u64,
 }
 
@@ -164,6 +167,14 @@ impl TranscriptView {
     /// The Restore files flow, if one is open or loading.
     pub fn rewind(&self) -> Option<&Rewind> {
         self.acts.rewind.as_ref()
+    }
+
+    /// Whether the Restore files modal dialog (or one of its buttons) has focus.
+    pub fn restore_dialog_has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.acts
+            .dialog
+            .as_ref()
+            .is_some_and(|m| m.has_focus(window, cx))
     }
 
     /// Copy: the prompt's text to the clipboard, "Copied" for 1.5 s.
@@ -299,15 +310,6 @@ impl TranscriptView {
         }
     }
 
-    /// Whether `key` in `window` closes an open dialog (Escape, CC 2.1.326).
-    pub(super) fn restore_closes_on(&self, key: &str, window: &Window) -> bool {
-        self.acts
-            .rewind
-            .as_ref()
-            .is_some_and(|r| r.phase.dialog_open())
-            && super::lightbox::closes_on(key, self.window, window.window_handle())
-    }
-
     /// The flow's prompt left the rows (its component unmounted).
     pub(super) fn drop_gone_actions(&mut self) {
         let rows = &self.transcript.rows;
@@ -377,9 +379,8 @@ impl TranscriptView {
                 hovered,
                 c,
                 (!loading).then(|| -> Press {
-                    Box::new(cx.listener(move |this, _, window, cx| {
+                    Box::new(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        window.focus(&this.dialog_focus, cx);
                         this.restore_files(&uuid, cx);
                     }))
                 }),
@@ -412,16 +413,36 @@ impl TranscriptView {
         el
     }
 
-    /// The open dialog over the window.
+    /// The open dialog over the window (`claudius-dialog`, U27b).
     pub(super) fn restore_view(
         &mut self,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let phase = self.acts.rewind.as_ref().map(|r| r.phase.clone())?;
-        if !phase.dialog_open() {
-            return None;
-        }
+        let phase = self
+            .acts
+            .rewind
+            .as_ref()
+            .map(|r| r.phase.clone())
+            .filter(RewindPhase::dialog_open);
+        let spec = phase.as_ref().map(|p| {
+            let stops = match p {
+                RewindPhase::Preview(r) if !r.files_changed.is_empty() => 2,
+                _ => 1,
+            };
+            ModalSpec {
+                backdrop: "restore-files-backdrop".into(),
+                card: "restore-files-dialog".into(),
+                label: None,
+                stops,
+                max_width: 448,
+                priority: Some(1),
+                dismiss_on_backdrop: true,
+                window_anchored: true,
+            }
+        });
+        claudius_dialog::sync_modal(&mut self.acts.dialog, spec, window, cx);
+        let (phase, modal) = (phase?, self.acts.dialog.as_ref()?);
         let c = Colors::of(self.theme);
         let this = cx.entity().downgrade();
         let close: Rc<dyn Fn(&mut App)> = Rc::new(move |cx: &mut App| {
@@ -435,6 +456,7 @@ impl TranscriptView {
                 .child(div().flex().justify_end().child(plain_button(
                     "restore-close",
                     "Close",
+                    modal.stop(0),
                     &c,
                     close.clone(),
                 ))),
@@ -453,10 +475,17 @@ impl TranscriptView {
                             .flex()
                             .justify_end()
                             .gap(px(8.))
-                            .child(plain_button("restore-cancel", "Cancel", &c, close.clone()))
+                            .child(plain_button(
+                                "restore-cancel",
+                                "Cancel",
+                                modal.stop(0),
+                                &c,
+                                close.clone(),
+                            ))
                             .child(accent_button(
                                 "restore-confirm",
                                 "Restore files",
+                                modal.stop(1),
                                 &c,
                                 Rc::new(move |cx: &mut App| {
                                     let _ = this.update(cx, |v, cx| v.confirm_restore(cx));
@@ -486,6 +515,7 @@ impl TranscriptView {
                 .child(div().flex().justify_end().child(accent_button(
                     "restore-done",
                     "Done",
+                    modal.stop(0),
                     &c,
                     close.clone(),
                 ))),
@@ -496,60 +526,19 @@ impl TranscriptView {
                 .child(div().flex().justify_end().child(plain_button(
                     "restore-close",
                     "Close",
+                    modal.stop(0),
                     &c,
                     close.clone(),
                 ))),
             RewindPhase::Loading => return None,
         };
-        let vp = window.viewport_size();
-        let backdrop_close = close.clone();
-        Some(
-            deferred(
-                anchored()
-                    .position_mode(AnchoredPositionMode::Window)
-                    .position(point(px(0.), px(0.)))
-                    .child(
-                        div()
-                            .id("restore-files-backdrop")
-                            .debug_selector(|| "restore-files-backdrop".into())
-                            .track_focus(&self.dialog_focus)
-                            .occlude()
-                            .w(vp.width)
-                            .h(vp.height)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(gpui_kit::black().opacity(0.4))
-                            .p(px(16.))
-                            // The backdrop's click and the dialog's
-                            // swallow are a `<div onClick>` each
-                            // (RewindFilesButton.tsx:131-142): no controls.
-                            .on_click(move |_, _, cx| backdrop_close(cx))
-                            .child(
-                                div()
-                                    .id("restore-files-dialog")
-                                    .debug_selector(|| "restore-files-dialog".into())
-                                    // `role="dialog" aria-modal="true"`
-                                    // (:139-140; it has no name).
-                                    .role(AxRole::Dialog)
-                                    .w_full()
-                                    .max_w(px(448.))
-                                    .rounded(px(8.))
-                                    .border_1()
-                                    .border_color(h(c.border))
-                                    .bg(h(c.panel))
-                                    .p(px(16.))
-                                    .shadow_xl()
-                                    .text_color(h(c.foreground))
-                                    .on_click(|_, _, cx| cx.stop_propagation())
-                                    .child(body)
-                                    .a11y_modal(true),
-                            ),
-                    ),
-            )
-            .with_priority(1)
-            .into_any_element(),
-        )
+        Some(modal.render(
+            self.theme,
+            body.into_any_element(),
+            window,
+            cx,
+            |view, _, cx| view.close_restore(cx),
+        ))
     }
 }
 
@@ -632,6 +621,7 @@ fn file_stat(r: &RewindResult, c: &Colors) -> Div {
 fn plain_button(
     id: &'static str,
     label: &'static str,
+    focus: &FocusHandle,
     c: &Colors,
     on: Rc<dyn Fn(&mut App)>,
 ) -> A11yExtra<Stateful<Div>> {
@@ -639,6 +629,7 @@ fn plain_button(
         .id(id)
         .debug_selector(move || id.into())
         .pressable(AxRole::Button, label, c.accent)
+        .track_focus(focus)
         .rounded(px(6.))
         .border_1()
         .border_color(h(c.border))
@@ -660,6 +651,7 @@ fn plain_button(
 fn accent_button(
     id: &'static str,
     label: &'static str,
+    focus: &FocusHandle,
     c: &Colors,
     on: Rc<dyn Fn(&mut App)>,
 ) -> A11yExtra<Stateful<Div>> {
@@ -667,6 +659,7 @@ fn accent_button(
         .id(id)
         .debug_selector(move || id.into())
         .pressable(AxRole::Button, label, c.foreground)
+        .track_focus(focus)
         .rounded(px(6.))
         .bg(h(c.accent))
         .px(px(12.))

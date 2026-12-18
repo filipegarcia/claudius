@@ -770,6 +770,54 @@ fn the_cap_banner_s_row_is_the_chat_column() {
     assert_eq!(row(cx).left(), frame(cx).left());
 }
 
+/// U21c2a: the notice panel's row sits in the chat column,
+/// `max-w-[var(--chat-col)]`, so it lines up with the composer under it at
+/// the width Settings → Chat size saved.
+#[test]
+fn the_notice_panel_s_row_is_the_chat_column() {
+    use claudius_app::settings::SettingsEvent;
+    let mut app = app();
+    let (notes, fx) = fixture();
+    notes.set(
+        NoticeKind::FastMode,
+        json!({
+            "kind": "enabled",
+            "message": "Fast mode enabled",
+            "at": 1
+        }),
+    );
+    let target: Arc<dyn ComposerTarget> = fx;
+    let (shell, cx) = open(&mut app, &notes, target);
+    let row = |cx: &mut VisualTestContext| {
+        cx.try_bounds("fast-mode-notice-row")
+            .expect("the notice panel's row")
+    };
+    let frame = |cx: &mut VisualTestContext| cx.try_bounds("composer-frame").expect("the box");
+    assert_eq!(row(cx).size.width, px(768.));
+    assert_eq!(row(cx).left(), frame(cx).left());
+
+    shell.update(cx, |s, cx| {
+        s.set_settings_data(
+            Arc::new(claudius_settings::fixture::FixtureSettingsData::demo()),
+            "/proj".into(),
+            cx,
+        )
+    });
+    cx.settle();
+    let screen = cx.read(|cx| shell.read(cx).settings_screen().cloned());
+    let screen = screen.expect("the Settings page");
+    screen.update(cx, |_, cx| {
+        cx.emit(SettingsEvent::ChatSize {
+            col: Some(40.),
+            text: None,
+        })
+    });
+    cx.settle();
+    assert_eq!(row(cx).size.width, px(640.));
+    assert_eq!(frame(cx).size.width, px(640.));
+    assert_eq!(row(cx).left(), frame(cx).left());
+}
+
 #[test]
 fn under_the_cap_nothing_shows() {
     let mut app = app();

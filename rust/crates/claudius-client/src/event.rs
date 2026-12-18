@@ -14,10 +14,14 @@
 //! them; [`ServerEvent::Unknown`] is any other `type`, or a message that
 //! isn't an object, kept as it came.
 
+use std::fmt;
+
+use serde::de::{self, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 use crate::JsThrow;
+use crate::fast_parse::StrKey;
 
 /// A JSON object as sent, in its key order.
 pub type JsObject = Map<String, Value>;
@@ -43,6 +47,28 @@ macro_rules! payload {
                 #[serde(default, rename = $key, deserialize_with = "present")]
                 pub $field: Field,
             )*
+        }
+
+        impl $name {
+            fn from_map(mut obj: JsObject) -> Self {
+                Self {
+                    $( $field: obj.remove($key), )*
+                }
+            }
+
+            fn from_map_access<'de, A: MapAccess<'de>>(map: &mut A) -> Result<Self, A::Error> {
+                let mut out = Self::default();
+                while let Some(k) = map.next_key::<StrKey<'de>>()? {
+                    match k.as_str() {
+                        "type" => return Err(de::Error::custom("duplicate `type`")),
+                        $( $key => out.$field = Some(map.next_value::<Value>()?), )*
+                        _ => {
+                            map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(out)
+            }
         }
     };
 }
@@ -223,9 +249,153 @@ pub enum ServerEvent {
     Unknown(Value),
 }
 
+/// Single-pass `ServerEvent` deserializer: reads typed variants directly from
+/// `MapAccess` when `"type"` is the first key (no intermediate `JsObject` or
+/// `from_value` pass), and bails on duplicate `"type"` so `ServerEvent::parse`
+/// can fall back to `js_string::parse` -> `from_value`.
+struct SinglePassServerEvent(ServerEvent);
+
+impl<'de> Deserialize<'de> for SinglePassServerEvent {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = SinglePassServerEvent;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+                Ok(SinglePassServerEvent(ServerEvent::Unknown(Value::Null)))
+            }
+            fn visit_bool<E: de::Error>(self, v: bool) -> Result<Self::Value, E> {
+                Ok(SinglePassServerEvent(ServerEvent::Unknown(Value::Bool(v))))
+            }
+            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                Ok(SinglePassServerEvent(ServerEvent::Unknown(Value::from(v))))
+            }
+            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(SinglePassServerEvent(ServerEvent::Unknown(Value::from(v))))
+            }
+            fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
+                Ok(SinglePassServerEvent(ServerEvent::Unknown(Value::from(v))))
+            }
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(SinglePassServerEvent(ServerEvent::Unknown(Value::String(
+                    v.to_owned(),
+                ))))
+            }
+            fn visit_string<E: de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(SinglePassServerEvent(ServerEvent::Unknown(Value::String(
+                    v,
+                ))))
+            }
+            fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut items = Vec::new();
+                while let Some(v) = seq.next_element::<Value>()? {
+                    items.push(v);
+                }
+                Ok(SinglePassServerEvent(ServerEvent::Unknown(Value::Array(
+                    items,
+                ))))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let Some(first_key) = map.next_key::<StrKey<'de>>()? else {
+                    return Ok(SinglePassServerEvent(ServerEvent::Unknown(Value::Object(
+                        Map::new(),
+                    ))));
+                };
+                if first_key.as_str() == "type" {
+                    let first_val = map.next_value::<Value>()?;
+                    if let Value::String(ref kind) = first_val {
+                        let typed = match kind.as_str() {
+                            "ready" => {
+                                Some(ServerEvent::Ready(ReadyEvent::from_map_access(&mut map)?))
+                            }
+                            "holder_changed" => Some(ServerEvent::HolderChanged(
+                                HolderChangedEvent::from_map_access(&mut map)?,
+                            )),
+                            "error" => {
+                                Some(ServerEvent::Error(ErrorEvent::from_map_access(&mut map)?))
+                            }
+                            "cwd_changed" => Some(ServerEvent::CwdChanged(
+                                CwdChangedEvent::from_map_access(&mut map)?,
+                            )),
+                            "session_title" => Some(ServerEvent::SessionTitle(
+                                SessionTitleEvent::from_map_access(&mut map)?,
+                            )),
+                            "goal_changed" => Some(ServerEvent::GoalChanged(
+                                GoalChangedEvent::from_map_access(&mut map)?,
+                            )),
+                            "account_changed" => Some(ServerEvent::AccountChanged(
+                                AccountChangedEvent::from_map_access(&mut map)?,
+                            )),
+                            "agent_changed" => Some(ServerEvent::AgentChanged(
+                                AgentChangedEvent::from_map_access(&mut map)?,
+                            )),
+                            "mode_changed" => Some(ServerEvent::ModeChanged(
+                                ModeChangedEvent::from_map_access(&mut map)?,
+                            )),
+                            "tips" => {
+                                Some(ServerEvent::Tips(TipsEvent::from_map_access(&mut map)?))
+                            }
+                            "mcp_needs_auth_notice" => Some(ServerEvent::McpNeedsAuthNotice(
+                                McpNoticeEvent::from_map_access(&mut map)?,
+                            )),
+                            "mcp_disconnected_notice" => Some(ServerEvent::McpDisconnectedNotice(
+                                McpNoticeEvent::from_map_access(&mut map)?,
+                            )),
+                            "session_recap" => Some(ServerEvent::SessionRecap(
+                                SessionRecapEvent::from_map_access(&mut map)?,
+                            )),
+                            "session_recap_error" => Some(ServerEvent::SessionRecapError(
+                                SessionRecapErrorEvent::from_map_access(&mut map)?,
+                            )),
+                            "turn_status" => Some(ServerEvent::TurnStatus(
+                                TurnStatusEvent::from_map_access(&mut map)?,
+                            )),
+                            "replay_done" => Some(ServerEvent::ReplayDone(
+                                ReplayDoneEvent::from_map_access(&mut map)?,
+                            )),
+                            "prompt_settled" => Some(ServerEvent::PromptSettled(
+                                PromptSettledEvent::from_map_access(&mut map)?,
+                            )),
+                            "plan_approval_request" => Some(ServerEvent::PlanApprovalRequest(
+                                PlanApprovalRequestEvent::from_map_access(&mut map)?,
+                            )),
+                            _ => None,
+                        };
+                        if let Some(ev) = typed {
+                            return Ok(SinglePassServerEvent(ev));
+                        }
+                    }
+                    let mut obj = Map::new();
+                    obj.insert("type".to_owned(), first_val);
+                    while let Some((k, v)) = map.next_entry::<String, Value>()? {
+                        obj.insert(k, v);
+                    }
+                    return Ok(SinglePassServerEvent(ServerEvent::from_value(
+                        Value::Object(obj),
+                    )));
+                }
+                let mut obj = Map::new();
+                obj.insert(first_key.0.into_owned(), map.next_value::<Value>()?);
+                while let Some((k, v)) = map.next_entry::<String, Value>()? {
+                    obj.insert(k, v);
+                }
+                Ok(SinglePassServerEvent(ServerEvent::from_value(
+                    Value::Object(obj),
+                )))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 impl ServerEvent {
     /// `JSON.parse(data)` of an SSE message, or V8's `SyntaxError`.
     pub fn parse(data: &str) -> Result<Self, JsThrow> {
+        if let Ok(SinglePassServerEvent(ev)) = serde_json::from_str(data) {
+            return Ok(ev);
+        }
         claudius_core::js_string::parse(data)
             .map(Self::from_value)
             .map_err(|message| JsThrow {
@@ -242,37 +412,36 @@ impl ServerEvent {
         let Some(kind) = obj.get("type").and_then(Value::as_str) else {
             return Self::Unknown(Value::Object(obj));
         };
-        fn typed<T: for<'de> Deserialize<'de>>(obj: JsObject) -> T {
-            serde_json::from_value(Value::Object(obj)).expect("every field is a Field")
-        }
         match kind {
-            "ready" => Self::Ready(typed(obj)),
-            "holder_changed" => Self::HolderChanged(typed(obj)),
-            "error" => Self::Error(typed(obj)),
-            "cwd_changed" => Self::CwdChanged(typed(obj)),
-            "session_title" => Self::SessionTitle(typed(obj)),
-            "goal_changed" => Self::GoalChanged(typed(obj)),
-            "account_changed" => Self::AccountChanged(typed(obj)),
-            "agent_changed" => Self::AgentChanged(typed(obj)),
-            "mode_changed" => Self::ModeChanged(typed(obj)),
-            "tips" => Self::Tips(typed(obj)),
+            "ready" => Self::Ready(ReadyEvent::from_map(obj)),
+            "holder_changed" => Self::HolderChanged(HolderChangedEvent::from_map(obj)),
+            "error" => Self::Error(ErrorEvent::from_map(obj)),
+            "cwd_changed" => Self::CwdChanged(CwdChangedEvent::from_map(obj)),
+            "session_title" => Self::SessionTitle(SessionTitleEvent::from_map(obj)),
+            "goal_changed" => Self::GoalChanged(GoalChangedEvent::from_map(obj)),
+            "account_changed" => Self::AccountChanged(AccountChangedEvent::from_map(obj)),
+            "agent_changed" => Self::AgentChanged(AgentChangedEvent::from_map(obj)),
+            "mode_changed" => Self::ModeChanged(ModeChangedEvent::from_map(obj)),
+            "tips" => Self::Tips(TipsEvent::from_map(obj)),
             "feedback_survey" => Self::FeedbackSurvey(obj),
             "opus_overload_nudge" => Self::OpusOverloadNudge(obj),
             "long_context_credits_required" => Self::LongContextCreditsRequired(obj),
             "auth_failed_required" => Self::AuthFailedRequired(obj),
             "token_expiring_required" => Self::TokenExpiringRequired(obj),
-            "mcp_needs_auth_notice" => Self::McpNeedsAuthNotice(typed(obj)),
-            "mcp_disconnected_notice" => Self::McpDisconnectedNotice(typed(obj)),
-            "session_recap" => Self::SessionRecap(typed(obj)),
-            "session_recap_error" => Self::SessionRecapError(typed(obj)),
-            "turn_status" => Self::TurnStatus(typed(obj)),
-            "replay_done" => Self::ReplayDone(typed(obj)),
+            "mcp_needs_auth_notice" => Self::McpNeedsAuthNotice(McpNoticeEvent::from_map(obj)),
+            "mcp_disconnected_notice" => Self::McpDisconnectedNotice(McpNoticeEvent::from_map(obj)),
+            "session_recap" => Self::SessionRecap(SessionRecapEvent::from_map(obj)),
+            "session_recap_error" => Self::SessionRecapError(SessionRecapErrorEvent::from_map(obj)),
+            "turn_status" => Self::TurnStatus(TurnStatusEvent::from_map(obj)),
+            "replay_done" => Self::ReplayDone(ReplayDoneEvent::from_map(obj)),
             "sdk" => Self::Sdk(obj),
             "permission_request" => Self::PermissionRequest(obj),
             "ask_user_question" => Self::AskUserQuestion(obj),
             "mcp_elicitation_request" => Self::McpElicitationRequest(obj),
-            "prompt_settled" => Self::PromptSettled(typed(obj)),
-            "plan_approval_request" => Self::PlanApprovalRequest(typed(obj)),
+            "prompt_settled" => Self::PromptSettled(PromptSettledEvent::from_map(obj)),
+            "plan_approval_request" => {
+                Self::PlanApprovalRequest(PlanApprovalRequestEvent::from_map(obj))
+            }
             "effort_applied" => Self::EffortApplied(obj),
             "model_changed" => Self::ModelChanged(obj),
             "advisor_disabled_on_model_change" => Self::AdvisorDisabledOnModelChange(obj),
@@ -337,5 +506,46 @@ mod tests {
         let e: ServerEvent = serde_json::from_str(r#"{"type":"tips"}"#).unwrap();
         assert_eq!(e, ServerEvent::Tips(TipsEvent { tips: None }));
         assert_eq!(ServerEvent::parse("{").unwrap_err().name, "SyntaxError");
+    }
+
+    #[test]
+    fn single_pass_parse_matches_value_parse_on_edge_cases() {
+        let cases = [
+            // Typed variants: missing optional fields, null vs missing, extra unknown fields.
+            r#"{"type":"ready"}"#,
+            r#"{"type":"ready","sessionId":"s","transcriptPath":null,"extra":{"nested":[1,2]}}"#,
+            r#"{"sessionId":"s","type":"ready"}"#,
+            r#"{"type":"turn_status","status":"running","status":"idle","ignored":true}"#,
+            // Duplicate `type` key must preserve earlier unknown fields if final type is Unknown.
+            r#"{"type":"ready","extra":1,"type":"brand_new"}"#,
+            r#"{"type":"ready","sessionId":"a","type":"tips","tips":["x"]}"#,
+            // Non-object & unknown types.
+            r#"null"#,
+            r#"true"#,
+            r#"123"#,
+            r#""hello""#,
+            r#"[1,2]"#,
+            r#"{}"#,
+            r#"{"type":null}"#,
+            r#"{"type":"brand_new","x":1}"#,
+            // Lone-surrogate escape & overflow number.
+            r#"{"type":"session_title","title":"\ud800"}"#,
+            r#"{"type":"turn_status","status":"idle","backgroundTasks":1e400}"#,
+            // Malformed JSON -> exact V8 SyntaxError message.
+            r#""#,
+            r#"{"#,
+            r#"{bad}"#,
+            r#"{}x"#,
+        ];
+        for raw in cases {
+            let got = ServerEvent::parse(raw);
+            let want = claudius_core::js_string::parse(raw)
+                .map(ServerEvent::from_value)
+                .map_err(|message| JsThrow {
+                    name: "SyntaxError",
+                    message,
+                });
+            assert_eq!(got, want, "mismatch on: {raw}");
+        }
     }
 }

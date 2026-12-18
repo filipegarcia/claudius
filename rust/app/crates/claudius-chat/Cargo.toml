@@ -34,6 +34,8 @@ claudius-client.workspace = true
 claudius-core.workspace = true
 # The right-click menu on links and selected text (U18c).
 claudius-context-menu.workspace = true
+# The Restore files modal dialog (U27b).
+claudius-dialog.workspace = true
 claudius-gpui-theme.workspace = true
 claudius-theme.workspace = true
 futures = "0.3"

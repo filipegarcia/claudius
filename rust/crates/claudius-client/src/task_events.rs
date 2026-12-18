@@ -617,7 +617,12 @@ impl ChatState {
 
     /// A tool result's todo and loop side effects. `name` is the tool the
     /// result answers, as the transcript showed it (`""` for none).
-    pub(crate) fn task_tool_result(&mut self, msg: &Value, r: &ToolResultInfo, name: &str) {
+    pub(crate) fn task_tool_result(
+        &mut self,
+        tool_use_result: Option<&Value>,
+        r: &ToolResultInfo,
+        name: &str,
+    ) {
         let id = r.tool_use_id.as_str();
         let failed = r.is_error == Some(true);
         // CronCreate: the pending loop moves under its real cron id.
@@ -640,7 +645,7 @@ impl ChatState {
                 promoted.id = cron_id.clone();
                 promoted.human_schedule = group(2);
                 promoted.durable = !SESSION_ONLY.is_match(&r.text);
-                if let Some(at) = read_cron_next_fire_at(prop(Some(msg), "tool_use_result")) {
+                if let Some(at) = read_cron_next_fire_at(tool_use_result) {
                     promoted.next_fire_at = Some(at);
                 }
                 record_set(&mut self.scheduled_loops, &cron_id, promoted);
@@ -1154,7 +1159,7 @@ mod tests {
             not_run: false,
             rejected: false,
         };
-        s.task_tool_result(&json!({}), &r, "TaskCreate");
+        s.task_tool_result(None, &r, "TaskCreate");
         assert_eq!(s.latest_todos[0].id, "toolu_A");
         // A loop armed without a usable `at` starts at now.
         s.task_tool_use(
@@ -1189,7 +1194,7 @@ mod tests {
             text: "job 1 (x)".into(),
             ..r
         };
-        s.task_tool_result(&json!({}), &r, "ScheduleWakeup");
+        s.task_tool_result(None, &r, "ScheduleWakeup");
         assert!(s.scheduled_loops.contains_key("toolu_W"));
     }
 

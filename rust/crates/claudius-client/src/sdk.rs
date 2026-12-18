@@ -44,6 +44,9 @@ use crate::apply::Cx;
 use crate::blocks::{blocks_from_sdk_content, pick_primary_arg};
 use crate::effort_wait::effort_request_started;
 use crate::event::JsObject;
+use crate::fast_parse::{
+    FastAssistantContent, FastAssistantMsg, FastResultMsg, FastStreamEventMsg,
+};
 use crate::idle_reconcile::{ToolHistoryEntry, ToolHistoryKind};
 use crate::labels::{
     RESUME_REASON_LABELS, STARTUP_FAILURE_REASON_LABELS, is_opus_high_demand_text,
@@ -58,6 +61,18 @@ use crate::types::num;
 use crate::{
     DisplayBlock, DisplayMessage, JsThrow, Role, SystemEntry, SystemEntryKind, record_set,
 };
+
+/// Only new trails need JS key ordering. Cloning an existing vector would
+/// make Arc::make_mut copy the bubble even when no snapshot holds it.
+fn trail_mut<'a>(
+    trails: &'a mut crate::JsRecord<Vec<Arc<DisplayMessage>>>,
+    parent: &str,
+) -> &'a mut Vec<Arc<DisplayMessage>> {
+    if !trails.contains_key(parent) {
+        record_set(trails, parent, Vec::new());
+    }
+    trails.get_mut(parent).expect("trail initialized above")
+}
 
 /// How many rows the activity rail's Tools list keeps (`slice(0, 100)`).
 const TOOL_HISTORY_CAP: usize = 100;
@@ -317,9 +332,8 @@ impl ChatState {
             .is_some_and(|s| !s.blocks.is_empty());
         if let Some(p) = parent.as_deref().filter(|p| !p.is_empty()) {
             // Subagent traffic goes to its Task's trail, untagged.
-            let mut list = self.subagent_messages.get(p).cloned().unwrap_or_default();
             upsert_assistant_split(
-                &mut list,
+                trail_mut(&mut self.subagent_messages, p),
                 &AssistantSplit {
                     message_id,
                     sdk_uuid,
@@ -331,7 +345,6 @@ impl ChatState {
                     ..Default::default()
                 },
             );
-            record_set(&mut self.subagent_messages, p, list);
             // The model the subagent ran on, stamped on its task once.
             if let Some(model) = as_str(prop(beta, "model")).filter(|m| !m.is_empty()) {
                 set_task_model_for_tool_use(&mut self.tasks, p, model);
@@ -421,9 +434,23 @@ impl ChatState {
     /// server's `usage_snapshot` replaces it at the turn's end (U01i).
     fn add_usage_estimate(&mut self, model: Option<&str>, u: &Value) {
         let u = Some(u);
-        let (input, output) = (count(u, "input_tokens"), count(u, "output_tokens"));
-        let cache_read = count(u, "cache_read_input_tokens");
-        let cache_write = count(u, "cache_creation_input_tokens");
+        self.add_usage_estimate_tokens(
+            model,
+            count(u, "input_tokens"),
+            count(u, "output_tokens"),
+            count(u, "cache_read_input_tokens"),
+            count(u, "cache_creation_input_tokens"),
+        );
+    }
+
+    fn add_usage_estimate_tokens(
+        &mut self,
+        model: Option<&str>,
+        input: f64,
+        output: f64,
+        cache_read: f64,
+        cache_write: f64,
+    ) {
         let estimate = cost_from_tokens(
             model,
             &TokenBreakdown {
@@ -584,10 +611,21 @@ impl ChatState {
         // The merge rebuilds the bubble's blocks; one that comes out the same
         // (a block stop, a delta the slots ignore) writes nothing, so the
         // bubble keeps its `Arc` (U04p).
+        self.merge_stream_scratch(anchor, subagent, at, now);
+        Ok(())
+    }
+
+    fn merge_stream_scratch(
+        &mut self,
+        anchor: String,
+        subagent: Option<String>,
+        at: Option<f64>,
+        now: f64,
+    ) {
         let scratch = &self.scratch[&anchor];
         match subagent {
             Some(p) => {
-                let mut list = self.subagent_messages.get(&p).cloned().unwrap_or_default();
+                let list = trail_mut(&mut self.subagent_messages, &p);
                 match list.iter_mut().find(|m| m.uuid == anchor) {
                     Some(m) => {
                         let blocks = scratch.build_merged(&m.blocks, now);
@@ -607,7 +645,6 @@ impl ChatState {
                         list.push(Arc::new(m));
                     }
                 }
-                record_set(&mut self.subagent_messages, &p, list);
             }
             None => match self.message_index.first_with_uuid(&self.messages, &anchor) {
                 Some(at) => {
@@ -632,7 +669,6 @@ impl ChatState {
                 }
             },
         }
-        Ok(())
     }
 
     /// `message_stop`: the bubble stops streaming, its thinking rows close,
@@ -640,9 +676,7 @@ impl ChatState {
     fn on_message_stop(&mut self, anchor: &str, scope_key: &str, subagent: Option<&str>, now: f64) {
         match subagent {
             Some(p) => {
-                let mut list = self.subagent_messages.get(p).cloned().unwrap_or_default();
-                stop_streaming(&mut list, anchor);
-                record_set(&mut self.subagent_messages, p, list);
+                stop_streaming(trail_mut(&mut self.subagent_messages, p), anchor);
             }
             None => {
                 self.stop_streaming_message(anchor);
@@ -788,6 +822,332 @@ impl ChatState {
             .len()
             .saturating_sub(SUGGESTIONS_CAP);
         self.prompt_suggestions.drain(..extra);
+    }
+
+    // --------------------------------------------------- typed fast paths (U04s)
+
+    pub(crate) fn on_assistant_fast(
+        &mut self,
+        msg: FastAssistantMsg,
+        at: Option<f64>,
+        cx: &mut Cx<'_>,
+    ) -> Result<(), JsThrow> {
+        self.api_retry = None;
+        let sdk_uuid = msg.uuid.unwrap_or_default();
+        let message_id = msg
+            .message
+            .id
+            .filter(|id| !id.is_empty())
+            .unwrap_or_else(|| sdk_uuid.clone());
+        if let Some(u) = msg.message.usage
+            && !self.counted_usage.contains(&message_id)
+        {
+            Arc::make_mut(&mut self.counted_usage).insert(message_id.clone());
+            let model = msg
+                .message
+                .model
+                .as_deref()
+                .or_else(|| self.model.as_str())
+                .map(str::to_owned);
+            self.add_usage_estimate_tokens(
+                model.as_deref(),
+                u.input_tokens,
+                u.output_tokens,
+                u.cache_read_input_tokens,
+                u.cache_creation_input_tokens,
+            );
+        }
+        if let Some(superseded) = msg.supersedes {
+            crate::messages::evict_superseded_messages(&mut self.messages, &superseded);
+            crate::messages::evict_superseded_from_record(&mut self.subagent_messages, &superseded);
+        }
+        let blocks = match msg.message.content {
+            FastAssistantContent::Empty => Vec::new(),
+            FastAssistantContent::Text(s) => vec![DisplayBlock::text(s)],
+            FastAssistantContent::Blocks(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for b in items {
+                    match b.kind.as_deref() {
+                        Some("text") => {
+                            if let Some(t) = b.text {
+                                out.push(DisplayBlock::text(t));
+                            }
+                        }
+                        Some("thinking") => {
+                            if let Some(t) = b.thinking {
+                                out.push(DisplayBlock::Thinking {
+                                    text: t,
+                                    redacted: None,
+                                });
+                            }
+                        }
+                        Some("redacted_thinking") => out.push(DisplayBlock::Thinking {
+                            text: String::new(),
+                            redacted: Some(true),
+                        }),
+                        Some("tool_use") => out.push(DisplayBlock::ToolUse {
+                            id: b.id.unwrap_or_default(),
+                            name: b.name.unwrap_or_default(),
+                            input: match b.input {
+                                None | Some(Value::Null) => Value::Object(Default::default()),
+                                Some(v) => v,
+                            },
+                            result: None,
+                            started_at: Some(cx.env.now_ms()),
+                        }),
+                        _ => {}
+                    }
+                }
+                out
+            }
+        };
+        let has_stream_scratch = self
+            .scratch
+            .get(&message_id)
+            .is_some_and(|s| !s.blocks.is_empty());
+        if let Some(p) = msg.parent_tool_use_id.as_deref().filter(|p| !p.is_empty()) {
+            upsert_assistant_split(
+                trail_mut(&mut self.subagent_messages, p),
+                &AssistantSplit {
+                    message_id,
+                    sdk_uuid,
+                    blocks,
+                    has_stream_scratch,
+                    parent_tool_use_id: Some(p.to_owned()),
+                    at,
+                    aborted: Some(msg.aborted),
+                    ..Default::default()
+                },
+            );
+            if let Some(model) = msg.message.model.as_deref().filter(|m| !m.is_empty()) {
+                set_task_model_for_tool_use(&mut self.tasks, p, model);
+            }
+            return Ok(());
+        }
+        let error = msg.error.as_deref();
+        let rate_limit_hit =
+            (error == Some("rate_limit") || is_rate_limit_hit_text(&blocks)).then(|| {
+                rate_limit_hit_from_blocks(
+                    &blocks,
+                    self.last_rate_limit_info.as_ref(),
+                    self.fallback_model.as_str(),
+                    self.subscription_type.as_str(),
+                )
+            });
+        let opus_high_demand = is_opus_high_demand_text(&blocks).then_some(true);
+        let display =
+            rewrite_model_unavailable_blocks(&blocks, error).unwrap_or_else(|| blocks.clone());
+        let error_tag = error.filter(|e| *e != "rate_limit").map(str::to_owned);
+        self.last_assistant_uuid = message_id.clone();
+        let bubble = self.message_position(&message_id);
+        upsert_assistant_split_at(
+            &mut self.messages,
+            bubble,
+            &AssistantSplit {
+                message_id: message_id.clone(),
+                sdk_uuid,
+                blocks: display,
+                has_stream_scratch,
+                parent_tool_use_id: None,
+                at,
+                rate_limit_hit,
+                opus_high_demand,
+                aborted: Some(msg.aborted),
+                error_tag,
+            },
+        );
+        self.set_pending_tracked(true, cx);
+        let now = cx.env.now_ms();
+        for (i, b) in blocks.iter().enumerate() {
+            if let DisplayBlock::Thinking { redacted, .. } = b {
+                let id = format!("thinking:{message_id}:{i}");
+                add_tool_row(
+                    &mut self.tool_history,
+                    thinking_row(id, *redacted == Some(true), now, true),
+                );
+            }
+        }
+        for b in &blocks {
+            let DisplayBlock::ToolUse {
+                id, name, input, ..
+            } = b
+            else {
+                continue;
+            };
+            if !self.tool_history.iter().any(|e| e.tool_use_id == *id) {
+                let row = ToolHistoryEntry {
+                    tool_use_id: id.clone(),
+                    tool_name: name.clone(),
+                    primary_arg: pick_primary_arg(name, Some(input))?,
+                    started_at: now,
+                    ended_at: None,
+                    done: None,
+                    is_error: None,
+                    not_run: None,
+                    rejected: None,
+                    parent_tool_use_id: Some(msg.parent_tool_use_id.clone()),
+                    kind: None,
+                    estimated_thinking_tokens: None,
+                    user_message_uuid: None,
+                };
+                self.tool_history.insert(0, row);
+                self.tool_history.truncate(TOOL_HISTORY_CAP);
+            }
+            self.tool_use_side_effects(id, name, input, at, now);
+            self.task_tool_use(id, name, input, at, now);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn on_stream_event_fast(
+        &mut self,
+        msg: FastStreamEventMsg,
+        at: Option<f64>,
+        cx: &mut Cx<'_>,
+    ) {
+        let evt = msg.event;
+        let parent = msg.parent_tool_use_id;
+        let scope_key = parent.clone().unwrap_or_default();
+        let kind = evt.kind.as_deref();
+        if kind == Some("message_start")
+            && let Some(id) = evt.message_id.filter(|id| !id.is_empty())
+        {
+            if parent.is_none() {
+                let next = effort_request_started(&self.effort_wait);
+                self.effort_change_waits = next.waits;
+                self.effort_wait = next;
+            }
+            self.scope_message_id.insert(scope_key, id);
+            return;
+        }
+        let anchor = match self.scope_message_id.get(&scope_key) {
+            Some(a) => a.clone(),
+            None => msg.uuid.unwrap_or_default(),
+        };
+        if anchor.is_empty() {
+            return;
+        }
+        let subagent = parent.filter(|p| !p.is_empty());
+        let now = cx.env.now_ms();
+        let scratch = self.scratch.entry(anchor.clone()).or_default();
+        match (kind, evt.index) {
+            (Some("content_block_start"), Some(index)) if evt.content_block.is_some() => {
+                let cb = evt.content_block.expect("checked");
+                match cb.kind.as_deref() {
+                    Some("text") => {
+                        scratch.set(
+                            index,
+                            Slot::new(SlotKind::Text, Some(cb.text.unwrap_or_default())),
+                        );
+                    }
+                    Some(t @ ("thinking" | "redacted_thinking")) => {
+                        let redacted = t == "redacted_thinking";
+                        let text = if redacted {
+                            String::new()
+                        } else {
+                            cb.thinking.unwrap_or_default()
+                        };
+                        let mut slot = Slot::new(SlotKind::Thinking, Some(text));
+                        slot.redacted = redacted;
+                        scratch.set(index, slot);
+                        if subagent.is_none() {
+                            let id = format!("thinking:{anchor}:{}", js::number_to_string(index));
+                            add_tool_row(
+                                &mut self.tool_history,
+                                thinking_row(id, redacted, now, false),
+                            );
+                        }
+                    }
+                    Some("tool_use") => {
+                        let mut slot = Slot::new(SlotKind::ToolUse, None);
+                        slot.tool_use_id = cb.id.unwrap_or_default();
+                        slot.tool_name = cb.name.unwrap_or_default();
+                        scratch.set(index, slot);
+                    }
+                    _ => {}
+                }
+            }
+            (Some("content_block_delta"), Some(index)) if evt.delta.is_some() => {
+                let delta = evt.delta.expect("checked");
+                let Some(slot) = scratch.get_mut(index) else {
+                    return;
+                };
+                match delta.kind.as_deref() {
+                    Some("text_delta") => {
+                        if let Some(t) = delta.text.as_deref().filter(|s| !s.is_empty()) {
+                            push_js(slot.text.get_or_insert_default(), t);
+                        }
+                    }
+                    Some("thinking_delta") => {
+                        if let Some(t) = delta.thinking.as_deref().filter(|s| !s.is_empty()) {
+                            push_js(slot.text.get_or_insert_default(), t);
+                        }
+                    }
+                    Some("input_json_delta") => {
+                        if let Some(t) = delta.partial_json.as_deref().filter(|s| !s.is_empty()) {
+                            push_js(slot.partial_json.get_or_insert_default(), t);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            (Some("content_block_stop"), Some(index)) if evt.content_block.is_some() => {
+                let cb = evt.content_block.expect("checked");
+                if let Some(slot) = scratch.get_mut(index)
+                    && slot.kind == SlotKind::Thinking
+                    && slot.text.as_deref().is_none_or(str::is_empty)
+                    && cb.kind.as_deref() == Some("thinking")
+                    && let Some(t) = cb.thinking
+                {
+                    slot.text = Some(t);
+                }
+            }
+            (Some("message_stop"), _) => {
+                self.on_message_stop(&anchor, &scope_key, subagent.as_deref(), now);
+                return;
+            }
+            _ => return,
+        }
+        self.merge_stream_scratch(anchor, subagent, at, now);
+    }
+
+    pub(crate) fn on_result_fast(&mut self, r: FastResultMsg, cx: &mut Cx<'_>) {
+        self.set_pending_tracked(false, cx);
+        self.api_retry = None;
+        self.reconcile_to_idle(cx);
+        self.refresh_sessions(AfterRefresh::Nothing, cx);
+        let anchor = self.last_assistant_uuid.clone();
+        if !anchor.is_empty() {
+            self.stop_streaming_message(&anchor);
+        }
+        if let Some(u) = r.uuid.as_deref().filter(|u| !u.is_empty()) {
+            if self.seen_result_uuids.contains(u) {
+                return;
+            }
+            Arc::make_mut(&mut self.seen_result_uuids).insert(u.to_owned());
+        }
+        let subtype = r.subtype.as_deref();
+        if subtype == Some("error_max_budget_usd") {
+            let spent = r
+                .total_cost_usd
+                .map(|c| format!(" (${} spent)", to_fixed(c, 2)))
+                .unwrap_or_default();
+            self.errors.push(Value::String(format!(
+                "Session stopped: max budget reached{spent}. Raise the cap in workspace settings to continue."
+            )));
+        }
+        if self.pending_compact {
+            self.pending_compact = false;
+            if let Some(st) = subtype
+                && !st.is_empty()
+                && st != "success"
+                && st != "error_max_budget_usd"
+            {
+                let mut text = "Compaction failed: ".to_owned();
+                push_js(&mut text, st);
+                self.errors.push(Value::String(text));
+            }
+        }
     }
 }
 
@@ -962,6 +1322,70 @@ mod tests {
         s.api_retry = retry();
         sdk(&mut s, json!({ "type": "result" }));
         assert_eq!(s.api_retry, None);
+    }
+
+    #[test]
+    fn subagent_writes_reuse_the_bubble_until_a_snapshot_shares_it() {
+        let mut s = ChatState::new("tab-1");
+        let stream = |event: Value| {
+            json!({
+                "type":"stream_event", "uuid":"m", "parent_tool_use_id":"task", "event": event
+            })
+        };
+        sdk(
+            &mut s,
+            stream(json!({"type":"content_block_start","index":0,
+            "content_block":{"type":"text","text":"a"}})),
+        );
+        let bubble = |s: &ChatState| Arc::as_ptr(&s.subagent_messages["task"][0]);
+        let original = bubble(&s);
+        let delta = || {
+            stream(json!({"type":"content_block_delta","index":0,
+            "delta":{"type":"text_delta","text":"b"}}))
+        };
+        sdk(&mut s, delta());
+        assert_eq!(bubble(&s), original);
+        sdk(
+            &mut s,
+            json!({"type":"assistant","uuid":"split","parent_tool_use_id":"task",
+            "message":{"id":"m","content":[]}}),
+        );
+        assert_eq!(bubble(&s), original);
+        assert!(
+            s.subagent_messages["task"][0]
+                .folded_sdk_uuids
+                .as_ref()
+                .unwrap()
+                .contains("split")
+        );
+        sdk(&mut s, stream(json!({"type":"message_stop"})));
+        assert_eq!(bubble(&s), original);
+        assert_eq!(s.subagent_messages["task"][0].streaming, Some(false));
+
+        let snapshot = s.subagent_messages.clone();
+        sdk(&mut s, delta());
+        assert_ne!(bubble(&s), original);
+        assert_eq!(
+            snapshot["task"][0].blocks,
+            vec![DisplayBlock::Text { text: "ab".into() }]
+        );
+        assert_eq!(
+            s.subagent_messages["task"][0].blocks,
+            vec![DisplayBlock::Text { text: "abb".into() }]
+        );
+    }
+
+    #[test]
+    fn stop_before_a_partial_seeds_an_empty_trail_in_js_key_order() {
+        let mut s = ChatState::new("tab-1");
+        for parent in ["task", "10", "2"] {
+            s.on_message_stop("missing", parent, Some(parent), 0.0);
+        }
+        assert_eq!(
+            s.subagent_messages.keys().collect::<Vec<_>>(),
+            ["2", "10", "task"]
+        );
+        assert!(s.subagent_messages.values().all(Vec::is_empty));
     }
 
     #[test]

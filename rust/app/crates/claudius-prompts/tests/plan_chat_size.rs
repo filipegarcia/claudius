@@ -391,3 +391,75 @@ fn the_plan_overlay_s_preview_stops_at_70vh() {
     assert_eq!(preview(cx), own);
     assert!(own < px(700.));
 }
+
+/// U21c2a: the inline ask's column (`AskView` in `AskMode::Inline`) follows
+/// `ChatSize::col_rem` both when already shown and when an ask arrives
+/// after `set_chat_size`.
+#[test]
+fn inline_ask_column_follows_chat_size() {
+    struct InlineHost {
+        prompts: ChatPrompts,
+    }
+    impl Render for InlineHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(self.prompts.inline.clone())
+        }
+    }
+
+    let ask_event = |id: &str| {
+        json!({
+            "type": "ask_user_question",
+            "requestId": id,
+            "toolUseId": format!("toolu_{id}"),
+            "questions": [{
+                "question": "Which layout?",
+                "header": "Layout",
+                "options": [
+                    { "label": "Cards", "description": "" },
+                    { "label": "List", "description": "" }
+                ],
+                "multiSelect": false
+            }]
+        })
+    };
+
+    let mut app = app();
+    let fx = FixturePrompts::new("s1");
+    fx.event(ask_event("a1"));
+    let target: Arc<dyn PromptTarget> = fx.clone();
+    let (host, cx) = app.add_window_view(|_, cx| InlineHost {
+        prompts: ChatPrompts::new(target, ThemeName::Dark, cx),
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    settle(cx);
+
+    let card_width = |cx: &mut VisualTestContext| bounds(cx, "ask-user-question").size.width;
+    assert_eq!(card_width(cx), px(768.));
+
+    let set_col = |cx: &mut VisualTestContext, col_rem: Option<f64>| {
+        let size = ChatSize {
+            col_rem,
+            text_px: None,
+        };
+        cx.update(|_, cx| {
+            let prompts = host.read(cx).prompts.clone();
+            prompts.set_chat_size(size, cx);
+        });
+        settle(cx);
+    };
+
+    set_col(cx, Some(40.));
+    assert_eq!(card_width(cx), px(640.));
+
+    set_col(cx, Some(60.));
+    assert_eq!(card_width(cx), px(960.));
+
+    // A new ask arriving after `set_chat_size` starts at the saved column width.
+    fx.event(ask_event("a2"));
+    settle(cx);
+    assert_eq!(card_width(cx), px(960.));
+
+    // Reset to Auto.
+    set_col(cx, None);
+    assert_eq!(card_width(cx), px(768.));
+}

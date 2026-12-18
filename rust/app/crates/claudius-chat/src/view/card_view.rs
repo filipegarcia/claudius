@@ -103,7 +103,7 @@ pub const PULSE_FPS: f32 = 30.;
 /// `animate-pulse` on `el` ([`pulse_opacity`]), in a box a test finds by
 /// `selector`; `id` keys the animation's clock. Reduce motion holds it at
 /// full opacity (GPUI's rule for a repeating animation).
-fn pulsing<E>(el: E, id: String, selector: &'static str) -> Div
+pub(super) fn pulsing<E>(el: E, id: String, selector: &'static str) -> Div
 where
     E: Styled + IntoElement + 'static,
 {

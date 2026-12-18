@@ -10,6 +10,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
+use claudius_a11y::tab_leaves;
 use claudius_gpui_theme::density;
 use claudius_gpui_theme::thin_scroll::thin_scroll;
 use claudius_theme::chat::ChatSize;
@@ -42,6 +43,7 @@ pub struct AskView {
     has_minimize: bool,
     session_label: Option<String>,
     colors: Colors,
+    chat_size: ChatSize,
     /// The "Other" field, shared by the questions (it shows the active one's
     /// draft).
     other: Option<Entity<TextareaState>>,
@@ -88,6 +90,7 @@ impl AskView {
             has_minimize: mode == AskMode::Modal,
             session_label,
             colors,
+            chat_size: ChatSize::default(),
             other: None,
             other_for: None,
             focused_gen: 0,
@@ -104,6 +107,18 @@ impl AskView {
 
     pub fn request_id(&self) -> &str {
         &self.form.request_id
+    }
+
+    /// Settings → Chat size, as the host set it (the inline card's `--chat-col`).
+    pub fn chat_size(&self) -> ChatSize {
+        self.chat_size
+    }
+
+    pub fn set_chat_size(&mut self, size: ChatSize, cx: &mut Context<Self>) {
+        if self.chat_size != size {
+            self.chat_size = size;
+            cx.notify();
+        }
     }
 
     /// The "Other" field, once drawn.
@@ -352,7 +367,7 @@ impl AskView {
     fn other_box(&self, selector: &'static str, height: f32) -> Option<AnyElement> {
         let other = self.other.as_ref()?;
         Some(
-            div()
+            tab_leaves(div())
                 .debug_selector(move || selector.into())
                 .child(Textarea::new(other).h(px(height)))
                 .into_any_element(),
@@ -866,7 +881,7 @@ impl Render for AskView {
 
         if inline {
             // In the chat column, as the transcript's rows are.
-            let (col, _) = density::chat_column(window.viewport_size().width, ChatSize::default());
+            let (col, _) = density::chat_column(window.viewport_size().width, self.chat_size);
             return div()
                 .debug_selector(|| "ask-user-question-inline".into())
                 .w_full()

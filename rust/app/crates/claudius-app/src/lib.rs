@@ -6,6 +6,7 @@
 //! strip, focus mode) without GPUI; [`shell::Shell`] puts it on screen and
 //! runs its effects against the data source.
 
+pub mod a11y_dump;
 mod agents;
 mod assets;
 mod card_host;

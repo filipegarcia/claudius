@@ -31,6 +31,7 @@ use crate::event::{
     Field, GoalChangedEvent, McpNoticeEvent, ReadyEvent, ServerEvent, SessionRecapErrorEvent,
     TurnStatusEvent,
 };
+use crate::fast_parse::{FastEvent, FastTurnStatus, parse_fast};
 use crate::idle_reconcile::sweep_tool_history_done;
 use crate::prompt_queue::merge_server_prompts;
 use crate::prompts::PromptKind;
@@ -85,9 +86,42 @@ impl ChatState {
     /// `es.onmessage`: parse the SSE message's `data` and apply it; text
     /// that isn't JSON ends with [`Effect::BadPayload`] (V8's `SyntaxError`).
     pub fn on_message(&mut self, data: &str, env: &mut dyn ClientEnv) -> Vec<Effect> {
+        if let Ok(fast) = parse_fast(data) {
+            let mut cx = Cx::new(env);
+            if let Err(error) = self.apply_fast(fast, &mut cx) {
+                cx.out.push(Effect::BadPayload { error });
+            }
+            self.commit(&mut cx);
+            return cx.out;
+        }
         match ServerEvent::parse(data) {
             Ok(ev) => apply(self, ev, env),
             Err(error) => vec![Effect::BadPayload { error }],
+        }
+    }
+
+    fn apply_fast(&mut self, ev: FastEvent, cx: &mut Cx<'_>) -> Result<(), JsThrow> {
+        match ev {
+            FastEvent::TurnStatus(e) => self.on_turn_status_fast(e, cx),
+            FastEvent::SdkStreamEvent { at, msg } => self.on_stream_event_fast(msg, at, cx),
+            FastEvent::SdkAssistant { at, msg } => self.on_assistant_fast(msg, at, cx)?,
+            FastEvent::SdkUser { at, msg } => self.on_user_fast(msg, at, cx)?,
+            FastEvent::SdkResult { msg } => self.on_result_fast(msg, cx),
+        }
+        Ok(())
+    }
+
+    fn on_turn_status_fast(&mut self, e: FastTurnStatus, cx: &mut Cx<'_>) {
+        let status = e.status.as_deref();
+        self.set_pending_tracked(status == Some("running"), cx);
+        self.needs_input = status == Some("needs_input");
+        self.clear_pending_messages();
+        self.background_tasks = match e.background_tasks {
+            None | Some(Value::Null) => json!(0),
+            Some(v) => v,
+        };
+        if status == Some("idle") {
+            self.reconcile_to_idle(cx);
         }
     }
 

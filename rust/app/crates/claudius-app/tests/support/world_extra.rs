@@ -79,6 +79,7 @@ pub fn world_env(
             claude_bin: Some(claude_bin),
             env_override: Some(env),
             scheduler: false,
+            dev_routes: true,
         })
         .unwrap(),
     );

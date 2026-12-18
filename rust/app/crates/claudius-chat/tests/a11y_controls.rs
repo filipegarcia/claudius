@@ -41,14 +41,14 @@ use claudius_chat::tips::TipContext;
 use claudius_chat::view::{PillAction, RowAction};
 use claudius_client::api_retry::ApiRetryState;
 use claudius_client::effect::{FetchOutcome, FetchRequest};
-use claudius_client::state::ChatState;
+use claudius_client::state::{ChatState, Prompt};
 use claudius_client::{DisplayBlock, DisplayMessage};
 use claudius_gpui_theme::ThemeName;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::channel::oneshot;
 use gpui::{
-    Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext, TestDispatcher,
-    VisualTestContext, px, size,
+    Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ScrollDelta, ScrollEvent, ScrollSource,
+    TestAppContext, TestDispatcher, TouchPhase, VisualTestContext, point, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use serde_json::json;
@@ -659,6 +659,115 @@ fn restore_files_is_disabled_while_loading_and_its_dialog_is_modal_with_buttons(
     assert_eq!(phase(&view, cx), None, "Close closed it");
 }
 
+#[test]
+fn restore_files_dialog_traps_tab_and_shift_tab_and_restores_focus_on_escape() {
+    let src = one_turn();
+    let mut app = app();
+    let (view, cx) = open(&mut app, &src, 700.);
+    let phase = |view: &Entity<TranscriptView>, cx: &mut VisualTestContext| {
+        read(view, cx, |v| v.rewind().map(|r| r.phase.clone()))
+    };
+    let in_dialog = |view: &Entity<TranscriptView>, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| view.read(cx).restore_dialog_has_focus(window, cx))
+    };
+
+    // Focus Copy in the transcript behind the dialog, then open Restore files.
+    tab(cx);
+    let before_open = cx.update(|window, cx| window.focused(cx));
+    assert!(before_open.is_some(), "transcript button focused before");
+    view.update(cx, |v, cx| v.restore_files("u1", cx));
+    src.reply(
+        200,
+        r#"{"result":{"canRewind":true,"filesChanged":["src/a.ts"],"insertions":3,"deletions":1}}"#,
+    );
+    settle(cx);
+    assert!(drawn(cx, "restore-files-preview"));
+    assert!(in_dialog(&view, cx), "focus moved into the modal");
+
+    // Modal a11y attributes on the card.
+    let dialog = by_id(cx, "restore-files-dialog");
+    assert_eq!(dialog.role(), Some(Role::Dialog));
+    assert!(dialog.modal(), "aria-modal");
+
+    // Tab and Shift-Tab cycle strictly inside the dialog and never escape to
+    // the transcript's Copy / Restore files / Rewind here buttons behind it.
+    for key in [
+        "tab",
+        "tab",
+        "tab",
+        "tab",
+        "shift-tab",
+        "shift-tab",
+        "shift-tab",
+    ] {
+        cx.simulate_keystrokes(key);
+        settle(cx);
+        assert!(
+            in_dialog(&view, cx),
+            "{key}: focus stays trapped in the Restore files modal"
+        );
+    }
+
+    // After the sequence above (container -> Cancel -> Confirm -> Cancel ->
+    // Confirm -> Cancel -> Confirm -> Cancel), focus is on Cancel; Enter
+    // closes the dialog without triggering a rewind or copying the prompt.
+    press(cx, "enter");
+    assert_eq!(phase(&view, cx), None, "Cancel closed the modal");
+    assert_eq!(src.urls().len(), 1, "no confirm request sent");
+    assert_eq!(
+        cx.read_from_clipboard(),
+        None,
+        "transcript Copy was never triggered"
+    );
+    assert_eq!(
+        cx.update(|window, cx| window.focused(cx)),
+        before_open,
+        "closing restores focus to the transcript control"
+    );
+
+    // Reopen: Shift-Tab from the container wraps to the last stop (Restore
+    // files), and clicking inside the card keeps it open while Escape closes
+    // it and restores focus.
+    view.update(cx, |v, cx| v.restore_files("u1", cx));
+    src.reply(
+        200,
+        r#"{"result":{"canRewind":true,"filesChanged":["src/a.ts"],"insertions":1,"deletions":0}}"#,
+    );
+    settle(cx);
+    assert!(in_dialog(&view, cx));
+    let card_b = cx.debug_bounds("restore-files-dialog").unwrap();
+    cx.simulate_click(
+        card_b.origin + gpui::point(px(8.), px(8.)),
+        Modifiers::default(),
+    );
+    settle(cx);
+    assert!(
+        drawn(cx, "restore-files-dialog"),
+        "clicking inside the card keeps it open"
+    );
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(phase(&view, cx), None, "Escape closed the modal");
+    assert_eq!(
+        cx.update(|window, cx| window.focused(cx)),
+        before_open,
+        "Escape restores focus"
+    );
+
+    // Single-button phase (Error): Tab and Shift-Tab stay on Close.
+    view.update(cx, |v, cx| v.restore_files("u1", cx));
+    src.reply(500, r#"{"error":"boom"}"#);
+    settle(cx);
+    assert!(drawn(cx, "restore-files-error"));
+    for key in ["tab", "tab", "shift-tab"] {
+        cx.simulate_keystrokes(key);
+        settle(cx);
+        assert!(in_dialog(&view, cx), "{key}: stays on Close");
+    }
+    press(cx, "enter");
+    assert_eq!(phase(&view, cx), None, "Close closed the error modal");
+}
+
 // ---- the working row's tip ----------------------------------------------
 
 #[test]
@@ -729,4 +838,117 @@ fn the_tips_command_and_dismiss_are_buttons_and_the_status_page_a_link() {
         actions(cx)[before..],
         [RowAction::OpenUrl("https://status.anthropic.com".into())]
     );
+}
+
+// ---- U22e3: the jump pill's pendingAsk variants --------------------------
+
+#[test]
+fn jump_pill_switches_to_pending_question_and_jumps_on_click_and_keyboard() {
+    let src = Arc::new(Source::default());
+    src.set(|s| {
+        for i in 0..16 {
+            s.messages
+                .push(user(&format!("u{i}"), &format!("Prompt {i}.")));
+            s.messages.push(reply(
+                &format!("a{i}"),
+                &format!("Reply {i}.\n\n{}", "Line.\n\n".repeat(4)),
+            ));
+        }
+    });
+    let mut app = app();
+    let (view, cx) = open(&mut app, &src, 500.);
+
+    let scroll_up = |cx: &mut VisualTestContext| {
+        cx.simulate_event(ScrollEvent {
+            position: point(px(450.), px(250.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(4000.))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        settle(cx);
+    };
+
+    // At the bottom: hidden even while a pending ask waits.
+    assert!(read(&view, cx, |v| v.following()));
+    assert!(!drawn(cx, "jump-to-latest"));
+    src.set(|s| {
+        s.pending_asks.push(Prompt(json!({
+            "requestId": "req-1",
+            "toolUseId": "toolu_ask_1",
+            "questions": []
+        })));
+    });
+    settle(cx);
+    assert!(!drawn(cx, "jump-to-latest"));
+
+    // Clear the pending ask and scroll up: default "Jump to latest" variant.
+    src.set(|s| s.pending_asks.clear());
+    settle(cx);
+    scroll_up(cx);
+    assert!(!read(&view, cx, |v| v.following()));
+    assert!(drawn(cx, "jump-to-latest"));
+    assert!(drawn(cx, "jump-to-latest: Jump to latest"));
+    assert!(!drawn(cx, "jump-to-latest: Answer question"));
+    assert!(!drawn(cx, "jump-to-latest-pulse"));
+    let latest = named(cx, Role::Button, "Jump to latest");
+    control(&latest);
+    assert_eq!(latest.bounds, cx.debug_bounds("jump-to-latest"));
+
+    // A pending ask arrives while scrolled up (with `pending == false` and no
+    // AskUserQuestion row, so no row changes): switches to "Answer question"
+    // with the pulsing dot and accessible name "Jump to pending question".
+    src.set(|s| {
+        s.pending_asks.push(Prompt(json!({
+            "requestId": "req-2",
+            "toolUseId": "toolu_ask_2",
+            "questions": []
+        })));
+    });
+    settle(cx);
+    assert!(drawn(cx, "jump-to-latest"));
+    assert!(drawn(cx, "jump-to-latest: Answer question"));
+    assert!(!drawn(cx, "jump-to-latest: Jump to latest"));
+    assert!(drawn(cx, "jump-to-latest-pulse"));
+    let pending = named(cx, Role::Button, "Jump to pending question");
+    control(&pending);
+    assert_eq!(pending.bounds, cx.debug_bounds("jump-to-latest"));
+
+    // Clicking the pending-question pill jumps to the bottom.
+    let pill = cx.debug_bounds("jump-to-latest").expect("jump pill");
+    cx.simulate_click(pill.center(), Modifiers::default());
+    settle(cx);
+    assert!(read(&view, cx, |v| v.following()));
+    assert!(!drawn(cx, "jump-to-latest"));
+
+    // Enter and Space on the focused pending-question pill also jump to the bottom.
+    for key in ["enter", "space"] {
+        scroll_up(cx);
+        assert!(!read(&view, cx, |v| v.following()));
+        let jump_stop = named(cx, Role::Button, "Jump to pending question");
+        control(&jump_stop);
+        let n = stops(cx).len();
+        cx.update(|window, cx| window.blur(cx));
+        for _ in 0..n {
+            tab(cx);
+        }
+        press(cx, key);
+        assert!(
+            read(&view, cx, |v| v.following()),
+            "{key} on pending-question jump pill jumps to tail"
+        );
+        assert!(!drawn(cx, "jump-to-latest"));
+    }
+
+    // Clearing the pending ask while scrolled up switches back to "Jump to latest".
+    scroll_up(cx);
+    assert!(drawn(cx, "jump-to-latest: Answer question"));
+    src.set(|s| s.pending_asks.clear());
+    settle(cx);
+    assert!(drawn(cx, "jump-to-latest: Jump to latest"));
+    assert!(!drawn(cx, "jump-to-latest: Answer question"));
+    assert!(!drawn(cx, "jump-to-latest-pulse"));
+    let back = named(cx, Role::Button, "Jump to latest");
+    control(&back);
+    assert_eq!(back.bounds, cx.debug_bounds("jump-to-latest"));
 }

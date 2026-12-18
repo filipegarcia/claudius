@@ -17,6 +17,7 @@ pub mod style;
 use std::sync::Arc;
 
 use claudius_gpui_theme::ThemeName;
+use claudius_theme::chat::ChatSize;
 use gpui_kit::{App, AppContext as _, Entity, KeyDownEvent, Window};
 use serde_json::Value;
 
@@ -60,6 +61,11 @@ impl ChatPrompts {
         self.banner.update(cx, |v, cx| v.set_theme(theme, cx));
         self.inline.update(cx, |v, cx| v.set_theme(theme, cx));
         self.overlays.update(cx, |v, cx| v.set_theme(theme, cx));
+    }
+
+    pub fn set_chat_size(&self, size: ChatSize, cx: &mut App) {
+        self.inline.update(cx, |v, cx| v.set_chat_size(size, cx));
+        self.overlays.update(cx, |v, cx| v.set_chat_size(size, cx));
     }
 
     /// A key the window saw; `true` when a card took it (stop it there).

@@ -1062,7 +1062,8 @@ fn tab_strip(
         .into_iter()
         .map(|(i, t)| {
             let n = unread.get(&t.id).copied().unwrap_or(0);
-            tab(&t, i, len, label_w, drag.as_ref(), n, c, cx)
+            let focus = this.tab_focus_handle(&t.id);
+            tab(&t, i, len, label_w, drag.as_ref(), focus, n, c, cx)
         })
         .collect::<Vec<_>>();
     let new_tab = div()
@@ -1121,6 +1122,7 @@ fn tab_strip(
         .id("session-tab-list")
         .role(Role::TabList)
         .aria_label("Session tabs")
+        .on_key_down(cx.listener(Shell::on_tab_list_key))
         .a11y();
     let entity = cx.entity().downgrade();
     let focus = this.chrome.overflow_focus.as_ref();
@@ -1240,6 +1242,7 @@ fn tab(
     len: usize,
     label_w: f32,
     drag: Option<&crate::tab_drag::TabDrag>,
+    focus: Option<gpui_kit::FocusHandle>,
     unread: u32,
     c: &Colors,
     cx: &mut Context<Shell>,
@@ -1439,6 +1442,7 @@ fn tab(
         .children(handle)
         .tooltip(tooltip(format!("{name}\n{}{hint}", t.status.as_str())))
         .pressable(Role::Tab, name.clone(), accent)
+        .when_some(focus, |d, f| d.track_focus(&f))
         .focus_visible(ring)
         .aria_selected(t.active)
         .aria_description(tab_description(t.status, unread))

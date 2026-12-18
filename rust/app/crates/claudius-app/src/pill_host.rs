@@ -1,6 +1,15 @@
-//! The transcript pills' host (U33): what `MessageList` hands the
-//! rate-limit panels.
+//! The transcript pills' and message-timestamp host (U33 / U05f): what
+//! `ChatSurface` and `MessageList` hand `TranscriptView` for bubble
+//! timestamps and the rate-limit pills/panels.
 //!
+//! - `useShowMessageTimestamps(cwd)` (`lib/client/useShowMessageTimestamps.ts`):
+//!   the user-scope `showMessageTimestamps` (default on: `!== false`), read
+//!   from `GET /api/settings?scope=user&cwd=` and updated live when the
+//!   Settings page saves `Scope::User`. Passed to
+//!   [`TranscriptView::set_show_timestamps`].
+//! - `systemPillLevers` (`ChatSurface.tsx:2787-2795`): the active session's
+//!   `model`, `effort`, and `planUsage.subscriptionType` (all `None` while
+//!   resting), passed to [`TranscriptView::set_levers`].
 //! - `useAutoContinueAtUsageLimit(cwd)` (`lib/client/useAutoContinueAtUsageLimit.ts`):
 //!   while the chat page is on screen (MessageList mounted), the user-scope
 //!   `autoContinueAtUsageLimit` is read from `GET /api/settings?scope=user&cwd=`
@@ -8,39 +17,73 @@
 //!   root changes; leaving the chat forgets it (the hook's state starts
 //!   `false`). The shown transcript gets it ([`TranscriptView::set_auto_continue`]):
 //!   the hit panel then says "Continuing automatically at …" with a Cancel.
-//! - `onCancelAutoContinue` (`MessageList.tsx:229-241`): Cancel sends
-//!   `PUT /api/settings/full` `{scope: "user", cwd, patch: {set:
-//!   {autoContinueAtUsageLimit: false}, unset: []}}` for the active
-//!   workspace's root (none: nothing), best effort. The notice stays: the
-//!   hook only reads again on a new cwd or a remount (claudius-chat's
-//!   `auto_continue_shows_its_notice_and_cancel_asks_the_host_to_turn_it_off`).
-//!
-//! The pills' other actions (the upgrade links, "cost settings", "change
-//! the threshold", the burn-down chips) aren't handled yet (U33b).
+//! - [`PillAction`] (`TranscriptView::set_on_pill_action`):
+//!   - [`PillAction::OpenUrl`]: opens the URL via [`crate::link_target::open`].
+//!   - [`PillAction::CostSettings`]: navigates to `/{ws}/cost` (or `/cost`).
+//!   - [`PillAction::Threshold`]: navigates to `/settings#rate-limit-warning`.
+//!   - [`PillAction::SwitchToSonnet`]: `setModel("sonnet")` on the active
+//!     session (inert while resting).
+//!   - [`PillAction::StepEffortDown`]: `setEffort("medium")` on the active
+//!     session (inert while resting).
+//!   - [`PillAction::CancelAutoContinue`] (`MessageList.tsx:229-241`): sends
+//!     `PUT /api/settings/full` `{scope: "user", cwd, patch: {set:
+//!     {autoContinueAtUsageLimit: false}, unset: []}}` for the active
+//!     workspace's root (none: nothing), best effort. The notice stays: the
+//!     hook only reads again on a new cwd or a remount.
 
 use std::sync::Arc;
 
 use claudius_chat::TranscriptView;
+use claudius_chat::rate_limit::{Levers, THRESHOLD_HREF};
 use claudius_chat::view::{PillAction, PillActionHandler};
+use claudius_client::state::ChatState;
 use claudius_core::settings_patch::SettingsPatch;
 use claudius_settings::{Scope, SettingsData};
-use gpui_kit::{AppContext as _, Context, Task, WeakEntity};
+use gpui_kit::{AppContext as _, Context, Entity, Subscription, Task, WeakEntity};
 use serde_json::{Map, Value};
 
+use crate::route::{Route, WorkspacePage};
+use crate::settings::SettingsScreen;
 use crate::shell::Shell;
 
 /// The setting Cancel turns off.
 pub const AUTO_CONTINUE_KEY: &str = "autoContinueAtUsageLimit";
 
-/// The shell's half of the pills: the settings routes, the setting as
-/// last read and for which root.
-#[derive(Default)]
+/// The setting controlling whether bubble timestamps are always shown
+/// (`useShowMessageTimestamps.ts`, default on).
+pub const SHOW_TIMESTAMPS_KEY: &str = "showMessageTimestamps";
+
+/// `OPUS_OVERLOAD_NUDGE_SONNET_TARGET` (`OpusOverloadNudgePanel.tsx:23`).
+pub const SONNET_TARGET: &str = "sonnet";
+
+/// The effort level "try /effort medium" steps down to (`ChatSurface.tsx:2795`).
+pub const EFFORT_STEP_DOWN: &str = "medium";
+
+/// The shell's half of the pills and timestamps: the settings routes, the
+/// settings as last read and for which root, and the live Settings observer.
 pub(crate) struct PillHost {
     data: Option<Arc<dyn SettingsData>>,
-    /// The root the setting was read for since the chat came on screen.
+    /// The root the user settings were read for since the chat came on screen.
     read_for: Option<String>,
     enabled: bool,
+    show_timestamps: bool,
+    page_show_timestamps_seen: Option<bool>,
     read_task: Option<Task<()>>,
+    _settings_observer: Option<Subscription>,
+}
+
+impl Default for PillHost {
+    fn default() -> Self {
+        Self {
+            data: None,
+            read_for: None,
+            enabled: false,
+            show_timestamps: true,
+            page_show_timestamps_seen: None,
+            read_task: None,
+            _settings_observer: None,
+        }
+    }
 }
 
 /// `data.settings.autoContinueAtUsageLimit === true`; `None` when the
@@ -53,6 +96,16 @@ pub fn auto_continue_of(settings: &Value) -> Option<bool> {
     Some(settings.get(AUTO_CONTINUE_KEY) == Some(&Value::Bool(true)))
 }
 
+/// `data.settings.showMessageTimestamps !== false`
+/// (`useShowMessageTimestamps.ts:30`); `None` when `settings` is `null`,
+/// leaving the state as it was.
+pub fn show_timestamps_of(settings: &Value) -> Option<bool> {
+    if settings.is_null() {
+        return None;
+    }
+    Some(settings.get(SHOW_TIMESTAMPS_KEY) != Some(&Value::Bool(false)))
+}
+
 /// Cancel's patch: `{set: {autoContinueAtUsageLimit: false}, unset: []}`.
 pub fn cancel_patch() -> SettingsPatch {
     let mut set = Map::new();
@@ -63,27 +116,159 @@ pub fn cancel_patch() -> SettingsPatch {
     }
 }
 
+/// `systemPillLevers` from a session's [`ChatState`] (`ChatSurface.tsx:2787-2790`).
+pub fn levers_from_state(state: &ChatState) -> Levers {
+    Levers {
+        model: state
+            .model
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+        effort: state
+            .effort
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+        subscription_type: state
+            .plan_usage
+            .get("subscriptionType")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+    }
+}
+
+/// `costHref` (`SystemPill.tsx:643`): `/{workspaceId}/cost`, else `/cost`.
+pub fn cost_settings_href(workspace_id: Option<&str>) -> String {
+    match workspace_id {
+        Some(id) => Route::page(id, WorkspacePage::Cost).path(),
+        None => "/cost".to_owned(),
+    }
+}
+
 impl Shell {
     /// The settings routes the pills read and write (main.rs gives the
     /// Settings page's).
     pub fn set_pill_settings(&mut self, data: Arc<dyn SettingsData>, cx: &mut Context<Self>) {
+        let observer = self.pills._settings_observer.take();
+        let show_timestamps = self.pills.page_show_timestamps_seen.unwrap_or(true);
+        let page_show_timestamps_seen = self.pills.page_show_timestamps_seen;
         self.pills = PillHost {
             data: Some(data),
+            show_timestamps,
+            page_show_timestamps_seen,
+            _settings_observer: observer,
             ..Default::default()
         };
         cx.notify();
+    }
+
+    /// Watches the Settings screen's saved User scope so toggling
+    /// `showMessageTimestamps` updates the transcript live.
+    pub(crate) fn observe_settings_for_pills(
+        &mut self,
+        screen: &Entity<SettingsScreen>,
+        cx: &mut Context<Self>,
+    ) {
+        self.pills.page_show_timestamps_seen = None;
+        if let Some(show) = screen
+            .read(cx)
+            .saved(Scope::User)
+            .and_then(show_timestamps_of)
+        {
+            self.pills.page_show_timestamps_seen = Some(show);
+            self.pills.show_timestamps = show;
+        }
+        self.pills._settings_observer = Some(cx.observe(screen, |this: &mut Shell, screen, cx| {
+            let Some(show) = screen
+                .read(cx)
+                .saved(Scope::User)
+                .and_then(show_timestamps_of)
+            else {
+                return;
+            };
+            if this.pills.page_show_timestamps_seen != Some(show) {
+                this.pills.page_show_timestamps_seen = Some(show);
+                if this.pills.show_timestamps != show {
+                    this.pills.show_timestamps = show;
+                    cx.notify();
+                }
+            }
+        }));
     }
 
     /// `autoContinueAtUsageLimit` as the chat last read it.
     pub fn auto_continue_at_usage_limit(&self) -> bool {
         self.pills.enabled
     }
+
+    /// `showMessageTimestamps` as the chat last read it (default on).
+    pub fn show_message_timestamps(&self) -> bool {
+        self.pills.show_timestamps
+    }
+
+    /// The current session's pill levers (empty when no active live/status
+    /// session is mounted or when the tab is resting).
+    pub fn pill_levers(&self) -> Levers {
+        let Some(target) = self.active_status_target() else {
+            return Levers::default();
+        };
+        let mut levers = Levers::default();
+        target.read(&mut |state| {
+            levers = levers_from_state(state);
+        });
+        levers
+    }
 }
 
 /// What a transcript's pill asks of the shell.
 pub(crate) fn on_pill_action(shell: WeakEntity<Shell>) -> PillActionHandler {
-    Box::new(move |action, _window, cx| {
-        if let PillAction::CancelAutoContinue = action {
+    Box::new(move |action, _window, cx| match action.clone() {
+        PillAction::OpenUrl(url) => {
+            crate::link_target::open(&url, cx);
+        }
+        PillAction::CostSettings => {
+            let shell = shell.clone();
+            cx.defer(move |cx| {
+                let _ = shell.update(cx, |s, cx| {
+                    let href = cost_settings_href(s.state().route().workspace());
+                    s.open_url(&href, cx);
+                });
+            });
+        }
+        PillAction::Threshold => {
+            let shell = shell.clone();
+            cx.defer(move |cx| {
+                let _ = shell.update(cx, |s, cx| {
+                    s.open_url(THRESHOLD_HREF, cx);
+                });
+            });
+        }
+        PillAction::SwitchToSonnet => {
+            let shell = shell.clone();
+            cx.defer(move |cx| {
+                let _ = shell.update(cx, |s, _cx| {
+                    if let Some(target) = s.active_status_target() {
+                        target.act(Box::new(|state, env| {
+                            state.set_model(Some(SONNET_TARGET), None, env)
+                        }));
+                    }
+                });
+            });
+        }
+        PillAction::StepEffortDown => {
+            let shell = shell.clone();
+            cx.defer(move |cx| {
+                let _ = shell.update(cx, |s, _cx| {
+                    if let Some(target) = s.active_status_target() {
+                        target.act(Box::new(|state, env| {
+                            state.set_effort(EFFORT_STEP_DOWN, false, env)
+                        }));
+                    }
+                });
+            });
+        }
+        PillAction::CancelAutoContinue => {
             let shell = shell.clone();
             cx.defer(move |cx| {
                 let _ = shell.update(cx, cancel_auto_continue);
@@ -109,14 +294,13 @@ fn cancel_auto_continue(shell: &mut Shell, cx: &mut Context<Shell>) {
     .detach();
 }
 
-/// On each render: the read while the chat is on screen, and the shown
-/// transcript's notice.
+/// On each render: the user-settings read while the chat is on screen, and
+/// syncing `set_auto_continue`, `set_show_timestamps`, and `set_levers` on
+/// the shown transcript.
 pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
-    let Some(data) = shell.pills.data.clone() else {
-        return;
-    };
     if !shell.state.on_chat() {
-        // MessageList unmounted: its state goes with it.
+        // MessageList unmounted: auto-continue's state goes with it, and the
+        // next mount reads user settings afresh.
         if shell.pills.read_for.is_some() || shell.pills.enabled {
             shell.pills.read_for = None;
             shell.pills.enabled = false;
@@ -125,7 +309,8 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         return;
     }
     // `cwd == null`: no read.
-    if let Some(cwd) = shell.state.active_workspace().map(|w| w.root_path.clone())
+    if let Some(data) = shell.pills.data.clone()
+        && let Some(cwd) = shell.state.active_workspace().map(|w| w.root_path.clone())
         && shell.pills.read_for.as_deref() != Some(cwd.as_str())
     {
         let read = data.settings(Scope::User, &cwd);
@@ -133,21 +318,41 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         // A new root drops the read in flight (the effect's abort).
         shell.pills.read_task = Some(cx.spawn(async move |this, cx| {
             let Ok(settings) = read.await else { return };
-            let Some(on) = auto_continue_of(&settings) else {
+            let auto = auto_continue_of(&settings);
+            let stamps = show_timestamps_of(&settings);
+            if auto.is_none() && stamps.is_none() {
                 return;
-            };
+            }
             this.update(cx, |this, cx| {
-                if this.pills.enabled != on {
+                let mut changed = false;
+                if let Some(on) = auto
+                    && this.pills.enabled != on
+                {
                     this.pills.enabled = on;
+                    changed = true;
+                }
+                if let Some(show) = stamps
+                    && this.pills.show_timestamps != show
+                {
+                    this.pills.show_timestamps = show;
+                    changed = true;
+                }
+                if changed {
                     cx.notify();
                 }
             })
             .ok();
         }));
     }
-    let on = shell.pills.enabled;
+    let auto = shell.pills.enabled;
+    let stamps = shell.pills.show_timestamps;
+    let levers = shell.pill_levers();
     if let Some(view) = shown_view(shell) {
-        view.update(cx, |v, cx| v.set_auto_continue(on, cx));
+        view.update(cx, |v, cx| {
+            v.set_auto_continue(auto, cx);
+            v.set_show_timestamps(stamps, cx);
+            v.set_levers(levers, cx);
+        });
     }
 }
 

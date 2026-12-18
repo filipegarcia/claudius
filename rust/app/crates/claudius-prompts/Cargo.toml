@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+# `tab_leaves` (U22i1b) so Tab / Shift-Tab leave multi-line textareas.
+claudius-a11y.workspace = true
 # `Number(s)`, `trim`, number text and own-key order, as the TS reads them.
 claudius-agent.workspace = true
 # The pending prompts and the actions that answer them (U01f).
@@ -48,7 +50,6 @@ usvg = { version = "0.46", default-features = false, features = ["text"] }
 
 [dev-dependencies]
 anyhow = "1"
-claudius-a11y.workspace = true
 # `TestAppContext` and `VisualTestContext` (as claudius-app's tests).
 gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
 

@@ -39,7 +39,6 @@ use claudius_client::effect::Effect;
 use claudius_client::state::ChatState;
 use claudius_client::types::Role;
 use claudius_gpui_theme::{density, fonts};
-use claudius_theme::chat::ChatSize;
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -946,7 +945,7 @@ pub(crate) fn notice_panels_el(
     let c = Colors::of(this.theme);
     let width = this.notices.width;
     let wide = width >= px(SM_BREAKPOINT_PX);
-    let (col, _) = density::chat_column(width, ChatSize::default());
+    let (col, _) = density::chat_column(width, this.chat_size());
     panels
         .iter()
         .map(|p| panel_el(p, wide, col, &c, cx))
@@ -1114,6 +1113,7 @@ fn panel_el(
         .text_color(text)
         .child(
             div()
+                .debug_selector(move || format!("{pane}-row"))
                 .w_full()
                 .max_w(col)
                 .mx_auto()
@@ -1441,7 +1441,7 @@ pub(crate) fn context_banner_el(this: &Shell, cx: &Context<Shell>) -> Option<Any
         a: text.a * a,
         ..text
     };
-    let (col, _) = density::chat_column(this.notices.width, ChatSize::default());
+    let (col, _) = density::chat_column(this.notices.width, this.chat_size());
     let sans = font(fonts::SANS);
     let medium = gpui_kit::Font {
         weight: FontWeight::MEDIUM,
@@ -1808,7 +1808,7 @@ pub(crate) fn resume_offer_el(this: &Shell, cx: &mut Context<Shell>) -> Option<A
         a: text.a * a,
         ..text
     };
-    let (col, _) = density::chat_column(this.notices.width, ChatSize::default());
+    let (col, _) = density::chat_column(this.notices.width, this.chat_size());
     let key: Arc<str> = key.into();
     // `flex items-center gap-1 rounded-md border border-current/40
     // bg-current/15 px-2 py-0.5 font-medium hover:bg-current/25`.

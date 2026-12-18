@@ -1232,6 +1232,7 @@ dependencies = [
  "claudius-client",
  "claudius-context-menu",
  "claudius-core",
+ "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-theme",
  "criterion",

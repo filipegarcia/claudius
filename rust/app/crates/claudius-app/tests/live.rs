@@ -108,6 +108,7 @@ fn the_shell_reads_and_writes_the_engine() {
             claude_bin: Some(test_bins::fake_claude()),
             env_override: Some(env),
             scheduler: false,
+            dev_routes: false,
         })
         .unwrap(),
     );
