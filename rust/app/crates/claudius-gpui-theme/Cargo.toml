@@ -10,6 +10,9 @@ publish = false
 [dependencies]
 claudius-theme.workspace = true
 gpui-kit.workspace = true
+# UAX #14 line-break opportunities for hanging trailing spaces and
+# overflowing unbreakable runs in `clamp` (U36c2c, U36c2d).
+icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 # gpui-component's theme types (`ThemeConfig`, the highlight styles) are built
 # from their theme-file form.
 serde_json.workspace = true

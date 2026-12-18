@@ -19,24 +19,23 @@
 //! - white space at the end of the text never makes a line (it hangs).
 //!
 //! [`ClampedText`] does this at layout time, in the element's measure
-//! function, with the window's text system: it shapes the whole text at
-//! the width the layout offers (so its lines are the ones GPUI would draw
-//! for it, `LineLayout::compute_wrap_boundaries` on the shaped glyphs),
-//! finds the last allowed line's graphemes (the boundaries `LineWrapper`
-//! breaks a word too long for its line at, [`grapheme_boundaries`]) and
-//! their x on the shaped line, cuts with [`last_line_keep`], and draws the
-//! kept lines, one shaped line each. Every layout measures again, so the
-//! cut follows the width on the frame it changes (no frame of lag). The
-//! box clips what it draws, as the browser's `overflow: hidden` does.
+//! function, with the window's text system: it shapes each hard line,
+//! breaks it at UAX #14 opportunities (`icu_segmenter`, [`wrap_line`])
+//! with trailing spaces hanging (U36c2c) and unbreakable runs wider than
+//! the box overflowing rather than splitting mid-word (U36c2d), finds the
+//! last allowed line's graphemes (the boundaries `LineWrapper` breaks a
+//! word too long for its line at, [`grapheme_boundaries`]) and their x on
+//! the shaped line, cuts with [`last_line_keep`], and draws the kept
+//! lines, one shaped line each. Every layout measures again, so the cut
+//! follows the width on the frame it changes (no frame of lag). The box
+//! clips what it draws, as the browser's `overflow: hidden` does.
 //!
-//! Where it still differs from the browser, the lines themselves (the last
-//! one's words too) are GPUI's wrap, as for any GPUI text: a line's
-//! trailing space doesn't hang, so a word whose space overflows goes down
-//! a line ("performance…" at 242 px where Chromium keeps "performance
-//! an…"); a word wider than the box breaks between graphemes where
-//! Chromium lets it overflow (one such word ends in "…" where Chromium
-//! draws one clipped line); and a `\n` in the text is a hard break where
-//! the TS's `white-space: normal` boxes read it as a space.
+//! By default [`clamped_text`] collapses white space as CSS
+//! `white-space: normal` does ([`collapse_white_space`]: `\r\n`, `\n`,
+//! `\t`, and runs of ASCII spaces become a single space, trimmed at both
+//! ends; U36c2d). Call [`ClampedText::pre_wrap`] when the box preserves
+//! hard line breaks and internal white space (`whitespace-pre-wrap` /
+//! `white-space: pre-line`).
 //!
 //! The element has no accessibility node, as a `StyledText` has none: the
 //! page names its controls from the data (an Agents row is described by
@@ -50,8 +49,9 @@ use std::rc::Rc;
 use gpui_kit::{
     App, AvailableSpace, Bounds, ContentMask, Element, ElementId, GlobalElementId,
     IndentAdjustment, InspectorElementId, IntoElement, LayoutId, LineFragment, LineWrapper, Pixels,
-    SharedString, Size, Style, TextStyle, WhiteSpace, Window, WrappedLine, px,
+    ShapedLine, SharedString, Size, Style, TextStyle, WhiteSpace, Window, px,
 };
+use icu_segmenter::LineSegmenter;
 
 /// The "…" that ends a cut box (U+2026, as Chromium's `line-clamp`).
 pub const ELLIPSIS: &str = "\u{2026}";
@@ -60,6 +60,91 @@ pub const ELLIPSIS: &str = "\u{2026}";
 /// space, tab, line feed, carriage return, form feed. Not U+00A0.
 pub fn collapsible(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{c}')
+}
+
+/// Collapses CSS `white-space: normal` white space (U36c2d): trims
+/// leading and trailing [`collapsible`] characters and replaces each
+/// remaining run of collapsible characters with a single ASCII space.
+pub fn collapse_white_space(text: &str) -> String {
+    let trimmed = text.trim_matches(collapsible);
+    let mut out = String::with_capacity(trimmed.len());
+    let mut in_space = false;
+    for c in trimmed.chars() {
+        if collapsible(c) {
+            if !in_space {
+                out.push(' ');
+                in_space = true;
+            }
+        } else {
+            out.push(c);
+            in_space = false;
+        }
+    }
+    out
+}
+
+/// Normalizes `\r\n` and `\r` segment breaks to `\n` and trims trailing
+/// collapsible white space at the end of the text (which hangs in CSS and
+/// never creates an extra line).
+fn prepare_pre_wrap(text: &SharedString) -> SharedString {
+    let normalized;
+    let s: &str = if text.contains('\r') {
+        normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        &normalized
+    } else {
+        text.as_ref()
+    };
+    let trimmed = s.trim_end_matches(collapsible);
+    if !text.contains('\r') && trimmed.len() == text.len() {
+        text.clone()
+    } else {
+        SharedString::from(trimmed.to_owned())
+    }
+}
+
+/// Where one hard line of `text` breaks at `wrap` wide (U36c2c, U36c2d):
+/// UAX #14 break opportunities (`icu_segmenter`) with trailing spaces and
+/// tabs hanging (excluded from the fit check against `wrap`), and an
+/// unbreakable run wider than `wrap` staying whole on its own line rather
+/// than splitting mid-word.
+///
+/// Returns each visual line's byte range (keeping the breaking spaces at
+/// the end of the line before, as Chromium's line boxes hold them) and
+/// its ink width without those trailing spaces. `x(i)` is the pen
+/// position at byte `i` (`0` at `0`). An empty line is one empty visual
+/// line.
+pub fn wrap_line(text: &str, wrap: f32, x: impl Fn(usize) -> f32) -> Vec<(Range<usize>, f32)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    // The last break opportunity the current line can end at.
+    let mut fits: Option<usize> = None;
+    let ink_end = |from: usize, to: usize| -> usize {
+        from + text[from..to].trim_end_matches([' ', '\t']).len()
+    };
+    let width = |from: usize, to: usize| x(ink_end(from, to)) - x(from);
+    let segmenter = LineSegmenter::new_for_non_complex_scripts(Default::default());
+    for b in segmenter.segment_str(text).filter(|&b| b > 0) {
+        if width(start, b) <= wrap {
+            fits = Some(b);
+            continue;
+        }
+        if let Some(end) = fits {
+            out.push((start..end, width(start, end)));
+            start = end;
+        }
+        // Alone on its line and still too wide: it overflows whole.
+        if width(start, b) > wrap {
+            out.push((start..b, width(start, b)));
+            start = b;
+            fits = None;
+        } else {
+            fits = Some(b);
+        }
+    }
+    if start < text.len() || out.is_empty() {
+        out.push((start..text.len(), width(start, text.len())));
+    }
+    out
 }
 
 /// The visual lines of `text` laid out with soft wraps at `wraps` (the byte
@@ -160,6 +245,7 @@ pub fn clamped_text(text: impl Into<SharedString>, lines: usize) -> ClampedText 
     ClampedText {
         text: text.into(),
         lines,
+        pre_wrap: false,
         drawn: Drawn::default(),
     }
 }
@@ -168,10 +254,19 @@ pub fn clamped_text(text: impl Into<SharedString>, lines: usize) -> ClampedText 
 pub struct ClampedText {
     text: SharedString,
     lines: usize,
+    pre_wrap: bool,
     drawn: Drawn,
 }
 
 impl ClampedText {
+    /// Preserves `\n` hard breaks and internal white space (CSS
+    /// `white-space: pre-wrap`), instead of collapsing white space as
+    /// `white-space: normal` (the default; U36c2d).
+    pub fn pre_wrap(mut self) -> Self {
+        self.pre_wrap = true;
+        self
+    }
+
     /// What the element drew last: a handle a view can keep past the frame.
     pub fn drawn(&self) -> &Drawn {
         &self.drawn
@@ -183,7 +278,7 @@ impl ClampedText {
 pub struct Drawn(Rc<RefCell<Option<Layout>>>);
 
 struct Layout {
-    lines: Vec<WrappedLine>,
+    lines: Vec<ShapedLine>,
     line_height: Pixels,
     text: String,
 }
@@ -220,34 +315,36 @@ fn layout(
     } = font;
     let (font_size, line_height) = (*font_size, *line_height);
     let wrap_width = width.filter(|_| style.white_space == WhiteSpace::Normal);
-    let shaped = window
-        .text_system()
-        .shape_text(
-            text.clone(),
+    let ts = window.text_system().clone();
+    let shape = |s: &str| {
+        ts.shape_line(
+            SharedString::from(s.to_owned()),
             font_size,
-            &[style.to_run(text.len())],
-            wrap_width,
+            &[style.to_run(s.len())],
             None,
         )
-        .unwrap_or_default();
-    // Each shaped line is one of the text's hard lines; its wrap
-    // boundaries are glyphs, whose byte is where the next line starts.
-    let mut hard_starts = Vec::with_capacity(shaped.len());
+    };
+    // Shape each hard line whole, then break with UAX #14 hanging trailing
+    // spaces and overflowing unbreakable runs (U36c2c, U36c2d).
+    let mut hard_starts = Vec::new();
+    let mut hard_lens = Vec::new();
+    let mut hard_shaped: Vec<ShapedLine> = Vec::new();
     let mut wraps = Vec::new();
     let mut at = 0;
-    for line in &shaped {
-        hard_starts.push(at);
-        for b in line.wrap_boundaries() {
-            wraps.push(at + line.unwrapped_layout.runs[b.run_ix].glyphs[b.glyph_ix].index);
+    for hard in text.split('\n') {
+        let whole = shape(hard);
+        if let Some(w) = wrap_width {
+            let visual = wrap_line(hard, f32::from(w), |i| f32::from(whole.x_for_index(i)));
+            for (r, _) in visual.into_iter().skip(1) {
+                wraps.push(at + r.start);
+            }
         }
-        at += line.len() + 1;
+        hard_starts.push(at);
+        hard_lens.push(hard.len());
+        hard_shaped.push(whole);
+        at += hard.len() + 1;
     }
     let lines = visual_lines(text, &wraps);
-    let mut size = Size::<Pixels>::default();
-    for line in &shaped {
-        let s = line.size(line_height);
-        size.width = size.width.max(s.width).ceil();
-    }
     let joined = |ranges: &[Range<usize>]| {
         ranges
             .iter()
@@ -255,14 +352,34 @@ fn layout(
             .collect::<Vec<_>>()
             .join("\n")
     };
+    let shape_visual = |r: &Range<usize>| -> ShapedLine {
+        let body = text[r.clone()].trim_end_matches('\n');
+        let h = hard_starts.partition_point(|&s| s <= r.start) - 1;
+        if r.start == hard_starts[h] && body.len() == hard_lens[h] {
+            hard_shaped[h].clone()
+        } else {
+            shape(body.trim_end_matches([' ', '\t']))
+        }
+    };
     if !is_cut(text, &lines, max) {
-        for line in &shaped {
-            size.height += line.size(line_height).height;
+        let mut shaped = Vec::with_capacity(lines.len());
+        let mut max_w = px(0.);
+        for r in &lines {
+            let line = shape_visual(r);
+            max_w = max_w.max(line.width());
+            shaped.push(line);
+        }
+        let mut size = Size {
+            width: max_w.ceil(),
+            height: line_height * shaped.len() as f32,
+        };
+        if let Some(w) = wrap_width {
+            size.width = size.width.min(w);
         }
         let text = joined(&lines);
         return (
             Layout {
-                lines: shaped.into_iter().collect(),
+                lines: shaped,
                 line_height,
                 text,
             },
@@ -272,21 +389,13 @@ fn layout(
     // The last allowed line, on its hard line's shaped layout.
     let last = lines[max - 1].clone();
     let h = hard_starts.partition_point(|&s| s <= last.start) - 1;
-    let (hs, unwrapped) = (hard_starts[h], shaped[h].unwrapped_layout.clone());
-    let origin = unwrapped.x_for_index(last.start - hs);
-    let x = |b: usize| f32::from(unwrapped.x_for_index(b - hs) - origin);
+    let (hs, whole) = (hard_starts[h], &hard_shaped[h]);
+    let origin = whole.x_for_index(last.start - hs);
+    let x = |b: usize| f32::from(whole.x_for_index(b - hs) - origin);
     let body = text[last.clone()].trim_end_matches('\n');
     let mut wrapper = cx.text_system().line_wrapper(style.font(), font_size);
     let graphemes = grapheme_boundaries(&mut wrapper, body, last.start);
-    let ellipsis = window
-        .text_system()
-        .shape_line(
-            ELLIPSIS.into(),
-            font_size,
-            &[style.to_run(ELLIPSIS.len())],
-            None,
-        )
-        .width();
+    let ellipsis = shape(ELLIPSIS).width();
     let keep = last_line_keep(
         text,
         last.clone(),
@@ -299,22 +408,28 @@ fn layout(
     if max > 1 {
         drawn.push('\n');
     }
-    drawn.push_str(&text[last.start..keep]);
-    drawn.push_str(ELLIPSIS);
-    let shaped = window
-        .text_system()
-        .shape_text(
-            drawn.clone().into(),
-            font_size,
-            &[style.to_run(drawn.len())],
-            None,
-            None,
-        )
-        .unwrap_or_default();
-    size.height = line_height * max as f32;
+    let last_drawn = format!("{}{ELLIPSIS}", &text[last.start..keep]);
+    drawn.push_str(&last_drawn);
+    let mut shaped = Vec::with_capacity(max);
+    let mut max_w = px(0.);
+    for r in &lines[..max - 1] {
+        let line = shape_visual(r);
+        max_w = max_w.max(line.width());
+        shaped.push(line);
+    }
+    let last_line = shape(&last_drawn);
+    max_w = max_w.max(last_line.width());
+    shaped.push(last_line);
+    let mut size = Size {
+        width: max_w.ceil(),
+        height: line_height * max as f32,
+    };
+    if let Some(w) = wrap_width {
+        size.width = size.width.min(w);
+    }
     (
         Layout {
-            lines: shaped.into_iter().collect(),
+            lines: shaped,
             line_height,
             text: drawn,
         },
@@ -350,10 +465,15 @@ impl Element for ClampedText {
             size,
             line_height,
         };
-        // White space at the end of the text makes no line (it hangs).
-        let text = match self.text.trim_end_matches(collapsible) {
-            t if t.len() == self.text.len() => self.text.clone(),
-            t => SharedString::from(t.to_owned()),
+        let text = if self.pre_wrap {
+            prepare_pre_wrap(&self.text)
+        } else {
+            let collapsed = collapse_white_space(&self.text);
+            if collapsed == self.text.as_ref() {
+                self.text.clone()
+            } else {
+                SharedString::from(collapsed)
+            }
         };
         let (max, drawn) = (self.lines.max(1), self.drawn.clone());
         let id = window.request_measured_layout(
@@ -401,9 +521,16 @@ impl Element for ClampedText {
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             let mut origin = bounds.origin;
             for line in &l.lines {
-                line.paint(origin, l.line_height, align, Some(bounds), window, cx)
-                    .ok();
-                origin.y += line.size(l.line_height).height;
+                line.paint(
+                    origin,
+                    l.line_height,
+                    align,
+                    Some(bounds.size.width),
+                    window,
+                    cx,
+                )
+                .ok();
+                origin.y += l.line_height;
             }
         });
     }

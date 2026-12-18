@@ -19,7 +19,9 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use claudius_gpui_theme::clamp::{ELLIPSIS, is_cut, last_line_keep, visual_lines};
+use claudius_gpui_theme::clamp::{
+    ELLIPSIS, collapse_white_space, is_cut, last_line_keep, visual_lines, wrap_line,
+};
 use serde_json::Value;
 
 struct Case {
@@ -226,4 +228,37 @@ fn an_unbounded_line_keeps_its_words() {
         b as f32
     });
     assert_eq!(&text[..keep], "ab cd");
+}
+
+#[test]
+fn wrap_line_hangs_trailing_spaces_and_keeps_overflowing_words_whole() {
+    fn mono(text: &str, wrap: f32) -> Vec<&str> {
+        wrap_line(text, wrap, |i| i as f32)
+            .into_iter()
+            .map(|(r, _)| &text[r])
+            .collect()
+    }
+    // Trailing spaces and tabs hang (U36c2c): "aaa bbb" fits in 7 even with its space.
+    assert_eq!(mono("aaa bbb ccc", 7.), ["aaa bbb ", "ccc"]);
+    assert_eq!(mono("aaa bbb   ccc", 7.), ["aaa bbb   ", "ccc"]);
+    assert_eq!(mono("aaa\tbbb", 3.), ["aaa\t", "bbb"]);
+    // Hyphen is a UAX #14 break opportunity.
+    assert_eq!(mono("API-contract", 5.), ["API-", "contract"]);
+    // An unbreakable word wider than the box stays whole (U36c2d).
+    let long = "Pneumonoultramicroscopicsilicovolcanoconiosis";
+    assert_eq!(mono(long, 10.), [long]);
+    // Multiple overflowing words each take their own line (like "wm wm wm" at 12 px).
+    assert_eq!(mono("wm wm wm", 1.), ["wm ", "wm ", "wm"]);
+}
+
+#[test]
+fn collapse_white_space_matches_css_normal() {
+    assert_eq!(
+        collapse_white_space("  hello \r\n\t  world  "),
+        "hello world"
+    );
+    assert_eq!(collapse_white_space("a\nb\rc\u{c}d"), "a b c d");
+    assert_eq!(collapse_white_space(" \t\r\n "), "");
+    // U+00A0 is non-breaking and not collapsible.
+    assert_eq!(collapse_white_space(" a\u{a0}b "), "a\u{a0}b");
 }
