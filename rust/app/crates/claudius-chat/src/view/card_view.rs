@@ -444,7 +444,8 @@ impl TranscriptView {
             Fold::Folded { shown, .. } => (format!("fold:{}", m.key), shown.clone()),
             _ => (m.key.clone(), m.text.clone()),
         };
-        let md = self.markdown(cache_key, &shown, text_size, m.math, cx);
+        let mut occ = 0usize;
+        let md = self.markdown(cache_key, &shown, text_size, m.math, "", &mut occ, cx);
         let fold = match m.fold {
             Fold::Whole => PreFold::Whole,
             Fold::Folded { hidden_bytes, .. } => PreFold::Folded { hidden_bytes },
@@ -1477,7 +1478,20 @@ impl TranscriptView {
                             label,
                             open,
                             body,
-                        } => super::thinking(self, key.clone(), label, *open, body, c, cx),
+                        } => {
+                            let mut occ = 0usize;
+                            super::thinking(
+                                self,
+                                "",
+                                key.clone(),
+                                label,
+                                *open,
+                                body,
+                                &mut occ,
+                                c,
+                                cx,
+                            )
+                        }
                         SubBlock::Tool(call) => self.call(call, None, c, cx),
                     });
                 }

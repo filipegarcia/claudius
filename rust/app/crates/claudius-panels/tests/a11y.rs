@@ -293,3 +293,38 @@ fn goal_banner_controls_expose_roles_and_names() {
     assert!(clear_btn.focusable());
     assert!(clear_btn.clickable());
 }
+
+#[test]
+fn rail_cost_triggers_expose_roles_and_names() {
+    let chat = chat();
+    update(&chat, |s| {
+        s.usage = json!({ "totalCostUsd": 0.25, "numTurns": 2, "durationMs": 5000 });
+        s.plan_usage = json!({
+            "subscriptionType": "max",
+            "rateLimitsAvailable": true,
+            "rateLimits": {
+                "fiveHour": { "utilization": 42, "resetsAt": "2026-11-27T11:00:00.000Z" }
+            }
+        });
+    });
+    let mut app = app();
+    let (_host, mut cx) = open(&mut app, &chat, Prefs::default());
+
+    let details = node(&mut cx, "plan-usage-details");
+    assert_eq!(details.role(), Some(Role::Button));
+    assert_eq!(details.name(), Some("Details"));
+    assert!(details.focusable());
+    assert!(details.clickable());
+
+    let metrics = node(&mut cx, "session-card-cost");
+    assert_eq!(metrics.role(), Some(Role::Button));
+    assert!(
+        metrics
+            .name()
+            .is_some_and(|n| n.starts_with("Session cost:")),
+        "unexpected name: {:?}",
+        metrics.name()
+    );
+    assert!(metrics.focusable());
+    assert!(metrics.clickable());
+}

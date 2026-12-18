@@ -19,6 +19,7 @@
 //!   Rewind here.
 pub mod cards;
 pub mod clock;
+pub mod find_highlight;
 pub mod fixture;
 pub mod markdown;
 pub mod markdown_a11y;
@@ -39,5 +40,6 @@ pub mod verbose;
 pub mod view;
 
 pub use clock::{ClockOptions, HourCycle};
+pub use find_highlight::{FindHighlight, PaintedFindHit};
 pub use source::{TranscriptChange, TranscriptSource};
 pub use view::TranscriptView;

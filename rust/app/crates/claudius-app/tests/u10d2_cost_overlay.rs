@@ -305,3 +305,43 @@ fn slash_cost_empty_zero_state_opens_cleanly() {
     assert!(cx.debug_bounds("cost-overlay-account").is_none());
     assert!(cx.read(|cx| shell.read(cx).slash_seams().is_empty()));
 }
+
+#[test]
+fn status_line_cost_chip_opens_cost_overlay() {
+    let mut app = app();
+    let (shell, target, _overlay_fx, cx) = open(&mut app);
+    let status = claudius_status::FixtureStatus::new("s1");
+    status.update(|s| {
+        s.usage = json!({ "totalCostUsd": 0.425, "outputTokens": 4500 });
+    });
+    target.set_patch(CostPatch {
+        usage: Some(json!({
+            "totalCostUsd": 0.425,
+            "numTurns": 3,
+            "durationMs": 12000,
+            "inputTokens": 4000,
+            "outputTokens": 4500
+        })),
+        ..CostPatch::default()
+    });
+    shell.update(cx, |s, cx| s.set_status_target(status, cx));
+    settle(cx);
+
+    assert_eq!(cx.read(|cx| shell.read(cx).overlay_kind()), None);
+    let bounds = cx
+        .debug_bounds("status-line-cost")
+        .expect("status-line-cost chip drawn");
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    settle(cx);
+
+    assert_eq!(
+        cx.read(|cx| shell.read(cx).overlay_kind()),
+        Some(OverlayKind::Cost)
+    );
+    assert!(cx.read(|cx| shell.read(cx).cost_overlay().is_some()));
+    assert!(cx.debug_bounds("cost-overlay").is_some());
+
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(cx.read(|cx| shell.read(cx).overlay_kind()), None);
+}

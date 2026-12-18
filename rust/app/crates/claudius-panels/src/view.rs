@@ -19,11 +19,12 @@
 //! chevron follows it; the context bar reads the status line's context
 //! poll.
 //!
-//! Named seams (events the host may wire, or nothing): "Open" / "Message"
-//! on an earlier subagent, a shell's output viewer (BashViewer), the
-//! context overlay and the cost overlay ("Details", the metrics row) are
-//! not drawn here; the notifications drawer is the host's view
-//! ([`RailPanel::set_notifications`]).
+//! Named seams (events the host may wire via [`RailEvent`]): "Open" /
+//! "Message" on an earlier subagent, a shell's output viewer
+//! (`BashViewer`), the context overlay (`OpenContext`), and the cost
+//! overlay (`OpenCost`, from the usage card's "Details" button and the
+//! session card's metrics row); the notifications drawer is the host's
+//! view ([`RailPanel::set_notifications`]).
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -74,6 +75,9 @@ pub enum RailEvent {
     OpenBash(String),
     /// The context bar (`onOpenContext`).
     OpenContext,
+    /// The cost triggers (`onOpenDetails` on the plan usage card,
+    /// `onOpenCost` on the session card's metrics row).
+    OpenCost,
 }
 
 /// The add-todos form and its inputs (one per row).
@@ -783,7 +787,7 @@ impl Render for RailPanel {
             .text_color(c.fg())
             .child(header(self, &m.header, &c, cx))
             .children(self.stop_all_overlay(window, cx))
-            .children(m.plan.as_ref().map(|p| plan_card(p, &c, cx)))
+            .children(m.plan.as_ref().map(|p| plan_card(p, m.has_usage, &c, cx)))
             // `<div data-pane-name="notifications" className="px-2 pt-2">`.
             .children(self.notifications.clone().map(|v| {
                 div()
@@ -1032,7 +1036,7 @@ fn with_alpha(h: Hsla, a: f32) -> Hsla {
     Hsla { a: h.a * a, ..h }
 }
 
-fn plan_card(p: &PlanCard, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement {
+fn plan_card(p: &PlanCard, has_usage: bool, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElement {
     let wrap = div().flex_none().mx(px(8.)).mt(px(8.));
     match p {
         PlanCard::Collapsed {
@@ -1196,6 +1200,25 @@ fn plan_card(p: &PlanCard, c: &Colors, cx: &mut Context<RailPanel>) -> AnyElemen
                                             .child(t.clone())
                                             .tooltip(tip("The usage endpoint didn't respond on the last attempt \u{2014} showing the last known values."))
                                     }))
+                                    .when(has_usage, |d| {
+                                        d.child(
+                                            div()
+                                                .id("plan-usage-details")
+                                                .debug_selector(|| "plan-usage-details".into())
+                                                .rounded(px(4.))
+                                                .px(px(4.))
+                                                .opacity(0.7)
+                                                .cursor_pointer()
+                                                .hover(|d| d.bg(with_alpha(fg, 0.1)).opacity(1.0))
+                                                .child("Details")
+                                                .tooltip(tip("Open cost & usage details"))
+                                                .pressable(Role::Button, "Details", c.accent)
+                                                .on_click(cx.listener(|_, _, _, cx| {
+                                                    cx.emit(RailEvent::OpenCost)
+                                                }))
+                                                .a11y(),
+                                        )
+                                    })
                                     .child(
                                         div()
                                             .id("plan-usage-minimize")
@@ -1486,8 +1509,14 @@ fn session_card(this: &RailPanel, k: &Card, c: &Colors, cx: &mut Context<RailPan
         .child(head)
         .child(
             div()
+                .id("session-card-cost")
+                .debug_selector(|| "session-card-cost".into())
+                .w_full()
+                .rounded_b(px(6.))
                 .px(px(8.))
                 .pb(px(8.))
+                .cursor_pointer()
+                .hover(|d| d.bg(c.at(Paint::Panel2, 60.)))
                 .children(k.cwd.as_ref().map(|(short, full)| {
                     div()
                         .id("session-card-cwd")
@@ -1523,7 +1552,14 @@ fn session_card(this: &RailPanel, k: &Card, c: &Colors, cx: &mut Context<RailPan
                                 .debug_selector(|| "session-card-elapsed".into())
                                 .child(k.elapsed.clone()),
                         ),
-                ),
+                )
+                .pressable(
+                    Role::Button,
+                    format!("Session cost: {}, {}", k.turns, k.elapsed),
+                    c.accent,
+                )
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(RailEvent::OpenCost)))
+                .a11y(),
         )
         .into_any_element()
 }

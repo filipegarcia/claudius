@@ -14,7 +14,7 @@ use claudius_gpui_theme::ThemeName;
 use claudius_status::line::{CtxLevel, Status};
 use claudius_status::picker::{self, ModelList, Pick};
 use claudius_status::view::Popup;
-use claudius_status::{FixtureStatus, StatusLineView, StatusTarget};
+use claudius_status::{FixtureStatus, StatusEvent, StatusLineView, StatusTarget};
 use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use gpui_apple::AppleTextSystem;
 use serde_json::{Value, json};
@@ -338,6 +338,18 @@ fn the_cost_meter_shows_the_cost_and_the_output_tokens() {
         (cost.cost.as_str(), cost.tokens.as_deref()),
         ("$0.0042", Some("999 tok"))
     );
+
+    // Clicking the cost chip emits `StatusEvent::OpenCost` (U28b).
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ev = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, e: &StatusEvent, _| {
+            ev.lock().unwrap().push(e.clone());
+        })
+        .detach();
+    });
+    click(cx, "status-line-cost");
+    assert_eq!(*events.lock().unwrap(), vec![StatusEvent::OpenCost]);
 }
 
 #[gpui::test]

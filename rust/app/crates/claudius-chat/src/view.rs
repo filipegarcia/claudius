@@ -45,6 +45,7 @@ use pre_wrap::PreWrapText;
 pub use prompt_actions::Rewind;
 
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -62,15 +63,16 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, BackgroundExecutor, Bounds, BoxShadow, Context, Div,
-    ElementId, Entity, FocusHandle, FollowMode, FontWeight, Hsla, Image, ImageFormat,
-    InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, MouseButton,
-    ObjectFit, ParentElement as _, Pixels, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task,
+    ElementId, Entity, FocusHandle, FollowMode, FontWeight, HighlightStyle, Hsla, Image,
+    ImageFormat, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState,
+    MouseButton, ObjectFit, ParentElement as _, Pixels, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Subscription, Task,
     Transformation, Window, div, img, list, percentage, point, px, relative,
 };
 
 use crate::cards::{Card, CardKind, FileLink};
 use crate::clock::{self, ClockOptions};
+use crate::find_highlight::{self, CompiledFind, FindHighlight, PaintedFindHit};
 pub use crate::markdown::TOO_DEEP_NOTE;
 use crate::markdown::{A11yCache, A11yStats, MarkdownBlocks, MarkdownStats, Shown};
 use crate::markdown_a11y::Plan;
@@ -482,6 +484,9 @@ pub struct TranscriptView {
     /// The message uuid currently highlighted by in-session transcript search
     /// (U10b2).
     search_highlight: Option<String>,
+    /// Active inline find-in-transcript highlight state (`HL_ALL` /
+    /// `HL_CURRENT`, U21p9).
+    find_highlight: Option<CompiledFind>,
     /// Decoded thumbnails by their base64 text (kept alive here, so the
     /// pointer compare is sound).
     thumbs: VecDeque<(Arc<str>, Arc<Image>)>,
@@ -603,6 +608,7 @@ impl TranscriptView {
             pill_actions: Vec::new(),
             hovered: None,
             search_highlight: None,
+            find_highlight: None,
             thumbs: VecDeque::new(),
             pin: None,
             pin_stuck: false,
@@ -1195,6 +1201,205 @@ impl TranscriptView {
         }
     }
 
+    /// Active inline find-in-transcript highlight state (U21p9), or `None`
+    /// when the find bar is closed or the query is empty.
+    pub fn find_highlight(&self) -> Option<&FindHighlight> {
+        self.find_highlight.as_ref().map(|c| &c.spec)
+    }
+
+    /// Sets or clears inline find-in-transcript highlighting across all
+    /// transcript rows (`HL_ALL` / `HL_CURRENT`, U21p9).
+    pub fn set_find_highlight(&mut self, find: Option<FindHighlight>, cx: &mut Context<Self>) {
+        if self.find_highlight.as_ref().map(|c| &c.spec) == find.as_ref() {
+            return;
+        }
+        self.find_highlight = find.map(CompiledFind::new);
+        if self.find_highlight.is_none() {
+            self.md.clear_highlights(cx);
+        }
+        cx.notify();
+    }
+
+    /// Inline find highlights currently applied to cached markdown block `key`
+    /// (U21p9, for tests).
+    pub fn painted_markdown_highlights(&self, key: &str) -> Option<&[(Range<usize>, bool)]> {
+        self.md.highlights(key)
+    }
+
+    /// Every inline find-in-transcript hit currently painted across the
+    /// transcript's rows (U21p9), in document order.
+    ///
+    /// Returns an empty `Vec` when no find highlight is active, on a miss, or
+    /// after Escape clears the find bar. For markdown blocks cached in
+    /// [`MarkdownBlocks`], matches are read against the live
+    /// `TextViewState::rendered_text()` so markdown formatting (`**bold**`,
+    /// `` `code` ``) matches what is painted on screen.
+    pub fn painted_find_hits(&self, cx: &App) -> Vec<PaintedFindHit> {
+        let Some(find) = &self.find_highlight else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for row in &self.transcript.rows {
+            let mut row_occ = 0;
+            match row {
+                Row::User(u) => {
+                    for (n, seg) in u.body.iter().enumerate() {
+                        match seg {
+                            UserSegment::Markdown {
+                                text,
+                                fold,
+                                too_deep,
+                            } => {
+                                let (key, shown) = shown_block("u", &u.uuid, n, text, fold);
+                                if !*too_deep && let Some(state) = self.md.state(&key) {
+                                    let rendered = state.read(cx).rendered_text();
+                                    find.collect_hits(
+                                        &u.uuid,
+                                        rendered.as_str(),
+                                        &mut row_occ,
+                                        &mut out,
+                                    );
+                                } else {
+                                    find.collect_hits(&u.uuid, &shown, &mut row_occ, &mut out);
+                                }
+                            }
+                            UserSegment::Plain { text } => {
+                                find.collect_hits(&u.uuid, text, &mut row_occ, &mut out);
+                            }
+                            UserSegment::Images { parts } => {
+                                for p in parts {
+                                    if let InlinePart::Text(t) = p {
+                                        find.collect_hits(&u.uuid, t, &mut row_occ, &mut out);
+                                    }
+                                }
+                            }
+                            UserSegment::Bash {
+                                command,
+                                stdout,
+                                stderr,
+                                open,
+                            } => {
+                                find.collect_hits(&u.uuid, command, &mut row_occ, &mut out);
+                                if *open {
+                                    find.collect_hits(&u.uuid, stdout, &mut row_occ, &mut out);
+                                    find.collect_hits(&u.uuid, stderr, &mut row_occ, &mut out);
+                                }
+                            }
+                        }
+                    }
+                }
+                Row::Assistant(a) => {
+                    for b in &a.blocks {
+                        match b {
+                            AssistantBlock::Text {
+                                index,
+                                text,
+                                fold,
+                                too_deep,
+                                ..
+                            } => {
+                                let (key, shown) = shown_block("t", &a.uuid, *index, text, fold);
+                                if !*too_deep && let Some(state) = self.md.state(&key) {
+                                    let rendered = state.read(cx).rendered_text();
+                                    find.collect_hits(
+                                        &a.uuid,
+                                        rendered.as_str(),
+                                        &mut row_occ,
+                                        &mut out,
+                                    );
+                                } else {
+                                    find.collect_hits(&a.uuid, &shown, &mut row_occ, &mut out);
+                                }
+                            }
+                            AssistantBlock::Thinking {
+                                open: true,
+                                body: ThinkingBody::Text(t),
+                                ..
+                            } => {
+                                find.collect_hits(&a.uuid, t, &mut row_occ, &mut out);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Row::System(s) => match &s.pill {
+                    Pill::Plain { label, detail, .. }
+                    | Pill::Reset { label, detail, .. }
+                    | Pill::HookFailure { label, detail, .. }
+                    | Pill::Refusal { label, detail, .. } => {
+                        find.collect_hits(&s.uuid, label, &mut row_occ, &mut out);
+                        if let Some(d) = detail {
+                            find.collect_hits(&s.uuid, d, &mut row_occ, &mut out);
+                        }
+                    }
+                    Pill::Compaction {
+                        label,
+                        stats,
+                        detail,
+                        summary,
+                        expanded,
+                        ..
+                    } => {
+                        find.collect_hits(&s.uuid, label, &mut row_occ, &mut out);
+                        if let Some(st) = stats {
+                            find.collect_hits(&s.uuid, st, &mut row_occ, &mut out);
+                        }
+                        if let Some(d) = detail {
+                            find.collect_hits(&s.uuid, d, &mut row_occ, &mut out);
+                        }
+                        if *expanded && let Some(sum) = summary {
+                            find.collect_hits(&s.uuid, sum, &mut row_occ, &mut out);
+                        }
+                    }
+                    Pill::RateLimit { headline, .. } => {
+                        find.collect_hits(&s.uuid, headline, &mut row_occ, &mut out);
+                    }
+                    Pill::Reminder {
+                        title,
+                        body,
+                        expanded,
+                    } => {
+                        find.collect_hits(&s.uuid, title, &mut row_occ, &mut out);
+                        if *expanded {
+                            find.collect_hits(&s.uuid, body, &mut row_occ, &mut out);
+                        }
+                    }
+                },
+                Row::Older { .. } | Row::Beginning | Row::Working { .. } => {}
+            }
+        }
+        out
+    }
+
+    /// Renders `text` as a `StyledText` with inline find highlights (`HL_ALL` /
+    /// `HL_CURRENT`) when find-in-transcript is active, advancing `row_occ`.
+    fn find_styled_text(&self, row_uuid: &str, text: &str, row_occ: &mut usize) -> StyledText {
+        let ranges = self
+            .find_highlight
+            .as_ref()
+            .map(|f| f.match_ranges(row_uuid, text, row_occ))
+            .unwrap_or_default();
+        find_highlight::styled_text(text.to_owned(), &ranges)
+    }
+
+    /// Computes inline find highlight styles for `PreWrapText::with_highlights`.
+    fn find_pre_wrap_highlights(
+        &self,
+        row_uuid: &str,
+        text: &str,
+        row_occ: &mut usize,
+    ) -> Vec<(Range<usize>, HighlightStyle)> {
+        self.find_highlight
+            .as_ref()
+            .map(|f| {
+                f.match_ranges(row_uuid, text, row_occ)
+                    .into_iter()
+                    .map(|(r, is_current)| (r, find_highlight::styled_highlight(is_current)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Jumps to and highlights any transcript row (user, assistant, or system)
     /// matching `uuid` (U10b2 in-session `TranscriptSearch`). Returns `true`
     /// when a matching row was found.
@@ -1548,15 +1753,27 @@ impl TranscriptView {
 
     /// `math`: `<Markdown math>`. A text with no `$$` and no `math` fence
     /// keeps the plain registration, so it parses once.
+    #[allow(clippy::too_many_arguments)]
     fn markdown(
         &mut self,
         key: String,
         text: &Arc<str>,
         text_px: f32,
         math: bool,
+        row_uuid: &str,
+        row_occ: &mut usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let el = self.md.element(&key, text, math, self.theme, text_px, cx);
+        let find = self.find_highlight.clone();
+        let el = self.md.element_with_find(
+            &key,
+            text,
+            math,
+            self.theme,
+            text_px,
+            find.as_ref().map(|f| (f, row_uuid, row_occ)),
+            cx,
+        );
         self.with_a11y(&key, text, Shown::Markdown { math }, el)
     }
 
@@ -1899,24 +2116,48 @@ impl TranscriptView {
         if let Some(peer) = &u.peer {
             bubble = bubble.child(self.peer_header(u, peer, kind, c, cx));
         }
+        let mut row_occ = 0usize;
         for (n, seg) in u.body.iter().enumerate() {
             let el = match seg {
                 UserSegment::Markdown {
                     text: t,
                     fold,
                     too_deep,
-                } => self.folded_text(&u.uuid, n, kind, t, fold, (*too_deep, false), text, c, cx),
+                } => self.folded_text(
+                    &u.uuid,
+                    n,
+                    kind,
+                    t,
+                    fold,
+                    (*too_deep, false),
+                    text,
+                    &mut row_occ,
+                    c,
+                    cx,
+                ),
                 UserSegment::Plain { text: t } => div()
                     .whitespace_normal()
-                    .child(t.to_string())
+                    .child(self.find_styled_text(&u.uuid, t, &mut row_occ))
                     .into_any_element(),
-                UserSegment::Images { parts } => self.images(&u.uuid, n, parts, c, cx),
+                UserSegment::Images { parts } => {
+                    self.images(&u.uuid, n, parts, &mut row_occ, c, cx)
+                }
                 UserSegment::Bash {
                     command,
                     stdout,
                     stderr,
                     open,
-                } => self.bash(&u.uuid, n, command, stdout, stderr, *open, c, cx),
+                } => self.bash(
+                    &u.uuid,
+                    n,
+                    command,
+                    stdout,
+                    stderr,
+                    *open,
+                    &mut row_occ,
+                    c,
+                    cx,
+                ),
             };
             bubble = bubble.child(el);
         }
@@ -1939,6 +2180,7 @@ impl TranscriptView {
         stdout: &str,
         stderr: &str,
         open: bool,
+        row_occ: &mut usize,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1949,6 +2191,27 @@ impl TranscriptView {
             text_px(d, 12., 18.)
                 .font_family(fonts::MONO)
                 .whitespace_normal()
+        };
+        let cmd_ranges: Vec<_> = self
+            .find_highlight
+            .as_ref()
+            .map(|f| {
+                f.match_ranges(uuid, command, row_occ)
+                    .into_iter()
+                    .map(|(r, cur)| ((r.start + 2)..(r.end + 2), cur))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let cmd_text = find_highlight::styled_text(format!("$ {command}"), &cmd_ranges);
+        let stdout_hl = if open && !stdout.is_empty() {
+            self.find_pre_wrap_highlights(uuid, stdout, row_occ)
+        } else {
+            Vec::new()
+        };
+        let stderr_hl = if open && !stderr.is_empty() {
+            self.find_pre_wrap_highlights(uuid, stderr, row_occ)
+        } else {
+            Vec::new()
         };
         div()
             .debug_selector(|| "bash-block".into())
@@ -1984,7 +2247,7 @@ impl TranscriptView {
                     .text_color(h(step("amber-300")))
                     .cursor_pointer()
                     .children(icon("Terminal", 12., h(step("amber-300"))))
-                    .child(format!("$ {command}"))
+                    .child(cmd_text)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         // `stopPropagation`: not the bubble's jump.
                         cx.stop_propagation();
@@ -2035,7 +2298,10 @@ impl TranscriptView {
                                     .flex_none()
                                     .min_w_full()
                                     .text_color(h(c.foreground))
-                                    .child(PreWrapText::new(stdout.to_owned())),
+                                    .child(
+                                        PreWrapText::new(stdout.to_owned())
+                                            .with_highlights(stdout_hl),
+                                    ),
                             ),
                         )
                     })
@@ -2051,7 +2317,10 @@ impl TranscriptView {
                                     .flex_none()
                                     .min_w_full()
                                     .text_color(h(step("red-400")))
-                                    .child(PreWrapText::new(stderr.to_owned())),
+                                    .child(
+                                        PreWrapText::new(stderr.to_owned())
+                                            .with_highlights(stderr_hl),
+                                    ),
                             ),
                         )
                     });
@@ -2071,6 +2340,7 @@ impl TranscriptView {
         uuid: &str,
         n: usize,
         parts: &[InlinePart],
+        row_occ: &mut usize,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2084,12 +2354,15 @@ impl TranscriptView {
         let a11y_key = |k: usize, part: &str| format!("images:{uuid}:{n}:{k}{part}");
         for (k, part) in parts.iter().enumerate() {
             line = line.child(match part {
-                InlinePart::Text(t) => self.text_a11y(
-                    &a11y_key(k, ""),
-                    t,
-                    TextShape::Text,
-                    div().whitespace_normal().child(t.to_string()),
-                ),
+                InlinePart::Text(t) => {
+                    let styled = self.find_styled_text(uuid, t, row_occ);
+                    self.text_a11y(
+                        &a11y_key(k, ""),
+                        t,
+                        TextShape::Text,
+                        div().whitespace_normal().child(styled),
+                    )
+                }
                 InlinePart::Image(thumb) => {
                     let image = self.thumb_image(thumb);
                     let ord = claudius_core::js_num(thumb.ordinal).to_string();
@@ -2169,6 +2442,7 @@ impl TranscriptView {
     /// A markdown block, folded behind "Show more" past the fold size.
     /// `(too_deep, math)`: plain text with the note, or `<Markdown math>`.
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     fn folded_text(
         &mut self,
         uuid: &str,
@@ -2178,6 +2452,7 @@ impl TranscriptView {
         fold: &Fold,
         (too_deep, math): (bool, bool),
         text: f32,
+        row_occ: &mut usize,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2188,10 +2463,11 @@ impl TranscriptView {
             Fold::Folded { hidden_bytes, .. } => Some(format!("Show more ({})", kb(*hidden_bytes))),
         };
         let md = if too_deep {
-            let el = plain_fallback(&shown, text, c);
+            let styled = self.find_styled_text(uuid, &shown, row_occ);
+            let el = plain_fallback(styled, text, c);
             self.with_a11y(&format!("plain:{key}"), &shown, Shown::TooDeep, el)
         } else {
-            self.markdown(key, &shown, text, math, cx)
+            self.markdown(key, &shown, text, math, uuid, row_occ, cx)
         };
         let Some(label) = button else {
             return md;
@@ -2363,6 +2639,7 @@ impl TranscriptView {
                     .bg(a(red, 5.))
                     .pl(px(12.))
             });
+        let mut row_occ = 0usize;
         for b in &m.blocks {
             let el = match b {
                 AssistantBlock::Text {
@@ -2379,6 +2656,7 @@ impl TranscriptView {
                     fold,
                     (*too_deep, *math),
                     text,
+                    &mut row_occ,
                     c,
                     cx,
                 ),
@@ -2389,10 +2667,12 @@ impl TranscriptView {
                     body,
                 } => thinking(
                     self,
+                    &m.uuid,
                     Toggle::Thinking(m.uuid.clone(), *index).key(),
                     label,
                     *open,
                     body,
+                    &mut row_occ,
                     c,
                     cx,
                 ),
@@ -2435,7 +2715,9 @@ impl TranscriptView {
                 // Its texts (U22f4a1): the label's `<span>`, the count's,
                 // described by its `title` (a tooltip too), and the
                 // detail's (SystemPill.tsx:234-243).
-                let label = self.text_a11y(&pk("label"), label, TextShape::Text, label.clone());
+                let mut row_occ = 0usize;
+                let label_el = self.find_styled_text(&s.uuid, label, &mut row_occ);
+                let label = self.text_a11y(&pk("label"), label, TextShape::Text, label_el);
                 let count = count.map(|n| {
                     let text = format!("×{n}");
                     let title = format!("Repeated {n}× in a row (collapsed)");
@@ -2451,9 +2733,12 @@ impl TranscriptView {
                         .tooltip(tip(title.clone()));
                     self.titled_a11y(&pk("count"), &text, &title, el)
                 });
-                let detail = detail
-                    .as_deref()
-                    .map(|t| self.pill_text(&pk("detail"), format!("— {t}"), 0.7));
+                let detail = detail.as_deref().map(|t| {
+                    let full = format!("— {t}");
+                    let styled = self.find_styled_text(&s.uuid, &full, &mut row_occ);
+                    let el = div().opacity(0.7).child(styled);
+                    self.text_a11y(&pk("detail"), &full, TextShape::Text, el)
+                });
                 base.debug_selector(|| "pill".into())
                     .flex()
                     .items_center()
@@ -3098,12 +3383,12 @@ pub fn kb(bytes: usize) -> String {
 
 /// `PlainMarkdownFallback` (`Markdown.tsx:389-398`) with the depth note
 /// (`:514-519`): the raw text, `whitespace-pre-wrap`, and an italic note.
-fn plain_fallback(text: &str, text_px: f32, c: &Colors) -> AnyElement {
+fn plain_fallback(text: StyledText, text_px: f32, c: &Colors) -> AnyElement {
     div()
         .debug_selector(|| "markdown-plain-fallback".into())
         .flex()
         .flex_col()
-        .child(div().whitespace_normal().child(text.to_owned()))
+        .child(div().whitespace_normal().child(text))
         .child(
             div()
                 .mt(px(4.))
@@ -3132,12 +3417,15 @@ fn centered_note(c: &Colors, text: &'static str, opacity: f32) -> Div {
         .child(text)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn thinking(
     view: &mut TranscriptView,
+    row_uuid: &str,
     key: String,
     label: &'static str,
     open: bool,
     body: &ThinkingBody,
+    row_occ: &mut usize,
     c: &Colors,
     cx: &mut Context<TranscriptView>,
 ) -> AnyElement {
@@ -3183,7 +3471,10 @@ fn thinking(
         )
         .when(open, |d| {
             let (text, inner): (&str, _) = match body {
-                ThinkingBody::Text(t) => (&**t, div().child(t.to_string())),
+                ThinkingBody::Text(t) => {
+                    let styled = view.find_styled_text(row_uuid, t, row_occ);
+                    (&**t, div().child(styled))
+                }
                 ThinkingBody::Note(n) => (*n, div().italic().child(*n)),
             };
             // ThinkingBlock.tsx:69-85: the body's text, or its note, is
@@ -3496,5 +3787,177 @@ mod tests {
         assert_eq!(history_href_in(Some(""), "sess-1"), "/sessions/sess-1");
         assert_eq!(history_href_in(None, "a b/c"), "/sessions/a%20b%2Fc");
         assert_eq!(history_href("a b/c"), "/sessions/a%20b%2Fc");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn inline_find_highlights_paint_all_hits_distinct_current_case_miss_and_clear() {
+        use std::sync::{Arc, Mutex};
+
+        use claudius_client::state::ChatState;
+        use claudius_client::types::{DisplayBlock, DisplayMessage, Role};
+        use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+        use gpui::{TestAppContext, TestDispatcher, px, size};
+        use gpui_apple::AppleTextSystem;
+
+        use crate::source::{TranscriptChange, TranscriptSource};
+
+        struct MemSource {
+            state: Mutex<ChatState>,
+            subs: Mutex<Vec<UnboundedSender<TranscriptChange>>>,
+        }
+        impl TranscriptSource for MemSource {
+            fn read(&self, _: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
+                f(&self.state.lock().unwrap());
+                true
+            }
+            fn subscribe(&self) -> UnboundedReceiver<TranscriptChange> {
+                let (tx, rx) = unbounded();
+                self.subs.lock().unwrap().push(tx);
+                rx
+            }
+        }
+
+        let mut st = ChatState::new("s1");
+        st.ready = true;
+        st.messages = vec![
+            Arc::new(DisplayMessage::new(
+                "find-user-1",
+                Role::User,
+                vec![DisplayBlock::text("Tell me about the D10 rule")],
+            )),
+            Arc::new(DisplayMessage::new(
+                "find-asst-1",
+                Role::Assistant,
+                vec![DisplayBlock::text(
+                    "The **D10** reminder says held-out is never visible.\n\n\
+                     A second paragraph mentions d10 again, and inline code `use d10` too.",
+                )],
+            )),
+        ];
+        let src: Arc<dyn TranscriptSource> = Arc::new(MemSource {
+            state: Mutex::new(st),
+            subs: Mutex::new(Vec::new()),
+        });
+
+        let mut app = TestAppContext::build_with_text_system(
+            TestDispatcher::new(0),
+            None,
+            Arc::new(AppleTextSystem::new()),
+        );
+        app.update(|cx| {
+            gpui_kit::component::init(cx);
+            claudius_gpui_theme::apply(ThemeName::Dark, cx);
+        });
+        let (view, cx) =
+            app.add_window_view(|_, cx| TranscriptView::new(src, "s1", ThemeName::Dark, cx));
+        cx.simulate_resize(size(px(900.), px(700.)));
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            for _ in 0..3 {
+                cx.run_until_parked();
+                cx.update(|w, cx| {
+                    w.refresh();
+                    w.draw(cx).clear(cx);
+                });
+            }
+        };
+        draw(cx);
+
+        // Case-insensitive "d10" with current = find-asst-1 occurrence 1 (the 2nd hit in asst).
+        view.update(cx, |v, cx| {
+            v.set_find_highlight(
+                Some(FindHighlight::literal(
+                    "d10",
+                    false,
+                    Some("find-asst-1".into()),
+                    1,
+                )),
+                cx,
+            );
+        });
+        draw(cx);
+
+        cx.read(|cx| {
+            let v = view.read(cx);
+            let hits = v.painted_find_hits(cx);
+            assert_eq!(hits.len(), 4);
+            let lower: Vec<String> = hits.iter().map(|h| h.text.to_lowercase()).collect();
+            assert_eq!(lower, vec!["d10", "d10", "d10", "d10"]);
+            assert_eq!(
+                hits.iter().filter(|h| h.is_current).count(),
+                1,
+                "exactly one hit should be HL_CURRENT"
+            );
+            assert_eq!(hits[2].message_uuid, "find-asst-1");
+            assert_eq!(hits[2].text, "d10");
+            assert!(hits[2].is_current);
+
+            // Verify markdown TextViewState actually received the 3 RangeHighlights on find-asst-1.
+            let md_hl = v
+                .painted_markdown_highlights("t:find-asst-1:0")
+                .expect("assistant markdown block should have RangeHighlights");
+            assert_eq!(md_hl.len(), 3);
+            assert_eq!(
+                md_hl.iter().map(|(_, cur)| *cur).collect::<Vec<_>>(),
+                vec![false, true, false]
+            );
+        });
+
+        // Case-sensitive "d10": only the 2 lowercase hits in find-asst-1 remain.
+        view.update(cx, |v, cx| {
+            v.set_find_highlight(
+                Some(FindHighlight::literal(
+                    "d10",
+                    true,
+                    Some("find-asst-1".into()),
+                    0,
+                )),
+                cx,
+            );
+        });
+        draw(cx);
+        cx.read(|cx| {
+            let v = view.read(cx);
+            let hits = v.painted_find_hits(cx);
+            assert_eq!(hits.len(), 2);
+            assert!(hits.iter().all(|h| h.text == "d10"));
+            assert_eq!(hits.iter().filter(|h| h.is_current).count(), 1);
+            assert!(hits[0].is_current);
+            assert_eq!(
+                v.painted_markdown_highlights("u:find-user-1:0"),
+                None,
+                "user row has no lowercase d10 so its RangeHighlights must be cleared"
+            );
+        });
+
+        // Miss: 0 painted hits and markdown highlights cleared.
+        view.update(cx, |v, cx| {
+            v.set_find_highlight(
+                Some(FindHighlight::literal(
+                    "zzz-not-in-transcript",
+                    false,
+                    None,
+                    0,
+                )),
+                cx,
+            );
+        });
+        draw(cx);
+        cx.read(|cx| {
+            let v = view.read(cx);
+            assert!(v.find_highlight().is_some());
+            assert_eq!(v.painted_find_hits(cx).len(), 0);
+            assert_eq!(v.painted_markdown_highlights("t:find-asst-1:0"), None);
+        });
+
+        // Clear (Esc): unregistered and 0 painted hits.
+        view.update(cx, |v, cx| v.set_find_highlight(None, cx));
+        draw(cx);
+        cx.read(|cx| {
+            let v = view.read(cx);
+            assert!(v.find_highlight().is_none());
+            assert_eq!(v.painted_find_hits(cx).len(), 0);
+            assert_eq!(v.painted_markdown_highlights("t:find-asst-1:0"), None);
+        });
     }
 }

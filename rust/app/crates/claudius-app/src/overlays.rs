@@ -21,6 +21,7 @@
 
 use std::sync::Arc;
 
+use claudius_chat::FindHighlight;
 use claudius_chat::rows::{AssistantBlock, InlinePart, Pill, Row, ThinkingBody, UserSegment};
 use claudius_chat::view::TranscriptView;
 use claudius_client::state::ChatState;
@@ -33,7 +34,7 @@ use claudius_overlays::palette::{build_items, workspace_id_from_pathname};
 use claudius_overlays::skills::SkillsModel;
 use claudius_overlays::slash::SLASH_COMMANDS;
 use claudius_overlays::status::{Account, StatusFacts};
-use claudius_overlays::transcript_search::SearchEntry;
+use claudius_overlays::transcript_search::{SearchEntry, TranscriptSearchModel};
 use claudius_overlays::transcript_viewer::{TranscriptBlock, TranscriptRow, TranscriptViewerModel};
 use claudius_overlays::view::help::HelpContent;
 use claudius_overlays::worktrees::opened_toast;
@@ -331,7 +332,10 @@ impl Shell {
                     if query.is_empty()
                         && let Some(chat) = this.chat_view(&tab_for_sub)
                     {
-                        chat.update(cx, |v, cx| v.set_search_highlight(None, cx));
+                        chat.update(cx, |v, cx| {
+                            v.set_search_highlight(None, cx);
+                            v.set_find_highlight(None, cx);
+                        });
                     }
                     this.sync_transcript_search(cx);
                 }
@@ -386,7 +390,10 @@ impl Shell {
         if let Some(tab) = self.overlay.search_tab.take()
             && let Some(chat) = self.chat_view(&tab)
         {
-            chat.update(cx, |v, cx| v.set_search_highlight(None, cx));
+            chat.update(cx, |v, cx| {
+                v.set_search_highlight(None, cx);
+                v.set_find_highlight(None, cx);
+            });
         }
         let restore = self
             .overlay
@@ -430,7 +437,7 @@ impl Shell {
             .current_message_uuid()
             .map(str::to_owned);
         search.update(cx, |v, cx| v.set_entries(entries.clone(), cx));
-        let (key, count, has_regex_error, current_uuid) = {
+        let (key, count, has_regex_error, current_uuid, find_highlight) = {
             let m = search.read(cx).model();
             (
                 SearchPagingKey {
@@ -441,8 +448,11 @@ impl Shell {
                 m.count(),
                 m.regex_error().is_some(),
                 m.current_message_uuid().map(str::to_owned),
+                find_highlight_from_model(m),
             )
         };
+
+        chat.update(cx, |v, cx| v.set_find_highlight(find_highlight, cx));
 
         if prev_match.is_none()
             && let Some(uuid) = current_uuid.as_deref()
@@ -556,7 +566,7 @@ impl Shell {
             .current_message_uuid()
             .map(str::to_owned);
         search.update(cx, |v, cx| v.set_entries(entries.clone(), cx));
-        let (key, count, has_regex_error, current_uuid) = {
+        let (key, count, has_regex_error, current_uuid, find_highlight) = {
             let m = search.read(cx).model();
             (
                 SearchPagingKey {
@@ -567,8 +577,11 @@ impl Shell {
                 m.count(),
                 m.regex_error().is_some(),
                 m.current_message_uuid().map(str::to_owned),
+                find_highlight_from_model(m),
             )
         };
+
+        chat.update(cx, |v, cx| v.set_find_highlight(find_highlight, cx));
 
         if prev_match.is_none()
             && let Some(uuid) = current_uuid.as_deref()
@@ -1397,6 +1410,31 @@ fn cost_account_of(s: &ChatState) -> Option<CostAccount> {
 }
 
 /// Extracts searchable entries from a mounted `TranscriptView` (U10b2).
+/// Builds the inline [`FindHighlight`] state for [`TranscriptView`] from the
+/// active [`TranscriptSearchModel`] (U21p9).
+fn find_highlight_from_model(m: &TranscriptSearchModel) -> Option<FindHighlight> {
+    if m.query().is_empty() || m.regex_error().is_some() {
+        return None;
+    }
+    let (current_uuid, current_occurrence) = match (m.current_index(), m.current_match()) {
+        (Some(idx), Some(cur)) => {
+            let occ = m.matches()[..idx]
+                .iter()
+                .filter(|prev| prev.entry_index == cur.entry_index)
+                .count();
+            (Some(cur.message_uuid.clone()), occ)
+        }
+        _ => (None, 0),
+    };
+    Some(FindHighlight {
+        query: m.query().to_owned(),
+        match_case: m.match_case(),
+        use_regex: m.use_regex(),
+        current_uuid,
+        current_occurrence,
+    })
+}
+
 pub fn extract_search_entries(view: &TranscriptView) -> Vec<SearchEntry> {
     let mut out = Vec::new();
     for row in &view.transcript().rows {

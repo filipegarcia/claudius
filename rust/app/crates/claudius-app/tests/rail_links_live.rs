@@ -260,6 +260,18 @@ fn the_rail_s_links_run_over_the_in_process_engine() {
         Some(OverlayKind::Context)
     );
     assert!(cx.read(|cx| shell.read(cx).context_overlay().is_some()));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(cx.read(|cx| shell.read(cx).overlay_kind()), None);
+
+    // ── OpenCost (U28b): the rail's session-card cost row opens the cost overlay
+    click(cx, "session-card-cost");
+    assert_eq!(
+        cx.read(|cx| shell.read(cx).overlay_kind()),
+        Some(OverlayKind::Cost)
+    );
+    assert!(cx.read(|cx| shell.read(cx).cost_overlay().is_some()));
+    assert!(drawn(cx, "cost-overlay"));
 
     w.shutdown();
 }

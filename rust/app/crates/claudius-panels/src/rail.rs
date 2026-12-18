@@ -147,6 +147,8 @@ pub struct RailModel {
     pub session_id: Option<String>,
     pub header: Header,
     pub plan: Option<PlanCard>,
+    /// Whether `usage` is present (`onOpenDetails={usage ? ... : undefined}`).
+    pub has_usage: bool,
     pub card: Card,
     pub context: ContextBar,
     pub tokens: [(&'static str, String); 4],
@@ -436,6 +438,7 @@ where
         session_id,
         header,
         plan,
+        has_usage: claudius_agent::js::truthy(&s.usage),
         card: card::card(&ci, v.bound_at, v.now),
         context: card::context_bar(v.context),
         tokens: card::token_tiles(&s.usage),

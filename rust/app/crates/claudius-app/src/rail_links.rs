@@ -15,6 +15,9 @@
 //!   is the chat route's.
 //! - [`RailEvent::OpenContext`]: the context bar (`onOpenContext`,
 //!   `setOverlay("context")`): the `/context` overlay (U10b1).
+//! - [`RailEvent::OpenCost`]: the plan usage card's "Details" button and
+//!   the session card's metrics row (`setOverlay("cost")`): the `/cost`
+//!   overlay (U10d2, U28b).
 
 use claudius_panels::{BashViewerEvent, BashViewerView, RailEvent};
 use gpui_kit::{
@@ -33,8 +36,8 @@ pub(crate) struct BashViewerSlot {
     restore: Option<FocusHandle>,
 }
 
-/// The rail's links: `OpenTask`, `OpenBash`, `OpenContext` (the others are
-/// the shell's own arms).
+/// The rail's links: `OpenTask`, `OpenBash`, `OpenContext`, `OpenCost`
+/// (the others are the shell's own arms).
 pub(crate) fn on_link(
     shell: &mut Shell,
     ev: &RailEvent,
@@ -48,6 +51,9 @@ pub(crate) fn on_link(
         RailEvent::OpenBash(id) => shell.open_bash(id, window, cx),
         RailEvent::OpenContext => {
             shell.open_named_overlay("context", window, cx);
+        }
+        RailEvent::OpenCost => {
+            shell.open_named_overlay("cost", window, cx);
         }
         RailEvent::Pref { .. } | RailEvent::Draft(_) => {}
     }

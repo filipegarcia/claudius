@@ -10,16 +10,20 @@
 //! Any other change (a fold expanding, an edit) replaces the text.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla};
 use claudius_theme::{Theme as Tokens, color};
-use gpui_kit::component::text::{MarkdownExtensions, TextView, TextViewState, TextViewStyle};
+use gpui_kit::component::text::{
+    MarkdownExtensions, RangeHighlight, RenderedText, TextView, TextViewState, TextViewStyle,
+};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, HighlightStyle, IntoElement as _, Styled as _,
     px, relative,
 };
 
+use crate::find_highlight::{CompiledFind, range_highlight_bg};
 use crate::markdown_a11y::{self, Plan};
 use crate::text_a11y::{self, TextShape};
 use crate::view::math_view::{self, MathImages};
@@ -32,10 +36,18 @@ pub const TOO_DEEP_NOTE: &str =
 /// Parsed blocks kept (the U00a spike's rows-in-view at 4K, twice over).
 pub const CAPACITY: usize = 128;
 
+#[derive(PartialEq, Eq)]
+struct AppliedHighlights {
+    rendered: RenderedText,
+    ranges: Vec<(Range<usize>, bool)>,
+    theme: ThemeName,
+}
+
 struct Entry {
     state: Entity<TextViewState>,
     text: Arc<str>,
     used: u64,
+    highlights: Option<AppliedHighlights>,
 }
 
 /// What the cache did, for the tests and the bench.
@@ -179,9 +191,74 @@ impl MarkdownCache {
                 state: state.clone(),
                 text: text.clone(),
                 used: tick,
+                highlights: None,
             },
         );
         state
+    }
+
+    /// Synchronizes inline find highlights on block `key`'s `TextViewState`
+    /// (U21p9). Only calls `set_range_highlights` / `clear_range_highlights`
+    /// when the rendered snapshot, ranges, or theme actually changed so
+    /// steady-state renders never trigger spurious `cx.notify()` loops.
+    pub fn sync_highlights<V: 'static>(
+        &mut self,
+        key: &str,
+        theme: ThemeName,
+        find: Option<(&CompiledFind, &str, &mut usize)>,
+        cx: &mut Context<V>,
+    ) {
+        let Some(e) = self.entries.get_mut(key) else {
+            return;
+        };
+        let Some((compiled, row_uuid, row_occ)) = find else {
+            if e.highlights.take().is_some() {
+                e.state.update(cx, |s, cx| s.clear_range_highlights(cx));
+            }
+            return;
+        };
+        let rendered = e.state.read(cx).rendered_text();
+        let ranges = compiled.match_ranges(row_uuid, rendered.as_str(), row_occ);
+        if ranges.is_empty() {
+            if e.highlights.take().is_some() {
+                e.state.update(cx, |s, cx| s.clear_range_highlights(cx));
+            }
+            return;
+        }
+        let sig = AppliedHighlights {
+            rendered,
+            ranges,
+            theme,
+        };
+        if e.highlights.as_ref() != Some(&sig) {
+            let hl: Vec<RangeHighlight> = sig
+                .ranges
+                .iter()
+                .map(|(r, is_current)| {
+                    RangeHighlight::new(r.clone(), range_highlight_bg(theme, *is_current))
+                })
+                .collect();
+            let _ = e.state.update(cx, |s, cx| s.set_range_highlights(hl, cx));
+            e.highlights = Some(sig);
+        }
+    }
+
+    /// Clears inline find highlights from every cached `TextViewState` (e.g.
+    /// when the find bar closes on Escape).
+    pub fn clear_highlights<V: 'static>(&mut self, cx: &mut Context<V>) {
+        for e in self.entries.values_mut() {
+            if e.highlights.take().is_some() {
+                e.state.update(cx, |s, cx| s.clear_range_highlights(cx));
+            }
+        }
+    }
+
+    /// Inline find highlights currently applied to block `key`, if any.
+    pub fn highlights(&self, key: &str) -> Option<&[(Range<usize>, bool)]> {
+        self.entries
+            .get(key)
+            .and_then(|e| e.highlights.as_ref())
+            .map(|h| h.ranges.as_slice())
     }
 
     /// Drops the least recently used states past capacity. Called once a
@@ -317,12 +394,29 @@ impl MarkdownBlocks {
         text_px: f32,
         cx: &mut Context<V>,
     ) -> AnyElement {
+        self.element_with_find(key, text, math, theme, text_px, None, cx)
+    }
+
+    /// Like [`Self::element`], also synchronizing inline find highlights
+    /// (`HL_ALL` / `HL_CURRENT`, U21p9) on the block's `TextViewState`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn element_with_find<V: 'static>(
+        &mut self,
+        key: &str,
+        text: &Arc<str>,
+        math: bool,
+        theme: ThemeName,
+        text_px: f32,
+        find: Option<(&CompiledFind, &str, &mut usize)>,
+        cx: &mut Context<V>,
+    ) -> AnyElement {
         let ext = if math && (text.contains("$$") || text.contains("math")) {
             self.math_ext(text_px)
         } else {
             self.ext.clone()
         };
         let state = self.cache.get(key, text, cx);
+        self.cache.sync_highlights(key, theme, find, cx);
         TextView::new(&state)
             .selectable(true)
             // A right click on a link opens its menu (U18c); other clicks
@@ -332,6 +426,16 @@ impl MarkdownBlocks {
             .markdown_extensions(ext)
             .w_full()
             .into_any_element()
+    }
+
+    /// Clears inline find highlights from all cached markdown blocks (U21p9).
+    pub fn clear_highlights<V: 'static>(&mut self, cx: &mut Context<V>) {
+        self.cache.clear_highlights(cx);
+    }
+
+    /// Inline find highlights currently applied to block `key`, if any (U21p9).
+    pub fn highlights(&self, key: &str) -> Option<&[(Range<usize>, bool)]> {
+        self.cache.highlights(key)
     }
 
     /// Brings block `key`'s live state up to date with `text` ahead of its

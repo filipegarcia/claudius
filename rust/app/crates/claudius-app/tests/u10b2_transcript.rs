@@ -692,3 +692,241 @@ mod older_paging {
         });
     }
 }
+
+// ---------------------------------------------------------------------------
+// U21p9: inline find-hit painting across transcript rows (transcript-find.spec.ts)
+// ---------------------------------------------------------------------------
+
+mod inline_find_highlights {
+    use std::sync::{Arc, Mutex};
+
+    use claudius_app::data::ShellData;
+    use claudius_app::fixture::FixtureShellData;
+    use claudius_app::shell::{Appearance, Shell};
+    use claudius_chat::{TranscriptChange, TranscriptSource};
+    use claudius_client::state::ChatState;
+    use claudius_client::types::{DisplayBlock, DisplayMessage, Role};
+    use claudius_gpui_theme::ThemeName;
+    use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+    use gpui::{Entity, VisualTestContext, px, size};
+
+    use super::{app, settle};
+
+    fn msg(uuid: &str, role: Role, text: &str, created_at: f64) -> Arc<DisplayMessage> {
+        let mut m = DisplayMessage::new(uuid, role, vec![DisplayBlock::text(text)]);
+        m.created_at = Some(created_at);
+        Arc::new(m)
+    }
+
+    struct LiveInner {
+        session_id: Option<String>,
+        state: ChatState,
+        subscribers: Vec<UnboundedSender<TranscriptChange>>,
+    }
+
+    #[derive(Clone)]
+    struct LiveTranscripts {
+        inner: Arc<Mutex<LiveInner>>,
+    }
+
+    impl LiveTranscripts {
+        fn new(messages: Vec<Arc<DisplayMessage>>) -> Self {
+            let mut state = ChatState::new("tab-find");
+            state.ready = true;
+            state.messages = messages;
+            Self {
+                inner: Arc::new(Mutex::new(LiveInner {
+                    session_id: None,
+                    state,
+                    subscribers: Vec::new(),
+                })),
+            }
+        }
+
+        fn push(&self, message: Arc<DisplayMessage>) {
+            let mut inner = self.inner.lock().unwrap();
+            inner.state.messages.push(message);
+            if let Some(sid) = inner.session_id.clone() {
+                inner.subscribers.retain(|tx| {
+                    tx.unbounded_send(TranscriptChange {
+                        session_id: sid.clone(),
+                    })
+                    .is_ok()
+                });
+            }
+        }
+    }
+
+    impl TranscriptSource for LiveTranscripts {
+        fn read(&self, session_id: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
+            let mut inner = self.inner.lock().unwrap();
+            inner.session_id = Some(session_id.to_owned());
+            f(&inner.state);
+            true
+        }
+
+        fn subscribe(&self) -> UnboundedReceiver<TranscriptChange> {
+            let (tx, rx) = unbounded();
+            self.inner.lock().unwrap().subscribers.push(tx);
+            rx
+        }
+    }
+
+    fn open_live(
+        app: &mut gpui::TestAppContext,
+        messages: Vec<Arc<DisplayMessage>>,
+    ) -> (
+        Entity<Shell>,
+        &mut VisualTestContext,
+        String,
+        LiveTranscripts,
+    ) {
+        app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+        let data: Arc<dyn ShellData> = Arc::new(FixtureShellData::builtin());
+        let live = LiveTranscripts::new(messages);
+        let transcripts: Arc<dyn TranscriptSource> = Arc::new(live.clone());
+        let (shell, cx) = app.add_window_view(|window, cx| {
+            Shell::with_transcripts(
+                data,
+                transcripts,
+                Appearance::Fixed(ThemeName::Dark),
+                window,
+                cx,
+            )
+        });
+        cx.simulate_resize(size(px(1440.), px(900.)));
+        settle(cx);
+        let tab = cx.read(|cx| shell.read(cx).chat_tab().expect("active chat tab"));
+        (shell, cx, tab, live)
+    }
+
+    #[test]
+    fn paints_all_hits_distinct_current_updates_on_arrival_match_case_miss_and_clears_on_esc() {
+        let mut app = app();
+        let initial = vec![
+            msg(
+                "find-user-1",
+                Role::User,
+                "Tell me about the D10 rule",
+                1_000.0,
+            ),
+            msg(
+                "find-asst-1",
+                Role::Assistant,
+                "The **D10** reminder says held-out is never visible to contributors.\n\n\
+                 A second paragraph mentions d10 again, and inline code `use d10` too.",
+                2_000.0,
+            ),
+        ];
+        let (shell, cx, tab, live) = open_live(&mut app, initial);
+
+        cx.simulate_keystrokes("cmd-f");
+        settle(cx);
+        let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+
+        // transcript-find.spec.ts:105-108
+        cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("d10", window, cx)));
+        settle(cx);
+
+        cx.read(|cx| {
+            assert_eq!(search.read(cx).model().status_text(), "1 of 4 matches");
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            let hits = tv.read(cx).painted_find_hits(cx);
+            assert_eq!(hits.len(), 4);
+            let lower: Vec<String> = hits.iter().map(|h| h.text.to_lowercase()).collect();
+            assert_eq!(lower, vec!["d10", "d10", "d10", "d10"]);
+            assert_eq!(hits.iter().filter(|h| h.is_current).count(), 1);
+            assert!(hits[0].is_current);
+            assert_eq!(hits[0].message_uuid, "find-user-1");
+            assert_eq!(hits[0].text, "D10");
+        });
+
+        // transcript-find.spec.ts:112-114: late arrival message updates painted hits live.
+        live.push(msg(
+            "find-asst-2",
+            Role::Assistant,
+            "Late arrival: one more d10 here.",
+            3_000.0,
+        ));
+        settle(cx);
+
+        cx.read(|cx| {
+            assert_eq!(search.read(cx).model().status_text(), "1 of 5 matches");
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            let hits = tv.read(cx).painted_find_hits(cx);
+            assert_eq!(hits.len(), 5);
+            let lower: Vec<String> = hits.iter().map(|h| h.text.to_lowercase()).collect();
+            assert_eq!(lower, vec!["d10"; 5]);
+        });
+
+        // Step with Cmd+G through occurrences within the same assistant row.
+        cx.simulate_keystrokes("cmd-g");
+        settle(cx);
+        cx.read(|cx| {
+            assert_eq!(search.read(cx).model().status_text(), "2 of 5 matches");
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            let hits = tv.read(cx).painted_find_hits(cx);
+            assert_eq!(hits.iter().filter(|h| h.is_current).count(), 1);
+            assert!(hits[1].is_current);
+            assert_eq!(hits[1].message_uuid, "find-asst-1");
+            assert_eq!(hits[1].text, "D10");
+        });
+
+        cx.simulate_keystrokes("cmd-g");
+        settle(cx);
+        cx.read(|cx| {
+            assert_eq!(search.read(cx).model().status_text(), "3 of 5 matches");
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            let hits = tv.read(cx).painted_find_hits(cx);
+            assert_eq!(hits.iter().filter(|h| h.is_current).count(), 1);
+            assert!(hits[2].is_current);
+            assert_eq!(hits[2].message_uuid, "find-asst-1");
+            assert_eq!(hits[2].text, "d10");
+        });
+
+        // transcript-find.spec.ts:130-135: Match case keeps only the 3 lowercase "d10".
+        search.update(cx, |v, cx| v.toggle_match_case(cx));
+        settle(cx);
+        cx.read(|cx| {
+            assert_eq!(search.read(cx).model().status_text(), "1 of 3 matches");
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            let hits = tv.read(cx).painted_find_hits(cx);
+            assert_eq!(hits.len(), 3);
+            assert!(hits.iter().all(|h| h.text == "d10"));
+            assert_eq!(hits.iter().filter(|h| h.is_current).count(), 1);
+            assert!(hits[0].is_current);
+        });
+
+        search.update(cx, |v, cx| v.toggle_match_case(cx));
+        settle(cx);
+        cx.read(|cx| {
+            assert_eq!(search.read(cx).model().status_text(), "1 of 5 matches");
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            assert_eq!(tv.read(cx).painted_find_hits(cx).len(), 5);
+        });
+
+        // transcript-find.spec.ts:138-140: Miss paints 0 hits.
+        cx.update(|window, cx| {
+            search.update(cx, |v, cx| v.set_query("zzz-not-in-transcript", window, cx))
+        });
+        settle(cx);
+        cx.read(|cx| {
+            assert_eq!(search.read(cx).model().status_text(), "No matches");
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            assert!(tv.read(cx).find_highlight().is_some());
+            assert_eq!(tv.read(cx).painted_find_hits(cx).len(), 0);
+            assert_eq!(tv.read(cx).search_highlight(), None);
+        });
+
+        // transcript-find.spec.ts:143-145: Esc closes the bar and clears highlights.
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+        cx.read(|cx| {
+            assert!(!shell.read(cx).transcript_search_open());
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            assert!(tv.read(cx).find_highlight().is_none());
+            assert_eq!(tv.read(cx).painted_find_hits(cx).len(), 0);
+            assert_eq!(tv.read(cx).search_highlight(), None);
+        });
+    }
+}

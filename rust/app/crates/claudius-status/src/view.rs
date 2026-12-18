@@ -1203,15 +1203,23 @@ fn right_cluster(
         return row.into_any_element();
     }
     if let Some(cost) = &m.cost {
+        let label = match &cost.tokens {
+            Some(t) => format!("Session cost: {} {t}", cost.cost),
+            None => format!("Session cost: {}", cost.cost),
+        };
         row = row.child(
             chip(c, Chip::Panel, "status-line-cost")
                 .rounded(px(6.))
+                .cursor_pointer()
                 .hover(|d| d.bg(hsla(c.panel)))
                 .child(cost.cost.clone())
                 .when_some(cost.tokens.clone(), |d, t| {
                     d.child(div().ml(px(0.)).opacity(0.7).child(t))
                 })
-                .tooltip(tip(crate::line::COST_TITLE.into())),
+                .tooltip(tip(crate::line::COST_TITLE.into()))
+                .pressable(Role::Button, label, c.accent)
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(StatusEvent::OpenCost)))
+                .a11y(),
         );
     }
     if let Some(f) = &m.fast {

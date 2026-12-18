@@ -1646,3 +1646,39 @@ fn a_hidden_goal_banner_stays_hidden_but_a_goal_shows() {
     let o3 = open(&mut app3, &chat, prefs);
     assert!(drawn(o3.cx, "goal-banner"));
 }
+
+/// U28b: the plan usage card's "Details" button (shown only when `usage`
+/// is present) and the session card's metrics row both emit
+/// [`RailEvent::OpenCost`].
+#[gpui::test]
+fn rail_cost_triggers_emit_open_cost() {
+    let mut app = app();
+    let chat = chat();
+    update(&chat, |s| {
+        s.plan_usage = json!({
+            "subscriptionType": "max",
+            "rateLimitsAvailable": true,
+            "rateLimits": {
+                "fiveHour": { "utilization": 42, "resetsAt": "2026-11-27T11:00:00.000Z" }
+            }
+        });
+    });
+    let o = open(&mut app, &chat, Prefs::new());
+    // Without `usage`, "Details" is hidden (BackgroundTasksPanel.tsx:592),
+    // while the session card's metrics strip is always clickable.
+    assert!(!drawn(o.cx, "plan-usage-details"));
+    assert!(drawn(o.cx, "session-card-cost"));
+
+    click(o.cx, "session-card-cost");
+    assert_eq!(o.events.lock().unwrap().last(), Some(&RailEvent::OpenCost));
+    o.events.lock().unwrap().clear();
+
+    // Once `usage` is present, "Details" appears and emits `OpenCost`.
+    update(&chat, |s| {
+        s.usage = json!({ "totalCostUsd": 0.25, "outputTokens": 500 });
+    });
+    settle(o.cx);
+    assert!(drawn(o.cx, "plan-usage-details"));
+    click(o.cx, "plan-usage-details");
+    assert_eq!(o.events.lock().unwrap().last(), Some(&RailEvent::OpenCost));
+}

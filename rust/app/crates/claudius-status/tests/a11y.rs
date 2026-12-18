@@ -14,7 +14,7 @@ use claudius_gpui_theme::ThemeName;
 use claudius_status::picker;
 use claudius_status::seams::Focus;
 use claudius_status::view::MODE_LIVE_ID;
-use claudius_status::{FixtureStatus, StatusHost, StatusLineView, StatusTarget};
+use claudius_status::{FixtureStatus, StatusEvent, StatusHost, StatusLineView, StatusTarget};
 use gpui::{
     AppContext as _, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext,
     TestDispatcher, VisualTestContext, WindowOptions, px, size,
@@ -335,4 +335,34 @@ fn mode_live_region_unmounts_in_zen_and_starts_silent_on_remount() {
             "Permission mode: Plan \u{2014} Read-only \u{2014} produce a plan, no tool side effects"
         )
     );
+}
+
+#[test]
+fn status_line_cost_chip_is_accessible_and_emits_open_cost() {
+    let chat = FixtureStatus::new("s1");
+    chat.update(|s| s.usage = json!({ "totalCostUsd": 0.1234, "outputTokens": 12_345 }));
+    let mut app = app();
+    let (view, mut cx) = open(&mut app, &chat, StatusHost::default());
+
+    let chip = node(&mut cx, "status-line-cost");
+    assert_eq!(chip.role(), Some(Role::Button));
+    assert_eq!(chip.name(), Some("Session cost: $0.123 12.3K tok"));
+    assert!(chip.focusable());
+    assert!(chip.clickable());
+
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ev = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, e: &StatusEvent, _| {
+            ev.lock().unwrap().push(e.clone());
+        })
+        .detach();
+    });
+
+    let b = cx
+        .debug_bounds("status-line-cost")
+        .expect("status-line-cost bounds");
+    cx.simulate_click(b.center(), Modifiers::none());
+    settle(&mut cx);
+    assert_eq!(*events.lock().unwrap(), vec![StatusEvent::OpenCost]);
 }

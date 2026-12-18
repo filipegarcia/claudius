@@ -80,6 +80,8 @@ pub enum StatusEvent {
     Store { key: String, value: String },
     /// "Send test notification" (`bridge.notifications.show`).
     TestNotification { title: String, body: String },
+    /// The cost chip (`onOpenCost`, `setOverlay("cost")`, U28b).
+    OpenCost,
 }
 
 impl gpui_kit::EventEmitter<StatusEvent> for StatusLineView {}

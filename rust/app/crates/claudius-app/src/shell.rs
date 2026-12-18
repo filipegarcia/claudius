@@ -726,7 +726,7 @@ impl Shell {
         }
     }
 
-    fn sync_status_view(&mut self, cx: &mut Context<Self>) {
+    fn sync_status_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let theme = self.theme;
         match &self.status_view {
             Some(v) => {
@@ -765,8 +765,11 @@ impl Shell {
                     v.set_host(host, cx);
                     v
                 });
-                self._subscriptions
-                    .push(cx.subscribe(&view, |this, _, ev, cx| this.on_status_event(ev, cx)));
+                self._subscriptions.push(cx.subscribe_in(
+                    &view,
+                    window,
+                    |this, _, ev, window, cx| this.on_status_event(ev, window, cx),
+                ));
                 self._subscriptions.push(cx.observe(&view, |this, _, cx| {
                     crate::status::sync_transcript_clock(this, cx);
                 }));
@@ -2046,7 +2049,7 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.refit();
         self.sync_chat_view(cx);
-        self.sync_status_view(cx);
+        self.sync_status_view(window, cx);
         crate::status::sync_transcript_verbose(self, cx);
         crate::status::sync_transcript_clock(self, cx);
         self.sync_rail_view(window, cx);

@@ -300,8 +300,13 @@ impl Shell {
         }
     }
 
-    /// What the status line asked of the page (U09c).
-    pub(crate) fn on_status_event(&mut self, ev: &StatusEvent, cx: &mut Context<Self>) {
+    /// What the status line asked of the page (U09c, U28b).
+    pub(crate) fn on_status_event(
+        &mut self,
+        ev: &StatusEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match ev {
             StatusEvent::Navigate(url) => self.open_url(url, cx),
             // `setOpenTabs(… id)` + `switchSession(id)`: the strip binds
@@ -337,6 +342,9 @@ impl Shell {
             // (U15a; the OS delivery is U15b's). The menu shows "Sent".
             StatusEvent::TestNotification { title, body } => {
                 self.send_test_notification(title, body, cx)
+            }
+            StatusEvent::OpenCost => {
+                self.open_named_overlay("cost", window, cx);
             }
         }
     }
