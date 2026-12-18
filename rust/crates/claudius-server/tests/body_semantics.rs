@@ -396,5 +396,37 @@ async fn routes_fail_on_bad_bodies_like_their_ts_handlers() {
         "array body: color undefined"
     );
 
+    // V8-valid JSON that serde_json rejects (lone-surrogate escapes, out-of-range
+    // numbers, double BOM) parses instead of throwing 500 / "invalid json" (U21c1c).
+    for js_body in [
+        &br#"{"level":"\uD800"}"#[..],
+        br#"{"level":1e400}"#,
+        b"\xEF\xBB\xBF\xEF\xBB\xBF{\"level\":\"nope\"}",
+    ] {
+        let r = raw(&c, "POST", &s("effort"), js_body).await;
+        assert_eq!(
+            (r.status, r.json()),
+            (400, json!({"error": "invalid effort level"})),
+            "effort {js_body:?}"
+        );
+    }
+    for js_body in [&br#"{"x":"\uD800"}"#[..], br#"{"x":1e400}"#] {
+        let r = raw(&c, "POST", &s("ask-answer"), js_body).await;
+        assert_ne!(
+            r.json(),
+            json!({"error": "invalid json"}),
+            "ask-answer {js_body:?}"
+        );
+    }
+    for js_body in [&br#"{"model":"\uD800"}"#[..], br#"{"model":1e400}"#] {
+        let r = raw(&c, "POST", &s("model"), js_body).await;
+        assert!(
+            !r.is_thrown(),
+            "model {js_body:?} should parse, got {} {}",
+            r.status,
+            r.body
+        );
+    }
+
     mgr.remove(&id).await;
 }

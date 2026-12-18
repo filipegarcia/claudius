@@ -57,14 +57,6 @@ const KNOWN: &[(&str, u16, &str)] = &[
         400,
         "{\"error\":\"unknown branch: \u{fffd}x\",\"code\":\"git-failed\"}",
     ),
-    // With a lone surrogate in the body, serde can't take the text, so the
-    // `1e400` stand-in is lost and `startPoint` reads as `null` (no start
-    // point) instead of TS's Infinity (`must be a string`).
-    (
-        "lone surrogate name and a 1e400 startPoint",
-        400,
-        "{\"error\":\"unknown branch: \u{fffd}x\",\"code\":\"git-failed\"}",
-    ),
     // `JsonBody` (serde_json) stops at 128 levels of nesting, where V8's
     // `JSON.parse` takes any depth: the body reads as malformed (`{}`).
     (

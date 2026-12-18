@@ -16,25 +16,27 @@
 //! A handler that hands the body's strings back (stored, then answered)
 //! keeps lone surrogates with [`JsonBody::parse_js_overflow`].
 //!
-//! Parsing follows `Body.json()`: UTF-8 decode (a BOM is stripped, invalid
-//! bytes become U+FFFD), then `JSON.parse`, so any JSON value is accepted,
-//! not only objects. What happens next with a non-object body depends on how
-//! the handler reads it:
+//! Parsing follows `Body.json()`: UTF-8 decode via [`JsonBody::text`] (up
+//! to two leading BOMs are stripped, invalid bytes become U+FFFD), then
+//! V8-compatible `JSON.parse`, so any JSON value is accepted, not only
+//! objects. What happens next with a non-object body depends on how the
+//! handler reads it:
 //! * `body?.x` (optional chaining) never throws: index the `Value` directly
 //!   (`b["x"]` is `Null` for a missing key or a non-object body).
 //! * `body.x` throws a `TypeError` when `body` is `null`, which Next turns
 //!   into a bare 500: use [`js_member`].
 //!
-//! Known edges of `parse`, `strict`, `lenient` and `or_bad_request` (kept
-//! as they are; [`JsonBody::parse_or_message`] has neither), where
-//! `JSON.parse` accepts a body serde_json rejects (so it counts as malformed
-//! here):
-//! * lone UTF-16 surrogate escapes (`"\ud800"`);
-//! * a number literal past the f64 range (`1e400`), which JS reads as
-//!   ±Infinity. A handler that only tells such a value apart with
-//!   `Number.isFinite` can use [`JsonBody::lenient_overflow`].
+//! All `JsonBody` parsers accept what V8 parses and `serde_json` rejects:
+//! * lone UTF-16 surrogate escapes (`"\ud800"`) become U+FFFD (as UTF-8
+//!   output does; handlers that round-trip lone surrogates use
+//!   [`JsonBody::parse_js_overflow`]);
+//! * number literals past the `f64` range (`1e400`, ±Infinity in JS) become
+//!   `null` (what `JSON.stringify` writes for them; handlers that tell
+//!   Infinity apart from `null` use [`JsonBody::lenient_overflow`] or
+//!   [`JsonBody::parse_or_message_overflow`]).
 //!
-//! They also strip one leading BOM where `Body.json()` strips two.
+//! Nesting past `serde_json`'s 127 levels is still rejected where V8 accepts
+//! it.
 
 use std::borrow::Cow;
 
@@ -73,9 +75,11 @@ pub struct JsonBody;
 
 impl JsonBody {
     /// `Body.json()`: `None` when the body is empty or not valid JSON.
+    /// Uses [`parse_or_message`](Self::parse_or_message), so lone-surrogate
+    /// escapes (→ U+FFFD), out-of-range numbers (`1e400` → `null`) and up to
+    /// two leading BOMs match Node's `Body.json()`.
     pub fn parse(bytes: &[u8]) -> Option<Value> {
-        let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-        serde_json::from_str(&String::from_utf8_lossy(bytes)).ok()
+        Self::parse_or_message(bytes).ok()
     }
 
     /// `await req.json()` with nothing catching it: an empty or malformed
@@ -114,7 +118,7 @@ impl JsonBody {
     /// `Ok`; see [`claudius_agent::js::json_parse`] for the few serde_json
     /// can't hold.
     pub fn parse_or_message(bytes: &[u8]) -> Result<Value, String> {
-        claudius_agent::js::json_parse(&Self::text(bytes))
+        claudius_agent::js::parse_line(&Self::text(bytes))
     }
 
     /// [`JsonBody::parse_or_message`], where each number literal that
@@ -123,12 +127,15 @@ impl JsonBody {
     /// handler that tells Infinity apart from `null`.
     pub fn parse_or_message_overflow(bytes: &[u8], infinite: &Value) -> Result<Value, String> {
         let text = Self::text(bytes);
+        if let Ok(v) = serde_json::from_str(&text) {
+            return Ok(v);
+        }
         if let Some(message) = claudius_agent::js::json_parse_error(&text) {
             return Err(message);
         }
         match replace_overflowing_numbers(&text, &infinite.to_string()) {
-            Some(replaced) => claudius_agent::js::json_parse(&replaced),
-            None => claudius_agent::js::json_parse(&text),
+            Some(replaced) => claudius_agent::js::parse_line(&replaced),
+            None => claudius_agent::js::parse_line(&text),
         }
     }
 
@@ -137,6 +144,9 @@ impl JsonBody {
     /// stand-in, so `js_string::stringify` writes it back as the escape.
     pub fn parse_js_overflow(bytes: &[u8], infinite: &Value) -> Result<Value, String> {
         let text = Self::text(bytes);
+        if let Ok(v) = serde_json::from_str(&text) {
+            return Ok(v);
+        }
         if let Some(message) = claudius_agent::js::json_parse_error(&text) {
             return Err(message);
         }
@@ -147,18 +157,12 @@ impl JsonBody {
     }
 
     /// [`JsonBody::lenient`], where each number literal that overflows an
-    /// f64 (`1e400`, ±Infinity in JS) reads as `infinite` instead of failing
-    /// the whole body. A `Value` can't hold Infinity, so `infinite` is a
-    /// stand-in the handler treats the same way (e.g. a string, where the TS
-    /// only checks `Number.isFinite`).
+    /// f64 (`1e400`, ±Infinity in JS) reads as `infinite` instead of `null`.
+    /// A `Value` can't hold Infinity, so `infinite` is a stand-in the
+    /// handler treats the same way (e.g. a string, where the TS only checks
+    /// `Number.isFinite`).
     pub fn lenient_overflow(bytes: &[u8], fallback: Value, infinite: &Value) -> Value {
-        if let Some(v) = Self::parse(bytes) {
-            return v;
-        }
-        let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-        replace_overflowing_numbers(&String::from_utf8_lossy(bytes), &infinite.to_string())
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or(fallback)
+        Self::parse_or_message_overflow(bytes, infinite).unwrap_or(fallback)
     }
 }
 
@@ -296,10 +300,18 @@ mod tests {
             JsonBody::parse(b" \n\t{\"a\":1}\r\n"),
             Some(json!({"a": 1}))
         );
-        // BOM stripped; invalid UTF-8 inside a string → U+FFFD, still parses.
+        // Up to two leading BOMs stripped; invalid UTF-8 inside a string → U+FFFD, still parses.
         assert_eq!(
             JsonBody::parse(b"\xEF\xBB\xBF{\"a\":1}"),
             Some(json!({"a": 1}))
+        );
+        assert_eq!(
+            JsonBody::parse(b"\xEF\xBB\xBF\xEF\xBB\xBF{\"a\":1}"),
+            Some(json!({"a": 1}))
+        );
+        assert_eq!(
+            JsonBody::parse(b"\xEF\xBB\xBF\xEF\xBB\xBF\xEF\xBB\xBF{\"a\":1}"),
+            None
         );
         assert_eq!(
             JsonBody::parse(b"{\"a\":\"x\xFFy\"}"),
@@ -307,6 +319,16 @@ mod tests {
         );
         // Duplicate keys: last wins, like JSON.parse.
         assert_eq!(JsonBody::parse(b"{\"a\":1,\"a\":2}"), Some(json!({"a": 2})));
+        // Lone-surrogate escapes (→ U+FFFD) and out-of-range numbers (→ null),
+        // matching V8's JSON.parse + UTF-8/JSON.stringify output.
+        assert_eq!(
+            JsonBody::parse(br#"{"a":"\uD800","b":"\uDC00","c":"\uD800a","d":"\uD83D\uDE00"}"#),
+            Some(json!({"a": "\u{FFFD}", "b": "\u{FFFD}", "c": "\u{FFFD}a", "d": "\u{1F600}"}))
+        );
+        assert_eq!(
+            JsonBody::parse(br#"{"a":1e400,"b":-1e400,"c":1e309,"d":-1e309,"e":1e-400}"#),
+            Some(json!({"a": null, "b": null, "c": null, "d": null, "e": 0.0}))
+        );
     }
 
     #[tokio::test]
@@ -352,6 +374,16 @@ mod tests {
             json!({"m": "∞", "n": ["∞", "∞"], "s": "x\"1e400", "t": 5})
         );
         assert_eq!(read("\u{feff}[1e999]"), json!(["∞"]), "BOM stripped");
+        assert_eq!(
+            read("\u{feff}\u{feff}[1e999]"),
+            json!(["∞"]),
+            "two BOMs stripped"
+        );
+        assert_eq!(
+            read(r#"{"m":1e400,"l":"\ud800"}"#),
+            json!({"m": "∞", "l": "\u{fffd}"}),
+            "overflowing number and lone surrogate together"
+        );
         assert_eq!(
             read(r#"{"k\\":1e400}"#),
             json!({"k\\": "∞"}),
@@ -500,12 +532,19 @@ mod tests {
             JsonBody::parse_or_message(b"\xEF\xBB\xBF\xEF\xBB\xBF{\"a\":\"x\xFFy\"}"),
             Ok(json!({"a": "x\u{FFFD}y"}))
         );
-        // V8 parses a lone-surrogate escape, which the strict helpers reject.
+        // V8 parses lone-surrogate escapes and overflowing numbers; all JsonBody helpers accept them.
         assert_eq!(
             JsonBody::parse_or_message(br#"{"id":"\ud800"}"#),
             Ok(json!({"id": "\u{fffd}"}))
         );
-        assert_eq!(JsonBody::parse(br#"{"id":"\ud800"}"#), None);
+        assert_eq!(
+            JsonBody::parse(br#"{"id":"\ud800"}"#),
+            Some(json!({"id": "\u{fffd}"}))
+        );
+        assert_eq!(
+            JsonBody::strict(br#"{"n":1e400}"#),
+            Ok(json!({"n": Value::Null}))
+        );
     }
 
     #[test]
@@ -524,13 +563,35 @@ mod tests {
                 .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
                 .collect();
             let got = JsonBody::parse_or_message(&bytes);
+            let fallback = json!({"__fallback": true});
             match (b["message"].as_str(), got) {
-                (Some(want), Err(m)) => assert_eq!(m, want, "{hex}"),
-                (None, Ok(v)) => assert_eq!(
-                    claudius_agent::js::stringify(&v),
-                    b["value"].as_str().unwrap(),
-                    "{hex}"
-                ),
+                (Some(want), Err(m)) => {
+                    assert_eq!(m, want, "{hex}");
+                    assert_eq!(JsonBody::parse(&bytes), None, "{hex}");
+                    assert_eq!(JsonBody::strict(&bytes), Err(Rejection::Thrown), "{hex}");
+                    assert_eq!(
+                        JsonBody::lenient(&bytes, fallback.clone()),
+                        fallback,
+                        "{hex}"
+                    );
+                    assert_eq!(
+                        JsonBody::or_bad_request(&bytes, "bad"),
+                        Err(Rejection::BadRequest("bad")),
+                        "{hex}"
+                    );
+                }
+                (None, Ok(v)) => {
+                    let want = b["value"].as_str().unwrap();
+                    assert_eq!(claudius_agent::js::stringify(&v), want, "{hex}");
+                    assert_eq!(JsonBody::parse(&bytes).as_ref(), Some(&v), "{hex}");
+                    assert_eq!(JsonBody::strict(&bytes).as_ref(), Ok(&v), "{hex}");
+                    assert_eq!(JsonBody::lenient(&bytes, fallback), v, "{hex}");
+                    assert_eq!(
+                        JsonBody::or_bad_request(&bytes, "bad").as_ref(),
+                        Ok(&v),
+                        "{hex}"
+                    );
+                }
                 (want, got) => panic!("{hex}: node {want:?}, rust {got:?}"),
             }
         }

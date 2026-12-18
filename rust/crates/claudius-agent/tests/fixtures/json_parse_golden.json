@@ -2627,7 +2627,14 @@
 {"bytes":"f09f9880","message":"Unexpected token '', \"😀\" is not valid JSON","lone":1,"messageUnits":[85,110,101,120,112,101,99,116,101,100,32,116,111,107,101,110,32,39,55357,39,44,32,34,55357,56832,34,32,105,115,32,110,111,116,32,118,97,108,105,100,32,74,83,79,78]},
 {"bytes":"f09f988031","message":"Unexpected token '', \"😀1\" is not valid JSON","lone":1,"messageUnits":[85,110,101,120,112,101,99,116,101,100,32,116,111,107,101,110,32,39,55357,39,44,32,34,55357,56832,49,34,32,105,115,32,110,111,116,32,118,97,108,105,100,32,74,83,79,78]},
 {"bytes":"225c756438303022","message":null,"value":"\"�\""},
+{"bytes":"225c756463303022","message":null,"value":"\"�\""},
+{"bytes":"225c75643830306122","message":null,"value":"\"�a\""},
+{"bytes":"225c75443833445c754445303022","message":null,"value":"\"😀\""},
 {"bytes":"7b2264727952756e223a31653430307d","message":null,"value":"{\"dryRun\":null}"},
+{"bytes":"7b226e223a2d31653430302c2261223a31653330392c2262223a2d31653330392c227a223a31652d3430307d","message":null,"value":"{\"n\":null,\"a\":null,\"b\":null,\"z\":0}"},
+{"bytes":"7b226d223a225c7564383030222c226e223a31653430307d","message":null,"value":"{\"m\":\"�\",\"n\":null}"},
+{"bytes":"efbbbfefbbbf7b226d223a225c7564383030222c226e223a31653430307d","message":null,"value":"{\"m\":\"�\",\"n\":null}"},
+{"bytes":"7b2261223a312c2261223a327d","message":null,"value":"{\"a\":2}"},
 {"bytes":"feff007b","message":"Unexpected token '�', \"��\u0000{\" is not valid JSON"},
 {"bytes":"fffe7b00","message":"Unexpected token '�', \"��{\u0000\" is not valid JSON"}
 ]

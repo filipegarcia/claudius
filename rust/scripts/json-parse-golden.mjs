@@ -363,7 +363,10 @@ const BODIES = [
   [0x22, 0xc3, 0x22, 0x20, 0x31], [...ascii('{"a":"x'), 0xff, ...ascii('y"}')], [...ascii('["'), 0xf0, 0x9f, 0x98, 0x80, ...ascii('", 1 2]')],
   [...ascii('{"k":1'), 0xe2, 0x80, 0xa8, ...ascii("}")], [...ascii("[1,"), 0xc2, 0xa0, ...ascii("2]")],
   [...ascii(`["${seq(20)}",`), 0xff, ...ascii(seq(20))], [0xf0, 0x9f, 0x98, 0x80], [0xf0, 0x9f, 0x98, 0x80, 0x31],
-  [...ascii('"\\ud800"')], [...ascii('{"dryRun":1e400}')], [0xfe, 0xff, 0x00, 0x7b], [0xff, 0xfe, 0x7b, 0x00],
+  [...ascii('"\\ud800"')], [...ascii('"\\udc00"')], [...ascii('"\\ud800a"')], [...ascii('"\\uD83D\\uDE00"')],
+  [...ascii('{"dryRun":1e400}')], [...ascii('{"n":-1e400,"a":1e309,"b":-1e309,"z":1e-400}')],
+  [...ascii('{"m":"\\ud800","n":1e400}')], [...B, ...B, ...ascii('{"m":"\\ud800","n":1e400}')],
+  [...ascii('{"a":1,"a":2}')], [0xfe, 0xff, 0x00, 0x7b], [0xff, 0xfe, 0x7b, 0x00],
 ];
 async function body(bytes) {
   const rec = { bytes: Buffer.from(bytes).toString("hex") };
