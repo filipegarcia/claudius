@@ -1,10 +1,13 @@
 //! A compact text field (U13f4): Tailwind's `rounded-md border px-2 py-1.5
 //! text-xs` box around a gpui-kit `Input` or `Textarea`, as the Memory
-//! page's form fields are (page.tsx:481, :495, :505, :518, :661, :670,
-//! :686, :699, :918, :1007), and the search's `py-1 pl-8 pr-7 text-xs`
+//! page's form fields are (page.tsx:495, :505, :518, :661, :670, :699,
+//! :918, :1007), and the search's `py-1 pl-8 pr-7 text-xs`
 //! (page.tsx:53). The browser's box is a 1 px border around its padding
 //! and a 16 px line (`text-xs`: 12 px on `line-height: 1rem`): 30 px tall
-//! for a form field, 26 px for the search. The textareas are `font-mono
+//! for a form field, 26 px for the search. The type `<select>`s (:481,
+//! :686) have the same classes but are 32 px: Chromium draws a select's
+//! line `normal` and adds 1 px above and below it (U13f5, `type_look` in
+//! `view.rs`). The textareas are `font-mono
 //! text-[11px] leading-5` (page.tsx:530, :708, :935, :1016): 11 px text
 //! on 20 px lines, `rows * 20 + 14` px for a `<textarea rows>` (Chromium:
 //! 114 px for `rows={5}`, 134 px for `rows={6}`).

@@ -1,7 +1,8 @@
 //! Screenshots of the Memory page (U13f) over the fixture, light and dark,
 //! drawn offscreen by gpui's headless Metal renderer (no window on screen,
 //! no Screen Recording grant): the project CLAUDE.md with a memory file
-//! open, a dirty draft, the resolved view, the account side, the AGENTS.md
+//! open, a dirty draft, the resolved view, the account side (and its note
+//! in a 900 px window, U13f6), the AGENTS.md
 //! fallback, the read-only notices and a refused save, the create forms
 //! (and their errors, and the type select's list open, U37), a rule open,
 //! the unparseable memory file (and a long one, at its top and turned by
@@ -368,6 +369,14 @@ mod shots {
         ),
     ];
 
+    /// The narrow shots (U13f6): the name, the scene it is shot over and
+    /// the window's width.
+    const NARROW: [(&str, &str, f32); 1] = [
+        // The account note in a 900 px window: the auto-memory section at
+        // its 300 px least width, the note's first line wrapped, centered.
+        ("account-narrow", "account", 900.),
+    ];
+
     /// What a shot does after its scene's steps.
     #[derive(Clone, Copy)]
     enum Then {
@@ -376,6 +385,8 @@ mod shots {
         Tab(&'static str, usize),
         /// A wheel turn of `dy` px at the point.
         Wheel(&'static str, (f32, f32), f32),
+        /// Nothing, in a window this wide.
+        Width(&'static str, f32),
     }
 
     /// A key's press and release, as the keyboard sends them (so a focus it
@@ -439,12 +450,16 @@ mod shots {
             claudius_gpui_theme::init(theme, cx);
         });
         let data: Arc<dyn MemoryData> = Arc::new((scene.data)());
+        let width = match then {
+            Then::Width(_, width) => width,
+            _ => 1280.,
+        };
         let (handle, screen): (AnyWindowHandle, Entity<MemoryScreen>) = cx.update(|cx| {
             gpui_kit::open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds {
                         origin: Default::default(),
-                        size: size(px(1280.), px(760.)),
+                        size: size(px(width), px(760.)),
                     })),
                     focus: false,
                     show: false,
@@ -464,6 +479,7 @@ mod shots {
         }
         let name = match then {
             Then::Nothing => scene.name,
+            Then::Width(name, _) => name,
             Then::Tab(name, tabs) => {
                 tab_to(&mut cx, handle, tabs)?;
                 name
@@ -512,9 +528,12 @@ mod shots {
             let wheel = WHEEL
                 .iter()
                 .map(|&(name, base, at, dy)| (base, Then::Wheel(name, at, dy)));
-            for (base, then) in focus.chain(wheel) {
+            let narrow = NARROW
+                .iter()
+                .map(|&(name, base, width)| (base, Then::Width(name, width)));
+            for (base, then) in focus.chain(wheel).chain(narrow) {
                 let name = match then {
-                    Then::Tab(name, _) | Then::Wheel(name, _, _) => name,
+                    Then::Tab(name, _) | Then::Wheel(name, _, _) | Then::Width(name, _) => name,
                     Then::Nothing => base,
                 };
                 if !only.is_empty() && !only.iter().any(|o| o == name) {

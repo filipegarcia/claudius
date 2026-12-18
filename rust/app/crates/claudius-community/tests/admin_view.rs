@@ -6,9 +6,10 @@
 //! clamp, a ban with the purge note and a lift, a banned word added and
 //! removed), the room select reloading the members, a server error under
 //! its section, a member's DM button opening the thread, and the fields'
-//! compact `px-2 py-1 text-xs` boxes (U16d1), and the members' refresh
-//! glyph turning while they load (U16a1). macOS (the CoreText text
-//! system).
+//! compact `px-2 py-1 text-xs` boxes (U16d1), the members' refresh glyph
+//! turning while they load (U16a1), and the header, headings, notes and
+//! errors on the TS's lines, every box where Chromium puts it (U16d3).
+//! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -745,4 +746,278 @@ fn the_panels_titles_are_tooltips() {
         ui.hover(selector);
         assert_eq!(ui.panel_titles(), [title], "{selector}");
     }
+}
+
+// ---- U16d3: the headings, notes and errors on the TS's lines ------------------
+
+// Chromium's boxes (headless Chromium over AdminPanel.tsx:349-808's classes,
+// Tailwind v4's preflight and Geist, the fixture's data): each box's top
+// below the aside's top, and its height. `open` lists every box; the other
+// states list the sections and what the state adds or moves.
+const OPEN: &[(&str, f32, f32)] = &[
+    ("community-admin-title", 14., 20.),
+    ("community-admin-close", 12., 24.),
+    ("community-admin-kill-switch", 65., 137.),
+    ("community-admin-kill-switch-heading", 65., 16.),
+    ("community-admin-kill-switch-note", 89., 45.),
+    ("community-admin-kill-reason", 142., 26.),
+    ("community-admin-disable", 176., 26.),
+    ("community-admin-announce", 226., 157.),
+    ("community-admin-announce-heading", 226., 16.),
+    ("community-admin-room", 250., 28.),
+    ("community-admin-announce-body", 286., 58.),
+    ("community-admin-announce-send", 359., 24.),
+    ("community-admin-create-channel", 407., 142.),
+    ("community-admin-create-channel-heading", 407., 16.),
+    ("community-admin-channel-slug", 431., 26.),
+    ("community-admin-channel-name", 461., 26.),
+    ("community-admin-channel-desc", 491., 26.),
+    ("community-admin-channel-create", 525., 24.),
+    ("community-admin-room-ops", 573., 122.),
+    ("community-admin-room-ops-heading", 573., 16.),
+    ("community-admin-room-ops-note", 597., 30.),
+    ("community-admin-clear", 635., 26.),
+    ("community-admin-compact-keep", 669., 26.),
+    ("community-admin-compact", 669., 26.),
+    ("community-admin-members", 719., 223.),
+    ("community-admin-members-heading", 719., 16.),
+    ("community-admin-members-refresh", 719., 16.),
+    ("community-admin-members-note", 743., 45.),
+    ("community-admin-member-linus", 796., 26.),
+    ("community-admin-member-ada", 826., 26.),
+    ("community-admin-member-mod-team", 856., 26.),
+    ("community-admin-member-grace", 886., 26.),
+    ("community-admin-member-lurker", 916., 26.),
+    ("community-admin-bans", 966., 208.5),
+    ("community-admin-bans-heading", 966., 16.),
+    ("community-admin-ban-kind", 990., 28.),
+    ("community-admin-ban-value", 990., 28.),
+    ("community-admin-ban-reason", 1022., 26.),
+    ("community-admin-ban-purge", 1056., 16.5),
+    ("community-admin-ban-add", 1080.5, 26.),
+    ("community-admin-ban-1", 1118.5, 26.),
+    ("community-admin-ban-2", 1148.5, 26.),
+    ("community-admin-banned-words", 1198.5, 156.),
+    ("community-admin-banned-words-heading", 1198.5, 16.),
+    ("community-admin-banned-words-note", 1222.5, 30.),
+    ("community-admin-word", 1260.5, 26.),
+    ("community-admin-word-add", 1260.5, 26.),
+    ("community-admin-word-free crypto", 1298.5, 26.),
+    ("community-admin-word-buy followers", 1328.5, 26.),
+];
+const ERRORS: &[(&str, f32, f32)] = &[
+    ("community-admin-kill-switch", 65., 156.),
+    ("community-admin-kill-error", 206., 15.),
+    ("community-admin-announce", 245., 176.),
+    ("community-admin-announce-error", 406., 15.),
+    ("community-admin-create-channel", 445., 180.),
+    ("community-admin-slug-error", 499., 15.),
+    ("community-admin-channel-name", 518., 26.),
+    ("community-admin-channel-error", 610., 15.),
+    ("community-admin-room-ops", 649., 156.),
+    ("community-admin-room-error", 775., 30.),
+    ("community-admin-members", 829., 223.),
+    ("community-admin-bans", 1076., 227.5),
+    ("community-admin-ban-error", 1220.5, 15.),
+    ("community-admin-banned-words", 1327.5, 175.),
+    ("community-admin-word-error", 1419.5, 15.),
+    ("community-admin-word-free crypto", 1446.5, 26.),
+];
+const PURGED: &[(&str, f32, f32)] = &[
+    ("community-admin-kill-switch", 65., 137.),
+    ("community-admin-announce", 226., 157.),
+    ("community-admin-create-channel", 407., 142.),
+    ("community-admin-room-ops", 573., 122.),
+    ("community-admin-members", 719., 223.),
+    ("community-admin-bans", 966., 227.5),
+    ("community-admin-ban-purged", 1110.5, 15.),
+    ("community-admin-ban-1", 1137.5, 26.),
+    ("community-admin-banned-words", 1217.5, 156.),
+];
+const OFF: &[(&str, f32, f32)] = &[
+    ("community-admin-kill-switch", 65., 105.),
+    ("community-admin-disabled-note", 89., 30.),
+    ("community-admin-enable", 127., 24.),
+    ("community-admin-kill-error", 155., 15.),
+    ("community-admin-announce", 194., 157.),
+    ("community-admin-create-channel", 375., 142.),
+    ("community-admin-room-ops", 541., 122.),
+    ("community-admin-members", 687., 223.),
+    ("community-admin-bans", 934., 208.5),
+    ("community-admin-banned-words", 1166.5, 156.),
+];
+const OFF_NO_REASON: &[(&str, f32, f32)] = &[
+    ("community-admin-kill-switch", 65., 86.),
+    ("community-admin-disabled-note", 89., 30.),
+    ("community-admin-enable", 127., 24.),
+    ("community-admin-announce", 175., 157.),
+    ("community-admin-create-channel", 356., 142.),
+    ("community-admin-room-ops", 522., 122.),
+    ("community-admin-members", 668., 223.),
+    ("community-admin-bans", 915., 208.5),
+    ("community-admin-banned-words", 1147.5, 156.),
+];
+const EMPTY: &[(&str, f32, f32)] = &[
+    ("community-admin-kill-switch", 65., 137.),
+    ("community-admin-announce", 226., 157.),
+    ("community-admin-create-channel", 407., 142.),
+    ("community-admin-room-ops", 573., 122.),
+    ("community-admin-members", 719., 92.),
+    ("community-admin-members-empty", 796., 15.),
+    ("community-admin-bans", 835., 167.5),
+    ("community-admin-bans-empty", 987.5, 15.),
+    ("community-admin-banned-words", 1026.5, 115.),
+    ("community-admin-words-empty", 1126.5, 15.),
+];
+const LOADING: &[(&str, f32, f32)] = &[
+    ("community-admin-kill-switch", 65., 137.),
+    ("community-admin-announce", 226., 157.),
+    ("community-admin-create-channel", 407., 142.),
+    ("community-admin-room-ops", 573., 122.),
+    ("community-admin-members", 719., 92.),
+    ("community-admin-members-loading", 796., 15.),
+    ("community-admin-bans", 835., 140.5),
+    ("community-admin-bans-heading", 835., 16.),
+    ("community-admin-ban-add", 949.5, 26.),
+];
+
+/// Boxes against Chromium's, below the panel's top, every mismatch kept for
+/// one failure (as claudius-memory's U13f5 test).
+struct Boxes<'a> {
+    ui: &'a mut Ui,
+    wrong: Vec<String>,
+}
+
+impl Boxes<'_> {
+    /// Where `selector` is drawn: its top below the panel's, its height.
+    fn place(&mut self, state: &str, selector: &str) -> Option<(f32, f32)> {
+        let panel = self.ui.bounds("community-admin-panel");
+        let s: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        let Some(b) = self.ui.cx.debug_bounds(s) else {
+            self.wrong.push(format!("{state}: {selector} isn't drawn"));
+            return None;
+        };
+        Some((f32::from(b.top() - panel.top()), f32::from(b.size.height)))
+    }
+
+    /// Each `(selector, top, height)` of `want`, in `state`.
+    fn check(&mut self, state: &str, want: &[(&str, f32, f32)]) {
+        for &(selector, top, height) in want {
+            if let Some(got) = self.place(state, selector)
+                && got != (top, height)
+            {
+                self.wrong.push(format!(
+                    "{state}: {selector}: top {}, h {}; want top {top}, h {height}",
+                    got.0, got.1
+                ));
+            }
+        }
+    }
+
+    /// `selector`'s top alone, in `state`.
+    fn top(&mut self, state: &str, selector: &str, top: f32) {
+        if let Some((got, _)) = self.place(state, selector)
+            && got != top
+        {
+            self.wrong
+                .push(format!("{state}: {selector}: top {got}; want top {top}"));
+        }
+    }
+}
+
+/// U16d3: the header's "Admin" (`text-sm`, AdminPanel.tsx:351) is on its
+/// 20 px line, the section headings (`text-xs font-medium uppercase
+/// tracking-wider`, :369, :431, :467, :516, :569, :661, :748) on `text-xs`'s
+/// 16 px line, and the panel's notes, errors and empty lines
+/// (`text-[10px]`: :379, :403, :423, :461, :480, :510, :519, :560, :586,
+/// :597, :602, :705, :708, :717, :751, :779, :785) on the page's
+/// `line-height: 1.5`, 15 px a line, where GPUI's own line is 1.618 times
+/// the text. So every box starts where Chromium starts it, in each state:
+/// the panel as it opens, every error up, the purge note, the community off
+/// (with a reason and without), the lists empty, and the lists loading (the
+/// empty bans `<ul>`'s `mt-3`, :715, collapses into the 24 px between the
+/// sections, :365). The announcement's `<textarea>` (:445) keeps the 7 px
+/// its section's line hangs under it.
+#[test]
+fn the_headings_notes_and_errors_are_on_the_ts_s_lines() {
+    let app = &mut app();
+    let mut ui = open(app, admin_data());
+    ui.open_panel();
+    let mut boxes = Boxes {
+        ui: &mut ui,
+        wrong: Vec::new(),
+    };
+    boxes.check("open", OPEN);
+
+    boxes.ui.panel_busy(|p| {
+        p.kill_err = Some("forbidden".into());
+        p.announce_err = Some("room not found".into());
+        p.channel_slug = "-release-notes".into();
+        p.channel_err = Some("slug already taken".into());
+        p.room_op_err = Some(
+            "compact failed: the chat server answered 500 while it trimmed the room history".into(),
+        );
+        p.ban_err = Some("already banned".into());
+        p.word_err = Some("word already listed".into());
+    });
+    boxes.check("errors", ERRORS);
+
+    boxes.ui.panel_busy(|p| {
+        p.kill_err = None;
+        p.announce_err = None;
+        p.channel_slug.clear();
+        p.channel_err = None;
+        p.room_op_err = None;
+        p.ban_err = None;
+        p.word_err = None;
+        p.ban_last_purged = Some(serde_json::json!(4));
+    });
+    boxes.check("purged", PURGED);
+
+    boxes.ui.panel_busy(|p| {
+        p.ban_last_purged = None;
+        p.kill_err = Some("forbidden".into());
+    });
+    boxes.ui.data.push_frame(
+        "general",
+        serde_json::json!({"type": "community_state", "enabled": false, "reason": "maintenance window"}),
+    );
+    boxes.ui.settle();
+    boxes.check("off", OFF);
+
+    boxes.ui.panel_busy(|p| p.kill_err = None);
+    boxes.ui.data.push_frame(
+        "general",
+        serde_json::json!({"type": "community_state", "enabled": false, "reason": null}),
+    );
+    boxes.ui.settle();
+    boxes.check("off-noreason", OFF_NO_REASON);
+
+    boxes.ui.data.push_frame(
+        "general",
+        serde_json::json!({"type": "community_state", "enabled": true}),
+    );
+    boxes.ui.settle();
+    boxes.ui.panel_busy(|p| {
+        p.members = Some(Vec::new());
+        p.bans = Some(Vec::new());
+        p.words = Some(Vec::new());
+    });
+    boxes.check("empty", EMPTY);
+
+    boxes.ui.panel_busy(|p| {
+        p.members = None;
+        p.members_busy = true;
+        p.bans = None;
+        p.words = None;
+    });
+    boxes.check("loading", LOADING);
+    // The empty words `<ul>`'s `mt-3` goes past its section in CSS (the
+    // last one: nothing follows it but the body's padding); natively it
+    // stays inside the section, so only the section's top is Chromium's.
+    boxes.top("loading", "community-admin-banned-words", 999.5);
+    boxes.check("loading", &[("community-admin-word", 1061.5, 26.)]);
+
+    let wrong = std::mem::take(&mut boxes.wrong);
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

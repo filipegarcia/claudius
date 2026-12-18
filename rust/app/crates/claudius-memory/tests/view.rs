@@ -6,8 +6,9 @@
 //! its derived filename, the rule name hint, delete and its confirm), the
 //! type selects with the browser's keys, the search, and the Chat link;
 //! a long raw file scrolling in its view (U22k2d1a), every kind of field
-//! at the TS's size (U13f4), and the forms, tabs and rows on the TS's
-//! lines (U13f5). macOS (the CoreText text system).
+//! at the TS's size (U13f4), the forms, tabs and rows on the TS's lines
+//! (U13f5), and the bars, notices, heads, empty lines and the account note
+//! on them too (U13f6). macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -16,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use claudius_gpui_theme::ThemeName;
 use claudius_memory::MemoryData;
 use claudius_memory::data::{Kind, NewFile, Patch, Reply};
-use claudius_memory::fixture::{Call, DEMO_CWD, FixtureMemoryData, Gate};
+use claudius_memory::fixture::{Call, DEMO_CWD, FixtureMemoryData, Gate, present};
 use claudius_memory::page::{MemoryPage, Section};
 use claudius_memory::types::{IaScope, MemoryType, RuleScope, Scope};
 use claudius_memory::view::{MemoryEvent, MemoryScreen, Slot, TypeSelect};
@@ -1241,4 +1242,222 @@ fn the_tabs_rows_labels_and_buttons_are_on_the_ts_s_lines() {
     b.above_end("rules-edit-save", form, 13., 28.);
 
     assert!(b.wrong.is_empty(), "{}", b.wrong.join("\n"));
+}
+
+// ---- U13f6: the page's remaining text on the TS's lines ------------------------
+
+/// Where GPUI's 2x edge snap puts an absolute `y` (gpui-pre `taffy.rs`:
+/// each box's edges are rounded to device pixels, midpoints toward zero).
+fn snap(y: f32) -> f32 {
+    let d = y * 2.;
+    let r = if d.fract() == 0.5 {
+        d.trunc()
+    } else {
+        d.round()
+    };
+    r / 2.
+}
+
+impl Boxes<'_> {
+    /// [`Boxes::at`] for Chromium's fractional tops (a line centered in a
+    /// box): its top and height where the 2x snap puts them.
+    fn at_snapped(&mut self, selector: &str, parent: &str, top: f32, height: f32) {
+        let p = f32::from(self.ui.bounds(parent).top());
+        let (y0, y1) = (snap(p + top), snap(p + top + height));
+        self.at(selector, parent, y0 - p, y1 - y0);
+    }
+
+    /// `selector`'s left edge right of `parent`'s.
+    fn left(&mut self, selector: &str, parent: &str, left: f32) {
+        let got = f32::from(self.ui.bounds(selector).left() - self.ui.bounds(parent).left());
+        if got != left {
+            self.wrong
+                .push(format!("{selector} in {parent}: left {got}; want {left}"));
+        }
+    }
+
+    /// `selector`'s width, at most 1 px over Chromium's (a text's box:
+    /// CoreText's shaping, rounded up to the device pixel and snapped).
+    fn width(&mut self, selector: &str, width: f32) {
+        let got = f32::from(self.ui.bounds(selector).size.width);
+        if !(width..width + 1.).contains(&got) {
+            self.wrong
+                .push(format!("{selector}: w {got}; want {width} (+1)"));
+        }
+    }
+
+    /// `selector`'s middle right of `parent`'s left edge, within half a
+    /// pixel (a centered line: its width is CoreText's, Chromium's Skia's).
+    fn middle(&mut self, selector: &str, parent: &str, middle: f32) {
+        let b = self.ui.bounds(selector);
+        let got = f32::from(b.left() + b.size.width / 2. - self.ui.bounds(parent).left());
+        if (got - middle).abs() > 0.5 {
+            self.wrong.push(format!(
+                "{selector} in {parent}: middle {got}; want {middle}"
+            ));
+        }
+    }
+}
+
+/// U13f6: the page's other text on the TS's lines, every number
+/// Chromium's (headless Chromium over page.tsx's classes, Tailwind v4's
+/// preflight and Geist, at this window's 1440 x 900 and 900 x 900), where
+/// GPUI's own line is 1.618 times the text:
+/// - the path bar (:168, `py-1 font-mono text-[11px]`) 28 px with the
+///   AGENTS.md badge (:174, `border py-px text-[10px]`, 19 px, 4 px down),
+///   the path's 16.5 px line centered in it; 25.5 px without the badge;
+/// - the CLAUDE.md error bars (:182, :197, `py-2 text-xs`) 33 px; the
+///   read-only notice (:187, `py-1.5 text-[11px]`) 29.5 px;
+/// - the resolved view (:223-250): a scope's head (`py-1.5 text-[11px]`)
+///   28.5 px, its "(file does not exist)" / "(empty)" line (`py-2`) 32.5,
+///   an import's source line (`py-1 font-mono text-[10px]`) 23, its
+///   "depth" after the source and a space (6 px in Geist Mono at 10 px);
+/// - a file section's head (:294, :776, `py-2 text-xs`) 37 px, its `+`
+///   (`h-5 w-5`) 8 px down and its text's 16 px lines 10 px down; the dir
+///   line (:309, :790, `py-1 font-mono text-[10px]`) 24;
+/// - the empty list line (:331, :812, `py-3 text-[11px]`) 40.5, the file
+///   loading line (:364, :842) 40.5; "Pick a file" (:360, :838, `flex
+///   h-full items-center … py-6`) the pane's height, its 16.5 px line in
+///   the middle; the unparsed notice (:618, `py-2 text-[11px]`) 50 px
+///   (two lines in the 287 px pane);
+/// - the account note (:286, a `flex-col items-center justify-center
+///   text-center text-[11px]` section): its two text runs and the
+///   `<span>` between them are three flex items, so three centered 16.5
+///   px lines, each as wide as its text (the edge spaces collapse), the
+///   lead on two in a 300 px section, as wide as the section's content.
+#[test]
+fn the_bars_notices_heads_and_empty_lines_are_on_the_ts_s_lines() {
+    // The project CLAUDE.md read-only and read through AGENTS.md, the local
+    // one empty, a memory file without frontmatter, saves refused.
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let mut scopes = data.scopes();
+    scopes[1].read_only = true;
+    scopes[1].using_agents_fallback = true;
+    scopes[1].path = Some(format!("{DEMO_CWD}/AGENTS.md"));
+    scopes[3] = present(Scope::Local, "");
+    data.set_scopes(scopes);
+    data.put_file(Kind::Auto, "notes.md", "plain notes\n", 1.0);
+    data.set_save_reply(Some(Reply::Failed {
+        status: 500,
+        error: "Couldn't save /x: EACCES (permission denied)".into(),
+    }));
+    let mut ui = open(&mut app, data);
+    let mut b = Boxes {
+        ui: &mut ui,
+        wrong: Vec::new(),
+    };
+
+    // The path bar with the badge, the read-only notice, a refused save.
+    let md = "claudemd-section";
+    b.at("claudemd-path-bar", md, 43., 28.);
+    b.at_snapped("claudemd-path", "claudemd-path-bar", 5.25, 16.5);
+    b.at("claudemd-agents-badge", "claudemd-path-bar", 4., 19.);
+    b.at("claudemd-readonly-notice", md, 71., 29.5);
+    b.ui.type_into(Slot::ClaudeMd, "x");
+    b.ui.click("claudemd-save");
+    b.at("claudemd-save-error", md, 100.5, 33.);
+
+    // The file sections' heads and dir lines, and nothing picked.
+    for sp in ["auto", "rules"] {
+        let (section, head) = (format!("{sp}-section"), format!("{sp}-head"));
+        let pane = format!("{sp}-detail");
+        b.at(&head, &section, 0., 37.);
+        b.at(&format!("{sp}-add"), &head, 8., 20.);
+        b.at(&format!("{sp}-count"), &head, 10., 16.);
+        b.at(&format!("{sp}-dir"), &section, 37., 24.);
+        b.at(&format!("{sp}-pick"), &pane, 0., 803.);
+        b.at_snapped(&format!("{sp}-pick-text"), &pane, 393.25, 16.5);
+    }
+
+    // The resolved view.
+    b.ui.click("claudemd-resolved-toggle");
+    b.at("claudemd-resolved-head-user", "claudemd-resolved", 0., 28.5);
+    b.at(
+        "claudemd-resolved-missing-project-claude",
+        "claudemd-resolved-head-project-claude",
+        28.5,
+        32.5,
+    );
+    b.at(
+        "claudemd-resolved-empty-local",
+        "claudemd-resolved-head-local",
+        28.5,
+        32.5,
+    );
+    let source = "claudemd-segment-source-project-1";
+    b.height(source, 23.);
+    b.at("claudemd-segment-depth-project-1", source, 4., 15.);
+    b.left("claudemd-segment-depth-project-1", source, 102.);
+
+    // The unparsed file's notice, and a file loading.
+    b.ui.click("auto-row-notes.md");
+    b.at("auto-edit-unparsed-notice", "auto-edit-unparsed", 0., 50.);
+    b.ui.data.fail_reads(true);
+    b.ui.click("rules-row-style.md");
+    b.at("rules-file-loading", "rules-detail", 0., 40.5);
+
+    // No CLAUDE.md read and no lists: the bar without the badge, the
+    // error bar, the heads' errors, the empty lines.
+    let mut app = self::app();
+    let data = FixtureMemoryData::demo();
+    data.fail_claude_md(Some("HTTP 400"));
+    data.fail_list(Some("HTTP 500"));
+    let mut ui = open(&mut app, data);
+    let mut wrong = std::mem::take(&mut b.wrong);
+    let mut b = Boxes {
+        ui: &mut ui,
+        wrong: Vec::new(),
+    };
+    b.at("claudemd-path-bar", md, 43., 25.5);
+    b.at("claudemd-path", "claudemd-path-bar", 4., 16.5);
+    b.at("claudemd-error", md, 68.5, 33.);
+    for sp in ["auto", "rules"] {
+        let head = format!("{sp}-head");
+        b.at(&head, &format!("{sp}-section"), 0., 37.);
+        b.at(&format!("{sp}-error"), &head, 10., 16.);
+        b.at(&format!("{sp}-empty"), &format!("{sp}-list"), 0., 40.5);
+    }
+
+    // The lists loading: the heads' "loading…".
+    let mut app = self::app();
+    let data = FixtureMemoryData::demo();
+    data.hold(Gate::List);
+    let mut ui = open(&mut app, data);
+    wrong.append(&mut b.wrong);
+    let mut b = Boxes {
+        ui: &mut ui,
+        wrong: Vec::new(),
+    };
+    for sp in ["auto", "rules"] {
+        b.at(&format!("{sp}-loading"), &format!("{sp}-head"), 10., 16.);
+    }
+
+    // The account side's note: three lines in the middle of the section,
+    // and the lead on two in a 900 px window (the section at its 300 px).
+    b.ui.data.release(Gate::List);
+    b.ui.settle();
+    b.ui.click("memory-scope-account");
+    let section = "auto-section";
+    b.at_snapped("auto-account-note-lead", section, 407.25, 16.5);
+    b.at_snapped("auto-account-note-scope", section, 423.75, 16.5);
+    b.at_snapped("auto-account-note-tail", section, 440.25, 16.5);
+    for (line, width) in [("lead", 263.72), ("scope", 57.69), ("tail", 48.25)] {
+        let line = format!("auto-account-note-{line}");
+        b.middle(&line, section, 215.5);
+        b.width(&line, width);
+    }
+    b.ui.cx.simulate_resize(size(px(900.), px(900.)));
+    b.ui.settle();
+    b.at("auto-account-note-lead", section, 399., 33.);
+    b.at("auto-account-note-scope", section, 432., 16.5);
+    b.at("auto-account-note-tail", section, 448.5, 16.5);
+    for (line, width) in [("lead", 251.), ("scope", 57.69), ("tail", 48.25)] {
+        let line = format!("auto-account-note-{line}");
+        b.middle(&line, section, 149.5);
+        b.width(&line, width);
+    }
+
+    wrong.append(&mut b.wrong);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

@@ -5,7 +5,13 @@
 //!
 //! The boxes are the TS's, as Chromium draws them (U16d1, U16d2): the
 //! fields 26 px, the buttons 24 px (26 with a border), the selects 28 px,
-//! the list rows 26 px.
+//! the list rows 26 px. So is the text between them (U16d3), on the TS's
+//! lines rather than GPUI's 1.618 times the text: the header's "Admin" on
+//! `text-sm`'s 20 px, the section headings on `text-xs`'s 16 px, the notes,
+//! errors and empty lines (`text-[10px]`) on the page's `line-height: 1.5`,
+//! 15 px. The announcement's `<textarea>` keeps the 7 px its section's line
+//! hangs under it, and the bans' empty `<ul>` (still loading) drops its
+//! `mt-3`, which CSS collapses into the gap below the section.
 //!
 //! Where GPUI draws differently from the browser: the two `<select>`s are
 //! `claudius-select`'s drop-down (its trigger's height set to Chromium's
@@ -36,6 +42,17 @@ use crate::page::{Chat, CommunityPage};
 
 /// A `<select>`'s height in the panel (U16d2): see `sync_admin_inputs`.
 const SELECT_HEIGHT: f32 = 28.;
+
+/// `text-[10px]`'s line (U16d3): the class sets no line, so the page's
+/// `line-height: 1.5` (Tailwind's preflight) makes it 15 px.
+const LINE_10: f32 = 15.;
+
+/// What a `<textarea>` adds under itself (U16d3): it is an inline-block
+/// whose baseline is its bottom edge, so its section's line (the page's
+/// 16 px Geist on its 24 px line) hangs 7 px below it, measured in Chromium
+/// (the announcement, AdminPanel.tsx:445-451: Send is 15 px under it, not
+/// `mt-2`'s 8).
+const TEXTAREA_STRUT: f32 = 7.;
 
 /// One of the panel's text fields.
 enum FieldInput {
@@ -428,16 +445,19 @@ impl CommunityScreen {
             .border_color(h(c.border))
             .px(px(16.))
             .py(px(12.))
-            .child(
+            .child(tag(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.))
+                    // `text-sm`: 14 px on a 20 px line (U16d3).
                     .text_size(px(14.))
+                    .line_height(px(20.))
                     .font_weight(FontWeight::MEDIUM)
                     .child(icon("ShieldCheck", 16., h(c.accent)))
                     .child("Admin"),
-            )
+                "community-admin-title",
+            ))
             .child(close);
         let body = div()
             .flex()
@@ -486,6 +506,7 @@ impl CommunityScreen {
         let accent = h(c.accent);
         let busy = panel.kill_busy;
         let title = heading(
+            "community-admin-kill-switch-heading",
             Some(if enabled { "Power" } else { "PowerOff" }),
             Some(accent),
             "Community state",
@@ -504,9 +525,12 @@ impl CommunityScreen {
         let mut s = hit("community-admin-kill-switch").child(title);
         if enabled {
             s = s
-                .child(note(
-                    "Live. Disabling shows every connected user an offline overlay until you re-enable. They stay connected so the flip-back is instant \u{2014} no reload needed.",
-                    h(c.muted),
+                .child(tag(
+                    note(
+                        "Live. Disabling shows every connected user an offline overlay until you re-enable. They stay connected so the flip-back is instant \u{2014} no reload needed.",
+                        h(c.muted),
+                    ),
+                    "community-admin-kill-switch-note",
                 ))
                 .child(self.admin_field(Field::KillReason, c))
                 .child(
@@ -575,13 +599,23 @@ impl CommunityScreen {
             "Send announcement"
         };
         hit("community-admin-announce")
-            .child(heading(Some("Megaphone"), None, "Post as admin", c))
+            .child(heading(
+                "community-admin-announce-heading",
+                Some("Megaphone"),
+                None,
+                "Post as admin",
+                c,
+            ))
             .child(
                 div()
                     .mb(px(8.))
                     .child(self.admin_select(AdminSelect::Room, cx)),
             )
-            .child(self.admin_field(Field::AnnounceBody, c))
+            .child(
+                div()
+                    .pb(px(TEXTAREA_STRUT))
+                    .child(self.admin_field(Field::AnnounceBody, c)),
+            )
             .child(
                 accent_wide("community-admin-announce-send", label, off, c)
                     // AdminPanel.tsx:452-459
@@ -619,7 +653,13 @@ impl CommunityScreen {
             .slug_error()
             .map(|e| tag(err_text(e, c), "community-admin-slug-error"));
         hit("community-admin-create-channel")
-            .child(heading(Some("Hash"), None, "Open channel", c))
+            .child(heading(
+                "community-admin-create-channel-heading",
+                Some("Hash"),
+                None,
+                "Open channel",
+                c,
+            ))
             .child(self.admin_field(Field::Slug, c))
             .children(slug_err)
             .child(div().mt(px(4.)).child(self.admin_field(Field::Name, c)))
@@ -706,12 +746,21 @@ impl CommunityScreen {
         })
         .control(busy);
         hit("community-admin-room-ops")
-            .child(heading(None, None, "Room ops", c))
-            .child(room_note(
-                "Operates on ",
-                &name,
-                " (change the channel via the \u{201c}Post as admin\u{201d} selector above).",
+            .child(heading(
+                "community-admin-room-ops-heading",
+                None,
+                None,
+                "Room ops",
                 c,
+            ))
+            .child(tag(
+                room_note(
+                    "Operates on ",
+                    &name,
+                    " (change the channel via the \u{201c}Post as admin\u{201d} selector above).",
+                    c,
+                ),
+                "community-admin-room-ops-note",
             ))
             .child(clear)
             .child(
@@ -832,7 +881,7 @@ impl CommunityScreen {
             );
         }
         hit("community-admin-members")
-            .child(
+            .child(tag(
                 div()
                     .mb(px(8.))
                     .flex()
@@ -841,12 +890,16 @@ impl CommunityScreen {
                     .child(icon("Users", 14., muted))
                     .child(label_text("Members", c))
                     .child(refresh),
-            )
-            .child(room_note(
-                "Connected users + posters in ",
-                &name,
-                ". Green dot = currently online; italic = lurking (connected but never posted). Change the room via the \u{201c}Post as admin\u{201d} selector above.",
-                c,
+                "community-admin-members-heading",
+            ))
+            .child(tag(
+                room_note(
+                    "Connected users + posters in ",
+                    &name,
+                    ". Green dot = currently online; italic = lurking (connected but never posted). Change the room via the \u{201c}Post as admin\u{201d} selector above.",
+                    c,
+                ),
+                "community-admin-members-note",
             ))
             .child(list)
     }
@@ -916,7 +969,14 @@ impl CommunityScreen {
         let note = panel
             .purged_note()
             .map(|n| tag(small(&n, muted).mt(px(4.)), "community-admin-ban-purged"));
-        let mut list = div().mt(px(12.)).flex().flex_col().gap(px(4.));
+        // `mt-3` (AdminPanel.tsx:715): while the bans load the `<ul>` is
+        // empty, and CSS collapses its margin into the 24 px below the
+        // section (`space-y-6`, :365), so it adds nothing (U16d3).
+        let mut list = div()
+            .when(panel.bans.is_some(), |d| d.mt(px(12.)))
+            .flex()
+            .flex_col()
+            .gap(px(4.));
         if panel.bans.as_ref().is_some_and(Vec::is_empty) {
             list = list.child(tag(small("No bans.", muted), "community-admin-bans-empty"));
         }
@@ -958,7 +1018,13 @@ impl CommunityScreen {
             );
         }
         hit("community-admin-bans")
-            .child(heading(None, None, "Bans", c))
+            .child(heading(
+                "community-admin-bans-heading",
+                None,
+                None,
+                "Bans",
+                c,
+            ))
             .child(
                 div()
                     .flex()
@@ -1050,10 +1116,19 @@ impl CommunityScreen {
             );
         }
         hit("community-admin-banned-words")
-            .child(heading(Some("Filter"), None, "Banned words", c))
-            .child(note(
-                "Case-insensitive substring match. Applies to channel posts only \u{2014} DMs aren\u{2019}t filtered.",
-                muted,
+            .child(heading(
+                "community-admin-banned-words-heading",
+                Some("Filter"),
+                None,
+                "Banned words",
+                c,
+            ))
+            .child(tag(
+                note(
+                    "Case-insensitive substring match. Applies to channel posts only \u{2014} DMs aren\u{2019}t filtered.",
+                    muted,
+                ),
+                "community-admin-banned-words-note",
             ))
             .child(
                 div()
@@ -1069,39 +1144,51 @@ impl CommunityScreen {
 
 // ---- small pieces -------------------------------------------------------------------
 
-/// `text-xs font-medium uppercase tracking-wider text-muted`.
+/// `text-xs font-medium uppercase tracking-wider text-muted`, on `text-xs`'s
+/// 16 px line (U16d3).
 fn label_text(text: &str, c: &Colors) -> Div {
     div()
         .text_size(px(12.))
+        .line_height(px(compact::LINE))
         .font_weight(FontWeight::MEDIUM)
         .text_color(h(c.muted))
         .child(text.to_uppercase())
 }
 
-/// A section's `h3`: an optional icon (muted unless colored), the label.
-fn heading(icon_name: Option<&str>, color: Option<gpui_kit::Hsla>, text: &str, c: &Colors) -> Div {
-    div()
+/// A section's `h3`, tagged `selector`: an optional icon (muted unless
+/// colored), the label.
+fn heading(
+    selector: &str,
+    icon_name: Option<&str>,
+    color: Option<gpui_kit::Hsla>,
+    text: &str,
+    c: &Colors,
+) -> Div {
+    let h3 = div()
         .mb(px(8.))
         .flex()
         .items_center()
         .gap(px(6.))
         .children(icon_name.map(|n| icon(n, 14., color.unwrap_or(h(c.muted)))))
-        .child(label_text(text, c))
+        .child(label_text(text, c));
+    tag(h3, selector)
 }
 
-/// `mb-2 text-[10px]`.
+/// `mb-2 text-[10px]`, on its 15 px line.
 fn note(text: &str, color: gpui_kit::Hsla) -> Div {
     div()
         .mb(px(8.))
         .text_size(px(10.))
+        .line_height(px(LINE_10))
         .text_color(color)
         .child(text.to_owned())
 }
 
-/// `text-[10px]` in `color`.
+/// `text-[10px]` in `color`, on its 15 px line.
 fn small(text: &str, color: gpui_kit::Hsla) -> Div {
     div()
         .text_size(px(10.))
+        .line_height(px(LINE_10))
         .text_color(color)
         .child(text.to_owned())
 }
@@ -1115,12 +1202,14 @@ fn error(e: &Option<String>, selector: &str, c: &Colors) -> Option<Div> {
     e.as_ref().map(|e| tag(err_text(e, c), selector))
 }
 
-/// A note naming the room in mono (`font-mono text-foreground`).
+/// A note naming the room in mono (`font-mono text-foreground`), on the
+/// note's 15 px line (the mono run's line is the same 15 px in Chromium).
 fn room_note(before: &str, room: &str, after: &str, c: &Colors) -> Div {
     let muted = h(c.muted);
     div()
         .mb(px(8.))
         .text_size(px(10.))
+        .line_height(px(LINE_10))
         .text_color(muted)
         .child(super::rich(
             &[(before, false), (room, true), (after, false)],

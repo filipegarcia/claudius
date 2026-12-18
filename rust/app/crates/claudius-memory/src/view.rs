@@ -37,6 +37,17 @@
 //! create form's `<textarea>` keeps its label's strut under it, 7 px, as
 //! the browser's inline-block does.
 //!
+//! So is the page's other text (U13f6, measured the same way): the path
+//! bar 25.5 px, 28 with the AGENTS.md badge (19); the CLAUDE.md error bars
+//! 33 and the read-only notice 29.5; the resolved view's heads 28.5, its
+//! "(file does not exist)" / "(empty)" lines 32.5 and an import's source
+//! line 23; the file sections' heads 37 with their texts on 16 px lines,
+//! their dir lines 24; the empty list and file loading lines 40.5, "Pick a
+//! file" in the middle of the pane and the unparsed notice on 16.5 px
+//! lines. The account side's note is three centered lines, as the TS's:
+//! its section is a `flex-col`, so the text runs and the `<span>` between
+//! them are three flex items.
+//!
 //! Accessibility (U22j): every clickable is a `claudius-a11y` pressable
 //! with the role and name the React page gives it (the citations are at
 //! each site): the scope radios in their radio group, the Chat link, the
@@ -740,6 +751,10 @@ fn type_look() -> select::Look {
 const LINE_11: f32 = 16.5;
 /// `text-[10px]`'s line: 1.5 * 10.
 const LINE_10: f32 = 15.;
+/// A space in Geist Mono at 10 px (0.6 em): what separates an import's
+/// source from its "depth" (page.tsx:242, `{seg.source} {…}`), measured 6
+/// px in Chromium (U13f6).
+const MONO_10_SPACE: f32 = 6.;
 /// Where Chromium puts `text-xs`'s baseline in its 16 px line (Geist at 12
 /// px: 12 px of ascent, no half-leading).
 const XS_BASELINE: f32 = 12.;
@@ -881,7 +896,9 @@ fn form_error(selector: String, text: String) -> Div {
         .child(text)
 }
 
-/// A full-width red bar (the CLAUDE.md errors).
+/// A full-width red bar (the CLAUDE.md errors, `border-b px-3 py-2
+/// text-xs`, page.tsx:182, :197): 33 px, its text on `text-xs`'s 16 px
+/// line (U13f6).
 fn error_bar(selector: &'static str, text: String) -> Div {
     tag(selector)
         .border_b_1()
@@ -890,6 +907,7 @@ fn error_bar(selector: &'static str, text: String) -> Div {
         .px(px(12.))
         .py(px(8.))
         .text_size(px(12.))
+        .line_height(px(compact::LINE))
         .text_color(h(step("red-300")))
         .child(text)
 }
@@ -1313,7 +1331,9 @@ impl MemoryScreen {
                 ),
         );
         let file = cm.active_file();
-        let path_bar = div()
+        // page.tsx:168: `border-b px-3 py-1 font-mono text-[11px]`, the path
+        // on a 16.5 px line: 25.5 px, 28 with the 19 px badge (U13f6).
+        let path_bar = tag("claudemd-path-bar")
             .flex()
             .flex_none()
             .items_center()
@@ -1325,6 +1345,7 @@ impl MemoryScreen {
             .py(px(4.))
             .font_family(fonts::MONO)
             .text_size(px(11.))
+            .line_height(px(LINE_11))
             .text_color(muted)
             .child(
                 tag("claudemd-path").min_w_0().flex_1().truncate().child(
@@ -1335,6 +1356,8 @@ impl MemoryScreen {
             .when(file.is_some_and(|f| f.using_agents_fallback), |d| {
                 d.child(
                     hit("claudemd-agents-badge")
+                        // page.tsx:174: `rounded border px-1.5 py-px
+                        // font-sans text-[10px]`: 19 px (U13f6).
                         .flex_none()
                         .whitespace_nowrap()
                         .rounded(px(4.))
@@ -1342,13 +1365,17 @@ impl MemoryScreen {
                         .border_color(h(c.border))
                         .bg(h(c.panel))
                         .px(px(6.))
+                        .py(px(1.))
                         .font_family(fonts::SANS)
                         .text_size(px(10.))
+                        .line_height(px(LINE_10))
                         .text_color(muted)
                         .tooltip(tooltip(types::AGENTS_TITLE.into()))
                         .child(types::AGENTS_BADGE),
                 )
             });
+        // page.tsx:187: `border-b px-3 py-1.5 text-[11px]`: 29.5 px
+        // (U13f6).
         let notice = cm.read_only_notice().map(|text| {
             tag("claudemd-readonly-notice")
                 .flex()
@@ -1361,6 +1388,7 @@ impl MemoryScreen {
                 .px(px(12.))
                 .py(px(6.))
                 .text_size(px(11.))
+                .line_height(px(LINE_11))
                 .text_color(h(step("amber-100")))
                 .child(icon("AlertTriangle", 14., h(step("amber-400"))))
                 .child(text)
@@ -1446,7 +1474,8 @@ impl MemoryScreen {
             .min_h_0()
             .overflow_y_scroll();
         for s in &r.scopes {
-            let head = div()
+            // page.tsx:229: `px-3 py-1.5 text-[11px]`: 28.5 px (U13f6).
+            let head = tag(format!("claudemd-resolved-head-{}", s.scope.as_str()))
                 .flex()
                 .items_center()
                 .justify_between()
@@ -1454,6 +1483,7 @@ impl MemoryScreen {
                 .px(px(12.))
                 .py(px(6.))
                 .text_size(px(11.))
+                .line_height(px(LINE_11))
                 .child(
                     div()
                         .font_weight(FontWeight::MEDIUM)
@@ -1465,11 +1495,14 @@ impl MemoryScreen {
                         .text_color(muted)
                         .child(s.path.clone()),
                 );
+            // page.tsx:234, :236: `px-3 py-2 text-[11px] italic`: 32.5 px
+            // (U13f6).
             let italic = |text: &'static str, sel: String| {
                 tag(sel)
                     .px(px(12.))
                     .py(px(8.))
                     .text_size(px(11.))
+                    .line_height(px(LINE_11))
                     .italic()
                     .text_color(muted)
                     .child(text)
@@ -1500,21 +1533,32 @@ impl MemoryScreen {
                         .border_color(a(c.border, 50.));
                     if seg.source != "(inline)" {
                         item = item.child(
+                            // page.tsx:241-243: `px-3 py-1 font-mono
+                            // text-[10px]`: 23 px; "depth" after the source
+                            // and a space (U13f6).
                             tag(format!("claudemd-segment-source-{}-{i}", s.scope.as_str()))
                                 .flex()
-                                .gap(px(4.))
+                                .gap(px(MONO_10_SPACE))
                                 .bg(a(c.panel, 40.))
                                 .px(px(12.))
                                 .py(px(4.))
                                 .font_family(fonts::MONO)
                                 .text_size(px(10.))
+                                .line_height(px(LINE_10))
                                 .text_color(muted)
                                 .child(seg.source.clone())
                                 .when(seg.depth > 0.0, |d| {
-                                    d.child(div().opacity(0.6).child(format!(
-                                        "depth {}",
-                                        claudius_agent::js::number_to_string(seg.depth)
-                                    )))
+                                    d.child(
+                                        tag(format!(
+                                            "claudemd-segment-depth-{}-{i}",
+                                            s.scope.as_str()
+                                        ))
+                                        .opacity(0.6)
+                                        .child(format!(
+                                            "depth {}",
+                                            claudius_agent::js::number_to_string(seg.depth)
+                                        )),
+                                    )
                                 }),
                         );
                     }
@@ -1559,21 +1603,29 @@ impl MemoryScreen {
                 d.border_r_1().border_color(h(c.border))
             });
         if section == Section::Auto && p.ia_scope == IaScope::Account {
-            // page.tsx:285: the note, centered.
+            // page.tsx:285-289: the section is `flex flex-col items-center
+            // justify-center px-6 text-center text-[11px]`, so its two text
+            // runs and the `<span>` between them are three flex items: three
+            // centered 16.5 px lines, the sentence broken at the span
+            // (U13f6). A line's edge spaces collapse, as the browser's.
             return shell.items_center().justify_center().px(px(24.)).child(
                 tag("auto-account-note")
                     .flex()
-                    .flex_wrap()
-                    .justify_center()
+                    .flex_col()
+                    .items_center()
+                    .text_center()
                     .text_size(px(11.))
+                    .line_height(px(LINE_11))
                     .text_color(muted)
-                    .child(types::AUTO_ACCOUNT_LEAD)
+                    .child(tag("auto-account-note-lead").child(types::AUTO_ACCOUNT_LEAD.trim_end()))
                     .child(
-                        div()
+                        tag("auto-account-note-scope")
                             .font_weight(FontWeight::MEDIUM)
                             .child(IaScope::Workspace.label()),
                     )
-                    .child(types::AUTO_ACCOUNT_TAIL),
+                    .child(
+                        tag("auto-account-note-tail").child(types::AUTO_ACCOUNT_TAIL.trim_start()),
+                    ),
             );
         }
         let (icon_name, title) = match (section, f.kind) {
@@ -1591,7 +1643,9 @@ impl MemoryScreen {
             (false, Section::Auto, false) => "Add memory",
             (false, Section::Rules, _) => "Add rule",
         };
-        let head = div()
+        // page.tsx:294, :776: `border-b px-3 py-2 text-xs`: 37 px round the
+        // 20 px `+`, the texts on 16 px lines (U13f6).
+        let head = tag(format!("{}-head", pre(section)))
             .flex()
             .flex_none()
             .items_center()
@@ -1602,6 +1656,7 @@ impl MemoryScreen {
             .px(px(12.))
             .py(px(8.))
             .text_size(px(12.))
+            .line_height(px(compact::LINE))
             .child(icon(icon_name, 14., muted))
             .child(div().font_weight(FontWeight::MEDIUM).child(title))
             .child(
@@ -1656,6 +1711,8 @@ impl MemoryScreen {
                     })
                     .a11y_disabled(!can_toggle),
             );
+        // page.tsx:309, :790: `border-b px-3 py-1 font-mono text-[10px]`:
+        // 24 px (U13f6).
         let dir = tag(format!("{}-dir", pre(section)))
             .flex_none()
             .border_b_1()
@@ -1665,6 +1722,7 @@ impl MemoryScreen {
             .py(px(4.))
             .font_family(fonts::MONO)
             .text_size(px(10.))
+            .line_height(px(LINE_10))
             .text_color(muted)
             .child(f.dir.clone().unwrap_or_else(|| types::DASH.into()));
         let create = f
@@ -1694,11 +1752,13 @@ impl MemoryScreen {
             .border_r_1()
             .border_color(h(c.border));
         if shown.is_empty() {
+            // page.tsx:331, :812: `px-3 py-3 text-[11px]`: 40.5 px (U13f6).
             list = list.child(
                 tag(format!("{}-empty", pre(section)))
                     .px(px(12.))
                     .py(px(12.))
                     .text_size(px(11.))
+                    .line_height(px(LINE_11))
                     .text_color(muted)
                     .child(p.empty_line(section)),
             );
@@ -1815,6 +1875,10 @@ impl MemoryScreen {
             .h_full()
             .overflow_y_scroll()
             .scroll_focus_into_view(&pane_scroll);
+        // page.tsx:360, :838: `flex h-full items-center justify-center px-3
+        // py-6 text-center text-[11px]`: the pane's height, its 16.5 px line
+        // in the middle (U13f6). `text-center` can't show: the line fits the
+        // narrowest pane (131 px inside a 300 px section).
         let Some(active) = f.active.as_ref() else {
             return pane
                 .child(
@@ -1826,21 +1890,26 @@ impl MemoryScreen {
                         .px(px(12.))
                         .py(px(24.))
                         .text_size(px(11.))
+                        .line_height(px(LINE_11))
                         .text_color(muted)
-                        .child(match section {
-                            Section::Auto => "Pick a file to view.",
-                            Section::Rules => "Pick a rule to edit.",
-                        }),
+                        .child(
+                            tag(format!("{}-pick-text", pre(section))).child(match section {
+                                Section::Auto => "Pick a file to view.",
+                                Section::Rules => "Pick a rule to edit.",
+                            }),
+                        ),
                 )
                 .into_any_element();
         };
         let Some(content) = f.content.as_ref() else {
+            // page.tsx:364, :842: `px-3 py-3 text-[11px]`: 40.5 px (U13f6).
             return pane
                 .child(
                     tag(format!("{}-file-loading", pre(section)))
                         .px(px(12.))
                         .py(px(12.))
                         .text_size(px(11.))
+                        .line_height(px(LINE_11))
                         .text_color(muted)
                         .child("Loading\u{2026}"),
                 )
@@ -2136,13 +2205,16 @@ impl MemoryScreen {
                 .flex_col()
                 .size_full()
                 .child(
-                    div()
+                    // page.tsx:618: `border-b px-3 py-2 text-[11px]`, on
+                    // 16.5 px lines (U13f6).
+                    tag("auto-edit-unparsed-notice")
                         .border_b_1()
                         .border_color(a(step("amber-500"), 30.))
                         .bg(a(step("amber-500"), 10.))
                         .px(px(12.))
                         .py(px(8.))
                         .text_size(px(11.))
+                        .line_height(px(LINE_11))
                         .text_color(h(step("amber-200")))
                         .child(types::UNPARSEABLE),
                 )
