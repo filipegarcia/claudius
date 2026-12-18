@@ -100,7 +100,43 @@ export type WorkspaceNotificationPrefs = {
   onClick?: NotificationClickBehavior;
   /** Which kinds the bus is allowed to write. Absent ⇒ {@link DEFAULT_ENABLED_KINDS}. */
   enabledKinds?: NotificationKind[];
+  /**
+   * CC 2.1.353 — "Claude finished a turn" notifications carry the start of
+   * Claude's reply after the session name. Absent ⇒ on; `false` shows the
+   * session name only ("Show previews in local notifications" in `/config`).
+   */
+  showPreviews?: boolean;
 };
+
+/** Longest reply preview a notification body carries, in characters. */
+export const REPLY_PREVIEW_MAX = 100;
+
+/**
+ * CC 2.1.353 — the start of Claude's reply for a "Claude finished a turn"
+ * notification: code fences dropped, whitespace collapsed to single spaces,
+ * cut at {@link REPLY_PREVIEW_MAX} characters (on a code-point boundary) with
+ * an ellipsis. Null when there's no text worth showing.
+ */
+export function replyPreview(text: unknown, max: number = REPLY_PREVIEW_MAX): string | null {
+  if (typeof text !== "string") return null;
+  const flat = text
+    .replace(/```[^\n]*/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!flat) return null;
+  const chars = Array.from(flat);
+  if (chars.length <= max) return flat;
+  return `${chars.slice(0, max - 1).join("").trimEnd()}…`;
+}
+
+/**
+ * Body of a "Claude finished a turn" notification: the session label, then —
+ * when previews are on and the turn ended with text — the start of the reply.
+ */
+export function sessionIdleBody(label: string, reply: unknown, showPreviews: boolean): string {
+  const preview = showPreviews ? replyPreview(reply) : null;
+  return preview ? `${label} — ${preview}` : label;
+}
 
 /** Per-session block/snooze flags. Persisted in `session_notification_prefs`. */
 export type SessionNotificationPrefs = {
