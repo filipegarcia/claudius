@@ -348,3 +348,35 @@ fn find_help_topic_and_usage_line_replay_the_ts() {
         assert_eq!(got.unwrap_or(Value::Null), c["out"], "{t:?}");
     }
 }
+
+#[test]
+fn mobile_qr_replays_qrcode_generator() {
+    let f = fixture();
+    for c in cases(&f, "mobileQr") {
+        let text = c["args"][0].as_str().unwrap();
+        let out = &c["out"];
+        let got = claudius_overlays::mobile::qr(text)
+            .unwrap_or_else(|| panic!("qr({text:?}) returned None"));
+        assert_eq!(got.size as u64, out["size"].as_u64().unwrap(), "{text:?}");
+        assert_eq!(
+            got.version as i64,
+            out["version"].as_i64().unwrap(),
+            "{text:?}"
+        );
+        assert_eq!(got.mask as u64, out["mask"].as_u64().unwrap(), "{text:?}");
+        let rows: Vec<String> = (0..got.size)
+            .map(|r| {
+                (0..got.size)
+                    .map(|col| if got.is_dark(r, col) { '#' } else { '.' })
+                    .collect()
+            })
+            .collect();
+        let want: Vec<&str> = out["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(rows, want, "matrix mismatch for {text:?}");
+    }
+}

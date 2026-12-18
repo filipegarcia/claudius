@@ -446,6 +446,38 @@ for (const t of ["clear", "CLEAR", "reset", "Reset", "new", "nope", "", "allowed
   add("findHelpTopic", [t], c ? { id: c.id, usage: sh.usageLine(c) } : null);
 }
 
+// /mobile QR matrices and chosen masks (`lib/client/qr.ts` -> `qrcode-generator`,
+// type 0 / EC "M", U10d1a).
+const qrcodeMod = await import("qrcode-generator");
+const qrcode = qrcodeMod.default;
+for (const text of [
+  "https://claude.com/download",
+  "",
+  "a".repeat(14),
+  "a".repeat(15),
+  "a".repeat(26),
+  "a".repeat(154),
+  "a".repeat(213),
+  "\u00e9",
+  "\u0100",
+]) {
+  const qr = qrcode(0, "M");
+  qr.addData(text);
+  qr.make();
+  const size = qr.getModuleCount();
+  const version = (size - 17) / 4;
+  // Format info bits (8, 2..=4) XOR 0b101 (bits 12..10 of 0x5412).
+  const mask =
+    ((qr.isDark(8, 2) ? 4 : 0) | (qr.isDark(8, 3) ? 2 : 0) | (qr.isDark(8, 4) ? 1 : 0)) ^ 0b101;
+  const rows = [];
+  for (let r = 0; r < size; r += 1) {
+    let line = "";
+    for (let c = 0; c < size; c += 1) line += qr.isDark(r, c) ? "#" : ".";
+    rows.push(line);
+  }
+  add("mobileQr", [text], { size, version, mask, rows });
+}
+
 // ------------------------------------------------------------ the file
 
 const ascii = (s) =>

@@ -25,6 +25,9 @@ claudius-theme.workspace = true
 claudius-transport.workspace = true
 futures = "0.3"
 gpui-kit.workspace = true
+# `/mobile`'s QR code (U10d1a): the pure-Rust encoder's canvas, EC codewords
+# and masks; no renderers (`image`, `svg`, ...).
+qrcode = { version = "0.15", default-features = false }
 # Client-side literal & regex transcript search (U10b2).
 regex = "1"
 serde_json.workspace = true

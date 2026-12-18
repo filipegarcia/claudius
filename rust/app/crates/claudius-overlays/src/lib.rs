@@ -36,12 +36,17 @@ pub mod diff;
 pub mod fixture;
 pub mod frame;
 pub mod help;
+pub mod mobile;
+pub mod output_style;
 pub mod palette;
+pub mod rename;
 pub mod skills;
 pub mod slash;
+pub mod status;
 pub mod transcript_search;
 pub mod transcript_viewer;
 pub mod view;
+pub mod worktrees;
 
 pub use data::{OverlayData, OverlaySources, TransportOverlayData};
 pub use fixture::FixtureOverlayData;
@@ -50,10 +55,15 @@ pub use view::context::ContextOverlayView;
 pub use view::diff::DiffOverlayView;
 pub use view::frame::{Dismiss, Overlay};
 pub use view::help::{HelpEvent, HelpOverlayView};
+pub use view::mobile::{MobileEvent, MobileQrOverlayView};
+pub use view::output_style::{OutputStyleEvent, OutputStyleOverlayView};
 pub use view::palette::{CommandPaletteView, PaletteEvent};
+pub use view::rename::{RenameEvent, RenameOverlayView};
 pub use view::skills::SkillsOverlayView;
+pub use view::status::{StatusEvent, StatusOverlayView};
 pub use view::transcript_search::{TranscriptSearchEvent, TranscriptSearchView};
 pub use view::transcript_viewer::{TranscriptViewerEvent, TranscriptViewerOverlayView};
+pub use view::worktrees::{WorktreesEvent, WorktreesOverlayView};
 
 /// A keyboard shortcut as the palette and the cheatsheet show it: one
 /// `SHORTCUT_ACTIONS` entry with its binding already formatted

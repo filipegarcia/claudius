@@ -1,12 +1,14 @@
-//! What the context and skills overlays read and write, as the
-//! [`OverlayData`] trait (the diff overlay reads claudius-git's
-//! [`GitData`]: `status` and `diff`).
+//! What the overlays read and write, as the [`OverlayData`] trait (the diff
+//! overlay reads claudius-git's [`GitData`]: `status` and `diff`).
 //!
 //! | Method | Request | Answer |
 //! |---|---|---|
 //! | [`OverlayData::context`] | `GET /api/sessions/<id>/context` (ContextOverlay.tsx:171, SkillsOverlay.tsx:59) | the JSON, or `HTTP <status>` / the fetch's or `res.json()`'s error message |
 //! | [`OverlayData::skill_overrides`] | `GET /api/settings/skill-overrides?cwd=` (SkillsOverlay.tsx:75) | `Ok(Some(json))`, `Ok(None)` when not ok, `Err` when the fetch rejected |
 //! | [`OverlayData::set_skill_override`] | `POST /api/settings/skill-overrides {cwd, name, value}` (SkillsOverlay.tsx:94) | the ok reply's JSON, else `None` |
+//! | [`OverlayData::output_styles`] | `GET /api/sessions/<id>/output-style` (OutputStyleOverlay.tsx:30) | [`Fetched`]: raw status + body text (no `r.ok` check) |
+//! | [`OverlayData::set_output_style`] | `PATCH /api/sessions/<id>/output-style {outputStyle}` (OutputStyleOverlay.tsx:51) | [`Fetched`]: raw status + body text |
+//! | [`OverlayData::worktrees`] | `GET /api/worktrees?cwd=` (WorktreesOverlay.tsx:36-37) | [`Fetched`]: raw status + body text |
 //!
 //! [`TransportOverlayData`] sends them through a [`Transport`];
 //! [`crate::fixture::FixtureOverlayData`] answers from memory.
@@ -16,7 +18,104 @@ use std::sync::Arc;
 use claudius_git::data::GitData;
 use claudius_transport::{Request, Response, Transport};
 use futures::future::{BoxFuture, FutureExt as _};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
+
+/// `fetch`'s answer: the status and the body text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reply {
+    pub status: u16,
+    pub body: String,
+}
+
+impl Reply {
+    /// A 200 with `body`'s JSON text.
+    pub fn json_ok(body: &Value) -> Reply {
+        Reply {
+            status: 200,
+            body: claudius_core::js_string::stringify(body),
+        }
+    }
+
+    /// `res.ok`.
+    pub fn ok(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+
+    /// `await res.json()`: the parsed body (the UTF-8 decode drops a
+    /// leading BOM), or V8's `SyntaxError` message where it rejects.
+    pub fn json(&self) -> Result<Value, String> {
+        let text = self.body.strip_prefix('\u{feff}').unwrap_or(&self.body);
+        claudius_core::js_string::parse(text)
+    }
+}
+
+/// A fetch's outcome: the answer, or the rejection as `String(err)`.
+pub type Fetched = Result<Reply, String>;
+
+/// `fetch`'s rejection as the page reads it (`String(err)`).
+pub const FAILED_TO_FETCH: &str = "TypeError: Failed to fetch";
+
+/// One request the output-style / worktrees overlays make (U10d1a).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OverlayRequest {
+    /// OutputStyleOverlay's load (OutputStyleOverlay.tsx:30).
+    OutputStyles { session_id: String },
+    /// Its `select(style)` (OutputStyleOverlay.tsx:51).
+    SetOutputStyle { session_id: String, style: String },
+    /// WorktreesOverlay's listing (WorktreesOverlay.tsx:36-37).
+    Worktrees { cwd: String },
+}
+
+impl OverlayRequest {
+    pub fn method(&self) -> &'static str {
+        match self {
+            OverlayRequest::SetOutputStyle { .. } => "PATCH",
+            _ => "GET",
+        }
+    }
+
+    /// The URL as the component writes it: the session id through
+    /// `encodeURIComponent`, the cwd through `URLSearchParams`.
+    pub fn url(&self) -> String {
+        match self {
+            OverlayRequest::OutputStyles { session_id }
+            | OverlayRequest::SetOutputStyle { session_id, .. } => {
+                format!("/api/sessions/{}/output-style", uri_component(session_id))
+            }
+            OverlayRequest::Worktrees { cwd } => format!("/api/worktrees?cwd={}", form_encode(cwd)),
+        }
+    }
+
+    /// `headers: { "content-type": "application/json" }` on the PATCH.
+    pub fn headers(&self) -> Vec<(&'static str, &'static str)> {
+        match self {
+            OverlayRequest::SetOutputStyle { .. } => vec![("content-type", "application/json")],
+            _ => Vec::new(),
+        }
+    }
+
+    /// `JSON.stringify({ outputStyle: style })` on the PATCH.
+    pub fn body(&self) -> Option<String> {
+        match self {
+            OverlayRequest::SetOutputStyle { style, .. } => Some(
+                claudius_core::js_string::stringify(&json!({ "outputStyle": style })),
+            ),
+            _ => None,
+        }
+    }
+
+    /// Convert to a [`Transport`] [`Request`].
+    pub fn to_request(&self) -> Request {
+        let mut req = Request::new(self.method(), self.url());
+        for (k, v) in self.headers() {
+            req = req.header(k, v);
+        }
+        if let Some(body) = self.body() {
+            req = req.body(body);
+        }
+        req
+    }
+}
 
 /// The overlays' requests (see the module docs).
 pub trait OverlayData: Send + Sync + 'static {
@@ -28,6 +127,12 @@ pub trait OverlayData: Send + Sync + 'static {
         name: &str,
         value: &str,
     ) -> BoxFuture<'static, Option<Value>>;
+    /// `GET /api/sessions/<id>/output-style`.
+    fn output_styles(&self, session_id: &str) -> BoxFuture<'static, Fetched>;
+    /// `PATCH /api/sessions/<id>/output-style` with `{ outputStyle }`.
+    fn set_output_style(&self, session_id: &str, style: &str) -> BoxFuture<'static, Fetched>;
+    /// `GET /api/worktrees?cwd=<cwd>`.
+    fn worktrees(&self, cwd: &str) -> BoxFuture<'static, Fetched>;
 }
 
 /// What the shell hands the overlays: their own routes and the Git page's.
@@ -45,6 +150,29 @@ pub fn encode_uri_component(s: &str) -> String {
             out.push(char::from(b));
         } else {
             out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// `encodeURIComponent(s)` (a Rust string has no lone surrogate, so it
+/// never throws).
+pub fn uri_component(s: &str) -> String {
+    claudius_core::js_string::encode_uri_component(s).unwrap_or_default()
+}
+
+/// `URLSearchParams`' value serialization
+/// (`application/x-www-form-urlencoded`): `A-Z a-z 0-9 * - . _` kept, a
+/// space as `+`, every other byte of the UTF-8 as `%XX`.
+pub fn form_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'*' | b'-' | b'.' | b'_' => {
+                out.push(char::from(b));
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
         }
     }
     out
@@ -135,6 +263,20 @@ impl TransportOverlayData {
         });
         async move { task.await.map_err(|e| e.to_string())? }.boxed()
     }
+
+    fn send_raw(&self, req: Request) -> BoxFuture<'static, Fetched> {
+        let t = self.transport.clone();
+        let task = self.rt.spawn(async move {
+            t.fetch(req)
+                .await
+                .map(|r| Reply {
+                    status: r.status,
+                    body: r.text(),
+                })
+                .map_err(|e| e.page_text().to_owned())
+        });
+        async move { task.await.map_err(|e| e.to_string())? }.boxed()
+    }
 }
 
 impl OverlayData for TransportOverlayData {
@@ -156,5 +298,104 @@ impl OverlayData for TransportOverlayData {
     ) -> BoxFuture<'static, Option<Value>> {
         let res = self.send(request::set_skill_override(cwd, name, value));
         async move { res.await.ok().and_then(|r| read_ok_json(&r).ok().flatten()) }.boxed()
+    }
+
+    fn output_styles(&self, session_id: &str) -> BoxFuture<'static, Fetched> {
+        self.send_raw(
+            OverlayRequest::OutputStyles {
+                session_id: session_id.to_owned(),
+            }
+            .to_request(),
+        )
+    }
+
+    fn set_output_style(&self, session_id: &str, style: &str) -> BoxFuture<'static, Fetched> {
+        self.send_raw(
+            OverlayRequest::SetOutputStyle {
+                session_id: session_id.to_owned(),
+                style: style.to_owned(),
+            }
+            .to_request(),
+        )
+    }
+
+    fn worktrees(&self, cwd: &str) -> BoxFuture<'static, Fetched> {
+        self.send_raw(
+            OverlayRequest::Worktrees {
+                cwd: cwd.to_owned(),
+            }
+            .to_request(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_requests_are_the_components_fetches() {
+        // OutputStyleOverlay.tsx:30 / :51: the id through
+        // `encodeURIComponent`, the PATCH's header and body.
+        let get = OverlayRequest::OutputStyles {
+            session_id: "a b/c".into(),
+        };
+        assert_eq!(get.method(), "GET");
+        assert_eq!(get.url(), "/api/sessions/a%20b%2Fc/output-style");
+        assert!(get.headers().is_empty() && get.body().is_none());
+        let set = OverlayRequest::SetOutputStyle {
+            session_id: "s1".into(),
+            style: "concise".into(),
+        };
+        assert_eq!(set.method(), "PATCH");
+        assert_eq!(set.url(), "/api/sessions/s1/output-style");
+        assert_eq!(set.headers(), [("content-type", "application/json")]);
+        assert_eq!(set.body().as_deref(), Some(r#"{"outputStyle":"concise"}"#));
+        // WorktreesOverlay.tsx:36: `new URLSearchParams({ cwd })`.
+        let wt = OverlayRequest::Worktrees {
+            cwd: "/Users/me/My Repo+x~é".into(),
+        };
+        assert_eq!(wt.method(), "GET");
+        assert_eq!(
+            wt.url(),
+            "/api/worktrees?cwd=%2FUsers%2Fme%2FMy+Repo%2Bx%7E%C3%A9"
+        );
+        assert!(wt.headers().is_empty() && wt.body().is_none());
+    }
+
+    #[test]
+    fn form_encoding_keeps_only_url_search_params_safe_bytes() {
+        assert_eq!(form_encode("aZ09*-._"), "aZ09*-._");
+        assert_eq!(form_encode(" !'()~"), "+%21%27%28%29%7E");
+    }
+
+    #[test]
+    fn a_reply_parses_as_res_json_does() {
+        let r = Reply {
+            status: 404,
+            body: "\u{feff}{\"error\":\"x\"}".into(),
+        };
+        assert!(!r.ok());
+        assert_eq!(r.json(), Ok(json!({"error": "x"})));
+        let bad = Reply {
+            status: 200,
+            body: "nope".into(),
+        };
+        assert!(bad.ok());
+        assert!(bad.json().unwrap_err().contains("is not valid JSON"));
+        assert!(
+            Reply {
+                status: 299,
+                body: String::new()
+            }
+            .ok()
+        );
+        assert!(
+            !Reply {
+                status: 300,
+                body: String::new()
+            }
+            .ok()
+        );
     }
 }
