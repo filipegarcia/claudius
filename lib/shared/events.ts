@@ -1147,6 +1147,9 @@ export type QueuedMessageMeta = {
   fromSuggestion?: boolean;
   fromGoal?: boolean;
   hasImages?: boolean;
+  /** CC 2.1.352 — held by a Stop (CC 2.1.316): no drain sends it until the
+   * user's next turn ends in success (or Send now). */
+  heldByStop?: true;
   createdAtMs: number;
 };
 

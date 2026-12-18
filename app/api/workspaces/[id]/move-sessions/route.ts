@@ -67,7 +67,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     return NextResponse.json({ error: "rootPath does not exist" }, { status: 400 });
   }
   if (to === ws.rootPath) {
-    return NextResponse.json({ workspace: ws, moved: 0, failed: [] });
+    return NextResponse.json({ workspace: ws, moved: 0, skipped: 0, failed: [] });
   }
 
   // A live Claude Code process appends to its transcript by path — moving

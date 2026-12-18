@@ -12,23 +12,32 @@
  * transcript's last stamp.
  */
 
-/** The state-bag patch recording that the session switched to `mode` at `now`. */
+/**
+ * The state-bag patch recording that the session switched to `mode` at `now`.
+ *
+ * CC 2.1.352 — `userPicked`: the switch came from the user's mode selector
+ * (the /mode route), not a host-forced change (auto unsupported by the
+ * model, a resume reconcile, plan acceptance). Always written, so a later
+ * host switch clears an earlier pick. `resumePermissionMode` carries Manual
+ * (`default`) over only when the user picked it.
+ */
 export function permissionModeRecord(
   mode: string,
   now: number = Date.now(),
-): { permissionMode: string; permissionModeAt: number } {
-  return { permissionMode: mode, permissionModeAt: now };
+  userPicked = false,
+): { permissionMode: string; permissionModeAt: number; permissionModeUserPicked: boolean } {
+  return { permissionMode: mode, permissionModeAt: now, permissionModeUserPicked: userPicked };
 }
 
 /** Read a record written by `permissionModeRecord` back out of a state bag. */
 export function readPermissionModeRecord(
   state: Record<string, unknown>,
-): { mode: string; at: number } | null {
+): { mode: string; at: number; userPicked?: true } | null {
   const mode = state.permissionMode;
   const at = state.permissionModeAt;
   if (typeof mode !== "string" || !mode) return null;
   if (typeof at !== "number" || !Number.isFinite(at)) return null;
-  return { mode, at };
+  return state.permissionModeUserPicked === true ? { mode, at, userPicked: true } : { mode, at };
 }
 
 /**
@@ -40,8 +49,9 @@ export function readPermissionModeRecord(
  * - Undated transcript stamp (only the terminal CLI writes those, at an
  *   unknown time — a session also used from `claude --resume`): which is
  *   newer can't be told, so plan wins if either side says plan. The revive
- *   only ever carries plan over (`resumePermissionMode`), so this can only
- *   keep a session read-only, never widen what it may do.
+ *   only carries plan, or a Manual the user picked (CC 2.1.352), over
+ *   (`resumePermissionMode`), so this can only keep a session more
+ *   restricted, never widen what it may do.
  */
 export function pickRecordedPermissionMode(
   transcript: { mode: string; at: number | null } | null,

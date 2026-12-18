@@ -489,15 +489,17 @@ function ServerRow({
         // CC 2.1.327 — a project server listed in `disabledMcpjsonServers`
         // is filtered out by the engine; "start a new chat" would be wrong
         // advice, so say where it was turned off instead.
+        // CC 2.1.352 — and what to do about it.
         <div
           data-testid={`mcp-rejected-hint-${server.name}`}
           className="-mt-1 pr-3 pb-2 pl-14 text-[11px] text-[var(--muted)]"
         >
-          Turned off in{" "}
+          Rejected in{" "}
           <Link href="/settings#mcp" className="underline hover:text-[var(--foreground)]">
             Settings
           </Link>{" "}
-          (<code className="font-mono">disabledMcpjsonServers</code>).
+          (<code className="font-mono">disabledMcpjsonServers</code>). To use it, remove its name from that list, then
+          start a new chat.
         </div>
       ) : server.configErrors?.length && !status ? (
         // CC 2.1.349 — the engine skips a malformed entry, so "start a new chat
@@ -516,8 +518,22 @@ function ServerRow({
           data-testid={`mcp-not-loaded-hint-${server.name}`}
           className="-mt-1 pr-3 pb-2 pl-14 text-[11px] text-[var(--muted)]"
         >
-          Not loaded in this session. Start a new chat to connect it.
-          {server.scope === "project" && (
+          {server.pendingApproval ? (
+            // CC 2.1.352 — a `.mcp.json` server nothing approves: say it's
+            // waiting for approval and how to give it.
+            <span data-testid={`mcp-pending-hint-${server.name}`}>
+              Pending approval — project <code className="font-mono">.mcp.json</code> servers start only once
+              approved. Add it to <code className="font-mono">enabledMcpjsonServers</code> (or turn on{" "}
+              <code className="font-mono">enableAllProjectMcpServers</code>) under MCP in{" "}
+              <Link href="/settings#mcp" className="underline hover:text-[var(--foreground)]">
+                Settings
+              </Link>
+              , then start a new chat.
+            </span>
+          ) : (
+            <>Not loaded in this session. Start a new chat to connect it.</>
+          )}
+          {server.scope === "project" && !server.pendingApproval && (
             <>
               {" "}
               If it still doesn&apos;t load, approve it under MCP in{" "}

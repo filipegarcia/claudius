@@ -10,6 +10,8 @@ export type ConfiguredServer = {
   warnings?: string[];
   /** Project server listed in `disabledMcpjsonServers` (CC 2.1.327). */
   rejected?: true;
+  /** Project server no settings file approves (CC 2.1.352). */
+  pendingApproval?: true;
   /** From the `claude` CLI's `~/.claude.json` (`claude mcp add`): read-only. */
   source?: "claude-json";
   /** CC 2.1.349 — why the engine won't load this entry (missing `type`, …). */

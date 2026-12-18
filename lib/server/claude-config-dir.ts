@@ -33,6 +33,25 @@ export function userClaudeDir(): string {
   return join(homedir(), ".claude");
 }
 
+/**
+ * CC 2.1.352 parity — "Added a warning at startup when CLAUDE_CONFIG_DIR
+ * starts with `~`: it isn't expanded, so each project gets its own config
+ * folder". Neither the shell (inside quotes / an env file) nor the engine
+ * expands it, and the engine runs in each workspace, so `~/cc` names a `~`
+ * folder inside every project. (Claudius's own `userClaudeDir()` resolves it
+ * against the server's cwd — a third folder — so the Memory page can't
+ * show the right file either.) Returns the trimmed value and, for `~` /
+ * `~/…`, the absolute path the user most likely meant; null when the
+ * variable is unset or doesn't start with `~`. Env only — no fs access.
+ */
+export function configDirTilde(): { value: string; suggested?: string } | null {
+  const raw = process.env.CLAUDE_CONFIG_DIR?.trim();
+  if (!raw || !raw.startsWith("~")) return null;
+  const rest = raw.slice(1);
+  if (rest === "" || rest.startsWith("/")) return { value: raw, suggested: join(homedir(), rest) };
+  return { value: raw };
+}
+
 async function realOrResolved(p: string): Promise<string> {
   try {
     return await fs.realpath(p);

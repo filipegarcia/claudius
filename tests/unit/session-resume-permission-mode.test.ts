@@ -106,4 +106,19 @@ describe("resumePermissionMode", () => {
     internals.sessions.set("s-live", { getPermissionMode: () => "plan" } as unknown as Session);
     expect(await resumePermissionMode("s-live", CWD, "acceptEdits")).toBe("plan");
   });
+
+  // CC 2.1.352 — a transcript-only `default` (the constructor's implicit
+  // default) still yields; the user-picked Manual cases live in
+  // cc-parity-2.1.317-permission-mode-revive.test.ts (they need the state bag).
+  test("an implicit default from the transcript yields to the workspace default", async () => {
+    writeTranscript("s-implicit", [prompt("default")]);
+    expect(await resumePermissionMode("s-implicit", CWD, "auto")).toBe("auto");
+  });
+
+  test("auto and acceptEdits still yield to the workspace default", async () => {
+    writeTranscript("s-auto", [prompt("auto")]);
+    expect(await resumePermissionMode("s-auto", CWD, "default")).toBe("default");
+    writeTranscript("s-accept", [prompt("acceptEdits")]);
+    expect(await resumePermissionMode("s-accept", CWD, "plan")).toBe("plan");
+  });
 });

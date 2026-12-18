@@ -216,7 +216,7 @@ export async function transcriptHasMissingParent(
 export async function persistedPermissionMode(
   id: string,
   cwd: string,
-): Promise<{ mode: string; at: number } | null> {
+): Promise<{ mode: string; at: number; userPicked?: true } | null> {
   const state = await getSessionState(cwd, id).catch(() => ({}) as Record<string, unknown>);
   return readPermissionModeRecord(state);
 }
@@ -236,6 +236,18 @@ export async function persistedPermissionMode(
  * of the transcript's stamp and the switch `Session` persisted (see
  * `pickRecordedPermissionMode`), so a switch with no prompt after it
  * survives a reap or restart.
+ *
+ * CC 2.1.352 — "[VSCode] Fixed a session leaving Manual mode when reloaded
+ * or reopened". A session the user put in Manual (`default`) resumed — or,
+ * live, was reconciled on the tab-switch wake POST — into the workspace
+ * default (`auto` for new workspaces), silently letting Claude act without
+ * asking. Manual is now carried over too, but only when:
+ * - the user picked it from the mode selector (the persisted record's
+ *   `userPicked`), not a host-forced drop to `default` (model can't run
+ *   auto, restricted-mode coercion) or the constructor's implicit default; and
+ * - the workspace default isn't narrower (`plan`, `dontAsk`), so keeping
+ *   Manual never widens what the session may do.
+ * Every other mode still yields to the default.
  */
 export async function resumePermissionMode(
   id: string,
@@ -243,13 +255,14 @@ export async function resumePermissionMode(
   fallback: PermissionMode | undefined,
 ): Promise<PermissionMode | undefined> {
   const live = sessionManager.get(id);
+  const persisted = await persistedPermissionMode(id, cwd);
   const was = live
     ? live.getPermissionMode()
-    : pickRecordedPermissionMode(
-        await lastRecordedPermissionModeAt(id, cwd),
-        await persistedPermissionMode(id, cwd),
-      );
-  return was === "plan" ? "plan" : fallback;
+    : pickRecordedPermissionMode(await lastRecordedPermissionModeAt(id, cwd), persisted);
+  if (was === "plan") return "plan";
+  const userPickedManual = was === "default" && persisted?.mode === "default" && persisted.userPicked === true;
+  if (userPickedManual && fallback !== "plan" && fallback !== "dontAsk") return "default";
+  return fallback;
 }
 
 /**

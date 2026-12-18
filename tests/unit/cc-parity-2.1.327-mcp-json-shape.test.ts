@@ -144,6 +144,43 @@ describe("project .mcp.json shape on add", () => {
     expect(byName).toEqual({ linear: false, sentry: true, jira: true });
   });
 
+  // CC 2.1.352 — "Improved /mcp to list a project's .mcp.json servers that
+  // are pending approval or were rejected, with what to do about each".
+  test("project servers nothing approves are marked pendingApproval; approved and rejected ones aren't", async () => {
+    await fs.writeFile(file, JSON.stringify({ mcpServers: { linear: added, sentry: added, github: added } }));
+    await fs.mkdir(join(cwd, ".claude"), { recursive: true });
+    await fs.writeFile(
+      join(cwd, ".claude", "settings.local.json"),
+      JSON.stringify({ enabledMcpjsonServers: ["linear"], disabledMcpjsonServers: ["sentry"] }),
+    );
+    const rows = Object.fromEntries(
+      (await listConfigured(cwd)).map((s) => [s.name, { pending: s.pendingApproval ?? false, rejected: s.rejected ?? false }]),
+    );
+    expect(rows).toEqual({
+      linear: { pending: false, rejected: false },
+      sentry: { pending: false, rejected: true },
+      github: { pending: true, rejected: false },
+    });
+  });
+
+  test("a plain-string enabledMcpjsonServers / disabledMcpjsonServers counts as a one-item list", async () => {
+    await fs.writeFile(file, JSON.stringify({ mcpServers: { linear: added, sentry: added } }));
+    await fs.mkdir(join(cwd, ".claude"), { recursive: true });
+    await fs.writeFile(
+      join(cwd, ".claude", "settings.local.json"),
+      JSON.stringify({ enabledMcpjsonServers: "linear", disabledMcpjsonServers: "sentry" }),
+    );
+    const rows = Object.fromEntries((await listConfigured(cwd)).map((s) => [s.name, [s.pendingApproval, s.rejected]]));
+    expect(rows).toEqual({ linear: [undefined, undefined], sentry: [undefined, true] });
+  });
+
+  test("enableAllProjectMcpServers approves every project server", async () => {
+    await fs.writeFile(file, JSON.stringify({ mcpServers: { linear: added, github: added } }));
+    await fs.mkdir(join(cwd, ".claude"), { recursive: true });
+    await fs.writeFile(join(cwd, ".claude", "settings.local.json"), JSON.stringify({ enableAllProjectMcpServers: true }));
+    expect((await listConfigured(cwd)).map((s) => s.pendingApproval)).toEqual([undefined, undefined]);
+  });
+
   test("a project settings.json that doesn't load doesn't fail the list", async () => {
     await fs.writeFile(file, JSON.stringify({ mcpServers: { linear: added } }));
     await fs.mkdir(join(cwd, ".claude"), { recursive: true });

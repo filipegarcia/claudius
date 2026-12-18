@@ -30,7 +30,8 @@ describe("BOM-prefixed .mcp.json", () => {
   test("a project .mcp.json with a BOM lists its servers", async () => {
     await fs.writeFile(join(cwd, ".mcp.json"), `${BOM}{"mcpServers":{"x":{"command":"echo"}}}`);
     await expect(listConfigured(cwd)).resolves.toEqual([
-      { scope: "project", name: "x", config: { command: "echo" } },
+      // CC 2.1.352 — unapproved project server.
+      { scope: "project", name: "x", config: { command: "echo" }, pendingApproval: true },
     ]);
   });
 

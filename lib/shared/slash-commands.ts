@@ -279,7 +279,13 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // CC 2.1.223 — `/review` is now an alias of `/code-review`: it reviews the
   // current branch (or a PR number), takes a severity level, and `ultra` runs
   // the multi-agent cloud review. Old copy ("Review a pull request") was stale.
-  { id: "review", name: "review", aliases: ["code-review"], description: "Review the current branch or a PR for bugs and CLAUDE.md violations (alias of /code-review).", category: "skill", handler: "sdk", argsHint: "[level] [PR] | ultra" },
+  // CC 2.1.352 — `--stack` reviews a branch and the branches it is stacked on
+  // in one run (findings grouped by branch; with `--comment` each finding
+  // goes to its own branch's PR). This row claims the `code-review` alias, so
+  // the engine's own argument hint never reaches the picker: keep the hint a
+  // short placeholder like the other rows, and name the new flags in the
+  // description.
+  { id: "review", name: "review", aliases: ["code-review"], description: "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).", category: "skill", handler: "sdk", argsHint: "[level] [target | --stack] [flags] | ultra" },
   { id: "security-review", name: "security-review", description: "Security review of pending changes.", category: "skill", handler: "sdk" },
   // `ultraplan` was removed upstream in Claude Code 2.1.222 — the bundled SDK
   // no longer registers the skill, so surfacing `/ultraplan` here would forward
@@ -358,7 +364,37 @@ export function userCommandOwnsAlias(
  * instead of rejecting it with "Unknown command". A command-shaped-but-unknown
  * head (`/lkjasdf`) still passes here and is handled as a typo by the caller.
  */
-const SLASH_COMMAND_HEAD = /^[a-zA-Z0-9][a-zA-Z0-9:_-]*$/;
+//
+// CC 2.1.352 — "Fixed the `/` menu closing when typing a command or skill name
+// with accented, Japanese, Chinese, Korean or Cyrillic letters". A skill or
+// command named `/обзор`, `/レビュー` or `/café` is still an identifier:
+// letters and digits in any script (plus combining marks, for NFD-stored
+// names). It used to fail this ASCII-only check, so it was sent to the model
+// as prose instead of run. Paths and flags (`/usr/bin`, `/--x`) still fail.
+const SLASH_COMMAND_HEAD = /^[\p{L}\p{N}][\p{L}\p{N}\p{M}:_-]*$/u;
+
+/**
+ * CC 2.1.352 — the form the slash picker compares names and queries in:
+ * NFC-composed, then lowercased. A name read off disk may be NFD (APFS keeps
+ * `é` as `e` + U+0301, Hangul and kana as jamo / base + dakuten) while the
+ * typed query is NFC, and only the query used to be lowercased, so `/Обзор`
+ * or an NFD `/café` matched nothing and the menu closed. Same folding as the
+ * CC 2.1.346 file picker (`lib/server/fs-list.ts`).
+ */
+export function foldSlashText(s: string): string {
+  return s.normalize("NFC").toLowerCase();
+}
+
+/**
+ * CC 2.1.352 — the SDK-listed command name a typed head refers to when the
+ * two differ only in Unicode composition (an NFD-stored `café` typed as NFC).
+ * Case-sensitive, like the exact membership check dispatch tries first.
+ * Returns the listed spelling, or undefined.
+ */
+export function findListedSlashCommand(listed: readonly string[], head: string): string | undefined {
+  const want = head.normalize("NFC");
+  return listed.find((n) => n.normalize("NFC") === want);
+}
 
 export function isSlashCommandHead(head: string): boolean {
   return SLASH_COMMAND_HEAD.test(head);
@@ -413,8 +449,10 @@ export function slashTokenBeforeCaret(before: string): string | null {
  */
 export function descriptionWordPrefixScore(filter: string, description: string): number {
   if (!filter) return 0;
-  const f = filter.toLowerCase();
-  for (const word of description.toLowerCase().split(/[^a-z0-9]+/)) {
+  const f = foldSlashText(filter);
+  // CC 2.1.352 — split on non-letters in any script, not `[^a-z0-9]`, which
+  // turned every accented, Cyrillic or CJK word into a separator.
+  for (const word of foldSlashText(description).split(/[^\p{L}\p{N}\p{M}]+/u)) {
     if (word && word.startsWith(f)) return 10;
   }
   return 0;
@@ -625,8 +663,11 @@ export function mergeSuggestions(
  */
 export function fuzzySlashMatchIndices(filter: string, name: string): number[] | null {
   if (!filter) return null;
-  const hay = Array.from(name.toLowerCase());
-  const needle = Array.from(filter.toLowerCase());
+  // CC 2.1.352 — fold both sides (NFC + lowercase). The indices count code
+  // points of the folded name; callers render `name.normalize("NFC")`, which
+  // lines up except where lowercasing changes the code-point count (`İ`).
+  const hay = Array.from(foldSlashText(name));
+  const needle = Array.from(foldSlashText(filter));
   // Contiguous substring match — code-point-wise, so a run only counts if
   // every code point lines up (mirrors fuzzyScore's `hay.indexOf(needle)`
   // fast path, but can't reuse it: indexOf works in UTF-16 units).
@@ -657,15 +698,18 @@ export function isConfidentSlashMatch(
   filter: string,
 ): boolean {
   if (!filter) return false;
-  if (cmd.name.startsWith(filter)) return true;
+  // CC 2.1.352 — compare folded (NFC + lowercase), like the picker's filter.
+  filter = foldSlashText(filter);
+  const name = foldSlashText(cmd.name);
+  if (name.startsWith(filter)) return true;
   // CC 2.1.265 — a plugin/namespaced command (`plugin:skill`) is also a
   // confident match by its bare name (the part after the last ':'), so typing
   // the skill name without the plugin prefix still gets Enter-to-run.
-  if (cmd.name.includes(":")) {
-    const bare = cmd.name.slice(cmd.name.lastIndexOf(":") + 1);
+  if (name.includes(":")) {
+    const bare = name.slice(name.lastIndexOf(":") + 1);
     if (bare.startsWith(filter)) return true;
   }
-  return (cmd.aliases ?? []).some((a) => a.startsWith(filter));
+  return (cmd.aliases ?? []).some((a) => foldSlashText(a).startsWith(filter));
 }
 
 /**

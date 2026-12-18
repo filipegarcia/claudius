@@ -296,6 +296,10 @@ function CheckRow({
 }) {
   return (
     <li
+      // CC 2.1.352 parity — per-row hooks so specs can target a check
+      // (e.g. `doctor-check-fseventsd-memory`) and assert its status.
+      data-testid={`doctor-check-${c.id}`}
+      data-status={c.status}
       className={cn(
         "flex items-start gap-3 rounded-md border px-3 py-2 text-xs",
         c.status === "ok" && "border-emerald-500/30 bg-emerald-500/5",

@@ -23,6 +23,9 @@ export const RENAME_MAY_NOT_LAST_WARNING =
  * could not be updated.
  */
 export function isMissingTranscriptError(err: unknown): boolean {
+  // SDK 0.3.352 — `renameSession` / `tagSession` / `deleteSession` tag this
+  // error with `code: 'SESSION_NOT_FOUND'`; prefer it over the message text.
+  if ((err as { code?: unknown } | null | undefined)?.code === "SESSION_NOT_FOUND") return true;
   const msg = err instanceof Error ? err.message : typeof err === "string" ? err : "";
   return /\bSession \S+ not found\b/.test(msg);
 }

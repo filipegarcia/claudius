@@ -5654,6 +5654,8 @@ export class Session {
       try {
         await holdAllQueued(this.cwd, this.id);
         this.queueCache = this.queueCache.map((r) => ({ ...r, heldByStop: true }));
+        // CC 2.1.352 — let the queue strip say the rows are held.
+        if (this.queueCache.length > 0) this.broadcastQueue();
       } catch {
         // best-effort — worst case is the pre-2.1.316 behaviour
       }
@@ -5701,7 +5703,7 @@ export class Session {
    */
   setPermissionMode(
     mode: PermissionMode,
-    opts: { skipAutoExitReminder?: boolean } = {},
+    opts: { skipAutoExitReminder?: boolean; userPicked?: boolean } = {},
   ): Promise<SetPermissionModeResult> {
     // CC 2.1.314: run switches one at a time, so each one's rollback target
     // (`prev`) is a mode the engine already answered for. Two quick refused
@@ -5713,7 +5715,7 @@ export class Session {
 
   private async applyPermissionMode(
     mode: PermissionMode,
-    opts: { skipAutoExitReminder?: boolean },
+    opts: { skipAutoExitReminder?: boolean; userPicked?: boolean },
   ): Promise<SetPermissionModeResult> {
     // Restricted mode refuses bypassPermissions — coerce before anything else
     // so the lockdown holds regardless of what the client requested.
@@ -5830,7 +5832,11 @@ export class Session {
     // plan acceptance wrote the mode during the await — `resolvePlan`
     // recorded its own `acceptEdits`, which is the mode in use.
     if (seq === this.permissionModeSeq) {
-      void mergeSessionState(this.cwd, this.id, permissionModeRecord(mode)).catch(() => {});
+      // CC 2.1.352 — note whether the user picked it (`resumePermissionMode`
+      // carries a user-picked Manual over a resume).
+      void mergeSessionState(this.cwd, this.id, permissionModeRecord(mode, Date.now(), !!opts.userPicked)).catch(
+        () => {},
+      );
     }
     // A `setModel` that landed during the awaits above ran its auto check
     // while the mode wasn't `auto` yet, so nothing re-checked the new model
@@ -8689,6 +8695,7 @@ export class Session {
       ...(row.fromSuggestion ? { fromSuggestion: true } : {}),
       ...(row.fromGoal ? { fromGoal: true } : {}),
       ...(row.images && row.images.length > 0 ? { hasImages: true } : {}),
+      ...(row.heldByStop ? { heldByStop: true as const } : {}),
       createdAtMs: row.createdAtMs,
     };
   }
@@ -8847,6 +8854,18 @@ export class Session {
     return this.queueCache.length;
   }
 
+  /**
+   * CC 2.1.352 parity — queued rows a drain may send (not held by a Stop).
+   * The input route's send-vs-queue decision uses this: a message typed
+   * after Stop must start the user's next turn rather than wait behind the
+   * held rows, which no drain sends until a turn succeeds — otherwise, in
+   * "wait" dispatch mode, nothing would ever start that turn.
+   */
+  async unheldQueueLength(): Promise<number> {
+    await this.loadQueueIfNeeded();
+    return this.queueCache.filter((r) => !r.heldByStop).length;
+  }
+
   /** Public read for the SSE attach echo (and any future debug surface). */
   async getQueueSnapshot(): Promise<QueuedMessageMeta[]> {
     await this.loadQueueIfNeeded();
@@ -8876,10 +8895,21 @@ export class Session {
    * CC 2.1.316 parity — "Self-hosted runner: Fixed a message sent while
    * Claude was working being answered after a Stop, once the session's
    * process had been replaced". `opts.unlessHeld` (the `start()` call only)
-   * leaves the queue intact when its head is held by a Stop (`interrupt`);
-   * every other drain behaves as before. Holds clear only on the next
-   * successful turn (`drainQueueAfterSuccess`); Send now / send-all send a
-   * held row regardless. A fresh enqueue leaves them in place.
+   * leaves the queue intact when its head is held by a Stop (`interrupt`).
+   * Holds clear only on the next successful turn (`drainQueueAfterSuccess`);
+   * Send now / send-all send a held row regardless. A fresh enqueue leaves
+   * them in place. (Since CC 2.1.352 every drain honours the hold — below.)
+   *
+   * CC 2.1.352 parity — "Fixed cloud sessions starting a turn by themselves
+   * right after you press Stop because a notification was waiting; it is now
+   * read after your next turn". The prompt-resolve drains (permission,
+   * question, elicitation, plan) didn't pass `unlessHeld`, so answering or
+   * dismissing a prompt after Stop — e.g. Dismiss on the docked "auto mode
+   * blocked this" card — sent the message the user had stopped behind and
+   * started a turn nobody asked for. Every drain now honours the hold by
+   * default; `drainQueueAfterSuccess` releases the holds first, so the queue
+   * still drains after the next successful turn. Pass `unlessHeld: false`
+   * only for a drain that should send a held head.
    */
   private async flushQueueIfIdle(opts?: { unlessHeld?: boolean }): Promise<void> {
     if (this.done) return;
@@ -8903,7 +8933,7 @@ export class Session {
       // could have flipped us back to running between the guard above and
       // the popHead below.
       if (!this.isIdleForDispatch()) return;
-      const head = await popQueueHead(this.cwd, this.id, opts?.unlessHeld ? { unlessHeld: true } : undefined);
+      const head = await popQueueHead(this.cwd, this.id, opts?.unlessHeld === false ? undefined : { unlessHeld: true });
       if (!head) return;
       this.queueCache = this.queueCache.filter((r) => r.uuid !== head.uuid);
       this.broadcastQueue();

@@ -8,6 +8,9 @@ import { removeSessionFromSavedTabs } from "@/lib/server/open-tabs-db";
 export const runtime = "nodejs";
 
 function isTranscriptNotFound(err: unknown): boolean {
+  // SDK 0.3.352 tags the error `code: 'SESSION_NOT_FOUND'`; the message
+  // match stays as the fallback for an older engine.
+  if ((err as { code?: unknown } | null)?.code === "SESSION_NOT_FOUND") return true;
   return err instanceof Error && /\bnot found\b/i.test(err.message);
 }
 

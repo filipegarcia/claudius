@@ -2637,6 +2637,7 @@ export function useSession(opts?: {
           ...(q.slash ? { slash: true } : {}),
           ...(q.fromSuggestion ? { fromSuggestion: true } : {}),
           ...(q.fromGoal ? { fromGoal: true } : {}),
+          ...(q.heldByStop ? { heldByStop: true } : {}),
         }));
         writeQueueLocal(next);
         // Sends parked in the SDK's own command queue (asap mode /

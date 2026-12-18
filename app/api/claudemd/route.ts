@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getActiveProfile } from "@/lib/server/accounts-store";
-import { strandedDefaultInstructions } from "@/lib/server/claude-config-dir";
+import { configDirTilde, strandedDefaultInstructions } from "@/lib/server/claude-config-dir";
 import {
   ClaudeMdEncodingError,
   readScope,
@@ -8,6 +8,7 @@ import {
   withConfigDirNotice,
   resolveHierarchy,
   writeScope,
+  TILDE_READ_ONLY_REASON,
   type ClaudeMdScope,
 } from "@/lib/server/claudemd";
 import { resolveTrustedCwd } from "@/lib/server/trusted-cwd";
@@ -39,7 +40,10 @@ export async function GET(req: Request) {
   // engine loads them.
   const [all, profile] = await Promise.all([readAllScopes(cwd), getActiveProfile().catch(() => null)]);
   const stranded = profile ? [] : await strandedDefaultInstructions();
-  return NextResponse.json({ cwd, scopes: withConfigDirNotice(all, stranded) });
+  // CC 2.1.352 — warn when CLAUDE_CONFIG_DIR starts with `~` (not expanded).
+  // Same profile gate: a profile session gets its own absolute config dir.
+  const tilde = profile ? null : configDirTilde();
+  return NextResponse.json({ cwd, scopes: withConfigDirNotice(all, stranded, tilde) });
 }
 
 type PutBody = {
@@ -58,6 +62,11 @@ export async function PUT(req: Request) {
   }
   const cwd = await resolveTrustedCwd(body.cwd);
   if (!cwd) return NextResponse.json({ error: "unknown cwd" }, { status: 400 });
+  // CC 2.1.352 — under a `~` CLAUDE_CONFIG_DIR the user file resolves against
+  // the server's cwd; writing it would create a literal `~` folder there.
+  if (body.scope === "user" && configDirTilde() && !(await getActiveProfile().catch(() => null))) {
+    return NextResponse.json({ error: TILDE_READ_ONLY_REASON }, { status: 409 });
+  }
   try {
     const { path } = await writeScope(body.scope, cwd, body.content);
     return NextResponse.json({ ok: true, path });

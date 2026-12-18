@@ -135,7 +135,10 @@ test.describe("CC 2.1.327 — /mcp", () => {
     // either — it says where it was turned off instead.
     await expect(page.getByTestId("mcp-not-loaded-hint-sentry")).toHaveCount(0);
     const sentry = page.getByTestId("mcp-rejected-hint-sentry");
-    await expect(sentry).toHaveText("Turned off in Settings (disabledMcpjsonServers).");
+    // CC 2.1.352 — the hint also says what to do about it.
+    await expect(sentry).toHaveText(
+      "Rejected in Settings (disabledMcpjsonServers). To use it, remove its name from that list, then start a new chat.",
+    );
     await expect(sentry.getByRole("link", { name: "Settings" })).toHaveAttribute("href", /\/settings#mcp$/);
 
     // The loaded server gets its badge and no hint.

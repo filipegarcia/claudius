@@ -92,7 +92,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   // docked "auto mode blocked this" card is up (an ask Claude isn't waiting
   // on) the session reads "needs_input", but the message is sent, not queued.
   const isIdle = session.isIdleForDispatch();
-  const queueLen = await session.queueLength();
+  // CC 2.1.352 — rows held by a Stop don't count: a message sent after Stop
+  // starts the next turn, and its success sends the held rows after it.
+  const queueLen = await session.unheldQueueLength();
   const shouldEnqueue =
     forceQueue ||
     (dispatchMode === "wait" && (!isIdle || queueLen > 0));

@@ -48,7 +48,10 @@ describe("empty .mcp.json", () => {
       mcpServers: { fs: { command: "npx", args: ["-y", "fs-mcp"] } },
     });
     const listed = await listConfigured(cwd);
-    expect(listed).toEqual([{ scope: "project", name: "fs", config: { command: "npx", args: ["-y", "fs-mcp"] } }]);
+    // CC 2.1.352 — no settings file approves it, so it's flagged pending.
+    expect(listed).toEqual([
+      { scope: "project", name: "fs", config: { command: "npx", args: ["-y", "fs-mcp"] }, pendingApproval: true },
+    ]);
   });
 
   test("removing from an empty file is a no-op miss, not a throw", async () => {

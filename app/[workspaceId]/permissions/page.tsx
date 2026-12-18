@@ -40,6 +40,8 @@ const SYNTAX_HINTS = [
   { example: "Edit(./src/**/*.ts)", note: "edits to TS files" },
   { example: "WebFetch(domain:example.com)", note: "domain whitelist" },
   { example: "mcp__server__tool", note: "specific MCP tool" },
+  // CC 2.1.352 — deny/ask rules on one MCP tool's parameter.
+  { example: "mcp__server__tool(param:value)", note: "deny/ask on one MCP parameter" },
 ];
 
 export default function PermissionsPage() {
