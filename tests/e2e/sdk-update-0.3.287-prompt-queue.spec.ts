@@ -230,7 +230,11 @@ test.describe("MCP elicitation (SDK onElicitation)", () => {
     // retry the click until it lands instead of failing on "detached".
     // A remount also resets the "opened" state, so the done button can be
     // gone again — re-open the link in that case before retrying the click.
+    // A click can land (accept posted, modal dismissed) and still throw when
+    // the mocked stream remounts the modal under it; if the accept already
+    // went out and the modal is gone, the goal is met — stop retrying.
     await expect(async () => {
+      if (posted.length > 0 && (await modal.count()) === 0) return;
       const done = page.getByTestId("mcp-elicitation-done");
       if (!(await done.isVisible())) {
         await page.getByTestId("mcp-elicitation-open").click({ timeout: 3_000 });
