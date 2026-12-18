@@ -1126,7 +1126,7 @@ fn inline_into(
                 let Some((tag, svg, decls)) = element(c) else {
                     continue;
                 };
-                let cs = Computed::of(&st.text, st.decoration, &tag, &decls);
+                let cs = st.child(&tag, &decls);
                 if cs.display == Display::None {
                     continue;
                 }
@@ -1185,7 +1185,7 @@ fn list_items(node: &Handle, st: &Computed) -> i64 {
         .iter()
         .filter(|c| {
             element(c).is_some_and(|(tag, svg, d)| {
-                let cs = Computed::of(&st.text, st.decoration, &tag, &d);
+                let cs = st.child(&tag, &d);
                 !svg && cs.list_item
             })
         })
@@ -1399,7 +1399,7 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
         if !matches!(tag.as_str(), "thead" | "tbody" | "tfoot" | "tr") {
             continue;
         }
-        let gs = Computed::of(&st.text, st.decoration, &tag, &decls);
+        let gs = st.child(&tag, &decls);
         if gs.display != Display::None {
             groups.push((tag, c.clone(), gs));
         }
@@ -1432,7 +1432,7 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
                 .iter()
                 .filter_map(|c| {
                     let (t, svg, decls) = element(c)?;
-                    let rs = Computed::of(&gs.text, gs.decoration, &t, &decls);
+                    let rs = gs.child(&t, &decls);
                     (!svg && t == "tr" && rs.display != Display::None).then(|| (c.clone(), rs))
                 })
                 .collect()
@@ -1446,7 +1446,7 @@ fn table(node: &Handle, mut st: Computed, depth: usize) -> TableNode {
                 if !matches!(t.as_str(), "td" | "th") {
                     continue;
                 }
-                let mut cs = Computed::of(&rs.text, rs.decoration, &t, &decls);
+                let mut cs = rs.child(&t, &decls);
                 if cs.display == Display::None {
                     continue;
                 }
@@ -3119,5 +3119,45 @@ mod tests {
             r#"<p><span style="display:inline-block"><span style="display:flex">e</span></span></p>"#,
         );
         assert_eq!(atom_depth(&atoms(&t)[0], &m), 0.0);
+    }
+
+    #[test]
+    fn table_borders_inherit_parent_border_color_and_resolve_current_color() {
+        // Parent with border-color (even with 0 border-width): table inherits it.
+        let t = tree(
+            r#"<div style="border-color:#ff0000"><table style="border-width:2px"><tr><td style="border-width:1px">a</td><td>b</td></tr></table></div>"#,
+        );
+        let tb = table_of(&t);
+        assert_eq!(tb.style.border_color, Some([255, 0, 0, 255]));
+        // Outer edges come from the table (width 2 > td's 1) -> inherited #ff0000.
+        let a = &tb.rows[0].cells[0];
+        assert_eq!(a.edges[0].color, Some([255, 0, 0, 255]));
+        assert_eq!(a.edges[2].color, Some([255, 0, 0, 255]));
+        assert_eq!(a.edges[3].color, Some([255, 0, 0, 255]));
+        // Inner right edge comes from `<td>` (not `<table>`) -> page border (`None`).
+        assert_eq!(a.edges[1].color, None);
+
+        // Parent with `border-color: currentColor` and `color: #ff0000`:
+        // table with `color: #0000ff` resolves inherited `currentColor` to #0000ff.
+        let t = tree(
+            r#"<div style="color:#ff0000;border-color:currentColor"><table style="color:#0000ff;border-width:1px"><tr><td>a</td></tr></table></div>"#,
+        );
+        let tb = table_of(&t);
+        assert_eq!(tb.style.border_color, Some([0, 0, 255, 255]));
+        assert_eq!(
+            tb.rows[0].cells[0].cell.style.border_color,
+            Some([0, 0, 255, 255])
+        );
+
+        // Table with its own border colour keeps it instead of inheriting.
+        let t = tree(
+            r#"<div style="border-color:#ff0000"><table style="border:1px solid #00ff00"><tr><td>a</td></tr></table></div>"#,
+        );
+        let tb = table_of(&t);
+        assert_eq!(tb.style.border_color, Some([0, 255, 0, 255]));
+        assert_eq!(
+            tb.rows[0].cells[0].cell.style.border_color,
+            Some([0, 255, 0, 255])
+        );
     }
 }

@@ -1314,8 +1314,14 @@ pub struct Computed {
     /// px; 0 where the side's style is `none`.
     pub border_width: [f32; 4],
     pub border_line: Line,
-    /// `None`: the page's border color (`* { border-color: var(--border) }`).
+    /// The computed border colour, kept even when `border_width` is 0 so a
+    /// child `<table>` can inherit it (preflight's `table { border-color:
+    /// inherit }`). `None`: the page's border colour (`* { border-color:
+    /// var(--border) }`).
     pub border_color: Option<Rgba>,
+    /// Unresolved form of [`Self::border_color`] so an inherited
+    /// `currentColor` resolves against the inheriting `<table>`'s own `color`.
+    pub border_paint: Option<Paint>,
     pub radius: [Px; 4],
     pub background: Option<Rgba>,
     /// Drawn on this element's text and its inline descendants' (CSS
@@ -1447,9 +1453,26 @@ impl Computed {
         Computed::of(&ROOT_TEXT, Decoration::default(), "div", &Decls::default())
     }
 
+    /// The style of a child element `tag` with declarations `d` under `self`,
+    /// carrying `text`, propagated `decoration`, and (for `<table>`,
+    /// preflight's `table { border-color: inherit }`) `border_paint`.
+    pub fn child(&self, tag: &str, d: &Decls) -> Computed {
+        Self::of_with(&self.text, self.decoration, self.border_paint, tag, d)
+    }
+
     /// The style of an element `tag` with declarations `d` under a parent
     /// whose text is `parent` and whose propagated decoration is `deco`.
     pub fn of(parent: &Text, deco: Decoration, tag: &str, d: &Decls) -> Computed {
+        Self::of_with(parent, deco, None, tag, d)
+    }
+
+    fn of_with(
+        parent: &Text,
+        deco: Decoration,
+        parent_border: Option<Paint>,
+        tag: &str,
+        d: &Decls,
+    ) -> Computed {
         let tag_d = tag_defaults(tag);
         // Inherited: start from the parent, then the tag, then the style.
         let mut text = *parent;
@@ -1587,20 +1610,26 @@ impl Computed {
         if let Some(l) = drawn_line {
             line = l;
         }
-        // One color for the box (the renderer draws one): the first drawn
-        // side's.
-        let border_color = (0..4)
-            .find(|i| border_width[*i] > 0.0)
-            .and_then(|i| d.border_color[i])
-            .map(|p| match p {
-                Paint::Rgba(c) => c,
-                Paint::Current => text.color,
-            });
-        let border_color = if border_width.iter().any(|w| *w > 0.0) {
-            border_color
-        } else {
-            None
+        // Preflight's `table { border-color: inherit }`: a `<table>` without
+        // its own border colour takes its parent's computed border paint (so
+        // an inherited `currentColor` resolves against the table's own `color`).
+        let inherited_border = (tag == "table").then_some(parent_border).flatten();
+        // One colour for the box (the renderer draws one): the first drawn
+        // side's, or when no side has a width, the first declared side's, kept
+        // on every element so a child `<table>` can inherit it.
+        let border_paint = match (0..4).find(|i| border_width[*i] > 0.0) {
+            Some(i) => d.border_color[i].or(inherited_border),
+            None => d
+                .border_color
+                .into_iter()
+                .flatten()
+                .next()
+                .or(inherited_border),
         };
+        let border_color = border_paint.map(|p| match p {
+            Paint::Rgba(c) => c,
+            Paint::Current => text.color,
+        });
         let background = match d.background {
             Some(Paint::Rgba(c)) => Some(c),
             Some(Paint::Current) => Some(text.color),
@@ -1625,6 +1654,7 @@ impl Computed {
             border_width,
             border_line: line,
             border_color,
+            border_paint,
             radius: d.radius.map(|r| r.map(px).unwrap_or(zero)),
             background,
             decoration: deco,
@@ -2291,6 +2321,60 @@ mod tests {
         assert!(c("width: 10px").has_box());
         assert!(c("margin: 0 4px").has_box());
         assert!(!c("background: red").has_box());
+    }
+
+    #[test]
+    fn table_inherits_parent_border_color_including_current_color() {
+        let root = Computed::root();
+        // Computed border colour is kept even without a border width.
+        let red_div = root.child("div", &p("border-color: #ff0000"));
+        assert_eq!(red_div.border_width, [0.0; 4]);
+        assert_eq!(red_div.border_color, Some([255, 0, 0, 255]));
+        assert_eq!(red_div.border_paint, Some(Paint::Rgba([255, 0, 0, 255])));
+        assert!(!red_div.has_box());
+
+        // Single-side colour without width and `border: 1px none <color>` are kept too.
+        let left_only = root.child("div", &p("border-left-color: #00ff00"));
+        assert_eq!(left_only.border_color, Some([0, 255, 0, 255]));
+        let none_red = root.child("div", &p("border: 1px none #123456"));
+        assert_eq!(none_red.border_width, [0.0; 4]);
+        assert_eq!(none_red.border_color, Some([0x12, 0x34, 0x56, 255]));
+
+        // Preflight's `table { border-color: inherit }`: a `<table>` with no
+        // border colour of its own inherits its parent's computed border colour.
+        let tbl = red_div.child("table", &p("border-width: 1px"));
+        assert_eq!(tbl.border_color, Some([255, 0, 0, 255]));
+        assert_eq!(tbl.border_paint, Some(Paint::Rgba([255, 0, 0, 255])));
+
+        // Non-table children do NOT inherit border colour (they use page border).
+        let child_div = red_div.child("div", &p("border-width: 1px"));
+        assert_eq!(child_div.border_color, None);
+        assert_eq!(child_div.border_paint, None);
+        let td = tbl.child("td", &p("border-width: 1px"));
+        assert_eq!(td.border_color, None);
+
+        // A `<table>` with its own border colour overrides the parent's.
+        let own = red_div.child("table", &p("border: 1px solid #00ff00"));
+        assert_eq!(own.border_color, Some([0, 255, 0, 255]));
+
+        // Inherited `currentColor` resolves against the table's OWN `color`.
+        let cur_div = root.child("div", &p("color: #ff0000; border-color: currentColor"));
+        assert_eq!(cur_div.border_color, Some([255, 0, 0, 255]));
+        assert_eq!(cur_div.border_paint, Some(Paint::Current));
+        let blue_tbl = cur_div.child("table", &p("color: #0000ff; border-width: 1px"));
+        assert_eq!(blue_tbl.border_paint, Some(Paint::Current));
+        assert_eq!(blue_tbl.border_color, Some([0, 0, 255, 255]));
+
+        // Same when parent got `currentColor` via the `border` shorthand without a colour.
+        let shorthand_div = root.child("div", &p("color: #ff0000; border: 1px solid"));
+        let green_tbl = shorthand_div.child("table", &p("color: #00ff00; border-width: 2px"));
+        assert_eq!(green_tbl.border_color, Some([0, 255, 0, 255]));
+
+        // Parent with no border colour (`None` = page border) -> table gets `None`.
+        let plain_div = root.child("div", &p(""));
+        let plain_tbl = plain_div.child("table", &p("border-width: 1px"));
+        assert_eq!(plain_tbl.border_color, None);
+        assert_eq!(plain_tbl.border_paint, None);
     }
 
     #[test]

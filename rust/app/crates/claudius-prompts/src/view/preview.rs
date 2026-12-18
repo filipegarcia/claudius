@@ -1641,6 +1641,43 @@ mod tests {
         let current = boxed("color:#00ff00; border-top:1px solid");
         assert_eq!(current.border_color, Some(Hsla::from(rgb(0x00ff00))));
 
+        // A border colour without a width is kept on `Computed` for child
+        // tables, but does not paint a border on this box itself.
+        let color_only = boxed("border-color:#ff0000");
+        assert_eq!(color_only.border_color, None);
+
+        // A `<table>` with no border colour of its own paints its parent's
+        // computed border colour rather than `page_border`, and resolves an
+        // inherited `currentColor` against its own `color`.
+        let page = Hsla::from(rgb(0x123456));
+        let inherited = build(&sanitize(
+            r#"<div style="border-color:#ff0000"><table style="border-width:1px"><tr><td>a</td></tr></table></div>"#,
+        ));
+        let Node::Box(parent_div) = &inherited.children[0] else {
+            panic!("outer div");
+        };
+        let Node::Table(tbl) = &parent_div.children[0] else {
+            panic!("table");
+        };
+        let cell_style = apply_box(div(), &tbl.rows[0].cells[0].cell.style, page)
+            .style()
+            .clone();
+        assert_eq!(cell_style.border_color, Some(Hsla::from(rgb(0xff0000))));
+
+        let cur = build(&sanitize(
+            r#"<div style="color:#ff0000;border-color:currentColor"><table style="color:#0000ff;border-width:1px"><tr><td>a</td></tr></table></div>"#,
+        ));
+        let Node::Box(parent_div) = &cur.children[0] else {
+            panic!("outer div");
+        };
+        let Node::Table(tbl) = &parent_div.children[0] else {
+            panic!("table");
+        };
+        let cell_style = apply_box(div(), &tbl.rows[0].cells[0].cell.style, page)
+            .style()
+            .clone();
+        assert_eq!(cell_style.border_color, Some(Hsla::from(rgb(0x0000ff))));
+
         // A percent radius on an auto-width box: a pill from 50%, else square.
         let pill = boxed("border-radius:50%");
         assert_eq!(pill.corner_radii.top_left, abs(9_999.0));

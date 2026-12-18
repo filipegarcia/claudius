@@ -46,22 +46,27 @@
 //! without `w-full`, as wide as its widest option, as the browser sizes
 //! it).
 //!
-//! Accessibility (U22h): the trigger is a `ComboBox` (Chromium's `<select>`
-//! role), named by [`Spec::label`] (the page's `<label>`), its value the
-//! selected option's text, `expanded` while the list is open; the list is a
-//! `ListBox` with the same name, each option a `ListBoxOption` named by its
-//! text, with its position and the set's size, the active one selected
-//! (Chromium marks the highlighted option selected in the popup). Options
-//! are not tab stops, and a press on one leaves the focus on the trigger.
-//! No focus ring is added: the TS selects say `focus:outline-none`.
+//! Accessibility (U22h, U22h3): the trigger is a `ComboBox` (Chromium's
+//! `<select>` role), named by [`Spec::label`] (the page's `<label>`), its
+//! value the selected option's text, `expanded` while the list is open; the
+//! list is a `ListBox` with the same name, each option a `ListBoxOption`
+//! named by its text, with its position and the set's size, the active one
+//! selected (Chromium marks the highlighted option selected in the popup).
+//! Options are not tab stops. No focus ring is added: the TS selects say
+//! `focus:outline-none`.
 //!
-//! No `aria_active_descendant` on the active option: GPUI only reports one
-//! when the focused node is an ancestor of the claiming node (gpui-pre
-//! `window/a11y.rs`, `focus_is_ancestor_of_current`), and the focused
-//! trigger is the list's sibling, so the claim would do nothing; and an
-//! option that is itself focused (VoiceOver's focus action) while it claims
-//! panics a debug build (`set_active_descendant called on the focused
-//! node`).
+//! Active descendant (U22h3): GPUI honours `.aria_active_descendant()` only
+//! when the focused node is an ancestor of the claiming node on the a11y
+//! stack (gpui-pre `window/a11y.rs`, `focus_is_ancestor_of_current`), and
+//! `deferred(...)` prepaints after the trigger's node has popped. While the
+//! list is open, focus therefore moves to the `ListBox` (`list_focus`, not a
+//! tab stop), which is the direct ancestor of every `ListBoxOption` inside
+//! `deferred(...)`. The active option claims `.aria_active_descendant()`
+//! only when `list_focus.is_focused(window)`, so VoiceOver focusing an
+//! option directly can never trip GPUI's debug assertion
+//! (`set_active_descendant called on the focused node`). Closing, picking,
+//! or pressing Tab returns focus to the trigger's `ComboBox` (`focus`, in
+//! the page's tab order).
 
 pub mod keys;
 pub mod place;
@@ -329,6 +334,7 @@ impl State {
 pub struct PageSelect {
     spec: Spec,
     focus: FocusHandle,
+    list_focus: FocusHandle,
     scroll: ScrollHandle,
     state: Rc<RefCell<State>>,
 }
@@ -339,6 +345,7 @@ impl PageSelect {
         PageSelect {
             spec: Spec::new(Ids::new(""), Vec::<SharedString>::new(), None),
             focus: cx.focus_handle().tab_stop(true),
+            list_focus: cx.focus_handle().tab_stop(false),
             scroll: ScrollHandle::new(),
             state: Rc::default(),
         }
@@ -368,9 +375,16 @@ impl PageSelect {
         &self.focus
     }
 
-    /// Whether the trigger has focus.
+    /// The open list's focus handle (`Role::ListBox`, the focused ancestor of
+    /// its options for `aria_active_descendant`).
+    pub fn list_focus_handle(&self) -> &FocusHandle {
+        &self.list_focus
+    }
+
+    /// Whether the select (its trigger while closed, or its open list) has
+    /// focus.
     pub fn is_focused(&self, window: &Window) -> bool {
-        self.focus.is_focused(window)
+        self.focus.is_focused(window) || self.list_focus.is_focused(window)
     }
 
     /// Focus the trigger (a page's Tab order, the tests).
@@ -412,6 +426,8 @@ impl PageSelect {
             let state = self.state.clone();
             let scroll = self.scroll.clone();
             let on_answer = on_answer.clone();
+            let focus = self.focus.clone();
+            let list_focus = self.list_focus.clone();
             move |view: &mut V, window: &mut Window, cx: &mut Context<V>| {
                 let now = cx.background_executor().now();
                 let out = {
@@ -419,6 +435,11 @@ impl PageSelect {
                     s.core.page = page_of(&scroll);
                     s.key(k, now)
                 };
+                match out.answer {
+                    Some(Answer::Open) => window.focus(&list_focus, cx),
+                    Some(Answer::Close | Answer::Pick(_)) => window.focus(&focus, cx),
+                    _ => {}
+                }
                 if out.propagate {
                     cx.propagate();
                 } else {
@@ -456,6 +477,7 @@ impl PageSelect {
             let state = self.state.clone();
             let on_answer = on_answer.clone();
             let focus = self.focus.clone();
+            let list_focus = self.list_focus.clone();
             move |view: &mut V, window: &mut Window, cx: &mut Context<V>| {
                 let answer = {
                     let mut s = state.borrow_mut();
@@ -467,7 +489,11 @@ impl PageSelect {
                         Some(Answer::Open)
                     }
                 };
-                window.focus(&focus, cx);
+                if matches!(answer, Some(Answer::Open)) {
+                    window.focus(&list_focus, cx);
+                } else {
+                    window.focus(&focus, cx);
+                }
                 if let Some(a) = answer {
                     on_answer(view, a, window, cx);
                 }
@@ -490,13 +516,12 @@ impl PageSelect {
         } else {
             div().min_w_0().truncate().child(self.spec.text())
         };
-        let mut trigger = hit(&ids.trigger)
+        let trigger = hit(&ids.trigger)
             .role(Role::ComboBox)
             .when_some(label.clone(), |d, l| d.aria_label(l))
             .aria_value(self.spec.text())
             .aria_expanded(open)
             .track_focus(&self.focus)
-            .key_context(CONTEXT)
             .flex()
             .items_center()
             .justify_between()
@@ -507,6 +532,7 @@ impl PageSelect {
             .border_color(h(c.border))
             .when(look.focus_accent, |d| {
                 d.focus(move |s| s.border_color(accent))
+                    .when(open, |d| d.border_color(accent))
             })
             .bg(h(if look.on_panel { c.panel } else { c.panel_2 }))
             .px(px(look.pad_x))
@@ -520,27 +546,28 @@ impl PageSelect {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _, window, cx| press(view, window, cx)),
-            )
-            .on_key_down(
-                cx.listener(move |view, e: &KeyDownEvent, window, cx| typed(view, e, window, cx)),
             );
-        trigger = action!(trigger, Up, Key::Up);
-        trigger = action!(trigger, Down, Key::Down);
-        trigger = action!(trigger, AltUp, Key::AltUp);
-        trigger = action!(trigger, AltDown, Key::AltDown);
-        trigger = action!(trigger, F4, Key::F4);
-        trigger = action!(trigger, Home, Key::Home);
-        trigger = action!(trigger, End, Key::End);
-        trigger = action!(trigger, PageUp, Key::PageUp);
-        trigger = action!(trigger, PageDown, Key::PageDown);
-        trigger = action!(trigger, Enter, Key::Enter);
-        trigger = action!(trigger, Space, Key::Space);
-        trigger = action!(trigger, Escape, Key::Escape);
-        trigger = action!(trigger, Tab, Key::Tab);
         let mut root = div()
             .relative()
             .when(!look.fit, |d| d.w_full())
-            .child(trigger.a11y());
+            .key_context(CONTEXT)
+            .on_key_down(
+                cx.listener(move |view, e: &KeyDownEvent, window, cx| typed(view, e, window, cx)),
+            );
+        root = action!(root, Up, Key::Up);
+        root = action!(root, Down, Key::Down);
+        root = action!(root, AltUp, Key::AltUp);
+        root = action!(root, AltDown, Key::AltDown);
+        root = action!(root, F4, Key::F4);
+        root = action!(root, Home, Key::Home);
+        root = action!(root, End, Key::End);
+        root = action!(root, PageUp, Key::PageUp);
+        root = action!(root, PageDown, Key::PageDown);
+        root = action!(root, Enter, Key::Enter);
+        root = action!(root, Space, Key::Space);
+        root = action!(root, Escape, Key::Escape);
+        root = action!(root, Tab, Key::Tab);
+        root = root.child(trigger.a11y());
         if open {
             root = root.child(self.list(ids, options, selected, look, &c, &on_answer, cx));
         }
@@ -581,79 +608,120 @@ impl PageSelect {
             (active, again)
         };
         let panel_2 = h(c.panel_2);
-        let sel = ids.list.to_string();
-        let mut list = div()
-            .id(ElementId::Name(ids.list.clone()))
-            .debug_selector(move || sel.clone())
-            .role(Role::ListBox)
-            .when_some(self.spec.label.clone(), |d, l| d.aria_label(l))
-            .track_scroll(&self.scroll)
-            .occlude()
-            .min_w(px(look.list_min_width))
-            .overflow_y_scroll()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(h(c.border))
-            .bg(h(c.panel))
-            .shadow_2xl()
-            .py(px(LIST_PAD_Y))
-            .text_size(px(look.text_size))
-            .when(look.mono, |d| d.font_family(fonts::MONO));
-        let count = options.len();
-        for (i, label) in options.iter().enumerate() {
-            let hover = self.state.clone();
-            let click = (self.state.clone(), on_answer.clone(), self.focus.clone());
-            list = list.child(
-                hit(&SharedString::from(self.spec.option_id(i)))
-                    // An option of the popup, never a tab stop; the trigger
-                    // keeps the focus.
-                    .pressable(Role::ListBoxOption, label.clone(), c.accent)
-                    .tab_stop(false)
-                    .aria_selected(i == active)
-                    .aria_position_in_set(i + 1)
-                    .aria_size_of_set(count)
-                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-                    .px(px(look.pad_x))
-                    .py(px(4.))
-                    .cursor_pointer()
-                    .when(i == active, |d| d.bg(panel_2))
-                    .when(Some(i) == selected, |d| d.text_color(h(c.accent)))
-                    .child(label.clone())
-                    .on_mouse_move(cx.listener(move |_, _, _, cx| {
-                        let mut s = hover.borrow_mut();
-                        if s.core.active != i {
-                            s.core.active = i;
-                            // The mouse moved it: no scrolling to it.
-                            s.scrolled_to = Some(i);
-                            cx.notify();
-                        }
-                    }))
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        let (state, on_answer, focus) = &click;
-                        let answer = {
-                            let s = state.borrow();
-                            s.core.pick(i, s.selected, &s.labels)
-                        };
-                        window.focus(focus, cx);
-                        on_answer(view, answer, window, cx);
-                    }))
-                    .a11y(),
-            );
-        }
-        let out = (self.state.clone(), on_answer.clone());
-        let list = list.on_mouse_down_out(cx.listener(move |view, _, window, cx| {
-            let (state, on_answer) = &out;
-            {
-                let mut s = state.borrow_mut();
-                if !s.open {
-                    return;
-                }
-                s.pressed_out = true;
-            }
-            on_answer(view, Answer::Close, window, cx);
-        }));
+        let c = *c;
+        let list_id = ids.list.clone();
+        let list_label = self.spec.label.clone();
+        let options: Vec<(SharedString, SharedString)> = options
+            .iter()
+            .enumerate()
+            .map(|(i, label)| (SharedString::from(self.spec.option_id(i)), label.clone()))
+            .collect();
+        let scroll = self.scroll.clone();
+        let trigger_focus = self.focus.clone();
+        let list_focus = self.list_focus.clone();
+        let state = self.state.clone();
+        let on_answer = on_answer.clone();
+        let entity = cx.entity().downgrade();
         deferred(
-            place::placed(list.a11y(), px(look.list_max_height), px(LIST_GAP)).next_frame(again),
+            place::placed_with(
+                move |window, cx| {
+                    if trigger_focus.is_focused(window) {
+                        window.focus(&list_focus, cx);
+                    }
+                    let list_focused = list_focus.is_focused(window);
+                    let sel = list_id.to_string();
+                    let mut list = div()
+                        .id(ElementId::Name(list_id))
+                        .debug_selector(move || sel.clone())
+                        .role(Role::ListBox)
+                        .when_some(list_label, |d, l| d.aria_label(l))
+                        .track_focus(&list_focus)
+                        .track_scroll(&scroll)
+                        .occlude()
+                        .min_w(px(look.list_min_width))
+                        .overflow_y_scroll()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .bg(h(c.panel))
+                        .shadow_2xl()
+                        .py(px(LIST_PAD_Y))
+                        .text_size(px(look.text_size))
+                        .when(look.mono, |d| d.font_family(fonts::MONO));
+                    let count = options.len();
+                    for (i, (opt_id, label)) in options.into_iter().enumerate() {
+                        let hover = state.clone();
+                        let hover_entity = entity.clone();
+                        let click = (
+                            state.clone(),
+                            on_answer.clone(),
+                            trigger_focus.clone(),
+                            entity.clone(),
+                        );
+                        list = list.child(
+                            hit(&opt_id)
+                                // An option of the popup, never a tab stop; the open
+                                // list holds focus as its ancestor for
+                                // `aria_active_descendant`.
+                                .pressable(Role::ListBoxOption, label.clone(), c.accent)
+                                .tab_stop(false)
+                                .aria_selected(i == active)
+                                .aria_position_in_set(i + 1)
+                                .aria_size_of_set(count)
+                                .when(i == active && list_focused, |d| d.aria_active_descendant())
+                                .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                    window.prevent_default()
+                                })
+                                .px(px(look.pad_x))
+                                .py(px(4.))
+                                .cursor_pointer()
+                                .when(i == active, |d| d.bg(panel_2))
+                                .when(Some(i) == selected, |d| d.text_color(h(c.accent)))
+                                .child(label)
+                                .on_mouse_move(move |_, _, cx| {
+                                    let mut s = hover.borrow_mut();
+                                    if s.core.active != i {
+                                        s.core.active = i;
+                                        // The mouse moved it: no scrolling to it.
+                                        s.scrolled_to = Some(i);
+                                        drop(s);
+                                        hover_entity.update(cx, |_, cx| cx.notify()).ok();
+                                    }
+                                })
+                                .on_click(move |_, window, cx| {
+                                    let (state, on_answer, focus, entity) = &click;
+                                    let answer = {
+                                        let s = state.borrow();
+                                        s.core.pick(i, s.selected, &s.labels)
+                                    };
+                                    window.focus(focus, cx);
+                                    entity
+                                        .update(cx, |view, cx| on_answer(view, answer, window, cx))
+                                        .ok();
+                                })
+                                .a11y(),
+                        );
+                    }
+                    let out = (state, on_answer, entity);
+                    list.on_mouse_down_out(move |_, window, cx| {
+                        let (state, on_answer, entity) = &out;
+                        {
+                            let mut s = state.borrow_mut();
+                            if !s.open {
+                                return;
+                            }
+                            s.pressed_out = true;
+                        }
+                        entity
+                            .update(cx, |view, cx| on_answer(view, Answer::Close, window, cx))
+                            .ok();
+                    })
+                    .a11y()
+                },
+                px(look.list_max_height),
+                px(LIST_GAP),
+            )
+            .next_frame(again),
         )
         .with_priority(look.priority)
         .into_any_element()
@@ -698,6 +766,7 @@ fn printable(e: &KeyDownEvent) -> Option<char> {
 }
 
 /// The palette colours the select uses.
+#[derive(Clone, Copy)]
 struct Colors {
     panel: Rgba,
     panel_2: Rgba,

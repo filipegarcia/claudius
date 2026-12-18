@@ -484,3 +484,59 @@ fn tab_laps_the_composer_s_ring_both_ways_through_its_fields() {
     assert_eq!(kinds(&forth), ["control", "control", "password"]);
     assert_mirrored(&forth, &back);
 }
+
+/// U03f: the sudo password input paints `focus:border-[var(--accent)]` while
+/// focused and enabled, and falls back to `--border` when unfocused or
+/// disabled (`PromptInput.tsx:2554`).
+#[test]
+fn sudo_input_border_tracks_focus_and_disabled_state() {
+    let mut app = app();
+    let t = Held::new();
+    let (view, mut cx) = open(&mut app, t.clone());
+    let cx = &mut cx;
+
+    let tokens = claudius_theme::Theme::of(ThemeName::Dark).palette;
+    let accent = claudius_gpui_theme::hsla(tokens.accent);
+    let border = claudius_gpui_theme::hsla(tokens.border);
+    let current = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| view.read(cx).sudo_input_border(window, cx))
+    };
+
+    // Opens with focus on the password field -> accent border.
+    send(cx, "!sudo whoami");
+    assert!(drawn(cx, "composer-sudo-input"));
+    assert_eq!(at(&view, cx), "password");
+    assert_eq!(current(cx), accent);
+
+    // Tab moves focus to Cancel -> border returns to `--border`.
+    keys(cx, "tab");
+    assert_eq!(at(&view, cx), "control");
+    assert_eq!(current(cx), border);
+
+    // Shift-Tab returns focus to the password field -> back to `--accent`.
+    keys(cx, "shift-tab");
+    assert_eq!(at(&view, cx), "password");
+    assert_eq!(current(cx), accent);
+
+    // Close, start a background `!` command (`running = true`), and reopen.
+    click(cx, "composer-sudo-cancel");
+    view.update_in(cx, |v, window, cx| {
+        v.inject("!sleep 30", window, cx);
+        v.submit(window, cx);
+    });
+    settle(cx);
+    view.update_in(cx, |v, window, cx| {
+        v.inject("!sudo whoami", window, cx);
+        v.submit(window, cx);
+    });
+    settle(cx);
+    assert!(drawn(cx, "composer-sudo-input"));
+    // Disabled while running -> `--border`, even when Tab lands on it.
+    assert_eq!(current(cx), border);
+    keys(cx, "tab");
+    assert_eq!(at(&view, cx), "password");
+    assert_eq!(current(cx), border);
+
+    t.finish_bash();
+    settle(cx);
+}

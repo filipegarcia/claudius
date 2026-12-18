@@ -109,13 +109,15 @@ pub fn layout_cap(
     max.min(above.max(below))
 }
 
+type ListBuilder<E> = Box<dyn FnOnce(&mut Window, &mut App) -> E>;
+
 /// The open list, placed for the trigger by [`place`] each frame. Its own
 /// box fills the select's (`relative`) root, which is the trigger's box; in
 /// prepaint it gives the list the trigger's width and a max height of
 /// [`layout_cap`], lays it out as its own root and prepaints it at
 /// [`place`]'s origin. Drawn inside a `deferred`, over the page.
 pub struct Placed<E> {
-    list: Option<E>,
+    list: Option<ListBuilder<E>>,
     max_height: Pixels,
     gap: Pixels,
     next_frame: bool,
@@ -138,8 +140,22 @@ pub fn placed<E>(list: E, max_height: Pixels, gap: Pixels) -> Placed<E>
 where
     E: Styled + IntoElement + 'static,
 {
+    placed_with(move |_, _| list, max_height, gap)
+}
+
+/// Like [`placed`], building the list in `prepaint` with access to `Window`
+/// and `App` (e.g. to check whether the list's focus handle is focused before
+/// setting `aria_active_descendant`).
+pub fn placed_with<E>(
+    list: impl FnOnce(&mut Window, &mut App) -> E + 'static,
+    max_height: Pixels,
+    gap: Pixels,
+) -> Placed<E>
+where
+    E: Styled + IntoElement + 'static,
+{
     Placed {
-        list: Some(list),
+        list: Some(Box::new(list)),
         max_height,
         gap,
         next_frame: false,
@@ -187,9 +203,10 @@ where
         window: &mut Window,
         cx: &mut App,
     ) {
-        let Some(list) = self.list.take() else {
+        let Some(build) = self.list.take() else {
             return;
         };
+        let list = build(window, cx);
         let viewport = window.viewport_size();
         let cap = layout_cap(trigger, viewport, self.gap, self.max_height);
         let mut list = list.w(trigger.size.width).max_h(cap).into_any_element();

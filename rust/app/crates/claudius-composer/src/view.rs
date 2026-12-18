@@ -520,11 +520,15 @@ impl ComposerView {
                 this.on_editor_change(window, cx);
             }
         });
-        let on_sudo = cx.subscribe_in(&sudo, window, |this, _, ev: &InputEvent, window, cx| {
-            if let InputEvent::PressEnter { .. } = ev {
-                this.submit_sudo(window, cx);
-            }
-        });
+        let on_sudo = cx.subscribe_in(
+            &sudo,
+            window,
+            |this, _, ev: &InputEvent, window, cx| match ev {
+                InputEvent::PressEnter { .. } => this.submit_sudo(window, cx),
+                InputEvent::Focus | InputEvent::Blur => cx.notify(),
+                _ => {}
+            },
+        );
         let focus = editor.read(cx).focus_handle(cx);
         let weak = cx.entity().downgrade();
         let intercept = cx.intercept_keystrokes(move |ev, window, cx| {
@@ -661,6 +665,16 @@ impl ComposerView {
     /// The sudo modal's password field.
     pub fn sudo_input(&self) -> &Entity<InputState> {
         &self.sudo
+    }
+
+    /// The sudo password field's current border colour: `--accent` when the
+    /// field is focused and enabled (`focus:border-[var(--accent)]`,
+    /// PromptInput.tsx:2554), else `--border`.
+    pub fn sudo_input_border(&self, window: &Window, cx: &App) -> Hsla {
+        let c = self.colors();
+        let focused =
+            !self.model.bash_running() && self.sudo.read(cx).focus_handle(cx).is_focused(window);
+        sudo_input_border_color(&c, focused)
     }
 
     /// The sudo card's own focus: its Tab trap's container (U22g4).
@@ -2243,11 +2257,25 @@ impl ComposerView {
                     .text_color(h(c.foreground))
                     .child(cmd),
             )
-            // Named by its placeholder, as the TS's `<input>` is.
+            // Named by its placeholder, as the TS's `<input>` is
+            // (`focus:border-[var(--accent)]`, PromptInput.tsx:2554).
             .child(
-                Input::new(&self.sudo)
-                    .aria_label(SUDO_FIELD_LABEL)
-                    .disabled(running),
+                sudo_input_frame(
+                    c,
+                    self.sudo.read(cx).focus_handle(cx).is_focused(window),
+                    running,
+                )
+                .child(
+                    Input::new(&self.sudo)
+                        .appearance(false)
+                        .px(px(8.))
+                        .py(px(6.))
+                        .font_family(fonts::MONO)
+                        .text_size(px(14.))
+                        .text_color(h(c.foreground))
+                        .aria_label(SUDO_FIELD_LABEL)
+                        .disabled(running),
+                ),
             )
             .child(
                 div()
@@ -3257,5 +3285,53 @@ impl ComposerView {
 impl gpui_kit::Focusable for ComposerView {
     fn focus_handle(&self, cx: &gpui_kit::App) -> FocusHandle {
         self.editor.read(cx).focus_handle(cx)
+    }
+}
+
+fn sudo_input_border_color(c: &Colors, focused: bool) -> Hsla {
+    if focused { h(c.accent) } else { h(c.border) }
+}
+
+/// The sudo password field's frame (`PromptInput.tsx:2554`):
+/// `rounded-md border border-[var(--border)] bg-[var(--panel-2)]
+/// focus:border-[var(--accent)] focus:outline-none disabled:opacity-60`.
+fn sudo_input_frame(c: &Colors, focused: bool, running: bool) -> Div {
+    div()
+        .debug_selector(|| "composer-sudo-input".into())
+        .w_full()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(sudo_input_border_color(c, focused && !running))
+        .bg(h(c.panel_2))
+        .when(running, |d| d.opacity(0.6))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sudo_input_frame_switches_border_to_accent_when_focused() {
+        let p = Tokens::of(ThemeName::Dark).palette;
+        let c = Colors {
+            foreground: p.foreground,
+            panel: p.panel,
+            panel_2: p.panel_2,
+            border: p.border,
+            muted: p.muted,
+            accent: p.accent,
+        };
+        let unfocused = sudo_input_frame(&c, false, false).style().clone();
+        assert_eq!(unfocused.border_color, Some(h(c.border)));
+        assert_eq!(unfocused.opacity, None);
+
+        let focused = sudo_input_frame(&c, true, false).style().clone();
+        assert_eq!(focused.border_color, Some(h(c.accent)));
+        assert_eq!(focused.opacity, None);
+
+        // Disabled (`running`) stays `--border` and dims to 0.6 even if focused.
+        let disabled = sudo_input_frame(&c, true, true).style().clone();
+        assert_eq!(disabled.border_color, Some(h(c.border)));
+        assert_eq!(disabled.opacity, Some(0.6));
     }
 }
