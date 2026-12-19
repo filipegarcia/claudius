@@ -191,6 +191,19 @@ impl Ids {
     }
 }
 
+/// Default `deferred` priority for an open select's popup list (U21c2w1).
+///
+/// Over `TITLE_BAR_PRIORITY` (99) and under `QUIT_HUD_PRIORITY` (200), matching
+/// the other stand-ins for what Chromium draws over the page (`POPUP_PRIORITY`
+/// for context menus, `SHIELD_PRIORITY` for pointer capture): a native
+/// `<select>` popup is its own window over the page and its `TitleBar`. It also
+/// keeps paint order consistent with hit-testing when a select is opened inside
+/// a deferred layer (such as a `claudius-dialog` at priority 2): GPUI prepaints
+/// round-2 deferred draws after every round-1 draw (including priority 99), so
+/// a priority below 99 would paint under the title bar while still taking clicks
+/// in `y < 32`.
+pub const DEFAULT_PRIORITY: usize = 100;
+
 /// The few ways the pages' selects look different.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
@@ -207,7 +220,8 @@ pub struct Look {
     pub list_min_width: f32,
     /// The list's height before it scrolls.
     pub list_max_height: f32,
-    /// The list is drawn `deferred` at this priority.
+    /// The list is drawn `deferred` at this priority (default
+    /// [`DEFAULT_PRIORITY`]).
     pub priority: usize,
     /// The trigger's and the options' text size (`text-xs`: 12;
     /// `text-[11px]`: 11).
@@ -232,7 +246,7 @@ impl Default for Look {
             height: None,
             list_min_width: 160.,
             list_max_height: 280.,
-            priority: 1,
+            priority: DEFAULT_PRIORITY,
             text_size: 12.,
             on_panel: false,
             focus_accent: false,

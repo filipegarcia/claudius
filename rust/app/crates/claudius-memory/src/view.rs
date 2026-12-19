@@ -68,9 +68,10 @@
 //! into its file list or its file's pane, as a browser scrolls those
 //! `overflow-y-auto` boxes (U22k2d1). The resolved view, an unparsed
 //! file's raw `<pre>` (which scrolls a long file on its own under its
-//! notice, U22k2d1a) and a file's pane (MEMORY.md's) hold no control: each
-//! is a Tab stop while it overflows, whose keys scroll it, as Chromium's
-//! keyboard-focusable scrollers (U22k2d1b).
+//! notice, U22k2d1a), a file's pane (MEMORY.md's), and the sideways
+//! `<pre>`s inside MEMORY.md and the resolved segments (U22k2d1l) hold no
+//! control: each is a Tab stop while it overflows, whose keys scroll it, as
+//! Chromium's keyboard-focusable scrollers (U22k2d1b).
 
 mod compact;
 
@@ -1678,10 +1679,16 @@ impl MemoryScreen {
                                 }),
                         );
                     }
-                    item = item.child(segment_pre(
-                        format!("claudemd-segment-{}-{i}", s.scope.as_str()),
-                        seg.content.clone(),
-                    ));
+                    item = item.child(
+                        segment_pre(
+                            format!("claudemd-segment-{}-{i}", s.scope.as_str()),
+                            seg.content.clone(),
+                        )
+                        // page.tsx:245 `overflow-x-auto`: Chromium's
+                        // keyboard scroller (U22k2d1l).
+                        .a11y()
+                        .keyboard_scroll(self.theme),
+                    );
                     block = block.child(item);
                 }
             }
@@ -2033,7 +2040,13 @@ impl MemoryScreen {
         };
         if section == Section::Auto && active == MEMORY_INDEX {
             return pane
-                .child(pre_text("auto-index".into(), content.clone(), c))
+                .child(
+                    pre_text("auto-index".into(), content.clone(), c)
+                        // page.tsx:366 `overflow-x-auto`: Chromium's
+                        // keyboard scroller (U22k2d1l).
+                        .a11y()
+                        .keyboard_scroll(self.theme),
+                )
                 .into_any_element();
         }
         match f.edit.as_ref() {

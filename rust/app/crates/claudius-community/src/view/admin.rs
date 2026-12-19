@@ -329,7 +329,6 @@ impl CommunityScreen {
             pad_y: 4.,
             height: Some(SELECT_HEIGHT),
             list_min_width: 120.,
-            priority: 2,
             ..select::Look::default()
         };
         let room_spec = select::Spec::new(

@@ -994,6 +994,12 @@ impl Ui {
         f32::from(self.bounds(selector).top() - self.bounds(area).top())
     }
 
+    /// How far to the right of `area`'s left edge what `selector` draws
+    /// starts: less as `area` scrolls right.
+    fn right_of(&mut self, area: &str, selector: &str) -> f32 {
+        f32::from(self.bounds(selector).left() - self.bounds(area).left())
+    }
+
     /// Tab from the row of `name` (focused) past the rows after it in its
     /// list: onto what follows the list.
     fn tab_past_rows(&mut self, section: Section, name: &str) {
@@ -1092,6 +1098,7 @@ fn tab_reaches_a_long_memory_md_s_pane_and_its_keys_scroll_it() {
     let mut ui = open(&mut app, data);
     ui.click("auto-row-MEMORY.md");
     ui.keyboard_scroller("auto-detail");
+    ui.no_stop("auto-index");
 
     ui.tab_past_rows(Section::Auto, "MEMORY.md");
     let pane = ui.focused();
@@ -1133,6 +1140,7 @@ fn tab_reaches_a_long_resolved_view_and_its_keys_scroll_it() {
     let mut ui = open(&mut app, data);
     ui.click("claudemd-resolved-toggle");
     ui.keyboard_scroller("claudemd-resolved");
+    ui.no_stop("claudemd-segment-user-0");
 
     ui.tab(1);
     let view = ui.focused();
@@ -1148,4 +1156,103 @@ fn tab_reaches_a_long_resolved_view_and_its_keys_scroll_it() {
     ui.press("home");
     assert_eq!(ui.below(area, head), 0.);
     assert_eq!(ui.focused(), view);
+}
+
+/// A long path with no break opportunity in it, overflowing a `<pre>`
+/// sideways (U22k2d1l).
+fn long_path() -> String {
+    format!(
+        "/Users/me/projects/claudius/{}index.js",
+        "node_modules/some_package/dist/".repeat(6)
+    )
+}
+
+/// page.tsx:366: MEMORY.md's `<pre className="overflow-x-auto …">` becomes
+/// the Tab stop once a long path overflows it sideways, and the pane around
+/// it is then none (U22k2d1l); ArrowRight / ArrowLeft scroll it sideways,
+/// and vertical keys chain to the pane around it.
+#[test]
+fn tab_reaches_a_sideways_memory_md_pre_and_its_keys_scroll_it() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let mut text = format!("{}\n", long_path());
+    for i in 1..=80 {
+        text.push_str(&format!("Line {i} of MEMORY.md.\n"));
+    }
+    data.put_file(Kind::Auto, "MEMORY.md", &text, 1.0);
+    let mut ui = open(&mut app, data);
+    ui.click("auto-row-MEMORY.md");
+    ui.keyboard_scroller("auto-index");
+    ui.no_stop("auto-detail");
+
+    ui.tab_past_rows(Section::Auto, "MEMORY.md");
+    let pre = ui.focused();
+    let (area, text) = ("auto-index", "auto-index-text");
+    // `p-3`.
+    assert_eq!(ui.right_of(area, text), 12.);
+    ui.press("right");
+    assert_eq!(ui.right_of(area, text), 12. - 40.);
+    ui.press("right");
+    assert_eq!(ui.right_of(area, text), 12. - 80.);
+    ui.press("left");
+    assert_eq!(ui.right_of(area, text), 12. - 40.);
+    ui.press("left");
+    assert_eq!(ui.right_of(area, text), 12.);
+    // Vertical keys chain to the surrounding pane.
+    assert_eq!(ui.below("auto-detail", area), 0.);
+    ui.press("down");
+    assert_eq!(ui.below("auto-detail", area), -40.);
+    ui.press("home");
+    assert_eq!(ui.below("auto-detail", area), 0.);
+    assert_eq!(ui.focused(), pre, "the keys leave the focus on it");
+
+    // Shift-Tab goes back to the list, Tab comes back to it.
+    ui.keys("shift-tab");
+    assert_ne!(ui.focused(), pre);
+    ui.tab(1);
+    assert_eq!(ui.focused(), pre);
+}
+
+/// page.tsx:245: a resolved CLAUDE.md segment's `<pre className="overflow-x-auto
+/// …">` becomes the Tab stop once a long path overflows it sideways, and the
+/// resolved view around it is then none (U22k2d1l); ArrowRight / ArrowLeft
+/// scroll it sideways, and vertical keys chain to the resolved view.
+#[test]
+fn tab_reaches_a_sideways_resolved_segment_pre_and_its_keys_scroll_it() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let mut scopes = data.scopes();
+    let mut long = format!("{}\n", long_path());
+    for i in 1..=80 {
+        long.push_str(&format!("Rule {i}.\n"));
+    }
+    scopes[0] = present(Scope::User, &long);
+    data.set_scopes(scopes);
+    let mut ui = open(&mut app, data);
+    ui.click("claudemd-resolved-toggle");
+    ui.keyboard_scroller("claudemd-segment-user-0");
+    ui.no_stop("claudemd-resolved");
+    ui.no_stop("claudemd-segment-project-0");
+
+    ui.tab(1);
+    let seg = ui.focused();
+    let (area, text) = ("claudemd-segment-user-0", "claudemd-segment-user-0-text");
+    // `px-3`.
+    assert_eq!(ui.right_of(area, text), 12.);
+    ui.press("right");
+    assert_eq!(ui.right_of(area, text), 12. - 40.);
+    ui.press("right");
+    assert_eq!(ui.right_of(area, text), 12. - 80.);
+    ui.press("left");
+    assert_eq!(ui.right_of(area, text), 12. - 40.);
+    ui.press("left");
+    assert_eq!(ui.right_of(area, text), 12.);
+    // Vertical keys chain to the resolved view.
+    let head = "claudemd-resolved-head-user";
+    assert_eq!(ui.below("claudemd-resolved", head), 0.);
+    ui.press("down");
+    assert_eq!(ui.below("claudemd-resolved", head), -40.);
+    ui.press("home");
+    assert_eq!(ui.below("claudemd-resolved", head), 0.);
+    assert_eq!(ui.focused(), seg, "the keys leave the focus on it");
 }

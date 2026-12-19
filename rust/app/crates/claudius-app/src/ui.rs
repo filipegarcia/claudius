@@ -257,8 +257,9 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
 /// the quit warning's `z-[200]` (`QUIT_HUD_PRIORITY`), and one under 100,
 /// where the stand-ins for what Chromium draws over the page sit: the
 /// context menu off macOS (gpui-base's `POPUP_PRIORITY`; an `NSMenu` on
-/// macOS) and the Git page's pointer-capture shield. GPUI's tooltips are
-/// over every layer.
+/// macOS), the `<select>` popup (`claudius_select::DEFAULT_PRIORITY`), and
+/// the Git page's pointer-capture shield. GPUI's tooltips are over every
+/// layer.
 pub(crate) const TITLE_BAR_PRIORITY: usize = 99;
 
 /// Whether one of the browser's own dialogs is up over the whole window:
