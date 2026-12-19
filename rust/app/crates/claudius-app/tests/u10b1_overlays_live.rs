@@ -4,8 +4,10 @@
 //! (and the week's used skills) for the live session, `/skills` lists the
 //! session's skills with their costs and a toggle writes `skillOverrides`
 //! into the workspace's `.claude/settings.json`, and `/diff` lists a temp
-//! git repo's changes and shows a file's diff. macOS (the CoreText text
-//! system). One test: one world per process.
+//! git repo's changes and shows a file's diff; once another client deletes
+//! the workspace under its chat, `/diff` asks the route's workspace and
+//! shows the server's 404 (U21p6i13). macOS (the CoreText text system).
+//! One test: one world per process.
 
 #![cfg(target_os = "macos")]
 
@@ -311,5 +313,42 @@ fn the_overlays_run_over_the_in_process_engine() {
         cx.read(|cx| shell.read(cx).overlay_kind()),
         None::<OverlayKind>
     );
+
+    // ── another client makes a second workspace, selects it and deletes
+    // this one while its chat is up: the chat stays (U21p6i8), and `/diff`
+    // asks the route's workspace (`workspaceId={activeWorkspaceId}`,
+    // ChatSurface.tsx:3039, U21p6i13), whose routes answer 404: the
+    // server's error in red (DiffOverlay.tsx:104-105, :209-210), not the
+    // store's workspace's changes
+    let other_dir = w.root.path().join("projects").join("other");
+    std::fs::create_dir_all(&other_dir).unwrap();
+    let other = claudius_core::workspaces::create(claudius_core::workspaces::NewWorkspace {
+        name: "Other".into(),
+        root_path: other_dir.canonicalize().unwrap().display().to_string(),
+        icon: None,
+        defaults: None,
+    })
+    .unwrap();
+    assert!(claudius_core::workspaces::delete(&ws.id).unwrap());
+    futures::executor::block_on(w.data.select_workspace(&other.id)).unwrap();
+    wait(cx, &shell, "the list without the deleted one", |s, _| {
+        let l = s.state().workspaces();
+        (l.len() == 1 && l[0].id == other.id).then_some(())
+    });
+    cx.read(|cx| {
+        let s = shell.read(cx);
+        assert_eq!(s.state().active_workspace().unwrap().id, other.id);
+        assert_eq!(s.state().route().workspace(), Some(ws.id.as_str()));
+        assert!(s.state().on_chat());
+        assert_eq!(s.live_chat().unwrap().workspace_id(), ws.id);
+    });
+    open(cx, &shell, "diff");
+    let m = wait(cx, &shell, "the diff's answer", |s, cx| {
+        let m = s.diff_overlay()?.read(cx).model().clone();
+        (!m.loading_status).then_some(m)
+    });
+    assert_eq!(m.workspace_id.as_deref(), Some(ws.id.as_str()));
+    assert_eq!(m.body(), Body::Error("workspace not found".into()));
+    assert!(m.rows().is_empty());
     w.shutdown();
 }

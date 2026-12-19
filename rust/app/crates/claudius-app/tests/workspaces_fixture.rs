@@ -20,7 +20,10 @@
 //!   nothing, and mounts no page, until the guard's 404 replaces it with
 //!   `/` (U21p6i3), and another client's delete of the open workspace
 //!   keeps its page (U21p6i6) and its chat whole: its strip, status line
-//!   and composer (U21p6i8).
+//!   and composer (U21p6i8), and, there or when another client's select
+//!   moves the store's workspace under the chat (U21p6i10), the
+//!   notification center reads the chat's session and strip (U21p6i12)
+//!   and `/diff` the route's workspace (U21p6i13).
 //!
 //! macOS (the CoreText text system) for the shell half.
 
@@ -2168,5 +2171,191 @@ mod shell {
         ] {
             assert!(drawn(cx, sel), "{sel}");
         }
+    }
+
+    /// How the store's workspace leaves the chat route's (U21p6i12).
+    #[derive(Clone, Copy, Debug)]
+    enum StoreLeaves {
+        /// Another client deletes the chat's workspace: the guard keeps it
+        /// (U21p6i6, U21p6i8).
+        Delete,
+        /// Another client selects another workspace: the list's next read
+        /// moves the selection under the chat (U21p6i10).
+        Select,
+    }
+
+    /// The notification center's session on screen while the store's
+    /// workspace (`activeId`) is another one than the chat route's
+    /// (U21p6i12). The TS reads the URL's `?session=`, which the route's
+    /// chat binds (NotificationsProvider.tsx:104, :307-308, :535), and
+    /// `ChatSurface` marks its own session and strip's tabs read
+    /// (ChatSurface.tsx:1132-1136, :2366-2389), so here rust-port's, not
+    /// the store's claudius's, whose strip is loaded with its own tab
+    /// active: its rows stay unread while rust-port's chat is on screen,
+    /// on arrival, at the attention's regain and when `activeId` moves,
+    /// and rust-port's tab click, re-click and close read rust-port's
+    /// sessions. `markSessionRead` reads `activeId` (:463-465), so they
+    /// are read in claudius (two workspaces over one root share their
+    /// rows' database, notification-bus.ts:593-600), and rust-port's own
+    /// rows aren't (the TS's cheap exit). Going to claudius's chat closes
+    /// no tab of rust-port's. `/diff` asks the route's workspace too
+    /// (`workspaceId={activeWorkspaceId}`, ChatSurface.tsx:3039, U21p6i13).
+    fn the_center_reads_the_chat_on_screen(how: StoreLeaves) {
+        use claudius_notifications::fixture::{Call, FixtureNotificationsData, row};
+
+        /// claudius's tab on screen in its own chat.
+        const SHOWN: &str = "3e9a7c41-0b2d-4e8f-8c6a-1d2e3f405162";
+        /// rust-port's tabs.
+        const ACTIVE: &str = "a4c3e2f1-8b7a-4d6c-9e5f-3a2b1c0d9e8f";
+        const CLIPPY: &str = "c6e5d4f3-2a1b-4c0d-8e9f-7a6b5c4d3e2f";
+        const NO_ROW: &str = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
+        let idle = |id: &str, ws: &str, session: &str| {
+            row(
+                id,
+                ws,
+                Some(session),
+                "session_idle",
+                "Claude finished a turn",
+                None,
+                NOW,
+            )
+        };
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        cx.update(|window, _| window.activate_window());
+        // claudius's chat loads its strip, then rust-port's tile.
+        assert_eq!(route(cx, &shell), Route::chat(W1));
+        click(cx, "ws-1");
+        assert_eq!(route(cx, &shell), Route::chat(W2));
+        cx.read(|cx| {
+            let st = shell.read(cx).state();
+            assert_eq!(st.strip(W1).and_then(|s| s.active()), Some(SHOWN));
+            assert_eq!(st.strip(W2).and_then(|s| s.active()), Some(ACTIVE));
+        });
+        let data = FixtureNotificationsData::new(vec![
+            idle("y", W1, SHOWN),
+            idle("x-shown", W1, ACTIVE),
+            idle("x-click", W1, CLIPPY),
+            idle("x-close", W1, NO_ROW),
+            idle("x-own", W2, CLIPPY),
+        ]);
+        shell.update(cx, |s, cx| {
+            s.set_notifications_data(Arc::new(data.clone()), cx)
+        });
+        settle(cx);
+        let unread = |id: &str| data.rows().iter().any(|r| r.id == id && r.unread());
+        let marks = |session: &str| {
+            data.calls()
+                .iter()
+                .filter(|c| {
+                    matches!(c, Call::MarkSession { workspace, session: s }
+                        if workspace == W1 && s == session)
+                })
+                .count()
+        };
+        let tab = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).chat_tab());
+        assert!(unread("x-shown") && unread("y"));
+
+        // ── the store leaves rust-port: its chat stays on screen, and
+        // `markSessionRead`'s new `activeId` runs the chat's effect again
+        // (its deps, :1136), on rust-port's session
+        match how {
+            StoreLeaves::Delete => assert!(now(fixture.workspaces_data().remove(W2))),
+            StoreLeaves::Select => now(fixture.select_workspace(W1)).unwrap(),
+        }
+        settle(cx);
+        assert_eq!(route(cx, &shell), Route::chat(W2));
+        let center = cx
+            .read(|cx| shell.read(cx).notification_center())
+            .expect("the center");
+        cx.read(|cx| {
+            let st = shell.read(cx).state();
+            assert_eq!(st.active_workspace().unwrap().id, W1, "the store's");
+            assert_eq!(st.chat_workspace().unwrap().id, W2, "the route's");
+            let host = center.read(cx).host();
+            assert_eq!(host.active_workspace.as_deref(), Some(W1));
+            assert_eq!(host.active_session.as_deref(), Some(ACTIVE));
+        });
+        assert!(!unread("x-shown"));
+        assert!(unread("y"));
+
+        // ── a click on its tab reads its new session
+        click(cx, "tab-1");
+        assert_eq!(tab(cx).as_deref(), Some(CLIPPY));
+        assert!(!unread("x-click"));
+        assert!(unread("x-own"), "`activeId`'s rows, not the route's");
+
+        // ── a click on the tab on screen reads it again (`onSelect`,
+        // :2366-2373): away from the window, a row the user isn't
+        // attending, then the re-click
+        cx.deactivate_window();
+        settle(cx);
+        data.push(idle("x-reclick", W1, CLIPPY));
+        settle(cx);
+        assert!(unread("x-reclick"), "not attending");
+        click(cx, "tab-1");
+        assert!(!cx.update(|window, _| window.is_window_active()));
+        assert_eq!(tab(cx).as_deref(), Some(CLIPPY));
+        assert!(!unread("x-reclick"));
+
+        // ── claudius's tab isn't read: not at the attention's regain
+        // (:535), nor on a row's arrival (:307-308), where the session on
+        // screen's row is
+        data.push(idle("y-away", W1, SHOWN));
+        cx.update(|window, _| window.activate_window());
+        settle(cx);
+        assert!(unread("y") && unread("y-away"));
+        data.push(idle("y-live", W1, SHOWN));
+        data.push(idle("x-live", W1, CLIPPY));
+        settle(cx);
+        assert!(unread("y-live"), "not the session on screen");
+        assert!(!unread("x-live"), "the session on screen's");
+        assert_eq!(marks(SHOWN), 0);
+
+        // ── `/diff` asks the route's workspace (U21p6i13)
+        cx.update(|window, cx| {
+            shell.update(cx, |s, cx| {
+                assert!(s.open_named_overlay("diff", window, cx))
+            })
+        });
+        settle(cx);
+        let asked = cx.read(|cx| {
+            let v = shell.read(cx).diff_overlay().expect("the diff overlay");
+            v.read(cx).model().workspace_id.clone()
+        });
+        assert_eq!(asked.as_deref(), Some(W2));
+        cx.update(|window, cx| shell.update(cx, |s, cx| s.close_overlay(window, cx)));
+        settle(cx);
+
+        // ── closing its tab reads its session
+        click(cx, "tab-close-2");
+        let strip = cx.read(|cx| shell.read(cx).state().strip(W2).unwrap().tabs().to_vec());
+        assert_eq!(strip, [ACTIVE, CLIPPY]);
+        assert!(!unread("x-close"));
+
+        // ── claudius's chat (its tile): its session on screen is read,
+        // and rust-port's tabs it left aren't closed tabs
+        data.push(idle("x-left", W1, ACTIVE));
+        settle(cx);
+        assert!(unread("x-left"), "not the session on screen");
+        click(cx, "ws-0");
+        assert_eq!(route(cx, &shell), Route::chat(W1));
+        assert_eq!(tab(cx).as_deref(), Some(SHOWN));
+        assert!(marks(SHOWN) > 0);
+        for id in ["y", "y-away", "y-live"] {
+            assert!(!unread(id), "{id}");
+        }
+        assert!(unread("x-left"));
+        assert!(unread("x-own"));
+    }
+
+    #[test]
+    fn the_center_reads_the_chat_another_client_s_delete_keeps() {
+        the_center_reads_the_chat_on_screen(StoreLeaves::Delete);
+    }
+
+    #[test]
+    fn the_center_reads_the_chat_another_client_s_select_leaves() {
+        the_center_reads_the_chat_on_screen(StoreLeaves::Select);
     }
 }

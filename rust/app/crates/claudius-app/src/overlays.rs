@@ -966,7 +966,11 @@ impl Shell {
                 true
             }
             "diff" => {
-                let ws = self.state.active_workspace().map(|w| w.id.clone());
+                // The route's workspace (`workspaceId={activeWorkspaceId}`,
+                // ChatSurface.tsx:390, :3039; U21p6i13), not the store's:
+                // on a workspace another client deleted, its routes' 404
+                // (`workspace not found`, the TS's red status error).
+                let ws = self.state.route().workspace().map(str::to_owned);
                 let token = self.diff_token();
                 let git = sources.map(|s| s.git);
                 self.remember_focus(window, cx);

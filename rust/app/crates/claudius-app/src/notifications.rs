@@ -5,6 +5,13 @@
 //! - It is made on the first frame and told each frame what the page knows
 //!   ([`Host`]): the active workspace, the session on screen (the chat
 //!   route's tab), whether the window is attended (active), the names.
+//! - The session on screen and the strip whose tabs it reads are the chat
+//!   route's ([`crate::state::ShellState::chat_workspace`], U21p6i12): the
+//!   TS reads the URL's `?session=`, which the route's `ChatSurface` binds,
+//!   and `ChatSurface` reads its own strip, where the store's workspace
+//!   (`activeId`) may be another one (another client's delete, U21p6i8, or
+//!   select, U21p6i10). `markSessionRead` still reads the store's
+//!   (`activeId`, NotificationsProvider.tsx:463-465).
 //! - The drawer sits in the chat's right rail, under the plan usage card
 //!   (`BackgroundTasksPanel`'s `data-pane-name="notifications"`).
 //! - The badges read its one state map: the workspace tiles
@@ -43,7 +50,13 @@ use crate::shell::Shell;
 /// What the last frame saw, for the `markSessionRead` triggers.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Seen {
+    /// The store's workspace (`activeId`): `markSessionRead` reads it, so
+    /// `ChatSurface`'s effect runs again when it moves (its deps,
+    /// ChatSurface.tsx:1136).
     workspace: Option<String>,
+    /// The chat route's workspace, whose strip `session` and `tabs` are
+    /// (U21p6i12).
+    chat: Option<String>,
     session: Option<String>,
     tabs: Vec<String>,
     attending: bool,
@@ -112,11 +125,12 @@ impl Shell {
         }
     }
 
-    /// Whether `session_id` is the tab on screen (`id === session.sessionId`).
+    /// Whether `session_id` is the tab on screen (`id === session.sessionId`):
+    /// the chat route's strip, the one drawn and clicked (U21p6i12).
     pub(crate) fn is_active_tab(&self, session_id: &str) -> bool {
         let state = self.state();
         state
-            .active_workspace()
+            .chat_workspace()
             .and_then(|w| state.strip(&w.id))
             .and_then(|s| s.active())
             == Some(session_id)
@@ -227,7 +241,14 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     };
     let state = shell.state();
     let workspace = state.active_workspace().map(|w| w.id.clone());
-    let strip = workspace.as_deref().and_then(|ws| state.strip(ws));
+    // The session on screen is the chat route's (U21p6i12): the TS reads
+    // the URL's `?session=` (`useActiveSessionId`,
+    // NotificationsProvider.tsx:104), which the route's chat binds
+    // (use-session.ts:5256-5258), and `ChatSurface` marks its own strip's
+    // tabs read (ChatSurface.tsx:1132-1136, :2366-2389), whatever the
+    // store's workspace is.
+    let chat = state.chat_workspace().map(|w| w.id.clone());
+    let strip = chat.as_deref().and_then(|ws| state.strip(ws));
     let session = state
         .on_chat()
         .then(|| strip.and_then(|s| s.active()).map(str::to_owned))
@@ -249,6 +270,7 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     };
     let seen = Seen {
         workspace,
+        chat,
         session,
         tabs,
         attending,
@@ -269,8 +291,9 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
         {
             c.mark_session_read(sid, cx);
         }
-        // A closed tab ("I'm done with this session").
-        if prev.workspace == seen.workspace {
+        // A closed tab ("I'm done with this session"), from the strip on
+        // screen.
+        if prev.chat == seen.chat {
             for id in prev.tabs.iter().filter(|t| !seen.tabs.contains(t)) {
                 c.mark_session_read(id, cx);
             }
