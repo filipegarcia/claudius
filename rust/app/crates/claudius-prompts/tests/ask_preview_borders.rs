@@ -2369,3 +2369,24 @@ fn arc_dash_ends_keep_fractional_ink() {
         assert!((got - want as f32).abs() < 15., "{x},{y}: {got} vs {want}");
     }
 }
+
+/// U08k20b2. The 4:6 diagonal covers 2/3, 1/12, 11/12 and 1/3 of
+/// these pixels. Chromium's solid edge at 2x reads 168, 18, 237, 88.
+/// Its dashed and dotted clips shift the edge slightly (207, 48, 252,
+/// 136). Check coverage at the native miter, independently of that shift.
+#[test]
+fn miter_coverage() {
+    if !metal() {
+        return;
+    }
+    for style in ["solid", "dotted", "dashed"] {
+        let f = frame(&format!(
+            r#"<div style="width:36px;height:40px;box-sizing:border-box;border:6px {style} black;border-left:4px solid transparent"></div>"#
+        ));
+        for (x, y, want) in [(2, 3, 170.), (2, 4, 21.), (3, 4, 234.), (3, 5, 85.)] {
+            let got =
+                ink_of(f.device((X0 * f.scale) as usize + x, (Y0 * f.scale) as usize + y)) * 255.;
+            assert!((got - want).abs() < 2., "{style} {x},{y}: {got} vs {want}");
+        }
+    }
+}

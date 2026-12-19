@@ -945,6 +945,28 @@ fn clip_wedges(wedges: &[[(Pt, Pt); 3]], clips: &[Half]) -> Vec<[(Pt, Pt); 3]> {
         .collect()
 }
 
+/// U08k20b2. Keep the existing miter and ring cuts, then trim the
+/// padded wedges to the ink. In shader coordinates the inside is t >= s².
+/// Eight chords per wedge approximate the rim (128 per circle). Swap
+/// coordinates for clipping so the cuts interpolate screen positions.
+pub(crate) fn dot_ink(wedges: &[[(Pt, Pt); 3]]) -> Vec<[Pt; 3]> {
+    let rim: [Half; 8] = std::array::from_fn(|i| {
+        let a = i as f32 / 8.;
+        let b = a + 0.125;
+        Half {
+            line: ([a, a * a], [b, b * b]),
+            sign: 1.,
+        }
+    });
+    wedges
+        .iter()
+        .flat_map(|w| {
+            let pts = clip_polygon(w.map(|(p, st)| (st, p)).to_vec(), &rim);
+            fan(&pts.into_iter().map(|(_, p)| p).collect::<Vec<_>>())
+        })
+        .collect()
+}
+
 /// A triangle's signed area.
 pub fn area(t: &[Pt; 3]) -> f32 {
     ((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1])) / 2.0
@@ -2101,6 +2123,19 @@ mod tests {
         let e = -1e-6;
         (wa >= e && wb >= e && wc >= e)
             .then(|| std::array::from_fn(|k| sa[k] * wa + sb[k] * wb + sc[k] * wc))
+    }
+
+    #[test]
+    fn clipped_dot_triangles_keep_half_the_disc_without_shader_padding() {
+        let half = Half {
+            line: ([0., 0.], [2., 3.]),
+            sign: 1.,
+        };
+        let wedges = clip_wedges(&dot_wedges([0., 0.], 6., DOT_PAD), &[half]);
+        let tiles = dot_ink(&wedges);
+        assert!(tiles.iter().flatten().all(|p| half.eval(*p) >= -1e-5));
+        let ink: f32 = tiles.iter().map(|t| area(t).abs()).sum();
+        assert!((ink - 4.5 * std::f32::consts::PI).abs() < 0.01, "{ink}");
     }
 
     /// The area of a dot's wedges, whole or cut, inside its rim: where

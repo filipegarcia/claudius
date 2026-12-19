@@ -55,10 +55,15 @@ pub const SUBPIXEL_VARIANTS_Y: u8 = 1;
 // Leave enough room below the underline for its stroke while keeping it below the baseline.
 const UNDERLINE_DESCENT_OFFSET_FACTOR: f32 = 0.618;
 
+// Claudius U13f9: Chromium rounds the metrics in CSS pixels before
+// distributing the leading. An odd amount of leading still splits evenly.
+fn line_baseline(line_height: Pixels, ascent: Pixels, descent: Pixels) -> Pixels {
+    (line_height + ascent.round() - descent.round()) / 2.
+}
+
 /// Returns the vertical offset used to paint an underline within a line.
 pub fn underline_y_offset(line_height: Pixels, ascent: Pixels, descent: Pixels) -> Pixels {
-    let padding_top = (line_height - ascent - descent) / 2.;
-    padding_top + ascent + descent * UNDERLINE_DESCENT_OFFSET_FACTOR
+    line_baseline(line_height, ascent, descent) + descent * UNDERLINE_DESCENT_OFFSET_FACTOR
 }
 
 const MAX_REPORTED_MISSING_GLYPHS: usize = 1024;
@@ -493,8 +498,8 @@ impl TextSystem {
     ) -> Pixels {
         let ascent = self.ascent(font_id, font_size);
         let descent = self.descent(font_id, font_size);
-        let padding_top = (line_height - ascent - descent) / 2.;
-        padding_top + ascent
+        // Font metrics can have a negative descent. LineLayout uses its magnitude.
+        line_baseline(line_height, ascent, descent.abs())
     }
 
     fn read_metrics<T>(&self, font_id: FontId, read: impl FnOnce(&FontMetrics) -> T) -> T {

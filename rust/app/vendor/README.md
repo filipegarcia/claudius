@@ -179,6 +179,12 @@ GPUI's rules. The plain `StyledText` checks in
 `crates/claudius-gpui-theme/tests/clamp_view.rs` compare both a soft break
 and trailing spaces at the end of the paragraph with Chromium.
 
+U13f9 rounds ascent and descent to logical pixels before centering the
+line, matching Chromium. Glyphs, underlines and the baseline query use
+the same calculation. The CoreText regression in
+`crates/claudius-gpui-theme/tests/fonts.rs` checks Geist at 12 px with
+both even and odd leading.
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.
@@ -187,4 +193,4 @@ To refresh, copy the published library's `src/`, `resources/`, `build.rs`,
 manifest's example and test targets. Apply `gpui-pre-0.3.12.patch` with
 `patch -p1` inside the copy. The copy also trims two blank doc lines in
 `src/_accessibility.rs`. Remove the Cargo override once upstream
-passes the same wrap tests.
+passes the same wrap and baseline tests.

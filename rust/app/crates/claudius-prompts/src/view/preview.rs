@@ -2403,10 +2403,10 @@ fn pixel_area(t: [[f32; 2]; 3]) -> f32 {
     sum.abs()
 }
 
-/// U08k20b1. Accumulate the ring tiles before blending so their shared
+/// U08k20b1/b2. Accumulate the ring tiles before blending so their shared
 /// diagonals never show through translucent dashes. Bound both CPU work
 /// and quad count for oversized CSS borders, falling back to the GPU path.
-fn dash_pixels(
+fn mark_pixels(
     tris: &[[[f32; 2]; 3]],
     origin: [f32; 2],
     scale: f32,
@@ -2422,24 +2422,42 @@ fn dash_pixels(
     }
     let w = max[0] - min[0];
     let h = max[1] - min[1];
-    if !(1.0..=1024.).contains(&(w * h)) || w * h * tris.len() as f32 > 32768. {
+    if !(1.0..=1024.).contains(&(w * h)) || tris.len() > 1024 {
         return None;
     }
+    // A clipped dot has many thin wedges. Count only pixels within
+    // each triangle's bounds against the work limit.
+    let mut budget = 32768;
+    let mut coverage = vec![0f32; (w * h) as usize];
+    for t in tris {
+        let t = t.map(device);
+        let range = |k: usize| {
+            let coords = t.map(|p| p[k] - min[k]);
+            let lo = coords.into_iter().fold(f32::INFINITY, f32::min);
+            let hi = coords.into_iter().fold(f32::NEG_INFINITY, f32::max);
+            lo.floor() as usize..hi.ceil() as usize
+        };
+        let xs = range(0);
+        let ys = range(1);
+        let cost = xs.len() * ys.len();
+        if cost > budget {
+            return None;
+        }
+        budget -= cost;
+        for j in ys {
+            for i in xs.clone() {
+                let x = min[0] + i as f32;
+                let y = min[1] + j as f32;
+                coverage[j * w as usize + i] += pixel_area(t.map(|[u, v]| [u - x, v - y]));
+            }
+        }
+    }
     let mut pixels = Vec::new();
-    for j in 0..h as usize {
-        for i in 0..w as usize {
-            let x = min[0] + i as f32;
-            let y = min[1] + j as f32;
-            let mut ink = 0.;
-            for t in tris {
-                ink += pixel_area(t.map(|p| {
-                    let [u, v] = device(p);
-                    [u - x, v - y]
-                }));
-            }
-            if ink > 0. {
-                pixels.push(([x / scale, y / scale], ink.min(1.)));
-            }
+    for (index, ink) in coverage.into_iter().enumerate() {
+        if ink > 0. {
+            let x = min[0] + (index % w as usize) as f32;
+            let y = min[1] + (index / w as usize) as f32;
+            pixels.push(([x / scale, y / scale], ink.min(1.)));
         }
     }
     Some(pixels)
@@ -2463,6 +2481,28 @@ fn paint_marks(
         }
         paint_whole(path, color, window);
     };
+    let paint_pixels = |tris: &[[[f32; 2]; 3]], color: Hsla, window: &mut Window| {
+        let Some(pixels) = mark_pixels(
+            tris,
+            [origin.x.into(), origin.y.into()],
+            window.scale_factor(),
+        ) else {
+            return false;
+        };
+        let unit = px(1. / window.scale_factor());
+        for ([x, y], ink) in pixels {
+            let mut color = color;
+            color.a *= ink;
+            window.paint_quad(gpui_kit::fill(
+                gpui_kit::Bounds {
+                    origin: gpui_kit::point(px(x), px(y)),
+                    size: gpui_kit::size(unit, unit),
+                },
+                color,
+            ));
+        }
+        true
+    };
     for m in ms {
         match &m.shape {
             Shape::Rect(o, s) => window.paint_quad(gpui_kit::fill(
@@ -2481,7 +2521,13 @@ fn paint_marks(
                 paint_wedges(&wedges, m.color, window);
             }
             // What a cut leaves of those wedges (U08k13).
-            Shape::DotPart(wedges) => paint_wedges(wedges, m.color, window),
+            Shape::DotPart(wedges) => {
+                if wedges.len() > 128
+                    || !paint_pixels(&crate::preview_border::dot_ink(wedges), m.color, window)
+                {
+                    paint_wedges(wedges, m.color, window);
+                }
+            }
             Shape::Tris(tris) => {
                 // U08k20a. A path has only four coverage samples per pixel.
                 // Paint the snapped interior and fractional edge pixels
@@ -2508,26 +2554,7 @@ fn paint_marks(
                     }
                     continue;
                 }
-                if border.is_some_and(|b| {
-                    matches!(b.sides[m.side].line, Line::Dashed | Line::Dotted)
-                        && b.radii != [[0.; 2]; 4]
-                }) && let Some(pixels) = dash_pixels(
-                    tris,
-                    [origin.x.into(), origin.y.into()],
-                    window.scale_factor(),
-                ) {
-                    let unit = px(1. / window.scale_factor());
-                    for ([x, y], ink) in pixels {
-                        let mut color = m.color;
-                        color.a *= ink;
-                        window.paint_quad(gpui_kit::fill(
-                            gpui_kit::Bounds {
-                                origin: gpui_kit::point(px(x), px(y)),
-                                size: gpui_kit::size(unit, unit),
-                            },
-                            color,
-                        ));
-                    }
+                if border.is_some() && paint_pixels(tris, m.color, window) {
                     continue;
                 }
                 let Some(first) = tris.first() else { continue };
@@ -3611,10 +3638,10 @@ mod tests {
         assert_eq!(pixel_area([t[2], t[1], t[0]]), 0.375);
         let tiles = [t, [t[1], [1., 0.75], t[2]]];
         assert_eq!(
-            dash_pixels(&tiles, [0., 0.], 1.).unwrap(),
+            mark_pixels(&tiles, [0., 0.], 1.).unwrap(),
             vec![([0., 0.], 0.75)]
         );
-        assert!(dash_pixels(&tiles, [0., 0.], 100.).is_none());
+        assert!(mark_pixels(&tiles, [0., 0.], 100.).is_none());
     }
 
     #[test]

@@ -227,6 +227,21 @@ mod core_text {
         }
     }
 
+    // U13f9: the Memory page's text-xs header. Chromium rounds Geist's
+    // 12.06 / 3.54 px to 12 / 4 before centering in the line.
+    #[test]
+    fn geist_baseline_matches_chromium_and_preserves_half_leading() {
+        let (cx, _) = app();
+        cx.update(|cx| {
+            gpui_kit::component::init(cx);
+            init(ThemeName::Dark, cx);
+            let text = cx.text_system();
+            let id = text.resolve_font(&font(SANS));
+            assert_eq!(text.baseline_offset(id, px(12.), px(16.)), px(12.));
+            assert_eq!(text.baseline_offset(id, px(12.), px(17.)), px(12.5));
+        });
+    }
+
     #[test]
     fn the_families_resolve_after_init() {
         let (cx, text) = app();
