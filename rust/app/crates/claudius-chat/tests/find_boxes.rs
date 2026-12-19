@@ -1,0 +1,510 @@
+//! U36c2o: the find bar's highlights (TranscriptSearch.tsx:50-114 paints
+//! every text node's matches, `find-in-transcript.ts:91`) reach the boxes
+//! past the user rows: an opened reminder's body (SystemPill.tsx:290), an
+//! opened compaction summary (:431), a tool card's `<pre>`s
+//! (ToolCall.tsx:437, :455) and a workflow's JSON (JsonBlock.tsx:44).
+//!
+//! The current match is where the native find bar counts it: claudius-app
+//! counts a reminder as its title, then its body, and a compaction as its
+//! label, its stats, then its summary, so a body's / summary's matches
+//! count on from the title's / label's. It doesn't count a card's text, so
+//! a card's matches are all `HL_ALL`, none current, and no row's count
+//! moves (`painted_find_hits` has none of them). A compaction's detail
+//! isn't in the find bar's count, so `painted_find_hits` doesn't count it
+//! either. macOS (CoreText).
+
+#![cfg(target_os = "macos")]
+
+use std::ops::Range;
+use std::sync::{Arc, Mutex};
+
+use claudius_chat::TranscriptView;
+use claudius_chat::cards::{CallMain, Card, JsonView};
+use claudius_chat::find_highlight::{FindHighlight, styled_highlight};
+use claudius_chat::fixture::{self, DEMO_START_MS, EventLine, FixtureTranscripts};
+use claudius_chat::rows::{AssistantBlock, Pill, Row};
+use claudius_chat::script::Script;
+use claudius_chat::verbose::Verbose;
+use claudius_chat::view::pre_wrap::PreWrapHandle;
+use claudius_chat::{TranscriptChange, TranscriptSource};
+use claudius_client::SystemEntryKind;
+use claudius_client::state::ChatState;
+use claudius_gpui_theme::ThemeName;
+use futures::channel::mpsc::{UnboundedReceiver, unbounded};
+use gpui::{
+    AppContext as _, Bounds, Entity, HighlightStyle, Modifiers, Pixels, TestAppContext,
+    TestDispatcher, VisualTestContext, px, size,
+};
+use gpui_apple::AppleTextSystem;
+use serde_json::json;
+
+fn app() -> TestAppContext {
+    let cx = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        Arc::new(AppleTextSystem::new()),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        claudius_gpui_theme::init(ThemeName::Light, cx);
+    });
+    cx
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..4 {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+    cx.run_until_parked();
+}
+
+fn open<'a>(
+    app: &'a mut TestAppContext,
+    lines: &[EventLine],
+) -> (Entity<TranscriptView>, &'a mut VisualTestContext) {
+    let src = FixtureTranscripts::new();
+    src.insert("s", lines);
+    open_source(app, Arc::new(src))
+}
+
+/// A transcript of a state built by hand.
+struct Fixed(Mutex<ChatState>);
+
+impl TranscriptSource for Fixed {
+    fn read(&self, _: &str, f: &mut dyn FnMut(&ChatState)) -> bool {
+        f(&self.0.lock().unwrap());
+        true
+    }
+
+    fn subscribe(&self) -> UnboundedReceiver<TranscriptChange> {
+        unbounded().1
+    }
+}
+
+fn open_source(
+    app: &mut TestAppContext,
+    source: Arc<dyn TranscriptSource>,
+) -> (Entity<TranscriptView>, &mut VisualTestContext) {
+    let mut view = None;
+    let (_, cx) = app.add_window_view(|window, cx| {
+        let v = cx.new(|cx| {
+            let mut v = TranscriptView::new(source, "s", ThemeName::Light, cx);
+            v.set_verbose(Verbose::Verbose, cx);
+            v
+        });
+        view = Some(v.clone());
+        gpui_kit::base::Root::new(v, window, cx)
+    });
+    cx.simulate_resize(size(px(1000.), px(1600.)));
+    settle(cx);
+    (view.expect("the transcript"), cx)
+}
+
+fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let b = bounds(cx, selector);
+    cx.simulate_click(b.center(), Modifiers::default());
+    settle(cx);
+}
+
+fn find(
+    view: &Entity<TranscriptView>,
+    cx: &mut VisualTestContext,
+    query: &str,
+    current: Option<&str>,
+    occurrence: usize,
+) {
+    let spec = FindHighlight::literal(query, false, current.map(str::to_owned), occurrence);
+    cx.update(|_, cx| view.update(cx, |v, cx| v.set_find_highlight(Some(spec), cx)));
+    settle(cx);
+}
+
+fn pre_wrap(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, key: &str) -> PreWrapHandle {
+    cx.update(|_, cx| view.read(cx).pre_wrap(key))
+        .unwrap_or_else(|| panic!("{key} is drawn"))
+}
+
+fn rows(view: &Entity<TranscriptView>, cx: &mut VisualTestContext) -> Vec<Row> {
+    cx.update(|_, cx| view.read(cx).transcript().rows.clone())
+}
+
+/// A find hit's paint: `HL_CURRENT` (`true`) or `HL_ALL` (`false`), by its
+/// background; `None` for a run that isn't a find hit (a token's color).
+fn hit(style: &HighlightStyle) -> Option<bool> {
+    let bg = style.background_color?;
+    if Some(bg) == styled_highlight(true).background_color {
+        Some(true)
+    } else if Some(bg) == styled_highlight(false).background_color {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// The find hits a box paints: each one's byte range and whether it is
+/// the current one.
+fn hits(handle: &PreWrapHandle) -> Vec<(Range<usize>, bool)> {
+    handle
+        .highlights()
+        .expect("laid out")
+        .into_iter()
+        .filter_map(|(r, s)| hit(&s).map(|current| (r, current)))
+        .collect()
+}
+
+/// Every case-insensitive `query` in `text`, each `HL_ALL` but the
+/// `current`th.
+fn want(text: &str, query: &str, current: Option<usize>) -> Vec<(Range<usize>, bool)> {
+    text.to_lowercase()
+        .match_indices(query)
+        .enumerate()
+        .map(|(k, (at, m))| (at..at + m.len(), Some(k) == current))
+        .collect()
+}
+
+fn system(rows: &[Row], pick: impl Fn(&Pill) -> bool) -> (&str, &Pill) {
+    rows.iter()
+        .find_map(|r| match r {
+            Row::System(s) if pick(&s.pill) => Some((s.uuid.as_str(), &s.pill)),
+            _ => None,
+        })
+        .expect("the pill")
+}
+
+fn toggle(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, key: String) {
+    cx.update(|_, cx| view.update(cx, |v, cx| v.toggle(key, cx)));
+    settle(cx);
+}
+
+// ------------------------------- a reminder -------------------------------
+
+const MEMORY: &str = "memory: the memory file\nholds\tmemory notes.";
+
+fn reminder(body: &str) -> Vec<EventLine> {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user(&format!(
+        "<system-reminder>\n{body}\n</system-reminder>\nCarry on."
+    ));
+    s.text("msg_1", "Carrying on.");
+    s.result();
+    s.lines()
+}
+
+/// An opened reminder's body paints every match; the current one is the
+/// find bar's count past the title's ("Memory update" holds the first
+/// "memory"), so occurrence 1 is the body's first match and occurrence 0
+/// (the title's) none of the body's.
+#[test]
+fn a_reminder_body_paints_its_matches_counted_after_the_title() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, &reminder(MEMORY));
+    let rows = rows(&view, cx);
+    let (uuid, pill) = system(&rows, |p| matches!(p, Pill::Reminder { .. }));
+    let uuid = uuid.to_owned();
+    let Pill::Reminder { title, body, .. } = pill else {
+        unreachable!()
+    };
+    assert_eq!(*title, "Memory update");
+    let body = body.to_string();
+    assert_eq!(body, MEMORY);
+    toggle(&view, cx, format!("pill:{uuid}"));
+    let key = format!("pill:{uuid}/body");
+
+    find(&view, cx, "memory", Some(&uuid), 1);
+    let got = hits(&pre_wrap(&view, cx, &key));
+    assert_eq!(got, want(&body, "memory", Some(0)), "occurrence 1");
+    assert_eq!(got.len(), 3);
+    // The painted hits agree: the title's is occurrence 0, then the body's.
+    let painted: Vec<(String, bool)> = cx
+        .update(|_, cx| view.read(cx).painted_find_hits(cx))
+        .into_iter()
+        .filter(|h| h.message_uuid == uuid)
+        .map(|h| (h.text, h.is_current))
+        .collect();
+    assert_eq!(
+        painted,
+        [
+            ("Memory".into(), false),
+            ("memory".into(), true),
+            ("memory".into(), false),
+            ("memory".into(), false),
+        ]
+    );
+
+    find(&view, cx, "memory", Some(&uuid), 0);
+    let got = hits(&pre_wrap(&view, cx, &key));
+    assert_eq!(
+        got,
+        want(&body, "memory", None),
+        "occurrence 0: the title's"
+    );
+
+    find(&view, cx, "memory", Some(&uuid), 3);
+    let got = hits(&pre_wrap(&view, cx, &key));
+    assert_eq!(got, want(&body, "memory", Some(2)), "occurrence 3");
+}
+
+// ------------------------------ a compaction ------------------------------
+
+const SUMMARY: &str = "The conversation so far:\n\ta conversation about the conversation.";
+
+fn compaction(summary: &str) -> Vec<EventLine> {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Carry on.");
+    s.text("msg_1", "Carrying on.");
+    s.result();
+    s.compact_summary(summary);
+    s.user("And then?");
+    s.text("msg_2", "Then the rest.");
+    s.result();
+    s.lines()
+}
+
+/// An opened compaction summary paints every match, counted on from its
+/// label's ("Compacted earlier conversation") and its stats' (none here).
+#[test]
+fn a_compaction_summary_paints_its_matches_counted_after_the_label() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, &compaction(SUMMARY));
+    let rows = rows(&view, cx);
+    let (uuid, pill) = system(&rows, |p| matches!(p, Pill::Compaction { .. }));
+    let uuid = uuid.to_owned();
+    let Pill::Compaction { label, stats, .. } = pill else {
+        unreachable!()
+    };
+    assert_eq!(label, "Compacted earlier conversation");
+    assert_eq!(*stats, None);
+    toggle(&view, cx, format!("pill:{uuid}"));
+    let rows = self::rows(&view, cx);
+    let (_, pill) = system(&rows, |p| matches!(p, Pill::Compaction { .. }));
+    let Pill::Compaction {
+        summary: Some(summary),
+        expanded: true,
+        ..
+    } = pill
+    else {
+        panic!("the summary shows: {pill:?}")
+    };
+    let summary = summary.to_string();
+    let key = format!("pill:{uuid}/summary");
+
+    find(&view, cx, "conversation", Some(&uuid), 1);
+    let got = hits(&pre_wrap(&view, cx, &key));
+    assert_eq!(got, want(&summary, "conversation", Some(0)), "occurrence 1");
+    assert_eq!(got.len(), 3);
+
+    find(&view, cx, "conversation", Some(&uuid), 0);
+    let got = hits(&pre_wrap(&view, cx, &key));
+    assert_eq!(got, want(&summary, "conversation", None), "the label's");
+
+    find(&view, cx, "conversation", Some(&uuid), 2);
+    let got = hits(&pre_wrap(&view, cx, &key));
+    assert_eq!(got, want(&summary, "conversation", Some(1)), "occurrence 2");
+}
+
+/// A compaction's detail ("— {detail}", drawn but not painted) isn't in
+/// the find bar's count (claudius-app `system_row_text`: label, stats,
+/// summary), so `painted_find_hits` counts the summary on from the label,
+/// as the summary paints it. No compaction gets a detail today (the
+/// boundary sets none, as `mergeCompactBoundary`); this one is put in by
+/// hand.
+#[test]
+fn a_compaction_s_detail_is_not_counted() {
+    let mut state = fixture::replay("s", &compaction(SUMMARY));
+    let boundary = state
+        .system_entries
+        .iter_mut()
+        .find(|e| e.kind == SystemEntryKind::CompactBoundary)
+        .expect("the boundary");
+    boundary.detail = Some("the conversation's detail".into());
+    let mut app = app();
+    let (view, cx) = open_source(&mut app, Arc::new(Fixed(Mutex::new(state))));
+    let rows = rows(&view, cx);
+    let (uuid, pill) = system(&rows, |p| matches!(p, Pill::Compaction { .. }));
+    let uuid = uuid.to_owned();
+    assert!(
+        matches!(
+            pill,
+            Pill::Compaction {
+                detail: Some(_),
+                ..
+            }
+        ),
+        "{pill:?}"
+    );
+    toggle(&view, cx, format!("pill:{uuid}"));
+    let rows = self::rows(&view, cx);
+    let (_, pill) = system(&rows, |p| matches!(p, Pill::Compaction { .. }));
+    let Pill::Compaction {
+        summary: Some(summary),
+        ..
+    } = pill
+    else {
+        panic!("the summary shows: {pill:?}")
+    };
+    let summary = summary.to_string();
+
+    find(&view, cx, "conversation", Some(&uuid), 1);
+    let got = hits(&pre_wrap(&view, cx, &format!("pill:{uuid}/summary")));
+    assert_eq!(got, want(&summary, "conversation", Some(0)));
+    let painted: Vec<(String, bool)> = cx
+        .update(|_, cx| view.read(cx).painted_find_hits(cx))
+        .into_iter()
+        .filter(|h| h.message_uuid == uuid)
+        .map(|h| (h.text, h.is_current))
+        .collect();
+    assert_eq!(
+        painted,
+        [
+            ("conversation".into(), false),
+            ("conversation".into(), true),
+            ("conversation".into(), false),
+            ("conversation".into(), false),
+        ],
+        "the label's, then the summary's"
+    );
+}
+
+// ------------------------------ a tool card -------------------------------
+
+fn tools(rows: &[Row]) -> Vec<(String, Card)> {
+    rows.iter()
+        .filter_map(|r| match r {
+            Row::Assistant(a) => Some(a),
+            _ => None,
+        })
+        .flat_map(|a| {
+            a.blocks.iter().filter_map(move |b| match b {
+                AssistantBlock::Tool(t) => Some((a.uuid.clone(), t.card.clone())),
+                _ => None,
+            })
+        })
+        .collect()
+}
+
+/// An opened tool call's input and result `<pre>`s paint every match
+/// `HL_ALL`: the find bar doesn't count a card's text, so none is current
+/// (the row's own current match included) and no painted hit is counted.
+#[test]
+fn a_tool_card_s_pres_paint_every_match_uncounted() {
+    let result = "tabs one\n\ttabs two\n";
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Run it.");
+    s.tool(
+        "msg_1",
+        "toolu_1",
+        "Bash",
+        json!({"command": "cat tabs.txt"}),
+    );
+    s.tool_result("toolu_1", result, false);
+    s.result();
+    let mut app = app();
+    let (view, cx) = open(&mut app, &s.lines());
+    click(cx, "tool-toggle:Bash");
+    let (uuid, card) = tools(&rows(&view, cx)).remove(0);
+    let Card::Call(call) = card else {
+        panic!("a call card")
+    };
+    let body = call.body.expect("open");
+    let CallMain::Input { json: input, .. } = body.main else {
+        panic!("its input")
+    };
+    let output = body.result.expect("its result").text;
+
+    find(&view, cx, "tabs", Some(&uuid), 0);
+    let got = hits(&pre_wrap(&view, cx, &format!("pre:{}", input.key)));
+    assert_eq!(got, want(&input.text, "tabs", None), "the input");
+    assert_eq!(got.len(), 1);
+    let got = hits(&pre_wrap(&view, cx, &format!("pre:{}", output.key)));
+    assert_eq!(got, want(&output.text, "tabs", None), "the result");
+    assert_eq!(got.len(), 2);
+    let painted = cx.update(|_, cx| view.read(cx).painted_find_hits(cx));
+    assert!(
+        painted.is_empty(),
+        "the card's hits aren't counted: {painted:?}"
+    );
+
+    // No find: nothing painted.
+    cx.update(|_, cx| view.update(cx, |v, cx| v.set_find_highlight(None, cx)));
+    settle(cx);
+    let got = pre_wrap(&view, cx, &format!("pre:{}", output.key));
+    assert_eq!(got.highlights(), Some(Vec::new()));
+}
+
+/// A workflow's Args JSON paints every match over its tokens' colors: a
+/// hit takes the find's colors, every other byte keeps its token's.
+#[test]
+fn a_workflow_s_json_paints_matches_over_its_token_colors() {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Run it.");
+    s.tool(
+        "msg_1",
+        "toolu_W",
+        "Workflow",
+        json!({"script": "export default 1", "args": {"find": "find me", "count": 2}}),
+    );
+    s.tool_result("toolu_W", "done", false);
+    s.result();
+    let mut app = app();
+    let (view, cx) = open(&mut app, &s.lines());
+    click(cx, "workflow-toggle");
+    click(cx, "details:Args");
+    let (uuid, card) = tools(&rows(&view, cx)).remove(0);
+    let Card::Workflow(w) = card else {
+        panic!("a workflow card")
+    };
+    let JsonView { key, tokens, .. } = w
+        .body
+        .expect("open")
+        .args
+        .expect("its args")
+        .body
+        .expect("opened");
+    let text: String = tokens
+        .expect("expanded")
+        .iter()
+        .map(|(t, _)| t.as_str())
+        .collect();
+    let key = format!("json:{key}");
+    let before = pre_wrap(&view, cx, &key).highlights().expect("laid out");
+    assert!(before.iter().all(|(_, s)| hit(s).is_none()));
+
+    find(&view, cx, "find", Some(&uuid), 0);
+    let after = pre_wrap(&view, cx, &key).highlights().expect("laid out");
+    let found: Vec<_> = after
+        .iter()
+        .filter_map(|(r, s)| hit(s).map(|c| (r.clone(), c)))
+        .collect();
+    assert_eq!(found, want(&text, "find", None));
+    assert_eq!(found.len(), 2);
+    // Byte by byte: a hit in the find's colors, every other byte in its
+    // token's.
+    let style_at = |runs: &[(Range<usize>, HighlightStyle)], i: usize| {
+        runs.iter().find(|(r, _)| r.contains(&i)).map(|(_, s)| *s)
+    };
+    for i in 0..text.len() {
+        let got = style_at(&after, i).expect("every byte is styled");
+        if found.iter().any(|(r, _)| r.contains(&i)) {
+            assert_eq!(got.color, styled_highlight(false).color, "byte {i}");
+            assert_eq!(
+                got.background_color,
+                styled_highlight(false).background_color,
+                "byte {i}"
+            );
+        } else {
+            assert_eq!(Some(got), style_at(&before, i), "byte {i}: its token's");
+        }
+    }
+}

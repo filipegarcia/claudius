@@ -930,3 +930,49 @@ fn the_members_count_takes_its_header_s_letter_spacing() {
         assert_eq!(b.size.height, line, "{text}");
     }
 }
+
+/// U36c2n: MessageBody's `whitespace-pre-wrap break-words`
+/// (MessageBody.tsx:23): a run with no break opportunity that is wider than
+/// the column breaks at its edge, onto lines of its own, as Chromium's
+/// `overflow-wrap: break-word` does, in a body without a URL, on a line of
+/// its own under one, and after a URL on the same line. Without
+/// break-words the run stays whole on one line and runs out of the column
+/// (two lines, not five or more).
+#[test]
+fn a_run_too_long_for_the_column_breaks_at_its_edge() {
+    let run = "a".repeat(400);
+    let cases = [
+        ("long1", format!("see {run}")),
+        ("long2", format!("https://example.com/x\n{run}")),
+        ("long3", format!("https://example.com/x {run}")),
+    ];
+    let app = &mut app();
+    let data = FixtureCommunityData::demo_at(NOW);
+    data.set_messages(
+        cases
+            .iter()
+            .enumerate()
+            .map(|(i, (id, body))| {
+                claudius_community::fixture::msg(
+                    id,
+                    "general",
+                    "grace",
+                    body,
+                    NOW - 60_000. + i as f64,
+                )
+            })
+            .collect(),
+    );
+    let mut ui = open(app, data, opted_in(Some("linus")));
+    for (id, body) in &cases {
+        let b = ui.bounds(&format!("community-message-body-{id}"));
+        // 400 `a`s of Geist 14px are about 3000 px: three lines or more in
+        // the column, each 24 px (`leading-6`), and the line before them.
+        let lines = f32::from(b.size.height) / 24.;
+        assert!(
+            lines >= 4.,
+            "{id} ({body:?}): {lines} lines in {:?}",
+            b.size
+        );
+    }
+}

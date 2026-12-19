@@ -13,8 +13,8 @@ use gpui_kit::{
 };
 
 use super::style::{
-    Colors, Look, TEXT_SM_LINE, a, backdrop, button, caps, clickable, h, icon, panel, pill, step,
-    tint,
+    Colors, Look, PANEL_RADIUS, TEXT_SM_LINE, a, backdrop, button, caps, clickable, h, icon,
+    inner_radius, panel, pill, step, tint,
 };
 use crate::permission::{
     AlwaysRule, Decision, PermissionAction, PermissionCard, PermissionForm, hidden_chars_text,
@@ -418,6 +418,11 @@ impl Render for PermissionView {
             .border_t_1()
             .border_color(h(c.border))
             .bg(a(c.panel_2, 50.))
+            // The card's last row unless the deny panel opens under it: its
+            // background on the card's inner curve (U21c2y).
+            .when(feedback.is_none(), |d| {
+                d.rounded_b(inner_radius(PANEL_RADIUS))
+            })
             .px(px(16.))
             .py(px(12.))
             .child(
@@ -502,6 +507,7 @@ impl Render for PermissionView {
                     .border_t_1()
                     .border_color(h(c.border))
                     .bg(a(c.panel, 60.))
+                    .rounded_b(inner_radius(PANEL_RADIUS))
                     .px(px(16.))
                     .py(px(12.))
                     .child(

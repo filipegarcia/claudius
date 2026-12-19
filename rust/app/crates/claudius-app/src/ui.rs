@@ -1171,7 +1171,7 @@ fn main_column(
 ) -> AnyElement {
     let state = &this.state;
     let on_chat =
-        state.on_chat() && state.active_workspace().is_some() && !state.is_checking_workspace();
+        state.on_chat() && state.chat_workspace().is_some() && !state.is_checking_workspace();
     // The page's Main landmark (U22d): ChatSurface's `<main
     // data-pane-name="chat-area">` holds the tabs and the chat
     // (ChatSurface.tsx:2325-2330); the other pages' `<main>` is the page

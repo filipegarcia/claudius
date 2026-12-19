@@ -1577,13 +1577,15 @@ impl FilesScreen {
                 .h_full()
                 .into_any_element(),
             // The first frame, before the editor exists: the text, plain
-            // (HighlightedEditor.tsx:56-66).
+            // (HighlightedEditor.tsx:56-66), in a `<pre>`: `white-space:
+            // pre`, so no line wraps (U36c2n).
             None => div()
                 .debug_selector(sel("files-highlighted-editor-loading"))
                 .p(px(16.))
                 .font_family(fonts::MONO)
                 .text_size(px(12.))
                 .line_height(px(20.))
+                .whitespace_nowrap()
                 .child(tab_text(self.page.draft.clone()))
                 .into_any_element(),
         };

@@ -34,6 +34,11 @@
 //! ([`ShellState::workspace_checked`]). An id the guard has seen in the
 //! list, or let through, stays on screen when a later list read drops it
 //! (U21p6i6, `seenId`): another client's delete doesn't move the route.
+//! Its chat stays whole (U21p6i8): the screen, the strip, the status line
+//! and the composer read the route's workspace, its entry kept by the guard
+//! ([`ShellState::chat_workspace`]), while the rails follow the store's
+//! ([`ShellState::active_workspace`]), as the TS's `ChatSurface` reads the
+//! route's id and `SideNav` the store's `activeId`.
 //!
 //! The window coming to the front re-reads the workspaces and the
 //! customizations (`useWorkspaces`' focus refetch); its visibility is the
@@ -574,8 +579,9 @@ impl Shell {
         self.a11y_dump.set_path(path);
     }
 
-    /// The chat route's bound session: the active tab of the active
-    /// workspace, when the route is the chat.
+    /// The chat route's bound session: the active tab of the chat's
+    /// workspace ([`ShellState::chat_workspace`], the route's), when the
+    /// route is the chat.
     pub fn chat_tab(&self) -> Option<String> {
         let state = &self.state;
         if !matches!(
@@ -587,7 +593,7 @@ impl Shell {
         ) {
             return None;
         }
-        let ws = state.active_workspace()?;
+        let ws = state.chat_workspace()?;
         let bound = self.data.active_session_state(&ws.id);
         let views = state.tab_views(bound, self.now_year);
         views.into_iter().find(|t| t.active).map(|t| t.id)
@@ -1036,6 +1042,14 @@ impl Shell {
         self.chat.as_ref().map(|c| &c.chat)
     }
 
+    /// The live chat when it is mounted on the chat route's workspace
+    /// ([`ShellState::chat_workspace`], the route's: U21p6i8): the chat
+    /// the route shows, under its status line, beside its rail and card.
+    pub fn shown_live_chat(&self) -> Option<&LiveChat> {
+        let ws = self.state.chat_workspace()?;
+        self.live_chat().filter(|l| l.workspace_id() == ws.id)
+    }
+
     /// The live chat bound to `session_id`, for a transcript view (none
     /// while resting, U23d).
     pub fn chat_for_session(&self, session_id: &str) -> Option<LiveChat> {
@@ -1087,11 +1101,12 @@ impl Shell {
         Some((id, title))
     }
 
-    /// The active workspace's tabs as the strip draws them: the dot of the
-    /// bound one from [`Self::bound_state`], the label of the chat's from
+    /// The chat's workspace's tabs as the strip draws them
+    /// ([`ShellState::chat_workspace`]): the dot of the bound one from
+    /// [`Self::bound_state`], the label of the chat's from
     /// [`Self::live_title`].
     pub fn tab_views(&self) -> Vec<crate::tabs::TabView> {
-        let Some(ws) = self.state.active_workspace() else {
+        let Some(ws) = self.state.chat_workspace() else {
             return Vec::new();
         };
         let live = self.live_title(&ws.id);
@@ -1970,7 +1985,7 @@ impl Shell {
 
     /// Recomputes the hidden tabs; whether they changed.
     pub(crate) fn refit(&mut self) -> bool {
-        let (tabs, active) = match self.state.active_workspace() {
+        let (tabs, active) = match self.state.chat_workspace() {
             Some(ws) => match self.state.strip(&ws.id) {
                 Some(s) => (s.tabs().to_vec(), s.active().map(str::to_owned)),
                 None => (Vec::new(), None),

@@ -415,9 +415,7 @@ impl Shell {
     /// (`pickerEnabled`): its window listeners for `requestOpenModelPicker`
     /// and `OPEN_ADVISOR_PICKER_EVENT` are.
     fn card_mounted(&self, cx: &gpui_kit::App) -> bool {
-        let ws = self.state.active_workspace().map(|w| w.id.as_str());
-        self.live_chat()
-            .is_some_and(|l| Some(l.workspace_id()) == ws)
+        self.shown_live_chat().is_some()
             && self.chat_tab().is_some()
             && self.state.effective_focus() == FocusLevel::Off
             && self

@@ -126,6 +126,21 @@ impl CompiledFind {
         out
     }
 
+    /// Every non-empty match in `text` (at most [`MAX_MATCHES`]), none
+    /// current and no row's count advanced: a text the find bar doesn't
+    /// count, which still paints its matches `HL_ALL` (a card's `<pre>`,
+    /// U36c2o).
+    pub fn uncounted_ranges(&self, text: &str) -> Vec<Range<usize>> {
+        let Some(re) = &self.regex else {
+            return Vec::new();
+        };
+        re.find_iter(text)
+            .filter(|m| m.start() != m.end())
+            .take(MAX_MATCHES)
+            .map(|m| m.range())
+            .collect()
+    }
+
     /// Collects [`PaintedFindHit`]s for `text`, advancing `row_occ`.
     pub fn collect_hits(
         &self,
@@ -172,6 +187,42 @@ pub fn range_highlight_bg(theme: ThemeName, is_current: bool) -> Hsla {
         c.a = if is_current { 0.62 } else { 0.38 };
     }
     c
+}
+
+/// `over` (sorted, not overlapping) painted over `base` (sorted, not
+/// overlapping): both cut where either starts or ends, each part `base`'s
+/// style with `over`'s on top, as a find hit's `::highlight()` sets its
+/// color and background over a JSON token's color (U36c2o). Sorted and
+/// not overlapping, as `PreWrapText` takes its highlights.
+pub fn overlay(
+    base: &[(Range<usize>, HighlightStyle)],
+    over: &[(Range<usize>, HighlightStyle)],
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    if over.is_empty() {
+        return base.to_vec();
+    }
+    let mut cuts: Vec<usize> = base
+        .iter()
+        .chain(over)
+        .flat_map(|(r, _)| [r.start, r.end])
+        .collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    let at = |runs: &[(Range<usize>, HighlightStyle)], i: usize| {
+        let k = runs.partition_point(|(r, _)| r.end <= i);
+        runs.get(k).filter(|(r, _)| r.start <= i).map(|(_, s)| *s)
+    };
+    let mut out = Vec::new();
+    for w in cuts.windows(2) {
+        let style = match (at(base, w[0]), at(over, w[0])) {
+            (None, None) => continue,
+            (Some(b), None) => b,
+            (None, Some(o)) => o,
+            (Some(b), Some(o)) => b.highlight(o),
+        };
+        out.push((w[0]..w[1], style));
+    }
+    out
 }
 
 /// Builds a `StyledText` with inline find highlights applied, if any.

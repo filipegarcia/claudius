@@ -4,8 +4,10 @@
 //! tab's dot follows a turn, "+" and a tab switch mid-turn drive the chat,
 //! the strip persists, the chat remounts after a page away, another
 //! workspace gets its own chat, focus mode and the route memory reach the
-//! store, and Back onto a deleted workspace's chat mounts no chat until
-//! the guard's 404 sends it home (U21p6i3).
+//! store, Back onto a deleted workspace's chat mounts no chat until
+//! the guard's 404 sends it home (U21p6i3), and another client's delete of
+//! the open workspace keeps its chat whole: strip, transcript, status
+//! line, rail and composer, its strip's PUT unfiltered (U21p6i8).
 //! macOS (the CoreText text system). One test: one world per process.
 
 #![cfg(target_os = "macos")]
@@ -31,7 +33,9 @@ use claudius_gpui_theme::ThemeName;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
-use gpui::{Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use gpui::{
+    Entity, Focusable as _, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size,
+};
 use gpui_apple::AppleTextSystem;
 use world::{slow_turn, world};
 
@@ -50,6 +54,8 @@ struct Recorded {
     /// check then saw the writer's route. Held, the writer's
     /// `replaceState` reaches the shell only once the test lets it.
     hold_ui: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    /// Every strip the shell persisted, with its workspace (U21p6i8).
+    puts: Mutex<Vec<(String, OpenTabsPut)>>,
 }
 
 impl ShellData for Recorded {
@@ -69,6 +75,10 @@ impl ShellData for Recorded {
         if let Some(active) = &body.active_id {
             self.actives.lock().unwrap().push(active.clone());
         }
+        self.puts
+            .lock()
+            .unwrap()
+            .push((ws.to_owned(), body.clone()));
         self.inner.put_open_tabs(ws, body)
     }
     fn sessions(&self, ws: &str) -> DataFuture<Vec<SessionSummary>> {
@@ -268,6 +278,7 @@ fn the_shell_runs_over_the_in_process_engine() {
         actives: Mutex::default(),
         session_reads: Mutex::default(),
         hold_ui: Mutex::new(Some(held_ui)),
+        puts: Mutex::default(),
     });
     let data: Arc<dyn ShellData> = recorded.clone();
     let store = LocalStore::open(&store_path);
@@ -524,6 +535,122 @@ fn the_shell_runs_over_the_in_process_engine() {
         .then_some(())
     });
     cx.read(|cx| assert!(shell.read(cx).state().can_go_forward(), "replaced"));
+
+    // ── another client makes a third workspace, selects it and deletes the
+    // first one while its chat is up (U21p6i8): the store's workspace is
+    // the new one, whose chat never loaded. The chat stays whole on the
+    // deleted one, as `ChatSurface` reads the route's id
+    // (ChatSurface.tsx:390-392): its strip, its transcript, its status line
+    // (no workspace chip, `activeWorkspace` is `null`), its rail and its
+    // composer, where the rails are the store's (`activeId`).
+    let (strip, bound) = wait(cx, &shell, "the first workspace's chat again", |s| {
+        let chat = s.shown_live_chat().filter(|c| !c.is_resting())?;
+        let st = chat.state();
+        let id = st.session_id.clone()?;
+        let t: Vec<String> = s.tab_views().into_iter().map(|t| t.id).collect();
+        (st.ready && t.len() >= 2 && s.chat_tab().as_deref() == Some(id.as_str()))
+            .then_some((t, id))
+    });
+    let gamma_dir = w.root.path().join("projects").join("gamma");
+    std::fs::create_dir_all(&gamma_dir).unwrap();
+    let gamma = claudius_core::workspaces::create(claudius_core::workspaces::NewWorkspace {
+        name: "Gamma".into(),
+        root_path: gamma_dir.canonicalize().unwrap().display().to_string(),
+        icon: None,
+        defaults: None,
+    })
+    .unwrap();
+    let gamma: claudius_app::data::Workspace =
+        serde_json::from_value(serde_json::to_value(&gamma).unwrap()).unwrap();
+    assert!(claudius_core::workspaces::delete(&w1.id).unwrap());
+    block_on(w.data.select_workspace(&gamma.id)).unwrap();
+    wait(cx, &shell, "the list with the third workspace alone", |s| {
+        let l = s.state().workspaces();
+        (l.len() == 1 && l[0].id == gamma.id).then_some(())
+    });
+    cx.read(|cx| {
+        let s = shell.read(cx);
+        let st = s.state();
+        assert!(
+            matches!(st.route(), Route::Workspace { id, page: WorkspacePage::Chat { .. } } if *id == w1.id),
+            "{:?}",
+            st.route()
+        );
+        assert!(!st.is_checking_workspace());
+        assert_eq!(st.active_workspace().unwrap().id, gamma.id, "the store's");
+        assert!(!st.is_loaded(&gamma.id), "never loaded");
+        assert_eq!(st.chat_workspace().unwrap().name, "Alpha");
+        assert_eq!(s.live_chat().unwrap().workspace_id(), w1.id);
+        let ids: Vec<String> = s.tab_views().into_iter().map(|t| t.id).collect();
+        assert_eq!(ids, strip);
+        assert_eq!(s.chat_tab().as_deref(), Some(bound.as_str()));
+        let composer = s.composer().expect("the composer");
+        assert_eq!(composer.read(cx).model().session_id(), Some(bound.as_str()));
+        let status = s.status_view().expect("the status line");
+        let on = status.read(cx).props().and_then(|p| p.session_id.clone());
+        assert_eq!(on.as_deref(), Some(bound.as_str()));
+        assert!(claudius_app::status::card_shown(s), "the rail's card");
+    });
+    for sel in [
+        "session-tabs",
+        "chat-session",
+        "transcript",
+        "status-line",
+        "right-rail",
+    ] {
+        assert!(cx.debug_bounds(sel).is_some(), "{sel}");
+    }
+    assert!(cx.debug_bounds("status-line-workspace").is_none());
+    assert!(cx.debug_bounds("chat-empty").is_none());
+    // Its rail's card claims a bare `/model` (SessionCard.tsx's
+    // `requestOpenModelPicker` listener, mounted with the deleted
+    // workspace's rail): the status line's model picker opens.
+    let card = cx.read(|cx| {
+        let s = shell.read(cx);
+        s.rail_view().is_some_and(|r| r.read(cx).model().is_some())
+    });
+    assert!(card, "the rail's card model");
+    cx.update(|window, cx| {
+        let c = shell.read(cx).composer().expect("the composer");
+        let f = c.read(cx).focus_handle(cx);
+        window.focus(&f, cx);
+    });
+    settle(cx);
+    cx.simulate_input("/model");
+    settle(cx);
+    let composer = cx.read(|cx| shell.read(cx).composer().expect("the composer"));
+    composer.update_in(cx, |v, window, cx| v.submit(window, cx));
+    settle(cx);
+    let status = cx.read(|cx| shell.read(cx).status_view().expect("the status line"));
+    assert_eq!(
+        status.read_with(cx, |v, _| v.open()),
+        Some(claudius_status::view::Popup::Model)
+    );
+    status.update(cx, |v, cx| v.close(cx));
+    settle(cx);
+
+    // ── a strip click switches the chat; the PUT goes through the deleted
+    // workspace's page with every tab (no `contextRoot` to filter by,
+    // :775-783) and no cwd: the server resolves the deleted cookie to the
+    // store's hint, as the TS's `resolveActiveCwd` does, so the strip lands
+    // in the third workspace's saved tabs.
+    let other = strip.iter().position(|id| *id != bound).unwrap();
+    let target = strip[other].clone();
+    let from = recorded.puts.lock().unwrap().len();
+    click(cx, Box::leak(format!("tab-{other}").into_boxed_str()));
+    wait(cx, &shell, "the chat on the clicked tab", |s| {
+        let on = s.shown_live_chat()?.session_id()?;
+        (on == target && s.chat_tab().as_deref() == Some(target.as_str())).then_some(())
+    });
+    let puts = recorded.puts.lock().unwrap()[from..].to_vec();
+    let (ws, body) = puts.first().expect("the click's PUT");
+    assert_eq!(ws, &w1.id);
+    assert_eq!(body.tabs.as_ref(), Some(&strip));
+    assert_eq!(body.active_id, Some(Some(target.clone())));
+    world::wait_for("the strip in the store's workspace's tabs", LIMIT, || {
+        let t = block_on(w.data.open_tabs(&gamma.id)).ok()?;
+        (t.tabs == strip && t.active_id.as_deref() == Some(target.as_str())).then_some(())
+    });
 
     w.shutdown();
 }

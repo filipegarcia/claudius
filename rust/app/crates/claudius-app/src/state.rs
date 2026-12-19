@@ -56,6 +56,11 @@ struct Guard {
     /// anything but a 404, or not at all (the `catch`), so its pages render
     /// even after visiting a listed workspace and going Back (U21p6i9(a)).
     checked_id: Option<String>,
+    /// The id's last list entry (U21p6i8), which the chat route reads once
+    /// the list drops the id ([`ShellState::chat_workspace`]): the latest
+    /// list that held it, or a bare entry (the id alone) for an id its ask
+    /// let through that no list held. `None` until either.
+    entry: Option<Workspace>,
     /// The ask out (`waiting`), by number: its pages render nothing until
     /// the answer. `None`: none out.
     asking: Option<u64>,
@@ -70,6 +75,32 @@ impl Guard {
     fn keeps(&self) -> bool {
         self.seen_id.as_deref() == Some(self.id.as_str())
             || self.checked_id.as_deref() == Some(self.id.as_str())
+    }
+
+    /// The entry it keeps for its id: [`Self::entry`] while it renders its
+    /// pages without the list.
+    fn kept(&self, id: &str) -> Option<&Workspace> {
+        self.entry
+            .as_ref()
+            .filter(|_| self.id == id && self.keeps())
+    }
+}
+
+/// A workspace the guard let through that no list held (U21p6i3's 200):
+/// its id, no name and no root. The TS's `ChatSurface` has no entry for it
+/// either (`activeWorkspace` is `null`, ChatSurface.tsx:391-392).
+fn bare_entry(id: &str) -> Workspace {
+    Workspace {
+        id: id.to_owned(),
+        name: String::new(),
+        root_path: String::new(),
+        icon: serde_json::Value::Null,
+        created_at: 0.,
+        updated_at: 0.,
+        last_opened_at: None,
+        kind: None,
+        nav_order: None,
+        extra: serde_json::Map::new(),
     }
 }
 
@@ -236,6 +267,50 @@ impl ShellState {
         self.workspaces.iter().find(|w| w.id == id)
     }
 
+    /// The workspace the chat route reads (U21p6i8): the route's, as
+    /// `ChatSurface` takes its id from the route (app/[workspaceId]/page.tsx,
+    /// ChatSurface.tsx:390), never the store's choice. Its list entry; once
+    /// the list drops an id the guard keeps (another client's delete), or
+    /// never held one its ask let through, the entry the guard keeps
+    /// ([`Guard::entry`]). So the chat's screen, its strip, the status line
+    /// and the composer stay on the workspace whose chat is mounted, where
+    /// [`Self::active_workspace`] moves to the store's (the rails, as the
+    /// TS's `activeId`). `None` while the guard asks. On a page outside any
+    /// workspace, where no route names one: the active workspace.
+    ///
+    /// On a listed workspace's page it is that workspace's entry, the
+    /// active one unless the selection moved under the page (once
+    /// `selected` follows the store's hint, U21p6i10, another window's
+    /// select moves it): the chat stays on the route's, as the TS's does.
+    pub fn chat_workspace(&self) -> Option<&Workspace> {
+        let Some(id) = self.route().workspace() else {
+            return self.active_workspace();
+        };
+        self.workspaces
+            .iter()
+            .find(|w| w.id == id)
+            .or_else(|| self.guard.as_ref()?.kept(id))
+    }
+
+    /// The guard's entry (U21p6i8) follows the list while the list holds
+    /// the guard's id, and stays as it last was once the list drops it. An
+    /// id its ask let through that no list held gets a bare one.
+    fn keep_entry(&mut self) {
+        let Some(g) = self.guard.as_mut() else {
+            return;
+        };
+        // The guard outlives a move to another id (U21p6i9): an entry is
+        // its own id's only.
+        if g.entry.as_ref().is_some_and(|w| w.id != g.id) {
+            g.entry = None;
+        }
+        if let Some(w) = self.workspaces.iter().find(|w| w.id == g.id) {
+            g.entry = Some(w.clone());
+        } else if g.checked_id.as_deref() == Some(g.id.as_str()) && g.entry.is_none() {
+            g.entry = Some(bare_entry(&g.id));
+        }
+    }
+
     pub fn focus(&self) -> FocusLevel {
         self.focus
     }
@@ -315,7 +390,7 @@ impl ShellState {
         (!self.is_session_held(workspace, id)).then(|| id.to_owned())
     }
 
-    /// The active workspace's tabs, in strip order, labelled from the
+    /// The chat's workspace's tabs, in strip order, labelled from the
     /// session list alone ([`Self::tab_views_titled`] without a live title).
     pub fn tab_views(
         &self,
@@ -325,16 +400,17 @@ impl ShellState {
         self.tab_views_titled(bound_state, None, now_year)
     }
 
-    /// The active workspace's tabs as drawn, in strip order: the chat's
-    /// session's tab is labelled by its live title
-    /// ([`TabStrip::view_titled`]).
+    /// The chat's workspace's tabs as drawn ([`Self::chat_workspace`]: on
+    /// a kept, deleted workspace its own strip, as `ChatSurface` keeps its
+    /// `openTabs`), in strip order: the chat's session's tab is labelled by
+    /// its live title ([`TabStrip::view_titled`]).
     pub fn tab_views_titled(
         &self,
         bound_state: Option<ActiveSessionState>,
         live_title: Option<(&str, &str)>,
         now_year: i32,
     ) -> Vec<TabView> {
-        let Some(ws) = self.active_workspace() else {
+        let Some(ws) = self.chat_workspace() else {
             return Vec::new();
         };
         let Some(d) = self.data.get(&ws.id) else {
@@ -439,6 +515,7 @@ impl ShellState {
         self.store_active = list.active_id;
         self.workspaces_loading = false;
         self.workspaces_error = false;
+        self.keep_entry();
         let first = !self.listed;
         self.listed = true;
         if first {
@@ -579,6 +656,12 @@ impl ShellState {
         }
     }
 
+    /// The strip's `PUT /api/sessions/open-tabs`, through the workspace's
+    /// page (its cookie: the server resolves the cwd, the body names none).
+    /// Its tabs are filtered by `contextRoot`, the root of the list's entry
+    /// (ChatSurface.tsx:395, :775-783), not the guard's kept one: a
+    /// workspace the list no longer holds has `""`, which filters nothing,
+    /// as `activeWorkspace` is `null` there (U21p6i8).
     fn persist(&self, workspace: &str) -> Vec<Effect> {
         let Some(d) = self.data.get(workspace) else {
             return Vec::new();
@@ -770,6 +853,7 @@ impl ShellState {
             }
             Some(_) => {}
         }
+        self.keep_entry();
         let known = route::Workspaces::exists(self, &id);
         let g = self.guard.as_mut().expect("mounted above");
         // `if (known && seenId !== id) setSeenId(id)` (:163).

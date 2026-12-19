@@ -16,9 +16,11 @@
 //!   (U21p6i1) and an Agents, Skills, Memory, MCP and Assets page each
 //!   (U21p6i4), a root another client moves keeps the workspace's
 //!   Permissions and Hooks pages (U21p6i2) and its Agents, Assets and
-//!   Plugins pages (U21p6i4), and Back onto a deleted workspace's page draws
+//!   Plugins pages (U21p6i4), Back onto a deleted workspace's page draws
 //!   nothing, and mounts no page, until the guard's 404 replaces it with
-//!   `/` (U21p6i3).
+//!   `/` (U21p6i3), and another client's delete of the open workspace
+//!   keeps its page (U21p6i6) and its chat whole: its strip, status line
+//!   and composer (U21p6i8).
 //!
 //! macOS (the CoreText text system) for the shell half.
 
@@ -1905,5 +1907,266 @@ mod shell {
         settle(cx);
         assert_eq!(rail(cx, &shell), ["claudius-ok", "rust-port", "docs-site"]);
         assert!(!cx.read(|cx| shell.read(cx).state().has_workspaces_error()));
+    }
+
+    /// [`open`] over `fixture`, with what the chat route draws over it: the
+    /// fixture transcripts, the status line's target (U09e), the
+    /// composer's (U07e) and the prompt cards' (U08c).
+    fn open_chat_on(
+        app: &mut TestAppContext,
+        fixture: FixtureShellData,
+        prompts: Arc<dyn claudius_prompts::PromptSource>,
+    ) -> (Entity<Shell>, &mut VisualTestContext) {
+        app.update(|cx| claudius_app::init(ThemeName::Light, cx));
+        let status = claudius_app::status::FixtureShellStatus::new(fixture.clone());
+        let src = claudius_chat::fixture::FixtureTranscripts::builtin();
+        let composer = claudius_composer::fixture::FixtureComposer::builtin(src.clone(), None);
+        let data: Arc<dyn ShellData> = Arc::new(fixture);
+        let transcripts: Arc<dyn claudius_chat::TranscriptSource> = src;
+        let (shell, cx) = app.add_window_view(|window, cx| {
+            let mut s = Shell::with_transcripts(
+                data,
+                transcripts,
+                Appearance::Fixed(ThemeName::Light),
+                window,
+                cx,
+            );
+            s.set_status_target(status, cx);
+            s.set_prompt_source(prompts, cx);
+            s
+        });
+        cx.simulate_resize(size(px(1440.), px(900.)));
+        shell.update(cx, |s, cx| s.set_composer_target(composer, cx));
+        settle(cx);
+        (shell, cx)
+    }
+
+    /// What the chat route shows: the strip's ids, the active tab's dot,
+    /// the chat's tab, the status line's session, the composer's session,
+    /// the labels' width and the nav glyph's `running`.
+    #[derive(Debug, PartialEq)]
+    struct ChatRoute {
+        strip: Vec<String>,
+        active_dot: Option<claudius_app::data::TabStatus>,
+        tab: Option<String>,
+        status_line: Option<String>,
+        composer: Option<String>,
+        label_width: f32,
+        running: bool,
+    }
+
+    fn chat_route(cx: &mut VisualTestContext, shell: &Entity<Shell>) -> ChatRoute {
+        cx.read(|cx| {
+            let s = shell.read(cx);
+            let views = s.tab_views();
+            ChatRoute {
+                strip: views.iter().map(|t| t.id.clone()).collect(),
+                active_dot: views.iter().find(|t| t.active).map(|t| t.status),
+                tab: s.chat_tab(),
+                status_line: s
+                    .status_view()
+                    .and_then(|v| v.read(cx).props()?.session_id.clone()),
+                composer: s
+                    .composer()
+                    .and_then(|c| c.read(cx).model().session_id().map(str::to_owned)),
+                label_width: s.label_width(),
+                running: s.glyph().1,
+            }
+        })
+    }
+
+    /// Another client's delete of the open workspace while its chat is up
+    /// (U21p6i8): the chat stays whole on it. `ChatSurface` reads the
+    /// route's id (ChatSurface.tsx:390-392), so its strip (its `openTabs`
+    /// as loaded), its status line (with no workspace chip: `activeWorkspace`
+    /// is `null`, :2429) and its composer stay on the deleted workspace's
+    /// sessions, while the rails follow the store's workspace (`activeId`):
+    /// here claudius, whose chat never loaded (it used to show "Loading
+    /// session…" for good, then bind claudius's tabs into rust-port's
+    /// strip). Its strip still works: a click opens its session, a drag
+    /// reorders it, ⌘⌥T asks for the rename editor, a narrow window hides
+    /// its tabs, and each `PUT` keeps every tab, the one of another root
+    /// too (`contextRoot` is `null`, :775-783), the cwd left to the server
+    /// (rust-port's page); its tab's prompt cards come up over it. Before
+    /// the delete, the same reads on the listed workspace. Once no
+    /// workspace is left, the chat and its strip are still drawn.
+    #[test]
+    fn another_client_s_delete_keeps_the_open_chat_whole() {
+        use claudius_app::data::TabStatus;
+
+        const ACTIVE: &str = "a4c3e2f1-8b7a-4d6c-9e5f-3a2b1c0d9e8f";
+        const CLIPPY: &str = "c6e5d4f3-2a1b-4c0d-8e9f-7a6b5c4d3e2f";
+        const NO_ROW: &str = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
+        /// claudius's pinned session (claudius's root).
+        const FOREIGN: &str = "8c1f0b2e-5d4a-4f7e-9a61-2b3c4d5e6f70";
+        let ids = |l: &[&str]| -> Vec<String> { l.iter().map(|s| (*s).to_owned()).collect() };
+        let mut app = app();
+        // The window opens on rust-port (the store's choice), its chat
+        // working: claudius's chat never loads.
+        let fixture = FixtureShellData::builtin();
+        fixture.change(ShellChange::Workspaces, |f| {
+            f.workspaces.active_id = Some(W2.into());
+            f.active_session.get_mut(W2).unwrap().pending = true;
+        });
+        // A permission card up in its session without a row.
+        let prompts = claudius_prompts::FixturePromptSource::new();
+        let seeded =
+            claudius_prompts::target::samples::seed(&prompts.session(NO_ROW), "permission");
+        assert!(seeded.is_empty());
+        let (shell, cx) = open_chat_on(&mut app, fixture.clone(), prompts);
+        assert_eq!(route(cx, &shell), Route::chat(W2));
+        let nonce = |cx: &mut VisualTestContext| cx.read(|cx| shell.read(cx).title_edit_nonce());
+
+        // ── listed: rust-port's chat, its status line with its chip
+        let listed = ChatRoute {
+            strip: ids(&[ACTIVE, CLIPPY, NO_ROW]),
+            active_dot: Some(TabStatus::Error),
+            tab: Some(ACTIVE.into()),
+            status_line: Some(ACTIVE.into()),
+            composer: Some(ACTIVE.into()),
+            label_width: 160.,
+            running: true,
+        };
+        assert_eq!(chat_route(cx, &shell), listed);
+        for sel in ["session-tabs", "tab-2", "chat-session", "status-line"] {
+            assert!(drawn(cx, sel), "{sel}");
+        }
+        assert!(drawn(cx, "status-line-workspace"));
+        assert!(!drawn(cx, "chat-empty"));
+        let n = nonce(cx);
+        cx.simulate_keystrokes("cmd-alt-t");
+        settle(cx);
+        assert_eq!(nonce(cx), n + 1);
+        // claudius's session opened in it (`?session=`): the strip takes
+        // it. (Over the fixture, a listed workspace's rows are its own, so
+        // no row puts it in another root: the state test has the PUT
+        // leave it out.)
+        let foreign = Route::page(
+            W2,
+            WorkspacePage::Chat {
+                session: Some(FOREIGN.into()),
+            },
+        );
+        shell.update(cx, |s, cx| {
+            s.update_state(cx, |st| st.navigate(foreign.clone()))
+        });
+        settle(cx);
+        let opened = chat_route(cx, &shell);
+        assert_eq!(opened.strip, ids(&[ACTIVE, CLIPPY, NO_ROW, FOREIGN]));
+        assert_eq!(opened.tab.as_deref(), Some(FOREIGN));
+
+        // ── another client deletes rust-port: claudius becomes the store's
+        let other = fixture.workspaces_data();
+        assert!(now(other.remove(W2)));
+        settle(cx);
+        assert_eq!(rail(cx, &shell), ["claudius", "docs-site"]);
+        assert_eq!(route(cx, &shell), foreign);
+        cx.read(|cx| {
+            let st = shell.read(cx).state();
+            assert!(!st.is_checking_workspace());
+            assert_eq!(st.active_workspace().unwrap().id, W1, "the store's");
+            assert!(!st.is_loaded(W1), "never loaded");
+            assert_eq!(st.chat_workspace().unwrap().name, "rust-port");
+        });
+        // The chat stays rust-port's, its status line without a chip.
+        let kept = ChatRoute {
+            strip: ids(&[ACTIVE, CLIPPY, NO_ROW, FOREIGN]),
+            tab: Some(FOREIGN.into()),
+            status_line: Some(FOREIGN.into()),
+            composer: Some(FOREIGN.into()),
+            ..listed
+        };
+        assert_eq!(chat_route(cx, &shell), kept);
+        for sel in ["session-tabs", "tab-3", "chat-session", "status-line"] {
+            assert!(drawn(cx, sel), "{sel}");
+        }
+        assert!(!drawn(cx, "status-line-workspace"));
+        assert!(!drawn(cx, "chat-empty"));
+        // The rails are claudius's (the store's).
+        for sel in ["ws-0", "ws-1", "nav-nav.git"] {
+            assert!(drawn(cx, sel), "{sel}");
+        }
+        let n = nonce(cx);
+        cx.simulate_keystrokes("cmd-alt-t");
+        settle(cx);
+        assert_eq!(nonce(cx), n + 1);
+
+        // ── a strip click opens its session; the PUT keeps every tab
+        // (`?workspaceId=` of a deleted workspace lists every session, so
+        // each tab has its row)
+        fixture.change(
+            ShellChange::Sessions {
+                workspace_id: W2.into(),
+            },
+            |_| {},
+        );
+        settle(cx);
+        click(cx, "tab-1");
+        let clicked = ChatRoute {
+            tab: Some(CLIPPY.into()),
+            status_line: Some(CLIPPY.into()),
+            composer: Some(CLIPPY.into()),
+            ..kept
+        };
+        assert_eq!(chat_route(cx, &shell), clicked);
+        let saved = fixture.snapshot().open_tabs[W2].clone();
+        assert_eq!(saved.tabs, [ACTIVE, CLIPPY, NO_ROW, FOREIGN]);
+        assert_eq!(saved.active_id.as_deref(), Some(CLIPPY));
+
+        // ── a narrow window hides some of its tabs, never the active one
+        cx.simulate_resize(size(px(700.), px(900.)));
+        settle(cx);
+        let hidden = cx.read(|cx| shell.read(cx).hidden_tabs().to_vec());
+        assert!(!hidden.is_empty());
+        assert!(!hidden.contains(&CLIPPY.to_owned()));
+        cx.simulate_resize(size(px(1440.), px(900.)));
+        settle(cx);
+        assert!(cx.read(|cx| shell.read(cx).hidden_tabs().is_empty()));
+
+        // ── a drag reorders it: its first tab past the third's middle
+        let from = cx.debug_bounds("tab-0").unwrap().center();
+        let t2 = cx.debug_bounds("tab-2").unwrap();
+        let over = gpui::point(t2.origin.x + t2.size.width * 0.75, t2.center().y);
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(
+            from + gpui::point(px(6.), px(0.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        settle(cx);
+        cx.simulate_mouse_move(over, MouseButton::Left, Modifiers::none());
+        settle(cx);
+        cx.simulate_mouse_up(over, MouseButton::Left, Modifiers::none());
+        settle(cx);
+        let order = ids(&[CLIPPY, NO_ROW, ACTIVE, FOREIGN]);
+        assert_eq!(chat_route(cx, &shell).strip, order);
+        let saved = fixture.snapshot().open_tabs[W2].clone();
+        assert_eq!(saved.tabs, order);
+        assert_eq!(saved.active_id.as_deref(), Some(CLIPPY));
+
+        // ── its tab without a row: that session's permission card, the
+        // window's layer (U21c2q)
+        assert!(!drawn(cx, "prompt-overlays"));
+        click(cx, "tab-1");
+        assert_eq!(chat_route(cx, &shell).tab.as_deref(), Some(NO_ROW));
+        assert!(drawn(cx, "prompt-overlays"));
+        assert!(cx.read(|cx| shell.read(cx).permission_up(cx)));
+
+        // ── no workspace left: the chat, its strip and its card stay
+        assert!(now(other.remove(W1)));
+        assert!(now(other.remove(W3)));
+        settle(cx);
+        assert!(rail(cx, &shell).is_empty());
+        assert_eq!(route(cx, &shell), foreign);
+        assert_eq!(chat_route(cx, &shell).strip, order);
+        for sel in [
+            "session-tabs",
+            "tab-3",
+            "chat-session",
+            "status-line",
+            "prompt-overlays",
+        ] {
+            assert!(drawn(cx, sel), "{sel}");
+        }
     }
 }

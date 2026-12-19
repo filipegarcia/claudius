@@ -17,7 +17,8 @@ use gpui_kit::{
 };
 
 use super::style::{
-    Colors, Look, TEXT_SM_LINE, a, caps, clickable, h, icon, icon_button, panel, step, tint,
+    Colors, Look, PANEL_RADIUS, TEXT_SM_LINE, a, caps, clickable, clipped_fill, h, icon,
+    icon_button, panel, step, tint,
 };
 use std::sync::Arc;
 
@@ -470,10 +471,16 @@ impl Render for PlanView {
                     .debug_selector(|| "plan-overlay-editor".into())
                     .relative()
                     .h(px(Self::editor_height(self.editor_height, f32::from(vh))))
-                    .bg(Self::editor_background(&c, focused))
                     .px(px(pad_x))
                     .py(px(pad_y))
                     .font_family(fonts::MONO)
+                    // The background, clipped as the panel clips it where a
+                    // short window's body scrolls the box under the panel's
+                    // rounded bottom (U21c2y).
+                    .child(clipped_fill(
+                        Self::editor_background(&c, focused),
+                        PANEL_RADIUS,
+                    ))
                     .child(
                         Textarea::new(editor)
                             .appearance(false)
@@ -555,9 +562,14 @@ impl Render for PlanView {
             .gap(px(8.))
             .border_t_1()
             .border_color(h(c.border))
-            .bg(a(c.panel_2, 50.))
             .px(px(16.))
             .py(px(12.))
+            // `bg-[var(--panel-2)]/50` (PlanOverlay.tsx:104), as the panel's
+            // `overflow-hidden rounded-xl` clips it: round where the
+            // panel's bottom cuts it, whether the footer ends there or the
+            // body is scrolled short of it (U21c2y).
+            .relative()
+            .child(clipped_fill(a(c.panel_2, 50.), PANEL_RADIUS))
             .child(
                 icon_button(
                     "plan-overlay-accept",

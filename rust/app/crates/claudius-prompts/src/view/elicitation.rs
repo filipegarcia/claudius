@@ -12,8 +12,8 @@ use gpui_kit::{
 };
 
 use super::style::{
-    Colors, Look, TEXT_SM_LINE, a, backdrop, button, caps, clickable, h, icon, icon_button, panel,
-    pill, step, tint, white,
+    Colors, Look, PANEL_RADIUS, TEXT_SM_LINE, a, backdrop, button, caps, clickable, h, icon,
+    icon_button, inner_radius, panel, pill, step, tint, white,
 };
 use crate::elicitation::{
     ElicitationCard, ElicitationDecision, ElicitationForm, ElicitationStep, Field, FieldKind,
@@ -607,6 +607,8 @@ impl Render for ElicitationView {
                 .border_t_1()
                 .border_color(h(c.border))
                 .bg(a(c.panel_2, 50.))
+                // The card's last row: on its inner curve (U21c2y).
+                .rounded_b(inner_radius(PANEL_RADIUS))
                 .px(px(16.))
                 .py(px(12.))
                 .child(primary)

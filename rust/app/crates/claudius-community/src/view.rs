@@ -2611,7 +2611,9 @@ pub(super) fn older_label(loading: bool) -> &'static str {
 }
 
 /// `MessageBody`: the text with its `http(s)://` URLs as links, whitespace
-/// kept (`whitespace-pre-wrap break-words text-sm leading-6`). Each URL is a
+/// kept (`whitespace-pre-wrap break-words text-sm leading-6`; `TabText`
+/// breaks it where Chromium does, a run too long for the line at its
+/// edge, U36c2n). Each URL is a
 /// real pressable `Role::Link` control with AccessKit's `url` property
 /// (U22k1 / U22f5) rather than a synthetic `claudius_a11y::BlockA11y` node:
 /// Community messages are plain text + URLs (not opaque `TextView` markdown),
@@ -2628,7 +2630,9 @@ fn message_body(id: &str, body: &str, c: &Colors, cx: &mut Context<CommunityScre
     );
     if !segments.iter().any(|s| matches!(s, Segment::Url(_))) {
         return root
-            .when(!body.is_empty(), |d| d.child(tab_text(body.to_owned())))
+            .when(!body.is_empty(), |d| {
+                d.child(tab_text(body.to_owned()).break_words())
+            })
             .into_any_element();
     }
     let mut lines: Vec<Vec<Segment>> = vec![Vec::new()];
@@ -2669,13 +2673,13 @@ fn message_body(id: &str, body: &str, c: &Colors, cx: &mut Context<CommunityScre
                     Segment::Text(t) | Segment::Url(t) => t,
                 })
                 .collect();
-            return div().child(tab_text(text)).into_any_element();
+            return div().child(tab_text(text).break_words()).into_any_element();
         }
         let mut row = div().flex().flex_wrap();
         for seg in line {
             match seg {
                 Segment::Text(t) => {
-                    row = row.child(div().max_w_full().child(tab_text(t)));
+                    row = row.child(div().max_w_full().child(tab_text(t).break_words()));
                 }
                 Segment::Url(u) => {
                     let link_id = format!("community-message-link-{id}-{link_index}");

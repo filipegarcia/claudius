@@ -25,6 +25,10 @@
 //! tool call's `<pre>`): its lines never wrap, and its tabs sit at the same
 //! stops.
 //!
+//! Each line is painted by `claudius_gpui_theme::tab_text::paint_line`,
+//! which `TabText` paints with too (U36c2n): the highlights' backgrounds
+//! clipped at each tab, then the glyphs.
+//!
 //! [`PreWrapText`] is a leaf element: it wraps at the width its parent
 //! offers and reports its widest line, so the parent must not stretch it
 //! (`items_start` in a column): a scroll box then takes the overflowing
@@ -39,10 +43,11 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use claudius_gpui_theme::clamp::{DrawnLine, line_advance, set_tabs, wrap_line_by};
+use claudius_gpui_theme::tab_text::paint_line;
 use gpui_kit::{
-    App, AvailableSpace, Bounds, ContentMask, Element, ElementId, GlobalElementId, HighlightStyle,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Point, SharedString, Size, TextAlign,
-    TextRun, TextStyle, Window, point, px,
+    App, AvailableSpace, Bounds, Element, ElementId, GlobalElementId, HighlightStyle,
+    InspectorElementId, IntoElement, LayoutId, Pixels, Point, SharedString, Size, TextRun,
+    TextStyle, Window, point, px,
 };
 
 /// What the box lays out of `text`: Chromium makes no line after the
@@ -127,6 +132,7 @@ struct Inner {
     drawn: Vec<DrawnLine>,
     line_height: Pixels,
     origin: Option<Point<Pixels>>,
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
 }
 
 /// A handle on a [`PreWrapText`]'s last layout (the tests read it).
@@ -152,6 +158,14 @@ impl PreWrapHandle {
     /// before it is drawn.
     pub fn origin(&self) -> Option<Point<Pixels>> {
         self.0.borrow().as_ref()?.origin
+    }
+
+    /// The highlights the last layout drew, as the element was given them
+    /// (U36c2o: the find bar's, over a card's JSON token colors too):
+    /// byte ranges in the text and their styles. `None` before the first
+    /// layout.
+    pub fn highlights(&self) -> Option<Vec<(Range<usize>, HighlightStyle)>> {
+        Some(self.0.borrow().as_ref()?.highlights.clone())
     }
 }
 
@@ -296,6 +310,7 @@ impl Element for PreWrapText {
             space,
         };
         let runs = runs(&self.text, &style, &self.highlights);
+        let highlights = self.highlights.clone();
         let text = self.text.clone();
         let handle = self.handle.clone();
         let wraps = self.wraps;
@@ -324,6 +339,7 @@ impl Element for PreWrapText {
                     drawn,
                     line_height: font.line_height,
                     origin: None,
+                    highlights: highlights.clone(),
                 });
                 size
             },
@@ -362,52 +378,6 @@ impl Element for PreWrapText {
         for (line, at) in inner.drawn.iter().zip(line_origins(origin, lh)) {
             paint_line(line, at, lh, window, cx);
         }
-    }
-}
-
-/// Paints one visual line at `at`: the backgrounds of its find
-/// highlights, then its glyphs, each piece at its x (U36c2i). A piece
-/// before a tab paints its backgrounds only up to the tab: Chromium paints
-/// none under a tab (the module doc), and CoreText's own tab would run on
-/// past the next piece's stop.
-fn paint_line(
-    line: &DrawnLine,
-    at: Point<Pixels>,
-    line_height: Pixels,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let pieces = line.pieces();
-    for (k, (x, _, piece)) in pieces.iter().enumerate() {
-        let o = at + point(*x, px(0.));
-        if k + 1 == pieces.len() {
-            piece
-                .paint_background(o, line_height, TextAlign::Left, None, window, cx)
-                .ok();
-            continue;
-        }
-        // Snapped as a quad's edge is (to the nearest device pixel): a
-        // content mask covers whole device pixels, so an unsnapped edge
-        // would let the tab's own background show a pixel wide.
-        let tab_x = window.pixel_snap(o.x + piece.x_for_index(piece.len() - 1));
-        let before = Bounds::from_corners(o, point(tab_x, o.y + line_height));
-        window.with_content_mask(Some(ContentMask { bounds: before }), |window| {
-            piece
-                .paint_background(o, line_height, TextAlign::Left, None, window, cx)
-                .ok();
-        });
-    }
-    for (x, _, piece) in pieces {
-        piece
-            .paint(
-                at + point(*x, px(0.)),
-                line_height,
-                TextAlign::Left,
-                None,
-                window,
-                cx,
-            )
-            .ok();
     }
 }
 

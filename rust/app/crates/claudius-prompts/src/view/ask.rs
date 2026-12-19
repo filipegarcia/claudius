@@ -848,7 +848,11 @@ impl AskView {
                                             .line_height(px(19.5))
                                             .whitespace_nowrap()
                                             .children(
-                                                text.split('\n')
+                                                // No line after the text's last
+                                                // `\n`, as Chromium's `<pre>`
+                                                // (U36c2n).
+                                                claudius_gpui_theme::tab_text::laid_out(&text)
+                                                    .split('\n')
                                                     .enumerate()
                                                     .map(|(i, l)| {
                                                         div()
@@ -877,6 +881,9 @@ impl AskView {
             }
         }
     }
+
+    /// The card's `rounded-2xl` (AskUserQuestionPrompt.tsx:347).
+    const CARD_RADIUS: f32 = 16.;
 
     fn footer(&self, cx: &mut Context<Self>) -> Div {
         let c = self.colors;
@@ -918,6 +925,10 @@ impl AskView {
             .border_t_1()
             .border_color(h(c.border))
             .bg(a(c.panel_2, 40.))
+            // The card's last row: its background on the card's inner
+            // curve, which `overflow-hidden rounded-2xl` clips it to
+            // (U21c2y).
+            .rounded_b(super::style::inner_radius(Self::CARD_RADIUS))
             .px(px(16.))
             .py(px(8.))
             .text_size(px(12.))
@@ -951,7 +962,7 @@ impl Render for AskView {
             .flex_col()
             .w_full()
             .overflow_hidden()
-            .rounded(px(16.))
+            .rounded(px(Self::CARD_RADIUS))
             .bg(h(c.panel))
             .text_color(h(c.foreground))
             .border_1();
@@ -987,6 +998,8 @@ impl Render for AskView {
                     .border_b_1()
                     .border_color(h(c.border))
                     .bg(a(c.panel_2, 40.))
+                    // The card's first row: on its inner curve (U21c2y).
+                    .rounded_t(super::style::inner_radius(Self::CARD_RADIUS))
                     .px(px(16.))
                     .py(px(6.))
                     .text_size(px(12.))

@@ -14,7 +14,6 @@
 //! lays out as its [`PreBox`]: `white-space: pre` keeps each line whole and
 //! the box scrolls sideways.
 
-use std::ops::Range;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -37,6 +36,7 @@ use crate::cards::{
     FilePreviewCard, FilesLink, GoalCard, GoalState, JsonView, MdText, PULSE_SECS, PreBox, PreFold,
     PreText, ResultTone, SubBlock, SubMessage, TaskCard, WorkflowCard, pulse_opacity,
 };
+use crate::find_highlight;
 use crate::rows::{Fold, ToolRow};
 use crate::text_a11y::{TextShape, list_text, titled_list_text};
 use crate::tool_text::{JsonTokenType, PreviewType, elapsed_seconds, format_elapsed};
@@ -129,7 +129,7 @@ where
 /// A `<pre>`'s scroll box (`overflow-auto scroll-thin`, `max-h-*`: ToolCall.tsx:437,
 /// :455, TaskBlock.tsx:231, :263, WorkflowBlock.tsx:268, :293,
 /// JsonBlock.tsx:44) around `text`
-/// (colored by `highlights`, sorted), as [`PreWrapText`] draws it:
+/// (its highlights the JSON's colors and the find bar's, U36c2o):
 /// Chromium's breaks and `tab-size: 8` stops (U36c2i). `white-space: pre`
 /// text ([`PreWrapText::no_wrap`]) keeps each line whole and the box
 /// scrolls sideways: in a row flex the text's box takes its longest line's
@@ -144,8 +144,7 @@ fn pre_scroll(
     id: SharedString,
     d: Div,
     b: PreBox,
-    text: String,
-    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    text: PreWrapText,
     selector: &'static str,
 ) -> ThinScroll {
     let d = d.max_h(px(b.max_h));
@@ -155,7 +154,7 @@ fn pre_scroll(
             div()
                 .debug_selector(move || format!("{selector}-wrap"))
                 .flex_none()
-                .child(PreWrapText::new(text).with_highlights(highlights)),
+                .child(text),
         )
     } else {
         // Not stretched to the box's height either: GPUI scrolls by its
@@ -165,7 +164,7 @@ fn pre_scroll(
             div()
                 .debug_selector(move || format!("{selector}-text"))
                 .flex_none()
-                .child(PreWrapText::new(text).with_highlights(highlights).no_wrap()),
+                .child(text.no_wrap()),
         )
     };
     thin_scroll(id, d).bar_selector(format!("{selector}-scrollbar"))
@@ -382,14 +381,13 @@ impl TranscriptView {
             .p(px(8.))
             .font_family(fonts::MONO)
             .text_color(color);
-        let scroll = pre_scroll(
-            sid(format!("pre-{}", p.key)),
-            scroll,
-            b,
-            p.text.to_string(),
-            Vec::new(),
-            selector,
-        );
+        // Every find hit in it, none current: the find bar doesn't count a
+        // card's text (U36c2o).
+        let highlights = self.find_uncounted_highlights(&p.text);
+        let text = self
+            .pre_wrap_text(&format!("pre:{}", p.key), &p.text)
+            .with_highlights(highlights);
+        let scroll = pre_scroll(sid(format!("pre-{}", p.key)), scroll, b, text, selector);
         div()
             .flex()
             .flex_col()
@@ -508,12 +506,16 @@ impl TranscriptView {
                 .p(px(8.))
                 .font_family(fonts::MONO)
                 .text_color(a(c.foreground, 80.));
+            // The find hits over the token colors, none current (U36c2o).
+            let found = self.find_uncounted_highlights(&text);
+            let text = self
+                .pre_wrap_text(&format!("json:{}", j.key), &text)
+                .with_highlights(find_highlight::overlay(&runs, &found));
             let pre = pre_scroll(
                 sid(format!("json-{}", j.key)),
                 scroll,
                 b,
                 text,
-                runs,
                 "json-block",
             )
             .frame(|f| f.when(foldable, |f| f.mt(px(4.))));

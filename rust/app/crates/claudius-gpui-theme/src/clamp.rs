@@ -526,6 +526,12 @@ impl DrawnLine {
     pub fn pieces(&self) -> &[(Pixels, usize, ShapedLine)] {
         &self.pieces
     }
+
+    /// The line's advance, its tabs at their stops (trailing white space
+    /// included).
+    pub fn width(&self) -> Pixels {
+        self.width
+    }
 }
 
 /// `line` (shaped whole, CoreText's tab stops in it) set with Chromium's

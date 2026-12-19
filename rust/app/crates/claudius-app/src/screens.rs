@@ -178,14 +178,10 @@ pub(crate) fn screen(
 }
 
 /// `StatusLine` over the chat (ChatSurface.tsx:2428): over a live chat
-/// mounted here, or the fixture's (U09e), once a tab is open (the empty
-/// state has none).
+/// mounted here ([`Shell::shown_live_chat`]), or the fixture's (U09e),
+/// once a tab is open (the empty state has none).
 fn with_status_line(this: &Shell, chat: AnyElement) -> AnyElement {
-    let ws = this.state.active_workspace().map(|w| w.id.as_str());
-    let mounted = !this.state.is_live_chat()
-        || this
-            .live_chat()
-            .is_some_and(|l| Some(l.workspace_id()) == ws);
+    let mounted = !this.state.is_live_chat() || this.shown_live_chat().is_some();
     match this
         .status_view()
         .filter(|_| mounted && this.chat_tab().is_some())
@@ -203,13 +199,10 @@ fn with_status_line(this: &Shell, chat: AnyElement) -> AnyElement {
     }
 }
 
-/// Whether the live chat is mounted on the shown workspace, with a tab
-/// open.
+/// Whether the live chat is mounted on the shown workspace
+/// ([`Shell::shown_live_chat`]), with a tab open.
 fn live_mounted(this: &Shell) -> bool {
-    let ws = this.state.active_workspace().map(|w| w.id.as_str());
-    this.live_chat()
-        .is_some_and(|l| Some(l.workspace_id()) == ws)
-        && this.chat_tab().is_some()
+    this.shown_live_chat().is_some() && this.chat_tab().is_some()
 }
 
 /// `BackgroundTasksPanel` beside the chat column (ChatSurface.tsx:2941):
@@ -339,9 +332,12 @@ fn placeholder(route: &Route, c: &Colors) -> AnyElement {
 }
 
 /// The chat: the bound session's id, title and status, or the empty state.
+/// Of the route's workspace ([`crate::state::ShellState::chat_workspace`]),
+/// whose chat is the one mounted: on a kept, deleted workspace its own tab
+/// and strip, as `ChatSurface` reads the route's id (U21p6i8).
 fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let state = &this.state;
-    let Some(ws) = state.active_workspace() else {
+    let Some(ws) = state.chat_workspace() else {
         return placeholder(state.route(), c);
     };
     let active = active_tab(this, &ws.id);
@@ -603,7 +599,7 @@ fn active_prompts(this: &Shell) -> Option<claudius_prompts::ChatPrompts> {
     if !state.on_chat() || state.is_checking_workspace() {
         return None;
     }
-    let ws = state.active_workspace()?;
+    let ws = state.chat_workspace()?;
     let tab = active_tab(this, &ws.id)?;
     if !draws_transcript(this, &tab.id) {
         return None;

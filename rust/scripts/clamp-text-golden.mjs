@@ -34,6 +34,14 @@
 // where a find highlight (`::highlight()`, #ffe14d) paints over a `!`
 // command's output with tabs (none under a tab), read from a 2x screenshot;
 // replayed by rust/app/crates/claudius-chat/tests/pre_wrap_tab_pixels.rs.
+// U36c2n adds `TabText`'s (claudius-gpui-theme) break-word sites, Geist
+// 14px with `overflow-wrap: break-word` (Tailwind's `break-words`): the
+// chat's PlainMarkdownFallback (Markdown.tsx:389-398) and community's
+// MessageBody (MessageBody.tsx:23), at the same texts and at runs too long
+// for any line (`BREAK_WORD_TEXTS`), replayed by
+// rust/app/crates/claudius-gpui-theme/tests/tab_text.rs; and find
+// highlights over a too-deep reply's fallback (`plain_fallback_finds_*`),
+// replayed by rust/app/crates/claudius-chat/tests/tab_text_pixels.rs.
 //
 // Moved from the par scratch dir (par/cl-U36c2e/scratch/chrome/
 // text-golden.mjs) by U36c2m; it re-records the fixture byte for byte.
@@ -163,7 +171,41 @@ const SITES = [
   // ToolCall.tsx:437, :455: a tool call's input and result (`<pre>`'s own
   // `white-space: pre`, `font-mono text-xs`): no wrap, tabs at their stops.
   { site: "call_pre", family: "Geist Mono", fontPx: 12, lineHeight: 16, whiteSpace: "pre" },
+  // U36c2n, `TabText`'s break-word sites (claudius-gpui-theme): the chat's
+  // PlainMarkdownFallback (Markdown.tsx:389-398: `whitespace-pre-wrap
+  // break-words` at --chat-text, 14px below a 1536px window, on the
+  // replies' 28px lines) and community's MessageBody (MessageBody.tsx:23:
+  // `whitespace-pre-wrap break-words text-sm leading-6`).
+  {
+    site: "plain_fallback",
+    family: "Geist",
+    fontPx: 14,
+    lineHeight: 28,
+    whiteSpace: "pre-wrap",
+    overflowWrap: "break-word",
+  },
+  {
+    site: "message_body",
+    family: "Geist",
+    fontPx: 14,
+    lineHeight: 24,
+    whiteSpace: "pre-wrap",
+    overflowWrap: "break-word",
+  },
 ];
+// U36c2n: runs too long for any line, which `break-words` breaks between
+// graphemes (at the box's edge) and `overflow-wrap: normal` lets overflow.
+const BREAK_WORD_TEXTS = {
+  break_words_a_url_breaks_at_the_edge:
+    "see https://example.com/docs/hooks/configure/section/env/language/english now\nfour",
+  break_words_a_long_run_then_a_word: "a".repeat(60) + " bb\nfour",
+  break_words_a_word_then_a_long_run: "xx " + "b".repeat(60) + "\nfour",
+  break_words_a_tab_then_a_long_run: "one\n\t" + "c".repeat(60) + "\nfour",
+  break_words_a_long_run_then_a_tab: "d".repeat(50) + "\tx\nfour",
+  break_words_after_a_hyphen_first: "one\nabcdefgh-" + "e".repeat(50) + "\nfour",
+  break_words_spaces_hang_after_a_run: "f".repeat(40) + "      gh\nfour",
+  break_words_a_too_deep_quote: ">".repeat(65) + " deep\nfour",
+};
 // Every text at the Bash output's font; the tab, break and end-of-text
 // texts at the others.
 const SOME = [
@@ -177,13 +219,20 @@ const SOME = [
   "pre_wrap_a_wrapped_line_s_tab_sets_the_next_wrap",
 ];
 const PRE_WRAP_TEXT = [];
+const TEXTS = { ...PRE_WRAP_TEXTS, ...BREAK_WORD_TEXTS };
 for (const s of SITES) {
-  for (const name of s.site === "bash_output" ? Object.keys(PRE_WRAP_TEXTS) : SOME) {
+  const names =
+    s.site === "bash_output"
+      ? Object.keys(PRE_WRAP_TEXTS)
+      : s.overflowWrap
+        ? [...SOME, ...Object.keys(BREAK_WORD_TEXTS)]
+        : SOME;
+  for (const name of names) {
     const columns = WIDE.has(name) ? 410 / 6.3 : 200 / 6.3;
     // The monospace fonts' advance is 0.6 em; the sans takes the same
     // width as Geist Mono at its size.
     const width = Math.round(columns * 0.6 * s.fontPx);
-    PRE_WRAP_TEXT.push({ ...s, name, width, text: PRE_WRAP_TEXTS[name] });
+    PRE_WRAP_TEXT.push({ ...s, name, width, text: TEXTS[name] });
   }
 }
 
@@ -201,6 +250,29 @@ const FIND = [
   text: FIND_TEXT,
   ranges: [...FIND_TEXT.matchAll(new RegExp(f.query, "g"))].map((m) => [m.index, m.index + m[0].length]),
 }));
+// U36c2n: the same lines in a reply too deep for markdown (more than 64
+// levels of quotes: Markdown.tsx's PlainMarkdownFallback), drawn by
+// `TabText` at the fallback's font, as wide as no line wraps.
+const FALLBACK_FIND_TEXT = ">".repeat(65) + " deep\n" + FIND_TEXT;
+for (const f of [
+  { name: "plain_fallback_finds_x", query: "x" },
+  { name: "plain_fallback_finds_across_tabs", query: "\\tx|a\\ty|\\tz" },
+]) {
+  FIND.push({
+    ...f,
+    ...SITES.find((s) => s.site === "plain_fallback"),
+    width: 700,
+    // Read 6 px down: Chromium paints the highlight over the text's own
+    // height, which on 28 px lines starts 4.9 px down, and the glyphs'
+    // ink starts lower (the ascenders' 8.6 px down).
+    probeY: 6,
+    text: FALLBACK_FIND_TEXT,
+    ranges: [...FALLBACK_FIND_TEXT.matchAll(new RegExp(f.query, "g"))].map((m) => [
+      m.index,
+      m.index + m[0].length,
+    ]),
+  });
+}
 
 // One `PRE_WRAP_TEXT` case's measurement: the box's height and its lines
 // (by each UTF-16 unit's rect's y; a unit with no rect joins no line), each
@@ -231,6 +303,7 @@ function preWrapCase(c, laid, space) {
     font_px: c.fontPx,
     line_height: c.lineHeight,
     white_space: c.whiteSpace,
+    ...(c.overflowWrap ? { overflow_wrap: c.overflowWrap } : {}),
     width: c.width,
     space: +space.toFixed(4),
     text: c.text,
@@ -305,6 +378,8 @@ const recordAll = () =>
       font_px: c.fontPx,
       line_height: c.lineHeight,
       white_space: c.whiteSpace,
+      ...(c.overflowWrap ? { overflow_wrap: c.overflowWrap } : {}),
+      ...(c.probeY ? { probe_y: c.probeY } : {}),
       width: c.width,
       text: c.text,
       query: c.query,

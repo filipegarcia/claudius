@@ -8,8 +8,9 @@
 //! a long raw file scrolling in its view (U22k2d1a), every kind of field
 //! at the TS's size (U13f4), the forms, tabs and rows on the TS's lines
 //! (U13f5), the bars, notices, heads, empty lines and the account note on
-//! them too (U13f6), and the header and its scope toggle (U13f7). macOS
-//! (the CoreText text system).
+//! them too (U13f6), and the header and its scope toggle (U13f7); the
+//! `<pre>`s' words wrapping and a long path scrolling sideways (U36c2n).
+//! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
 
@@ -998,6 +999,97 @@ fn a_long_raw_file_scrolls_to_its_end_under_the_notice() {
     // And back to its start.
     ui.wheel("auto-edit-raw", 100_000.);
     assert_eq!(ui.bounds("auto-edit-raw-text").top(), pre.top() + px(12.));
+}
+
+// ---- U36c2n: the `<pre>`s wrap as Chromium and scroll a long run sideways -----
+
+impl Ui {
+    /// A sideways wheel turn of `dx` px over what `selector` draws.
+    fn wheel_x(&mut self, selector: &str, dx: f32) {
+        let at = self.bounds(selector).center();
+        self.cx.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(dx), px(0.))),
+            modifiers: Modifiers::default(),
+            touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
+        });
+        self.settle();
+    }
+}
+
+/// 80 words, then a path with no break opportunity in it (no `-` or `?`;
+/// a `/` is none either), then the text's last `\n` (no line after it).
+fn words_and_a_path() -> (String, String) {
+    let path = format!(
+        "/Users/me/projects/claudius/{}index.js",
+        "node_modules/some_package/dist/".repeat(6)
+    );
+    (format!("{}\n{path}\n", "word ".repeat(80)), path)
+}
+
+/// A `<pre className="overflow-x-auto p-3 … whitespace-pre-wrap">`
+/// (page.tsx:366, :621) around `text_sel`: its words wrap at the box's
+/// width (`pre-wrap`), the path overflows it whole, as one line
+/// (`overflow-wrap: normal`), so the text is wider than the box and a
+/// sideways wheel scrolls it (`overflow-x: auto`); the text's last `\n`
+/// makes no line. a5fb151c's `TabText` clamped its width to the box: the
+/// path ran out of the box, out of the scroll's reach.
+fn wraps_and_scrolls_sideways(ui: &mut Ui, box_sel: &str, text_sel: &str) {
+    let pre = ui.bounds(box_sel);
+    let text = ui.bounds(text_sel);
+    // Lines of 20 px: the words over several, the path on one.
+    let lines = f32::from(text.size.height) / 20.;
+    assert_eq!(lines.fract(), 0., "{text_sel}: {:?}", text.size);
+    // "word " is 33 px of Geist Mono 11px, its space hanging at a wrap.
+    let inner = f32::from(pre.size.width) - 24.;
+    let per_line = ((inner + 6.6) / 33.).floor();
+    let words = (80. / per_line).ceil();
+    assert_eq!(
+        lines,
+        words + 1.,
+        "{text_sel}: in {inner} px, {per_line} words a line"
+    );
+    assert!(
+        text.size.width > pre.size.width,
+        "{text_sel}: the path overflows: {:?} in {:?}",
+        text.size,
+        pre.size
+    );
+    assert_eq!(text.left(), pre.left() + px(12.));
+    ui.wheel_x(box_sel, -400.);
+    let moved = ui.bounds(text_sel);
+    assert!(
+        moved.left() < text.left() - px(100.),
+        "{text_sel} scrolls sideways: {:?} from {:?}",
+        moved.left(),
+        text.left()
+    );
+    assert_eq!(ui.bounds(box_sel), pre, "{box_sel} stays put");
+}
+
+/// MEMORY.md, shown read-only (page.tsx:366).
+#[test]
+fn memory_md_wraps_its_words_and_scrolls_a_long_path_sideways() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let (text, _) = words_and_a_path();
+    data.put_file(Kind::Auto, "MEMORY.md", &text, 1.0);
+    let mut ui = open(&mut app, data);
+    ui.click("auto-row-MEMORY.md");
+    wraps_and_scrolls_sideways(&mut ui, "auto-index", "auto-index-text");
+}
+
+/// A memory file without frontmatter, shown raw (page.tsx:621).
+#[test]
+fn a_raw_file_wraps_its_words_and_scrolls_a_long_path_sideways() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let (text, _) = words_and_a_path();
+    data.put_file(Kind::Auto, "notes.md", &text, 1.0);
+    let mut ui = open(&mut app, data);
+    ui.click("auto-row-notes.md");
+    wraps_and_scrolls_sideways(&mut ui, "auto-edit-raw", "auto-edit-raw-text");
 }
 
 // ---- U13f4: the fields at the TS's size ---------------------------------------

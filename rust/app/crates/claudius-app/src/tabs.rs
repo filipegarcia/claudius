@@ -277,8 +277,11 @@ impl TabStrip {
     /// What the chat `PUT`s after a change, `None` before hydration (the
     /// empty boot strip would clobber the saved one). A tab whose session
     /// lives in another workspace (`cwd` other than `root`) is left out, as
-    /// is its pin; one with no session row yet is kept. `activeId` is the
-    /// bound session when it's in what is saved.
+    /// is its pin; one with no session row yet is kept. An empty `root`
+    /// (no `contextRoot`: the list doesn't hold the workspace) leaves
+    /// nothing out (`root ? openTabs.filter(…) : openTabs`,
+    /// ChatSurface.tsx:775-783; U21p6i8). `activeId` is the bound session
+    /// when it's in what is saved.
     pub fn persist(&self, root: &str, sessions: &[SessionSummary]) -> Option<OpenTabsPut> {
         if !self.hydrated {
             return None;
@@ -287,10 +290,11 @@ impl TabStrip {
             .tabs
             .iter()
             .filter(|id| {
-                sessions
-                    .iter()
-                    .find(|s| &s.id == *id)
-                    .is_none_or(|s| s.cwd == root)
+                root.is_empty()
+                    || sessions
+                        .iter()
+                        .find(|s| &s.id == *id)
+                        .is_none_or(|s| s.cwd == root)
             })
             .cloned()
             .collect();

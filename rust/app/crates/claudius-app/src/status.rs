@@ -188,10 +188,7 @@ pub fn host(shell: &Shell) -> StatusHost {
 /// the model picker opens under its header (U09p).
 pub fn card_shown(shell: &Shell) -> bool {
     let state = shell.state();
-    let ws = state.active_workspace().map(|w| w.id.as_str());
-    shell
-        .live_chat()
-        .is_some_and(|l| !l.is_resting() && Some(l.workspace_id()) == ws)
+    shell.shown_live_chat().is_some_and(|l| !l.is_resting())
         && shell.chat_tab().is_some()
         && state.effective_focus() == FocusLevel::Off
         && shell.rail_view().is_some()

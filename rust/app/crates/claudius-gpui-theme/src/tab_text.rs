@@ -1,219 +1,187 @@
-//! Tab-aware styled text (U36c2j): [`tab_text`] / [`TabText`].
+//! `pre` / `pre-wrap` text as Chromium lays it out and paints it (U36c2j,
+//! U36c2n): [`tab_text`] / [`TabText`].
 //!
-//! GPUI's `StyledText` delegates tab layout to CoreText, which puts tab stops
-//! every 28 px instead of CSS `tab-size: 8` (every 8 space advances from the
-//! line's start, [`crate::clamp::tab_stop`]). [`TabText`] preserves
-//! [`StyledText`]'s fast path when the text contains no `'\t'`, and otherwise
-//! shapes each line with its [`HighlightStyle`] runs, wraps with Chromium's
-//! 8-column tab advances ([`crate::clamp::line_advance`],
-//! [`crate::clamp::wrap_line_by`]), splits around each `'\t'`, and paints each
-//! piece at its 8-column stop.
+//! GPUI's `StyledText` sets a tab at CoreText's stop (every 28 px), wraps
+//! by UAX #14 alone (after a `/` before a letter, say) and draws a line
+//! after the text's last `\n`. [`TabText`] is the drop-in that draws what
+//! Chromium draws in a `white-space: pre` or `pre-wrap` box, on
+//! [`crate::clamp`]'s pieces:
+//! - each hard line is shaped whole with its [`HighlightStyle`] runs,
+//!   then, in a wrapping box (the parent's `white-space: normal`, GPUI's
+//!   counterpart of `pre-wrap`), broken where Blink breaks it
+//!   ([`wrap_line_by`] over [`break_opportunities`], U36c2f), trailing
+//!   spaces and tabs hanging; a `white-space: nowrap` parent is `pre`:
+//!   every line whole, however wide;
+//! - a tab goes to the next stop of `tab-size: 8`, counted from its visual
+//!   line's start ([`line_advance`] for the wrap, [`set_tabs`]'s
+//!   [`DrawnLine`] pieces for the paint, U36c2e), with or without a tab
+//!   the text takes the same path (no `StyledText` fast path);
+//! - the text's last `\n` makes no line (a blank line before it is one),
+//!   in `pre` too (`pre_wrap_text_golden.json`'s
+//!   `pre_wrap_a_final_break_makes_no_line`, U36c2i);
+//! - a run with no break opportunity that doesn't fit stays whole and
+//!   overflows (`overflow-wrap: normal`), and the element reports its
+//!   widest line, so an `overflow-x: auto` box scrolls sideways; with
+//!   [`TabText::break_words`] (`overflow-wrap: break-word`, Tailwind's
+//!   `break-words`) such a run breaks between graphemes instead
+//!   ([`wrap_line_breaking_words`]);
+//! - a highlight's background is painted under its characters and spaces
+//!   but not under its tabs, as Chromium paints a `::highlight()` (the find
+//!   bar's, TranscriptSearch.tsx; `pre_wrap_text_golden.json`'s
+//!   `highlights`): [`paint_line`] clips each piece's backgrounds at its
+//!   tab, the clip snapped to a device pixel.
+//!
+//! The element is a leaf: it wraps at the width its parent offers, so a
+//! box that should scroll an overflowing line sideways must not stretch it
+//! (`items_start` in a column). A later pass that hands the reported width
+//! back, as a fixed width or as the width on offer, keeps the layout (it
+//! would otherwise wrap again at the overflowing line's width).
+//!
+//! [`break_opportunities`]: crate::clamp::break_opportunities
+//! [`line_advance`]: crate::clamp::line_advance
 
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, AvailableSpace, Bounds, Element, ElementId, GlobalElementId, HighlightStyle, Hsla,
-    InspectorElementId, IntoElement, LayoutId, Pixels, ShapedLine, SharedString, Size, Style,
-    StyledText, TextAlign, TextLayout, TextRun, TextStyle, WhiteSpace, Window, fill, point, px,
-    size,
+    App, AvailableSpace, Bounds, ContentMask, Element, ElementId, GlobalElementId, HighlightStyle,
+    InspectorElementId, IntoElement, LayoutId, Pixels, Point, SharedString, Size, Style, TextAlign,
+    TextRun, TextStyle, WhiteSpace, Window, point, px,
 };
+use icu_segmenter::GraphemeClusterSegmenter;
 
-use crate::clamp::{line_advance, tab_stop, wrap_line_by};
+use crate::clamp::{DrawnLine, break_opportunities, line_advance, set_tabs, wrap_line_by};
 
-/// Creates a tab-aware styled text element (`tab-size: 8`, U36c2j).
-///
-/// When `text` contains no `'\t'`, this delegates directly to GPUI's
-/// `StyledText` with zero extra shaping or allocation.
+/// Creates a [`TabText`]: `text` in the parent's text style, laid out and
+/// painted as Chromium does in a `pre` / `pre-wrap` box.
 pub fn tab_text(text: impl Into<SharedString>) -> TabText {
     TabText::new(text)
 }
 
-/// A tab-aware drop-in for GPUI's `StyledText` in `pre` / `pre-wrap` / code
-/// boxes (U36c2j).
+/// A drop-in for GPUI's `StyledText` in `pre` / `pre-wrap` / code boxes
+/// (see the module doc).
 pub struct TabText {
-    inner: Inner,
+    text: SharedString,
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    break_words: bool,
     layout: TabTextLayout,
-}
-
-enum Inner {
-    Plain(StyledText),
-    Tabbed {
-        text: SharedString,
-        highlights: Vec<(Range<usize>, HighlightStyle)>,
-    },
 }
 
 impl TabText {
     /// Creates a new [`TabText`] from `text`.
     pub fn new(text: impl Into<SharedString>) -> Self {
-        let text = text.into();
-        if !text.contains('\t') {
-            let styled = StyledText::new(text);
-            let layout = TabTextLayout(Rc::new(RefCell::new(LayoutState::Plain(
-                styled.layout().clone(),
-            ))));
-            Self {
-                inner: Inner::Plain(styled),
-                layout,
-            }
-        } else {
-            let layout = TabTextLayout(Rc::new(RefCell::new(LayoutState::Tabbed(Rc::new(
-                RefCell::new(None),
-            )))));
-            Self {
-                inner: Inner::Tabbed {
-                    text,
-                    highlights: Vec::new(),
-                },
-                layout,
-            }
+        Self {
+            text: text.into(),
+            highlights: Vec::new(),
+            break_words: false,
+            layout: TabTextLayout::default(),
         }
     }
 
-    /// Applies highlight styles over byte ranges of the text, matching
-    /// [`StyledText::with_highlights`].
+    /// Applies highlight styles over byte ranges of the text, as
+    /// `StyledText::with_highlights` does (later ones over earlier ones
+    /// where they overlap).
     pub fn with_highlights(
         mut self,
         highlights: impl IntoIterator<Item = (Range<usize>, HighlightStyle)>,
     ) -> Self {
-        match &mut self.inner {
-            Inner::Plain(styled) => {
-                let s = std::mem::replace(styled, StyledText::new(SharedString::default()));
-                *styled = s.with_highlights(highlights);
-                // Re-bind the layout handle in case `with_highlights` replaced it.
-                *self.layout.0.borrow_mut() = LayoutState::Plain(styled.layout().clone());
-            }
-            Inner::Tabbed { highlights: h, .. } => {
-                h.extend(highlights);
-            }
-        }
+        self.highlights.extend(highlights);
         self
     }
 
-    /// Handle to the layout produced on the last frame (useful for tests and
-    /// geometry inspection).
+    /// The box is `overflow-wrap: break-word` (Tailwind's `break-words`): a
+    /// run with no break opportunity that doesn't fit its line breaks
+    /// between graphemes ([`wrap_line_breaking_words`]) instead of
+    /// overflowing whole.
+    pub fn break_words(mut self) -> Self {
+        self.break_words = true;
+        self
+    }
+
+    /// Handle to the layout of the last frame (tests and geometry).
     pub fn layout(&self) -> &TabTextLayout {
         &self.layout
     }
 }
 
-/// Layout information recorded by [`TabText`] on its last layout pass.
+/// What a [`TabText`] laid out on its last layout pass.
 #[derive(Clone, Default)]
-pub struct TabTextLayout(Rc<RefCell<LayoutState>>);
+pub struct TabTextLayout(Rc<RefCell<Option<Laid>>>);
 
-#[derive(Default)]
-enum LayoutState {
-    #[default]
-    Empty,
-    Plain(TextLayout),
-    Tabbed(Rc<RefCell<Option<TabbedLayout>>>),
+struct Laid {
+    /// The text, its visual lines' byte ranges (the white space a soft
+    /// wrap leaves hanging kept at the end of its line, a hard line's `\n`
+    /// in none), and each one as drawn.
+    text: SharedString,
+    lines: Vec<Range<usize>>,
+    drawn: Vec<DrawnLine>,
+    line_height: Pixels,
+    /// The width it wrapped at (`None`: each line whole).
+    wrap_width: Option<Pixels>,
+    size: Size<Pixels>,
+    origin: Option<Point<Pixels>>,
 }
 
 impl TabTextLayout {
-    /// Whether this element took the tab-aware layout path (`text.contains('\t')`).
-    pub fn has_tabs(&self) -> bool {
-        matches!(&*self.0.borrow(), LayoutState::Tabbed(_))
+    /// The visual lines' text joined by `'\n'`. `None` before the first
+    /// layout.
+    pub fn text(&self) -> Option<String> {
+        let laid = self.0.borrow();
+        let l = laid.as_ref()?;
+        Some(
+            l.lines
+                .iter()
+                .map(|r| &l.text[r.clone()])
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
     }
 
-    /// The laid-out text lines joined by `'\n'`. `None` before the first layout.
-    pub fn text(&self) -> Option<String> {
-        match &*self.0.borrow() {
-            LayoutState::Empty => None,
-            LayoutState::Plain(tl) => Some(tl.wrapped_text()),
-            LayoutState::Tabbed(t) => t.borrow().as_ref().map(|l| l.text.clone()),
-        }
+    /// The visual lines' byte ranges in the text, top to bottom.
+    pub fn lines(&self) -> Option<Vec<Range<usize>>> {
+        Some(self.0.borrow().as_ref()?.lines.clone())
     }
 
     /// Number of laid-out visual lines. `None` before the first layout.
     pub fn line_count(&self) -> Option<usize> {
-        match &*self.0.borrow() {
-            LayoutState::Empty => None,
-            LayoutState::Plain(tl) => Some(tl.wrapped_text().split('\n').count()),
-            LayoutState::Tabbed(t) => t.borrow().as_ref().map(|l| l.lines.len()),
-        }
+        Some(self.0.borrow().as_ref()?.lines.len())
     }
 
-    /// Width of visual line `line` in pixels. `None` before layout or out of
-    /// bounds.
+    /// The advance of visual line `line` in px, its tabs at their stops.
+    /// `None` before layout or past the lines.
     pub fn line_width(&self, line: usize) -> Option<f32> {
-        match &*self.0.borrow() {
-            LayoutState::Empty | LayoutState::Plain(_) => None,
-            LayoutState::Tabbed(t) => t
-                .borrow()
-                .as_ref()?
-                .lines
-                .get(line)
-                .map(|l| f32::from(l.width)),
-        }
+        let laid = self.0.borrow();
+        Some(f32::from(laid.as_ref()?.drawn.get(line)?.width()))
     }
 
-    /// X position (px from line start, before `text-align`) of byte `index` on
-    /// visual line `line`. `None` before layout or out of bounds.
+    /// X position (px from line start, before `text-align`) of byte `index`
+    /// of visual line `line` (an index into that line). `None` before
+    /// layout or past the lines.
     pub fn x_for(&self, line: usize, index: usize) -> Option<f32> {
-        match &*self.0.borrow() {
-            LayoutState::Empty | LayoutState::Plain(_) => None,
-            LayoutState::Tabbed(t) => t
-                .borrow()
-                .as_ref()?
-                .lines
-                .get(line)
-                .map(|l| f32::from(l.x_for_index(index))),
-        }
+        let laid = self.0.borrow();
+        let l = laid.as_ref()?.drawn.get(line)?;
+        Some(f32::from(l.x_for_index(index)))
     }
 
-    /// Number of highlighted tab background fills recorded on visual line `line`.
-    pub fn tab_fill_count(&self, line: usize) -> Option<usize> {
-        match &*self.0.borrow() {
-            LayoutState::Empty | LayoutState::Plain(_) => None,
-            LayoutState::Tabbed(t) => t
-                .borrow()
-                .as_ref()?
-                .lines
-                .get(line)
-                .map(|l| l.tab_fills.len()),
-        }
-    }
-
-    /// Reported element size from the last layout pass.
+    /// The size the last layout reported: its widest line (rounded up)
+    /// by its lines' height.
     pub fn size(&self) -> Option<Size<Pixels>> {
-        match &*self.0.borrow() {
-            LayoutState::Empty => None,
-            LayoutState::Plain(tl) => Some(tl.bounds().size),
-            LayoutState::Tabbed(t) => t.borrow().as_ref().map(|l| l.size),
-        }
+        Some(self.0.borrow().as_ref()?.size)
+    }
+
+    /// Where the last frame put the text's top left, in the window.
+    /// `None` before it is drawn.
+    pub fn origin(&self) -> Option<Point<Pixels>> {
+        self.0.borrow().as_ref()?.origin
     }
 }
 
-struct TabbedLayout {
-    lines: Vec<DrawnLine>,
-    line_height: Pixels,
-    text: String,
-    size: Size<Pixels>,
-}
-
-struct TabFill {
-    x: Pixels,
-    width: Pixels,
-    color: Hsla,
-}
-
-struct DrawnLine {
-    pieces: Vec<(Pixels, usize, ShapedLine)>,
-    tab_fills: Vec<TabFill>,
-    width: Pixels,
-}
-
-impl DrawnLine {
-    fn x_for_index(&self, index: usize) -> Pixels {
-        let k = self
-            .pieces
-            .partition_point(|(_, start, _)| *start <= index)
-            .max(1);
-        let (x, start, piece) = &self.pieces[k - 1];
-        *x + piece.x_for_index(index - start)
-    }
+/// What the box lays out of `text`: Chromium makes no line after the
+/// text's last `\n`, in `pre` and `pre-wrap`, so it is dropped; a blank
+/// line before it stays a line ("three\n\n" is "three" and a blank line).
+pub fn laid_out(text: &str) -> &str {
+    text.strip_suffix('\n').unwrap_or(text)
 }
 
 /// Builds `TextRun`s covering `slice_range` of the full text, merging `base`
@@ -256,158 +224,145 @@ pub fn runs_for_slice(
     out
 }
 
-fn tab_background(
-    byte_offset: usize,
-    base: &TextStyle,
-    highlights: &[(Range<usize>, HighlightStyle)],
-) -> Option<Hsla> {
-    let mut style = base.clone();
-    for (r, hl) in highlights {
-        if r.start <= byte_offset && byte_offset < r.end {
-            style = style.highlight(*hl);
+/// [`wrap_line_by`] for an `overflow-wrap: break-word` box: where one
+/// hard line of `text` breaks at `wrap` wide. A run between two break
+/// opportunities ([`break_opportunities`]) moves to the next line when it
+/// doesn't fit after what the line holds; alone on its line and still too
+/// wide, it breaks after its last grapheme that fits (at least its first),
+/// and what is left starts the next line, where the text after it may
+/// follow (CSS Text 3: break-word breaks "if there are no
+/// otherwise-acceptable break points in the line"; measured in
+/// `pre_wrap_text_golden.json`'s break-word cases). Trailing spaces and
+/// tabs hang, as in [`wrap_line_by`]. `advance(range)` is `text[range]`'s
+/// width set as a line that starts at `range.start` ([`line_advance`]).
+///
+/// [`break_opportunities`]: crate::clamp::break_opportunities
+/// [`line_advance`]: crate::clamp::line_advance
+pub fn wrap_line_breaking_words(
+    text: &str,
+    wrap: f32,
+    advance: impl Fn(Range<usize>) -> f32,
+) -> Vec<(Range<usize>, f32)> {
+    let graphemes: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
+    let mut out = Vec::new();
+    let mut start = 0;
+    // The last break opportunity the current line can end at.
+    let mut fits: Option<usize> = None;
+    let ink_end = |from: usize, to: usize| -> usize {
+        from + text[from..to].trim_end_matches([' ', '\t', '\r']).len()
+    };
+    let width = |from: usize, to: usize| advance(from..ink_end(from, to));
+    for b in break_opportunities(text) {
+        if width(start, b) <= wrap {
+            fits = Some(b);
+            continue;
+        }
+        if let Some(end) = fits {
+            out.push((start..end, width(start, end)));
+            start = end;
+        }
+        loop {
+            if width(start, b) <= wrap {
+                fits = Some(b);
+                break;
+            }
+            // The run alone is too wide: its last grapheme that fits, or
+            // its first.
+            let inner = graphemes.iter().copied().filter(|&g| g > start && g < b);
+            let cut = inner
+                .clone()
+                .take_while(|&g| width(start, g) <= wrap)
+                .last()
+                .or_else(|| inner.clone().next());
+            match cut {
+                Some(g) => {
+                    out.push((start..g, width(start, g)));
+                    start = g;
+                }
+                // One grapheme wider than the line: it overflows.
+                None => {
+                    out.push((start..b, width(start, b)));
+                    start = b;
+                    fits = None;
+                    break;
+                }
+            }
         }
     }
-    style.background_color
+    if start < text.len() || out.is_empty() {
+        out.push((start..text.len(), width(start, text.len())));
+    }
+    out
 }
 
-fn set_tabs_styled(
-    line: ShapedLine,
-    line_start_in_text: usize,
-    space: f32,
-    base: &TextStyle,
-    highlights: &[(Range<usize>, HighlightStyle)],
-) -> DrawnLine {
-    let text = line.text.clone();
-    if !text.contains('\t') {
-        let width = line.width();
-        return DrawnLine {
-            pieces: vec![(px(0.), 0, line)],
-            tab_fills: Vec::new(),
-            width,
-        };
-    }
-    let x = |i: usize| f32::from(line.x_for_index(i));
-    let mut pieces = Vec::new();
-    let mut tab_fills = Vec::new();
-    let mut rest = line.clone();
-    let (mut at, mut pen) = (0usize, 0.0f32);
-    for (t, _) in text.match_indices('\t') {
-        let (head, after_head) = rest.split_at(t - at);
-        let (_, tail) = after_head.split_at(1);
-        pieces.push((px(pen), at, head));
-        let pen_before = pen + x(t) - x(at);
-        let next_pen = tab_stop(pen_before, space);
-        if let Some(color) = tab_background(line_start_in_text + t, base, highlights)
-            && next_pen > pen_before
-        {
-            tab_fills.push(TabFill {
-                x: px(pen_before),
-                width: px(next_pen - pen_before),
-                color,
-            });
-        }
-        pen = next_pen;
-        rest = tail;
-        at = t + 1;
-    }
-    let width = px(pen) + rest.width();
-    pieces.push((px(pen), at, rest));
-    DrawnLine {
-        pieces,
-        tab_fills,
-        width,
-    }
-}
-
+/// The font the text is laid out in.
 struct Font {
     style: TextStyle,
     size: Pixels,
     line_height: Pixels,
+    /// The space's advance (a tab's stops); 0 for a text with no tab.
+    space: f32,
 }
 
-fn layout_tabbed(
-    text: &SharedString,
+/// How the lines break: `wrap` wide (`None`: each line whole), with
+/// `overflow-wrap: break-word` or not.
+#[derive(Clone, Copy)]
+struct Wrap {
+    width: Option<Pixels>,
+    break_words: bool,
+}
+
+/// Lays `text` out: its visual lines, each one drawn, and the size.
+fn lay_out(
+    text: &str,
     highlights: &[(Range<usize>, HighlightStyle)],
     font: &Font,
-    width: Option<Pixels>,
+    wrap: Wrap,
     window: &mut Window,
-) -> TabbedLayout {
-    let Font {
-        style,
-        size: font_size,
-        line_height,
-    } = font;
-    let (font_size, line_height) = (*font_size, *line_height);
-    let wrap_width = width.filter(|_| style.white_space == WhiteSpace::Normal);
+) -> (Vec<Range<usize>>, Vec<DrawnLine>, Size<Pixels>) {
     let ts = window.text_system().clone();
-    let space = f32::from(
-        ts.shape_line(SharedString::from(" "), font_size, &[style.to_run(1)], None)
-            .width(),
-    );
     let shape = |s: &str, range: Range<usize>| {
-        let runs = runs_for_slice(range, style, highlights);
-        ts.shape_line(SharedString::from(s.to_owned()), font_size, &runs, None)
+        ts.shape_line(
+            SharedString::from(s.to_owned()),
+            font.size,
+            &runs_for_slice(range, &font.style, highlights),
+            None,
+        )
     };
-
     let mut lines = Vec::new();
-    let mut drawn_text = Vec::new();
-    let mut max_w = px(0.);
-    let mut at = 0usize;
-
-    for hard in text.split('\n') {
-        let hard_range = at..at + hard.len();
-        let whole = shape(hard, hard_range.clone());
-        if let Some(w) = wrap_width {
-            let x = |i: usize| f32::from(whole.x_for_index(i));
-            let visual = wrap_line_by(hard, f32::from(w), |r| line_advance(hard, r, x, space));
-            for (r, _) in visual {
-                let drawn = if r.start == 0 && r.end == hard.len() {
-                    drawn_text.push(hard.to_owned());
-                    set_tabs_styled(whole.clone(), at, space, style, highlights)
-                } else {
-                    let body = hard[r.clone()].trim_end_matches([' ', '\t']);
-                    let slice_start = at + r.start;
-                    let slice_end = slice_start + body.len();
-                    drawn_text.push(body.to_owned());
-                    set_tabs_styled(
-                        shape(body, slice_start..slice_end),
-                        slice_start,
-                        space,
-                        style,
-                        highlights,
-                    )
-                };
-                max_w = max_w.max(drawn.width);
-                lines.push(drawn);
-            }
-        } else {
-            drawn_text.push(hard.to_owned());
-            let drawn = set_tabs_styled(whole, at, space, style, highlights);
-            max_w = max_w.max(drawn.width);
-            lines.push(drawn);
+    let mut drawn = Vec::new();
+    let mut size: Size<Pixels> = Size::default();
+    let mut at = 0;
+    for hard in laid_out(text).split('\n') {
+        let range = at..at + hard.len();
+        at = range.end + 1;
+        let whole = shape(hard, range.clone());
+        let x = |i: usize| f32::from(whole.x_for_index(i));
+        let advance = |r: Range<usize>| line_advance(hard, r, x, font.space);
+        let visual = match wrap.width.map(f32::from) {
+            None => vec![(0..hard.len(), advance(0..hard.len()))],
+            Some(w) if wrap.break_words => wrap_line_breaking_words(hard, w, advance),
+            Some(w) => wrap_line_by(hard, w, advance),
+        };
+        for (r, width) in visual {
+            let abs = range.start + r.start..range.start + r.end;
+            size.width = size.width.max(px(width));
+            size.height += font.line_height;
+            let shaped = if r == (0..hard.len()) {
+                whole.clone()
+            } else {
+                shape(&hard[r], abs.clone())
+            };
+            drawn.push(set_tabs(shaped, font.space));
+            lines.push(abs);
         }
-        at += hard.len() + 1;
     }
-
-    let mut reported_w = max_w.ceil();
-    if let Some(w) = wrap_width {
-        reported_w = reported_w.min(w);
-    }
-    let size = Size {
-        width: reported_w,
-        height: line_height * lines.len() as f32,
-    };
-
-    TabbedLayout {
-        lines,
-        line_height,
-        text: drawn_text.join("\n"),
-        size,
-    }
+    size.width = size.width.ceil();
+    (lines, drawn, size)
 }
 
 impl Element for TabText {
-    type RequestLayoutState = Option<<StyledText as Element>::RequestLayoutState>;
+    type RequestLayoutState = ();
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -420,123 +375,120 @@ impl Element for TabText {
 
     fn request_layout(
         &mut self,
-        id: Option<&GlobalElementId>,
-        inspector_id: Option<&InspectorElementId>,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, Self::RequestLayoutState) {
-        match &mut self.inner {
-            Inner::Plain(styled) => {
-                let (layout_id, state) = styled.request_layout(id, inspector_id, window, cx);
-                (layout_id, Some(state))
-            }
-            Inner::Tabbed { text, highlights } => {
-                let style = window.text_style();
-                let font_size = style.font_size.to_pixels(window.rem_size());
-                let line_height = window.pixel_snap(
-                    style
-                        .line_height
-                        .to_pixels(font_size.into(), window.rem_size()),
-                );
-                let font = Font {
-                    style,
-                    size: font_size,
-                    line_height,
+        _cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let style = window.text_style();
+        let size = style.font_size.to_pixels(window.rem_size());
+        let line_height =
+            window.pixel_snap(style.line_height.to_pixels(size.into(), window.rem_size()));
+        // A tab's stops are eight of the font's spaces (U36c2e).
+        let space = if self.text.contains('\t') {
+            let space = window.text_system().shape_line(
+                SharedString::new_static(" "),
+                size,
+                &[style.to_run(1)],
+                None,
+            );
+            f32::from(space.width())
+        } else {
+            0.
+        };
+        // `white-space: nowrap` is `pre`; GPUI's `normal` is `pre-wrap`
+        // here (the text keeps its spaces and breaks either way).
+        let wraps = style.white_space == WhiteSpace::Normal;
+        let font = Font {
+            style,
+            size,
+            line_height,
+            space,
+        };
+        let text = self.text.clone();
+        let highlights = self.highlights.clone();
+        let break_words = self.break_words;
+        let slot = self.layout.0.clone();
+        let id =
+            window.request_measured_layout(Style::default(), move |known, available, window, _| {
+                let offered = match available.width {
+                    AvailableSpace::Definite(w) => Some(w),
+                    _ => None,
                 };
-                let text = text.clone();
-                let highlights = highlights.clone();
-                let slot = match &*self.layout.0.borrow() {
-                    LayoutState::Tabbed(s) => s.clone(),
-                    _ => unreachable!("Tabbed inner always has Tabbed layout state"),
-                };
-                let layout_id = window.request_measured_layout(
-                    Style::default(),
-                    move |known, available, window, _cx| {
-                        let width = known.width.or(match available.width {
-                            AvailableSpace::Definite(w) => Some(w),
-                            _ => None,
-                        });
-                        let layout = layout_tabbed(&text, &highlights, &font, width, window);
-                        let size = layout.size;
-                        slot.replace(Some(layout));
-                        size
-                    },
-                );
-                (layout_id, None)
-            }
-        }
+                if let Some(c) = slot.borrow().as_ref() {
+                    // Our own width handed back as a fixed one or as the
+                    // width on offer (a column's `items_start` lays its
+                    // item out again at the width it reported), the same
+                    // offer again, or no wrap at all: the layout stands.
+                    let echoed = known.width.or(offered) == Some(c.size.width);
+                    let same = known.width.is_none() && offered == c.wrap_width;
+                    if echoed || same || !wraps {
+                        return c.size;
+                    }
+                }
+                let width = known.width.or(offered).filter(|_| wraps);
+                let wrap = Wrap { width, break_words };
+                let (lines, drawn, size) = lay_out(&text, &highlights, &font, wrap, window);
+                *slot.borrow_mut() = Some(Laid {
+                    text: text.clone(),
+                    lines,
+                    drawn,
+                    line_height: font.line_height,
+                    wrap_width: width,
+                    size,
+                    origin: None,
+                });
+                size
+            });
+        (id, ())
     }
 
     fn prepaint(
         &mut self,
-        id: Option<&GlobalElementId>,
-        inspector_id: Option<&InspectorElementId>,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        request_layout: &mut Self::RequestLayoutState,
-        window: &mut Window,
-        cx: &mut App,
+        _: &mut (),
+        _window: &mut Window,
+        _cx: &mut App,
     ) {
-        if let Inner::Plain(styled) = &mut self.inner {
-            let state = request_layout
-                .as_mut()
-                .expect("Plain TabText has request_layout state");
-            styled.prepaint(id, inspector_id, bounds, state, window, cx);
+        if let Some(laid) = self.layout.0.borrow_mut().as_mut() {
+            laid.origin = Some(bounds.origin);
         }
     }
 
     fn paint(
         &mut self,
-        id: Option<&GlobalElementId>,
-        inspector_id: Option<&InspectorElementId>,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        request_layout: &mut Self::RequestLayoutState,
-        prepaint: &mut Self::PrepaintState,
+        _: &mut (),
+        _: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
-        match &mut self.inner {
-            Inner::Plain(styled) => {
-                let req = request_layout
-                    .as_mut()
-                    .expect("Plain TabText has request_layout state");
-                styled.paint(id, inspector_id, bounds, req, prepaint, window, cx);
-            }
-            Inner::Tabbed { .. } => {
-                let slot = match &*self.layout.0.borrow() {
-                    LayoutState::Tabbed(s) => s.clone(),
-                    _ => return,
-                };
-                let state = slot.borrow();
-                let Some(l) = state.as_ref() else {
-                    return;
-                };
-                let align = window.text_style().text_align;
-                let mut origin = bounds.origin;
-                for line in &l.lines {
-                    let free = bounds.size.width - line.width;
-                    let offset = match align {
-                        TextAlign::Left => px(0.),
-                        TextAlign::Center => free / 2.,
-                        TextAlign::Right => free,
-                    };
-                    for tab_fill in &line.tab_fills {
-                        let rect = Bounds::new(
-                            point(origin.x + offset + tab_fill.x, origin.y),
-                            size(tab_fill.width, l.line_height),
-                        );
-                        window.paint_quad(fill(rect, tab_fill.color));
-                    }
-                    for (x, _, piece) in &line.pieces {
-                        if !piece.text.is_empty() {
-                            let at = point(origin.x + offset + *x, origin.y);
-                            piece
-                                .paint(at, l.line_height, TextAlign::Left, None, window, cx)
-                                .ok();
-                        }
-                    }
-                    origin.y += l.line_height;
-                }
-            }
+        let laid = self.layout.0.borrow();
+        let Some(l) = laid.as_ref() else {
+            return;
+        };
+        let align = window.text_style().text_align;
+        let mut origin = bounds.origin;
+        for line in &l.drawn {
+            // A line is aligned whole, as `ShapedLine::paint` aligns one.
+            let free = bounds.size.width - line.width();
+            let offset = match align {
+                TextAlign::Left => px(0.),
+                TextAlign::Center => free / 2.,
+                TextAlign::Right => free,
+            };
+            paint_line(
+                line,
+                origin + point(offset, px(0.)),
+                l.line_height,
+                window,
+                cx,
+            );
+            origin.y += l.line_height;
         }
     }
 }
@@ -546,6 +498,55 @@ impl IntoElement for TabText {
 
     fn into_element(self) -> Self {
         self
+    }
+}
+
+/// Paints one visual line at `at`: the backgrounds of its highlights, then
+/// its glyphs, each piece at its x (U36c2i, U36c2n). A piece before a tab
+/// paints its backgrounds only up to the tab: Chromium paints a
+/// `::highlight()` under the characters and spaces of a match but not under
+/// its tabs (measured, `pre_wrap_text_golden.json`'s `highlights`), and
+/// CoreText's own tab would run on past the next piece's stop.
+/// `ShapedLine::paint` draws no background, so each piece paints its own
+/// first. claudius-chat's `PreWrapText` paints its lines with it too.
+pub fn paint_line(
+    line: &DrawnLine,
+    at: Point<Pixels>,
+    line_height: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let pieces = line.pieces();
+    for (k, (x, _, piece)) in pieces.iter().enumerate() {
+        let o = at + point(*x, px(0.));
+        if k + 1 == pieces.len() {
+            piece
+                .paint_background(o, line_height, TextAlign::Left, None, window, cx)
+                .ok();
+            continue;
+        }
+        // Snapped as a quad's edge is (to the nearest device pixel): a
+        // content mask covers whole device pixels, so an unsnapped edge
+        // would let the tab's own background show a pixel wide.
+        let tab_x = window.pixel_snap(o.x + piece.x_for_index(piece.len() - 1));
+        let before = Bounds::from_corners(o, point(tab_x, o.y + line_height));
+        window.with_content_mask(Some(ContentMask { bounds: before }), |window| {
+            piece
+                .paint_background(o, line_height, TextAlign::Left, None, window, cx)
+                .ok();
+        });
+    }
+    for (x, _, piece) in pieces {
+        piece
+            .paint(
+                at + point(*x, px(0.)),
+                line_height,
+                TextAlign::Left,
+                None,
+                window,
+                cx,
+            )
+            .ok();
     }
 }
 
@@ -619,5 +620,59 @@ mod tests {
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].len, 4);
         assert_eq!(runs[0].background_color, Some(bg));
+    }
+
+    /// U36c2n: the text's last `\n` makes no line, in `pre` and `pre-wrap`;
+    /// a blank line before it is one.
+    #[test]
+    fn the_last_newline_makes_no_line() {
+        assert_eq!(laid_out("one\ntwo\n"), "one\ntwo");
+        assert_eq!(laid_out("one\ntwo\n\n"), "one\ntwo\n");
+        assert_eq!(laid_out("one\n   "), "one\n   ");
+        assert_eq!(laid_out("\n"), "");
+        assert_eq!(laid_out("one"), "one");
+    }
+
+    /// A monospace pen: every byte 1 wide.
+    fn mono(text: &str, wrap: f32) -> Vec<&str> {
+        wrap_line_breaking_words(text, wrap, |r| r.len() as f32)
+            .into_iter()
+            .map(|(r, _)| &text[r])
+            .collect()
+    }
+
+    /// U36c2n: `overflow-wrap: break-word`. A run too wide for any line
+    /// breaks after its last grapheme that fits, what is left starts the
+    /// next line and the text after it follows there; a run that fits on
+    /// a line of its own moves there whole first; spaces hang.
+    #[test]
+    fn break_word_breaks_a_run_only_when_it_fits_no_line() {
+        assert_eq!(mono("aaaaaaaaaaaa bb", 5.), ["aaaaa", "aaaaa", "aa bb"]);
+        assert_eq!(mono("xx aaaaaaaaaaaa", 5.), ["xx ", "aaaaa", "aaaaa", "aa"]);
+        assert_eq!(mono("xx aaaa", 5.), ["xx ", "aaaa"]);
+        assert_eq!(mono("aaaaa     bb", 5.), ["aaaaa     ", "bb"]);
+        // Blink's breaker first: after the `-`, then between graphemes.
+        assert_eq!(mono("aaa-bbbbbbbbbb", 6.), ["aaa-", "bbbbbb", "bbbb"]);
+        // No break after a `/` (U36c2f): the path breaks at the edge.
+        assert_eq!(mono("/usr/lib/x", 4.), ["/usr", "/lib", "/x"]);
+        // A grapheme is never split: "e" + U+0301 is one.
+        let accent = "e\u{301}e\u{301}e\u{301}";
+        assert_eq!(
+            wrap_line_breaking_words(accent, 3., |r| r.len() as f32)
+                .into_iter()
+                .map(|(r, _)| r)
+                .collect::<Vec<_>>(),
+            [0..3, 3..6, 6..9]
+        );
+        // A grapheme wider than the line takes a line of its own.
+        assert_eq!(mono("abc", 0.5), ["a", "b", "c"]);
+        assert_eq!(mono("", 5.), [""]);
+    }
+
+    /// Without break-word ([`wrap_line_by`]) the same run overflows whole.
+    #[test]
+    fn without_break_word_a_run_overflows_whole() {
+        let lines = wrap_line_by("aaaaaaaaaaaa bb", 5., |r| r.len() as f32);
+        assert_eq!(lines, [(0..13, 12.), (13..15, 2.)]);
     }
 }

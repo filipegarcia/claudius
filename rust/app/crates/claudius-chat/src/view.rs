@@ -53,7 +53,7 @@ use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role as AxRole};
 use claudius_client::{DisplayBlock, Role};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::clamp::{Drawn, clamped_text, wrapped_text};
-use claudius_gpui_theme::tab_text::{TabText, tab_text};
+use claudius_gpui_theme::tab_text::{TabText, TabTextLayout, tab_text};
 use claudius_gpui_theme::thin_scroll::{thin_scroll, thin_scroll_y};
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons};
 use claudius_theme::chat::ChatSize;
@@ -534,6 +534,10 @@ pub struct TranscriptView {
     /// The `pre-wrap` texts of the rows as their last frame laid them out
     /// (U36c2i), by their text's key (what [`Self::pre_wrap`] reads).
     pre_wraps: HashMap<String, PreWrapHandle>,
+    /// The plain fallbacks of too-deep markdown as their last frame laid
+    /// them out (U36c2n), by `plain:{block key}` (what
+    /// [`Self::plain_fallback`] reads).
+    plain_fallbacks: HashMap<String, TabTextLayout>,
     /// Monotonic token for [`Self::pending_center`].
     center_gen: u64,
     /// Whether a live `AskUserQuestion` waits (`!state.pending_asks.is_empty()`):
@@ -637,6 +641,7 @@ impl TranscriptView {
             row_actions: Vec::new(),
             hook_reasons: HashMap::new(),
             pre_wraps: HashMap::new(),
+            plain_fallbacks: HashMap::new(),
             center_gen: 0,
             pending_ask: false,
             pending_center: None,
@@ -681,9 +686,17 @@ impl TranscriptView {
     /// (U36c2i: Chromium's breaks and tab stops), by its key: a `!`
     /// command's `bash:{uuid}:{n}/stdout` or `/stderr`, an opened
     /// reminder's `pill:{uuid}/body`, an opened compaction's
-    /// `pill:{uuid}/summary`. `None` before it is drawn.
+    /// `pill:{uuid}/summary`, an opened card's `<pre>` `pre:{fold key}` and
+    /// JSON block `json:{key}` (U36c2o). `None` before it is drawn.
     pub fn pre_wrap(&self, key: &str) -> Option<PreWrapHandle> {
         self.pre_wraps.get(key).cloned()
+    }
+
+    /// A too-deep markdown block's plain fallback (`TabText`, U36c2n) as
+    /// the last frame laid it out, by `plain:{kind}:{uuid}:{index}` (a
+    /// reply's text block is kind `t`). `None` before it is drawn.
+    pub fn plain_fallback(&self, key: &str) -> Option<TabTextLayout> {
+        self.plain_fallbacks.get(key).cloned()
     }
 
     /// [`PreWrapText`] for the row text `key`, its layout kept for
@@ -1382,10 +1395,13 @@ impl TranscriptView {
                             find.collect_hits(&s.uuid, d, &mut row_occ, &mut out);
                         }
                     }
+                    // The find bar counts a compaction as its label, its
+                    // stats and its summary (claudius-app overlays.rs
+                    // `system_row_text`), not its detail: the painted
+                    // summary counts on from the stats (U36c2o).
                     Pill::Compaction {
                         label,
                         stats,
-                        detail,
                         summary,
                         expanded,
                         ..
@@ -1393,9 +1409,6 @@ impl TranscriptView {
                         find.collect_hits(&s.uuid, label, &mut row_occ, &mut out);
                         if let Some(st) = stats {
                             find.collect_hits(&s.uuid, st, &mut row_occ, &mut out);
-                        }
-                        if let Some(d) = detail {
-                            find.collect_hits(&s.uuid, d, &mut row_occ, &mut out);
                         }
                         if *expanded && let Some(sum) = summary {
                             find.collect_hits(&s.uuid, sum, &mut row_occ, &mut out);
@@ -1445,6 +1458,32 @@ impl TranscriptView {
                 f.match_ranges(row_uuid, text, row_occ)
                     .into_iter()
                     .map(|(r, is_current)| (r, find_highlight::styled_highlight(is_current)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Advances `row_occ` past `text`'s matches without painting them
+    /// (U36c2o): a text the find bar counts in the row before a painted
+    /// one (a reminder's title before its body, a compaction's label and
+    /// stats before its summary), so the current match lands where the
+    /// find bar counted it.
+    fn find_skip(&self, row_uuid: &str, text: &str, row_occ: &mut usize) {
+        if let Some(f) = &self.find_highlight {
+            f.match_ranges(row_uuid, text, row_occ);
+        }
+    }
+
+    /// Find highlights for a text the find bar doesn't count (a card's
+    /// `<pre>`, U36c2o): each match `HL_ALL`, none current, the row's
+    /// count left alone.
+    fn find_uncounted_highlights(&self, text: &str) -> Vec<(Range<usize>, HighlightStyle)> {
+        self.find_highlight
+            .as_ref()
+            .map(|f| {
+                f.uncounted_ranges(text)
+                    .into_iter()
+                    .map(|r| (r, find_highlight::styled_highlight(false)))
                     .collect()
             })
             .unwrap_or_default()
@@ -2514,7 +2553,13 @@ impl TranscriptView {
         };
         let md = if too_deep {
             let highlights = self.find_pre_wrap_highlights(uuid, &shown, row_occ);
-            let styled = tab_text(shown.to_string()).with_highlights(highlights);
+            // `whitespace-pre-wrap break-words` (Markdown.tsx:391): a run
+            // too long for the bubble breaks at its edge (U36c2n).
+            let styled = tab_text(shown.to_string())
+                .with_highlights(highlights)
+                .break_words();
+            self.plain_fallbacks
+                .insert(format!("plain:{key}"), styled.layout().clone());
             let el = plain_fallback(styled, text, c);
             self.with_a11y(&format!("plain:{key}"), &shown, Shown::TooDeep, el)
         } else {
@@ -2976,7 +3021,18 @@ impl TranscriptView {
                             )
                         });
                         let summary = summary.as_deref().unwrap_or_default();
-                        let text = self.pre_wrap_text(&pk("summary"), summary);
+                        // Its find highlights (U36c2o), counted on from the
+                        // label's and the stats' as the find bar counts.
+                        let mut row_occ = 0usize;
+                        self.find_skip(&s.uuid, label, &mut row_occ);
+                        if let Some(st) = stats {
+                            self.find_skip(&s.uuid, st, &mut row_occ);
+                        }
+                        let highlights =
+                            self.find_pre_wrap_highlights(&s.uuid, summary, &mut row_occ);
+                        let text = self
+                            .pre_wrap_text(&pk("summary"), summary)
+                            .with_highlights(highlights);
                         let summary_el = self.text_a11y(
                             &pk("summary"),
                             summary,
@@ -3116,8 +3172,15 @@ impl TranscriptView {
                     // the 1 px border sits on the outer `frame` so GPUI's
                     // `scroll_max` (which omits border widths) doesn't
                     // stop 2 px short of the end.
-                    // Its text (U22f4a): the `<div>`'s.
-                    let text = self.pre_wrap_text(&pk("body"), body);
+                    // Its text (U22f4a): the `<div>`'s. Its find highlights
+                    // (U36c2o), counted on from the title's as the find bar
+                    // counts a reminder (its title, then its body).
+                    let mut row_occ = 0usize;
+                    self.find_skip(&s.uuid, title, &mut row_occ);
+                    let highlights = self.find_pre_wrap_highlights(&s.uuid, body, &mut row_occ);
+                    let text = self
+                        .pre_wrap_text(&pk("body"), body)
+                        .with_highlights(highlights);
                     let body_el = self.text_a11y(
                         &pk("body"),
                         body,

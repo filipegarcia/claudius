@@ -1050,3 +1050,146 @@ fn failed_workspaces_load_keeps_list_and_unblocks_guard() {
     assert_eq!(h.state.workspace_checked(ask, Some(404)), NONE);
     assert_eq!(h.state.workspaces().len(), 3);
 }
+
+/// The chat route on a workspace the list dropped (U21p6i8) reads the
+/// route's workspace, as `ChatSurface` takes its id from the route
+/// (ChatSurface.tsx:390-392): `chat_workspace()` is the entry the guard
+/// keeps, the workspace's last list entry (a rename before the delete
+/// shows), and the tabs are its strip, where `active_workspace()` is the
+/// store's (the rails, `activeId`). Its strip's `PUT` filters nothing:
+/// `contextRoot` is `null` once the list lacks it (:395, :775-783), so a
+/// session of another root stays in it, where the listed workspace's left
+/// it out. "+" makes the session through the route's workspace, as before.
+/// Leaving the id drops the entry: Back asks, and nothing is kept
+/// meanwhile. An id the guard's ask let through that no list held keeps a
+/// bare entry. On a listed workspace's page it is the active workspace; off
+/// any, the active one.
+#[test]
+fn the_chat_reads_the_entry_the_guard_keeps() {
+    const CLIPPY: &str = "c6e5d4f3-2a1b-4c0d-8e9f-7a6b5c4d3e2f";
+    const NO_ROW_2: &str = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
+    let mut h = Harness::builtin();
+    h.act(|s| s.select_workspace(W2));
+    let ids = |h: &Harness| -> Vec<String> {
+        h.state
+            .tab_views(None, 2026)
+            .into_iter()
+            .map(|t| t.id)
+            .collect()
+    };
+    assert_eq!(h.state.chat_workspace(), h.state.active_workspace());
+    assert_eq!(h.state.chat_workspace().unwrap().id, W2);
+    // A session of claudius's root opened in rust-port's chat
+    // (`?session=`), and every session's row (the chat's merged list).
+    let foreign = Route::page(
+        W2,
+        WorkspacePage::Chat {
+            session: Some(PINNED.into()),
+        },
+    );
+    h.act(|s| s.navigate(foreign.clone()));
+    let all = block_on(h.data.sessions("wks_000000000000")).unwrap();
+    h.state.sessions_loaded(W2, all);
+    assert_eq!(h.tabs(W2), [W2_ACTIVE, CLIPPY, NO_ROW_2, PINNED]);
+    assert_eq!(ids(&h), h.tabs(W2));
+    // ── listed: the PUT leaves the other root's session out
+    h.act(|s| s.select_tab(CLIPPY));
+    let saved = h.saved(W2);
+    assert_eq!(saved.tabs, [W2_ACTIVE, CLIPPY, NO_ROW_2]);
+    assert_eq!(saved.active_id.as_deref(), Some(CLIPPY));
+    // Another window selects docs-site: the store's hint moves (which
+    // `selected` follows from U21p6i10 on); the chat stays rust-port's.
+    h.data.change(ShellChange::Workspaces, |f| {
+        f.workspaces.active_id = Some(W3.into());
+    });
+    let list = block_on(h.data.workspaces()).unwrap();
+    assert_eq!(h.act(|s| s.workspaces_loaded(list)), NONE);
+    assert_eq!(h.state.route(), &foreign);
+    assert_eq!(h.state.chat_workspace().unwrap().id, W2);
+    assert_eq!(ids(&h), h.tabs(W2));
+
+    // ── another client renames rust-port, then deletes it (the store's
+    // workspace becomes docs-site, whose chat never loaded)
+    h.data.change(ShellChange::Workspaces, |f| {
+        let w = f.workspaces.workspaces.iter_mut().find(|w| w.id == W2);
+        w.unwrap().name = "rust".into();
+    });
+    let list = block_on(h.data.workspaces()).unwrap();
+    assert_eq!(h.act(|s| s.workspaces_loaded(list)), NONE);
+    assert_eq!(h.state.chat_workspace().unwrap().name, "rust");
+    h.data.change(ShellChange::Workspaces, |f| {
+        f.workspaces.workspaces.retain(|w| w.id != W2);
+        f.workspaces.active_id = Some(W3.into());
+    });
+    let list = block_on(h.data.workspaces()).unwrap();
+    assert_eq!(h.act(|s| s.workspaces_loaded(list)), NONE);
+    assert_eq!(h.state.route(), &foreign);
+    assert_eq!(h.state.active_workspace().unwrap().id, W3, "the store's");
+    assert!(!h.state.is_loaded(W3));
+    let kept = h.state.chat_workspace().expect("the kept entry");
+    assert_eq!(
+        (
+            kept.id.as_str(),
+            kept.name.as_str(),
+            kept.root_path.as_str()
+        ),
+        (W2, "rust", "/Users/demo/src/claudius-rust")
+    );
+    // Its strip, as loaded.
+    assert_eq!(ids(&h), [W2_ACTIVE, CLIPPY, NO_ROW_2, PINNED]);
+    assert!(h.state.tab_views(None, 2026)[1].active);
+    // ── a strip change PUTs every tab: no root to filter by
+    h.act(|s| s.select_tab(PINNED));
+    let saved = h.saved(W2);
+    assert_eq!(saved.tabs, [W2_ACTIVE, CLIPPY, NO_ROW_2, PINNED]);
+    assert_eq!(saved.active_id.as_deref(), Some(PINNED));
+    assert_eq!(ids(&h), h.tabs(W2));
+    // "+": through rust-port's page (its cookie; the body names no cwd).
+    assert_eq!(h.state.new_tab(), [Effect::CreateSession(W2.into())]);
+
+    // ── off to claudius's chat, then Back: the guard asks, and keeps
+    // nothing meanwhile
+    h.act(|s| s.navigate(Route::chat(W1)));
+    assert_eq!(h.state.chat_workspace().unwrap().id, W1);
+    assert_eq!(ids(&h), h.tabs(W1));
+    let effects = h.state.back();
+    assert_eq!(ask_of(&effects).map(|a| a.0).as_deref(), Some(W2));
+    assert_eq!(h.state.chat_workspace(), None);
+    assert!(ids(&h).is_empty());
+    // Off any workspace's pages: the active workspace.
+    h.state.navigate(Route::Community);
+    assert_eq!(h.state.chat_workspace(), h.state.active_workspace());
+    assert!(h.state.chat_workspace().is_some());
+
+    // ── an id the ask let through that no list held: the id alone
+    let beef = Route::chat("wks_00000000beef");
+    let (_, ask) = ask_of(&h.state.navigate(beef.clone())).expect("the guard asks");
+    assert_eq!(h.state.chat_workspace(), None);
+    // (Its select and load aren't run: the fixture has no such workspace.)
+    h.state.workspace_checked(ask, Some(200));
+    assert_eq!(h.state.route(), &beef);
+    let bare = h.state.chat_workspace().expect("a bare entry");
+    assert_eq!(
+        (
+            bare.id.as_str(),
+            bare.name.as_str(),
+            bare.root_path.as_str()
+        ),
+        ("wks_00000000beef", "", "")
+    );
+
+    // ── a listed workspace's chat the list drops with no list read since
+    // the arrival: the entry the arrival found
+    h.act(|s| s.navigate(Route::chat(W3)));
+    assert_eq!(h.state.chat_workspace().unwrap().id, W3);
+    h.data.change(ShellChange::Workspaces, |f| {
+        f.workspaces.workspaces.retain(|w| w.id != W3);
+        f.workspaces.active_id = Some(W1.into());
+    });
+    let list = block_on(h.data.workspaces()).unwrap();
+    assert_eq!(h.act(|s| s.workspaces_loaded(list)), NONE);
+    assert_eq!(h.state.route(), &Route::chat(W3));
+    assert_eq!(h.state.active_workspace().unwrap().id, W1);
+    assert_eq!(h.state.chat_workspace().unwrap().name, "docs-site");
+    assert_eq!(ids(&h), h.tabs(W3));
+}

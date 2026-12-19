@@ -1033,9 +1033,25 @@ fn danger(selector: String, text: &'static str, enabled: bool) -> Stateful<Div> 
         .child(text)
 }
 
-/// Plain text in a monospace block (`<pre … whitespace-pre-wrap>`).
-fn pre_text(selector: String, text: String, c: &Colors) -> Div {
-    pre_box(selector, c).child(tab_text(text))
+/// Plain text in a monospace block (`<pre className="overflow-x-auto p-3
+/// font-mono text-[11px] leading-5 whitespace-pre-wrap">`, page.tsx:366):
+/// broken where Chromium breaks it, a run that can't break overflowing
+/// whole, so the block scrolls it sideways (`overflow-x-auto`; the text's
+/// box not stretched, so the text's widest line is the scroll's width;
+/// U36c2n). The text in a box of its own (`{selector}-text`), as the raw
+/// file's: a test reads where it went.
+fn pre_text(selector: String, text: String, c: &Colors) -> Stateful<Div> {
+    pre_box(selector.clone(), c)
+        .id(SharedString::from(selector.clone()))
+        .overflow_x_scroll()
+        .flex()
+        .flex_col()
+        .items_start()
+        .child(
+            tag(format!("{selector}-text"))
+                .flex_none()
+                .child(tab_text(text)),
+        )
 }
 
 /// [`pre_text`]'s block, empty.
@@ -2288,12 +2304,21 @@ impl MemoryScreen {
                     pre_box("auto-edit-raw".into(), c)
                         .id("auto-edit-raw")
                         // Taffy gives a scroll container the least height
-                        // 0 too: it shrinks.
-                        .overflow_y_scroll()
-                        // The text in a box of its own: a GPUI scroll area
-                        // measures its children's boxes (gpui-pre `div.rs`
-                        // ~2035-2062), and a test reads where it went.
-                        .child(tag("auto-edit-raw-text").child(tab_text(e.raw.clone()))),
+                        // 0 too: it shrinks. Both ways (`overflow-x-auto`):
+                        // a run that can't break scrolls sideways (U36c2n).
+                        .overflow_scroll()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        // The text in a box of its own, not stretched: a
+                        // GPUI scroll area measures its children's boxes
+                        // (gpui-pre `div.rs` ~2035-2062), and a test reads
+                        // where it went.
+                        .child(
+                            tag("auto-edit-raw-text")
+                                .flex_none()
+                                .child(tab_text(e.raw.clone())),
+                        ),
                 );
         }
         let read_only = |text: String, mono: bool, selector: String| {

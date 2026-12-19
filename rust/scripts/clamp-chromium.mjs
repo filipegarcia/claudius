@@ -319,7 +319,10 @@ export async function withPage(f) {
 }
 
 // Lays out the cases in the page, one box at a time: { text, width, family,
-// fontPx, lineHeight, whiteSpace } -> { rects: [[x, y, w] | null], height }.
+// fontPx, lineHeight, whiteSpace, overflowWrap? } -> { rects: [[x, y, w] |
+// null], height }. `overflowWrap` (U36c2n: "break-word", Tailwind's
+// `break-words`) is set only when given, so a case without it gets the
+// box it always got.
 export async function lay(pg, cases) {
   return await pg.evaluate((cs) => {
     const host = document.getElementById("host");
@@ -330,7 +333,8 @@ export async function lay(pg, cases) {
       box.className = c.family === "Geist Mono" ? "mono" : "";
       box.style.cssText =
         `width:${c.width}px; font-family:'${c.family}'; font-size:${c.fontPx}px; ` +
-        `line-height:${c.lineHeight}px; white-space:${c.whiteSpace};`;
+        `line-height:${c.lineHeight}px; white-space:${c.whiteSpace};` +
+        (c.overflowWrap ? ` overflow-wrap:${c.overflowWrap};` : "");
       box.textContent = c.text;
       const left = box.getBoundingClientRect().left;
       const top = box.getBoundingClientRect().top;
@@ -352,10 +356,14 @@ export async function lay(pg, cases) {
 
 // The find highlights (U36c2i): each case's text in its box with `ranges`
 // (UTF-16 [start, end)) set as a CSS custom highlight painted #ffe14d, as
-// TranscriptSearch.tsx and app/globals.css set it, and the page shot at 2x.
+// TranscriptSearch.tsx and app/globals.css set it, and the page shot at 2x
+// (`overflowWrap` as in `lay`).
 // Per line, the runs of yellow device pixels (each channel's distance to
 // #ffe14d summed, at most 40: an anti-aliased edge pixel is not yellow)
-// one px below the line's top, in px from the box's left.
+// one px below the line's top (`probeY` px, if the case gives it: U36c2n,
+// Chromium paints a `::highlight()` over the text's own height, not the
+// line box's, so on 28 px lines of 14 px text that row is above it), in
+// px from the box's left.
 export async function highlightRuns(pg, cases) {
   const out = [];
   for (const c of cases) {
@@ -374,7 +382,8 @@ export async function highlightRuns(pg, cases) {
       box.className = c.family === "Geist Mono" ? "mono" : "";
       box.style.cssText =
         `width:${c.width}px; font-family:'${c.family}'; font-size:${c.fontPx}px; ` +
-        `line-height:${c.lineHeight}px; white-space:${c.whiteSpace};`;
+        `line-height:${c.lineHeight}px; white-space:${c.whiteSpace};` +
+        (c.overflowWrap ? ` overflow-wrap:${c.overflowWrap};` : "");
       box.textContent = c.text;
       const n = box.firstChild;
       const ranges = c.ranges.map(([s, e]) => {
@@ -395,7 +404,7 @@ export async function highlightRuns(pg, cases) {
     };
     const png = await pg.screenshot({ clip });
     const runs = await pg.evaluate(
-      async ({ b64, dx, dy, lines, lineHeight }) => {
+      async ({ b64, dx, dy, lines, lineHeight, probe }) => {
         const img = new Image();
         img.src = "data:image/png;base64," + b64;
         await img.decode();
@@ -406,7 +415,7 @@ export async function highlightRuns(pg, cases) {
         g.drawImage(img, 0, 0);
         const all = [];
         for (let k = 0; k < lines; k++) {
-          const y = Math.round((dy + k * lineHeight + 1) * 2);
+          const y = Math.round((dy + k * lineHeight + probe) * 2);
           const d = g.getImageData(0, y, cv.width, 1).data;
           const runs = [];
           let s = -1;
@@ -430,6 +439,7 @@ export async function highlightRuns(pg, cases) {
         dy: box.top - clip.y,
         lines: Math.round(box.height / c.lineHeight),
         lineHeight: c.lineHeight,
+        probe: c.probeY ?? 1,
       },
     );
     await pg.evaluate(() => {

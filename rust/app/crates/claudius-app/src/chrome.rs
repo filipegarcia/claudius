@@ -144,7 +144,7 @@ impl Shell {
         let bound = self.state.on_chat()
             && self
                 .state
-                .active_workspace()
+                .chat_workspace()
                 .and_then(|ws| self.state.strip(&ws.id))
                 .is_some_and(|s| s.bound().is_some());
         if bound {
@@ -251,7 +251,7 @@ impl Shell {
         if !self.state.on_chat() {
             return false;
         }
-        let Some(ws) = self.state.active_workspace() else {
+        let Some(ws) = self.state.chat_workspace() else {
             return false;
         };
         match &self.chat {
@@ -344,7 +344,7 @@ impl Shell {
             return w;
         }
         self.state
-            .active_workspace()
+            .chat_workspace()
             .and_then(|ws| self.state.strip(&ws.id))
             .map(|s| s.label_max_width())
             .unwrap_or(crate::data::TAB_LABEL_DEFAULT) as f32
@@ -363,7 +363,7 @@ impl Shell {
     /// The active strip's ids (`tabsRef.current`).
     fn strip_ids(&self) -> Vec<String> {
         self.state
-            .active_workspace()
+            .chat_workspace()
             .and_then(|ws| self.state.strip(&ws.id))
             .map(|s| s.tabs().to_vec())
             .unwrap_or_default()
