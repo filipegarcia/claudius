@@ -128,7 +128,16 @@ impl Shell {
                 this.workspaces_ui.menu = None;
                 cx.notify();
             }
-            MenuEvent::Changed | MenuEvent::Deleted { .. } => this.reload_workspaces_then(None, cx),
+            MenuEvent::Changed => this.reload_workspaces_then(None, cx),
+            // `onDelete` (WorkspaceSwitcher.tsx:691-703): the active
+            // workspace's delete loads `/` (`window.location.href`), which
+            // R1 sends to the new active one's chat; another's leaves the
+            // route alone. The list re-read doesn't move the route itself:
+            // the guard keeps the id it has seen (U21p6i6).
+            MenuEvent::Deleted { was_active, .. } => {
+                let home = was_active.then(|| "/".to_owned());
+                this.reload_workspaces_then(home, cx)
+            }
             MenuEvent::OpenSettings(id) => {
                 let route = Route::page(id, WorkspacePage::Workspace);
                 this.update_state(cx, |s| s.navigate(route));

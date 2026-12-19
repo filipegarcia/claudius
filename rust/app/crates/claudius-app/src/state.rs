@@ -46,6 +46,12 @@ pub enum Effect {
 struct Guard {
     /// The route's workspace (`pathSegment(pathname, 0)`).
     id: String,
+    /// `seenId === id` (:162-163): the list held the id at an arrival since
+    /// the guard mounted, so its pages stay mounted whatever the list does
+    /// later (U21p6i6): another client's delete leaves the route where it
+    /// is. (A list read that brings the id in lets the asking route arrive,
+    /// which sets it.)
+    seen: bool,
     /// `checkedId === id`: its ask was answered with anything but a 404, or
     /// not at all (the `catch`), so its pages render.
     passed: bool,
@@ -55,6 +61,14 @@ struct Guard {
     /// Whether arrival came from a forward navigation (bumps the entry's
     /// document number on a workspace switch) rather than Back/Forward.
     bump_on_switch: bool,
+}
+
+impl Guard {
+    /// Whether it renders its pages without the list holding the id
+    /// (:183's `seenId === id || checkedId === id`).
+    fn keeps(&self) -> bool {
+        self.seen || self.passed
+    }
 }
 
 #[derive(Debug, Default)]
@@ -346,17 +360,25 @@ impl ShellState {
 
     // ---- data -------------------------------------------------------------
 
-    /// `GET /api/workspaces` answered. The first answer opens `/`; later
-    /// ones re-check the route (a deleted workspace's page goes to `/`).
+    /// `GET /api/workspaces` answered. The first answer opens `/`. A later
+    /// one never moves the route itself (U21p6i6): the guard keeps an id
+    /// it has seen in the list, or let through, mounted whatever the list
+    /// does later (`seenId`, WorkspaceRedirects.tsx:150-152, :162-163,
+    /// :183). Another client's delete leaves the route on the page until
+    /// the user moves; this window's own deletes navigate (the tile menu's
+    /// `/`, the Workspace page's `router.push("/")`).
+    ///
     /// When the server's `activeId` hint changes to another known workspace
     /// (e.g. another tab or window selected it; U21p6i10), `selected` follows
     /// it so global pages like `/plugins` see the new workspace's root on
     /// their next sync, matching `useWorkspaces.ts`'s `resolveActiveId`; a
     /// re-read with the same hint, `None`, or an unknown id keeps this
     /// window's local selection.
+    ///
     /// A route whose workspace the guard is asking about, and which the
     /// list now holds, arrives at once: the guard renders a `known` id
-    /// without waiting for its ask (WorkspaceRedirects.tsx:159, :183).
+    /// without waiting for its ask (:159, :183). One the list still lacks
+    /// waits for the ask, whose 404 sends it to `/` (:167-181).
     pub fn workspaces_loaded(&mut self, list: WorkspaceList) -> Vec<Effect> {
         let prev_active = self.store_active.clone();
         self.workspaces = list.workspaces;
@@ -372,12 +394,12 @@ impl ShellState {
         {
             self.selected = Some(id.to_owned());
         }
-        if let Some(id) = self.route().workspace()
-            && !route::Workspaces::exists(self, id)
-        {
-            return self.replace_url("/");
-        }
-        if let Some(g) = self.guard.as_mut()
+        let known = self
+            .guard
+            .as_ref()
+            .is_some_and(|g| route::Workspaces::exists(self, &g.id));
+        if known
+            && let Some(g) = self.guard.as_mut()
             && g.asking.take().is_some()
         {
             let bump = g.bump_on_switch;
@@ -534,7 +556,24 @@ impl ShellState {
 
     /// `history.replaceState` from the chat (its `?session=` writer): the
     /// current entry becomes `url`.
+    ///
+    /// No document or router fetch goes out, so no front-door rule runs: a
+    /// URL under the guard's id stays there, as the guard decides, where
+    /// `resolve`'s R4 would send a kept, deleted workspace's chat to `/`
+    /// (U21p6i6).
     pub fn replace_location(&mut self, url: &str) -> Vec<Effect> {
+        if let Some(route) = Route::parse(url)
+            && let Some(g) = &self.guard
+            && route.workspace() == Some(g.id.as_str())
+        {
+            let document = self.history[self.index].document;
+            self.history[self.index] = Entry {
+                route,
+                hash: route::fragment(url),
+                document,
+            };
+            return self.arrive(true);
+        }
         self.replace_url(url)
     }
 
@@ -636,7 +675,8 @@ impl ShellState {
     /// [`Self::workspace_checked`]. Its state lasts while the route stays
     /// under the id, as the `[workspaceId]` layout stays mounted: a page of
     /// the same id waits for the same ask, and one it let through needs no
-    /// other.
+    /// other. An id it has seen in the list stays let through when the list
+    /// drops it (U21p6i6, `seenId`); leaving the id and coming back asks.
     fn arrive(&mut self, bump_on_switch: bool) -> Vec<Effect> {
         let mut out = Vec::new();
         let Route::Workspace { id, page } = self.route().clone() else {
@@ -650,18 +690,24 @@ impl ShellState {
                 ..Guard::default()
             });
         }
-        if self.listed && !route::Workspaces::exists(self, &id) {
-            let g = self.guard.as_mut().expect("mounted above");
-            if !g.passed {
-                if g.asking.is_none() {
-                    self.asks += 1;
-                    g.asking = Some(self.asks);
-                    out.push(Effect::CheckWorkspace { id, ask: self.asks });
-                }
-                return out;
+        let known = route::Workspaces::exists(self, &id);
+        let g = self.guard.as_mut().expect("mounted above");
+        // `if (known && seenId !== id) setSeenId(id)` (:163).
+        g.seen |= known;
+        if self.listed && !known && !g.keeps() {
+            if g.asking.is_none() {
+                self.asks += 1;
+                g.asking = Some(self.asks);
+                out.push(Effect::CheckWorkspace { id, ask: self.asks });
             }
+            return out;
         }
-        if self.selected.as_deref() != Some(id.as_str()) {
+        // A kept id the list dropped (another client deleted it) isn't
+        // selected again: the TS's `resolveActiveId` skips a cookie the list
+        // doesn't hold, so its rails stay on the store's choice, where
+        // U21p6i10 may have moved `selected`. An id a 200 let through is.
+        let selects = known || !self.listed || g.passed;
+        if selects && self.selected.as_deref() != Some(id.as_str()) {
             if bump_on_switch && self.selected.is_some() {
                 let doc = self.bump_document();
                 self.history[self.index].document = doc;

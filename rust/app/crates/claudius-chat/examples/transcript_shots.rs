@@ -160,6 +160,7 @@ mod shots {
         src.insert("u21c2k", &u21c2k_turn(t));
         src.insert("u21j1", &u21j1_turn(t));
         src.insert("u36c2e", &u36c2e_turn(t));
+        src.insert("u36c2i", &u36c2i_turn(t));
         src.insert("jump", &jump_turns(t));
         src.insert(
             "cards-running",
@@ -579,6 +580,77 @@ mod shots {
         s.lines()
     }
 
+    /// U36c2i: the `pre` boxes with tabs and a long path: a compaction
+    /// summary (SystemPill.tsx:431), a system reminder (:290), a `!`
+    /// command's output (UserMessage.tsx:374), all `white-space:
+    /// pre-wrap`, and a Bash call's result (ToolCall.tsx:455, `white-space:
+    /// pre`). Each tab goes to Chromium's `tab-size: 8` stop, and the path
+    /// stays whole (no break after a `/`).
+    fn u36c2i_turn(t: f64) -> Vec<claudius_chat::fixture::EventLine> {
+        use serde_json::json;
+        let table = concat!(
+            "name\tsize\tmodified\n",
+            "README.md\t4\t2026-12-01\n",
+            "src\t-\t2026-12-17\n",
+            "Cargo.toml\t1\t2026-12-02\n",
+        );
+        let path = concat!(
+            "/Users/me/projects/claudius/node_modules/some_package/dist/lib/",
+            "deep/path/to/the/module/index.js:120:7",
+        );
+        let mut s = Script::new("u36c2i", t);
+        s.ready().replay_done();
+        s.compact_summary(&format!("Summary:\n{table}Files:\n\t{path}"));
+        s.user(&format!(
+            "<system-reminder>\nThe user opened:\n\t{path}\n{table}</system-reminder>\nList the files."
+        ));
+        s.user(&format!(
+            "<bash-input>ls -l</bash-input><bash-stdout>{table}  at {path}\n</bash-stdout><bash-stderr></bash-stderr>"
+        ));
+        s.tool("msg_L", "toolu_ls", "Bash", json!({"command": "ls -l"}));
+        s.tool_result("toolu_ls", table, false);
+        s.result();
+        s.lines()
+    }
+
+    /// U36c2i's boxes open, from the top.
+    fn open_u36c2i(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
+        let pills: Vec<String> = view
+            .transcript()
+            .rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::System(s)
+                    if matches!(s.pill, Pill::Compaction { .. } | Pill::Reminder { .. }) =>
+                {
+                    Some(format!("pill:{}", s.uuid))
+                }
+                _ => None,
+            })
+            .collect();
+        for k in pills {
+            view.toggle(k, cx);
+        }
+        open_cards(view, cx, &["toolu_ls"], &[]);
+        scroll_to(view, 0);
+    }
+
+    /// U36c2i's boxes open, each tab and the word after it found (the
+    /// highlight runs over the tab to its stop).
+    fn find_u36c2i_tabs(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
+        open_u36c2i(view, cx);
+        view.set_find_highlight(
+            Some(claudius_chat::FindHighlight {
+                query: "\\t[a-z0-9-]+".into(),
+                match_case: true,
+                use_regex: true,
+                current_uuid: None,
+                current_occurrence: 0,
+            }),
+            cx,
+        );
+    }
+
     /// The first attached image, opened in the lightbox.
     fn open_lightbox(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
         let found = view.transcript().rows.iter().find_map(|r| match r {
@@ -716,6 +788,18 @@ mod shots {
                 session: "u36c2e",
                 height: 640.,
                 setup: expand_hook_failures,
+            },
+            Scene {
+                name: "u36c2i-pre-tabs",
+                session: "u36c2i",
+                height: 1000.,
+                setup: open_u36c2i,
+            },
+            Scene {
+                name: "u36c2i-pre-tabs-find",
+                session: "u36c2i",
+                height: 1000.,
+                setup: find_u36c2i_tabs,
             },
             Scene {
                 name: "u21c2-plan-auto",

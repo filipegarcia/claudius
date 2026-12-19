@@ -21,6 +21,7 @@ use serde_json::Value;
 use crate::nav::FocusLevel;
 use crate::route::{Route, WorkspacePage};
 use crate::shell::{Shell, focus_label};
+use crate::tabs::TabView;
 use crate::ui::{Colors, icon};
 
 pub(crate) fn screen(
@@ -343,9 +344,7 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
     let Some(ws) = state.active_workspace() else {
         return placeholder(state.route(), c);
     };
-    let bound_state = this.bound_state(&ws.id);
-    let views = state.tab_views(bound_state, this.now_year);
-    let active = views.iter().find(|t| t.active);
+    let active = active_tab(this, &ws.id);
     let live = this
         .live_chat()
         .filter(|c| c.workspace_id() == ws.id)
@@ -419,8 +418,9 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
     // session it doesn't hold shows the splash), over a live chat when the
     // transcripts' source has it, over the composer (U07). Its prompt
     // cards (U08a): the plan-mode banner above, the live ask below the
-    // transcript (MessageList's last row), the modal cards over the pane.
-    if !state.is_live_chat() || this.has_transcript(&tab.id) {
+    // transcript (MessageList's last row); the modal cards are the
+    // window's ([`prompt_layer`]).
+    if draws_transcript(this, &tab.id) {
         let transcript = this.chat_view(&tab.id);
         let prompts = this.chat_prompts(&tab.id);
         let chat = div()
@@ -510,7 +510,6 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
             .pane("message-list");
         return chat
             .child(message_list)
-            .children(prompts.map(|p| p.overlays))
             // The whole chat is the composer's drop zone (U07c4).
             .map(|d| crate::composer_host::drop_zone(this, d, cx))
             .into_any_element();
@@ -570,6 +569,49 @@ fn chat(this: &Shell, c: &Colors, window: &mut Window, cx: &mut Context<Shell>) 
                 .child("No transcript source holds this session yet."),
         );
     centered().child(body).into_any_element()
+}
+
+/// The chat route's active tab in workspace `ws`, as [`chat`] shows it.
+fn active_tab(this: &Shell, ws: &str) -> Option<TabView> {
+    let views = this.state.tab_views(this.bound_state(ws), this.now_year);
+    views.into_iter().find(|t| t.active)
+}
+
+/// Whether the chat route draws `tab`'s transcript, and so its prompt
+/// cards: over the fixture always, over a live chat once the transcripts'
+/// source holds the session.
+fn draws_transcript(this: &Shell, tab: &str) -> bool {
+    !this.state.is_live_chat() || this.has_transcript(tab)
+}
+
+/// The shown chat's modal prompts (U21c2q): the plan overlay, the
+/// permission and elicitation cards, the resurrected ask, the toast and
+/// the minimized plan's pill, on the chat route exactly when [`chat`]
+/// draws the tab's transcript. The window's layer, not the chat pane's:
+/// the shell draws it at its root ([`crate::ui`]), over the title bar, the
+/// rails, the tab strip and the status line, as the TS's `fixed inset-0`
+/// layers are the viewport's (Overlay.tsx:137, PermissionPrompt.tsx:148,
+/// McpElicitationPrompt.tsx:104, AskUserQuestionPrompt.tsx:332; the toast
+/// is `fixed bottom-24 left-1/2`, ChatSurface.tsx:3176, the pill `fixed
+/// bottom-24 right-6`, PlanOverlay.tsx:44). No ancestor of ChatSurface's
+/// root (`flex h-full`, ChatSurface.tsx:2317) up to `<html>` has a
+/// `transform`, `filter`, `perspective`, `contain` or `will-change`
+/// (app/layout.tsx, app/[workspaceId]/layout.ts, the providers render no
+/// element), so `fixed` is the window's. Drawn after the shell's body and
+/// before its other layers (the pane-name overlay, the dialogs, the
+/// overlays), which keep drawing over it as they did over the pane.
+pub(crate) fn prompt_layer(this: &Shell) -> Option<AnyElement> {
+    let state = &this.state;
+    if !state.on_chat() || state.is_checking_workspace() {
+        return None;
+    }
+    let ws = state.active_workspace()?;
+    let tab = active_tab(this, &ws.id)?;
+    if !draws_transcript(this, &tab.id) {
+        return None;
+    }
+    let prompts = this.chat_prompts(&tab.id)?;
+    Some(prompts.overlays.into_any_element())
 }
 
 fn yes_no(b: bool) -> &'static str {

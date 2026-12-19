@@ -12,8 +12,8 @@ use gpui_kit::{
 };
 
 use super::style::{
-    Colors, Look, a, backdrop, button, caps, clickable, h, icon, icon_button, panel, pill, step,
-    tint, white,
+    Colors, Look, TEXT_SM_LINE, a, backdrop, button, caps, clickable, h, icon, icon_button, panel,
+    pill, step, tint, white,
 };
 use crate::elicitation::{
     ElicitationCard, ElicitationDecision, ElicitationForm, ElicitationStep, Field, FieldKind,
@@ -412,11 +412,14 @@ impl Render for ElicitationView {
         let card = self.card.clone();
         let amber = tint(&c, "amber-300", "amber-700");
 
+        // `flex items-center gap-2 text-[11px]` (McpElicitationPrompt.tsx:114):
+        // the server's 19.5 px pill, the caps' 16.5 px line centered on it.
         let mut tags = div()
+            .debug_selector(|| "mcp-elicitation-caps-row".into())
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(caps("MCP server request", &c))
+            .child(caps("MCP server request", &c).debug_selector(|| "mcp-elicitation-caps".into()))
             .child(
                 pill(
                     card.server_name.clone(),
@@ -433,6 +436,7 @@ impl Render for ElicitationView {
             );
         }
         let header = div()
+            .debug_selector(|| "mcp-elicitation-header".into())
             .flex()
             .items_start()
             .gap(px(12.))
@@ -442,6 +446,7 @@ impl Render for ElicitationView {
             .py(px(12.))
             .child(
                 div()
+                    .debug_selector(|| "mcp-elicitation-icon".into())
                     .mt(px(2.))
                     .size(px(28.))
                     .flex_none()
@@ -470,6 +475,7 @@ impl Render for ElicitationView {
                             .debug_selector(|| "mcp-elicitation-heading".into())
                             .mt(px(2.))
                             .text_size(px(14.))
+                            .line_height(px(TEXT_SM_LINE))
                             .font_weight(FontWeight::MEDIUM)
                             .child(card.heading.clone()),
                     )
@@ -508,7 +514,11 @@ impl Render for ElicitationView {
                     .bg(h(c.panel_2))
                     .px(px(12.))
                     .py(px(8.))
-                    .child(caps("Opens", &c).text_size(px(10.)))
+                    .child(
+                        caps("Opens", &c)
+                            .debug_selector(|| "mcp-elicitation-opens".into())
+                            .text_size(px(10.)),
+                    )
                     .child(
                         div()
                             .debug_selector(|| "mcp-elicitation-host".into())

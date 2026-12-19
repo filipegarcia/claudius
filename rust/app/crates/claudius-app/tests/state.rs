@@ -493,22 +493,120 @@ fn focus_mode_cycles_on_the_chat_only() {
     assert_eq!(h.state.focus().as_str(), "focus");
 }
 
+/// A workspace another client deletes keeps its pages on screen (U21p6i6):
+/// `WorkspaceIdGuard` keeps an id it has seen in the list mounted whatever
+/// the list does later (`seenId`, components/nav/WorkspaceRedirects.tsx:
+/// 150-152, :162-163, :183). The list re-read moves nothing, a page of the
+/// same id arrives without an ask, and the chat's `?session=` writer
+/// (`history.replaceState`, no front-door rule) stays on it. The rails'
+/// workspace is the store's choice meanwhile. Leaving the id, for another
+/// workspace or a page outside any, and coming back asks
+/// `GET /api/workspaces/<id>`, whose 404 sends the route to `/`.
 #[test]
-fn a_deleted_workspace_sends_its_page_home() {
+fn a_workspace_the_list_drops_keeps_its_pages_until_the_route_leaves() {
     let mut h = Harness::builtin();
     h.act(|s| s.select_workspace(W2));
     h.act(|s| s.nav("nav.git"));
+    let git = Route::page(W2, WorkspacePage::Git);
+    assert_eq!(h.state.route(), &git);
+
+    // ── another client deletes rust-port: the route stays (the arrival saw
+    // it in the list)
     h.data.change(ShellChange::Workspaces, |f| {
         f.workspaces.workspaces.retain(|w| w.id != W2);
         f.workspaces.active_id = Some(W3.into());
     });
     let list = block_on(h.data.workspaces()).unwrap();
-    h.act(|s| s.workspaces_loaded(list));
-    // The selected workspace is gone: the store's choice.
-    assert_eq!(h.state.route(), &Route::chat(W3));
-    // A refresh that keeps the route's workspace changes nothing.
+    assert_eq!(h.act(|s| s.workspaces_loaded(list)), NONE);
+    assert_eq!(h.state.route(), &git);
+    assert!(!h.state.is_checking_workspace());
+    assert_eq!(h.state.active_workspace().unwrap().id, W3, "the store's");
+    // Its other pages, and its chat: no ask.
+    let effects = h.act(|s| s.navigate(Route::page(W2, WorkspacePage::Hooks)));
+    assert_eq!(effects, NONE);
+    let effects = h.act(|s| s.navigate(Route::chat(W2)));
+    assert_eq!(ask_of(&effects), None, "{effects:?}");
+    assert_eq!(h.state.route(), &Route::chat(W2));
+    // The chat's `?session=` writer stays on it (R4 would go to `/`).
+    let effects = h.act(|s| s.replace_location(&format!("/{W2}?session={W2_ACTIVE}")));
+    assert_eq!(ask_of(&effects), None, "{effects:?}");
+    let with_session = Route::page(
+        W2,
+        WorkspacePage::Chat {
+            session: Some(W2_ACTIVE.into()),
+        },
+    );
+    assert_eq!(h.state.route(), &with_session);
+    // Another re-read without it: still there.
     let list = block_on(h.data.workspaces()).unwrap();
-    assert!(h.act(|s| s.workspaces_loaded(list)).is_empty());
+    assert_eq!(h.act(|s| s.workspaces_loaded(list)), NONE);
+    assert_eq!(h.state.route(), &with_session);
+
+    // ── off to claudius's chat and Back: the guard asks again, and its 404
+    // replaces the entry with `/` (claudius, the selected one)
+    h.act(|s| s.navigate(Route::chat(W1)));
+    let effects = h.act(|s| s.back());
+    assert_eq!(ask_of(&effects).map(|a| a.0).as_deref(), Some(W2));
+    assert_eq!(h.state.route(), &Route::chat(W1));
+
+    // ── a page outside any workspace unmounts the guard too: a page of a
+    // workspace it saw, then Community, then Back
+    h.act(|s| s.navigate(Route::page(W3, WorkspacePage::Hooks)));
+    h.act(|s| s.navigate(Route::Community));
+    h.data.change(ShellChange::Workspaces, |f| {
+        f.workspaces.workspaces.retain(|w| w.id != W3);
+    });
+    let list = block_on(h.data.workspaces()).unwrap();
+    assert_eq!(h.act(|s| s.workspaces_loaded(list)), NONE);
+    assert_eq!(h.state.route(), &Route::Community);
+    let effects = h.state.back();
+    assert_eq!(ask_of(&effects).map(|a| a.0).as_deref(), Some(W3));
+    assert!(h.state.is_checking_workspace());
+}
+
+/// A route whose guard never saw its workspace in the list still goes to
+/// `/` (U21p6i6): the re-read doesn't let it through, and doesn't send it
+/// home either; the guard's ask decides (WorkspaceRedirects.tsx:167-181),
+/// and its 404 replaces the entry with `/`. An id the ask let through
+/// (`checkedId`) stays when a later re-read still lacks it.
+#[test]
+fn a_route_that_never_saw_its_workspace_waits_for_its_ask() {
+    let mut h = Harness::builtin();
+    // [W1's chat, W3's Hooks, W1's chat]; W3 deleted, then Back.
+    h.act(|s| s.navigate(Route::page(W3, WorkspacePage::Hooks)));
+    h.act(|s| s.navigate(Route::chat(W1)));
+    h.data.change(ShellChange::Workspaces, |f| {
+        f.workspaces.workspaces.retain(|w| w.id != W3);
+    });
+    let list = block_on(h.data.workspaces()).unwrap();
+    h.act(|s| s.workspaces_loaded(list));
+    let hooks = Route::page(W3, WorkspacePage::Hooks);
+    let (_, ask) = ask_of(&h.state.back()).expect("the guard asks");
+    assert_eq!(h.state.route(), &hooks);
+
+    // ── a re-read without W3: still asking, on W3's Hooks
+    let list = block_on(h.data.workspaces()).unwrap();
+    assert_eq!(h.state.workspaces_loaded(list), NONE);
+    assert_eq!(h.state.route(), &hooks);
+    assert!(h.state.is_checking_workspace());
+
+    // ── the 404: `/`, claudius's chat
+    let next = h.state.workspace_checked(ask, Some(404));
+    h.run(next);
+    assert_eq!(h.state.route(), &Route::chat(W1));
+    assert!(!h.state.is_checking_workspace());
+
+    // ── an id the ask lets through (a 500) stays across re-reads
+    let beef = Route::page("wks_00000000beef", WorkspacePage::Git);
+    let (_, ask) = ask_of(&h.state.navigate(beef.clone())).expect("the guard asks");
+    // (Its select and load aren't run: the fixture has no such workspace.)
+    let arrived = h.state.workspace_checked(ask, Some(500));
+    assert_eq!(ask_of(&arrived), None, "{arrived:?}");
+    assert_eq!(h.state.route(), &beef);
+    let list = block_on(h.data.workspaces()).unwrap();
+    assert_eq!(h.state.workspaces_loaded(list), NONE);
+    assert_eq!(h.state.route(), &beef);
+    assert!(!h.state.is_checking_workspace());
 }
 
 #[test]

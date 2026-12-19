@@ -79,7 +79,7 @@ pub(crate) fn listen<T: 'static>(
     })
 }
 
-/// The modal prompts over the chat pane.
+/// The modal prompts over the window (the host's root, U21c2q).
 pub struct PromptOverlays {
     target: Arc<dyn PromptTarget>,
     colors: Colors,

@@ -26,7 +26,7 @@ use gpui_kit::{
     AnyElement, App, Bounds, Context, Div, Element, ElementId, FontWeight, GlobalElementId,
     HighlightStyle, Hsla, InspectorElementId, InteractiveElement as _, IntoElement, LayoutId,
     ObjectFit, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled,
-    StyledImage as _, StyledText, Window, div, img, px,
+    StyledImage as _, Window, div, img, px,
 };
 
 use super::frames::{Frames, animated};
@@ -129,12 +129,13 @@ where
 /// A `<pre>`'s scroll box (`overflow-auto scroll-thin`, `max-h-*`: ToolCall.tsx:437,
 /// :455, TaskBlock.tsx:231, :263, WorkflowBlock.tsx:268, :293,
 /// JsonBlock.tsx:44) around `text`
-/// (colored by `highlights`, sorted). `white-space: pre` text keeps each
-/// line whole and the box scrolls sideways: in a row flex the text's box
-/// takes its longest line's width, not the box's (`{selector}-text`).
-/// `pre-wrap` text wraps at its break opportunities, and a run with none
-/// that doesn't fit stays whole, so the box scrolls sideways too (U06f,
-/// [`PreWrapText`]; `{selector}-wrap` is its box).
+/// (colored by `highlights`, sorted), as [`PreWrapText`] draws it:
+/// Chromium's breaks and `tab-size: 8` stops (U36c2i). `white-space: pre`
+/// text ([`PreWrapText::no_wrap`]) keeps each line whole and the box
+/// scrolls sideways: in a row flex the text's box takes its longest line's
+/// width, not the box's (`{selector}-text`). `pre-wrap` text wraps at its
+/// break opportunities, and a run with none that doesn't fit stays whole,
+/// so the box scrolls sideways too (U06f; `{selector}-wrap` is its box).
 ///
 /// `id` is the box's element id and `d` the box (its margin goes on the
 /// frame, with `place`). The thin scrollbars' strips are `{selector}-scrollbar`
@@ -164,8 +165,7 @@ fn pre_scroll(
             div()
                 .debug_selector(move || format!("{selector}-text"))
                 .flex_none()
-                .whitespace_nowrap()
-                .child(StyledText::new(text).with_highlights(highlights)),
+                .child(PreWrapText::new(text).with_highlights(highlights).no_wrap()),
         )
     };
     thin_scroll(id, d).bar_selector(format!("{selector}-scrollbar"))

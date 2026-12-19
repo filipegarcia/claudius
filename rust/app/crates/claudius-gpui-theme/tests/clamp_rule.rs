@@ -10,10 +10,11 @@
 //! (`Intl.Segmenter`), the "…"'s advance, and where Chromium cut (`keep`:
 //! the bytes kept before the "…"; `null` when the text is drawn whole). A
 //! kept char is the one Chromium reports twice (its truncated line is
-//! painted from a copy). U36c2 recorded the first 14 cases
-//! (`par/cl-U36c2/scratch/chrome/golden.mjs`); U36c2a added the Schedule
-//! loop prompt at the aside's width (`par/cl-U36c2a/scratch/chrome/
-//! golden.mjs`, which re-records U36c2's 14 byte for byte).
+//! painted from a copy). U36c2 recorded the first 14 cases; U36c2a added
+//! the Schedule loop prompt at the aside's width, re-recording U36c2's 14
+//! byte for byte. Both goldens' recorder is `rust/scripts/clamp-golden.mjs`
+//! (U36c2m moved it there from the par scratch dirs; it re-records every
+//! case byte for byte).
 //!
 //! `tests/fixtures/clamp_pre_wrap_golden.json` (U36c2b, the same recorder)
 //! is `white-space: pre-wrap; -webkit-line-clamp: 3` in Geist Mono 10.5px
@@ -23,20 +24,19 @@
 //! after spaces, which a copy doesn't show), and `box_height`, the clamped
 //! box's height (its lines).
 //!
-//! U36c2e/f/h (`par/cl-U36c2e/scratch/chrome/golden.mjs`, the same
-//! recorder, which re-records every earlier case byte for byte) appended
-//! cases with tabs, with Blink's breaks in a URL, a path and ASCII
-//! punctuation, and with a lone `\r` set through the DOM (`dom` cases: as
-//! React sets the text; a static page's parser would turn it into `\n`),
-//! and one `\r` case to the normal golden.
+//! U36c2e/f/h (the same recorder, which re-records every earlier case byte
+//! for byte) appended cases with tabs, with Blink's breaks in a URL, a
+//! path and ASCII punctuation, and with a lone `\r` set through the DOM
+//! (`dom` cases: as React sets the text; a static page's parser would turn
+//! it into `\n`), and one `\r` case to the normal golden.
 //!
 //! `tests/fixtures/clamp_text_golden.json` (U36c2e/f/h,
-//! `par/cl-U36c2e/scratch/chrome/text-golden.mjs`, recorded twice byte
-//! for byte) holds the text rules apart from any clamp: Blink's break
-//! opportunities between every two printable ASCII characters in six
-//! contexts (`pairs`), every opportunity in some realistic and non-ASCII
-//! strings (`sweeps`, UTF-8 byte offsets), and lines with tabs in Geist
-//! Mono and Geist (`tabs`: each char's x, the font's space advance).
+//! `rust/scripts/clamp-text-golden.mjs`, recorded twice byte for byte)
+//! holds the text rules apart from any clamp: Blink's break opportunities
+//! between every two printable ASCII characters in six contexts (`pairs`),
+//! every opportunity in some realistic and non-ASCII strings (`sweeps`,
+//! UTF-8 byte offsets), and lines with tabs in Geist Mono and Geist
+//! (`tabs`: each char's x, the font's space advance).
 //!
 //! Each clamp test feeds Chromium's own lines and advances to the rule,
 //! so the rule is checked apart from the line breaking (`wrap_line`,

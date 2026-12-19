@@ -10,8 +10,9 @@
 //! the page at the skipped session, which resumes. The Rewind's push
 //! through `RootPage` and the page load each remount the composer (U07o):
 //! the draft still debouncing reaches its session's stored draft, the
-//! toast goes. macOS (the CoreText text system). One test: one world per
-//! process.
+//! toast goes. That page load also stops a Workspace page save the route
+//! left in flight (U21p6b4, U21p6b6): its PATCH never goes out. macOS
+//! (the CoreText text system). One test: one world per process.
 
 #![cfg(target_os = "macos")]
 
@@ -22,19 +23,26 @@ mod test_bins;
 #[path = "support/world.rs"]
 mod world;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use claudius_app::chat::LiveChat;
 use claudius_app::chat_banners::CLEAR_CONFIRM;
 use claudius_app::data::ShellData;
 use claudius_app::download::{Downloaded, SaveTo};
+use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::sessions::live::attachment_filename;
 use claudius_app::shell::{Appearance, Shell};
 use claudius_app::store::LocalStore;
 use claudius_client::boot_guard::BOOT_MARKER_KEY;
 use claudius_gpui_theme::ThemeName;
-use claudius_transport::Request;
+use claudius_transport::{CookieJar, Request};
+use claudius_workspace_page::page::{Field, MoveReply};
+use claudius_workspace_page::{TransportWorkspacePageData, WorkspacePageData};
+use claudius_workspaces_ui::WorkspacesData;
+use claudius_workspaces_ui::view::move_sessions::MoveAnswer;
+use futures::channel::oneshot;
+use futures::future::{BoxFuture, FutureExt as _};
 use gpui::{
     Entity, Focusable as _, Modifiers, TestAppContext, TestDispatcher, VisualTestContext, px, size,
 };
@@ -198,6 +206,58 @@ fn drawn(cx: &mut VisualTestContext, selector: &'static str) -> bool {
 /// The marker `markBootAttempt` leaves for `id` on page load `load`.
 fn marker(id: &str, load: f64) -> String {
     serde_json::json!({ "id": id, "at": claudius_core::now_ms(), "load": load }).to_string()
+}
+
+/// The Workspace page's requests over the engine, except the move: it
+/// answers ok (nothing moved, no request) once the test opens its gate, so
+/// the save stays in flight as long as the test needs.
+struct HeldMove {
+    inner: TransportWorkspacePageData,
+    gate: Mutex<Option<oneshot::Receiver<()>>>,
+}
+
+impl WorkspacePageData for HeldMove {
+    fn workspaces(&self) -> Arc<dyn WorkspacesData> {
+        self.inner.workspaces()
+    }
+
+    fn move_sessions(&self, _id: &str, _to: &str) -> BoxFuture<'static, MoveReply> {
+        let gate = self.gate.lock().unwrap().take();
+        async move {
+            if let Some(gate) = gate {
+                let _ = gate.await;
+            }
+            MoveReply::Answered {
+                ok: true,
+                status: 200,
+                body: serde_json::json!({ "moved": 0 }),
+            }
+        }
+        .boxed()
+    }
+
+    fn read_by_kind(&self, workspace_id: &str, kind: &str) -> BoxFuture<'static, ()> {
+        self.inner.read_by_kind(workspace_id, kind)
+    }
+}
+
+/// `ws`'s entry in the engine's `GET /api/workspaces`.
+fn stored_workspace(w: &world::World, ws: &str) -> serde_json::Value {
+    let page = w.data.page(ws);
+    let res = w
+        .backend
+        .handle()
+        .block_on(async move { page.fetch(Request::get("/api/workspaces")).await })
+        .unwrap();
+    assert_eq!(res.status, 200);
+    let v: serde_json::Value = serde_json::from_slice(&res.body).unwrap();
+    v["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == ws)
+        .cloned()
+        .unwrap()
 }
 
 #[test]
@@ -450,6 +510,75 @@ fn the_banners_and_export_over_the_live_chat() {
         let st = live(&shell, cx).state();
         (st.skipped_boot.is_none() && !drawn(cx, "skipped-session-notice")).then_some(())
     });
+
+    // ── "Open anyway" with a Workspace page save the route left in flight
+    // (U21p6b4, U21p6b6): its `location.assign` (use-session.ts:5650) loads
+    // a new document, where the old page's `onSave` doesn't run on. Alpha's
+    // page moves its sessions to a new root (the move held) and the route
+    // goes back to the chat, which another page load left booting s4: the
+    // boot skips it.
+    let (gate, release) = {
+        let (tx, rx) = oneshot::channel();
+        (Mutex::new(Some(rx)), tx)
+    };
+    let page_data: Arc<dyn WorkspacePageData> = Arc::new(HeldMove {
+        inner: TransportWorkspacePageData::new(
+            w.backend.transport(Arc::new(CookieJar::new())),
+            w.backend.handle(),
+        ),
+        gate,
+    });
+    shell.update(cx, |s, cx| s.set_workspace_page_data(page_data, cx));
+    let m6 = live(&shell, cx);
+    let load = m6.state().page_load;
+    let route = Route::page(&w1.id, WorkspacePage::Workspace);
+    shell.update(cx, |s, cx| s.navigate(route, cx));
+    wait(cx, &shell, "Alpha's Workspace page", |cx| {
+        drawn(cx, "ws-page-section-identity").then_some(())
+    });
+    let page = cx
+        .read(|cx| shell.read(cx).workspace_screen())
+        .expect("the page's screen");
+    let moved = w.root.path().join("moved");
+    std::fs::create_dir(&moved).unwrap();
+    cx.update(|window, cx| {
+        page.update(cx, |p, cx| {
+            p.type_into(Field::Name, "Alpha Moved", window, cx);
+            p.type_into(Field::Root, moved.to_str().unwrap(), window, cx);
+            p.move_answer(MoveAnswer::Move, cx);
+        })
+    });
+    cx.read(|cx| {
+        shell
+            .read(cx)
+            .tab_store()
+            .set(BOOT_MARKER_KEY, &marker(&s4, load + 1.))
+    });
+    let chat = Route::page(&w1.id, WorkspacePage::Chat { session: None });
+    shell.update(cx, |s, cx| s.navigate(chat, cx));
+    let (m7, _) = wait(cx, &shell, "the skipped boot of s4", |cx| {
+        let (c, id) = mounted(&shell, cx, &w1.id, Some(&m6))?;
+        (id != s4 && c.state().skipped_boot_session().as_deref() == Some(s4.as_str()))
+            .then_some((c, id))
+    });
+    let left = |cx: &mut VisualTestContext| cx.read(|cx| page.read(cx).pages_running_off_screen());
+    assert_eq!(left(cx), 1, "the save runs on after a plain leave");
+    wait(cx, &shell, "the notice", |cx| {
+        drawn(cx, "skipped-session-open-anyway").then_some(())
+    });
+    click(cx, "skipped-session-open-anyway");
+    let (_, on) = wait(cx, &shell, "the forced mount", |cx| {
+        mounted(&shell, cx, &w1.id, Some(&m7))
+    });
+    assert_eq!(on, s4);
+    assert_eq!(left(cx), 0, "the page load stopped it");
+    // The move answers: the save's PATCH doesn't follow.
+    release.send(()).unwrap();
+    settle(cx);
+    assert_eq!(left(cx), 0);
+    let alpha = stored_workspace(&w, &w1.id);
+    assert_eq!(alpha["name"], "Alpha");
+    assert_eq!(alpha["rootPath"], w1.root_path.as_str());
 
     w.shutdown();
 }

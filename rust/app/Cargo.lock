@@ -1240,7 +1240,6 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-apple",
- "icu_segmenter",
  "image",
  "indexmap",
  "jiff",

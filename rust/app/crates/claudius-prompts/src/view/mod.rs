@@ -1,7 +1,7 @@
 //! The cards on screen (GPUI), mounted in the chat route the way
 //! ChatSurface mounts them: [`ChatPrompts`] is one chat's set, the plan-mode
 //! banner above the transcript, the live ask below it, and the modal layer
-//! over the chat pane.
+//! over the window (U21c2q).
 
 mod ask;
 mod elicitation;
@@ -37,8 +37,10 @@ pub struct ChatPrompts {
     /// The live ask: below the transcript.
     pub inline: Entity<InlineAsk>,
     /// The plan overlay, the permission and elicitation cards, the
-    /// resurrected ask and the toast: over the chat pane (an absolutely
-    /// positioned layer; its parent is `relative`).
+    /// resurrected ask and the toast: over the window, as the TS's `fixed
+    /// inset-0` layers are the viewport's (U21c2q). An absolutely
+    /// positioned layer the host draws at its window's root (its parent is
+    /// `relative` and the window's size), not in the chat pane.
     pub overlays: Entity<PromptOverlays>,
 }
 

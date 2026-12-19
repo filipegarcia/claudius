@@ -41,7 +41,7 @@ pub use card_view::{
 pub use lightbox::label as lightbox_label;
 pub use math_view::MathImages;
 pub use pill_view::PillAction;
-use pre_wrap::PreWrapText;
+use pre_wrap::{PreWrapHandle, PreWrapText};
 pub use prompt_actions::Rewind;
 
 use std::collections::{HashMap, VecDeque};
@@ -531,6 +531,9 @@ pub struct TranscriptView {
     /// whether each was open (what [`Self::drawn_hook_reason`] and
     /// [`Self::opened_hook_reason`] read).
     hook_reasons: HashMap<String, (bool, Drawn)>,
+    /// The `pre-wrap` texts of the rows as their last frame laid them out
+    /// (U36c2i), by their text's key (what [`Self::pre_wrap`] reads).
+    pre_wraps: HashMap<String, PreWrapHandle>,
     /// Monotonic token for [`Self::pending_center`].
     center_gen: u64,
     /// Whether a live `AskUserQuestion` waits (`!state.pending_asks.is_empty()`):
@@ -633,6 +636,7 @@ impl TranscriptView {
             on_row_action: None,
             row_actions: Vec::new(),
             hook_reasons: HashMap::new(),
+            pre_wraps: HashMap::new(),
             center_gen: 0,
             pending_ask: false,
             pending_center: None,
@@ -671,6 +675,23 @@ impl TranscriptView {
             (true, drawn) => Some(drawn.clone()),
             (false, _) => None,
         }
+    }
+
+    /// A row's `white-space: pre-wrap` text as the last frame laid it out
+    /// (U36c2i: Chromium's breaks and tab stops), by its key: a `!`
+    /// command's `bash:{uuid}:{n}/stdout` or `/stderr`, an opened
+    /// reminder's `pill:{uuid}/body`, an opened compaction's
+    /// `pill:{uuid}/summary`. `None` before it is drawn.
+    pub fn pre_wrap(&self, key: &str) -> Option<PreWrapHandle> {
+        self.pre_wraps.get(key).cloned()
+    }
+
+    /// [`PreWrapText`] for the row text `key`, its layout kept for
+    /// [`Self::pre_wrap`].
+    fn pre_wrap_text(&mut self, key: &str, text: &str) -> PreWrapText {
+        let handle = PreWrapHandle::default();
+        self.pre_wraps.insert(key.to_owned(), handle.clone());
+        PreWrapText::new(text.to_owned()).with_handle(handle)
     }
 
     pub fn list_state(&self) -> &ListState {
@@ -2316,6 +2337,9 @@ impl TranscriptView {
                     .flex_col()
                     .items_start()
                     .when(!stdout.is_empty(), |d| {
+                        let text = self
+                            .pre_wrap_text(&k("stdout"), stdout)
+                            .with_highlights(stdout_hl);
                         d.child(
                             self.text_a11y(
                                 &k("stdout"),
@@ -2327,14 +2351,14 @@ impl TranscriptView {
                                     .flex_none()
                                     .min_w_full()
                                     .text_color(h(c.foreground))
-                                    .child(
-                                        PreWrapText::new(stdout.to_owned())
-                                            .with_highlights(stdout_hl),
-                                    ),
+                                    .child(text),
                             ),
                         )
                     })
                     .when(!stderr.is_empty(), |d| {
+                        let text = self
+                            .pre_wrap_text(&k("stderr"), stderr)
+                            .with_highlights(stderr_hl);
                         d.child(
                             self.text_a11y(
                                 &k("stderr"),
@@ -2346,10 +2370,7 @@ impl TranscriptView {
                                     .flex_none()
                                     .min_w_full()
                                     .text_color(h(step("red-400")))
-                                    .child(
-                                        PreWrapText::new(stderr.to_owned())
-                                            .with_highlights(stderr_hl),
-                                    ),
+                                    .child(text),
                             ),
                         )
                     });
@@ -2955,6 +2976,7 @@ impl TranscriptView {
                             )
                         });
                         let summary = summary.as_deref().unwrap_or_default();
+                        let text = self.pre_wrap_text(&pk("summary"), summary);
                         let summary_el = self.text_a11y(
                             &pk("summary"),
                             summary,
@@ -2963,7 +2985,7 @@ impl TranscriptView {
                                 .debug_selector(|| "compact-summary-text".into())
                                 .flex_none()
                                 .min_w_full()
-                                .child(PreWrapText::new(summary.to_owned())),
+                                .child(text),
                         );
                         let body = text_px(div(), 11., 20.)
                             .max_h(px(COMPACT_BODY_MAX_H - 2.))
@@ -3095,6 +3117,7 @@ impl TranscriptView {
                     // `scroll_max` (which omits border widths) doesn't
                     // stop 2 px short of the end.
                     // Its text (U22f4a): the `<div>`'s.
+                    let text = self.pre_wrap_text(&pk("body"), body);
                     let body_el = self.text_a11y(
                         &pk("body"),
                         body,
@@ -3103,7 +3126,7 @@ impl TranscriptView {
                             .debug_selector(|| "reminder-body-text".into())
                             .flex_none()
                             .min_w_full()
-                            .child(PreWrapText::new(body.to_string())),
+                            .child(text),
                     );
                     let text = text_px(div(), 10.5, 20.)
                         .max_h(px(REMINDER_BODY_MAX_H - 2.))

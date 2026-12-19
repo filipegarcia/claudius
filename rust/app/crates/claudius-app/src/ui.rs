@@ -184,6 +184,9 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .font_family(fonts::SANS)
         .child(title_bar(this, &c, cx))
         .child(body)
+        // The chat's modal prompts (U21c2q): the window's layer, as the
+        // TS's `fixed inset-0`, not the chat pane's.
+        .children(crate::screens::prompt_layer(this))
         // The pane-name overlay (U32): `z-40`, over the body, under the
         // overlays and dialogs.
         .children(crate::pane_labels::element(this, cx))

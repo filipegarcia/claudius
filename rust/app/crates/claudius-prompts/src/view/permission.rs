@@ -13,7 +13,8 @@ use gpui_kit::{
 };
 
 use super::style::{
-    Colors, Look, a, backdrop, button, caps, clickable, h, icon, panel, pill, step, tint,
+    Colors, Look, TEXT_SM_LINE, a, backdrop, button, caps, clickable, h, icon, panel, pill, step,
+    tint,
 };
 use crate::permission::{
     AlwaysRule, Decision, PermissionAction, PermissionCard, PermissionForm, hidden_chars_text,
@@ -134,12 +135,15 @@ impl Render for PermissionView {
         let amber_fg = tint(&c, "amber-300", "amber-700");
 
         // Header: the shield, the labels and badges, the summary rows.
+        // `flex items-center gap-2 text-[11px]` (PermissionPrompt.tsx:158):
+        // the caps' 16.5 px line, or a pill's 19.5 px with the caps centered.
         let mut badges = div()
+            .debug_selector(|| "permission-caps-row".into())
             .flex()
             .flex_wrap()
             .items_center()
             .gap(px(8.))
-            .child(caps("Permission required", &c));
+            .child(caps("Permission required", &c).debug_selector(|| "permission-caps".into()));
         if let Some(q) = &card.queue_label {
             badges = badges.child(
                 pill(q.clone(), h(c.foreground), h(c.border), h(c.panel_2))
@@ -196,6 +200,7 @@ impl Render for PermissionView {
                 .debug_selector(|| "permission-summary".into())
                 .mt(px(2.))
                 .text_size(px(14.))
+                .line_height(px(TEXT_SM_LINE))
                 .font_weight(FontWeight::MEDIUM)
                 .child(card.summary.clone()),
         );
@@ -231,6 +236,7 @@ impl Render for PermissionView {
             ));
         }
         let header = div()
+            .debug_selector(|| "permission-header".into())
             .flex()
             .items_start()
             .gap(px(12.))
@@ -240,6 +246,7 @@ impl Render for PermissionView {
             .py(px(12.))
             .child(
                 div()
+                    .debug_selector(|| "permission-icon".into())
                     .mt(px(2.))
                     .size(px(28.))
                     .flex_none()
@@ -499,6 +506,7 @@ impl Render for PermissionView {
                     .py(px(12.))
                     .child(
                         caps("Optional feedback for Claude", &c)
+                            .debug_selector(|| "permission-deny-label".into())
                             .text_size(px(10.))
                             .mb(px(4.)),
                     )

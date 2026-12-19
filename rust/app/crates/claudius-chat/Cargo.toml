@@ -48,7 +48,6 @@ indexmap = "2"
 # `white-space: pre-wrap`'s break opportunities (U06f): the UAX #14
 # segmenter GPUI's own line wrapper uses (already in the lock), with
 # GPUI's features (no LSTM).
-icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 # The text blocks' accessibility nodes (U22f) parse as gpui-base does
 # (`markdown-rs`, gpui-base's own parser and version; the math golden uses
 # it too).

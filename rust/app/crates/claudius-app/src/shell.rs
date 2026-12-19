@@ -31,7 +31,9 @@
 //! `WorkspaceIdGuard` does. Meanwhile the window draws no rails, tabs or
 //! page, mounts no chat and keeps no route memory; a 404 replaces the
 //! route with `/`, any other answer lets it arrive
-//! ([`ShellState::workspace_checked`]).
+//! ([`ShellState::workspace_checked`]). An id the guard has seen in the
+//! list, or let through, stays on screen when a later list read drops it
+//! (U21p6i6, `seenId`): another client's delete doesn't move the route.
 //!
 //! The window coming to the front re-reads the workspaces and the
 //! customizations (`useWorkspaces`' focus refetch); its visibility is the

@@ -6,20 +6,24 @@ use claudius_context_menu::MenuKeys as _;
 use gpui_kit::Focusable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::text::{TextView, TextViewStyle};
+use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, DragMoveEvent, Entity, EventEmitter, FocusHandle, FontWeight,
-    HighlightStyle, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement as _, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledText, Subscription, Window, div, point, px,
+    App, AppContext as _, Context, DragMoveEvent, Entity, EventEmitter, FocusHandle, Font,
+    FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement as _, Render, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, TextLayout, TextRun,
+    Window, div, font, point, px, relative,
 };
 
-use super::style::{Colors, Look, a, caps, clickable, h, icon, icon_button, panel, step, tint};
+use super::style::{
+    Colors, Look, TEXT_SM_LINE, a, caps, clickable, h, icon, icon_button, panel, step, tint,
+};
 use std::sync::Arc;
 
 use claudius_gpui_theme::resize::{self, ResizeY};
 use claudius_gpui_theme::thin_scroll::thin_scroll_y;
-use claudius_gpui_theme::{ThemeName, density};
+use claudius_gpui_theme::{ThemeName, density, fonts};
 use claudius_theme::chat::ChatSize;
 use gpui_kit::Task;
 
@@ -51,6 +55,8 @@ pub struct PlanView {
     editor_press: Option<(f32, f32)>,
     /// The scroll box under the header (`overflow-auto`, Overlay.tsx:188).
     body_scroll: ScrollHandle,
+    /// The note's text as last drawn (the tests read its lines).
+    note_layout: Option<TextLayout>,
     _subs: Vec<Subscription>,
 }
 
@@ -74,6 +80,44 @@ impl PlanView {
     pub const PANEL_MAX_VH: f32 = 0.88;
     /// The layer's top padding (`pt-[8vh]`, Overlay.tsx:137).
     pub const TOP_VH: f32 = 0.08;
+    /// The editor's text inset from the box's edges (`px-4 py-4`,
+    /// PlanOverlay.tsx:91; the textarea has no border).
+    pub const EDITOR_INSET: f32 = 16.;
+    /// The editor's text: `font-mono text-xs leading-relaxed`
+    /// (PlanOverlay.tsx:91), 12 px at 1.625, 19.5 px lines.
+    pub const EDITOR_TEXT: f32 = 12.;
+    pub const EDITOR_LEADING: f32 = 1.625;
+    /// gpui-component's input pads its rows by its size (`Size::input_px`
+    /// / `input_py`, inside its scroll box), and no size pads 16 px: the
+    /// largest (12 / 10 px) is the textarea's, the box the rest.
+    const EDITOR_SIZE: Size = Size::Large;
+
+    /// The editor box's own padding: what [`Self::EDITOR_INSET`] leaves
+    /// past the input's (4 px left and right, 6 px above and below).
+    pub fn editor_box_padding() -> (f32, f32) {
+        (
+            Self::EDITOR_INSET - f32::from(Self::EDITOR_SIZE.input_px()),
+            Self::EDITOR_INSET - f32::from(Self::EDITOR_SIZE.input_py()),
+        )
+    }
+
+    /// The editor's background (PlanOverlay.tsx:91): `bg-[var(--panel)]`,
+    /// `focus:bg-[var(--panel-2)]` while the textarea has the focus.
+    pub fn editor_background(c: &Colors, focused: bool) -> Hsla {
+        h(if focused { c.panel_2 } else { c.panel })
+    }
+
+    /// Whether the editor's textarea has the focus (`:focus`).
+    pub fn editor_focused(&self, window: &Window, cx: &App) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|e| e.focus_handle(cx).is_focused(window))
+    }
+
+    /// The note's text as last drawn: its lines, for the tests.
+    pub fn note_layout(&self) -> Option<TextLayout> {
+        self.note_layout.clone()
+    }
 
     /// The editor's height in a window `vh` tall (PlanOverlay.tsx:91): the
     /// height a `resize-y` drag set (`dragged`), held to `min-h-[55vh]`
@@ -96,6 +140,7 @@ impl PlanView {
             editor_height: None,
             editor_press: None,
             body_scroll: ScrollHandle::new(),
+            note_layout: None,
             _subs: Vec::new(),
         }
     }
@@ -342,14 +387,18 @@ impl Render for PlanView {
             .px(px(16.))
             .py(px(12.))
             .child(
+                // Overlay.tsx:166-168: the caps' 16.5 px line (`text-[11px]`
+                // on the page's 1.5), then `mt-0.5 text-sm`'s 20 px one.
                 div()
                     .min_w_0()
                     .flex_1()
-                    .child(caps("ExitPlanMode", &c))
+                    .child(caps("ExitPlanMode", &c).debug_selector(|| "plan-overlay-caps".into()))
                     .child(
                         div()
+                            .debug_selector(|| "plan-overlay-title".into())
                             .mt(px(2.))
                             .text_size(px(14.))
+                            .line_height(px(TEXT_SM_LINE))
                             .font_weight(FontWeight::MEDIUM)
                             .child("Plan ready for review"),
                     ),
@@ -367,12 +416,15 @@ impl Render for PlanView {
                     .a11y(),
             );
 
-        let mut note = div()
+        // PlanOverlay.tsx:65-73: one run of inline text (the icon, the
+        // sentence, its `<code>`, the editing span), so it wraps word by
+        // word as the browser's does.
+        let editing_fg = a(step(if c.dark { "violet-100" } else { "violet-700" }), 80.);
+        let note_text = note_text(editing, violet_fg, editing_fg);
+        self.note_layout = Some(note_text.layout().clone());
+        let note = div()
             .debug_selector(|| "plan-overlay-note".into())
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(4.))
+            .relative()
             .border_b_1()
             .border_color(a(step("violet-500"), 30.))
             .bg(a(step("violet-500"), 10.))
@@ -384,44 +436,61 @@ impl Render for PlanView {
             // 33.5 px tall, as in Chromium.
             .line_height(px(16.5))
             .text_color(violet_fg)
-            .children(icon("ListChecks", 14., violet_fg))
-            .child("Claude has produced a plan. Accepting will switch this session to")
+            // The inline icon, drawn over the indent that leads the text.
             .child(
                 div()
-                    .font_family(claudius_gpui_theme::fonts::MONO)
-                    .child("acceptEdits"),
+                    .debug_selector(|| "plan-overlay-note-icon".into())
+                    .absolute()
+                    .left(px(16.))
+                    .top(px(NOTE_ICON_TOP))
+                    .children(icon("ListChecks", 14., violet_fg)),
             )
-            .child("so the agent can execute it.");
-        if editing {
-            note = note.child(
-                div()
-                    .ml(px(8.))
-                    .opacity(0.8)
-                    .child("\u{00B7} Editing \u{2014} your changes ship to the SDK as the tool\u{2019}s effective input."),
-            );
-        }
+            .child(div().w_full().child(note_text));
 
         let body = match (&self.editor, editing) {
             // `block max-h-[70vh] min-h-[55vh] w-full resize-y px-4 py-4
             // font-mono text-xs` (PlanOverlay.tsx:91): 55vh until the
             // browser's corner drags it, then held between 55 and 70vh.
-            (Some(editor), true) => tab_leaves(div())
-                .debug_selector(|| "plan-overlay-editor".into())
-                .relative()
-                .h(px(Self::editor_height(self.editor_height, f32::from(vh))))
-                .px(px(16.))
-                .py(px(16.))
-                .font_family(claudius_gpui_theme::fonts::MONO)
-                .text_size(px(12.))
-                .child(Textarea::new(editor).h_full())
-                .child(resize::resizer("plan-overlay-editor-resize").on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, e: &MouseDownEvent, window, _| {
-                        let vh = f32::from(window.viewport_size().height);
-                        this.press_editor_resizer(f32::from(e.position.y), vh);
-                    }),
-                ))
-                .into_any_element(),
+            //
+            // The textarea is the box itself: no border, `outline-none`,
+            // `bg-[var(--panel)] focus:bg-[var(--panel-2)]`, its text 16 px
+            // in, `font-mono text-xs leading-relaxed`. So the input draws
+            // no frame of its own (`appearance(false)`: no border, ring or
+            // background), the box paints the colours, and the box's
+            // padding plus the input's own make the 16 px.
+            (Some(editor), true) => {
+                let focused = self.editor_focused(window, cx);
+                let (pad_x, pad_y) = Self::editor_box_padding();
+                tab_leaves(div())
+                    .debug_selector(|| "plan-overlay-editor".into())
+                    .relative()
+                    .h(px(Self::editor_height(self.editor_height, f32::from(vh))))
+                    .bg(Self::editor_background(&c, focused))
+                    .px(px(pad_x))
+                    .py(px(pad_y))
+                    .font_family(fonts::MONO)
+                    .child(
+                        Textarea::new(editor)
+                            .appearance(false)
+                            .with_size(Self::EDITOR_SIZE)
+                            // On the textarea: the input sets its own size
+                            // and line height, and only its own style
+                            // overrides them. GPUI rounds an input's line
+                            // to a whole pixel: 19.5 px is drawn 20.
+                            .font_family(fonts::MONO)
+                            .text_size(px(Self::EDITOR_TEXT))
+                            .line_height(relative(Self::EDITOR_LEADING))
+                            .h_full(),
+                    )
+                    .child(resize::resizer("plan-overlay-editor-resize").on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, e: &MouseDownEvent, window, _| {
+                            let vh = f32::from(window.viewport_size().height);
+                            this.press_editor_resizer(f32::from(e.position.y), vh);
+                        }),
+                    ))
+                    .into_any_element()
+            }
             // `max-h-[70vh] overflow-y-auto scroll-thin` (PlanOverlay.tsx:98).
             _ => {
                 let preview_focus = self
@@ -539,9 +608,12 @@ impl Render for PlanView {
             .top_0()
             .left_0()
             .size_full()
+            // `flex items-start justify-center` (Overlay.tsx:137): a row,
+            // so the panel's height is its own (up to 88vh), never what
+            // the layer leaves under the 8vh (U21c2q).
             .flex()
-            .flex_col()
-            .items_center()
+            .items_start()
+            .justify_center()
             .pt(vh * Self::TOP_VH)
             .px(px(16.))
             .bg(gpui_kit::black().opacity(0.6))
@@ -554,7 +626,10 @@ impl Render for PlanView {
             }))
             .capture_any_mouse_up(cx.listener(|this, _, _, _| this.editor_press = None))
             .child(
-                panel(&c, 1024.)
+                // `width: min(1024px, 92vw)` (Overlay.tsx:147): of the
+                // window, not of the layer's padded box.
+                panel(&c, f32::from(width * 0.92).min(1024.))
+                    .max_w_auto()
                     .debug_selector(|| "plan-overlay-panel".into())
                     .max_h(vh * Self::PANEL_MAX_VH)
                     .child(header)
@@ -578,6 +653,65 @@ impl Render for PlanView {
             )
             .into_any_element()
     }
+}
+
+/// Where the note's icon sits: `inline h-3.5 w-3.5 align-middle` puts it
+/// 10.08 px below the note's top in Chromium (its middle on the baseline
+/// plus half the x-height, 2.08 px into the first 16.5 px line).
+const NOTE_ICON_TOP: f32 = 10.08;
+
+/// The no-break space, whose advance is the indents' unit.
+const NBSP: &str = "\u{00A0}";
+
+/// The note's sentence (PlanOverlay.tsx:67) around its `<code>`.
+const NOTE_HEAD: &str = "Claude has produced a plan. Accepting will switch this session to ";
+const NOTE_CODE: &str = "acceptEdits";
+const NOTE_TAIL: &str = " so the agent can execute it.";
+/// The editing span (PlanOverlay.tsx:70): `&apos;` is an apostrophe.
+const NOTE_EDITING: &str =
+    "\u{00B7} Editing \u{2014} your changes ship to the SDK as the tool's effective input.";
+
+/// The note as one run of text that wraps by word (PlanOverlay.tsx:65-73).
+///
+/// GPUI's text has no inline boxes, so the two gaps the TS's inline
+/// elements leave are no-break spaces of Geist at the note's 11 px (no
+/// break before or after them, as there is none around the TS's icon and
+/// margin): the icon's `h-3.5 w-3.5` plus its `mr-1`, 18 px, are five
+/// SemiBold and two Bold ones (2.596 and 2.508 px: 17.996 px) with the
+/// icon drawn over them, and the editing span's `ml-2`, 8 px, two Regular
+/// and one Bold (2.75 and 2.508 px: 8.008 px). Then the sentence, its
+/// `<code className="font-mono">`, and the span in `text-violet-100/80`.
+fn note_text(editing: bool, fg: Hsla, editing_fg: Hsla) -> StyledText {
+    let sans = font(fonts::SANS);
+    let weighted = |weight| Font {
+        weight,
+        ..sans.clone()
+    };
+    let mut parts: Vec<(String, Font, Hsla)> = vec![
+        (NBSP.repeat(5), weighted(FontWeight::SEMIBOLD), fg),
+        (NBSP.repeat(2), weighted(FontWeight::BOLD), fg),
+        (NOTE_HEAD.into(), sans.clone(), fg),
+        (NOTE_CODE.into(), font(fonts::MONO), fg),
+        (NOTE_TAIL.into(), sans.clone(), fg),
+    ];
+    if editing {
+        parts.push((NBSP.repeat(2), sans.clone(), editing_fg));
+        parts.push((NBSP.into(), weighted(FontWeight::BOLD), editing_fg));
+        parts.push((NOTE_EDITING.into(), sans, editing_fg));
+    }
+    let text: String = parts.iter().map(|p| p.0.as_str()).collect();
+    let runs = parts
+        .into_iter()
+        .map(|(t, font, color)| TextRun {
+            len: t.len(),
+            font,
+            color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        })
+        .collect();
+    StyledText::new(text).with_runs(runs)
 }
 
 /// The banner's text; its first two words are bold.

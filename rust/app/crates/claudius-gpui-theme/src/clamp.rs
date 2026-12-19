@@ -502,21 +502,29 @@ struct Layout {
 /// One drawn line: its shaped pieces, each at its x from the line's start
 /// and from its byte in the line, and the line's advance. A line without
 /// a tab is one piece; a tab ends a piece, and the next starts at the
-/// tab's [`tab_stop`] (U36c2e).
-struct DrawnLine {
+/// tab's [`tab_stop`] (U36c2e). [`set_tabs`] makes one; claudius-chat's
+/// `PreWrapText` draws its lines with it too (U36c2i).
+pub struct DrawnLine {
     pieces: Vec<(Pixels, usize, ShapedLine)>,
     width: Pixels,
 }
 
 impl DrawnLine {
     /// The x of byte `index` of the line.
-    fn x_for_index(&self, index: usize) -> Pixels {
+    pub fn x_for_index(&self, index: usize) -> Pixels {
         let k = self
             .pieces
             .partition_point(|(_, start, _)| *start <= index)
             .max(1);
         let (x, start, piece) = &self.pieces[k - 1];
         *x + piece.x_for_index(index - start)
+    }
+
+    /// The pieces, left to right: each one's x from the line's start, its
+    /// first byte in the line, and its glyphs. Every piece but the last
+    /// ends in its tab, and the next one starts at that tab's stop.
+    pub fn pieces(&self) -> &[(Pixels, usize, ShapedLine)] {
+        &self.pieces
     }
 }
 
@@ -526,7 +534,7 @@ impl DrawnLine {
 /// the kerning into the tab's glyph too), each piece after a tab moved to
 /// the tab's [`tab_stop`]. The tab's own glyph (CoreText's space) ends
 /// the piece before it.
-fn set_tabs(line: ShapedLine, space: f32) -> DrawnLine {
+pub fn set_tabs(line: ShapedLine, space: f32) -> DrawnLine {
     let text = line.text.clone();
     if !text.contains('\t') {
         let width = line.width();

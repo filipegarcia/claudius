@@ -18,6 +18,7 @@ use std::sync::Arc;
 use claudius_gpui_theme::ThemeName;
 use claudius_gpui_theme::thin_scroll::THIN_PX;
 use claudius_prompts::view::PlanView;
+use claudius_prompts::view::style::{Colors, h};
 use claudius_prompts::{ChatPrompts, FixturePrompts, PromptTarget};
 use claudius_theme::chat::{ChatSize, TEXT_MAX_PX, TEXT_MIN_PX};
 use gpui::{
@@ -778,4 +779,238 @@ fn a_restored_overlay_s_body_starts_at_the_top() {
     click(cx, "plan-overlay-restore");
     assert_eq!(offset(cx), px(0.));
     assert_eq!(bounds(cx, "plan-overlay-note"), note);
+}
+
+// ---- U21c2r: the editor's look; U21c2s: the note's word wrapping ----------
+
+/// The plan in `samples::plan`, which the editor opens on.
+fn sample_plan() -> Arc<FixturePrompts> {
+    let t = FixturePrompts::new("s1");
+    t.update(|s| s.permission_mode = Some(json!("plan")));
+    t.event(claudius_prompts::target::samples::plan("plan-1"));
+    t
+}
+
+/// U21c2r: the TS textarea is the editor box itself (PlanOverlay.tsx:91):
+/// no border, its text 16 px in from the box's edges (`px-4 py-4`), 12 px
+/// Geist Mono (`font-mono text-xs`) on `leading-relaxed` lines, and
+/// `bg-[var(--panel)]` turning `--panel-2` while it has the focus. In
+/// Chromium's 1280 x 800 page the box is the body's full 1022 px, 98 px
+/// under the panel's top, 440 px (55vh) tall. (It was a bordered input,
+/// its text 27 px in, at 14 px.)
+#[test]
+fn the_plan_editor_is_the_box_itself() {
+    let mut app = app();
+    let (host, cx) = open_host_at(&mut app, sample_plan(), 800.);
+    click(cx, "plan-overlay-edit");
+    let panel = bounds(cx, "plan-overlay-panel");
+    let editor = bounds(cx, "plan-overlay-editor");
+    assert_eq!(editor.origin - panel.origin, point(px(BORDER), px(98.)));
+    assert_eq!(editor.size, size(px(1022.), px(440.)));
+
+    let state = cx.read(|cx| plan_view(&host, cx).read(cx).editor().expect("the editor"));
+    let (first, ten, line) = cx.read(|cx| {
+        let s = state.read(cx);
+        (
+            s.range_to_bounds(&(0..1)).expect("drawn"),
+            s.range_to_bounds(&(0..10)).expect("drawn"),
+            s.line_height(),
+        )
+    });
+    // The first character's box: 16 px in and 16 px down.
+    assert_eq!(
+        first.origin - editor.origin,
+        point(px(PlanView::EDITOR_INSET), px(PlanView::EDITOR_INSET))
+    );
+    // 12 px Geist Mono: 0.6 em, 7.2 px a character.
+    assert_eq!(PlanView::EDITOR_TEXT, 12.);
+    assert!((f32::from(ten.size.width) - 72.).abs() < 0.01, "{ten:?}");
+    // `leading-relaxed` is 1.625 x 12 = 19.5 px; gpui-base's input lays its
+    // rows at `Window::line_height()`, which rounds to a whole pixel.
+    assert_eq!(PlanView::EDITOR_LEADING * PlanView::EDITOR_TEXT, 19.5);
+    assert_eq!(line, Some(px(20.)));
+
+    // `focus:bg-[var(--panel-2)]`: the box's colour follows the focus.
+    let c = Colors::of(ThemeName::Dark);
+    let shown = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let v = plan_view(&host, cx);
+            let focused = v.read(cx).editor_focused(window, cx);
+            (focused, PlanView::editor_background(&c, focused))
+        })
+    };
+    assert_eq!(shown(cx), (true, h(c.panel_2)));
+    cx.update(|window, cx| window.blur(cx));
+    settle(cx);
+    assert_eq!(shown(cx), (false, h(c.panel)));
+    // A click in the box gives it back.
+    click(cx, "plan-overlay-editor");
+    assert_eq!(shown(cx), (true, h(c.panel_2)));
+}
+
+/// The note's lines in Chromium, for the panel a window `width` wide gives
+/// natively (the TS's `92vw` is taken from the layer's content box here,
+/// U21c2q, so each was measured at the native panel's width): the text
+/// after the icon's 18 px on the first line, the rest from the left edge.
+const NOTE_LINES: &[(bool, f32, &[&str])] = &[
+    (
+        false,
+        1280.,
+        &[
+            "Claude has produced a plan. Accepting will switch this session to acceptEdits so the agent can execute it.",
+        ],
+    ),
+    // A 559 px panel.
+    (
+        false,
+        640.,
+        &[
+            "Claude has produced a plan. Accepting will switch this session to acceptEdits so the agent can",
+            "execute it.",
+        ],
+    ),
+    (
+        false,
+        560.,
+        &[
+            "Claude has produced a plan. Accepting will switch this session to acceptEdits so",
+            "the agent can execute it.",
+        ],
+    ),
+    (
+        false,
+        440.,
+        &[
+            "Claude has produced a plan. Accepting will switch this session",
+            "to acceptEdits so the agent can execute it.",
+        ],
+    ),
+    // A 361 px panel: the first sentence alone would wrap.
+    (
+        false,
+        424.,
+        &[
+            "Claude has produced a plan. Accepting will switch this",
+            "session to acceptEdits so the agent can execute it.",
+        ],
+    ),
+    (
+        true,
+        1280.,
+        &[
+            "Claude has produced a plan. Accepting will switch this session to acceptEdits so the agent can execute it. \u{00B7} Editing \u{2014} your changes ship to the SDK as the tool's effective input.",
+        ],
+    ),
+    (
+        true,
+        1000.,
+        &[
+            "Claude has produced a plan. Accepting will switch this session to acceptEdits so the agent can execute it. \u{00B7} Editing \u{2014} your changes ship to the SDK as the tool's",
+            "effective input.",
+        ],
+    ),
+    // The span's dot stays on the sentence's line (no break after "it.").
+    (
+        true,
+        700.,
+        &[
+            "Claude has produced a plan. Accepting will switch this session to acceptEdits so the agent can execute it. \u{00B7}",
+            "Editing \u{2014} your changes ship to the SDK as the tool's effective input.",
+        ],
+    ),
+    (
+        true,
+        560.,
+        &[
+            "Claude has produced a plan. Accepting will switch this session to acceptEdits so",
+            "the agent can execute it. \u{00B7} Editing \u{2014} your changes ship to the SDK as the tool's effective",
+            "input.",
+        ],
+    ),
+    (
+        true,
+        400.,
+        &[
+            "Claude has produced a plan. Accepting will switch this",
+            "session to acceptEdits so the agent can execute it. \u{00B7}",
+            "Editing \u{2014} your changes ship to the SDK as the tool's",
+            "effective input.",
+        ],
+    ),
+];
+
+/// A drawn line as Chromium's word list reads it: the no-break spaces of
+/// the icon's and the span's gaps as one space, the ends trimmed.
+fn words(line: &str) -> String {
+    line.split([' ', '\u{00A0}'])
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// U21c2s: the note is inline text (PlanOverlay.tsx:65-73), so in a panel
+/// too narrow for it the browser breaks it between words, mid-sentence; it
+/// was flex-wrapped pieces, which moved the whole first sentence, the
+/// `<code>` and the rest to lines of their own. Drawn as one run of text it
+/// wraps where Chromium's does, at each width tried, whether or not the
+/// editing span is there, and the note is as tall: 16.5 px a line. The
+/// first line starts after the icon's 18 px (`h-3.5 w-3.5 mr-1`), the
+/// others at the note's padding, under the icon, as in Chromium.
+#[test]
+fn the_plan_note_wraps_word_by_word() {
+    for &(editing, panel_window, want) in NOTE_LINES {
+        // NOTE_LINES' widths were chosen when the panel was 92 % of the
+        // window less the layer's 16 px padding each side; since U21c2q it
+        // is 92vw of the window, so the same panel (Chromium's measured
+        // note width) comes from a window 32 px narrower.
+        let width = panel_window - 32.;
+        let mut app = app();
+        let (host, cx) = open(&mut app, sample_plan(), width);
+        // Tall enough that the body doesn't scroll (its bar would narrow
+        // the note).
+        cx.simulate_resize(size(px(width), px(1400.)));
+        settle(cx);
+        if editing {
+            click(cx, "plan-overlay-edit");
+        }
+        assert!(cx.debug_bounds("plan-overlay-body-scrollbar").is_none());
+        let note = bounds(cx, "plan-overlay-note");
+        let layout = cx.read(|cx| plan_view(&host, cx).read(cx).note_layout());
+        let layout = layout.expect("the note is drawn");
+        let wrapped = layout.wrapped_text();
+        let got: Vec<String> = wrapped.split('\n').map(words).collect();
+        assert_eq!(got, want, "editing {editing}, a {width} px window");
+        // 8 + 16.5 a line + 8, and the border.
+        let lines = want.len() as f32;
+        assert_eq!(note.size.height, px(17. + 16.5 * lines), "{width}");
+
+        // Where the lines start: the text's first word 18 px after the
+        // padding's 16, the next line's at the padding.
+        let first_word = wrapped.find('C').expect("the sentence");
+        let at = layout.position_for_index(first_word).expect("laid out");
+        let dx = f32::from(at.x - note.left());
+        assert!((dx - 34.).abs() < 0.01, "the first word at {dx}");
+        assert_eq!(at.y - note.top(), px(8.));
+        // The editing span's `ml-2`: Chromium's sentence ends 577.11 px
+        // into the note and the span's dot starts 8 px on, at 585.11.
+        let dot = wrapped.find('\u{00B7}');
+        if let Some(dot) = dot.filter(|&d| !wrapped[..d].contains('\n')) {
+            let at = layout.position_for_index(dot).expect("laid out");
+            let dx = f32::from(at.x - note.left());
+            assert!((dx - 585.11).abs() < 0.25, "the span's dot at {dx}");
+        }
+        if want.len() > 1 {
+            // The second line's first character (`wrapped_text` adds the
+            // newline before it; the layout's indexes don't count it) is
+            // the one at the padding's edge, half a pixel in.
+            let second = wrapped.find('\n').expect("two lines");
+            let edge = note.origin + point(px(16.5), px(8. + 16.5 + 8.));
+            assert_eq!(layout.index_for_position(edge), Ok(second), "{width}");
+            assert_eq!(&wrapped[second + 1..second + 2], &want[1][..1]);
+        }
+        // The icon over the indent: 16 px in, 10.08 down (snapped to 10).
+        let icon = bounds(cx, "plan-overlay-note-icon");
+        assert_eq!(icon.origin - note.origin, point(px(16.), px(10.)));
+        assert_eq!(icon.size, size(px(14.), px(14.)));
+    }
 }

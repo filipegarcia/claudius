@@ -7,7 +7,7 @@ use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
 use gpui_kit::{
     Div, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
-    Styled as _, div, px,
+    Styled as _, div, px, relative,
 };
 
 /// The palette colors the cards use.
@@ -185,7 +185,20 @@ pub fn icon_button(
         .a11y()
 }
 
-/// A rounded pill (`rounded-full border px-1.5 py-0.5 font-mono text-[9px]`).
+/// The page's line height: Tailwind's preflight gives `html` a unitless
+/// `line-height: 1.5`, so every text that sets only a size (`text-[11px]`,
+/// `text-[10px]`, `text-[9px]`) has lines 1.5 times that size.
+pub const PAGE_LEADING: f32 = 1.5;
+
+/// `text-sm`'s line: Tailwind's `--text-sm--line-height`, `calc(1.25 /
+/// 0.875)` of its 14 px, 20 px. A card header's title is `mt-0.5 text-sm`
+/// (Overlay.tsx:168, PermissionPrompt.tsx:192, McpElicitationPrompt.tsx:131).
+pub const TEXT_SM_LINE: f32 = 20.;
+
+/// A rounded pill (`rounded-full border px-1.5 py-0.5 font-mono text-[9px]`,
+/// PermissionPrompt.tsx:164, McpElicitationPrompt.tsx:118): its line is the
+/// page's 1.5, so it is 13.5 + 2 x 2 + 2 = 19.5 px tall, as in Chromium,
+/// and a header's caps row with one is that tall.
 pub fn pill(text: impl Into<SharedString>, fg: Hsla, border: Hsla, bg: Hsla) -> Div {
     div()
         .flex_none()
@@ -194,16 +207,17 @@ pub fn pill(text: impl Into<SharedString>, fg: Hsla, border: Hsla, bg: Hsla) -> 
         .border_color(border)
         .bg(bg)
         .px(px(6.))
-        .py(px(1.))
+        .py(px(2.))
         .font_family(claudius_gpui_theme::fonts::MONO)
         .text_size(px(9.))
-        .line_height(px(12.))
+        .line_height(relative(PAGE_LEADING))
         .text_color(fg)
         .child(text.into())
 }
 
 /// The dimmed backdrop a modal card sits on (`fixed inset-0 bg-black/60`),
-/// over the chat pane; it takes the pointer so nothing behind is clicked.
+/// over the window (U21c2q); it takes the pointer so nothing behind is
+/// clicked.
 pub fn backdrop(id: &'static str) -> Stateful<Div> {
     div()
         .id(id)
@@ -235,12 +249,15 @@ pub fn panel(c: &Colors, width: f32) -> Div {
         .text_color(h(c.foreground))
 }
 
-/// `text-[11px] uppercase tracking-wide text-[var(--muted)]`.
+/// `text-[11px] uppercase tracking-wide text-[var(--muted)]`. The class sets
+/// no line height, so the line is the page's 1.5 of the size: 16.5 px, and
+/// 15 px for the callers that make it `text-[10px]` (the relative height
+/// follows their size, as the inherited `1.5` does).
 pub fn caps(text: impl Into<SharedString>, c: &Colors) -> Div {
     let t: SharedString = text.into();
     div()
         .text_size(px(11.))
-        .line_height(px(14.))
+        .line_height(relative(PAGE_LEADING))
         .text_color(h(c.muted))
         .child(SharedString::from(t.to_uppercase()))
 }
@@ -268,6 +285,7 @@ mod tests {
             "sky-200",
             "sky-500",
             "sky-700",
+            "violet-100",
             "violet-200",
             "violet-300",
             "violet-500",

@@ -1759,4 +1759,72 @@ mod shell {
             "Tab to workspace tile + Shift-F10 opens the workspace context menu"
         );
     }
+
+    /// Another client's delete of the open workspace leaves its page on
+    /// screen (U21p6i6): `WorkspaceIdGuard` keeps an id it has seen in the
+    /// list mounted whatever the list does later (`seenId`,
+    /// components/nav/WorkspaceRedirects.tsx:150-152, :162-163, :183). The
+    /// re-read takes docs-site's tile off the rail, and its Schedule page
+    /// stays without reading again (its jobs are global, `/api/schedule`).
+    /// Once the user moves, Back onto it asks, and the 404 sends the route
+    /// to `/` (U21p6i3). This window's own deletes, through a tile's menu
+    /// (WorkspaceSwitcher.tsx:691-703): another workspace's leaves the
+    /// route alone, the active one's loads `/` (`window.location.href`),
+    /// here `/welcome` as no workspace is left.
+    #[test]
+    fn another_client_s_delete_leaves_the_open_page() {
+        use claudius_schedule::fixture::{Call as RunCall, FixtureScheduleData};
+
+        let mut app = app();
+        let (fixture, shell, cx) = open(&mut app);
+        let schedule = FixtureScheduleData::demo();
+        shell.update(cx, |s, cx| {
+            s.set_schedule_data(Arc::new(schedule.clone()), cx)
+        });
+        let page = Route::page(W3, WorkspacePage::Schedule);
+        go(cx, &shell, W3, WorkspacePage::Schedule);
+        assert!(drawn(cx, "schedule-header"));
+        assert!(schedule.calls().contains(&RunCall::Jobs));
+        let reads = schedule.calls().len();
+
+        // ── another client deletes docs-site: the page stays
+        let other = fixture.workspaces_data();
+        assert!(now(other.remove(W3)));
+        settle(cx);
+        assert!(fixture.workspace(W3).is_none());
+        assert_eq!(rail(cx, &shell), ["claudius", "rust-port"]);
+        assert_eq!(route(cx, &shell), page);
+        assert!(!cx.read(|cx| shell.read(cx).state().is_checking_workspace()));
+        assert!(drawn(cx, "schedule-header"));
+        assert_eq!(schedule.calls().len(), reads);
+        for sel in ["ws-0", "ws-1", "nav-nav.git"] {
+            assert!(drawn(cx, sel), "{sel}");
+        }
+        assert!(!drawn(cx, "ws-2"));
+
+        // ── the user moves (claudius's tile), then Back: the guard asks,
+        // and its 404 replaces the entry with `/`
+        let home = Route::page(W1, WorkspacePage::Chat { session: None });
+        click(cx, "ws-0");
+        assert_eq!(route(cx, &shell), home);
+        shell.update(cx, |s, cx| s.update_state(cx, |st| st.back()));
+        settle(cx);
+        assert_eq!(route(cx, &shell), home);
+        assert!(cx.read(|cx| shell.read(cx).state().can_go_forward()));
+
+        // ── this window deletes rust-port from claudius's Schedule: the
+        // route stays; then claudius, the active workspace: `/`
+        let mine = Route::page(W1, WorkspacePage::Schedule);
+        go(cx, &shell, W1, WorkspacePage::Schedule);
+        right_click(cx, "ws-1");
+        click(cx, "ws-menu-delete");
+        click(cx, "ws-menu-confirm-ok");
+        assert_eq!(rail(cx, &shell), ["claudius"]);
+        assert_eq!(route(cx, &shell), mine);
+        right_click(cx, "ws-0");
+        click(cx, "ws-menu-delete");
+        click(cx, "ws-menu-confirm-ok");
+        assert!(rail(cx, &shell).is_empty());
+        assert_eq!(route(cx, &shell), Route::Welcome);
+    }
 }

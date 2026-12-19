@@ -200,6 +200,10 @@ const RUNTIME_READS = new Map([
 
 /** Recorders that read no lib/, app/, components/ or electron/ file, and why. */
 const NO_TS_READS = new Map([
+  // Chromium's own line layout of fixed texts in the bundled fonts: the
+  // boxes copy the TS sites' CSS (U36c2m), they don't read it.
+  ["clamp-golden.mjs", "Chromium's own -webkit-line-clamp layout"],
+  ["clamp-text-golden.mjs", "Chromium's own line breaking and tab stops"],
   ["date-parse-golden.mjs", "node 22's own Date.parse"],
   ["json-parse-golden.mjs", "V8's own JSON.parse errors"],
 ]);

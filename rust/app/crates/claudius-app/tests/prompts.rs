@@ -1,6 +1,6 @@
 //! The chat route mounts the bound session's prompt cards (U08a) as
 //! ChatSurface does: the plan-mode banner above the transcript, the live
-//! ask below it, the modal cards over the pane, and the window's Escape
+//! ask below it, the modal cards over the window (U21c2q), and its Escape
 //! reaching them. macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
@@ -79,10 +79,17 @@ fn the_chat_route_shows_the_permission_card_and_escape_denies_it() {
     let (shell, demo, cx) = open(&mut app, "permission");
     assert!(drawn(cx, "transcript"));
     assert!(drawn(cx, "permission-modal"));
-    // The card sits over the chat pane, not the rails.
+    // The card's layer is the window, the rails and the title bar
+    // included, as the TS's `fixed inset-0` (U21c2q; it was the chat
+    // pane).
     let pane = cx.debug_bounds("chat-session").expect("drawn");
     let backdrop = cx.debug_bounds("permission-backdrop").expect("drawn");
-    assert_eq!(backdrop, pane);
+    let window = cx.update(|window, _| window.viewport_size());
+    assert_eq!(
+        backdrop,
+        gpui::Bounds::new(gpui::point(px(0.), px(0.)), window)
+    );
+    assert!(pane.top() > px(0.) && pane.left() > px(0.), "{pane:?}");
     assert!(
         cx.read(|cx| shell.read(cx).chat_prompts(ids::DEMO))
             .is_some()
