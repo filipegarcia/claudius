@@ -650,6 +650,9 @@ impl Shell {
         let probe = crate::composer_host::field_probe(&self.slash);
         prompts.overlays.update(cx, |v, _| {
             v.set_field_probe(probe);
+            // U21c2x: the shell mounts the `z-40` resurrected ask before
+            // `PaneLabelsOverlay` (`z-40`) and the `z-50` prompt cards after.
+            v.set_split_ask(true);
         });
         prompts.set_chat_size(chat_size, cx);
         self.prompts.push((tab, prompts));
@@ -1189,10 +1192,16 @@ impl Shell {
     fn load_workspaces(&mut self, cx: &mut Context<Self>) {
         let fut = self.data.workspaces();
         cx.spawn(async move |this, cx| {
-            let list = fut.await.unwrap_or_default();
+            let res = fut.await;
             this.update(cx, |this, cx| {
-                let effects = this.state.workspaces_loaded(list);
-                this.load_icons(cx);
+                let effects = match res {
+                    Ok(list) => {
+                        let effects = this.state.workspaces_loaded(list);
+                        this.load_icons(cx);
+                        effects
+                    }
+                    Err(_) => this.state.workspaces_load_failed(),
+                };
                 this.run(effects, cx);
                 crate::deep_links::flush(this, cx);
             })

@@ -1827,4 +1827,83 @@ mod shell {
         assert!(rail(cx, &shell).is_empty());
         assert_eq!(route(cx, &shell), Route::Welcome);
     }
+
+    /// U21p6i9(d): a failed `GET /api/workspaces` read in `Shell::load_workspaces`
+    /// keeps the existing workspace list intact instead of emptying it via
+    /// `unwrap_or_default()`, matching `useWorkspaces.ts` keeping `items` and
+    /// setting `error`.
+    #[test]
+    fn failed_workspaces_read_in_shell_keeps_existing_rail() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        use claudius_app::data::{
+            DataFuture, OpenTabs, OpenTabsPut, SessionSummary, WorkspaceList,
+        };
+        use futures::channel::mpsc::UnboundedReceiver;
+
+        struct FlakyWorkspaces {
+            inner: FixtureShellData,
+            fail: Arc<AtomicBool>,
+        }
+
+        impl ShellData for FlakyWorkspaces {
+            fn workspaces(&self) -> DataFuture<WorkspaceList> {
+                if self.fail.load(Ordering::SeqCst) {
+                    return futures::future::ready(Err(anyhow::anyhow!("HTTP 503"))).boxed();
+                }
+                self.inner.workspaces()
+            }
+            fn select_workspace(&self, id: &str) -> DataFuture<()> {
+                self.inner.select_workspace(id)
+            }
+            fn open_tabs(&self, workspace_id: &str) -> DataFuture<OpenTabs> {
+                self.inner.open_tabs(workspace_id)
+            }
+            fn put_open_tabs(&self, workspace_id: &str, body: OpenTabsPut) -> DataFuture<()> {
+                self.inner.put_open_tabs(workspace_id, body)
+            }
+            fn sessions(&self, workspace_id: &str) -> DataFuture<Vec<SessionSummary>> {
+                self.inner.sessions(workspace_id)
+            }
+            fn create_session(&self, workspace_id: &str) -> DataFuture<String> {
+                self.inner.create_session(workspace_id)
+            }
+            fn subscribe(&self) -> UnboundedReceiver<ShellChange> {
+                self.inner.subscribe()
+            }
+        }
+
+        let mut app = app();
+        app.update(|cx| claudius_app::init(ThemeName::Light, cx));
+        let fixture = FixtureShellData::builtin();
+        let fail = Arc::new(AtomicBool::new(false));
+        let data: Arc<dyn ShellData> = Arc::new(FlakyWorkspaces {
+            inner: fixture.clone(),
+            fail: fail.clone(),
+        });
+        let (shell, cx) = app.add_window_view(|window, cx| {
+            Shell::new(data, Appearance::Fixed(ThemeName::Light), window, cx)
+        });
+        cx.simulate_resize(size(px(1440.), px(2400.)));
+        settle(cx);
+
+        assert_eq!(rail(cx, &shell), ["claudius", "rust-port", "docs-site"]);
+        assert!(!cx.read(|cx| shell.read(cx).state().has_workspaces_error()));
+
+        // Trigger a re-read that fails: the rail stays intact and error is recorded.
+        fail.store(true, Ordering::SeqCst);
+        fixture.change(ShellChange::Workspaces, |_| {});
+        settle(cx);
+        assert_eq!(rail(cx, &shell), ["claudius", "rust-port", "docs-site"]);
+        assert!(cx.read(|cx| shell.read(cx).state().has_workspaces_error()));
+
+        // Subsequent successful re-read clears the error and applies updates.
+        fail.store(false, Ordering::SeqCst);
+        fixture.change(ShellChange::Workspaces, |f| {
+            f.workspaces.workspaces[0].name = "claudius-ok".into();
+        });
+        settle(cx);
+        assert_eq!(rail(cx, &shell), ["claudius-ok", "rust-port", "docs-site"]);
+        assert!(!cx.read(|cx| shell.read(cx).state().has_workspaces_error()));
+    }
 }

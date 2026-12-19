@@ -184,21 +184,45 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .font_family(fonts::SANS)
         .child(title_bar(this, &c, cx))
         .child(body)
-        // The chat's modal prompts (U21c2q): the window's layer, as the
-        // TS's `fixed inset-0`, not the chat pane's.
-        .children(crate::screens::prompt_layer(this))
-        // The pane-name overlay (U32): `z-40`, over the body, under the
-        // overlays and dialogs.
+        // ---- z-40 (DOM order: ChatSurface before PaneLabelsHost) ----
+        // Resurrected ask modal (`AskUserQuestionPrompt.tsx:332`, `z-40`),
+        // mounted in ChatSurface before `PaneLabelsHost` (`app/layout.tsx:149`,
+        // U21c2x).
+        .children(crate::screens::prompt_ask_layer(this))
+        // Pane-name overlay (`PaneLabelsOverlay.tsx:127`, `z-40`), mounted
+        // last in `app/layout.tsx:149`: over the body and resurrected ask,
+        // under every `z-50`+ layer (U32, U21c2x).
         .children(crate::pane_labels::element(this, cx))
+        // ---- z-50 (DOM order: layout before children → WorkspaceSwitcher →
+        // ChatSurface → layout after children) ----
+        // What's new (`WhatsNewWindow.tsx:114`, `Overlay` `z-50`,
+        // `app/layout.tsx:116`).
+        .children(crate::release_notes::whats_new_element(this, cx))
+        // Workspace drawer (`WorkspaceSwitcher.tsx:339`, `z-50`, in
+        // `{children}`).
         .when(drawer, |d| d.child(workspace_drawer(this, &c, cx)))
+        // Workspace form (`WorkspaceForm.tsx`, `Overlay` `z-50`, in
+        // `WorkspaceSwitcher`) and context menu (`z-60`, `deferred(2)`).
+        .children(crate::workspaces::overlays(this))
+        // Bash viewer (`BashViewer.tsx:87`, `Overlay` `z-50`,
+        // `ChatSurface.tsx:2996`).
+        .children(crate::rail_links::element(this))
+        // ChatSurface overlays (`ChatSurface.tsx:3004-3089`, `Overlay` `z-50`).
+        .children(crate::overlays::chat_element(this, cx))
+        // Chat prompt modals (`ChatSurface.tsx:3091-3180`, `z-50`: expanded
+        // plan, permission, elicitation, chat toast). The minimized plan pill
+        // portals itself to `z-[70]` (`deferred(70)`, `PlanOverlay.tsx:44`).
+        .children(crate::screens::prompt_modal_layer(this))
+        // Layout overlays: Command palette & Cheatsheet (`app/layout.tsx:136`,
+        // `Overlay` `z-50`).
+        .children(crate::overlays::layout_element(this, cx))
+        // Close-all confirm (`window.confirm`, `ChatSurface.tsx:908`).
+        .children(crate::close_all::element(this, cx))
+        // ---- z-60 (`deferred(2)`) ----
+        // Tab drag clone (`SessionTabs.tsx:1055`, `zIndex: 60`, `deferred(2)`).
         .when_some(this.tab_drag(), |d, drag| {
             d.child(drag_clone(this, drag, &c, cx))
         })
-        .children(crate::close_all::element(this, cx))
-        .children(crate::rail_links::element(this))
-        .children(crate::overlays::element(this, cx))
-        .children(crate::release_notes::whats_new_element(this, cx))
-        .children(crate::workspaces::overlays(this))
         .on_mouse_move(cx.listener(|this, e: &gpui_kit::MouseMoveEvent, _, cx| {
             if e.pressed_button == Some(MouseButton::Left) {
                 this.pointer_moved((f32::from(e.position.x), f32::from(e.position.y)), cx);
@@ -221,51 +245,48 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
 /// and the rail over the left edge, `shadow-2xl`.
 ///
 /// The backdrop is the TS's "Close workspace switcher" button
-/// (WorkspaceSwitcher.tsx:349-351). Drawn deferred, the drawer would come
+/// (WorkspaceSwitcher.tsx:349-351). Drawn after the body, the drawer would come
 /// last in Tab order; its controls take `tab_index(-1)` so they come first,
 /// as the drawer's DOM does (before SideNav's aside).
 fn workspace_drawer(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
-    deferred(
-        div()
-            .absolute()
-            .top(px(TITLE_BAR_PX))
-            .left_0()
-            .right_0()
-            .bottom_0()
-            .child(
-                div()
-                    .id("workspace-drawer-backdrop")
-                    .debug_selector(|| "workspace-drawer-backdrop".into())
-                    .occlude()
-                    .absolute()
-                    .inset_0()
-                    .bg(gpui_kit::black().opacity(0.4))
-                    .pressable(Role::Button, "Close workspace switcher", c.accent)
-                    .tab_index(-1)
-                    .on_click(cx.listener(|this, _, _, cx| this.close_drawer(cx)))
-                    .map(|d| press_keeps_focus(d, cx))
-                    .a11y()
-                    // In no region: the pane-name overlay hovers nothing
-                    // over it (U32a).
-                    .pane_cover(),
-            )
-            .child(
-                div()
-                    .debug_selector(|| "workspace-drawer".into())
-                    .occlude()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .bottom_0()
-                    .shadow_2xl()
-                    .child(workspace_rail(this, c, true, cx))
-                    // The drawer's `<aside>` keeps its name (U32a); drawn
-                    // after the pane-name overlay, it is boxed a frame late.
-                    .pane("workspace-switcher"),
-            ),
-    )
-    .with_priority(1)
-    .into_any_element()
+    div()
+        .absolute()
+        .top(px(TITLE_BAR_PX))
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .child(
+            div()
+                .id("workspace-drawer-backdrop")
+                .debug_selector(|| "workspace-drawer-backdrop".into())
+                .occlude()
+                .absolute()
+                .inset_0()
+                .bg(gpui_kit::black().opacity(0.4))
+                .pressable(Role::Button, "Close workspace switcher", c.accent)
+                .tab_index(-1)
+                .on_click(cx.listener(|this, _, _, cx| this.close_drawer(cx)))
+                .map(|d| press_keeps_focus(d, cx))
+                .a11y()
+                // In no region: the pane-name overlay hovers nothing
+                // over it (U32a).
+                .pane_cover(),
+        )
+        .child(
+            div()
+                .debug_selector(|| "workspace-drawer".into())
+                .occlude()
+                .absolute()
+                .top_0()
+                .left_0()
+                .bottom_0()
+                .shadow_2xl()
+                .child(workspace_rail(this, c, true, cx))
+                // The drawer's `<aside>` keeps its name (U32a); drawn
+                // after the pane-name overlay, it is boxed a frame late.
+                .pane("workspace-switcher"),
+        )
+        .into_any_element()
 }
 
 /// The dragged tab's clone under the pointer (`session-tab-drag-clone`,

@@ -672,6 +672,9 @@ fn close_pill(
             div()
                 .id(CLOSE)
                 .debug_selector(|| CLOSE.into())
+                // `pointer-events-auto`: the pill takes clicks over whatever
+                // sits underneath (e.g. `z-40` resurrected ask backdrop).
+                .occlude()
                 .relative()
                 .flex()
                 .items_center()

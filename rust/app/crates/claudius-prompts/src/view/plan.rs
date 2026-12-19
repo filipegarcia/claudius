@@ -13,7 +13,7 @@ use gpui_kit::{
     FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, MouseButton,
     MouseDownEvent, ParentElement as _, Render, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, TextLayout, TextRun,
-    Window, div, font, point, px, relative,
+    Window, deferred, div, font, point, px, relative,
 };
 
 use super::style::{
@@ -312,14 +312,17 @@ impl PlanView {
         false
     }
 
+    /// The minimized pill's paint priority (`z-[70]`, PlanOverlay.tsx:44):
+    /// portaled over the `z-50` overlays (including the command palette) and
+    /// the `z-60` menus / drag clone, under the `z-[200]` quit warning.
+    pub const PILL_PRIORITY: usize = 70;
+
     fn render_pill(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let c = self.colors;
-        div()
-            .absolute()
-            .bottom(px(96.))
-            .right(px(24.))
-            .child(
+        deferred(
+            div().absolute().bottom(px(96.)).right(px(24.)).child(
                 clickable("plan-overlay-restore")
+                    .occlude()
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -346,8 +349,10 @@ impl PlanView {
                     .pressable(Role::Button, "Plan ready for review", c.accent)
                     .on_click(cx.listener(|this, _, _, cx| this.set_minimized(false, cx)))
                     .a11y(),
-            )
-            .into_any_element()
+            ),
+        )
+        .with_priority(Self::PILL_PRIORITY)
+        .into_any_element()
     }
 }
 

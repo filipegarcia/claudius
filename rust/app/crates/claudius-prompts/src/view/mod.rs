@@ -23,7 +23,7 @@ use serde_json::Value;
 
 pub use ask::{AskEvent, AskView};
 pub use elicitation::{ElicitationEvent, ElicitationView};
-pub use overlays::{FieldProbe, InlineAsk, PromptOverlays, TOAST_MS};
+pub use overlays::{FieldProbe, InlineAsk, PromptAskLayer, PromptOverlays, TOAST_MS};
 pub use permission::{PermissionEvent, PermissionView};
 pub use plan::{PlanBanner, PlanEvent, PlanView};
 
@@ -36,26 +36,32 @@ pub struct ChatPrompts {
     pub banner: Entity<PlanBanner>,
     /// The live ask: below the transcript.
     pub inline: Entity<InlineAsk>,
-    /// The plan overlay, the permission and elicitation cards, the
-    /// resurrected ask and the toast: over the window, as the TS's `fixed
-    /// inset-0` layers are the viewport's (U21c2q). An absolutely
-    /// positioned layer the host draws at its window's root (its parent is
-    /// `relative` and the window's size), not in the chat pane.
+    /// The `z-50` prompt layer: expanded plan overlay, permission and
+    /// elicitation cards, and chat toast (the minimized plan pill portals
+    /// itself to `z-[70]`). When the host mounts [`Self::ask_overlay`]
+    /// separately (`set_split_ask(true)`), this layer omits the `z-40`
+    /// resurrected ask (U21c2q, U21c2x).
     pub overlays: Entity<PromptOverlays>,
+    /// The `z-40` resurrected ask modal (`AskUserQuestionPrompt.tsx:332`),
+    /// for hosts that order window layers by TS `z-index` (U21c2x).
+    pub ask_overlay: Entity<PromptAskLayer>,
 }
 
 impl ChatPrompts {
     pub fn new(target: Arc<dyn PromptTarget>, theme: ThemeName, cx: &mut App) -> Self {
         let inline = cx.new(|cx| InlineAsk::new(target.clone(), theme, cx));
         let weak = inline.downgrade();
+        let overlays = cx.new(|cx| {
+            let mut o = PromptOverlays::new(target.clone(), theme, cx);
+            o.set_inline(weak);
+            o
+        });
+        let ask_overlay = cx.new(|cx| PromptAskLayer::new(overlays.clone(), cx));
         ChatPrompts {
-            banner: cx.new(|cx| PlanBanner::new(target.clone(), theme, cx)),
+            banner: cx.new(|cx| PlanBanner::new(target, theme, cx)),
             inline,
-            overlays: cx.new(|cx| {
-                let mut o = PromptOverlays::new(target, theme, cx);
-                o.set_inline(weak);
-                o
-            }),
+            overlays,
+            ask_overlay,
         }
     }
 

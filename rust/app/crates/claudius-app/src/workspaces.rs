@@ -182,18 +182,23 @@ impl Shell {
 
     /// Re-reads the workspace list (`refresh()`), then opens `url`.
     pub(crate) fn reload_workspaces_then(&mut self, url: Option<String>, cx: &mut Context<Self>) {
+        self.state.begin_workspaces_refresh();
         let fut = self.data.workspaces();
         cx.spawn(async move |this, cx| {
-            let Ok(list) = fut.await else {
-                return;
-            };
-            this.update(cx, |this, cx| {
-                let effects = this.state.workspaces_loaded(list);
-                this.load_icons(cx);
-                this.run(effects, cx);
-                if let Some(url) = url {
-                    this.document_load(cx);
-                    this.open_url(&url, cx);
+            let res = fut.await;
+            this.update(cx, |this, cx| match res {
+                Ok(list) => {
+                    let effects = this.state.workspaces_loaded(list);
+                    this.load_icons(cx);
+                    this.run(effects, cx);
+                    if let Some(url) = url {
+                        this.document_load(cx);
+                        this.open_url(&url, cx);
+                    }
+                }
+                Err(_) => {
+                    let effects = this.state.workspaces_load_failed();
+                    this.run(effects, cx);
                 }
             })
             .ok();
@@ -282,8 +287,9 @@ pub(crate) fn welcome_element(shell: &Shell) -> Option<AnyElement> {
 }
 
 /// The open form and menu, over the window. The menu is `position: fixed;
-/// z-index: 60` (WorkspaceContextMenu.tsx:136): above the narrow window's
-/// drawer (`z-50`, deferred at priority 1), whose tile opened it.
+/// z-index: 60` (WorkspaceContextMenu.tsx:136): deferred at priority 2, above
+/// the `z-50` drawer and modals, under the `z-[70]` minimized plan pill and
+/// `z-[200]` quit warning.
 pub(crate) fn overlays(shell: &Shell) -> Vec<AnyElement> {
     let mut out = Vec::new();
     if let Some((m, _)) = &shell.workspaces_ui.menu {

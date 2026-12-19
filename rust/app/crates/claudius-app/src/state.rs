@@ -40,21 +40,22 @@ pub enum Effect {
 
 /// The `[workspaceId]` layout's `WorkspaceIdGuard`
 /// (components/nav/WorkspaceRedirects.tsx:154-184), mounted while the route
-/// stays under one workspace id: another id, or a page outside any, mounts
-/// it afresh.
+/// stays under `[workspaceId]` (Next 16.4.6 keys the segment `workspaceId|d`,
+/// so client-side moves between workspace ids keep the layout mounted with
+/// one `seenId` and one `checkedId`, U21p6i9). Leaving workspace routes or
+/// loading a new document unmounts it.
 #[derive(Debug, Default)]
 struct Guard {
     /// The route's workspace (`pathSegment(pathname, 0)`).
     id: String,
-    /// `seenId === id` (:162-163): the list held the id at an arrival since
-    /// the guard mounted, so its pages stay mounted whatever the list does
-    /// later (U21p6i6): another client's delete leaves the route where it
-    /// is. (A list read that brings the id in lets the asking route arrive,
-    /// which sets it.)
-    seen: bool,
-    /// `checkedId === id`: its ask was answered with anything but a 404, or
-    /// not at all (the `catch`), so its pages render.
-    passed: bool,
+    /// `seenId` (:162-163): the last workspace id the list held while the
+    /// guard stayed mounted, so its pages stay mounted whatever the list
+    /// does later (U21p6i6, U21p6i9(b)).
+    seen_id: Option<String>,
+    /// `checkedId` (:166): the last workspace id whose ask was answered with
+    /// anything but a 404, or not at all (the `catch`), so its pages render
+    /// even after visiting a listed workspace and going Back (U21p6i9(a)).
+    checked_id: Option<String>,
     /// The ask out (`waiting`), by number: its pages render nothing until
     /// the answer. `None`: none out.
     asking: Option<u64>,
@@ -67,7 +68,8 @@ impl Guard {
     /// Whether it renders its pages without the list holding the id
     /// (:183's `seenId === id || checkedId === id`).
     fn keeps(&self) -> bool {
-        self.seen || self.passed
+        self.seen_id.as_deref() == Some(self.id.as_str())
+            || self.checked_id.as_deref() == Some(self.id.as_str())
     }
 }
 
@@ -111,6 +113,14 @@ pub struct ShellState {
     last_page: HashMap<String, WorkspacePage>,
     focus: FocusLevel,
     listed: bool,
+    /// `useWorkspaces`'s `loading` flag during an explicit `refresh()`
+    /// (U21p6i9(c)): while true, the guard aborts any in-flight ask and
+    /// withholds an unlisted route until the refreshed list arrives.
+    workspaces_loading: bool,
+    /// `useWorkspaces`'s `error` flag after a failed `GET /api/workspaces`
+    /// (U21p6i9(d)): keeps `workspaces` intact and lets the guard render
+    /// the page (`WorkspaceRedirects.tsx:167, :183`) until a read succeeds.
+    workspaces_error: bool,
     /// The published customizations' names (`None`: not known yet).
     enabled_customizations: Option<Vec<String>>,
     /// A live chat boots each workspace's strip (U04b): the shell's own
@@ -141,6 +151,8 @@ impl Default for ShellState {
             last_page: HashMap::new(),
             focus: FocusLevel::Off,
             listed: false,
+            workspaces_loading: false,
+            workspaces_error: false,
             enabled_customizations: None,
             live_chat: false,
             guard: None,
@@ -192,13 +204,26 @@ impl ShellState {
         self.listed
     }
 
-    /// Whether the route's workspace is being asked about (U21p6i3): the
-    /// list doesn't hold its id, and `WorkspaceIdGuard` renders nothing
-    /// until `GET /api/workspaces/<id>` answers (WorkspaceRedirects.tsx:167,
+    /// Whether the last `GET /api/workspaces` read failed (U21p6i9(d)).
+    pub fn has_workspaces_error(&self) -> bool {
+        self.workspaces_error
+    }
+
+    /// Whether the route's workspace is being asked about (U21p6i3) or
+    /// waiting on a workspace list refresh (U21p6i9(c)): the list doesn't
+    /// hold its id, and `WorkspaceIdGuard` renders nothing until
+    /// `GET /api/workspaces/<id>` answers (WorkspaceRedirects.tsx:167,
     /// :183). No page of it is drawn or mounted meanwhile, and arriving there
     /// waits ([`Self::workspace_checked`]).
     pub fn is_checking_workspace(&self) -> bool {
-        self.guard.as_ref().is_some_and(|g| g.asking.is_some())
+        self.guard.as_ref().is_some_and(|g| {
+            g.asking.is_some()
+                || (self.listed
+                    && self.workspaces_loading
+                    && !self.workspaces_error
+                    && !route::Workspaces::exists(self, &g.id)
+                    && !g.keeps())
+        })
     }
 
     pub fn workspaces(&self) -> &[Workspace] {
@@ -379,10 +404,41 @@ impl ShellState {
     /// list now holds, arrives at once: the guard renders a `known` id
     /// without waiting for its ask (:159, :183). One the list still lacks
     /// waits for the ask, whose 404 sends it to `/` (:167-181).
+    /// `useWorkspaces`'s `refresh()` started (`loading: true`, U21p6i9(c)):
+    /// aborts any in-flight `CheckWorkspace` ask so a late answer is ignored
+    /// and re-evaluates once [`Self::workspaces_loaded`] or
+    /// [`Self::workspaces_load_failed`] settles.
+    pub fn begin_workspaces_refresh(&mut self) {
+        self.workspaces_loading = true;
+        if let Some(g) = self.guard.as_mut() {
+            g.asking = None;
+        }
+    }
+
+    /// `GET /api/workspaces` failed (U21p6i9(d)): keeps the existing
+    /// workspace list (`useWorkspaces.ts:104`) and records the error so the
+    /// guard stops withholding the page (`WorkspaceRedirects.tsx:167, :183`).
+    pub fn workspaces_load_failed(&mut self) -> Vec<Effect> {
+        let was_withheld = self.is_checking_workspace();
+        self.workspaces_loading = false;
+        self.workspaces_error = true;
+        if let Some(g) = self.guard.as_mut() {
+            g.asking = None;
+            if was_withheld {
+                let bump = g.bump_on_switch;
+                return self.arrive(bump);
+            }
+        }
+        Vec::new()
+    }
+
     pub fn workspaces_loaded(&mut self, list: WorkspaceList) -> Vec<Effect> {
+        let was_withheld = self.is_checking_workspace();
         let prev_active = self.store_active.clone();
         self.workspaces = list.workspaces;
         self.store_active = list.active_id;
+        self.workspaces_loading = false;
+        self.workspaces_error = false;
         let first = !self.listed;
         self.listed = true;
         if first {
@@ -394,16 +450,26 @@ impl ShellState {
         {
             self.selected = Some(id.to_owned());
         }
-        let known = self
-            .guard
-            .as_ref()
-            .is_some_and(|g| route::Workspaces::exists(self, &g.id));
-        if known
-            && let Some(g) = self.guard.as_mut()
-            && g.asking.take().is_some()
-        {
-            let bump = g.bump_on_switch;
-            return self.arrive(bump);
+        let Some(guard_id) = self.guard.as_ref().map(|g| g.id.clone()) else {
+            return Vec::new();
+        };
+        let known = route::Workspaces::exists(self, &guard_id);
+        let g = self.guard.as_mut().expect("checked above");
+        if known {
+            g.seen_id = Some(guard_id);
+            if g.asking.take().is_some() || was_withheld {
+                let bump = g.bump_on_switch;
+                return self.arrive(bump);
+            }
+            return Vec::new();
+        }
+        if !g.keeps() && g.asking.is_none() {
+            self.asks += 1;
+            g.asking = Some(self.asks);
+            return vec![Effect::CheckWorkspace {
+                id: guard_id,
+                ask: self.asks,
+            }];
         }
         Vec::new()
     }
@@ -424,7 +490,7 @@ impl ShellState {
         if status == Some(404) {
             return self.replace_url("/");
         }
-        g.passed = true;
+        g.checked_id = Some(g.id.clone());
         let bump = g.bump_on_switch;
         self.arrive(bump)
     }
@@ -545,6 +611,7 @@ impl ShellState {
     pub fn begin_document_load(&mut self) {
         let doc = self.bump_document();
         self.pending_document = Some(doc);
+        self.guard = None;
     }
 
     /// Opens a URL through the redirect rules, as a new history entry that
@@ -609,6 +676,7 @@ impl ShellState {
         if current.route == route && current.hash == hash {
             if let Some(doc) = pending {
                 self.history[self.index].document = doc;
+                return self.arrive(false);
             }
             return Vec::new();
         }
@@ -683,30 +751,45 @@ impl ShellState {
             self.guard = None;
             return out;
         };
-        if self.guard.as_ref().is_none_or(|g| g.id != id) {
-            self.guard = Some(Guard {
-                id: id.clone(),
-                bump_on_switch,
-                ..Guard::default()
-            });
+        match self.guard.as_mut() {
+            None => {
+                self.guard = Some(Guard {
+                    id: id.clone(),
+                    bump_on_switch,
+                    ..Guard::default()
+                });
+            }
+            Some(g) if g.id != id => {
+                // Next's `[workspaceId]` layout stays mounted across
+                // client-side moves between workspace ids (U21p6i9), keeping
+                // `seen_id` and `checked_id`, while the effect's cleanup
+                // aborts any in-flight ask for the previous id.
+                g.id = id.clone();
+                g.asking = None;
+                g.bump_on_switch = bump_on_switch;
+            }
+            Some(_) => {}
         }
         let known = route::Workspaces::exists(self, &id);
         let g = self.guard.as_mut().expect("mounted above");
         // `if (known && seenId !== id) setSeenId(id)` (:163).
-        g.seen |= known;
-        if self.listed && !known && !g.keeps() {
-            if g.asking.is_none() {
+        if known {
+            g.seen_id = Some(id.clone());
+        }
+        if self.listed && !known && !g.keeps() && !self.workspaces_error {
+            if !self.workspaces_loading && g.asking.is_none() {
                 self.asks += 1;
                 g.asking = Some(self.asks);
                 out.push(Effect::CheckWorkspace { id, ask: self.asks });
             }
             return out;
         }
+        let checked = g.checked_id.as_deref() == Some(id.as_str());
         // A kept id the list dropped (another client deleted it) isn't
         // selected again: the TS's `resolveActiveId` skips a cookie the list
         // doesn't hold, so its rails stay on the store's choice, where
         // U21p6i10 may have moved `selected`. An id a 200 let through is.
-        let selects = known || !self.listed || g.passed;
+        let selects = known || !self.listed || checked;
         if selects && self.selected.as_deref() != Some(id.as_str()) {
             if bump_on_switch && self.selected.is_some() {
                 let doc = self.bump_document();

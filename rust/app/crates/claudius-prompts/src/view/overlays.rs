@@ -117,6 +117,10 @@ pub struct PromptOverlays {
     /// option button that has the focus, so the key's release, where GPUI
     /// clicks a focused control, is swallowed (U22l1).
     enter_taken: bool,
+    /// When `true`, the host mounts [`PromptAskLayer`] separately at `z-40`
+    /// (under `PaneLabelsOverlay`), so [`PromptOverlays::render`] omits the
+    /// resurrected ask and draws only the `z-50` prompt cards (U21c2x).
+    split_ask: bool,
     subs: Vec<(String, Subscription)>,
     _listen: Task<()>,
 }
@@ -145,6 +149,7 @@ impl PromptOverlays {
             opened: Vec::new(),
             focus: cx.focus_handle(),
             enter_taken: false,
+            split_ask: false,
             subs: Vec::new(),
             _listen: listen,
         };
@@ -189,6 +194,12 @@ impl PromptOverlays {
     /// The composer's seam: what the focused text field holds.
     pub fn set_field_probe(&mut self, probe: FieldProbe) {
         self.field_probe = Some(probe);
+    }
+
+    /// Tells [`PromptOverlays::render`] whether the host mounts
+    /// [`PromptAskLayer`] separately at `z-40` (U21c2x).
+    pub fn set_split_ask(&mut self, split: bool) {
+        self.split_ask = split;
     }
 
     /// The chat's live ask, for [`Self::focused_field`].
@@ -615,7 +626,7 @@ impl Render for PromptOverlays {
         // request, "so the keyboard shortcuts and a paste have an anchor
         // inside the card", unless the user is typing in a field
         // (AskUserQuestionPrompt.tsx:180–186): here the card's focus.
-        if self.focus_ask {
+        if !self.split_ask && self.focus_ask {
             self.focus_ask = false;
             if let Some(v) = &self.resurrected_view
                 && !self.typing(window, cx)
@@ -629,15 +640,16 @@ impl Render for PromptOverlays {
             window.focus(&self.focus, cx);
         }
         let c = self.colors;
-        let mut root = div()
-            .debug_selector(|| "prompt-overlays".into())
+        let mut root = div().debug_selector(|| "prompt-overlays".into());
+        if !self.split_ask {
             // Before the focused option's own release listener: see
             // `enter_taken`.
-            .capture_key_up(cx.listener(|this, e: &KeyUpEvent, window, _| {
+            root = root.capture_key_up(cx.listener(|this, e: &KeyUpEvent, window, _| {
                 if std::mem::take(&mut this.enter_taken) && e.keystroke.key == "enter" {
                     window.prevent_default();
                 }
             }));
+        }
         if has_modal {
             root = root.track_focus(&self.focus);
         }
@@ -648,7 +660,11 @@ impl Render for PromptOverlays {
             .children(self.plan.clone())
             .children(self.permission.clone())
             .children(self.elicitation.clone())
-            .children(self.resurrected_view.clone())
+            .children(
+                (!self.split_ask)
+                    .then(|| self.resurrected_view.clone())
+                    .flatten(),
+            )
             .children(self.toast.clone().map(|t| {
                 div()
                     .absolute()
@@ -672,6 +688,59 @@ impl Render for PromptOverlays {
                             .child(t),
                     )
             }))
+    }
+}
+
+/// The `z-40` resurrected ask layer (`AskUserQuestionPrompt.tsx:332`),
+/// split from [`PromptOverlays`] so the host can place it before
+/// `PaneLabelsOverlay` (`z-40`, mounted last in `app/layout.tsx:149`)
+/// while keeping the `z-50` prompt cards above it (U21c2x).
+pub struct PromptAskLayer {
+    overlays: Entity<PromptOverlays>,
+    _sub: Subscription,
+}
+
+impl PromptAskLayer {
+    pub fn new(overlays: Entity<PromptOverlays>, cx: &mut Context<Self>) -> Self {
+        let _sub = cx.observe(&overlays, |_, _, cx| cx.notify());
+        PromptAskLayer { overlays, _sub }
+    }
+}
+
+impl Render for PromptAskLayer {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ask = self.overlays.update(cx, |o, cx| {
+            if o.focus_ask {
+                o.focus_ask = false;
+                if let Some(v) = &o.resurrected_view
+                    && !o.typing(window, cx)
+                {
+                    let handle = v.read(cx).focus_handle(cx);
+                    window.focus(&handle, cx);
+                }
+            }
+            o.resurrected_view.clone()
+        });
+        let Some(ask) = ask else {
+            return div().into_any_element();
+        };
+        let overlays = self.overlays.clone();
+        div()
+            .debug_selector(|| "prompt-ask-overlay".into())
+            // Before the focused option's own release listener: see
+            // `PromptOverlays::enter_taken`.
+            .capture_key_up(move |e: &KeyUpEvent, window, cx| {
+                let taken = overlays.update(cx, |o, _| std::mem::take(&mut o.enter_taken));
+                if taken && e.keystroke.key == "enter" {
+                    window.prevent_default();
+                }
+            })
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(ask)
+            .into_any_element()
     }
 }
 

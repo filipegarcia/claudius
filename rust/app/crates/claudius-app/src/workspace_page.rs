@@ -55,17 +55,24 @@ impl Shell {
 
     /// `refresh()`: re-reads the workspace list, then opens `url`.
     fn reread_workspaces(&mut self, url: Option<&'static str>, cx: &mut Context<Self>) {
+        self.state.begin_workspaces_refresh();
         let fut = self.data.workspaces();
         cx.spawn(async move |this, cx| {
-            let Ok(list) = fut.await else {
-                return;
-            };
+            let res = fut.await;
             this.update(cx, |this, cx| {
-                let effects = this.state.workspaces_loaded(list);
-                this.load_icons(cx);
-                this.run(effects, cx);
-                if let Some(url) = url {
-                    this.open_url(url, cx);
+                match res {
+                    Ok(list) => {
+                        let effects = this.state.workspaces_loaded(list);
+                        this.load_icons(cx);
+                        this.run(effects, cx);
+                        if let Some(url) = url {
+                            this.open_url(url, cx);
+                        }
+                    }
+                    Err(_) => {
+                        let effects = this.state.workspaces_load_failed();
+                        this.run(effects, cx);
+                    }
                 }
                 cx.notify();
             })

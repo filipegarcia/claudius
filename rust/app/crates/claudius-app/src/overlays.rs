@@ -1427,8 +1427,24 @@ pub(crate) fn transcript_search_element(
     Some(v.clone().into_any_element())
 }
 
+/// The open ChatSurface overlay (`OverlayKind::is_chat_surface`, `z-50`,
+/// `ChatSurface.tsx:3004-3089`), drawn before the chat's `z-50` prompt cards
+/// (U21c2x).
+pub(crate) fn chat_element(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let (kind, _) = shell.overlay.view.as_ref()?;
+    kind.is_chat_surface().then(|| element(shell, cx))?
+}
+
+/// The open layout overlay (`CommandPalette` / `Cheatsheet`, `z-50`,
+/// `app/layout.tsx:136`), drawn after ChatSurface and its `z-50` prompt cards
+/// (U21c2x).
+pub(crate) fn layout_element(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let (kind, _) = shell.overlay.view.as_ref()?;
+    (!kind.is_chat_surface()).then(|| element(shell, cx))?
+}
+
 /// The open overlay, over the whole window (its theme follows the shell's).
-pub(crate) fn element(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+fn element(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let theme = shell.theme;
     match &shell.overlay.view {
         Some((_, OverlayView::Palette(v))) => {

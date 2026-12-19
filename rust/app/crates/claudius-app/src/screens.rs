@@ -597,10 +597,8 @@ fn draws_transcript(this: &Shell, tab: &str) -> bool {
 /// root (`flex h-full`, ChatSurface.tsx:2317) up to `<html>` has a
 /// `transform`, `filter`, `perspective`, `contain` or `will-change`
 /// (app/layout.tsx, app/[workspaceId]/layout.ts, the providers render no
-/// element), so `fixed` is the window's. Drawn after the shell's body and
-/// before its other layers (the pane-name overlay, the dialogs, the
-/// overlays), which keep drawing over it as they did over the pane.
-pub(crate) fn prompt_layer(this: &Shell) -> Option<AnyElement> {
+/// element), so `fixed` is the window's.
+fn active_prompts(this: &Shell) -> Option<claudius_prompts::ChatPrompts> {
     let state = &this.state;
     if !state.on_chat() || state.is_checking_workspace() {
         return None;
@@ -610,8 +608,23 @@ pub(crate) fn prompt_layer(this: &Shell) -> Option<AnyElement> {
     if !draws_transcript(this, &tab.id) {
         return None;
     }
-    let prompts = this.chat_prompts(&tab.id)?;
-    Some(prompts.overlays.into_any_element())
+    this.chat_prompts(&tab.id)
+}
+
+/// The chat's `z-40` resurrected ask layer (`AskUserQuestionPrompt.tsx:332`),
+/// drawn before `PaneLabelsOverlay` (`z-40`, mounted last in `app/layout.tsx`,
+/// U21c2x).
+pub(crate) fn prompt_ask_layer(this: &Shell) -> Option<AnyElement> {
+    Some(active_prompts(this)?.ask_overlay.into_any_element())
+}
+
+/// The chat's `z-50` modal prompts (`PlanOverlay`, `PermissionPrompt`,
+/// `McpElicitationPrompt`, `chat-toast`, `ChatSurface.tsx:3091-3180`), drawn
+/// over `PaneLabelsOverlay` (`z-40`) and ChatSurface's other `z-50` overlays,
+/// under `CommandPalette` (`z-50`, `app/layout.tsx:136`). The minimized plan
+/// pill portals itself to `z-[70]` (`deferred(70)`, `PlanOverlay.tsx:44`).
+pub(crate) fn prompt_modal_layer(this: &Shell) -> Option<AnyElement> {
+    Some(active_prompts(this)?.overlays.into_any_element())
 }
 
 fn yes_no(b: bool) -> &'static str {

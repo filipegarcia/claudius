@@ -844,10 +844,20 @@ fn a_workspace_the_list_doesnt_hold_yet_is_let_through() {
     let effects = h.act(|s| s.navigate(Route::page(NEW, WorkspacePage::Hooks)));
     assert_eq!(ask_of(&effects), None, "{effects:?}");
 
-    // ── off the guard (W1's chat) and back: a new ask; the list re-read
-    // that holds it arrives at once, and the ask's 404 comes too late
+    // ── off to a listed workspace (W1's chat) and back: the `[workspaceId]`
+    // layout stayed mounted (U21p6i9(a)), so `checkedId` lets NEW render at
+    // once without asking again. Leaving workspace routes unmounts the guard,
+    // so returning to NEW asks again; a list re-read that holds it arrives at
+    // once, and the ask's 404 comes too late.
     h.act(|s| s.navigate(Route::chat(W1)));
-    let (_, ask) = ask_of(&h.state.navigate(git.clone())).expect("asked again");
+    let effects = h.act(|s| s.back());
+    assert_eq!(ask_of(&effects), None, "{effects:?}");
+    assert!(!h.state.is_checking_workspace());
+    assert_eq!(h.state.route(), &Route::page(NEW, WorkspacePage::Hooks));
+
+    h.act(|s| s.navigate(Route::chat(W1)));
+    h.act(|s| s.navigate(Route::Settings));
+    let (_, ask) = ask_of(&h.state.navigate(git.clone())).expect("asked again after unmount");
     assert!(h.state.is_checking_workspace());
     let list = block_on(h.data.workspaces()).unwrap();
     let effects = h.state.workspaces_loaded(list);
@@ -882,4 +892,161 @@ fn a_workspace_the_list_doesnt_hold_yet_is_let_through() {
     let mut fresh = ShellState::new();
     let effects = fresh.navigate(Route::page("wks_00000000000f", WorkspacePage::Git));
     assert_eq!(ask_of(&effects), None, "{effects:?}");
+}
+
+/// U21p6i9(a): an unlisted id let through by its ask (`checkedId`), then a
+/// listed workspace, then Back renders at once without asking again because
+/// Next's `[workspaceId]` layout stays mounted across client-side moves
+/// between workspace ids. Leaving workspace routes or a document load
+/// unmounts the guard so returning asks again.
+#[test]
+fn guard_keeps_checked_id_across_listed_workspace_and_back() {
+    const UNLISTED: &str = "wks_00000000cafe";
+    let mut h = Harness::builtin();
+
+    let unlisted = Route::page(UNLISTED, WorkspacePage::Git);
+    let (_, ask) = ask_of(&h.state.navigate(unlisted.clone())).expect("the guard asks");
+    let arrived = h.state.workspace_checked(ask, Some(200));
+    assert_eq!(ask_of(&arrived), None);
+    assert!(!h.state.is_checking_workspace());
+    assert_eq!(h.state.route(), &unlisted);
+
+    // Move to a listed workspace (sets `seenId = W2`, preserves `checkedId = UNLISTED`).
+    h.act(|s| s.navigate(Route::chat(W2)));
+    assert_eq!(h.state.route(), &Route::chat(W2));
+
+    // Back onto UNLISTED renders immediately with no ask.
+    let effects = h.state.back();
+    assert_eq!(ask_of(&effects), None, "{effects:?}");
+    assert!(!h.state.is_checking_workspace());
+    assert_eq!(h.state.route(), &unlisted);
+
+    // Document load unmounts the guard -> returning to UNLISTED asks again.
+    h.state.begin_document_load();
+    let effects = h.state.navigate(Route::chat(W1));
+    assert_eq!(ask_of(&effects), None);
+    let effects = h.state.navigate(unlisted.clone());
+    assert_eq!(ask_of(&effects).map(|a| a.0).as_deref(), Some(UNLISTED));
+    assert!(h.state.is_checking_workspace());
+}
+
+/// U21p6i9(b): X seen (`seenId`), then an unlisted Z let through
+/// (`checkedId`), then Back onto X deleted meanwhile renders X at once
+/// without asking because `seenId` stayed X while Z was unlisted.
+#[test]
+fn guard_keeps_seen_id_across_unlisted_workspace_and_back() {
+    const UNLISTED: &str = "wks_00000000face";
+    let mut h = Harness::builtin();
+    h.act(|s| s.select_workspace(W2));
+    let w2_hooks = Route::page(W2, WorkspacePage::Hooks);
+    h.act(|s| s.navigate(w2_hooks.clone()));
+
+    // Move to unlisted Z and let it through: sets `checkedId = Z`, keeps `seenId = W2`.
+    let z_git = Route::page(UNLISTED, WorkspacePage::Git);
+    let (_, ask) = ask_of(&h.state.navigate(z_git.clone())).expect("the guard asks");
+    h.state.workspace_checked(ask, Some(200));
+    assert!(!h.state.is_checking_workspace());
+    assert_eq!(h.state.route(), &z_git);
+
+    // W2 is deleted meanwhile.
+    h.data.change(ShellChange::Workspaces, |f| {
+        f.workspaces.workspaces.retain(|w| w.id != W2);
+    });
+    let list = block_on(h.data.workspaces()).unwrap();
+    assert_eq!(h.state.workspaces_loaded(list), NONE);
+
+    // Back onto W2 renders W2 immediately (`seenId == W2`), no ask.
+    let effects = h.state.back();
+    assert_eq!(ask_of(&effects), None, "{effects:?}");
+    assert!(!h.state.is_checking_workspace());
+    assert_eq!(h.state.route(), &w2_hooks);
+
+    // Leaving `[workspaceId]` layout unmounts the guard -> returning to W2 asks.
+    h.act(|s| s.navigate(Route::Settings));
+    let effects = h.state.back();
+    assert_eq!(ask_of(&effects).map(|a| a.0).as_deref(), Some(W2));
+    assert!(h.state.is_checking_workspace());
+}
+
+/// U21p6i9(c): `refresh()` (`loading: true`) aborts an in-flight ask and
+/// restarts it when `workspaces_loaded` settles without the workspace (or
+/// arrives immediately if the refreshed list now holds it).
+#[test]
+fn guard_refresh_aborts_and_restarts_in_flight_ask() {
+    const UNLISTED: &str = "wks_00000000d00d";
+    let mut h = Harness::builtin();
+    let route = Route::page(UNLISTED, WorkspacePage::Git);
+
+    let (_, ask1) = ask_of(&h.state.navigate(route.clone())).expect("first ask");
+    assert!(h.state.is_checking_workspace());
+
+    // `refresh()` starts: aborts ask1 while keeping the route withheld.
+    h.state.begin_workspaces_refresh();
+    assert!(h.state.is_checking_workspace());
+    // Late answer to aborted ask1 is ignored.
+    assert_eq!(h.state.workspace_checked(ask1, Some(404)), NONE);
+    assert_eq!(h.state.workspace_checked(ask1, Some(200)), NONE);
+    assert_eq!(h.state.route(), &route);
+    assert!(h.state.is_checking_workspace());
+
+    // Refreshed list still lacks UNLISTED -> restarts with a new ask.
+    let list = block_on(h.data.workspaces()).unwrap();
+    let effects = h.state.workspaces_loaded(list);
+    let (id, ask2) = ask_of(&effects).expect("restarted ask");
+    assert_eq!(id, UNLISTED);
+    assert!(ask2 > ask1);
+    assert!(h.state.is_checking_workspace());
+
+    // Another refresh, this time the list brings UNLISTED in -> arrives at once.
+    h.state.begin_workspaces_refresh();
+    assert!(h.state.is_checking_workspace());
+    assert_eq!(h.state.workspace_checked(ask2, Some(404)), NONE);
+    let mut fresh = h.data.workspace(W3).unwrap();
+    fresh.id = UNLISTED.into();
+    fresh.name = "fresh".into();
+    h.data.change(ShellChange::Workspaces, |f| {
+        f.workspaces.workspaces.push(fresh);
+    });
+    let list = block_on(h.data.workspaces()).unwrap();
+    let effects = h.state.workspaces_loaded(list);
+    assert_eq!(ask_of(&effects), None);
+    assert!(effects.contains(&Effect::SelectWorkspace(UNLISTED.into())));
+    assert!(!h.state.is_checking_workspace());
+    assert_eq!(h.state.route(), &route);
+}
+
+/// U21p6i9(d): a failed `GET /api/workspaces` read keeps the existing
+/// workspace list, sets `has_workspaces_error()`, and lets a withheld route
+/// render instead of staying stuck (`WorkspaceRedirects.tsx:167, :183`).
+#[test]
+fn failed_workspaces_load_keeps_list_and_unblocks_guard() {
+    const UNLISTED: &str = "wks_00000000bad1";
+    let mut h = Harness::builtin();
+    let before: Vec<String> = h.state.workspaces().iter().map(|w| w.id.clone()).collect();
+    assert_eq!(before.len(), 3);
+    assert!(!h.state.has_workspaces_error());
+
+    // Failed refresh on a listed route keeps the list intact.
+    h.state.begin_workspaces_refresh();
+    assert_eq!(h.state.workspaces_load_failed(), NONE);
+    assert!(h.state.has_workspaces_error());
+    let after: Vec<String> = h.state.workspaces().iter().map(|w| w.id.clone()).collect();
+    assert_eq!(after, before);
+
+    // Succeeding read clears the error.
+    let list = block_on(h.data.workspaces()).unwrap();
+    assert_eq!(h.state.workspaces_loaded(list), NONE);
+    assert!(!h.state.has_workspaces_error());
+
+    // Failed load while the guard is asking aborts the ask and lets the route render.
+    let route = Route::page(UNLISTED, WorkspacePage::Git);
+    let (_, ask) = ask_of(&h.state.navigate(route.clone())).expect("guard asks");
+    assert!(h.state.is_checking_workspace());
+    let effects = h.state.workspaces_load_failed();
+    assert_eq!(ask_of(&effects), None);
+    assert!(!h.state.is_checking_workspace());
+    assert!(h.state.has_workspaces_error());
+    assert_eq!(h.state.route(), &route);
+    assert_eq!(h.state.workspace_checked(ask, Some(404)), NONE);
+    assert_eq!(h.state.workspaces().len(), 3);
 }
