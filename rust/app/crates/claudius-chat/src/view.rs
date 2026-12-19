@@ -538,6 +538,10 @@ pub struct TranscriptView {
     /// them out (U36c2n), by `plain:{block key}` (what
     /// [`Self::plain_fallback`] reads).
     plain_fallbacks: HashMap<String, TabTextLayout>,
+    /// Inline find highlights painted on each pill's one-line text in the
+    /// last frame (U36c2u), by `pill:{uuid}/{part}` (what
+    /// [`Self::pill_find_highlights`] reads).
+    pill_find_highlights: HashMap<String, Vec<(Range<usize>, bool)>>,
     /// Monotonic token for [`Self::pending_center`].
     center_gen: u64,
     /// Whether a live `AskUserQuestion` waits (`!state.pending_asks.is_empty()`):
@@ -642,6 +646,7 @@ impl TranscriptView {
             hook_reasons: HashMap::new(),
             pre_wraps: HashMap::new(),
             plain_fallbacks: HashMap::new(),
+            pill_find_highlights: HashMap::new(),
             center_gen: 0,
             pending_ask: false,
             pending_center: None,
@@ -697,6 +702,14 @@ impl TranscriptView {
     /// reply's text block is kind `t`). `None` before it is drawn.
     pub fn plain_fallback(&self, key: &str) -> Option<TabTextLayout> {
         self.plain_fallbacks.get(key).cloned()
+    }
+
+    /// Inline find highlights painted on pill one-line text `key`
+    /// (`pill:{uuid}/{part}`, U36c2u) in the last frame: byte ranges in the
+    /// rendered text and whether each is `HL_CURRENT`. `None` before it is
+    /// drawn.
+    pub fn pill_find_highlights(&self, key: &str) -> Option<&[(Range<usize>, bool)]> {
+        self.pill_find_highlights.get(key).map(Vec::as_slice)
     }
 
     /// [`PreWrapText`] for the row text `key`, its layout kept for
@@ -1463,15 +1476,67 @@ impl TranscriptView {
             .unwrap_or_default()
     }
 
-    /// Advances `row_occ` past `text`'s matches without painting them
-    /// (U36c2o): a text the find bar counts in the row before a painted
-    /// one (a reminder's title before its body, a compaction's label and
-    /// stats before its summary), so the current match lands where the
-    /// find bar counted it.
-    fn find_skip(&self, row_uuid: &str, text: &str, row_occ: &mut usize) {
-        if let Some(f) = &self.find_highlight {
-            f.match_ranges(row_uuid, text, row_occ);
-        }
+    /// Renders a pill's one-line text with inline find highlights (`HL_ALL` /
+    /// `HL_CURRENT`, U36c2u), matching `text` (after optional display `prefix`
+    /// such as `"— "` or `"· "`), advancing `row_occ`, and recording the
+    /// painted ranges under `key` for [`Self::pill_find_highlights`].
+    pub(super) fn pill_find_styled_text(
+        &mut self,
+        key: &str,
+        row_uuid: &str,
+        prefix: &str,
+        text: &str,
+        row_occ: &mut usize,
+    ) -> StyledText {
+        let shift = prefix.len();
+        let ranges: Vec<(Range<usize>, bool)> = self
+            .find_highlight
+            .as_ref()
+            .map(|f| {
+                f.match_ranges(row_uuid, text, row_occ)
+                    .into_iter()
+                    .map(|(r, cur)| (r.start + shift..r.end + shift, cur))
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.pill_find_highlights
+            .insert(key.to_owned(), ranges.clone());
+        let display = if prefix.is_empty() {
+            text.to_owned()
+        } else {
+            format!("{prefix}{text}")
+        };
+        find_highlight::styled_text(display, &ranges)
+    }
+
+    /// Renders a pill's one-line text that the find bar doesn't count (a
+    /// compaction's detail, U36c2u): every match in `text` painted `HL_ALL`,
+    /// none current, leaving `row_occ` untouched, and recorded under `key`.
+    fn pill_find_uncounted_styled_text(
+        &mut self,
+        key: &str,
+        prefix: &str,
+        text: &str,
+    ) -> StyledText {
+        let shift = prefix.len();
+        let ranges: Vec<(Range<usize>, bool)> = self
+            .find_highlight
+            .as_ref()
+            .map(|f| {
+                f.uncounted_ranges(text)
+                    .into_iter()
+                    .map(|r| (r.start + shift..r.end + shift, false))
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.pill_find_highlights
+            .insert(key.to_owned(), ranges.clone());
+        let display = if prefix.is_empty() {
+            text.to_owned()
+        } else {
+            format!("{prefix}{text}")
+        };
+        find_highlight::styled_text(display, &ranges)
     }
 
     /// Find highlights for a text the find bar doesn't count (a card's
@@ -2812,7 +2877,8 @@ impl TranscriptView {
                 // described by its `title` (a tooltip too), and the
                 // detail's (SystemPill.tsx:234-243).
                 let mut row_occ = 0usize;
-                let label_el = self.find_styled_text(&s.uuid, label, &mut row_occ);
+                let label_el =
+                    self.pill_find_styled_text(&pk("label"), &s.uuid, "", label, &mut row_occ);
                 let label = self.text_a11y(&pk("label"), label, TextShape::Text, label_el);
                 let count = count.map(|n| {
                     let text = format!("×{n}");
@@ -2831,7 +2897,8 @@ impl TranscriptView {
                 });
                 let detail = detail.as_deref().map(|t| {
                     let full = format!("— {t}");
-                    let styled = self.find_styled_text(&s.uuid, &full, &mut row_occ);
+                    let styled =
+                        self.pill_find_styled_text(&pk("detail"), &s.uuid, "— ", t, &mut row_occ);
                     let el = div().opacity(0.7).child(styled);
                     self.text_a11y(&pk("detail"), &full, TextShape::Text, el)
                 });
@@ -2856,22 +2923,35 @@ impl TranscriptView {
             } => {
                 let open = *expanded;
                 let line = |c: &Colors| div().h(px(1.)).flex_1().bg(h(c.border));
-                // Its one-line texts (U22f4a1): the label, the stats and
-                // the detail (SystemPill.tsx:392-394); in a resumed session
-                // the lead, the path's `<span title>` and the " · " before
-                // the link (:408-427).
+                // Its one-line texts (U22f4a1, U36c2u): the label, the stats
+                // and the detail (SystemPill.tsx:392-394); in a resumed
+                // session the lead, the path's `<span title>` and the " · "
+                // before the link (:408-427). The find bar counts label,
+                // stats and summary (not detail), so `row_occ` advances
+                // across label and stats into summary while detail paints
+                // uncounted `HL_ALL`.
+                let mut row_occ = 0usize;
+                let label_styled =
+                    self.pill_find_styled_text(&pk("label"), &s.uuid, "", label, &mut row_occ);
                 let label_el = self.text_a11y(
                     &pk("label"),
                     label,
                     TextShape::Text,
-                    div().font_weight(FontWeight::MEDIUM).child(label.clone()),
+                    div().font_weight(FontWeight::MEDIUM).child(label_styled),
                 );
-                let stats_el = stats
-                    .as_deref()
-                    .map(|t| self.pill_text(&pk("stats"), format!("· {t}"), 0.7));
-                let detail_el = detail
-                    .as_deref()
-                    .map(|t| self.pill_text(&pk("detail"), format!("— {t}"), 0.7));
+                let stats_el = stats.as_deref().map(|t| {
+                    let full = format!("· {t}");
+                    let styled =
+                        self.pill_find_styled_text(&pk("stats"), &s.uuid, "· ", t, &mut row_occ);
+                    let el = div().opacity(0.7).child(styled);
+                    self.text_a11y(&pk("stats"), &full, TextShape::Text, el)
+                });
+                let detail_el = detail.as_deref().map(|t| {
+                    let full = format!("— {t}");
+                    let styled = self.pill_find_uncounted_styled_text(&pk("detail"), "— ", t);
+                    let el = div().opacity(0.7).child(styled);
+                    self.text_a11y(&pk("detail"), &full, TextShape::Text, el)
+                });
                 let session = self.acts.session.clone();
                 let workspace_id = self.peers.workspace_id.clone();
                 let earlier = earlier_saved_in.clone().map(|path| {
@@ -3021,13 +3101,9 @@ impl TranscriptView {
                             )
                         });
                         let summary = summary.as_deref().unwrap_or_default();
-                        // Its find highlights (U36c2o), counted on from the
-                        // label's and the stats' as the find bar counts.
-                        let mut row_occ = 0usize;
-                        self.find_skip(&s.uuid, label, &mut row_occ);
-                        if let Some(st) = stats {
-                            self.find_skip(&s.uuid, st, &mut row_occ);
-                        }
+                        // Its find highlights (U36c2o, U36c2u), counted on
+                        // from the label's and the stats' as the find bar
+                        // counts.
                         let highlights =
                             self.find_pre_wrap_highlights(&s.uuid, summary, &mut row_occ);
                         let text = self
@@ -3083,15 +3159,22 @@ impl TranscriptView {
                 // view's clock's (`new Date()`), as a bubble's stamp; the
                 // reset's own time was "today" in the app, which sets no
                 // clock, so a reset from another day lost its date.
+                let mut row_occ = 0usize;
+                let label_styled =
+                    self.pill_find_styled_text(&pk("label"), &s.uuid, "", label, &mut row_occ);
                 let label_el = self.text_a11y(
                     &pk("label"),
                     label,
                     TextShape::Text,
-                    div().font_weight(FontWeight::MEDIUM).child(label.clone()),
+                    div().font_weight(FontWeight::MEDIUM).child(label_styled),
                 );
-                let detail_el = detail
-                    .as_deref()
-                    .map(|t| self.pill_text(&pk("detail"), format!("— {t}"), 0.7));
+                let detail_el = detail.as_deref().map(|t| {
+                    let full = format!("— {t}");
+                    let styled =
+                        self.pill_find_styled_text(&pk("detail"), &s.uuid, "— ", t, &mut row_occ);
+                    let el = div().opacity(0.7).child(styled);
+                    self.text_a11y(&pk("detail"), &full, TextShape::Text, el)
+                });
                 let stamp = at_ms.and_then(|t| {
                     let short = message_stamp_with(t, self.clock_ms(), false, &self.opts.clock)?;
                     Some((
@@ -3130,93 +3213,97 @@ impl TranscriptView {
                 title,
                 body,
                 expanded,
-            } => base
-                .debug_selector(|| "reminder-pill".into())
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .id(toggle_id)
-                        // SystemPill.tsx:277-288: named by its text, its
-                        // `title` the description, `aria-expanded`.
-                        .pressable(
-                            AxRole::Button,
-                            format!("System reminder — {title}"),
-                            c.accent,
-                        )
-                        .aria_description(if *expanded {
-                            "Hide reminder text"
-                        } else {
-                            "Show reminder text"
-                        })
-                        .disclosure(*expanded)
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .px(px(4.))
-                        .py(px(2.))
-                        .rounded(px(4.))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(a(c.panel_2, 40.)))
-                        .children(icon("Bell", 12., h(c.muted)))
-                        .child(div().opacity(0.9).child("System reminder"))
-                        .child(div().opacity(0.6).child(format!("— {title}")))
-                        .child(div().opacity(0.5).child(if *expanded { "▾" } else { "▸" }))
-                        .a11y(),
-                )
-                .when(*expanded, |d| {
-                    // `max-h-60 overflow-auto whitespace-pre-wrap scroll-thin`
-                    // (SystemPill.tsx:290). `PreWrapText` keeps an
-                    // unbreakable run whole so the box scrolls sideways;
-                    // the 1 px border sits on the outer `frame` so GPUI's
-                    // `scroll_max` (which omits border widths) doesn't
-                    // stop 2 px short of the end.
-                    // Its text (U22f4a): the `<div>`'s. Its find highlights
-                    // (U36c2o), counted on from the title's as the find bar
-                    // counts a reminder (its title, then its body).
-                    let mut row_occ = 0usize;
-                    self.find_skip(&s.uuid, title, &mut row_occ);
-                    let highlights = self.find_pre_wrap_highlights(&s.uuid, body, &mut row_occ);
-                    let text = self
-                        .pre_wrap_text(&pk("body"), body)
-                        .with_highlights(highlights);
-                    let body_el = self.text_a11y(
-                        &pk("body"),
-                        body,
-                        TextShape::Text,
+            } => {
+                let mut row_occ = 0usize;
+                let title_el =
+                    self.pill_find_styled_text(&pk("title"), &s.uuid, "— ", title, &mut row_occ);
+                base.debug_selector(|| "reminder-pill".into())
+                    .flex()
+                    .flex_col()
+                    .child(
                         div()
-                            .debug_selector(|| "reminder-body-text".into())
-                            .flex_none()
-                            .min_w_full()
-                            .child(text),
-                    );
-                    let text = text_px(div(), 10.5, 20.)
-                        .max_h(px(REMINDER_BODY_MAX_H - 2.))
-                        .p(px(8.))
-                        .text_color(a(c.foreground, 75.))
-                        .flex()
-                        .flex_col()
-                        .items_start()
-                        .child(body_el);
-                    d.child(
-                        thin_scroll(
-                            SharedString::from(format!("reminder-body-{}", s.uuid)),
-                            text,
-                        )
-                        .frame(|f| {
-                            f.debug_selector(|| "reminder-body".into())
-                                .ml(px(20.))
-                                .mt(px(4.))
-                                .rounded(px(6.))
-                                .border_1()
-                                .border_color(h(c.border))
-                                .bg(a(c.panel, 40.))
-                                .overflow_hidden()
-                        })
-                        .bar_selector("reminder-body-scrollbar"),
+                            .id(toggle_id)
+                            // SystemPill.tsx:277-288: named by its text, its
+                            // `title` the description, `aria-expanded`.
+                            .pressable(
+                                AxRole::Button,
+                                format!("System reminder — {title}"),
+                                c.accent,
+                            )
+                            .aria_description(if *expanded {
+                                "Hide reminder text"
+                            } else {
+                                "Show reminder text"
+                            })
+                            .disclosure(*expanded)
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.toggle(key.clone(), cx)),
+                            )
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .px(px(4.))
+                            .py(px(2.))
+                            .rounded(px(4.))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(a(c.panel_2, 40.)))
+                            .children(icon("Bell", 12., h(c.muted)))
+                            .child(div().opacity(0.9).child("System reminder"))
+                            .child(div().opacity(0.6).child(title_el))
+                            .child(div().opacity(0.5).child(if *expanded { "▾" } else { "▸" }))
+                            .a11y(),
                     )
-                }),
+                    .when(*expanded, |d| {
+                        // `max-h-60 overflow-auto whitespace-pre-wrap scroll-thin`
+                        // (SystemPill.tsx:290). `PreWrapText` keeps an
+                        // unbreakable run whole so the box scrolls sideways;
+                        // the 1 px border sits on the outer `frame` so GPUI's
+                        // `scroll_max` (which omits border widths) doesn't
+                        // stop 2 px short of the end.
+                        // Its text (U22f4a): the `<div>`'s. Its find highlights
+                        // (U36c2o, U36c2u), counted on from the title's as the
+                        // find bar counts a reminder (its title, then its body).
+                        let highlights = self.find_pre_wrap_highlights(&s.uuid, body, &mut row_occ);
+                        let text = self
+                            .pre_wrap_text(&pk("body"), body)
+                            .with_highlights(highlights);
+                        let body_el = self.text_a11y(
+                            &pk("body"),
+                            body,
+                            TextShape::Text,
+                            div()
+                                .debug_selector(|| "reminder-body-text".into())
+                                .flex_none()
+                                .min_w_full()
+                                .child(text),
+                        );
+                        let text = text_px(div(), 10.5, 20.)
+                            .max_h(px(REMINDER_BODY_MAX_H - 2.))
+                            .p(px(8.))
+                            .text_color(a(c.foreground, 75.))
+                            .flex()
+                            .flex_col()
+                            .items_start()
+                            .child(body_el);
+                        d.child(
+                            thin_scroll(
+                                SharedString::from(format!("reminder-body-{}", s.uuid)),
+                                text,
+                            )
+                            .frame(|f| {
+                                f.debug_selector(|| "reminder-body".into())
+                                    .ml(px(20.))
+                                    .mt(px(4.))
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(h(c.border))
+                                    .bg(a(c.panel, 40.))
+                                    .overflow_hidden()
+                            })
+                            .bar_selector("reminder-body-scrollbar"),
+                        )
+                    })
+            }
             Pill::HookFailure {
                 label,
                 detail,
@@ -3231,6 +3318,14 @@ impl TranscriptView {
                     Some(t) => format!("{label} — {t}"),
                     None => label.clone(),
                 };
+                let mut row_occ = 0usize;
+                let label_el =
+                    self.pill_find_styled_text(&pk("label"), &s.uuid, "", label, &mut row_occ);
+                let detail_el = detail.as_deref().map(|t| {
+                    let styled =
+                        self.pill_find_styled_text(&pk("detail"), &s.uuid, "— ", t, &mut row_occ);
+                    div().opacity(0.7).child(styled)
+                });
                 base.debug_selector(|| "hook-failure-pill".into())
                     .text_color(h(step("red-300")))
                     .flex()
@@ -3262,10 +3357,8 @@ impl TranscriptView {
                                     }))
                             })
                             .children(icon("AlertCircle", 12., h(step("red-400"))))
-                            .child(label.clone())
-                            .when_some(detail.clone(), |d, t| {
-                                d.child(div().opacity(0.7).child(format!("— {t}")))
-                            })
+                            .child(label_el)
+                            .children(detail_el)
                             .when(has_stderr, |d| {
                                 d.child(div().opacity(0.5).child(if *expanded {
                                     "▾"
@@ -3352,20 +3445,25 @@ impl TranscriptView {
                 detail,
                 retry,
             } => {
-                // Its texts (U22f4a1): the label's `<div>` and the detail's
-                // (SystemPill.tsx:206-207).
+                // Its texts (U22f4a1, U36c2u): the label's `<div>` and the
+                // detail's (SystemPill.tsx:206-207).
+                let mut row_occ = 0usize;
+                let label_styled =
+                    self.pill_find_styled_text(&pk("label"), &s.uuid, "", label, &mut row_occ);
                 let label_el = self.text_a11y(
                     &pk("label"),
                     label,
                     TextShape::Text,
-                    div().text_color(h(c.foreground)).child(label.clone()),
+                    div().text_color(h(c.foreground)).child(label_styled),
                 );
                 let detail_el = detail.as_deref().map(|t| {
+                    let styled =
+                        self.pill_find_styled_text(&pk("detail"), &s.uuid, "", t, &mut row_occ);
                     self.text_a11y(
                         &pk("detail"),
                         t,
                         TextShape::Text,
-                        div().mt(px(2.)).child(t.to_owned()),
+                        div().mt(px(2.)).child(styled),
                     )
                 });
                 // "Edit & retry" when the refused turn was the user's

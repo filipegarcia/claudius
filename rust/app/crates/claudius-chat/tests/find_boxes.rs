@@ -27,8 +27,8 @@ use claudius_chat::script::Script;
 use claudius_chat::verbose::Verbose;
 use claudius_chat::view::pre_wrap::PreWrapHandle;
 use claudius_chat::{TranscriptChange, TranscriptSource};
-use claudius_client::SystemEntryKind;
 use claudius_client::state::ChatState;
+use claudius_client::{CompactStats, SystemEntry, SystemEntryKind};
 use claudius_gpui_theme::ThemeName;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui::{
@@ -130,6 +130,24 @@ fn find(
 fn pre_wrap(view: &Entity<TranscriptView>, cx: &mut VisualTestContext, key: &str) -> PreWrapHandle {
     cx.update(|_, cx| view.read(cx).pre_wrap(key))
         .unwrap_or_else(|| panic!("{key} is drawn"))
+}
+
+fn pill_hits(
+    view: &Entity<TranscriptView>,
+    cx: &mut VisualTestContext,
+    key: &str,
+) -> Vec<(Range<usize>, bool)> {
+    cx.update(|_, cx| {
+        view.read(cx)
+            .pill_find_highlights(key)
+            .map(ToOwned::to_owned)
+    })
+    .unwrap_or_else(|| panic!("{key} is drawn"))
+}
+
+fn clear_find(view: &Entity<TranscriptView>, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| view.update(cx, |v, cx| v.set_find_highlight(None, cx)));
+    settle(cx);
 }
 
 fn rows(view: &Entity<TranscriptView>, cx: &mut VisualTestContext) -> Vec<Row> {
@@ -506,5 +524,368 @@ fn a_workflow_s_json_paints_matches_over_its_token_colors() {
         } else {
             assert_eq!(Some(got), style_at(&before, i), "byte {i}: its token's");
         }
+    }
+}
+
+// --------------------- pills' one-line texts (U36c2u) ---------------------
+
+/// A reminder's title (`— {title}`) paints its find hits, advances
+/// `current_occurrence` into the opened body in visual order, agrees with
+/// `painted_find_hits`, and clears on empty query and Esc (`None`).
+#[test]
+fn a_reminder_title_and_body_paint_and_advance_current_and_clear() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, &reminder(MEMORY));
+    let rows = rows(&view, cx);
+    let (uuid, pill) = system(&rows, |p| matches!(p, Pill::Reminder { .. }));
+    let uuid = uuid.to_owned();
+    let Pill::Reminder { title, body, .. } = pill else {
+        unreachable!()
+    };
+    assert_eq!(*title, "Memory update");
+    let body = body.to_string();
+    toggle(&view, cx, format!("pill:{uuid}"));
+    let title_key = format!("pill:{uuid}/title");
+    let body_key = format!("pill:{uuid}/body");
+    let dash = "— ".len();
+
+    // Occurrence 0: the title's "Memory" is HL_CURRENT; body's 3 are HL_ALL.
+    find(&view, cx, "memory", Some(&uuid), 0);
+    assert_eq!(pill_hits(&view, cx, &title_key), [(dash..dash + 6, true)]);
+    assert_eq!(
+        hits(&pre_wrap(&view, cx, &body_key)),
+        want(&body, "memory", None)
+    );
+    let painted: Vec<(String, bool)> = cx
+        .update(|_, cx| view.read(cx).painted_find_hits(cx))
+        .into_iter()
+        .filter(|h| h.message_uuid == uuid)
+        .map(|h| (h.text, h.is_current))
+        .collect();
+    assert_eq!(
+        painted,
+        [
+            ("Memory".into(), true),
+            ("memory".into(), false),
+            ("memory".into(), false),
+            ("memory".into(), false),
+        ]
+    );
+
+    // Occurrence 1: title drops to HL_ALL; body's first hit is HL_CURRENT.
+    find(&view, cx, "memory", Some(&uuid), 1);
+    assert_eq!(pill_hits(&view, cx, &title_key), [(dash..dash + 6, false)]);
+    assert_eq!(
+        hits(&pre_wrap(&view, cx, &body_key)),
+        want(&body, "memory", Some(0))
+    );
+
+    // Empty query clears both title and body highlights.
+    find(&view, cx, "", Some(&uuid), 0);
+    assert!(pill_hits(&view, cx, &title_key).is_empty());
+    assert!(hits(&pre_wrap(&view, cx, &body_key)).is_empty());
+    assert!(
+        cx.update(|_, cx| view.read(cx).painted_find_hits(cx))
+            .is_empty()
+    );
+
+    // Re-apply then clear (Esc / None): highlights and painted_find_hits clear.
+    find(&view, cx, "memory", Some(&uuid), 0);
+    assert_eq!(pill_hits(&view, cx, &title_key).len(), 1);
+    clear_find(&view, cx);
+    assert!(pill_hits(&view, cx, &title_key).is_empty());
+    assert!(hits(&pre_wrap(&view, cx, &body_key)).is_empty());
+    assert!(
+        cx.update(|_, cx| view.read(cx).painted_find_hits(cx))
+            .is_empty()
+    );
+}
+
+/// A compaction's label, stats and detail all paint their find hits:
+/// `current_occurrence` advances across label -> stats -> summary (as the
+/// find bar counts them), while detail paints uncounted `HL_ALL` without
+/// shifting the summary's occurrence index, and everything clears on empty /
+/// Esc (`None`).
+#[test]
+fn a_compaction_label_stats_detail_and_summary_paint_and_advance_current() {
+    let mut state = fixture::replay("s", &compaction("Saved tokens in summary."));
+    let boundary = state
+        .system_entries
+        .iter_mut()
+        .find(|e| e.kind == SystemEntryKind::CompactBoundary)
+        .expect("the boundary");
+    boundary.label = "Compacted tokens".into();
+    boundary.compact_stats = Some(CompactStats {
+        pre_tokens: Some(1200.0),
+        post_tokens: Some(300.0),
+        duration_ms: None,
+        trigger: None,
+    });
+    boundary.detail = Some("extra tokens detail".into());
+
+    let mut app = app();
+    let (view, cx) = open_source(&mut app, Arc::new(Fixed(Mutex::new(state))));
+    let rows = rows(&view, cx);
+    let (uuid, pill) = system(&rows, |p| matches!(p, Pill::Compaction { .. }));
+    let uuid = uuid.to_owned();
+    let Pill::Compaction {
+        label,
+        stats: Some(stats),
+        detail: Some(detail),
+        ..
+    } = pill
+    else {
+        panic!("expected compaction with stats and detail: {pill:?}");
+    };
+    let label = label.clone();
+    let stats = stats.clone();
+    let detail = detail.clone();
+    assert_eq!(label, "Compacted tokens");
+    assert_eq!(stats, "1,200→300 tokens");
+    assert_eq!(detail, "extra tokens detail");
+
+    toggle(&view, cx, format!("pill:{uuid}"));
+    let rows = self::rows(&view, cx);
+    let (_, pill) = system(&rows, |p| matches!(p, Pill::Compaction { .. }));
+    let Pill::Compaction {
+        summary: Some(summary),
+        expanded: true,
+        ..
+    } = pill
+    else {
+        panic!("expected expanded compaction summary: {pill:?}");
+    };
+    let summary = summary.to_string();
+
+    let label_key = format!("pill:{uuid}/label");
+    let stats_key = format!("pill:{uuid}/stats");
+    let detail_key = format!("pill:{uuid}/detail");
+    let summary_key = format!("pill:{uuid}/summary");
+
+    let dot = "· ".len();
+    let dash = "— ".len();
+    let stats_at = stats.find("tokens").unwrap();
+    let detail_at = detail.find("tokens").unwrap();
+    let label_at = label.find("tokens").unwrap();
+
+    // Occurrence 0: label is HL_CURRENT; stats, detail (uncounted), summary HL_ALL.
+    find(&view, cx, "tokens", Some(&uuid), 0);
+    assert_eq!(
+        pill_hits(&view, cx, &label_key),
+        [(label_at..label_at + 6, true)]
+    );
+    assert_eq!(
+        pill_hits(&view, cx, &stats_key),
+        [(dot + stats_at..dot + stats_at + 6, false)]
+    );
+    assert_eq!(
+        pill_hits(&view, cx, &detail_key),
+        [(dash + detail_at..dash + detail_at + 6, false)]
+    );
+    assert_eq!(
+        hits(&pre_wrap(&view, cx, &summary_key)),
+        want(&summary, "tokens", None)
+    );
+
+    // Occurrence 1: stats is HL_CURRENT; label, detail, summary HL_ALL.
+    find(&view, cx, "tokens", Some(&uuid), 1);
+    assert_eq!(
+        pill_hits(&view, cx, &label_key),
+        [(label_at..label_at + 6, false)]
+    );
+    assert_eq!(
+        pill_hits(&view, cx, &stats_key),
+        [(dot + stats_at..dot + stats_at + 6, true)]
+    );
+    assert_eq!(
+        pill_hits(&view, cx, &detail_key),
+        [(dash + detail_at..dash + detail_at + 6, false)]
+    );
+    assert_eq!(
+        hits(&pre_wrap(&view, cx, &summary_key)),
+        want(&summary, "tokens", None)
+    );
+    let painted: Vec<(String, bool)> = cx
+        .update(|_, cx| view.read(cx).painted_find_hits(cx))
+        .into_iter()
+        .filter(|h| h.message_uuid == uuid)
+        .map(|h| (h.text, h.is_current))
+        .collect();
+    assert_eq!(
+        painted,
+        [
+            ("tokens".into(), false),
+            ("tokens".into(), true),
+            ("tokens".into(), false),
+        ]
+    );
+
+    // Occurrence 2: summary is HL_CURRENT (detail did not shift the count).
+    find(&view, cx, "tokens", Some(&uuid), 2);
+    assert_eq!(
+        pill_hits(&view, cx, &label_key),
+        [(label_at..label_at + 6, false)]
+    );
+    assert_eq!(
+        pill_hits(&view, cx, &stats_key),
+        [(dot + stats_at..dot + stats_at + 6, false)]
+    );
+    assert_eq!(
+        pill_hits(&view, cx, &detail_key),
+        [(dash + detail_at..dash + detail_at + 6, false)]
+    );
+    assert_eq!(
+        hits(&pre_wrap(&view, cx, &summary_key)),
+        want(&summary, "tokens", Some(0))
+    );
+
+    // Clear (Esc / None): every pill part and summary clears.
+    clear_find(&view, cx);
+    assert!(pill_hits(&view, cx, &label_key).is_empty());
+    assert!(pill_hits(&view, cx, &stats_key).is_empty());
+    assert!(pill_hits(&view, cx, &detail_key).is_empty());
+    assert!(hits(&pre_wrap(&view, cx, &summary_key)).is_empty());
+    assert!(
+        cx.update(|_, cx| view.read(cx).painted_find_hits(cx))
+            .is_empty()
+    );
+}
+
+/// The other pills' counted one-line texts (`Reset`, `HookFailure`,
+/// `Refusal`, `RateLimit`) paint `HL_ALL` / `HL_CURRENT` in occurrence
+/// order and clear on Esc (`None`).
+#[test]
+fn other_pills_one_line_texts_paint_and_advance_current() {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Go.");
+    s.text("msg_1", "Done.");
+    s.result();
+    let mut state = fixture::replay("s", &s.lines());
+    let after = state.messages.last().unwrap().uuid.clone();
+    let entry = |uuid: &str, kind: &str, label: &str, detail: Option<&str>| -> SystemEntry {
+        serde_json::from_value(json!({
+            "uuid": uuid,
+            "afterMessageUuid": after,
+            "kind": kind,
+            "label": label,
+            "detail": detail,
+        }))
+        .expect("valid system entry")
+    };
+    state.system_entries.push(entry(
+        "sys-reset",
+        "conversation_reset",
+        "Reset needle",
+        Some("needle detail"),
+    ));
+    state.system_entries.push(
+        serde_json::from_value(json!({
+            "uuid": "sys-hook",
+            "afterMessageUuid": after,
+            "kind": "hook_response",
+            "label": "Hook needle",
+            "detail": "needle stderr",
+            "hookFailed": true,
+        }))
+        .expect("valid hook failure entry"),
+    );
+    state.system_entries.push(entry(
+        "sys-refusal",
+        "model_refusal",
+        "Refusal needle",
+        Some("needle reason"),
+    ));
+    state.system_entries.push(
+        serde_json::from_value(json!({
+            "uuid": "sys-rl",
+            "afterMessageUuid": after,
+            "kind": "rate_limit",
+            "label": "Rate needle headline",
+            "rateLimit": {
+                "status": "rejected",
+                "utilization": 1.0,
+            },
+        }))
+        .expect("valid rate limit entry"),
+    );
+
+    let mut app = app();
+    let (view, cx) = open_source(&mut app, Arc::new(Fixed(Mutex::new(state))));
+    let dash = "— ".len();
+    let rows = rows(&view, cx);
+    let (_, rl_pill) = system(&rows, |p| matches!(p, Pill::RateLimit { .. }));
+    let Pill::RateLimit { headline, .. } = rl_pill else {
+        unreachable!()
+    };
+    let rl_headline = headline.clone();
+    let rl_at = rl_headline
+        .to_lowercase()
+        .find("limit")
+        .expect("rate limit headline contains 'limit'");
+
+    // Advance occurrence across Reset label (occ 0) and detail (occ 1).
+    find(&view, cx, "needle", Some("sys-reset"), 1);
+    assert_eq!(
+        pill_hits(&view, cx, "pill:sys-reset/label"),
+        [(6..12, false)]
+    );
+    assert_eq!(
+        pill_hits(&view, cx, "pill:sys-reset/detail"),
+        [(dash..dash + 6, true)]
+    );
+    // HookFailure and Refusal paint HL_ALL when not current.
+    assert_eq!(
+        pill_hits(&view, cx, "pill:sys-hook/label"),
+        [(5..11, false)]
+    );
+    assert_eq!(
+        pill_hits(&view, cx, "pill:sys-hook/detail"),
+        [(dash..dash + 6, false)]
+    );
+    assert_eq!(
+        pill_hits(&view, cx, "pill:sys-refusal/label"),
+        [(8..14, false)]
+    );
+    assert_eq!(
+        pill_hits(&view, cx, "pill:sys-refusal/detail"),
+        [(0..6, false)]
+    );
+
+    // Current on Refusal's detail (occ 1).
+    find(&view, cx, "needle", Some("sys-refusal"), 1);
+    assert_eq!(
+        pill_hits(&view, cx, "pill:sys-refusal/label"),
+        [(8..14, false)]
+    );
+    assert_eq!(
+        pill_hits(&view, cx, "pill:sys-refusal/detail"),
+        [(0..6, true)]
+    );
+
+    // RateLimit's headline paints HL_ALL when another row is current, and HL_CURRENT when current.
+    find(&view, cx, "limit", None, 0);
+    assert_eq!(
+        pill_hits(&view, cx, "pill:sys-rl/headline"),
+        [(rl_at..rl_at + 5, false)]
+    );
+    find(&view, cx, "limit", Some("sys-rl"), 0);
+    assert_eq!(
+        pill_hits(&view, cx, "pill:sys-rl/headline"),
+        [(rl_at..rl_at + 5, true)]
+    );
+
+    // Clear (Esc / None): every pill clears.
+    clear_find(&view, cx);
+    for key in [
+        "pill:sys-reset/label",
+        "pill:sys-reset/detail",
+        "pill:sys-hook/label",
+        "pill:sys-hook/detail",
+        "pill:sys-refusal/label",
+        "pill:sys-refusal/detail",
+        "pill:sys-rl/headline",
+    ] {
+        assert!(pill_hits(&view, cx, key).is_empty(), "{key} cleared");
     }
 }

@@ -39,6 +39,8 @@
 //!   2 px shadow round the box (`field_ring`).
 
 use std::collections::HashMap;
+use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -47,7 +49,7 @@ use claudius_a11y::{
     A11yExt as _, A11yExtra, FocusScroll as _, Live, Pressable as _, Ring, Role, scroll,
 };
 use claudius_dialog::{Ids, PageDialog, Spec};
-use claudius_gpui_theme::tab_text::tab_text;
+use claudius_gpui_theme::tab_text::{TabTextLayout, tab_text};
 use claudius_gpui_theme::tracking::{TRACKING_WIDER, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
 use claudius_theme::{Rgba, Theme as Tokens, color};
@@ -58,11 +60,12 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter,
-    FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Render, ScrollHandle, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled, StyledText, Subscription, Task, TextRun, Window, div,
-    font, px, relative,
+    AnyElement, AnyView, App, AppContext as _, AvailableSpace, Bounds, Context, CursorStyle,
+    DispatchPhase, Div, Element, ElementId, Entity, EventEmitter, FocusHandle, FontWeight,
+    GlobalElementId, HighlightStyle, Hitbox, HitboxBehavior, Hsla, InspectorElementId,
+    InteractiveElement as _, IntoElement, LayoutId, MouseButton, MouseUpEvent, ParentElement as _,
+    Pixels, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
+    StyledText, Subscription, Task, TextRun, Window, div, font, point, px, relative, size,
 };
 
 mod admin;
@@ -2613,8 +2616,10 @@ pub(super) fn older_label(loading: bool) -> &'static str {
 /// `MessageBody`: the text with its `http(s)://` URLs as links, whitespace
 /// kept (`whitespace-pre-wrap break-words text-sm leading-6`; `TabText`
 /// breaks it where Chromium does, a run too long for the line at its
-/// edge, U36c2n). Each URL is a
-/// real pressable `Role::Link` control with AccessKit's `url` property
+/// edge, U36c2n, U36c2w). The whole body is laid out by one [`TabText`] so a
+/// trailing `\n` makes no extra line and text after a URL flows inline
+/// instead of wrapping as a flex item. Each URL is overlaid with a real
+/// pressable `Role::Link` control with AccessKit's `url` property
 /// (U22k1 / U22f5) rather than a synthetic `claudius_a11y::BlockA11y` node:
 /// Community messages are plain text + URLs (not opaque `TextView` markdown),
 /// so real controls give VoiceOver and Tab DOM-order stops with focus rings
@@ -2628,84 +2633,214 @@ fn message_body(id: &str, body: &str, c: &Colors, cx: &mut Context<CommunityScre
             .text_color(h(c.foreground)),
         format!("community-message-body-{id}"),
     );
-    if !segments.iter().any(|s| matches!(s, Segment::Url(_))) {
+    let mut url_ranges: Vec<(Range<usize>, String)> = Vec::new();
+    let mut offset = 0usize;
+    for seg in segments {
+        match seg {
+            Segment::Text(t) => offset += t.len(),
+            Segment::Url(u) => {
+                let end = offset + u.len();
+                url_ranges.push((offset..end, u));
+                offset = end;
+            }
+        }
+    }
+    if url_ranges.is_empty() {
         return root
             .when(!body.is_empty(), |d| {
                 d.child(tab_text(body.to_owned()).break_words())
             })
             .into_any_element();
     }
-    let mut lines: Vec<Vec<Segment>> = vec![Vec::new()];
-    for seg in segments {
-        match seg {
-            Segment::Url(u) => lines.last_mut().unwrap().push(Segment::Url(u)),
-            Segment::Text(t) => {
-                let mut parts = t.split('\n');
-                if let Some(first) = parts.next()
-                    && !first.is_empty()
-                {
-                    lines
-                        .last_mut()
-                        .unwrap()
-                        .push(Segment::Text(first.to_owned()));
-                }
-                for part in parts {
-                    lines.push(Vec::new());
-                    if !part.is_empty() {
-                        lines
-                            .last_mut()
-                            .unwrap()
-                            .push(Segment::Text(part.to_owned()));
-                    }
+    let accent = HighlightStyle {
+        color: Some(h(c.accent)),
+        ..Default::default()
+    };
+    let text = tab_text(body.to_owned())
+        .break_words()
+        .with_highlights(url_ranges.iter().map(|(r, _)| (r.clone(), accent)));
+    let layout = text.layout().clone();
+    let links = url_ranges
+        .into_iter()
+        .enumerate()
+        .map(|(link_index, (range, u))| {
+            let link_id = format!("community-message-link-{id}-{link_index}");
+            let url = u.clone();
+            let href = u.clone();
+            let cont_url = u.clone();
+            let weak = cx.entity().downgrade();
+            let on_open: OpenLink = Rc::new(move |_, cx| {
+                weak.update(cx, |_, cx| {
+                    cx.emit(CommunityEvent::External(cont_url.clone()));
+                })
+                .ok();
+            });
+            let element = hit(link_id)
+                .size_full()
+                .rounded(px(3.))
+                .cursor_pointer()
+                .hover(|s| s.border_b_1().border_color(h(c.accent)))
+                // MessageBody.tsx:26-38: `<a href={seg.href}>`, named by its URL.
+                .pressable(Role::Link, u, c.accent)
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(CommunityEvent::External(url.clone()));
+                }))
+                .control(false)
+                .a11y_url(href)
+                .into_any_element();
+            InlineLink {
+                range,
+                element,
+                on_open,
+            }
+        })
+        .collect();
+    root.child(LinkedTabText {
+        text: text.into_any_element(),
+        layout,
+        links,
+    })
+    .into_any_element()
+}
+
+type OpenLink = Rc<dyn Fn(&mut Window, &mut App)>;
+
+struct InlineLink {
+    range: Range<usize>,
+    element: AnyElement,
+    on_open: OpenLink,
+}
+
+struct LinkedTabTextPrepaint {
+    prepainted_links: Vec<usize>,
+    extra_hits: Vec<(Hitbox, OpenLink)>,
+}
+
+/// A single [`TabText`] with inline pressable link controls positioned over
+/// each URL's laid-out glyph rect(s) (U36c2w).
+struct LinkedTabText {
+    text: AnyElement,
+    layout: TabTextLayout,
+    links: Vec<InlineLink>,
+}
+
+impl Element for LinkedTabText {
+    type RequestLayoutState = ();
+    type PrepaintState = LinkedTabTextPrepaint;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let text_id = self.text.request_layout(window, cx);
+        (text_id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> LinkedTabTextPrepaint {
+        self.text.prepaint(window, cx);
+        let lines = self.layout.lines().unwrap_or_default();
+        let line_height = if !lines.is_empty() {
+            self.layout
+                .size()
+                .map(|s| s.height / (lines.len() as f32))
+                .unwrap_or(px(24.))
+        } else {
+            px(24.)
+        };
+        let mut prepainted_links = Vec::with_capacity(self.links.len());
+        let mut extra_hits = Vec::new();
+        for (idx, link) in self.links.iter_mut().enumerate() {
+            let mut rects = Vec::new();
+            for (line_idx, line_range) in lines.iter().enumerate() {
+                let s = link.range.start.max(line_range.start);
+                let e = link.range.end.min(line_range.end);
+                if s < e {
+                    let x0 = self
+                        .layout
+                        .x_for(line_idx, s - line_range.start)
+                        .unwrap_or(0.);
+                    let x1 = self
+                        .layout
+                        .x_for(line_idx, e - line_range.start)
+                        .unwrap_or(x0);
+                    let y = line_height * (line_idx as f32);
+                    rects.push(Bounds {
+                        origin: bounds.origin + point(px(x0), y),
+                        size: size(px((x1 - x0).max(1.)), line_height),
+                    });
                 }
             }
+            if let Some((first, rest)) = rects.split_first() {
+                link.element.prepaint_as_root(
+                    first.origin,
+                    first.size.map(AvailableSpace::Definite),
+                    window,
+                    cx,
+                );
+                prepainted_links.push(idx);
+                for &r in rest {
+                    let hitbox = window.insert_hitbox(r, HitboxBehavior::Normal);
+                    extra_hits.push((hitbox, link.on_open.clone()));
+                }
+            }
+        }
+        LinkedTabTextPrepaint {
+            prepainted_links,
+            extra_hits,
         }
     }
-    let mut link_index = 0usize;
-    let rendered = lines.into_iter().map(|line| {
-        if line.is_empty() {
-            return div().h(px(24.)).into_any_element();
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _: &mut (),
+        prepaint: &mut LinkedTabTextPrepaint,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.text.paint(window, cx);
+        for &idx in &prepaint.prepainted_links {
+            self.links[idx].element.paint(window, cx);
         }
-        if !line.iter().any(|s| matches!(s, Segment::Url(_))) {
-            let text: String = line
-                .into_iter()
-                .map(|s| match s {
-                    Segment::Text(t) | Segment::Url(t) => t,
-                })
-                .collect();
-            return div().child(tab_text(text).break_words()).into_any_element();
-        }
-        let mut row = div().flex().flex_wrap();
-        for seg in line {
-            match seg {
-                Segment::Text(t) => {
-                    row = row.child(div().max_w_full().child(tab_text(t).break_words()));
+        for (hitbox, on_open) in prepaint.extra_hits.drain(..) {
+            window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
+            window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, cx| {
+                if phase == DispatchPhase::Bubble
+                    && ev.button == MouseButton::Left
+                    && hitbox.is_hovered(window)
+                {
+                    on_open(window, cx);
                 }
-                Segment::Url(u) => {
-                    let link_id = format!("community-message-link-{id}-{link_index}");
-                    link_index += 1;
-                    let url = u.clone();
-                    let href = u.clone();
-                    row = row.child(
-                        hit(link_id)
-                            .max_w_full()
-                            .rounded(px(3.))
-                            .text_color(h(c.accent))
-                            .cursor_pointer()
-                            .hover(|s| s.underline())
-                            .child(u.clone())
-                            // MessageBody.tsx:26-38: `<a href={seg.href}>`, named by its URL.
-                            .pressable(Role::Link, u, c.accent)
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.emit(CommunityEvent::External(url.clone()));
-                            }))
-                            .control(false)
-                            .a11y_url(href),
-                    );
-                }
-            }
+            });
         }
-        row.into_any_element()
-    });
-    root.children(rendered).into_any_element()
+    }
+}
+
+impl IntoElement for LinkedTabText {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
 }

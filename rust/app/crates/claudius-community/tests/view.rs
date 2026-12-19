@@ -181,6 +181,18 @@ impl Ui {
             })
             .collect()
     }
+
+    fn externals(&self) -> Vec<String> {
+        self.events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| match e {
+                CommunityEvent::External(u) => Some(u.clone()),
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 #[test]
@@ -975,4 +987,96 @@ fn a_run_too_long_for_the_column_breaks_at_its_edge() {
             b.size
         );
     }
+}
+
+/// U36c2w: a trailing `\n` in a message body containing a URL must not draw a
+/// spurious empty 24 px line, matching Chromium's `whitespace-pre-wrap` and
+/// the no-URL `TabText` path; a second trailing `\n` still keeps one blank
+/// line (48 px).
+#[test]
+fn url_body_trailing_newline_makes_no_extra_line() {
+    let cases = [
+        ("url-bare", "https://example.com/x", 24.),
+        ("url-trail", "https://example.com/x\n", 24.),
+        ("url-double", "https://example.com/x\n\n", 48.),
+        ("plain-bare", "plain", 24.),
+        ("plain-trail", "plain\n", 24.),
+        ("plain-double", "plain\n\n", 48.),
+    ];
+    let app = &mut app();
+    let data = FixtureCommunityData::demo_at(NOW);
+    data.set_messages(
+        cases
+            .iter()
+            .enumerate()
+            .map(|(i, (id, body, _))| {
+                claudius_community::fixture::msg(
+                    id,
+                    "general",
+                    "grace",
+                    body,
+                    NOW - 60_000. + i as f64,
+                )
+            })
+            .collect(),
+    );
+    let mut ui = open(app, data, opted_in(Some("linus")));
+    for (id, body, want) in cases {
+        let b = ui.bounds(&format!("community-message-body-{id}"));
+        assert_eq!(
+            b.size.height,
+            px(want),
+            "{id} ({body:?}): got {:?}, want {want} px",
+            b.size.height
+        );
+    }
+    assert_eq!(
+        ui.bounds("community-message-body-url-trail").size.height,
+        ui.bounds("community-message-body-url-bare").size.height,
+    );
+}
+
+/// U36c2w: text after a URL flows inline with the URL rather than wrapping as
+/// a separate flex item (which pushed the entire trailing text segment onto
+/// line 2, turning a 2-line message into 3 lines).
+#[test]
+fn text_after_a_url_flows_inline_not_as_a_flex_item() {
+    // 32 repetitions of "word " (~1150 px at 14px Geist) is wider than the
+    // ~980 px message column on its own, yet together with the URL fits in
+    // 2 lines (48 px) when flowed inline. As a flex item after the URL it
+    // would wrap onto lines 2 and 3 (72 px).
+    let tail = "word ".repeat(32);
+    let url_body = format!("https://example.com/notes {tail}");
+    let plain_body = format!("hxxps://example.com/notes {tail}");
+    let app = &mut app();
+    let data = FixtureCommunityData::demo_at(NOW);
+    data.set_messages(vec![
+        claudius_community::fixture::msg(
+            "url-inline",
+            "general",
+            "grace",
+            &url_body,
+            NOW - 60_000.,
+        ),
+        claudius_community::fixture::msg(
+            "plain-inline",
+            "general",
+            "grace",
+            &plain_body,
+            NOW - 59_000.,
+        ),
+    ]);
+    let mut ui = open(app, data, opted_in(Some("linus")));
+    let url_b = ui.bounds("community-message-body-url-inline");
+    let plain_b = ui.bounds("community-message-body-plain-inline");
+    assert_eq!(url_b.size.height, px(48.), "inline URL body: {url_b:?}");
+    assert_eq!(
+        url_b.size.height, plain_b.size.height,
+        "URL body ({url_b:?}) should match plain body ({plain_b:?})"
+    );
+    let link_b = ui.bounds("community-message-link-url-inline-0");
+    assert_eq!(link_b.origin.y, url_b.origin.y);
+    assert_eq!(link_b.size.height, px(24.));
+    ui.click("community-message-link-url-inline-0");
+    assert_eq!(ui.externals(), vec!["https://example.com/notes".to_owned()]);
 }

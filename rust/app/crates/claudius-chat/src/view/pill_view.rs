@@ -268,13 +268,14 @@ impl TranscriptView {
         // `<span>`'s (SystemPill.tsx:666-801), the links and chips aside
         // (U22e named them).
         let pk = |part: &str| format!("pill:{uuid}/{part}");
+        let mut row_occ = 0usize;
+        let headline_styled =
+            self.pill_find_styled_text(&pk("headline"), uuid, "", headline, &mut row_occ);
         let headline = self.text_a11y(
             &pk("headline"),
             headline,
             TextShape::Text,
-            div()
-                .font_weight(FontWeight::MEDIUM)
-                .child(headline.to_owned()),
+            div().font_weight(FontWeight::MEDIUM).child(headline_styled),
         );
         let countdown = rate_limit::pill_countdown(info, resets_at, self.clock_ms()).map(|t| {
             countdown_line(
