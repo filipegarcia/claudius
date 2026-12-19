@@ -30,7 +30,7 @@ use gpui_kit::{
 
 use super::frames::{Frames, animated};
 use super::pre_wrap::PreWrapText;
-use super::{Colors, TranscriptView, a, h, icon, kb, step, text_px, tip};
+use super::{Colors, TranscriptView, a, h, icon, kb, key_scroll, step, text_px, tip};
 use crate::cards::{
     CallBody, CallCard, CallMain, CallStatus, Card, Chip, ChipMark, ChipTone, Details, EditorLink,
     FilePreviewCard, FilesLink, GoalCard, GoalState, JsonView, MdText, PULSE_SECS, PreBox, PreFold,
@@ -146,6 +146,7 @@ fn pre_scroll(
     b: PreBox,
     text: PreWrapText,
     selector: &'static str,
+    ring: impl Into<Ring>,
 ) -> ThinScroll {
     let d = d.max_h(px(b.max_h));
     let d = if b.wrap {
@@ -167,7 +168,10 @@ fn pre_scroll(
                 .child(text.no_wrap()),
         )
     };
-    thin_scroll(id, d).bar_selector(format!("{selector}-scrollbar"))
+    key_scroll(
+        thin_scroll(id, d).bar_selector(format!("{selector}-scrollbar")),
+        ring,
+    )
 }
 
 /// A section label (`text-[10px] uppercase tracking-wide text-muted`).
@@ -389,7 +393,14 @@ impl TranscriptView {
         let text = self
             .pre_wrap_text(&format!("pre:{}", p.key), &p.text)
             .with_highlights(highlights);
-        let scroll = pre_scroll(sid(format!("pre-{}", p.key)), scroll, b, text, selector);
+        let scroll = pre_scroll(
+            sid(format!("pre-{}", p.key)),
+            scroll,
+            b,
+            text,
+            selector,
+            c.accent,
+        );
         div()
             .flex()
             .flex_col()
@@ -529,6 +540,7 @@ impl TranscriptView {
                 b,
                 text,
                 "json-block",
+                c.accent,
             )
             .frame(|f| f.when(foldable, |f| f.mt(px(4.))));
             out = out
@@ -901,7 +913,7 @@ impl TranscriptView {
             // `max-h-96 overflow-y-auto scroll-thin` (:403).
             CallMain::Plan(md) => section()
                 .child(self.section_label(&format!("{key}/plan"), c, "plan"))
-                .child(
+                .child(key_scroll(
                     thin_scroll_y(
                         sid(format!("plan-preview:{}", md.key)),
                         text_px(div(), self.chat_text, self.reply_leading())
@@ -916,12 +928,13 @@ impl TranscriptView {
                             )),
                     )
                     .bar_selector("tool-call-plan-scrollbar"),
-                ),
+                    c.accent,
+                )),
             // ToolCall.tsx:413: the drafted report stays `text-sm
             // leading-6` at every chat size.
             CallMain::Feedback(md) => section()
                 .child(self.section_label(&format!("{key}/feedback"), c, "drafted report"))
-                .child(
+                .child(key_scroll(
                     thin_scroll_y(
                         sid(format!("feedback-draft:{}", md.key)),
                         text_px(div(), FEEDBACK_TEXT, FEEDBACK_LEADING)
@@ -945,7 +958,8 @@ impl TranscriptView {
                             ),
                     )
                     .bar_selector("tool-call-feedback-scrollbar"),
-                )
+                    c.accent,
+                ))
                 .child(
                     self.text_a11y(
                         &format!("{key}/feedback-note"),

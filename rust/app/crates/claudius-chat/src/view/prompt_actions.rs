@@ -31,7 +31,7 @@ use gpui_kit::{
 };
 
 use super::frames::Frames;
-use super::{Colors, RowAction, TranscriptView, a, h, icon, spinning_icon, step, tip};
+use super::{Colors, RowAction, TranscriptView, a, h, icon, key_scroll, spinning_icon, step, tip};
 use crate::message_actions::{
     self as acts, COPIED_MS, PREVIEW_NOTE, RewindPhase, RewindResult, UNKNOWN_NOTE,
 };
@@ -608,21 +608,27 @@ fn file_stat(r: &RewindResult, c: &Colors) -> Div {
                 // `title={f}`.
                 div()
                     .id(("restore-file", i))
+                    .when(i == 0, |d| {
+                        d.debug_selector(|| "restore-files-first".into())
+                    })
                     .truncate()
                     .tooltip(tip(f.clone()))
                     .child(f.clone())
             }));
-        thin_scroll_y("restore-files-list", body)
-            .frame(|f| {
-                f.debug_selector(|| "restore-files-list".into())
-                    .mb(px(12.))
-                    .rounded(px(4.))
-                    .border_1()
-                    .border_color(h(c.border))
-                    .bg(h(c.panel_2))
-                    .overflow_hidden()
-            })
-            .bar_selector("restore-files-list-scrollbar")
+        key_scroll(
+            thin_scroll_y("restore-files-list", body)
+                .frame(|f| {
+                    f.debug_selector(|| "restore-files-list".into())
+                        .mb(px(12.))
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(h(c.border))
+                        .bg(h(c.panel_2))
+                        .overflow_hidden()
+                })
+                .bar_selector("restore-files-list-scrollbar"),
+            c.accent,
+        )
     });
     div().child(stat).children(files)
 }

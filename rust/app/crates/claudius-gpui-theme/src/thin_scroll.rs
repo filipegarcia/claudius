@@ -39,10 +39,10 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Bounds, ContentMask, DefiniteLength, DispatchPhase, Div, ElementId, HitboxBehavior, Hsla,
-    InteractiveElement as _, IntoElement, IsZero as _, MouseMoveEvent, ParentElement as _, Pixels,
-    Point, RenderOnce, ScrollEvent, ScrollHandle, SharedString, Size,
-    StatefulInteractiveElement as _, Styled, Window, canvas, div, fill, point, px, size,
+    AnyElement, App, Bounds, ContentMask, DefiniteLength, DispatchPhase, Div, ElementId,
+    HitboxBehavior, Hsla, InteractiveElement as _, IntoElement, IsZero as _, MouseMoveEvent,
+    ParentElement as _, Pixels, Point, RenderOnce, ScrollEvent, ScrollHandle, SharedString, Size,
+    Stateful, StatefulInteractiveElement as _, Styled, Window, canvas, div, fill, point, px, size,
 };
 
 /// `.scroll-thin::-webkit-scrollbar { width: 8px }`.
@@ -50,6 +50,8 @@ pub const THIN_PX: f32 = 8.;
 
 /// `.scroll-thin::-webkit-scrollbar-thumb { border-radius: 4px }`.
 pub const THIN_RADIUS_PX: f32 = 4.;
+
+type ScrollerWrap = Box<dyn FnOnce(Stateful<Div>, &ScrollHandle) -> AnyElement>;
 
 /// A box that is `overflow-y-auto scroll-thin`: see [`thin_scroll_y`].
 #[derive(IntoElement)]
@@ -65,6 +67,9 @@ pub struct ThinScroll {
     /// The curve of the rounded container the thumbs are clipped to: its
     /// padding box's corner radius.
     clip_radius: Option<f32>,
+    /// Optional wrapper around the scrolling `Stateful<Div>` (after `.id`,
+    /// `.on_scroll`, `.overflow_*_scroll`, and `.track_scroll(&handle)`).
+    wrap_scroller: Option<ScrollerWrap>,
 }
 
 /// `body` as an `overflow-y-auto scroll-thin` box: it scrolls up and down
@@ -85,6 +90,7 @@ pub fn thin_scroll_y(id: impl Into<ElementId>, body: Div) -> ThinScroll {
         handle: None,
         sideways: false,
         clip_radius: None,
+        wrap_scroller: None,
     }
 }
 
@@ -155,6 +161,20 @@ impl ThinScroll {
     /// that is gpui-component's own quad, pixel for pixel.
     pub fn clip_to(mut self, radius: f32, border: f32) -> Self {
         self.clip_radius = Some((radius - border).max(0.));
+        self
+    }
+
+    /// Wraps the scrolling `Stateful<Div>` (after `.id`, `.on_scroll`,
+    /// `.overflow_*_scroll()`, and `.track_scroll(&handle)`) into the element
+    /// placed inside the frame. Lets downstream crates attach accessibility
+    /// wrappers (e.g. `claudius_a11y`'s `scroll_focus_into_view` +
+    /// `keyboard_scroll`) to the actual scrolling element without coupling
+    /// `claudius-gpui-theme` to `claudius-a11y`.
+    pub fn wrap_scroller(
+        mut self,
+        wrap: impl FnOnce(Stateful<Div>, &ScrollHandle) -> AnyElement + 'static,
+    ) -> Self {
+        self.wrap_scroller = Some(Box::new(wrap));
         self
     }
 }
@@ -683,9 +703,14 @@ impl RenderOnce for ThinScroll {
             true => body.overflow_scroll(),
             false => body.overflow_y_scroll(),
         };
+        let body = body.track_scroll(&handle);
+        let body = match self.wrap_scroller {
+            Some(wrap) => wrap(body, &handle),
+            None => body.into_any_element(),
+        };
         self.frame
             .relative()
-            .child(body.track_scroll(&handle))
+            .child(body)
             .children(bar)
             .children(bar_x)
             .children(corner)

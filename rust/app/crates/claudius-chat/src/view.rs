@@ -49,12 +49,12 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role as AxRole};
+use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role as AxRole};
 use claudius_client::{DisplayBlock, Role};
 use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::clamp::{Drawn, clamped_text, wrapped_text};
 use claudius_gpui_theme::tab_text::{TabText, TabTextLayout, tab_text};
-use claudius_gpui_theme::thin_scroll::{thin_scroll, thin_scroll_y};
+use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
 use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons, inner_radius};
 use claudius_theme::chat::ChatSize;
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -183,6 +183,18 @@ fn spinning_icon(
 
 fn text_px(d: Div, size: f32, line: f32) -> Div {
     d.text_size(px(size)).line_height(px(line))
+}
+
+/// Marks a [`ThinScroll`] as Chromium's keyboard-focusable scroller
+/// (`A11yExtra::keyboard_scroll`, U22k2d1c), sharing its `ScrollHandle`
+/// with [`claudius_a11y::FocusScroll::scroll_focus_into_view`].
+fn key_scroll(scroll: ThinScroll, ring: impl Into<Ring>) -> ThinScroll {
+    let ring = ring.into();
+    scroll.wrap_scroller(move |body, handle| {
+        body.scroll_focus_into_view(handle)
+            .keyboard_scroll(ring)
+            .into_any_element()
+    })
 }
 
 /// `formatMessageTime`'s `short` (and `shortWithSeconds`) in en-US with
@@ -2660,10 +2672,11 @@ impl TranscriptView {
                             ),
                         )
                     });
-                d.child(
+                d.child(key_scroll(
                     thin_scroll(SharedString::from(format!("bash-output-{uuid}-{n}")), body)
                         .bar_selector("bash-output-scrollbar"),
-                )
+                    c.accent,
+                ))
             })
             .into_any_element()
     }
@@ -3317,7 +3330,7 @@ impl TranscriptView {
                             .items_start()
                             .children(tools_el)
                             .child(summary_el);
-                        d.child(
+                        d.child(key_scroll(
                             thin_scroll(
                                 SharedString::from(format!("compact-body-{}", s.uuid)),
                                 body,
@@ -3332,7 +3345,8 @@ impl TranscriptView {
                                     .overflow_hidden()
                             })
                             .bar_selector("compact-summary-scrollbar"),
-                        )
+                            c.accent,
+                        ))
                     })
             }
             Pill::Reset {
@@ -3474,7 +3488,7 @@ impl TranscriptView {
                             .flex_col()
                             .items_start()
                             .child(body_el);
-                        d.child(
+                        d.child(key_scroll(
                             thin_scroll(
                                 SharedString::from(format!("reminder-body-{}", s.uuid)),
                                 text,
@@ -3490,7 +3504,8 @@ impl TranscriptView {
                                     .overflow_hidden()
                             })
                             .bar_selector("reminder-body-scrollbar"),
-                        )
+                            c.accent,
+                        ))
                     })
             }
             Pill::HookFailure {
@@ -3613,14 +3628,19 @@ impl TranscriptView {
                             .child(reason_text);
                         // Opened it is `max-h-60 overflow-auto scroll-thin`.
                         d.child(if open {
-                            thin_scroll_y(id, reason)
-                                .frame(|f| {
-                                    frame_style(f)
-                                        .debug_selector(|| "hook-failure-reason-expanded".into())
-                                        .overflow_hidden()
-                                })
-                                .bar_selector("hook-failure-reason-scrollbar")
-                                .into_any_element()
+                            key_scroll(
+                                thin_scroll_y(id, reason)
+                                    .frame(|f| {
+                                        frame_style(f)
+                                            .debug_selector(|| {
+                                                "hook-failure-reason-expanded".into()
+                                            })
+                                            .overflow_hidden()
+                                    })
+                                    .bar_selector("hook-failure-reason-scrollbar"),
+                                c.accent,
+                            )
+                            .into_any_element()
                         } else {
                             frame_style(reason)
                                 .debug_selector(|| "hook-failure-reason".into())

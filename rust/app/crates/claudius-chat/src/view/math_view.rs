@@ -451,7 +451,9 @@ impl MarkdownPlugin for BlockMath {
                             .mb(px(-below))
                             .pt(px(pad + above))
                             .pb(px(pad + below))
-                            .child(div().flex_none().mx_auto().child(el)),
+                            .child(div().flex_none().mx_auto().child(el))
+                            .a11y()
+                            .keyboard_scroll(cx.theme().ring),
                     )
                     // The probe sees the drawn node (U22c1).
                     .a11y()
