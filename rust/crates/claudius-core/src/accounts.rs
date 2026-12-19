@@ -51,11 +51,12 @@ pub const ACCOUNTS_DIR_ENV: &str = "CLAUDIUS_ACCOUNTS_DIR";
 pub const TOKEN_EXPIRY_WARNING_WINDOW_MS: f64 = 3.0 * 24.0 * 60.0 * 60.0 * 1000.0;
 
 /// The variables every profile's env starts without.
-pub const SCRUBBED_ENV: [&str; 10] = [
+pub const SCRUBBED_ENV: [&str; 11] = [
     "ANTHROPIC_API_KEY",
     "CLAUDE_CODE_OAUTH_TOKEN",
     "ANTHROPIC_AUTH_TOKEN",
     "CLAUDE_CONFIG_DIR",
+    "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
@@ -930,7 +931,10 @@ impl AccountsStore {
     /// `buildEnvForProfile` over `base` (TS `process.env`): [`SCRUBBED_ENV`]
     /// removed, then `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` or the
     /// Bedrock env ([`apply_bedrock_env`]), then `CLAUDE_CONFIG_DIR` at the
-    /// provisioned profile dir, then the account triple
+    /// provisioned profile dir and `CLAUDE_SECURESTORAGE_CONFIG_DIR` empty
+    /// (the CLI's default keychain item, where the MCP servers' OAuth tokens
+    /// from plain `claude` live, not one keyed on the profile dir), then the
+    /// account triple
     /// (`CLAUDE_CODE_ACCOUNT_UUID`, `…_USER_EMAIL`, `…_ORGANIZATION_UUID`)
     /// when all three are truthy.
     pub fn build_env_for_profile_from(
@@ -953,6 +957,7 @@ impl AccountsStore {
         }
         let dir = self.provision_profile_config_dir(profile)?;
         env.insert("CLAUDE_CONFIG_DIR".into(), dir);
+        env.insert("CLAUDE_SECURESTORAGE_CONFIG_DIR".into(), String::new());
         let triple = ["accountUuid", "emailAddress", "organizationUuid"].map(|k| profile.get(k));
         if triple.iter().all(|v| v.is_some_and(js::truthy)) {
             for (var, v) in [

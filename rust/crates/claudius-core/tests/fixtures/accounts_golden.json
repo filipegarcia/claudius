@@ -3583,7 +3583,7 @@
     {
      "op": "env",
      "added": 0,
-     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_05101b26313c4752\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W//acc/./x/../\",\"HOME\":\"$W/home\"},\"types\":{}}",
+     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_05101b26313c4752\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W//acc/./x/../\",\"HOME\":\"$W/home\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -3715,7 +3715,7 @@
     {
      "op": "env",
      "added": 0,
-     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_05101b26313c4752\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
+     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_05101b26313c4752\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -3761,7 +3761,7 @@
     {
      "op": "env",
      "added": 1,
-     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_4f5a65707b86919c\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_4f5a65707b86919c\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -4207,6 +4207,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -4226,7 +4227,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"https://parent.example.com\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"us\",\"ANTHROPIC_MODEL\":\"parent-model\",\"AWS_ACCESS_KEY_ID\":\"AKIAPARENT\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-parent-bearer\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_PROFILE\":\"parent-profile\",\"AWS_REGION\":\"us-west-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKE-parent-secret\",\"AWS_SESSION_TOKEN\":\"FAKE-parent-session\",\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CODE_USE_MANTLE\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oauth\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"https://parent.example.com\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"us\",\"ANTHROPIC_MODEL\":\"parent-model\",\"AWS_ACCESS_KEY_ID\":\"AKIAPARENT\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-parent-bearer\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_PROFILE\":\"parent-profile\",\"AWS_REGION\":\"us-west-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKE-parent-secret\",\"AWS_SESSION_TOKEN\":\"FAKE-parent-session\",\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CODE_USE_MANTLE\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oauth\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -4326,6 +4327,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -4345,7 +4347,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"https://parent.example.com\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"us\",\"ANTHROPIC_MODEL\":\"parent-model\",\"AWS_ACCESS_KEY_ID\":\"AKIAPARENT\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-parent-bearer\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_PROFILE\":\"parent-profile\",\"AWS_REGION\":\"us-west-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKE-parent-secret\",\"AWS_SESSION_TOKEN\":\"FAKE-parent-session\",\"CLAUDE_CODE_ACCOUNT_UUID\":\"u-2\",\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha-two\",\"CLAUDE_CODE_ORGANIZATION_UUID\":\"org-2\",\"CLAUDE_CODE_USER_EMAIL\":\"work@example.com\",\"CLAUDE_CODE_USE_MANTLE\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oauth2\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"https://parent.example.com\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"us\",\"ANTHROPIC_MODEL\":\"parent-model\",\"AWS_ACCESS_KEY_ID\":\"AKIAPARENT\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-parent-bearer\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_PROFILE\":\"parent-profile\",\"AWS_REGION\":\"us-west-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKE-parent-secret\",\"AWS_SESSION_TOKEN\":\"FAKE-parent-session\",\"CLAUDE_CODE_ACCOUNT_UUID\":\"u-2\",\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha-two\",\"CLAUDE_CODE_ORGANIZATION_UUID\":\"org-2\",\"CLAUDE_CODE_USER_EMAIL\":\"work@example.com\",\"CLAUDE_CODE_USE_MANTLE\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oauth2\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -4474,6 +4476,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -4493,7 +4496,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"https://parent.example.com\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"us\",\"ANTHROPIC_MODEL\":\"parent-model\",\"AWS_ACCESS_KEY_ID\":\"AKIAPARENT\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-parent-bearer\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_PROFILE\":\"parent-profile\",\"AWS_REGION\":\"us-west-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKE-parent-secret\",\"AWS_SESSION_TOKEN\":\"FAKE-parent-session\",\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CODE_USE_MANTLE\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_partial\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"https://parent.example.com\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"us\",\"ANTHROPIC_MODEL\":\"parent-model\",\"AWS_ACCESS_KEY_ID\":\"AKIAPARENT\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-parent-bearer\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_PROFILE\":\"parent-profile\",\"AWS_REGION\":\"us-west-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKE-parent-secret\",\"AWS_SESSION_TOKEN\":\"FAKE-parent-session\",\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CODE_USE_MANTLE\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_partial\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -4651,6 +4654,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -4670,7 +4674,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"https://parent.example.com\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"us\",\"ANTHROPIC_MODEL\":\"parent-model\",\"AWS_ACCESS_KEY_ID\":\"AKIAPARENT\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-parent-bearer\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_PROFILE\":\"parent-profile\",\"AWS_REGION\":\"us-west-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKE-parent-secret\",\"AWS_SESSION_TOKEN\":\"FAKE-parent-session\",\"CLAUDE_CODE_ACCOUNT_UUID\":\"5\",\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CODE_ORGANIZATION_UUID\":\"[object Object]\",\"CLAUDE_CODE_USER_EMAIL\":\"e\",\"CLAUDE_CODE_USE_MANTLE\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oddtriple\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{\"CLAUDE_CODE_ACCOUNT_UUID\":\"number\",\"CLAUDE_CODE_ORGANIZATION_UUID\":\"object\",\"CLAUDE_CODE_USER_EMAIL\":\"object\"}}",
+     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"https://parent.example.com\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"us\",\"ANTHROPIC_MODEL\":\"parent-model\",\"AWS_ACCESS_KEY_ID\":\"AKIAPARENT\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-parent-bearer\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_PROFILE\":\"parent-profile\",\"AWS_REGION\":\"us-west-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKE-parent-secret\",\"AWS_SESSION_TOKEN\":\"FAKE-parent-session\",\"CLAUDE_CODE_ACCOUNT_UUID\":\"5\",\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CODE_ORGANIZATION_UUID\":\"[object Object]\",\"CLAUDE_CODE_USER_EMAIL\":\"e\",\"CLAUDE_CODE_USE_MANTLE\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oddtriple\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{\"CLAUDE_CODE_ACCOUNT_UUID\":\"number\",\"CLAUDE_CODE_ORGANIZATION_UUID\":\"object\",\"CLAUDE_CODE_USER_EMAIL\":\"object\"}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -4857,6 +4861,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -4876,7 +4881,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"https://parent.example.com\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"us\",\"ANTHROPIC_MODEL\":\"parent-model\",\"AWS_ACCESS_KEY_ID\":\"AKIAPARENT\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-parent-bearer\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_PROFILE\":\"parent-profile\",\"AWS_REGION\":\"us-west-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKE-parent-secret\",\"AWS_SESSION_TOKEN\":\"FAKE-parent-session\",\"CLAUDE_CODE_USE_MANTLE\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_api\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"https://parent.example.com\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"us\",\"ANTHROPIC_MODEL\":\"parent-model\",\"AWS_ACCESS_KEY_ID\":\"AKIAPARENT\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-parent-bearer\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_PROFILE\":\"parent-profile\",\"AWS_REGION\":\"us-west-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKE-parent-secret\",\"AWS_SESSION_TOKEN\":\"FAKE-parent-session\",\"CLAUDE_CODE_USE_MANTLE\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_api\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -5087,6 +5092,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -5106,7 +5112,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"AWS_PROFILE\":\"work-sso\",\"AWS_REGION\":\"us-east-1\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_bp\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"AWS_PROFILE\":\"work-sso\",\"AWS_REGION\":\"us-east-1\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_bp\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -5341,6 +5347,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -5360,7 +5367,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"https://bedrock.example.com\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"eu\",\"ANTHROPIC_MODEL\":\"eu.anthropic.claude-sonnet-4-6\",\"AWS_ACCESS_KEY_ID\":\"AKIAFAKE0000WXYZ\",\"AWS_REGION\":\"eu-central-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKEsecretAccessKey0003xyz\",\"AWS_SESSION_TOKEN\":\"FAKE-session-token-0005\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_bk\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"https://bedrock.example.com\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"eu\",\"ANTHROPIC_MODEL\":\"eu.anthropic.claude-sonnet-4-6\",\"AWS_ACCESS_KEY_ID\":\"AKIAFAKE0000WXYZ\",\"AWS_REGION\":\"eu-central-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKEsecretAccessKey0003xyz\",\"AWS_SESSION_TOKEN\":\"FAKE-session-token-0005\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_bk\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -5619,6 +5626,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -5638,7 +5646,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"AWS_ACCESS_KEY_ID\":\"AKIAFAKE\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_REGION\":\"us-west-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKEsecretAccessKey0003xyz\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_bk2\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"AWS_ACCESS_KEY_ID\":\"AKIAFAKE\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_REGION\":\"us-west-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKEsecretAccessKey0003xyz\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_bk2\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -5921,6 +5929,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -5940,7 +5949,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-bedrock-api-key-0004\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_REGION\":\"us-west-1\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_bb\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-bedrock-api-key-0004\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_REGION\":\"us-west-1\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_bb\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -6247,6 +6256,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -6266,7 +6276,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"AWS_ACCESS_KEY_ID\":\"AKIAPARENT\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-parent-bearer\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_PROFILE\":\"parent-profile\",\"AWS_REGION\":\"us-west-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKE-parent-secret\",\"AWS_SESSION_TOKEN\":\"FAKE-parent-session\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_ba\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"AWS_ACCESS_KEY_ID\":\"AKIAPARENT\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-parent-bearer\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_PROFILE\":\"parent-profile\",\"AWS_REGION\":\"us-west-1\",\"AWS_SECRET_ACCESS_KEY\":\"FAKE-parent-secret\",\"AWS_SESSION_TOKEN\":\"FAKE-parent-session\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_ba\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -6597,6 +6607,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -6616,7 +6627,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"http://gw\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"global\",\"ANTHROPIC_MODEL\":\"m\",\"AWS_ACCESS_KEY_ID\":\"AKIAPARENT\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-parent-bearer\",\"AWS_PROFILE\":\"parent-profile\",\"AWS_REGION\":\"eu-west-3\",\"AWS_SECRET_ACCESS_KEY\":\"FAKE-parent-secret\",\"AWS_SESSION_TOKEN\":\"FAKE-parent-session\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_ba2\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"http://gw\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"global\",\"ANTHROPIC_MODEL\":\"m\",\"AWS_ACCESS_KEY_ID\":\"AKIAPARENT\",\"AWS_BEARER_TOKEN_BEDROCK\":\"FAKE-parent-bearer\",\"AWS_PROFILE\":\"parent-profile\",\"AWS_REGION\":\"eu-west-3\",\"AWS_SECRET_ACCESS_KEY\":\"FAKE-parent-secret\",\"AWS_SESSION_TOKEN\":\"FAKE-parent-session\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_ba2\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -6971,6 +6982,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -6990,7 +7002,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"true\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"1,2\",\"ANTHROPIC_MODEL\":\"[object Object]\",\"AWS_ACCESS_KEY_ID\":\"null\",\"AWS_REGION\":\"5\",\"AWS_SECRET_ACCESS_KEY\":\"FAKEsecretAccessKey0003xyz\",\"AWS_SESSION_TOKEN\":\"\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_odd\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{\"ANTHROPIC_BEDROCK_BASE_URL\":\"boolean\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"object\",\"ANTHROPIC_MODEL\":\"object\",\"AWS_ACCESS_KEY_ID\":\"object\",\"AWS_REGION\":\"number\",\"AWS_SESSION_TOKEN\":\"object\"}}",
+     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"ANTHROPIC_BEDROCK_BASE_URL\":\"true\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"1,2\",\"ANTHROPIC_MODEL\":\"[object Object]\",\"AWS_ACCESS_KEY_ID\":\"null\",\"AWS_REGION\":\"5\",\"AWS_SECRET_ACCESS_KEY\":\"FAKEsecretAccessKey0003xyz\",\"AWS_SESSION_TOKEN\":\"\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_odd\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{\"ANTHROPIC_BEDROCK_BASE_URL\":\"boolean\",\"ANTHROPIC_BEDROCK_REGION_PREFIX\":\"object\",\"ANTHROPIC_MODEL\":\"object\",\"AWS_ACCESS_KEY_ID\":\"object\",\"AWS_REGION\":\"number\",\"AWS_SESSION_TOKEN\":\"object\"}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -7369,6 +7381,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -7388,7 +7401,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_PROFILE\":\"7\",\"AWS_REGION\":\"us-west-1\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_noprof\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{\"AWS_PROFILE\":\"number\"}}",
+     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_PROFILE\":\"7\",\"AWS_REGION\":\"us-west-1\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_noprof\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{\"AWS_PROFILE\":\"number\"}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -7791,6 +7804,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -7810,7 +7824,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_REGION\":\"us-west-1\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_noprof2\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{\"AWS_PROFILE\":\"undefined\"}}",
+     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"AWS_DEFAULT_REGION\":\"us-west-1\",\"AWS_REGION\":\"us-west-1\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_noprof2\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{\"AWS_PROFILE\":\"undefined\"}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -8237,6 +8251,7 @@
       "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-FAKE-parent",
       "ANTHROPIC_AUTH_TOKEN": "FAKE-parent-auth",
       "CLAUDE_CONFIG_DIR": "/parent/config",
+      "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/parent/securestorage",
       "CLAUDE_CODE_USE_BEDROCK": "1",
       "CLAUDE_CODE_USE_VERTEX": "1",
       "CLAUDE_CODE_USE_FOUNDRY": "1",
@@ -8256,7 +8271,7 @@
       "ANTHROPIC_BEDROCK_BASE_URL": "https://parent.example.com",
       "ANTHROPIC_BASE_URL": "https://kept.example.com"
      },
-     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"AWS_REGION\":\"r-1\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_weird\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_BASE_URL\":\"https://kept.example.com\",\"AWS_REGION\":\"r-1\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_weird\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"FOO\":\"bar\",\"HOME\":\"$W/home\",\"PATH\":\"/usr/bin:/bin\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -8701,7 +8716,7 @@
      "op": "env",
      "id": "acc_api",
      "env": {},
-     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_api\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}"
+     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_api\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}"
     },
     {
      "op": "env",
@@ -8710,7 +8725,7 @@
       "AWS_PROFILE": "kept",
       "AWS_DEFAULT_REGION": "kept"
      },
-     "out": "{\"vars\":{\"AWS_DEFAULT_REGION\":\"kept\",\"AWS_PROFILE\":\"kept\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_ba\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}"
+     "out": "{\"vars\":{\"AWS_DEFAULT_REGION\":\"kept\",\"AWS_PROFILE\":\"kept\",\"CLAUDE_CODE_USE_BEDROCK\":\"1\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_ba\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}"
     }
    ]
   },
@@ -8867,7 +8882,7 @@
     {
      "op": "env",
      "id": "acc_oauth",
-     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oauth\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
+     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oauth\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -8974,12 +8989,12 @@
     {
      "op": "env",
      "id": "acc_oauth",
-     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oauth\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}"
+     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oauth\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}"
     },
     {
      "op": "env",
      "id": "acc_api",
-     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_api\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_api\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -9122,7 +9137,7 @@
     {
      "op": "env",
      "id": "acc_oauth",
-     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oauth\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
+     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oauth\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -9151,7 +9166,7 @@
     {
      "op": "env",
      "id": "acc_api",
-     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_api\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_api\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -9221,7 +9236,7 @@
     {
      "op": "env",
      "id": "acc_oauth",
-     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oauth\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
+     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oauth\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -9320,7 +9335,7 @@
     {
      "op": "env",
      "id": "acc_api",
-     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_api\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}"
+     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_api\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}"
     }
    ]
   },
@@ -9393,7 +9408,7 @@
     {
      "op": "env",
      "id": "team/alpha",
-     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/team/alpha\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
+     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/team/alpha\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -9426,7 +9441,7 @@
     {
      "op": "env",
      "id": "x/../acc_api",
-     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_api\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_api\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -9502,7 +9517,7 @@
     {
      "op": "env",
      "id": "acc_oauth",
-     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/home/.claude/.claudius/profiles/acc_oauth\",\"HOME\":\"$W/home\"},\"types\":{}}",
+     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/home/.claude/.claudius/profiles/acc_oauth\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"HOME\":\"$W/home\"},\"types\":{}}",
      "tree": {
       "home": {
        "t": "d",
@@ -9627,7 +9642,7 @@
     {
      "op": "env",
      "id": "acc_oauth",
-     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oauth\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home/\"},\"types\":{}}",
+     "out": "{\"vars\":{\"CLAUDE_CODE_OAUTH_TOKEN\":\"sk-ant-oat01-FAKE-0001-alpha\",\"CLAUDE_CONFIG_DIR\":\"$W/acc/profiles/acc_oauth\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home/\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",
@@ -9714,7 +9729,7 @@
     {
      "op": "env",
      "id": "..",
-     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"CLAUDE_CONFIG_DIR\":\"$W/acc\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
+     "out": "{\"vars\":{\"ANTHROPIC_API_KEY\":\"sk-ant-api03-FAKE-0002-beta\",\"CLAUDE_CONFIG_DIR\":\"$W/acc\",\"CLAUDE_SECURESTORAGE_CONFIG_DIR\":\"\",\"CLAUDIUS_ACCOUNTS_DIR\":\"$W/acc\",\"HOME\":\"$W/home\"},\"types\":{}}",
      "tree": {
       "acc": {
        "t": "d",

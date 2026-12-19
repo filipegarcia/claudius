@@ -194,6 +194,15 @@ function realClaudeDir(): string {
  * MCP servers, projects, history, …) are mirrored via symlinks so
  * the session still sees the user's real customizations.
  *
+ * The CLI's secure storage (keychain item + `.credentials.json`) also
+ * holds the MCP servers' OAuth tokens (`mcpOAuth`). A per-profile
+ * secure store would hide every token the user got by authenticating
+ * an MCP server in plain `claude`, and the server would show
+ * `needs-auth`. So `buildEnvForProfile` points the secure store back
+ * at the default one (`CLAUDE_SECURESTORAGE_CONFIG_DIR=""`, see there).
+ * A CLI that honours that var never reads the file written below. It
+ * stays as the fallback for a CLI that doesn't.
+ *
  * Idempotent: safe to call on every session start. The
  * `.credentials.json` write is atomic (tmp + rename) so a concurrent
  * spawn can't read a half-written file.
@@ -604,6 +613,8 @@ export async function buildEnvForProfile(
     // CLAUDE_CONFIG_DIR is set fresh below — scrub a stray parent-
     // shell value so it can't shadow our per-profile dir.
     "CLAUDE_CONFIG_DIR",
+    // Set fresh below too (see there).
+    "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
@@ -636,6 +647,21 @@ export async function buildEnvForProfile(
   // get the same mirror — no credentials file, but the per-profile
   // dir keeps memory/settings isolation consistent across kinds.)
   env.CLAUDE_CONFIG_DIR = await provisionProfileConfigDir(profile);
+  // Secure storage back at the default store. With `CLAUDE_CONFIG_DIR`
+  // set, the CLI otherwise reads and writes the keychain item
+  // `Claude Code-credentials-<sha256(config dir)[:8]>`, and that item also
+  // holds the MCP servers' OAuth tokens (`mcpOAuth`). So an MCP server the
+  // user authenticated in plain `claude` (default item
+  // `Claude Code-credentials`) showed `needs-auth` here, and a token got
+  // here was invisible to plain `claude`. The empty value selects the
+  // default item and `~/.claude/.credentials.json`, so both share one copy
+  // and a rotated refresh token can't leave a stale copy behind.
+  //
+  // The profile still bills: the CLI takes `CLAUDE_CODE_OAUTH_TOKEN` /
+  // `ANTHROPIC_API_KEY` from env before any stored login. Checked against
+  // the bundled CLI: an invalid profile token gets a 401 instead of falling
+  // back to the default item's claude.ai login.
+  env.CLAUDE_SECURESTORAGE_CONFIG_DIR = "";
   // Inject the account-info env vars when we have the full triple. The
   // SDK's `populateOAuthAccountInfoIfNeeded` short-circuits to these
   // when all three are set (see

@@ -948,6 +948,7 @@ const PARENT = {
   CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-FAKE-parent",
   ANTHROPIC_AUTH_TOKEN: "FAKE-parent-auth",
   CLAUDE_CONFIG_DIR: "/parent/config",
+  CLAUDE_SECURESTORAGE_CONFIG_DIR: "/parent/securestorage",
   CLAUDE_CODE_USE_BEDROCK: "1",
   CLAUDE_CODE_USE_VERTEX: "1",
   CLAUDE_CODE_USE_FOUNDRY: "1",

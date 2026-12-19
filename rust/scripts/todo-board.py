@@ -10,14 +10,21 @@ Usage:
   python3 rust/scripts/todo-board.py                 # writes rust/TODO-BOARD.html
   python3 rust/scripts/todo-board.py --watch         # rebuild whenever TODO.md changes
   python3 rust/scripts/todo-board.py --input X --output Y
+  python3 rust/scripts/todo-board.py --no-scan       # skip reading the session logs
+
+The board also shows progress over time (one snapshot per commit of TODO.md, read from git)
+and a timeline of when agents were running and when todos were finished. Agent activity is
+read from the local Claude Code session logs and kept in TODO-BOARD-activity.json.
 """
 
 import argparse
 import html
+import json
+import os
 import re
 import subprocess
 import time
-from datetime import date
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 RUST_DIR = Path(__file__).resolve().parent.parent
@@ -134,25 +141,30 @@ def parse(markdown):
 
 
 def git_history(src):
-    """Per item id: the date it first went into progress and the date it last became finished.
+    """Read every commit of the TODO file, oldest first.
 
-    Reads every commit of the TODO file, oldest first, and uses the commit date. Items that
-    only exist in uncommitted edits have no entry. Returns {} outside a git checkout.
+    Returns (info, snapshots). info maps an item id to the date it first went into progress
+    and the date and time it last became finished. snapshots holds one entry per commit:
+    {"at": datetime, "counts": {...}}, the board's totals at that commit. Items that only
+    exist in uncommitted edits have no entry. Returns ({}, []) outside a git checkout.
     """
     cwd = str(src.parent)
     try:
         log = subprocess.run(
-            ["git", "-C", cwd, "log", "--reverse", "--format=%H %cs", "--", src.name],
+            ["git", "-C", cwd, "log", "--reverse", "--format=%H %cI", "--", src.name],
             capture_output=True, text=True, check=True,
         ).stdout
     except (OSError, subprocess.CalledProcessError):
-        return {}
+        return {}, []
 
     info = {}
+    snapshots = []
     for idx, line in enumerate(log.splitlines()):
         if not line.strip():
             continue
-        sha, day = line.split()
+        sha, stamp = line.split()
+        at = datetime.fromisoformat(stamp).astimezone()
+        day = stamp[:10]
         # The oldest commit is the file's first snapshot: whatever it shows was already
         # in that state before git tracked it, so it gives no start or finish date.
         baseline = idx == 0
@@ -164,12 +176,17 @@ def git_history(src):
         except subprocess.CalledProcessError:
             continue
         seen = {}
+        items = []
         for sec in parse(text):
             for it in sec["items"]:
+                items.append(it)
                 if it["id"]:
                     seen.setdefault(it["id"], it["status"])
+        snapshots.append({"at": at, "counts": count(items)})
         for iid, status in seen.items():
-            rec = info.setdefault(iid, {"started": "", "finished": "", "_status": "", "_pre": False})
+            rec = info.setdefault(
+                iid, {"started": "", "finished": "", "finished_at": None, "_status": "", "_pre": False}
+            )
             if baseline:
                 # Progress that began before git tracked the file has no start date.
                 rec["_status"] = status
@@ -179,10 +196,320 @@ def git_history(src):
                 rec["started"] = day
             if status == "finished" and rec["_status"] != "finished":
                 rec["finished"] = day
+                rec["finished_at"] = at
             if status != "finished":
                 rec["finished"] = ""
+                rec["finished_at"] = None
             rec["_status"] = status
-    return info
+    return info, snapshots
+
+
+# ---- agent activity -------------------------------------------------------------------
+#
+# "When was an agent running" comes from the Claude Code session logs of this checkout.
+# Those logs are local and get cleaned up after a while, so what is read from them is kept
+# in a small file next to the board (TODO-BOARD-activity.json) and only ever added to.
+
+STORE_GAP = timedelta(minutes=5)  # log lines this close together are stored as one stretch
+RUN_GAP = timedelta(minutes=15)  # a pause this short still counts as "running" on the timeline
+STAMP_RE = re.compile(rb'"timestamp":"(\d{4}-\d\d-\d\dT\d\d:\d\d):\d\d[^"]*Z"')
+BRANCH_RE = re.compile(rb'"gitBranch":"([^"]*)"')
+CWD_RE = re.compile(rb'"cwd":"([^"]*)"')
+STAMP_FMT = "%Y-%m-%dT%H:%M"
+
+
+def merge_spans(spans, gap):
+    """Merge [start, end] datetime pairs that overlap or sit within `gap` of each other."""
+    out = []
+    for start, end in sorted(spans):
+        if out and start - out[-1][1] <= gap:
+            if end > out[-1][1]:
+                out[-1][1] = end
+        else:
+            out.append([start, end])
+    return out
+
+
+def session_log_dirs():
+    """The session-log folders of this checkout (and of clones under rust/)."""
+    repo = RUST_DIR.parent
+    encoded = re.sub(r"[^A-Za-z0-9]", "-", str(repo))
+    roots = [Path.home() / ".claude" / "projects"]
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        roots.append(Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects")
+    found = {}
+    for root in roots:
+        for d in [root / encoded, *root.glob(encoded + "-rust-*")]:
+            if d.is_dir():
+                found[d.resolve()] = True
+    return list(found)
+
+
+def scan_session_logs(since):
+    """Minutes with agent activity on the port, per session id, from logs changed after `since`.
+
+    A log line counts when it was written on a rust-port branch or from a folder under rust/.
+    Sub-agent logs count toward the session that started them.
+    """
+    rust_prefix = str(RUST_DIR).encode()
+    minutes = {}
+    for d in session_log_dirs():
+        for f in [*d.glob("*.jsonl"), *d.glob("*/subagents/*.jsonl")]:
+            try:
+                if f.stat().st_mtime < since:
+                    continue
+                sid = f.relative_to(d).parts[0].removesuffix(".jsonl")
+                with open(f, "rb") as fh:
+                    for line in fh:
+                        # The fields sit at either end of a line; lines can be megabytes long.
+                        head, tail = line[:4000], line[-4000:] if len(line) > 4000 else b""
+                        m = STAMP_RE.search(head) or STAMP_RE.search(tail)
+                        if not m:
+                            continue
+                        b = BRANCH_RE.search(head) or BRANCH_RE.search(tail)
+                        w = CWD_RE.search(head) or CWD_RE.search(tail)
+                        if (b and b"rust-port" in b.group(1)) or (w and w.group(1).startswith(rust_prefix)):
+                            minutes.setdefault(sid, set()).add(m.group(1).decode())
+            except OSError:
+                continue
+    return minutes
+
+
+def load_activity(path, scan):
+    """Return the stored activity as {session id: [[start, end], ...]} (aware datetimes, UTC).
+
+    With `scan`, first read the session logs changed since the last scan, add what they show
+    and write the file back. Stored stretches are never dropped, so the history outlives the logs.
+    """
+    data = {"sessions": {}}
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+
+    def stamp(s):
+        return datetime.strptime(s, STAMP_FMT).replace(tzinfo=timezone.utc)
+
+    sessions = {
+        sid: [[stamp(a), stamp(b)] for a, b in spans]
+        for sid, spans in data.get("sessions", {}).items()
+    }
+    if scan:
+        started = time.time()
+        since = 0
+        if data.get("scanned"):
+            since = stamp(data["scanned"]).timestamp() - 120
+        for sid, mins in scan_session_logs(since).items():
+            new = [[stamp(m), stamp(m) + timedelta(minutes=1)] for m in mins]
+            sessions[sid] = merge_spans(sessions.get(sid, []) + new, STORE_GAP)
+        out = {
+            "note": "Written by rust/scripts/todo-board.py. When agents were working on the port, "
+            "read from the local Claude Code session logs (UTC, to the minute). Only added to, "
+            "because the logs themselves are cleaned up after a while.",
+            "scanned": datetime.fromtimestamp(started, timezone.utc).strftime(STAMP_FMT),
+            "sessions": {
+                sid: [[a.strftime(STAMP_FMT), b.strftime(STAMP_FMT)] for a, b in spans]
+                for sid, spans in sorted(sessions.items(), key=lambda kv: kv[1][0][0])
+            },
+        }
+        text = json.dumps(out, indent=0, separators=(",", ":")).replace('[\n"', '["').replace('",\n"', '","').replace('"\n]', '"]')
+        if not path.exists() or out["sessions"] != data.get("sessions"):
+            path.write_text(text + "\n", encoding="utf-8")
+    return sessions
+
+
+def finish_events(sections, history, uncommitted_at):
+    """One entry per finished item that has a time: {"at", "id", "title", "uncommitted"}."""
+    events = []
+    for sec in sections:
+        for it in sec["items"]:
+            if it["status"] != "finished" or not it["id"]:
+                continue
+            h = history.get(it["id"])
+            if h and h.get("finished_at"):
+                events.append({"at": h["finished_at"], "id": it["id"], "title": it["title"], "uncommitted": False})
+            elif not h or h.get("_status") != "finished":
+                # Marked finished in the working tree only: the file's save time is the best guess.
+                events.append({"at": uncommitted_at, "id": it["id"], "title": it["title"], "uncommitted": True})
+    return sorted(events, key=lambda e: e["at"])
+
+
+def fmt_duration(delta):
+    minutes = int(delta.total_seconds() // 60)
+    return f"{minutes // 60}h {minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m"
+
+
+def render_progress(snapshots):
+    """A step line of "finished %" over time, one point per commit of the TODO file."""
+    if len(snapshots) < 2:
+        return ""
+    W, H, L, R, T, B = 1000, 240, 44, 56, 14, 28
+    t0, t1 = snapshots[0]["at"].timestamp(), snapshots[-1]["at"].timestamp()
+    values = [percent_exact(s["counts"]) for s in snapshots]
+    lo = max(0, int(min(values) // 10) * 10)
+    hi = min(100, int(-(-max(values) // 10)) * 10)
+    if hi == lo:
+        hi = lo + 10
+
+    def x(ts):
+        return L + (W - L - R) * (ts - t0) / ((t1 - t0) or 1)
+
+    def y(v):
+        return T + (H - T - B) * (1 - (v - lo) / (hi - lo))
+
+    grid = []
+    for v in range(lo, hi + 1, 10 if hi - lo > 20 else 5):
+        grid.append(
+            f'<line class="grid" x1="{L}" x2="{W - R}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
+            f'<text class="axis" x="{L - 8}" y="{y(v) + 4:.1f}" text-anchor="end">{v}%</text>'
+        )
+    # One date label a week, on Mondays.
+    day = snapshots[0]["at"].replace(hour=0, minute=0, second=0, microsecond=0)
+    while day.timestamp() <= t1:
+        if day.weekday() == 0 and day.timestamp() >= t0:
+            grid.append(
+                f'<line class="tick" x1="{x(day.timestamp()):.1f}" x2="{x(day.timestamp()):.1f}" y1="{H - B}" y2="{H - B + 4}"/>'
+                f'<text class="axis" x="{x(day.timestamp()):.1f}" y="{H - 8}" text-anchor="middle">{day.strftime("%-d %b")}</text>'
+            )
+        day += timedelta(days=1)
+        day = day.replace(hour=0)
+
+    path = []
+    for i, s in enumerate(snapshots):
+        px, py = x(s["at"].timestamp()), y(values[i])
+        path.append(f"M{px:.1f},{py:.1f}" if i == 0 else f"H{px:.1f}V{py:.1f}")
+    last_x, last_y = x(t1), y(values[-1])
+    points = [
+        {
+            "x": round(x(s["at"].timestamp()), 1),
+            "y": round(y(values[i]), 1),
+            "t": s["at"].strftime("%a %-d %b %H:%M") + (" (not committed yet)" if s.get("uncommitted") else ""),
+            "p": f"{values[i]:.1f}",
+            "f": s["counts"]["finished"],
+            "a": s["counts"]["total"] - s["counts"]["wont-do"],
+        }
+        for i, s in enumerate(snapshots)
+    ]
+    return f"""<section class="panel" id="progress">
+<h2>Progress over time</h2>
+<p class="sub">Finished % at each commit of the todo file ({len(snapshots)} snapshots). It can dip when new todos are added.</p>
+<div class="chart"><svg viewBox="0 0 {W} {H}" role="img" aria-label="Finished percent over time, now {values[-1]:.1f}%">
+{"".join(grid)}
+<path class="line" d="{"".join(path)}"/>
+<line class="cross" id="cross" y1="{T}" y2="{H - B}" style="display:none"/>
+<circle class="dot" id="cross-dot" r="4.5" style="display:none"/>
+<circle class="dot" cx="{last_x:.1f}" cy="{last_y:.1f}" r="4.5"/>
+<text class="end" x="{last_x + 8:.1f}" y="{last_y + 4:.1f}">{values[-1]:.1f}%</text>
+<rect id="chart-hit" x="{L}" y="{T}" width="{W - L - R}" height="{H - T - B}" fill="transparent"/>
+</svg></div>
+<script type="application/json" id="chart-points">{json.dumps(points, separators=(",", ":"))}</script>
+</section>"""
+
+
+def render_timeline(snapshots, sessions, events, now):
+    """One row per day: when an agent was running, when todos were finished, where the day ended."""
+    tz = now.tzinfo
+    runs = merge_spans([s for spans in sessions.values() for s in spans], RUN_GAP)
+    runs = [[a.astimezone(tz), min(b.astimezone(tz), now)] for a, b in runs]
+
+    days = {}
+
+    def row(d):
+        return days.setdefault(d, {"runs": [], "events": [], "active": timedelta()})
+
+    for a, b in runs:
+        while a < b:
+            midnight = (a + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            end = min(b, midnight)
+            r = row(a.date())
+            r["runs"].append((a, end))
+            r["active"] += end - a
+            a = end
+    for e in events:
+        row(e["at"].date())["events"].append(e)
+    for s in snapshots:
+        row(s["at"].date())
+    if not days:
+        return ""
+
+    def frac(t):
+        return (t.hour * 3600 + t.minute * 60 + t.second) / 864.0
+
+    rows = []
+    prev_finished = None
+    snap_i = 0
+    last = None
+    total_active = timedelta()
+    for d in sorted(days):
+        r = days[d]
+        while snap_i < len(snapshots) and snapshots[snap_i]["at"].date() <= d:
+            last = snapshots[snap_i]
+            snap_i += 1
+        marks = []
+        for a, b in r["runs"]:
+            left, width = frac(a), max((b - a).total_seconds() / 864.0, 0.15)
+            tip = f"Agent running {a:%H:%M}–{'24:00' if b.date() != a.date() else format(b, '%H:%M')} · {fmt_duration(b - a)}"
+            marks.append(f'<span class="tl-run" style="left:{left:.2f}%;width:{width:.2f}%" data-tip="{esc(tip)}"></span>')
+        # Finishes within half an hour share one marker, so the markers stay readable.
+        groups = []
+        for e in r["events"]:
+            if groups and e["at"] - groups[-1][0]["at"] <= timedelta(minutes=30):
+                groups[-1].append(e)
+            else:
+                groups.append([e])
+        for g in groups:
+            first, lastev = g[0]["at"], g[-1]["at"]
+            when = f"{first:%H:%M}" if first.strftime("%H:%M") == lastev.strftime("%H:%M") else f"{first:%H:%M}–{lastev:%H:%M}"
+            shown = [f"{e['id']} {e['title']}" for e in g[:12]]
+            if len(g) > 12:
+                shown.append(f"… and {len(g) - 12} more")
+            pending = " (not committed yet)" if any(e["uncommitted"] for e in g) else ""
+            tip = f"{len(g)} finished · {when}{pending}\n" + "\n".join(shown)
+            cls = "tl-done tl-open" if pending else "tl-done"
+            marks.append(
+                f'<span class="{cls}" style="left:{frac(first):.2f}%" data-tip="{esc(tip)}">{len(g)}</span>'
+            )
+        total_active += r["active"]
+        snap = ""
+        if last:
+            c = last["counts"]
+            delta = "" if prev_finished is None else f' <small>{c["finished"] - prev_finished:+d}</small>'
+            snap = f'{percent_exact(c):.1f}% <small>{c["finished"]}/{c["total"] - c["wont-do"]}</small>'
+            snap_delta = delta
+            prev_finished = c["finished"]
+        else:
+            snap_delta = ""
+        active = fmt_duration(r["active"]) if r["active"] else "–"
+        rows.append(
+            f'<div class="tl-row" role="row"><div class="tl-day" role="cell">{d:%a %-d %b}</div>'
+            f'<div class="tl-track" role="cell">{"".join(marks)}</div>'
+            f'<div class="tl-num" role="cell">{active}</div>'
+            f'<div class="tl-num" role="cell">{len(r["events"]) or "–"}</div>'
+            f'<div class="tl-num" role="cell">{snap}</div>'
+            f'<div class="tl-num" role="cell">{snap_delta}</div></div>'
+        )
+    hours = "".join(f'<span style="left:{h / 24 * 100:.2f}%">{h:02d}</span>' for h in range(0, 25, 3))
+    first_log = min((spans[0][0] for spans in sessions.values() if spans), default=None)
+    log_note = (
+        f" Session logs go back to {first_log.astimezone(tz):%-d %b}; a day with finished todos but no band means its logs were not on this machine."
+        if first_log
+        else " No session logs were found, so only the finished todos are shown."
+    )
+    return f"""<section class="panel" id="timeline">
+<h2>Timeline</h2>
+<p class="sub">One row per day, {now.strftime("%Z")} time. Total agent time {fmt_duration(total_active)}.{log_note}</p>
+<div class="legend"><span><i class="k-run"></i>Agent running (pauses under {int(RUN_GAP.total_seconds() // 60)} min bridged)</span>
+<span><i class="k-done">n</i>Todos finished (commit time, grouped per half hour)</span>
+<span><i class="k-done k-open">n</i>Finished, not committed yet</span></div>
+<div class="tl-wrap"><div class="tl" role="table" aria-label="Agent activity and finished todos per day">
+<div class="tl-row tl-head" role="row"><div role="columnheader">Day</div><div class="tl-hours" role="columnheader">{hours}</div>
+<div class="tl-num" role="columnheader">Agent time</div><div class="tl-num" role="columnheader">Finished</div>
+<div class="tl-num" role="columnheader">End of day</div><div class="tl-num" role="columnheader">Change</div></div>
+{"".join(rows)}
+</div></div>
+<div id="tip" hidden></div>
+</section>"""
 
 
 def attach_dates(sections, history):
@@ -229,6 +556,11 @@ def percent(c):
     return round(100 * c["finished"] / active) if active else 100
 
 
+def percent_exact(c):
+    active = c["total"] - c["wont-do"]
+    return 100 * c["finished"] / active if active else 100.0
+
+
 def esc(s):
     return html.escape(s, quote=True)
 
@@ -262,9 +594,11 @@ def stat_chips(c):
 
 CSS = """
 :root { color-scheme: light dark; --bg:#f6f7f9; --panel:#fff; --line:#dfe3ea; --ink:#1d2330;
-  --muted:#6b7385; --todo:#6b7385; --impl:#2f6fed; --fin:#1f9d55; --park:#b7791f; }
+  --muted:#6b7385; --todo:#6b7385; --impl:#2f6fed; --fin:#1f9d55; --park:#b7791f;
+  --run:#2f6fed; --done:#1f9d55; }
 @media (prefers-color-scheme: dark) { :root { --bg:#12151c; --panel:#1a1f29; --line:#2b3240;
-  --ink:#e6e9f0; --muted:#9aa3b5; --todo:#9aa3b5; --impl:#6ea2ff; --fin:#4cc37f; --park:#e0a64a; } }
+  --ink:#e6e9f0; --muted:#9aa3b5; --todo:#9aa3b5; --impl:#6ea2ff; --fin:#4cc37f; --park:#e0a64a;
+  --run:#5b93f5; --done:#3fb573; } }
 * { box-sizing: border-box; }
 body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   background: var(--bg); color: var(--ink); }
@@ -323,6 +657,43 @@ td a { color: inherit; text-decoration: underline dotted var(--muted); }
 td a:hover { color: var(--impl); }
 .section:target > summary { outline: 2px solid var(--impl); outline-offset: 4px; border-radius: 6px; }
 .empty { color: var(--muted); font-size: 12px; font-style: italic; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 14px 16px; margin-bottom: 20px; }
+.panel h2 { margin: 0 0 2px; font-size: 16px; }
+.panel .sub { margin-bottom: 10px; }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .tick { stroke: var(--muted); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font-size: 11px; }
+.chart .line { fill: none; stroke: var(--done); stroke-width: 2; stroke-linejoin: round; }
+.chart .dot { fill: var(--done); stroke: var(--panel); stroke-width: 2; }
+.chart .end { fill: var(--ink); font-size: 12px; font-weight: 650; }
+.chart .cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.k-run { width: 22px; height: 8px; border-radius: 4px; background: var(--run); }
+.k-done, .tl-done { min-width: 18px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--panel);
+  border: 2px solid var(--done); color: var(--ink); font: 650 10px/12px ui-monospace, Menlo, monospace;
+  font-style: normal; text-align: center; }
+.k-open, .tl-open { border-style: dashed; }
+.tl-wrap { overflow-x: auto; }
+.tl { min-width: 760px; }
+.tl-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) 78px 62px 120px 52px; gap: 10px;
+  align-items: center; border-bottom: 1px solid var(--line); }
+.tl-head { color: var(--muted); font-size: 12px; padding-bottom: 4px; }
+.tl-day { font-size: 12px; white-space: nowrap; }
+.tl-num { text-align: right; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tl-num small { color: var(--muted); }
+.tl-hours { position: relative; height: 16px; }
+.tl-hours span { position: absolute; transform: translateX(-50%); font-size: 11px; }
+.tl-hours span:first-child { transform: none; } .tl-hours span:last-child { transform: translateX(-100%); }
+.tl-track { position: relative; height: 34px;
+  background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 12.5%); }
+.tl-run { position: absolute; bottom: 5px; height: 8px; min-width: 2px; border-radius: 4px; background: var(--run); }
+.tl-done { position: absolute; top: 3px; transform: translateX(-50%); box-shadow: 0 0 0 2px var(--panel); cursor: default; }
+.tl-run:hover, .tl-done:hover { filter: brightness(1.15); z-index: 2; }
+#tip { position: fixed; z-index: 10; max-width: 420px; padding: 6px 9px; border-radius: 6px; font-size: 12px;
+  background: var(--ink); color: var(--bg); white-space: pre-line; pointer-events: none; }
 main.single .cols { grid-template-columns: 1fr; }
 main.single .col { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); }
 main.single .col h3 { grid-column: 1 / -1; }
@@ -386,10 +757,42 @@ document.querySelectorAll("td a").forEach(link => link.addEventListener("click",
 }));
 window.addEventListener("hashchange", openTarget);
 openTarget();
+// Hover text for the timeline marks and the progress chart.
+var tip = document.getElementById("tip");
+function showTip(text, x, y) {
+  tip.textContent = text;
+  tip.hidden = false;
+  var w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(6, Math.min(x + 12, innerWidth - w - 6)) + "px";
+  tip.style.top = (y + 16 + h > innerHeight ? y - h - 10 : y + 16) + "px";
+}
+if (tip) {
+  document.querySelectorAll("[data-tip]").forEach(function (el) {
+    el.addEventListener("pointermove", function (e) { showTip(el.dataset.tip, e.clientX, e.clientY); });
+    el.addEventListener("pointerleave", function () { tip.hidden = true; });
+  });
+  var hit = document.getElementById("chart-hit");
+  if (hit) {
+    var pts = JSON.parse(document.getElementById("chart-points").textContent);
+    var cross = document.getElementById("cross"), dot = document.getElementById("cross-dot");
+    hit.addEventListener("pointermove", function (e) {
+      var box = hit.ownerSVGElement.getBoundingClientRect();
+      var x = (e.clientX - box.left) * 1000 / box.width, p = pts[0];
+      for (var i = 0; i < pts.length && pts[i].x <= x; i++) p = pts[i];
+      cross.setAttribute("x1", p.x); cross.setAttribute("x2", p.x);
+      dot.setAttribute("cx", p.x); dot.setAttribute("cy", p.y);
+      cross.style.display = dot.style.display = "";
+      showTip(p.t + "\n" + p.p + "% finished · " + p.f + " of " + p.a + " todos", e.clientX, e.clientY);
+    });
+    hit.addEventListener("pointerleave", function () {
+      tip.hidden = true; cross.style.display = dot.style.display = "none";
+    });
+  }
+}
 </script>"""
 
 
-def render(sections, source_name, watch):
+def render(sections, source_name, watch, progress_html="", timeline_html=""):
     all_items = [it for s in sections for it in s["items"]]
     overall = count(all_items)
     remaining = overall["total"] - overall["finished"] - overall["wont-do"]
@@ -438,7 +841,7 @@ def render(sections, source_name, watch):
 <title>Claudius → Rust · todo board</title><style>{CSS}</style></head>
 <body><main>
 <h1>Claudius → Rust · todo board</h1>
-<p class="sub">Generated from {esc(source_name)} · {len(all_items)} todos in {len(sections)} sections · "finished %" excludes won't-do</p>
+<p class="sub">Generated {datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z")} from {esc(source_name)} · {len(all_items)} todos in {len(sections)} sections · "finished %" excludes won't-do</p>
 <div class="overall">
   <span class="big">{percent(overall)}%</span>{stat_chips(overall)}
   <div class="bar"><i style="width:{percent(overall)}%"></i></div>
@@ -454,6 +857,8 @@ def render(sections, source_name, watch):
     </tbody>
   </table></div>
 </div>
+{progress_html}
+{timeline_html}
 <div class="filters">
   <strong>{remaining} remaining</strong>
   <span>{overall["blocked"]} blocked · {overall["decision"]} need a decision · {overall["wont-do"]} excluded</span>
@@ -469,10 +874,24 @@ def render(sections, source_name, watch):
 """
 
 
-def build(src, out, watch):
+def build(src, out, watch, scan=True):
     sections = parse(src.read_text(encoding="utf-8"))
-    attach_dates(sections, git_history(src))
-    out.write_text(render(sections, src.name, watch), encoding="utf-8")
+    history, snapshots = git_history(src)
+    attach_dates(sections, history)
+
+    now = datetime.now().astimezone()
+    saved = datetime.fromtimestamp(src.stat().st_mtime).astimezone()
+    current = count([it for s in sections for it in s["items"]])
+    if not snapshots or snapshots[-1]["counts"] != current:
+        # The working tree is ahead of the last commit: show it as one more snapshot.
+        snapshots.append({"at": saved, "counts": current, "uncommitted": True})
+    sessions = load_activity(out.with_name(out.stem + "-activity.json"), scan)
+    events = finish_events(sections, history, saved)
+    page = render(
+        sections, src.name, watch,
+        render_progress(snapshots), render_timeline(snapshots, sessions, events, now),
+    )
+    out.write_text(page, encoding="utf-8")
     total = sum(len(s["items"]) for s in sections)
     print(f"wrote {out} ({total} todos, {len(sections)} sections)")
 
@@ -482,9 +901,10 @@ def main():
     ap.add_argument("--input", type=Path, default=RUST_DIR / "TODO.md")
     ap.add_argument("--output", type=Path, default=RUST_DIR / "TODO-BOARD.html")
     ap.add_argument("--watch", action="store_true", help="rebuild on every change to the input file")
+    ap.add_argument("--no-scan", action="store_true", help="do not read the session logs; use the saved activity")
     args = ap.parse_args()
 
-    build(args.input, args.output, args.watch)
+    build(args.input, args.output, args.watch, scan=not args.no_scan)
     if not args.watch:
         return
     last = args.input.stat().st_mtime_ns
@@ -494,7 +914,7 @@ def main():
             now = args.input.stat().st_mtime_ns
             if now != last:
                 last = now
-                build(args.input, args.output, True)
+                build(args.input, args.output, True, scan=False)
     except KeyboardInterrupt:
         pass
 

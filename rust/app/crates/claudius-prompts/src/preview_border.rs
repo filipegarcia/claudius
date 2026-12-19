@@ -655,7 +655,19 @@ fn straight<C: Tone>(b: &BoxBorder<C>) -> Vec<Mark<C>> {
         let clips: Vec<Half> = adjacent(side)
             .into_iter()
             .filter(|a| miter(s, side, *a, &done))
-            .map(|a| Half::of(corner_of(side, a), side, b.size, w))
+            .map(|a| {
+                let mut cut = Half::of(corner_of(side, a), side, b.size, w);
+                // Chromium 147, U08k20b3: the stroke clip extends about
+                // 0.1 CSS px along the strip into a transparent neighbour.
+                // Translate both endpoints to preserve the width ratio.
+                if s[a].alpha == 0.0 && matches!(s[side].line, Line::Dashed | Line::Dotted) {
+                    let axis = usize::from(matches!(a, TOP | BOTTOM));
+                    let shift = if matches!(a, LEFT | TOP) { -0.1 } else { 0.1 };
+                    cut.line.0[axis] += shift;
+                    cut.line.1[axis] += shift;
+                }
+                cut
+            })
             .collect();
         let t = w[side];
         // The side's strip: the whole edge, corners included.
@@ -2434,6 +2446,34 @@ mod tests {
         // diagonal from (50, 30) to (48, 28).
         assert_eq!(color_at(&ms, [49.8, 29.0]), Some(BLUE));
         assert_eq!(color_at(&ms, [49.0, 29.8]), None);
+    }
+
+    #[test]
+    fn stroke_clip_moves_toward_transparent_sides_at_each_scale() {
+        for scale in [1., 2., 3.] {
+            for width in [3., 4., 5., 6.] {
+                for edge in [TOP, RIGHT, BOTTOM, LEFT] {
+                    for line in [Line::Dashed, Line::Dotted, Line::Solid] {
+                        let mut sides = [side(width, Line::Solid, CLEAR); 4];
+                        sides[edge] = side(6., line, BLUE);
+                        let ms = marks_at(&boxed([36., 36.], sides, 0.), scale);
+                        for delta in [0.05, 0.15] {
+                            let d = width / 2. - delta;
+                            let p = match edge {
+                                TOP => [d, 3.],
+                                RIGHT => [33., d],
+                                BOTTOM => [36. - d, 33.],
+                                _ => [3., 36. - d],
+                            };
+                            assert_eq!(
+                                color_at(&ms, p).is_some(),
+                                line != Line::Solid && delta < 0.1
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// Dotted sides of one colour overlap at the corners uncut; a

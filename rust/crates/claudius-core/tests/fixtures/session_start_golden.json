@@ -6653,7 +6653,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -6746,7 +6747,8 @@
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
      "CLAUDE_CODE_USER_EMAIL": "bravo@example.com",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -6853,7 +6855,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_charlie"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_charlie",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -6988,7 +6991,8 @@
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
      "CLAUDE_CODE_USER_EMAIL": "bravo@example.com",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -7112,7 +7116,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -7239,7 +7244,8 @@
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
      "CLAUDE_CODE_USER_EMAIL": "bravo@example.com",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -7363,7 +7369,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -7612,7 +7619,8 @@
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
      "CLAUDE_CODE_USER_EMAIL": "bravo@example.com",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -7739,7 +7747,8 @@
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
      "CLAUDE_CODE_USER_EMAIL": "bravo@example.com",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -7863,7 +7872,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -7987,7 +7997,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -8111,7 +8122,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -8235,7 +8247,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -8351,7 +8364,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_nolabel"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_nolabel",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -8487,7 +8501,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_uni"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_uni",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -9325,7 +9340,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -9611,7 +9627,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -9763,7 +9780,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -9926,7 +9944,8 @@
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
      "CLAUDE_CODE_USER_EMAIL": "bravo@example.com",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -10085,7 +10104,8 @@
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
      "CLAUDE_CODE_USER_EMAIL": "bravo@example.com",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -10233,7 +10253,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -10381,7 +10402,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -10535,7 +10557,8 @@
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
      "CLAUDE_CODE_USE_BEDROCK": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bedrock"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bedrock",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "ANTHROPIC_BEDROCK_BASE_URL",
@@ -10705,7 +10728,8 @@
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
      "CLAUDE_CODE_USE_BEDROCK": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_ambient"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_ambient",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -10884,7 +10908,8 @@
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
      "CLAUDE_CODE_USER_EMAIL": "bravo@example.com",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "ANTHROPIC_API_KEY",
@@ -11076,7 +11101,8 @@
      "CLAUDE_CODE_RESTRICTED": "1",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -11270,7 +11296,8 @@
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
      "CLAUDE_CODE_USER_EMAIL": "bravo@example.com",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -11623,7 +11650,8 @@
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
      "CLAUDE_CODE_USER_EMAIL": "bravo@example.com",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -11795,7 +11823,8 @@
      "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT": "html",
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_alpha",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"
@@ -11970,7 +11999,8 @@
      "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1",
      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS": "1",
      "CLAUDE_CODE_USER_EMAIL": "bravo@example.com",
-     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo"
+     "CLAUDE_CONFIG_DIR": "$ROOT/home/.claude/.claudius/profiles/acc_bravo",
+     "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""
     },
     "removed": [
      "NODE_OPTIONS"

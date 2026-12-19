@@ -23,6 +23,8 @@
 pub mod keys;
 pub mod native;
 pub mod rules;
+#[cfg(target_os = "macos")]
+pub mod spelling;
 
 pub use keys::{MenuKeys, SHOW_MENU_KEY, ShowMenu};
 pub use native::{init, on_link_click, show, show_input_menu, show_selection_menu};
