@@ -7,8 +7,9 @@
 //! fallback, the read-only notices and a refused save, the create forms
 //! (and their errors, and the type select's list open, U37), a rule open,
 //! the unparseable memory file (and a long one, at its top and turned by
-//! the wheel to its end, U22k2d1a), the search, the delete confirm, and
-//! the empty, loading and error states.
+//! the wheel to its end, U22k2d1a), the search, the delete confirm, the
+//! empty, loading and error states, and Tab on the boxes that hold no
+//! control (U22k2d1b).
 //!
 //! `cargo run -p claudius-memory --example memory_shots -- <out-dir>` (from
 //! rust/app) writes `<theme>-memory-<scene>.png` at 2x. macOS only.
@@ -80,6 +81,28 @@ mod shots {
             }
         }
         f.set_scopes(scopes);
+        f
+    }
+
+    /// The resolved view open, so Tab goes on past the CLAUDE.md bar (the
+    /// editor is gpui-kit's `Textarea`, which keeps Tab).
+    fn resolved_open() -> Step {
+        page(|p| {
+            p.toggle_resolved();
+            Vec::new()
+        })
+    }
+
+    /// The demo with `name` in auto memory, 80 lines long.
+    fn long_file(name: &str, line: &str) -> FixtureMemoryData {
+        let f = FixtureMemoryData::demo();
+        let text: String = (1..=80).map(|i| format!("{line} {i}.\n")).collect();
+        f.put_file(
+            Kind::Auto,
+            name,
+            &text,
+            claudius_memory::types::now_ms() - 120_000.0,
+        );
         f
     }
 
@@ -272,6 +295,29 @@ mod shots {
                 },
                 steps: vec![open(Section::Auto, "notes.md")],
             },
+            // Boxes that hold no control and overflow: Tab stops (U22k2d1b).
+            Scene {
+                name: "resolved-long",
+                data: || {
+                    let f = FixtureMemoryData::demo();
+                    let mut scopes = f.scopes();
+                    let text: String = (1..=80).map(|i| format!("Rule {i}.\n")).collect();
+                    scopes[0] = present(Scope::User, &text);
+                    f.set_scopes(scopes);
+                    f
+                },
+                steps: vec![resolved_open()],
+            },
+            Scene {
+                name: "unparseable-long-resolved",
+                data: || long_file("notes.md", "Raw line of a long note without frontmatter"),
+                steps: vec![resolved_open(), open(Section::Auto, "notes.md")],
+            },
+            Scene {
+                name: "memory-md-long",
+                data: || long_file("MEMORY.md", "- [Note](note.md) \u{2014} line"),
+                steps: vec![resolved_open(), open(Section::Auto, "MEMORY.md")],
+            },
             Scene {
                 name: "edit-dirty",
                 data: FixtureMemoryData::demo,
@@ -364,7 +410,7 @@ mod shots {
 
     /// The keyboard-focus shots (U22j): the name, the scene it is shot
     /// over, and how many Tabs from the top of the page.
-    const FOCUS: [(&str, &str, usize); 4] = [
+    const FOCUS: [(&str, &str, usize); 7] = [
         // The Project (.claude) tab of the CLAUDE.md bar.
         ("focus-tab", "overview", 6),
         // The CLAUDE.md Save, enabled: the ring is the foreground's, on the accent button.
@@ -374,6 +420,12 @@ mod shots {
         ("focus-add", "resolved", 9),
         // The first auto-memory row.
         ("focus-row", "resolved", 10),
+        // The boxes that hold no control (U22k2d1b): the long resolved
+        // view after its toggle, the long raw file after the five rows,
+        // MEMORY.md's pane after the four.
+        ("focus-resolved", "resolved-long", 9),
+        ("focus-raw", "unparseable-long-resolved", 15),
+        ("focus-memory-md", "memory-md-long", 14),
     ];
 
     /// The wheel shots (U22k2d1a): the name, the scene it is shot over,

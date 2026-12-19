@@ -34,6 +34,10 @@
 //! - [`scroll`]: a control Tab focuses is scrolled into view, inside a
 //!   scroll area marked with [`FocusScroll::scroll_focus_into_view`]
 //!   (U22k2).
+//! - [`scroller`]: Chromium's keyboard-focusable scrollers,
+//!   [`A11yExtra::keyboard_scroll`]: a scroll area that overflows with
+//!   nothing focusable inside is a Tab stop whose keys scroll it
+//!   (U22k2d1b).
 //! - [`tab`]: [`tab_leaves`], so that Tab and Shift-Tab leave a multi-line
 //!   text field instead of indenting it, and stay inside a modal (U22i1).
 //! - [`block`]: [`BlockA11y`], [`Plan`], [`A11yNode`], [`Kind`], and [`encode`]
@@ -58,6 +62,7 @@ pub mod pane;
 pub mod press;
 pub mod probe;
 pub mod scroll;
+pub mod scroller;
 pub mod tab;
 pub mod table;
 

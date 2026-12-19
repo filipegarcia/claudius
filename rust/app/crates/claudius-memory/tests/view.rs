@@ -962,7 +962,8 @@ impl Ui {
 /// least height is 0, it shrinks to what the notice leaves of the pane, and
 /// a long file scrolls inside it while the notice and the pane stay put
 /// (Chromium: the pane's `scrollHeight` is its height, the `<pre>`'s
-/// `scrollTop` runs to its end). It holds no Tab stop.
+/// `scrollTop` runs to its end). It holds no control, so it is a Tab stop
+/// (U22k2d1b: `tests/a11y.rs`).
 #[test]
 fn a_long_raw_file_scrolls_to_its_end_under_the_notice() {
     let mut app = app();

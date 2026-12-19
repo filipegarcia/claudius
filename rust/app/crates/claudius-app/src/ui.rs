@@ -174,6 +174,17 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
             })
         })
         .child(main_column(this, &c, window, cx));
+    // z-100 (U21c2w): the title bar keeps its 32 px at the top of the
+    // column; only its paint and hit-test layer moves, over every layer
+    // below.
+    let bar = title_bar(this, &c, cx);
+    let bar = if browser_dialog_up(this, cx) {
+        bar
+    } else {
+        deferred(bar)
+            .with_priority(TITLE_BAR_PRIORITY)
+            .into_any_element()
+    };
     div()
         .relative()
         .size_full()
@@ -182,7 +193,7 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .bg(c.background)
         .text_color(c.foreground)
         .font_family(fonts::SANS)
-        .child(title_bar(this, &c, cx))
+        .child(bar)
         .child(body)
         // ---- z-40 (DOM order: ChatSurface before PaneLabelsHost) ----
         // Resurrected ask modal (`AskUserQuestionPrompt.tsx:332`, `z-40`),
@@ -223,21 +234,70 @@ pub(crate) fn shell(this: &Shell, window: &mut Window, cx: &mut Context<Shell>) 
         .when_some(this.tab_drag(), |d, drag| {
             d.child(drag_clone(this, drag, &c, cx))
         })
-        .on_mouse_move(cx.listener(|this, e: &gpui_kit::MouseMoveEvent, _, cx| {
-            if e.pressed_button == Some(MouseButton::Left) {
-                this.pointer_moved((f32::from(e.position.x), f32::from(e.position.y)), cx);
-            } else {
-                // The button came up where we didn't see it: the end of
-                // the press, as `pointercancel` is the React strip's.
-                this.pointer_released(cx);
-            }
-        }))
+        // Then z-[70] (the pill, above), z-100 (the title bar, first child,
+        // `deferred(TITLE_BAR_PRIORITY)`) and z-[200] (the quit warning,
+        // `QUIT_HUD_PRIORITY`, drawn by the shell's view).
+        .on_mouse_move(cx.listener(pointer_moved))
         .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.pointer_released(cx)))
         .on_mouse_up_out(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| this.pointer_released(cx)),
         )
         .into_any_element()
+}
+
+/// The title bar's paint layer (U21c2w). The desktop TS's `TitleBar` is
+/// `position: fixed; top: 0; z-index: 100` (TitleBar.tsx:24, :89-93), first
+/// in the layout's DOM (app/layout.tsx:112), with no stacking context above
+/// it, so Chromium draws it over every layer under `z-100`: the `z-40`
+/// resurrected ask and pane-name overlay; the `z-50` cards, overlays,
+/// drawer and modals; the `z-60` menus, tab drag clone, lightbox and sudo
+/// modal; the `z-[70]` minimized plan's pill. Natively those are the
+/// root's children after the body or deferred at 1, 2, 3 and 70. Under
+/// the quit warning's `z-[200]` (`QUIT_HUD_PRIORITY`), and one under 100,
+/// where the stand-ins for what Chromium draws over the page sit: the
+/// context menu off macOS (gpui-base's `POPUP_PRIORITY`; an `NSMenu` on
+/// macOS) and the Git page's pointer-capture shield. GPUI's tooltips are
+/// over every layer.
+pub(crate) const TITLE_BAR_PRIORITY: usize = 99;
+
+/// Whether one of the browser's own dialogs is up over the whole window:
+/// "Close all tabs"' `confirm()` (ChatSurface.tsx:908, `close_all`), the
+/// workspace tile menu's `prompt()` / `confirm()` (WorkspaceContextMenu.tsx
+/// :152, :240) or the rail's Stop all `confirm()`
+/// (BackgroundTasksPanel.tsx:445). Those are no DOM layer: Electron shows
+/// them as a native sheet over the page, its TitleBar included (as the
+/// header's Clear is here, `window.prompt`, `chat_banners.rs`), so while
+/// one is up the title bar is drawn in place, under every layer, and the
+/// dialog's backdrop covers it as before. The tile menu's dialog is a
+/// deferred draw inside the menu's: GPUI hit-tests it after every
+/// first-round draw, so a title bar painted over it would take no click.
+fn browser_dialog_up(this: &Shell, cx: &App) -> bool {
+    this.confirm_dialog.is_some()
+        || this
+            .workspace_menu()
+            .is_some_and(|m| m.read(cx).model().dialog.is_some())
+        || this
+            .rail_view()
+            .is_some_and(|r| r.read(cx).stop_all_dialog().is_some())
+}
+
+/// A pointer move anywhere in the window, the title bar's included (it
+/// occludes the root): the strip's drags follow it, as the React strip
+/// listens on `window` with the pointer captured.
+fn pointer_moved(
+    this: &mut Shell,
+    e: &gpui_kit::MouseMoveEvent,
+    _: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    if e.pressed_button == Some(MouseButton::Left) {
+        this.pointer_moved((f32::from(e.position.x), f32::from(e.position.y)), cx);
+    } else {
+        // The button came up where we didn't see it: the end of the
+        // press, as `pointercancel` is the React strip's.
+        this.pointer_released(cx);
+    }
 }
 
 /// The drawer below `lg` (`WorkspaceSwitcher`'s `mobileOpen`): a
@@ -371,6 +431,13 @@ fn drag_clone(
 /// named by their tooltip, with their chord (U22d). They come after the
 /// page in Tab order (`tab_index(1)`), as a browser's own controls follow
 /// the page, so Tab starts on the workspace rail as in the React app.
+///
+/// Drawn at [`TITLE_BAR_PRIORITY`] (U21c2w), its buttons are also last in
+/// the accessibility tree, after the page and its layers (GPUI adds a
+/// deferred draw's nodes to the window's root after the tree's), so
+/// VoiceOver reads them where Tab reaches them. The TS's DOM puts the
+/// TitleBar first, which on macOS VoiceOver reads as the text "Claudius"
+/// alone (no node here: the label has no id).
 fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
     let nav_button =
         |id: &'static str, glyph: IconName, enabled: bool, name: String, key: Option<String>| {
@@ -440,12 +507,19 @@ fn title_bar(this: &Shell, c: &Colors, cx: &mut Context<Shell>) -> AnyElement {
     .a11y();
     div()
         .id("titlebar")
+        .debug_selector(|| "titlebar".into())
         .window_control_area(WindowControlArea::Drag)
+        // Over a window layer, the pointer is the bar's, not the layer's
+        // below it (`elementFromPoint` finds the bar): a press there drags
+        // or zooms the window and no backdrop sees it.
+        .occlude()
         .on_click(|ev, window, _| {
             if ev.click_count() == 2 {
                 window.titlebar_double_click();
             }
         })
+        // The root's move listener sees nothing through the occluding bar.
+        .on_mouse_move(cx.listener(pointer_moved))
         .flex()
         .flex_none()
         .items_center()

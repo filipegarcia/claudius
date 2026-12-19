@@ -1,0 +1,114 @@
+# Chromium's keyboard-focusable scrollers (U22k2d1b), recorded by
+# rust/scripts/keyboard-scrollers-golden.mjs: see its header for the lines.
+version	147.0.7727.15
+tab	overflow	s	s
+tab	fits	after	before
+tab	button	inner	inner
+tab	field	inner	inner
+tab	disabled	s	s
+tab	minus1	s	s
+tab	sideways	s	s
+tab	hidden	after	before
+tab	nested	inner	inner
+tab	nestedfit	s	s
+tab	both	s	s
+tab	over002	s	s
+tab	over04	s	s
+key	both	ArrowDown	0	40
+key	both	ArrowUp	0	-40
+key	both	ArrowRight	40	0
+key	both	ArrowLeft	-40	0
+key	both	PageDown	0	87
+key	both	PageUp	0	-87
+key	both	Space	0	87
+key	both	Shift+Space	0	-87
+key	both	Home	0	-500
+key	both	End	0	600
+key	both	Meta+ArrowDown	0	600
+key	both	Meta+ArrowUp	0	-500
+key	both	Meta+ArrowRight	0	0
+key	both	Meta+ArrowLeft	0	0
+key	both	Alt+ArrowDown	0	87
+key	both	Alt+ArrowUp	0	-87
+key	both	Alt+ArrowRight	0	0
+key	both	Alt+ArrowLeft	0	0
+key	both	Control+ArrowDown	0	0
+key	both	Control+ArrowUp	0	0
+key	both	Control+ArrowRight	0	0
+key	both	Shift+ArrowDown	0	0
+key	both	Shift+ArrowRight	0	0
+key	both	Shift+PageDown	0	0
+key	both	Shift+Home	0	0
+key	both	Shift+End	0	0
+key	both	Alt+PageDown	0	0
+key	both	Meta+PageDown	0	0
+key	both	Control+End	0	0
+key	both	Meta+End	0	0
+key	both	Alt+Space	0	0
+key	both	Control+Space	0	0
+key	both	Meta+Space	0	0
+key	both	Enter	0	0
+key	sideways	ArrowDown	0	0
+key	sideways	ArrowUp	0	0
+key	sideways	ArrowRight	40	0
+key	sideways	ArrowLeft	-40	0
+key	sideways	PageDown	0	0
+key	sideways	PageUp	0	0
+key	sideways	Space	0	0
+key	sideways	Shift+Space	0	0
+key	sideways	Home	0	0
+key	sideways	End	0	0
+key	sideways	Meta+ArrowDown	0	0
+key	sideways	Meta+ArrowUp	0	0
+key	sideways	Meta+ArrowRight	0	0
+key	sideways	Meta+ArrowLeft	0	0
+key	sideways	Alt+ArrowDown	0	0
+key	sideways	Alt+ArrowUp	0	0
+key	sideways	Alt+ArrowRight	0	0
+key	sideways	Alt+ArrowLeft	0	0
+key	sideways	Control+ArrowDown	0	0
+key	sideways	Control+ArrowUp	0	0
+key	sideways	Control+ArrowRight	0	0
+key	sideways	Shift+ArrowDown	0	0
+key	sideways	Shift+ArrowRight	0	0
+key	sideways	Shift+PageDown	0	0
+key	sideways	Shift+Home	0	0
+key	sideways	Shift+End	0	0
+key	sideways	Alt+PageDown	0	0
+key	sideways	Meta+PageDown	0	0
+key	sideways	Control+End	0	0
+key	sideways	Meta+End	0	0
+key	sideways	Alt+Space	0	0
+key	sideways	Control+Space	0	0
+key	sideways	Meta+Space	0	0
+key	sideways	Enter	0	0
+page	60	60	52
+page	100	100	87
+page	263	263	230
+page	263.4	263	230
+page	263.5	264	231
+page	300	300	262
+page	319	319	279
+page	320	320	280
+page	321	321	281
+page	500	500	460
+page	641	641	601
+chain	end-down	s	0	40
+chain	near-end-down	s	10	0
+chain	end-pagedown	s	0	87
+chain	end-end	s	0	580
+chain	top-up	s	0	-40
+ax	unfocused	generic	-
+focus-visible	true
+ring	outline-style	auto
+ring	outline-width	1px
+ring	outline-color	rgb(0, 95, 204)
+ring	outline-offset	0px
+ax	focused	generic	hello world
+live	overflows	s
+live	shrunk-while-focused	body
+live	shrunk	after
+live	grown	s
+live	box-grown	after
+live	button-added	inner
+click	body	40

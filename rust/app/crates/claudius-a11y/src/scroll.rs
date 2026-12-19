@@ -116,6 +116,21 @@ thread_local! {
     static NEXT_FIELD: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+impl Area {
+    pub(crate) fn handle(&self) -> &ScrollHandle {
+        &self.handle
+    }
+
+    pub(crate) fn axes(&self) -> Axes {
+        self.axes
+    }
+
+    /// The area around this one.
+    pub(crate) fn parent(&self) -> Option<&Rc<Area>> {
+        self.parent.as_ref()
+    }
+}
+
 /// Pops the area [`enter`] pushed, also when the paint unwinds.
 pub(crate) struct Entered(Option<Rc<Area>>);
 
@@ -365,6 +380,11 @@ impl Element for FocusField {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // A field takes Tab: a keyboard scroller around it is no stop
+        // (`crate::scroller`).
+        if crate::scroller::counting() {
+            crate::scroller::found();
+        }
         self.child.prepaint(window, cx);
     }
 

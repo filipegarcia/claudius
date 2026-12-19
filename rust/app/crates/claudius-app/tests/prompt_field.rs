@@ -624,9 +624,10 @@ fn files_dropped_on_the_resurrected_ask_go_into_other_as_mentions() {
     // Only images: nothing.
     p.drop_at(card, vec![shot.clone()]);
     assert_eq!(p.other(&v).1, want);
-    // The dimmed area is the modal's root too.
+    // The dimmed area is the modal's root too (below the 32 px title bar,
+    // which is over it: `z-index: 100`, U21c2w).
     let b = p.cx.debug_bounds("ask-backdrop").expect("the backdrop");
-    let corner = gpui::point(b.origin.x + px(4.), b.origin.y + px(4.));
+    let corner = gpui::point(b.origin.x + px(4.), b.origin.y + px(32. + 4.));
     p.drop_at(corner, vec![notes.clone()]);
     assert_eq!(p.other(&v).1, format!("{want} @{}", notes.display()));
     assert!(p.resurrected().is_some(), "a drop isn't a click outside");

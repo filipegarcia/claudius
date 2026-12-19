@@ -1331,8 +1331,10 @@ fn escape_and_the_dimmed_layer_close_the_dialog_without_cancelling() {
         .cx
         .debug_bounds("import-dialog-backdrop")
         .expect("the dimmed layer");
+    // Below the 32 px title bar, which is over the layer (`z-index: 100`,
+    // U21c2w): a press on the bar is the bar's.
     ui.cx.simulate_click(
-        layer.origin + gpui::point(px(8.), px(8.)),
+        layer.origin + gpui::point(px(8.), px(32. + 8.)),
         Modifiers::none(),
     );
     ui.settle();

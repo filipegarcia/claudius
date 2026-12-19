@@ -66,10 +66,11 @@
 //! CLAUDE.md save error is an alert. The CLAUDE.md editor has no label in
 //! the TS, so none here. A row, control or field Tab focuses is scrolled
 //! into its file list or its file's pane, as a browser scrolls those
-//! `overflow-y-auto` boxes (U22k2d1); the resolved view holds no Tab stop
-//! and is not marked, nor is an unparsed file's raw `<pre>`, which scrolls
-//! a long file on its own under its notice, as the browser's does
-//! (U22k2d1a).
+//! `overflow-y-auto` boxes (U22k2d1). The resolved view, an unparsed
+//! file's raw `<pre>` (which scrolls a long file on its own under its
+//! notice, U22k2d1a) and a file's pane (MEMORY.md's) hold no control: each
+//! is a Tab stop while it overflows, whose keys scroll it, as Chromium's
+//! keyboard-focusable scrollers (U22k2d1b).
 
 mod compact;
 
@@ -1686,7 +1687,9 @@ impl MemoryScreen {
             }
             list = list.child(block);
         }
-        list.into_any_element()
+        // page.tsx:226 `overflow-y-auto`: Chromium's keyboard scroller
+        // (U22k2d1b).
+        list.a11y().keyboard_scroll(self.theme).into_any_element()
     }
 
     // ---- the file sections -------------------------------------------------------
@@ -1984,7 +1987,10 @@ impl MemoryScreen {
             .min_w_0()
             .h_full()
             .overflow_y_scroll()
-            .scroll_focus_into_view(&pane_scroll);
+            .scroll_focus_into_view(&pane_scroll)
+            // A stop while it overflows and holds no control (MEMORY.md,
+            // page.tsx:366): Chromium's keyboard scroller (U22k2d1b).
+            .keyboard_scroll(self.theme);
         // page.tsx:360, :838: `flex h-full items-center justify-center px-3
         // py-6 text-center text-[11px]`: the pane's height, its 16.5 px line
         // in the middle (U13f6). `text-center` can't show: the line fits the
@@ -2309,7 +2315,7 @@ impl MemoryScreen {
             // So it shrinks to what the notice leaves and a long file
             // scrolls in it, under the notice; the pane never scrolls
             // (Chromium: the pane's `scrollHeight` is its height). It holds
-            // no Tab stop (U22k2d1a).
+            // no control: a Tab stop when it overflows (U22k2d1b).
             return tag("auto-edit-unparsed")
                 .flex()
                 .flex_col()
@@ -2346,7 +2352,10 @@ impl MemoryScreen {
                             tag("auto-edit-raw-text")
                                 .flex_none()
                                 .child(tab_text(e.raw.clone())),
-                        ),
+                        )
+                        // Chromium's keyboard scroller (U22k2d1b).
+                        .a11y()
+                        .keyboard_scroll(self.theme),
                 );
         }
         let read_only = |text: String, mono: bool, selector: String| {

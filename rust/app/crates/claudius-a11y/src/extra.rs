@@ -22,20 +22,25 @@
 //! It is also where the toolkit meets the element as it is drawn:
 //! - inside a scroll area ([`crate::FocusScroll`]) it is what Tab's focus
 //!   scrolls into view ([`crate::scroll`], U22k2);
+//! - [`A11yExtra::keyboard_scroll`] makes a scroll area Chromium's
+//!   keyboard-focusable scroller ([`crate::scroller`], U22k2d1b), and a
+//!   focusable element inside one keeps it from being a stop;
 //! - with the crate's `test-support` feature (test builds only), a wrapped
 //!   `Stateful<Div>` is also registered with gpui-base's test observation,
 //!   so gpui-kit's `find_by_label` / `find_all_by_role` see it (U21b1): see
 //!   [`A11yExtra`]'s own docs.
 
+use std::rc::Rc;
+
 use gpui_kit::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
-    InteractiveElement, Interactivity, IntoElement, LayoutId, ParentElement, Pixels, ScrollHandle,
-    SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window,
+    AnyElement, App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, InspectorElementId,
+    InteractiveElement, Interactivity, IntoElement, LayoutId, Overflow, ParentElement, Pixels,
+    Role, ScrollHandle, SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window,
     accesskit::{self, Invalid, Live},
     px,
 };
 
-use crate::{probe, scroll};
+use crate::{Ring, probe, scroll, scroller};
 
 /// The extra properties, each written only when set.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -92,8 +97,8 @@ enum Inner<E> {
     /// test build: see [`A11yExtra::observe`].
     #[cfg(feature = "test-support")]
     Seen(Seen),
-    /// Only while [`A11yExtra::observe`] moves the element.
-    #[cfg(feature = "test-support")]
+    /// Only while the element is moved: [`A11yExtra::observe`], or a
+    /// keyboard scroller made one for the frame (`map_inner`).
     Taken,
 }
 
@@ -104,7 +109,6 @@ macro_rules! inner {
             Inner::Plain($e) => $body,
             #[cfg(feature = "test-support")]
             Inner::Seen($e) => $body,
-            #[cfg(feature = "test-support")]
             Inner::Taken => unreachable!("the element is being moved"),
         }
     };
@@ -152,6 +156,49 @@ struct ScrollArea {
     listener: Option<scroll::Listener>,
 }
 
+/// A keyboard scroller's configuration on [`A11yExtra`]
+/// ([`A11yExtra::keyboard_scroll`]).
+struct Keys<E> {
+    /// The ways its overflow lets it scroll.
+    axes: scroll::Axes,
+    /// Makes the element this frame's scroller: [`key_scroller`] for `E`.
+    apply: fn(E, Option<&ScrollHandle>, Option<&FocusHandle>) -> E,
+    /// This frame's, from its layout on.
+    frame: Option<KeyFrame>,
+}
+
+/// A keyboard scroller in one frame.
+struct KeyFrame {
+    state: Rc<scroller::State>,
+    /// Its focus, when it is a stop in this frame.
+    focus: Option<FocusHandle>,
+}
+
+/// What a keyboard scroller is in one frame: its own `handle` tracked
+/// (when the page gave it none), and with `focus` a tab stop that is a
+/// node (`Group`: GPUI drops a `GenericContainer`, gpui-pre `div.rs`
+/// ~1955) unless it has a role of its own.
+fn key_scroller<E: StatefulInteractiveElement + Element>(
+    element: E,
+    handle: Option<&ScrollHandle>,
+    focus: Option<&FocusHandle>,
+) -> E {
+    let element = match handle {
+        Some(handle) => element.track_scroll(handle),
+        None => element,
+    };
+    let Some(focus) = focus else {
+        return element;
+    };
+    let named = element.a11y_role().is_some();
+    let element = element.track_focus(focus);
+    if named {
+        element
+    } else {
+        element.role(Role::Group)
+    }
+}
+
 /// An element whose AccessKit node also carries [`Extra`]: see the
 /// [module docs](self).
 ///
@@ -183,6 +230,8 @@ pub struct A11yExtra<E> {
     /// The scroll area this element is, the ways it scrolls, and who
     /// hears of a reveal.
     area: Option<ScrollArea>,
+    /// A keyboard scroller's, when it is one.
+    keys: Option<Keys<E>>,
 }
 
 impl<E> A11yExtra<E> {
@@ -194,6 +243,7 @@ impl<E> A11yExtra<E> {
             url: None,
             always_record: false,
             area: None,
+            keys: None,
         }
     }
 
@@ -290,6 +340,105 @@ impl<E> A11yExtra<E> {
             area.listener = Some(std::rc::Rc::new(listener));
         }
         self
+    }
+}
+
+impl<E: StatefulInteractiveElement + Element> A11yExtra<E> {
+    /// Chromium's keyboard-focusable scroller ([`crate::scroller`]): while
+    /// a way the element scrolls overflows and nothing inside it takes
+    /// Tab, it is a tab stop (a `Group` node), its keys scroll it, and a
+    /// keyboard focus draws `ring` on it.
+    ///
+    /// Call it after the element's `overflow_*_scroll()`: only the ways it
+    /// scrolls then count, and an element that scrolls neither way is never
+    /// a stop. On a scroll area
+    /// ([`crate::FocusScroll::scroll_focus_into_view`]) it scrolls through
+    /// that handle; on any other element (`.a11y()`) through one of its
+    /// own, kept while frames draw the element, and the element is then a
+    /// scroll area too. It needs an id.
+    pub fn keyboard_scroll(mut self, ring: impl Into<Ring>) -> Self {
+        let overflow = &self.interactivity().base_style.overflow;
+        let axes = scroll::Axes {
+            x: overflow.x == Some(Overflow::Scroll),
+            y: overflow.y == Some(Overflow::Scroll),
+        };
+        if !axes.x && !axes.y {
+            return self;
+        }
+        let ring = ring.into();
+        self.keys = Some(Keys {
+            axes,
+            apply: key_scroller::<E>,
+            frame: None,
+        });
+        self.focus_visible(move |s| ring.style(s))
+    }
+}
+
+impl<E: Element> A11yExtra<E> {
+    /// The wrapped element through `f`, by value.
+    fn map_inner(&mut self, f: impl FnOnce(E) -> E) {
+        let Inner::Plain(element) = std::mem::replace(&mut self.inner, Inner::Taken) else {
+            unreachable!("a keyboard scroller is made before it is observed")
+        };
+        self.inner = Inner::Plain(f(element));
+    }
+
+    /// Makes a keyboard scroller what the last frame found it, for this
+    /// frame: from its layout, so before its element lays out.
+    fn key_frame(&mut self, id: &GlobalElementId, window: &mut Window, cx: &mut App) {
+        let Some((axes, apply)) = self.keys.as_ref().map(|k| (k.axes, k.apply)) else {
+            return;
+        };
+        let state = scroller::State::of(id, window);
+        // A page that gave it no handle: its own.
+        let own = self.area.is_none();
+        if own {
+            self.area = Some(ScrollArea {
+                handle: state.handle().clone(),
+                axes,
+                top_inset: px(0.),
+                listener: None,
+            });
+        }
+        let focus = state.stop().then(|| state.focus(cx));
+        let handle = own.then(|| state.handle().clone());
+        self.map_inner(|e| apply(e, handle.as_ref(), focus.as_ref()));
+        if let Some(keys) = self.keys.as_mut() {
+            keys.frame = Some(KeyFrame { state, focus });
+        }
+    }
+
+    /// What this frame found a keyboard scroller to be once its children
+    /// laid out (`inside`: something there took Tab): a stop when a way it
+    /// scrolls overflows and nothing inside takes Tab. A stop takes Tab
+    /// for the scrollers around it.
+    fn key_found(&self, inside: bool, window: &mut Window, cx: &mut App) {
+        let (Some(keys), Some(area)) = (&self.keys, &self.area) else {
+            return;
+        };
+        let Some(frame) = &keys.frame else {
+            return;
+        };
+        let max = area.handle.max_offset();
+        let overflows = (keys.axes.x && scroller::overflows(max.x))
+            || (keys.axes.y && scroller::overflows(max.y));
+        let stop = overflows && !inside;
+        if stop {
+            scroller::found();
+        }
+        frame.state.found(stop, window, cx);
+    }
+
+    /// Whether the wrapped element takes Tab: focusable (AccessKit's Focus
+    /// action, gpui-pre `div.rs` ~3658). A focusable control that is
+    /// [`A11yExtra::a11y_disabled`] still does (`aria-disabled`); a
+    /// disabled one the page leaves unfocusable (`<button disabled>`)
+    /// doesn't.
+    fn takes_tab(&self) -> bool {
+        let mut node = accesskit::Node::new(accesskit::Role::Unknown);
+        inner!(&self.inner, e => e.write_a11y_info(&mut node));
+        node.supports_action(accesskit::Action::Focus)
     }
 }
 
@@ -408,6 +557,9 @@ impl<E: Element> Element for A11yExtra<E> {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
+        if let Some(id) = id {
+            self.key_frame(id, window, cx);
+        }
         #[cfg(feature = "test-support")]
         self.observe();
         match &mut self.inner {
@@ -417,7 +569,6 @@ impl<E: Element> Element for A11yExtra<E> {
                 let (layout, state) = e.request_layout(id, inspector, window, cx);
                 (layout, same(state))
             }
-            #[cfg(feature = "test-support")]
             Inner::Taken => unreachable!("the element is being moved"),
         }
     }
@@ -431,6 +582,13 @@ impl<E: Element> Element for A11yExtra<E> {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
+        // A keyboard scroller counts what takes Tab inside it while its
+        // children lay out.
+        let counting = self
+            .keys
+            .as_ref()
+            .and_then(|k| k.frame.as_ref())
+            .map(|_| scroller::Counting::begin());
         let state = match &mut self.inner {
             #[cfg(not(feature = "test-support"))]
             Inner::Plain(e) => e.prepaint(id, inspector, bounds, layout, window, cx),
@@ -442,9 +600,14 @@ impl<E: Element> Element for A11yExtra<E> {
             Inner::Seen(e) => {
                 Prepainted::Seen(e.prepaint(id, inspector, bounds, same_mut(layout), window, cx))
             }
-            #[cfg(feature = "test-support")]
             Inner::Taken => unreachable!("the element is being moved"),
         };
+        if let Some(counting) = counting {
+            let inside = counting.end();
+            self.key_found(inside, window, cx);
+        } else if scroller::counting() && self.takes_tab() {
+            scroller::found();
+        }
         if let Some(id) = id
             && (self.always_record || probe::enabled())
         {
@@ -471,6 +634,21 @@ impl<E: Element> Element for A11yExtra<E> {
         {
             scroll::listen(own, bounds, area, window);
         }
+        // A keyboard scroller that is a stop: its keys, and Tab's reveal of
+        // it in the areas around it.
+        if let Some(keys) = &self.keys
+            && let Some(focus) = keys.frame.as_ref().and_then(|f| f.focus.clone())
+            && let Some(area) = &self.area
+        {
+            scroller::listen(
+                focus,
+                area.handle.clone(),
+                keys.axes,
+                scroll::current(),
+                Element::id(self),
+                window,
+            );
+        }
         // This element's own scroll area, for what it paints inside it.
         let _entered = self
             .area
@@ -495,7 +673,6 @@ impl<E: Element> Element for A11yExtra<E> {
                 window,
                 cx,
             ),
-            #[cfg(feature = "test-support")]
             _ => unreachable!("an element is painted in the form it was prepainted in"),
         }
     }
@@ -528,7 +705,6 @@ impl<E: Element> Element for A11yExtra<E> {
             (Inner::Seen(e), Prepainted::Seen(prepaint)) => {
                 e.a11y_synthetic_children(prepaint, builder)
             }
-            #[cfg(feature = "test-support")]
             _ => unreachable!("an element is painted in the form it was prepainted in"),
         }
     }

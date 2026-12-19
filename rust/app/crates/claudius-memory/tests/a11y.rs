@@ -9,11 +9,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use claudius_a11y::{Live, Role, Toggled, probe};
+use claudius_a11y::{Live, Role, Toggled, probe, scroller};
 use claudius_gpui_theme::ThemeName;
 use claudius_memory::MemoryData;
 use claudius_memory::data::{Kind, Reply};
-use claudius_memory::fixture::{Call, FixtureMemoryData, Gate, demo_route};
+use claudius_memory::fixture::{Call, FixtureMemoryData, Gate, demo_route, present};
 use claudius_memory::page::{MemoryPage, Section};
 use claudius_memory::types::{self, IaScope, RuleScope, Scope};
 use claudius_memory::view::{MemoryEvent, MemoryScreen, Slot};
@@ -533,9 +533,9 @@ fn tab_reaches_a_section_s_add_button_and_its_rows() {
     let mut app = app();
     let mut ui = open(&mut app, FixtureMemoryData::demo());
     // The editor is gpui-kit's `Textarea`, which keeps Tab (it indents),
-    // so the walk goes on from the resolved view, which has no stop: the
-    // Resolved toggle is the eighth, Save is `disabled`, and the
-    // auto-memory `+` (page.tsx:300) comes next.
+    // so the walk goes on from the resolved view, which fits (no stop,
+    // U22k2d1b): the Resolved toggle is the eighth, Save is `disabled`,
+    // and the auto-memory `+` (page.tsx:300) comes next.
     ui.tab(8);
     ui.press("space");
     assert!(ui.page(|p| p.claude_md.show_resolved));
@@ -979,4 +979,173 @@ fn tab_scrolls_the_focused_rule_body_into_its_pane() {
     let (before, after) = (before.expect("a form"), after.expect("a form"));
     assert_eq!(after.len(), before.len() + 1, "the field Tab focused");
     assert!(after.contains('x'));
+}
+
+// ---- U22k2d1b: a box that holds no control is a Tab stop ----------------------
+
+impl Ui {
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    /// How far below `area`'s top what `selector` draws starts: less as
+    /// `area` scrolls down.
+    fn below(&mut self, area: &str, selector: &str) -> f32 {
+        f32::from(self.bounds(selector).top() - self.bounds(area).top())
+    }
+
+    /// Tab from the row of `name` (focused) past the rows after it in its
+    /// list: onto what follows the list.
+    fn tab_past_rows(&mut self, section: Section, name: &str) {
+        let names: Vec<String> =
+            self.page(|p| p.shown(section).iter().map(|f| f.name.clone()).collect());
+        let at = names.iter().position(|n| n == name).expect("its row");
+        self.tab(names.len() - at);
+    }
+
+    /// A keyboard scroller that is a Tab stop now: a `Group` node (role
+    /// `generic` in Chromium) with the Focus action.
+    #[track_caller]
+    fn keyboard_scroller(&mut self, id: &str) {
+        let node = self.find(id);
+        assert_eq!(node.role(), Some(Role::Group), "{id}");
+        assert!(node.focusable(), "{id} is a stop");
+        assert!(!node.clickable(), "{id}");
+    }
+
+    #[track_caller]
+    fn no_stop(&mut self, id: &str) {
+        assert!(!self.find(id).focusable(), "{id} is no stop");
+    }
+}
+
+/// page.tsx:621: an unparsed file's raw `<pre className="overflow-x-auto
+/// …">` holds no control, so while a long file overflows it Chromium
+/// makes it a Tab stop (U22k2d1b), right after the file list (the pane
+/// around it holds it, so is none); its keys scroll it: ArrowDown 40 px,
+/// PageDown its page, End to its end, Home back.
+#[test]
+fn tab_reaches_a_long_raw_file_and_its_keys_scroll_it() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let raw: String = (1..=80)
+        .map(|i| format!("Raw line {i} of a long note.\n"))
+        .collect();
+    data.put_file(Kind::Auto, "notes.md", &raw, 1.0);
+    let mut ui = open(&mut app, data);
+    ui.click("auto-row-notes.md");
+    ui.keyboard_scroller("auto-edit-raw");
+    ui.no_stop("auto-detail");
+
+    ui.tab_past_rows(Section::Auto, "notes.md");
+    let raw = ui.focused();
+    let (area, text) = ("auto-edit-raw", "auto-edit-raw-text");
+    // `p-3`.
+    assert_eq!(ui.below(area, text), 12.);
+    ui.press("down");
+    assert_eq!(ui.below(area, text), 12. - 40.);
+    let page = f32::from(scroller::page_step(ui.bounds(area).size.height));
+    assert!(page > 40.);
+    ui.press("pagedown");
+    assert_eq!(ui.below(area, text), 12. - 40. - page);
+    ui.press("end");
+    // The last line 12 px above the box's end.
+    assert_eq!(ui.bounds(text).bottom(), ui.bounds(area).bottom() - px(12.));
+    ui.press("home");
+    assert_eq!(ui.below(area, text), 12.);
+    assert_eq!(ui.focused(), raw, "the keys leave the focus on it");
+
+    // Shift-Tab goes back to the list, Tab comes back to it.
+    ui.keys("shift-tab");
+    assert_ne!(ui.focused(), raw);
+    ui.tab(1);
+    assert_eq!(ui.focused(), raw);
+    ui.press("down");
+    assert_eq!(ui.below(area, text), 12. - 40.);
+}
+
+/// A raw file that fits is no stop: Tab goes from the list on to the
+/// rules section, past it.
+#[test]
+fn a_short_raw_file_is_no_stop() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    data.put_file(Kind::Auto, "notes.md", "plain notes\n", 1.0);
+    let mut ui = open(&mut app, data);
+    ui.click("auto-row-notes.md");
+    ui.no_stop("auto-edit-raw");
+    assert_eq!(ui.find("auto-edit-raw").role(), None);
+    ui.no_stop("auto-detail");
+}
+
+/// page.tsx:358: MEMORY.md's pane (`flex-1 overflow-y-auto`, the text in a
+/// `<pre>`) holds no control: a long MEMORY.md makes it a Tab stop after
+/// the file list, whose keys scroll it.
+#[test]
+fn tab_reaches_a_long_memory_md_s_pane_and_its_keys_scroll_it() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let text: String = (1..=80)
+        .map(|i| format!("Line {i} of MEMORY.md.\n"))
+        .collect();
+    data.put_file(Kind::Auto, "MEMORY.md", &text, 1.0);
+    let mut ui = open(&mut app, data);
+    ui.click("auto-row-MEMORY.md");
+    ui.keyboard_scroller("auto-detail");
+
+    ui.tab_past_rows(Section::Auto, "MEMORY.md");
+    let pane = ui.focused();
+    let (area, text) = ("auto-detail", "auto-index");
+    assert_eq!(ui.below(area, text), 0.);
+    ui.press("down");
+    assert_eq!(ui.below(area, text), -40.);
+    let page = f32::from(scroller::page_step(ui.bounds(area).size.height));
+    ui.press("pagedown");
+    assert_eq!(ui.below(area, text), -40. - page);
+    ui.press("end");
+    assert_eq!(ui.bounds(text).bottom(), ui.bounds(area).bottom());
+    ui.press("home");
+    assert_eq!(ui.below(area, text), 0.);
+    assert_eq!(ui.focused(), pane);
+
+    // A file whose form has fields and buttons: the pane is no stop, even
+    // where it overflows (a window that ends above the form's field).
+    ui.click("auto-row-user_role.md");
+    ui.no_stop("auto-detail");
+    ui.cut_above("auto-detail", "auto-edit-description");
+    ui.no_stop("auto-detail");
+    ui.click("rules-row-testing.md");
+    ui.cut_above("rules-detail", "rules-edit-body");
+    ui.no_stop("rules-detail");
+}
+
+/// page.tsx:226: the resolved CLAUDE.md view (`flex-1 overflow-y-auto`)
+/// holds no control: when it overflows it is the Tab stop after the
+/// Resolved toggle (Save is `disabled`), whose keys scroll it.
+#[test]
+fn tab_reaches_a_long_resolved_view_and_its_keys_scroll_it() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let mut scopes = data.scopes();
+    let long: String = (1..=80).map(|i| format!("Rule {i}.\n")).collect();
+    scopes[0] = present(Scope::User, &long);
+    data.set_scopes(scopes);
+    let mut ui = open(&mut app, data);
+    ui.click("claudemd-resolved-toggle");
+    ui.keyboard_scroller("claudemd-resolved");
+
+    ui.tab(1);
+    let view = ui.focused();
+    let (area, head) = ("claudemd-resolved", "claudemd-resolved-head-user");
+    assert_eq!(ui.below(area, head), 0.);
+    ui.press("down");
+    assert_eq!(ui.below(area, head), -40.);
+    ui.press("end");
+    let end = ui.below(area, head);
+    assert!(end < -400., "a long view: {end}");
+    ui.press("down");
+    assert_eq!(ui.below(area, head), end, "nothing past its end");
+    ui.press("home");
+    assert_eq!(ui.below(area, head), 0.);
+    assert_eq!(ui.focused(), view);
 }
