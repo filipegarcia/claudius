@@ -5,8 +5,10 @@
 //! toast; the active workspace's `enabled: false` silences them; a toast's
 //! click raises the window, reads the session's latest row and goes to it
 //! (across workspaces too), and only raises it with `onClick: "dismiss"`;
-//! the test notification goes through the same platform. macOS (the
-//! CoreText text system).
+//! the test notification goes through the same platform; off the chat no
+//! session is on screen, so the chat just left gets toasts and keeps its
+//! rows unread until it's back (U21p6i16). macOS (the CoreText text
+//! system).
 
 #![cfg(target_os = "macos")]
 
@@ -163,6 +165,71 @@ impl Ui {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The `read-by-session` POSTs (`markSessionRead`): workspace, session.
+    fn session_reads(&self) -> Vec<(String, String)> {
+        self.data
+            .calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                Call::MarkSession { workspace, session } => Some((workspace, session)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Whether the server still holds row `id` unread.
+    fn unread(&self, id: &str) -> bool {
+        self.data
+            .rows()
+            .iter()
+            .find(|r| r.id == id)
+            .unwrap_or_else(|| panic!("no row {id}"))
+            .read_at
+            .is_none()
+    }
+
+    /// The session the center is told is on screen (`useActiveSessionId`).
+    fn on_screen(&mut self) -> Option<String> {
+        self.cx.read(|cx| {
+            let center = self.shell.read(cx).notification_center().unwrap();
+            center.read(cx).host().active_session.clone()
+        })
+    }
+
+    /// The user comes back to the window.
+    fn regain(&mut self) {
+        self.cx.update(|window, _| window.activate_window());
+        self.settle();
+        assert!(self.active());
+    }
+
+    /// A link to `route` (a soft navigation: a new history entry).
+    fn go(&mut self, route: Route) {
+        let shell = self.shell.clone();
+        self.cx
+            .update(|_, cx| shell.update(cx, |s, cx| s.navigate(route, cx)));
+        self.settle();
+    }
+
+    /// Back (`back`) or Forward (`!back`).
+    fn traverse(&mut self, back: bool) {
+        let shell = self.shell.clone();
+        self.cx.update(|_, cx| {
+            shell.update(cx, |s, cx| {
+                s.update_state(cx, |st| if back { st.back() } else { st.forward() })
+            })
+        });
+        self.settle();
+    }
+
+    fn on_chat(&mut self) -> bool {
+        self.cx.read(|cx| self.shell.read(cx).state().on_chat())
+    }
+
+    fn toast_tags(&self) -> Vec<String> {
+        self.desk.toasts().into_iter().map(|t| t.tag).collect()
     }
 }
 
@@ -330,4 +397,103 @@ fn a_click_with_dismiss_only_raises_the_window() {
     assert!(ui.active());
     assert!(ui.mark_reads().is_empty());
     assert_eq!(ui.route(), start);
+}
+
+/// A move off the chat (U21p6i16). Another page has no session on screen,
+/// so a row for the chat just left gets a toast and stays unread, and the
+/// regain reads nothing; the chat's return reads it. The TS's
+/// `useActiveSessionId` keeps the last `claudius:session-bound` id after a
+/// `<Link>` or `router.push` off the chat (`return override`,
+/// useActiveSessionId.ts:63-65; only `popstate` resets it), so its
+/// provider reads such a row on arrival with no toast
+/// (NotificationsProvider.tsx:304-334) and reads the session at the regain
+/// (:535-537): a TS bug, not mirrored (PORT_PLAN U15a).
+#[test]
+fn the_chat_left_for_another_page_isnt_on_screen() {
+    let mut app = app();
+    let mut ui = open(&mut app, None);
+    ui.regain();
+    assert!(ui.on_chat());
+    assert_eq!(ui.on_screen().as_deref(), Some(SHOWN));
+    assert!(
+        ui.session_reads().is_empty(),
+        "nothing of SHOWN to read yet"
+    );
+
+    // The rail's Settings tile (or ChatSurface's `router.push("/settings")`).
+    ui.go(Route::Settings);
+    ui.data.push(idle("n3", W1, SHOWN, 3.));
+    ui.settle();
+    assert_eq!(
+        ui.toast_tags(),
+        [format!("{SHOWN}/n3")],
+        "the chat just left gets a toast"
+    );
+    assert!(ui.unread("n3"), "and its row stays unread");
+    assert!(ui.mark_reads().is_empty());
+    assert_eq!(ui.desk.badges().last().map(String::as_str), Some("3"));
+    assert_eq!(ui.on_screen(), None, "Settings shows no session");
+
+    // Away, a row (a toast in the TS too), then the regain: nothing read.
+    ui.away();
+    ui.data.push(idle("n4", W1, SHOWN, 4.));
+    ui.settle();
+    assert_eq!(ui.toast_tags().len(), 2);
+    ui.regain();
+    assert!(ui.session_reads().is_empty(), "the regain reads no session");
+    assert!(ui.unread("n3") && ui.unread("n4"));
+
+    // A workspace page (the rail's Git link): no session either.
+    ui.go(Route::page(W1, WorkspacePage::Git));
+    ui.data.push(idle("n5", W1, SHOWN, 5.));
+    ui.settle();
+    assert_eq!(ui.toast_tags().last(), Some(&format!("{SHOWN}/n5")));
+    assert!(ui.unread("n5"));
+    assert_eq!(ui.on_screen(), None, "Git shows no session");
+
+    // Back to Settings, then to the chat: its session is on screen again
+    // and read (ChatSurface's effect on the bound id, ChatSurface.tsx:1132-1136).
+    ui.traverse(true);
+    assert_eq!(ui.route(), Route::Settings);
+    assert!(ui.session_reads().is_empty());
+    ui.traverse(true);
+    assert!(ui.on_chat());
+    assert_eq!(ui.session_reads(), [(W1.to_owned(), SHOWN.to_owned())]);
+    assert!(!ui.unread("n3") && !ui.unread("n4") && !ui.unread("n5"));
+    assert_eq!(ui.on_screen().as_deref(), Some(SHOWN));
+    // There, attending: read on arrival, no toast.
+    ui.data.push(idle("n6", W1, SHOWN, 6.));
+    ui.settle();
+    assert_eq!(ui.mark_reads(), ["n6"]);
+    assert_eq!(ui.toast_tags().len(), 3);
+}
+
+/// Back and Forward between the chat and another page (U21p6i16) match the
+/// TS, whose `popstate` re-reads the URL (useActiveSessionId.ts:49-51):
+/// Forward onto Settings shows no session (a toast, the row unread), and
+/// Back onto the chat reads it.
+#[test]
+fn back_and_forward_off_the_chat_show_no_session() {
+    let mut app = app();
+    let mut ui = open(&mut app, None);
+    ui.regain();
+    ui.go(Route::Settings);
+    ui.traverse(true);
+    assert!(ui.on_chat());
+    ui.traverse(false);
+    assert_eq!(ui.route(), Route::Settings);
+    ui.data.push(idle("n3", W1, SHOWN, 3.));
+    ui.settle();
+    assert_eq!(ui.toast_tags(), [format!("{SHOWN}/n3")]);
+    assert!(ui.unread("n3"));
+    assert!(ui.mark_reads().is_empty());
+    assert_eq!(
+        ui.on_screen(),
+        None,
+        "Forward onto Settings shows no session"
+    );
+    ui.traverse(true);
+    assert!(ui.on_chat());
+    assert_eq!(ui.session_reads(), [(W1.to_owned(), SHOWN.to_owned())]);
+    assert!(!ui.unread("n3"));
 }

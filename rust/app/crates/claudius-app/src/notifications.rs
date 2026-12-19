@@ -11,7 +11,8 @@
 //!   and `ChatSurface` reads its own strip, where the store's workspace
 //!   (`activeId`) may be another one (another client's delete, U21p6i8, or
 //!   select, U21p6i10). `markSessionRead` still reads the store's
-//!   (`activeId`, NotificationsProvider.tsx:463-465).
+//!   (`activeId`, NotificationsProvider.tsx:463-465). Off the chat route
+//!   there is none (U21p6i16), where the TS keeps the last bound session.
 //! - The drawer sits in the chat's right rail, under the plan usage card
 //!   (`BackgroundTasksPanel`'s `data-pane-name="notifications"`).
 //! - The badges read its one state map: the workspace tiles
@@ -246,7 +247,12 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     // NotificationsProvider.tsx:104), which the route's chat binds
     // (use-session.ts:5256-5258), and `ChatSurface` marks its own strip's
     // tabs read (ChatSurface.tsx:1132-1136, :2366-2389), whatever the
-    // store's workspace is.
+    // store's workspace is. Off the chat route no session is on screen
+    // (U21p6i16, deliberate): the TS hook keeps the last bound id after a
+    // `<Link>` or `router.push` to another page (useActiveSessionId.ts:63-65),
+    // so the TS reads that chat's rows on arrival, with no popup, and at the
+    // regain. The hook's own doc says the session the URL is bound to, and no
+    // other page's URL binds one.
     let chat = state.chat_workspace().map(|w| w.id.clone());
     let strip = chat.as_deref().and_then(|ws| state.strip(ws));
     let session = state
