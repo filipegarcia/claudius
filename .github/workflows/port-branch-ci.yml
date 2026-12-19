@@ -1,0 +1,31 @@
+# CI for the Rust port branches.
+#
+# ci.yml, rust.yml and rust-app.yml only trigger on pushes to main and on pull
+# requests, so a long-lived port branch without an open PR gets no CI at all.
+# This workflow runs the same three on every push to such a branch, as one run.
+#
+# Their path filters do not apply here: a called workflow always runs in full.
+
+name: Port branch CI
+
+on:
+  push:
+    branches:
+      - "feat/rust-port-**"
+  workflow_dispatch:
+
+# Cancel stale runs when a new commit lands on the same ref.
+concurrency:
+  group: port-branch-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+  rust:
+    uses: ./.github/workflows/rust.yml
+  rust-app:
+    uses: ./.github/workflows/rust-app.yml

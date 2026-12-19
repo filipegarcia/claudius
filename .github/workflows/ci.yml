@@ -14,6 +14,8 @@
 name: ci
 
 on:
+  # Called by port-branch-ci.yml, which runs this on pushes to the Rust port branches.
+  workflow_call:
   push:
     branches: [main]
   pull_request:
