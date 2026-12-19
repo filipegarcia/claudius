@@ -1,6 +1,9 @@
 """Integration checks using a temporary local Git remote and a fake Codex CLI."""
 from pathlib import Path
 import os
+import runpy
+from datetime import datetime
+from unittest.mock import patch
 import shutil
 import subprocess
 import sys
@@ -101,6 +104,103 @@ git update-ref refs/remotes/origin/feat/rust-port-2026-11-16 HEAD
         self.assertEqual(result.stdout.count('Batch landed'), 2)
         self.assertIn('No unclaimed tasks', result.stdout)
         self.assertIn('[?] **U02**', self.todo.read_text())
+
+    def supervised(self, expected):
+        self.loop("start")
+        self.addCleanup(self.loop, "stop")
+        for _ in range(80):
+            state = self.loop("status").stdout
+            if expected in state:
+                return state
+            time.sleep(.05)
+        self.fail(state)
+
+    def test_skip_denied_batch(self):
+        self.fake.write_text("""#!/bin/sh
+set -e
+if ! test -f denied; then
+    touch denied
+    while [ "$1" != "-o" ]; do shift; done
+    echo 'NEEDS_INPUT blocked test' > "$2"
+    exit 0
+fi
+echo "$@" | grep -q 'Select independent ready tasks'
+echo '- [x] **U01** First' > rust/TODO.md
+git commit -qm completed rust/TODO.md
+git update-ref refs/remotes/origin/feat/rust-port-2026-11-16 HEAD
+""")
+        self.supervised("Queue complete")
+        self.assertEqual(len(list(self.state.glob('*/worker.log'))), 2)
+        self.assertFalse(list(self.state.glob('*/recovery.log')))
+
+    def test_wait_for_change_after_two_blocked_batches(self):
+        self.fake.write_text("""#!/bin/sh
+while [ "$1" != "-o" ]; do shift; done
+echo 'NEEDS_INPUT approval' > "$2"
+""")
+        self.supervised("Waiting for queue changes")
+        self.assertEqual(len(list(self.state.glob('*/worker.log'))), 2)
+        self.stop_waiting()
+
+    def stop_waiting(self):
+        self.loop("stop")
+        for _ in range(30):
+            state = self.loop("status").stdout
+            if state.startswith("idle"):
+                break
+            time.sleep(.05)
+        self.assertIn("Stopped during wait", state)
+
+    def test_quota_wait_is_interruptible(self):
+        self.fake.write_text("""#!/bin/sh
+echo "ERROR: You've hit your usage limit. Try later or try again at 7:22 PM." >&2
+exit 1
+""")
+        self.assertIn("retry_at", self.supervised("Waiting for usage reset"))
+        self.stop_waiting()
+        self.assertFalse(list(self.state.glob('*/recovery.log')))
+
+    def test_quota_reset_after_midnight(self):
+        delay = runpy.run_path(str(self.script))["quota_delay"]
+        log = self.root / "worker.log"
+        log.write_text("ERROR: You've hit your usage limit. try again at 12:05 AM.")
+        self.assertEqual(delay(log, datetime(2026, 12, 19, 23, 55)), 665)
+        log.write_text("ERROR: unrelated error")
+        self.assertEqual(delay(log, datetime.now()), 0)
+
+    def test_resume_after_another_agent_pushes(self):
+        self.git("commit", "--allow-empty", "-m", "in flight")
+        check = runpy.run_path(str(self.script))["check_branch"]
+        waits = []
+
+        def push_after_wait(seconds):
+            waits.append(seconds)
+            self.git("update-ref", "refs/remotes/origin/feat/rust-port-2026-11-16", "HEAD")
+
+        with patch.dict(check.__globals__, wait_for=push_after_wait, report=lambda *a, **kw: None):
+            check(True)
+        self.assertEqual(waits, [10])
+
+    def test_resume_after_queue_edit(self):
+        wait = runpy.run_path(str(self.script))["wait_for_change"]
+        waits = []
+
+        def open_task(seconds):
+            waits.append(seconds)
+            self.todo.write_text("- [ ] **U03** New work")
+
+        with patch.dict(wait.__globals__, wait_for=open_task, notify=lambda: None,
+                        report=lambda *a, **kw: None):
+            wait("blocked", self.root)
+        self.assertEqual(waits, [30])
+
+    def test_wait_for_push_without_pushing(self):
+        self.git("commit", "--allow-empty", "-m", "in flight")
+        old = self.git("rev-parse", "origin/feat/rust-port-2026-11-16")
+        self.supervised("Waiting for branch sync")
+        self.stop_waiting()
+        self.assertEqual(old, self.git("rev-parse", "origin/feat/rust-port-2026-11-16"))
+        self.assertFalse(list(self.state.glob('*/worker.log')))
 
     def test_lock_and_drain(self):
         self.fake.write_text("""#!/bin/sh

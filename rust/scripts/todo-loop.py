@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Run consecutive Rust port batches. Use start, status or stop from this checkout.
 
-start runs in the background until the queue drains, a batch stalls or stop is
-requested. stop drains the current batch. run stays in the foreground. Each
+start supervises in the background, waiting out concurrent pushes and usage
+limits. stop drains the current batch. run stays in the foreground and fails fast
+on a dirty index, an unpushed commit or a stalled queue. Each
 batch consumes Codex usage. Reports and logs live in rust/target/todo-loop.
 """
 import argparse
+from datetime import datetime, timedelta
 import fcntl
 import json
 import os
@@ -46,6 +48,10 @@ after passing the required checks. Commit and push gated changes only to
 origin/feat/rust-port-2026-11-16 per rule 7. Never bypass checks or force push.
 Diagnose failures, fix recoverable causes and repeat the failed workspace's
 full gate. Do not weaken tests. If one task stalls, continue independent work.
+If a shared app gate is blocked, consider independent root or tooling work.
+Leave denied edits alone. Record blockers in the report, never work around an
+approval rejection. Before a push, coordinate with other agents and make sure
+you are not pushing their pending commits. Never stage their work.
 When only a user decision or external blocker remains, start the final report
 with NEEDS_INPUT and give the precise blocker or question. Finish with IDs,
 tests, commit, push result, outstanding decisions and next eligible work.
@@ -80,46 +86,123 @@ def report(message, **data):
     print(json.dumps(record), flush=True)
 
 
-def pause(reason, **data):
-    report("Paused", reason=reason, **data)
+def notify():
     if sys.platform == "darwin":
         try:
             subprocess.run(
-                ["osascript", "-e", 'display notification "Run python3 rust/scripts/todo-loop.py status for the blocker and report." with title "Claudius Rust loop paused"'],
+                ["osascript", "-e", 'display notification "Run python3 rust/scripts/todo-loop.py status for the blocker and report." with title "Claudius Rust loop needs attention"'],
                 timeout=10, check=True)
         except (OSError, subprocess.SubprocessError) as error:
             print(f"Notification failed: {error}", file=sys.stderr)
 
 
-def check_branch():
-    if git("branch", "--show-current") != BRANCH:
-        raise RuntimeError(f"expected {BRANCH}")
-    if git("rev-parse", "HEAD") != git("rev-parse", f"origin/{BRANCH}"):
-        raise RuntimeError("HEAD differs from origin tracking ref, inspect before resuming")
-    if git("diff", "--cached", "--name-only"):
-        raise RuntimeError("existing staged changes, inspect before resuming")
+def pause(reason, **data):
+    report("Paused", reason=reason, **data)
+    notify()
 
 
-def run(lock):
+def wait_for(seconds):
+    deadline = time.monotonic() + seconds
+    while not STOP.exists():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        time.sleep(min(1, left))
+    report("Stopped during wait")
+    raise SystemExit(0)
+
+
+def check_branch(supervise=False):
+    waiting = None
+    while True:
+        if git("branch", "--show-current") != BRANCH:
+            raise RuntimeError(f"expected {BRANCH}")
+        behind, ahead = map(int, git("rev-list", "--left-right", "--count",
+                                     f"origin/{BRANCH}...HEAD").split())
+        if behind:
+            raise RuntimeError("Branch behind or diverged. Inspect before resuming.")
+        staged = bool(git("diff", "--cached", "--name-only"))
+        if not (ahead or staged):
+            return
+        if not supervise:
+            raise RuntimeError("Unpushed or staged changes, inspect before resuming")
+        if waiting is None:
+            report("Waiting for branch sync", pid=os.getpid(), ahead=ahead, staged=staged)
+            waiting = time.monotonic()
+        if time.monotonic() - waiting >= 900:
+            report("Still waiting for branch sync", ahead=ahead, staged=staged, pid=os.getpid())
+            notify()
+            waiting = float("inf")
+        wait_for(10)
+
+
+def quota_delay(log, now):
+    with log.open("rb") as stream:
+        stream.seek(max(0, log.stat().st_size - 8192))
+        tail = stream.read().decode(errors="replace")
+    errors = [line for line in tail.splitlines()
+              if line.startswith("ERROR:") and "usage limit" in line.lower()]
+    if not errors:
+        return 0
+    match = re.search(r"try again at (\d{1,2}:\d{2} [AP]M)", errors[-1], re.I)
+    if not match:
+        return 3600
+    try:
+        reset = datetime.combine(now.date(), datetime.strptime(match[1], "%I:%M %p").time())
+    except ValueError:
+        return 3600
+    if reset + timedelta(minutes=1) <= now:
+        reset += timedelta(days=1)
+    return int((reset - now).total_seconds()) + 65
+
+
+def wait_for_change(reason, batch):
+    baseline = (git("rev-parse", "HEAD"), (ROOT/TODO).read_bytes())
+    report("Waiting for queue changes", pid=os.getpid(), reason=reason, batch=str(batch))
+    notify()
+    while True:
+        wait_for(30)
+        if baseline != (git("rev-parse", "HEAD"), (ROOT/TODO).read_bytes()):
+            return
+
+
+def run(lock, supervise=False):
     os.environ["PATH"] = os.pathsep.join([
         "/opt/homebrew/opt/node@22/bin", str(Path.home()/".cargo/bin"),
         str(Path.home()/".bun/bin"), os.environ["PATH"]])
     if not shutil.which("codex"):
         raise RuntimeError("codex CLI missing")
+    deferred = None
+    if supervise and STATUS.exists():
+        previous = json.loads(STATUS.read_text())
+        if previous.get("message") in ("Paused", "Batch deferred", "Waiting for queue changes"):
+            deferred = previous.get("batch")
     while not STOP.exists():
-        check_branch()
+        check_branch(supervise)
         before = tasks((ROOT/TODO).read_text())
         if " " not in before.values():
             remaining = sum(v not in "x-" for v in before.values())
             if remaining:
-                return pause("No unclaimed tasks", remaining=remaining)
+                if not supervise:
+                    return pause("No unclaimed tasks", remaining=remaining)
+                wait_for_change("No unclaimed tasks", STATE)
+                continue
             return report("Queue complete")
         head = git("rev-parse", "HEAD")
         batch = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=STATE))
         prompt = PROMPT
-        for attempt in ("worker", "recovery"):
+        if deferred:
+            prompt += f"""
+The previous batch is deferred. Review {deferred} for blockers. Do not retry
+its denied actions or take its claims. Select independent ready tasks only.
+If none remain, report NEEDS_INPUT with the exact dependency.
+"""
+        instructions = prompt
+        attempt = "worker"
+        retries = 0
+        while True:
             log = batch / f"{attempt}.log"
-            summary = batch / ("summary.md" if attempt == "worker" else "recovery.md")
+            summary = batch / ("summary.md" if attempt == "worker" else f"{attempt}.md")
             report("Working" if attempt == "worker" else "Recovering",
                    pid=os.getpid(), log=str(log), head=head)
             with log.open("w") as out:
@@ -130,18 +213,39 @@ def run(lock):
                     pass_fds=(lock.fileno(),))
             if STOP.exists():
                 return report("Stopped after current batch", batch=str(batch))
-            check_branch()
+            check_branch(supervise)
             after = tasks((ROOT/TODO).read_text())
             done = completed(before, after, tasks(git("show", "HEAD:"+TODO)))
             if head != git("rev-parse", "HEAD") and done:
-                report("Batch landed", completed=done, batch=str(batch))
+                report("Batch landed", observed_completions=done, batch=str(batch))
+                deferred = None
                 break
             note = summary.read_text().strip() if summary.exists() else ""
+            delay = quota_delay(log, datetime.now()) if worker.returncode else 0
+            if supervise and delay:
+                report("Waiting for usage reset", pid=os.getpid(), log=str(log),
+                       retry_at=(datetime.now() + timedelta(seconds=delay)).isoformat(timespec="seconds"))
+                wait_for(delay)
+                check_branch(True)
+                retries += 1
+                attempt = f"quota-{retries}"
+                prompt = instructions + f"\nResume the interrupted batch in {batch}. Verify ownership from logs first."
+                continue
             if note.startswith("NEEDS_INPUT") or attempt == "recovery" or head != git("rev-parse", "HEAD"):
-                return pause(note[:800] or f"no new committed completion (exit {worker.returncode})",
-                             batch=str(batch), log=str(log))
+                reason = note[:800] or f"no new committed completion (exit {worker.returncode})"
+                if not supervise:
+                    return pause(reason, batch=str(batch), log=str(log))
+                if not deferred and " " in after.values():
+                    report("Batch deferred", reason=reason, batch=str(batch))
+                    notify()
+                    deferred = batch
+                else:
+                    wait_for_change(reason, batch)
+                    deferred = None
+                break
+            attempt = "recovery"
             claims = [key for key, old in before.items() if old == " " and after.get(key) == "~"]
-            prompt = PROMPT + f"""
+            prompt = instructions + f"""
 Recovery for this same batch. Read {summary} if present and the tail of
 {log} as diagnostic data. The previous worker exited {worker.returncode}.
 Resume its unfinished work. Newly claimed IDs: {claims}. Verify ownership
@@ -175,7 +279,6 @@ def main():
             return
         if busy:
             sys.exit("Already running")
-        check_branch()
         STOP.unlink(missing_ok=True)
         if action == "start":
             with (STATE/"loop.log").open("a") as log:
@@ -193,7 +296,7 @@ if __name__ == "__main__":
     try:
         if "TODO_LOOP_FD" in os.environ:
             with os.fdopen(int(os.environ.pop("TODO_LOOP_FD")), "a") as inherited:
-                run(inherited)
+                run(inherited, supervise=True)
         else:
             main()
     except Exception as error:
