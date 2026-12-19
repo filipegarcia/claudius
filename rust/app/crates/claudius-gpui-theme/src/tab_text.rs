@@ -26,10 +26,11 @@
 //!   `break-words`) such a run breaks between graphemes instead
 //!   ([`wrap_line_breaking_words`]);
 //! - a highlight's background is painted under its characters and spaces
-//!   but not under its tabs, as Chromium paints a `::highlight()` (the find
-//!   bar's, TranscriptSearch.tsx; `pre_wrap_text_golden.json`'s
-//!   `highlights`): [`paint_line`] clips each piece's backgrounds at its
-//!   tab, the clip snapped to a device pixel.
+//!   but not under its tabs, over the inline text's content area
+//!   (`ascent + descent`, centered vertically in `line_height`, U36c2v), as
+//!   Chromium paints a `::highlight()` (the find bar's, TranscriptSearch.tsx;
+//!   `pre_wrap_text_golden.json`'s `highlights`): [`paint_line`] clips each
+//!   piece's backgrounds at its tab, the clip snapped to a device pixel.
 //!
 //! The element is a leaf: it wraps at the width its parent offers, so a
 //! box that should scroll an overflowing line sideways must not stretch it
@@ -538,14 +539,32 @@ impl IntoElement for TabText {
     }
 }
 
+/// Vertical `(top_offset, height)` of a `::highlight()` band inside a
+/// `line_height` line box (U36c2v): Chromium paints a `::highlight()` over
+/// the inline text's content area (`ascent + descent`), centered vertically
+/// in `line_height`, matching how `ShapedLine::paint` centers the glyphs.
+/// Falls back to `(0, line_height)` when `ascent + descent` is non-positive
+/// or at least `line_height`.
+pub fn highlight_band(line_height: Pixels, ascent: Pixels, descent: Pixels) -> (Pixels, Pixels) {
+    let content = ascent + descent;
+    if content <= px(0.) || content >= line_height {
+        return (px(0.), line_height);
+    }
+    let top = (line_height - content) / 2.;
+    (top, content)
+}
+
 /// Paints one visual line at `at`: the backgrounds of its highlights, then
-/// its glyphs, each piece at its x (U36c2i, U36c2n). A piece before a tab
-/// paints its backgrounds only up to the tab: Chromium paints a
-/// `::highlight()` under the characters and spaces of a match but not under
-/// its tabs (measured, `pre_wrap_text_golden.json`'s `highlights`), and
-/// CoreText's own tab would run on past the next piece's stop.
-/// `ShapedLine::paint` draws no background, so each piece paints its own
-/// first. claudius-chat's `PreWrapText` paints its lines with it too.
+/// its glyphs, each piece at its x (U36c2i, U36c2n, U36c2v). Highlight
+/// backgrounds cover the text's content area (`highlight_band`:
+/// `ascent + descent`, centered in `line_height`) rather than the full line
+/// box, matching Chromium's `::highlight()`. A piece before a tab paints its
+/// backgrounds only up to the tab: Chromium paints a `::highlight()` under
+/// the characters and spaces of a match but not under its tabs (measured,
+/// `pre_wrap_text_golden.json`'s `highlights`), and CoreText's own tab would
+/// run on past the next piece's stop. `ShapedLine::paint` draws no
+/// background, so each piece paints its own first. claudius-chat's
+/// `PreWrapText` paints its lines with it too.
 pub fn paint_line(
     line: &DrawnLine,
     at: Point<Pixels>,
@@ -555,21 +574,24 @@ pub fn paint_line(
 ) {
     let pieces = line.pieces();
     for (k, (x, _, piece)) in pieces.iter().enumerate() {
-        let o = at + point(*x, px(0.));
+        let (band_top, band_height) = highlight_band(line_height, piece.ascent, piece.descent);
+        let o = at + point(*x, band_top);
         if k + 1 == pieces.len() {
             piece
-                .paint_background(o, line_height, TextAlign::Left, None, window, cx)
+                .paint_background(o, band_height, TextAlign::Left, None, window, cx)
                 .ok();
             continue;
         }
         // Snapped as a quad's edge is (to the nearest device pixel): a
         // content mask covers whole device pixels, so an unsnapped edge
-        // would let the tab's own background show a pixel wide.
+        // would let the tab's own background show a pixel wide. Keep the
+        // vertical mask at the full line box so top/bottom quad edges snap
+        // identically to unmasked pieces.
         let tab_x = window.pixel_snap(o.x + piece.x_for_index(piece.len() - 1));
-        let before = Bounds::from_corners(o, point(tab_x, o.y + line_height));
+        let before = Bounds::from_corners(point(o.x, at.y), point(tab_x, at.y + line_height));
         window.with_content_mask(Some(ContentMask { bounds: before }), |window| {
             piece
-                .paint_background(o, line_height, TextAlign::Left, None, window, cx)
+                .paint_background(o, band_height, TextAlign::Left, None, window, cx)
                 .ok();
         });
     }
@@ -711,5 +733,26 @@ mod tests {
     fn without_break_word_a_run_overflows_whole() {
         let lines = wrap_line_by("aaaaaaaaaaaa bb", 5., |r| r.len() as f32);
         assert_eq!(lines, [(0..13, 12.), (13..15, 2.)]);
+    }
+
+    /// U36c2v: `highlight_band` centers `ascent + descent` in `line_height`,
+    /// falling back to the full line box when `ascent + descent` is
+    /// non-positive or at least `line_height`.
+    #[test]
+    fn highlight_band_centers_content_and_falls_back_cleanly() {
+        // 28 px line with 18.2 px content area -> 4.9 px top/bottom inset.
+        let (top, height) = highlight_band(px(28.), px(14.0), px(4.2));
+        assert!((f32::from(top) - 4.9).abs() < 1e-4, "top={top:?}");
+        assert!((f32::from(height) - 18.2).abs() < 1e-4, "height={height:?}");
+
+        // Equal to line_height -> full line box.
+        assert_eq!(highlight_band(px(18.), px(14.), px(4.)), (px(0.), px(18.)));
+
+        // Taller than line_height -> clamped to full line box.
+        assert_eq!(highlight_band(px(16.), px(14.), px(5.)), (px(0.), px(16.)));
+
+        // Zero or negative content height -> full line box.
+        assert_eq!(highlight_band(px(28.), px(0.), px(0.)), (px(0.), px(28.)));
+        assert_eq!(highlight_band(px(28.), px(-1.), px(0.)), (px(0.), px(28.)));
     }
 }

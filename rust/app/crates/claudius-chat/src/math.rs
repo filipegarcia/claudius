@@ -30,7 +30,9 @@
 //! (`tests/math_golden.rs`).
 
 use gpui_kit::component::text::markdown_ast as mdast;
-use ratex_layout::{LayoutOptions, layout as ratex_layout, to_display_list, validate_layout};
+use ratex_layout::{
+    LayoutOptions, layout as ratex_layout, to_display_list_with_shift, validate_layout,
+};
 use ratex_svg::{SvgOptions, render_to_svg};
 use ratex_types::{Color, DisplayList, MathStyle};
 
@@ -603,17 +605,23 @@ pub fn claim(node: &mdast::Node, source: Option<&str>) -> Option<Formula> {
 }
 
 /// A laid-out formula, in em of the math font: KaTeX's box, which the text
-/// line holds, and the raster's extent, which may reach past it (U05z7).
+/// line holds, and the raster's extent, which may reach past it (U05z7,
+/// U05z7a).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
-    /// The advance: the box's width, or a zero-width formula's ink's
-    /// (`to_display_list` widens only a zero-width root, `\mathllap{x}`;
+    /// KaTeX's box width (the advance): what the text line holds (`0.0` for
+    /// a standalone `\mathllap{x}` / `\mathrlap{x}` / `\mathclap{x}`,
     /// U05z7a).
     pub width: f64,
     /// KaTeX's box above the baseline and below it (its `.strut`): what
     /// the line holds.
     pub height: f64,
     pub depth: f64,
+    /// How far the raster reaches left of the box's left edge (the shift
+    /// `to_display_list_with_shift` applied so left-overhanging ink stays
+    /// inside the raster, U05z7a), and the raster's full width.
+    pub ink_left: f64,
+    pub ink_width: f64,
     /// The raster above the baseline and below it: the box, grown to the
     /// ink RaTeX draws past it (`\smash`'s body, a one-symbol `\mathop`
     /// moved by CSS `top`, `\cancel`'s stroke), never less than the box.
@@ -714,17 +722,27 @@ fn display_list(tex: &str, display: bool, color: Color) -> Result<(DisplayList, 
         };
         let lbox = ratex_layout(&nodes, &opts);
         validate_layout(&lbox)?;
-        let list = to_display_list(&lbox);
+        let (list, shift_x) = to_display_list_with_shift(&lbox);
         let m = Metrics {
-            width: list.width,
+            width: lbox.width,
             height: lbox.height,
             depth: lbox.depth,
+            ink_left: shift_x,
+            ink_width: list.width,
             ink_height: list.height,
             ink_depth: list.depth,
         };
-        let finite = [m.width, m.height, m.depth, m.ink_height, m.ink_depth]
-            .iter()
-            .all(|v| v.is_finite());
+        let finite = [
+            m.width,
+            m.height,
+            m.depth,
+            m.ink_left,
+            m.ink_width,
+            m.ink_height,
+            m.ink_depth,
+        ]
+        .iter()
+        .all(|v| v.is_finite());
         if !finite {
             return Err("Layout error: not a finite size".to_owned());
         }
@@ -741,8 +759,9 @@ pub fn layout(tex: &str, display: bool) -> Result<Metrics, String> {
 
 /// `tex` as an SVG `font_px` per em (device pixels: the window's scale
 /// times the math font), drawn in `rgba` (0–1) where the TeX sets no color.
-/// The SVG is the raster: [`Metrics::width`] wide, [`Metrics::ink_height`]
-/// above the baseline and [`Metrics::ink_depth`] below it.
+/// The SVG is the raster: [`Metrics::ink_width`] wide (drawn at
+/// `-[`Metrics::ink_left`]`), [`Metrics::ink_height`] above the baseline
+/// and [`Metrics::ink_depth`] below it.
 pub fn svg(tex: &str, display: bool, font_px: f64, rgba: [f32; 4]) -> Result<String, String> {
     let [r, g, b, a] = rgba;
     let (list, _) = display_list(tex, display, Color::new(r, g, b, a))?;
@@ -848,5 +867,31 @@ mod tests {
         let tall = svg("\\rule{1em}{1000em}", true, 20.0, [0.0; 4]);
         assert_eq!(tall, Err("Formula too large".to_owned()));
         assert!(layout("\\rule{1em}{1000em}", true).is_ok());
+    }
+
+    #[test]
+    fn zero_width_laps_report_box_width_and_ink_overhang() {
+        let llap = layout(r"\mathllap{x}", false).expect("llap");
+        assert_eq!(llap.width, 0.0);
+        assert!((llap.ink_width - 0.5715).abs() < 0.001, "{llap:?}");
+        assert!((llap.ink_left - llap.ink_width).abs() < 1e-6, "{llap:?}");
+
+        let rlap = layout(r"\mathrlap{x}", false).expect("rlap");
+        assert_eq!(rlap.width, 0.0);
+        assert!((rlap.ink_width - 0.5715).abs() < 0.001, "{rlap:?}");
+        assert_eq!(rlap.ink_left, 0.0);
+
+        let clap = layout(r"\mathclap{x}", false).expect("clap");
+        assert_eq!(clap.width, 0.0);
+        assert!((clap.ink_width - 0.5715).abs() < 0.001, "{clap:?}");
+        assert!(
+            (clap.ink_left - clap.ink_width / 2.0).abs() < 1e-6,
+            "{clap:?}"
+        );
+
+        let plain = layout("x + y", false).expect("x + y");
+        assert!(plain.width > 0.0);
+        assert_eq!(plain.ink_width, plain.width);
+        assert_eq!(plain.ink_left, 0.0);
     }
 }

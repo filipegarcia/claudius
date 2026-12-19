@@ -13,7 +13,7 @@ pub use engine::{layout, layout_with_fallback_metrics};
 pub use layout_box::LayoutBox;
 pub use layout_options::{FallbackGlyphMetrics, LayoutOptions};
 pub use resource_limits::{validate_layout, MAX_LAYOUT_OUTPUT_ITEMS};
-pub use to_display::to_display_list;
+pub use to_display::{to_display_list, to_display_list_with_shift};
 
 mod resource_limits;
 

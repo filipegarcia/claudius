@@ -116,10 +116,17 @@ patch takes them out, each change commented with the KaTeX rule it follows:
   (`svg:not(:root) { overflow: hidden }`): the paren's tip, 0.018 em past
   `tallDelim`'s viewBox, no longer grows the formula's depth (nor the
   bracket's 0.002). No path crosses the top of its viewBox. U05z6.
+- `to_display.rs` `to_display_list_with_shift` (`lib.rs` re-export): returns
+  `(DisplayList, shift_x)` alongside `to_display_list`, exposing how far
+  items were shifted right (in em) to keep a zero-width root's
+  left-overhanging ink (`\mathllap`, `\mathclap`) inside the raster so
+  callers can size the formula to `LayoutBox::width` and draw the raster at
+  `left = -shift_x`. Unit tests `standalone_laps_report_horizontal_overhang_shift`
+  and `ordinary_and_empty_formulas_have_zero_shift`. U05z7a.
 - `tests/layout_vs_katex.rs`: the 13 expectations these rules change, set to
-  KaTeX's `.strut` box (KaTeX 0.16.47 and 0.19.0 agree; U05p, U05q, U05z
-  and U05z6 change none of upstream's). The crate's own tests pass, 184:
-  upstream's 160 less the merged multidot test, and the patch's twenty-five
+  KaTeX's `.strut` box (KaTeX 0.16.47 and 0.19.0 agree; U05p, U05q, U05z,
+  U05z6 and U05z7a change none of upstream's). The crate's own tests pass, 186:
+  upstream's 160 less the merged multidot test, and the patch's twenty-seven
   (run them from a copy outside `rust/app`, with an empty `[workspace]`
   table appended to its `Cargo.toml`: inside, cargo takes it for a stray
   member of the app workspace). The app gate doesn't build them. The

@@ -18,18 +18,30 @@ const SURD_CHAR: u32 = 0x221A;
 /// - The origin (0, 0) is at the top-left of the bounding box
 /// - The baseline is at y = height
 pub fn to_display_list(root: &LayoutBox) -> DisplayList {
+    to_display_list_with_shift(root).0
+}
+
+/// Convert a LayoutBox tree into a flat DisplayList, also returning the
+/// horizontal shift (in em, `>= 0.0`) applied to items when a near-zero-width
+/// root has left-overhanging ink (such as a standalone `\mathllap` or
+/// `\mathclap`). Drawing the raster at `left = -shift` keeps the ink aligned
+/// with the root's layout box (`0` wide) instead of widening the line.
+pub fn to_display_list_with_shift(root: &LayoutBox) -> (DisplayList, f64) {
     let mut items = Vec::new();
     let baseline_y = root.height;
     let mut font_str_cache: HashMap<ratex_font::FontId, String> = HashMap::new();
     emit_box(root, 0.0, baseline_y, 1.0, &mut items, &mut font_str_cache);
 
     if items.is_empty() {
-        return DisplayList {
-            items,
-            width: root.width,
-            height: root.height,
-            depth: root.depth,
-        };
+        return (
+            DisplayList {
+                items,
+                width: root.width,
+                height: root.height,
+                depth: root.depth,
+            },
+            0.0,
+        );
     }
 
     // Compute visual bounding box from actual display items.
@@ -44,6 +56,7 @@ pub fn to_display_list(root: &LayoutBox) -> DisplayList {
     let mut width = root.width;
     let mut height = root.height;
     let mut depth = root.depth;
+    let mut shift_x = 0.0;
     let total_h = root.height + root.depth;
 
     // Expand vertical dimensions only when nominal total height is near-zero (e.g. \smash)
@@ -68,6 +81,7 @@ pub fn to_display_list(root: &LayoutBox) -> DisplayList {
     if root.width < 0.01 {
         if min_x < -0.001 {
             let extra = -min_x;
+            shift_x = extra;
             width += extra;
             for item in &mut items {
                 shift_item_x(item, extra);
@@ -103,12 +117,15 @@ pub fn to_display_list(root: &LayoutBox) -> DisplayList {
         depth = max_y - height;
     }
 
-    DisplayList {
-        items,
-        width,
-        height,
-        depth,
-    }
+    (
+        DisplayList {
+            items,
+            width,
+            height,
+            depth,
+        },
+        shift_x,
+    )
 }
 
 /// Iteratively emit DisplayItems for a LayoutBox at the given position.
@@ -1047,5 +1064,57 @@ fn shift_item_x(item: &mut DisplayItem, dx: f64) {
         DisplayItem::Line { x, .. } => *x += dx,
         DisplayItem::Rect { x, .. } => *x += dx,
         DisplayItem::Path { x, .. } => *x += dx,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{layout, LayoutOptions};
+
+    fn render_with_shift(tex: &str) -> (LayoutBox, DisplayList, f64) {
+        let nodes = ratex_parser::parse(tex).expect("parse");
+        let lbox = layout(&nodes, &LayoutOptions::default());
+        let (list, shift_x) = to_display_list_with_shift(&lbox);
+        (lbox, list, shift_x)
+    }
+
+    #[test]
+    fn standalone_laps_report_horizontal_overhang_shift() {
+        let (llap_box, llap, llap_shift) = render_with_shift(r"\mathllap{x}");
+        assert_eq!(llap_box.width, 0.0);
+        assert!((llap.width - 0.57153).abs() < 1e-4, "{llap:?}");
+        assert!(
+            (llap_shift - llap.width).abs() < 1e-6,
+            "llap shift {llap_shift} vs width {}",
+            llap.width
+        );
+
+        let (rlap_box, rlap, rlap_shift) = render_with_shift(r"\mathrlap{x}");
+        assert_eq!(rlap_box.width, 0.0);
+        assert!((rlap.width - 0.57153).abs() < 1e-4, "{rlap:?}");
+        assert_eq!(rlap_shift, 0.0);
+
+        let (clap_box, clap, clap_shift) = render_with_shift(r"\mathclap{x}");
+        assert_eq!(clap_box.width, 0.0);
+        assert!((clap.width - 0.57153).abs() < 1e-4, "{clap:?}");
+        assert!(
+            (clap_shift - clap.width / 2.0).abs() < 1e-6,
+            "clap shift {clap_shift} vs half width {}",
+            clap.width / 2.0
+        );
+    }
+
+    #[test]
+    fn ordinary_and_empty_formulas_have_zero_shift() {
+        let (box_xy, list_xy, shift_xy) = render_with_shift("x + y");
+        assert!(box_xy.width > 0.0);
+        assert_eq!(list_xy.width, box_xy.width);
+        assert_eq!(shift_xy, 0.0);
+
+        let empty = LayoutBox::new_empty();
+        let (list_empty, shift_empty) = to_display_list_with_shift(&empty);
+        assert_eq!(list_empty.width, 0.0);
+        assert_eq!(shift_empty, 0.0);
     }
 }

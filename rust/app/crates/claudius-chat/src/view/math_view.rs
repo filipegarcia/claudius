@@ -209,11 +209,13 @@ fn overhang(m: &Metrics, em: f32) -> (f32, f32) {
 
 /// The formula drawn at `em` logical px per em of the math font: an element
 /// the size of KaTeX's box, which is all the line (or the display block)
-/// holds, with the raster painted from the box's top less the ink above it
-/// (U05z7). The raster is an absolutely placed child, so it takes no room
-/// in the layout, and nothing clips it: like KaTeX's spans, ink past the
-/// box (`\smash`'s body, a `\mathop` glyph moved by CSS `top`, `\cancel`'s
-/// stroke) paints over the lines around it.
+/// holds, with the raster painted from the box's top-left less its ink
+/// overhang above (`ink_height - height`, U05z7) and to the left
+/// (`ink_left`, U05z7a). The raster is an absolutely placed child, so it
+/// takes no room in the layout, and nothing clips it: like KaTeX's spans,
+/// ink past the box (`\smash`'s body, `\mathllap` / `\mathrlap` /
+/// `\mathclap`, a `\mathop` glyph moved by CSS `top`, `\cancel`'s stroke)
+/// paints over the text and lines around it.
 fn image(
     images: &MathImages,
     p: &Parsed,
@@ -225,9 +227,14 @@ fn image(
     let scale = window.scale_factor();
     let (image, evicted) = images.get(&p.formula, em * scale, color)?;
     release(evicted, window, cx);
+    // gpui-base's `InlineMetrics::is_valid` requires `width > 0` and
+    // `height > 0` (otherwise it falls back to drawing the TeX as text),
+    // so a 0-wide or 0-tall box floors at 1 logical px (U05z7, U05z7a).
     let w = (m.width as f32 * em).max(1.);
     let h = ((m.height + m.depth) as f32 * em).max(1.);
-    let ink = ((m.ink_height + m.ink_depth) as f32 * em).max(1.);
+    let ink_w = (m.ink_width as f32 * em).max(1.);
+    let ink_h = ((m.ink_height + m.ink_depth) as f32 * em).max(1.);
+    let left = m.ink_left as f32 * em;
     let (above, _) = overhang(m, em);
     Ok(div()
         .flex_none()
@@ -237,10 +244,10 @@ fn image(
         .child(
             img(image)
                 .absolute()
-                .left_0()
+                .left(px(-left))
                 .top(px(-above))
-                .w(px(w))
-                .h(px(ink))
+                .w(px(ink_w))
+                .h(px(ink_h))
                 .debug_selector({
                     let tex = p.formula.tex.clone();
                     move || format!("math-image:{tex}")

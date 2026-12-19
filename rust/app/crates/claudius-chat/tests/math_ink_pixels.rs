@@ -44,14 +44,20 @@ const PAD: f32 = 14. * 0.25;
 const UP: &str = r"\smash{\rule{0.5em}{2em}}";
 const DOWN: &str = r"\smash[b]{\rule[-2em]{0.5em}{2em}}";
 
+/// A 2 em rule reaching left of a 0-wide box and one reaching right (U05z7a).
+const LEFT: &str = r"\mathllap{\rule{2em}{0.5em}}";
+const RIGHT: &str = r"\mathrlap{\rule{2em}{0.5em}}";
+
 /// Drawn once the images have decoded: a rule with no ink past its box.
 const READY: &str = r"\rule{0.5em}{1em}";
 
 fn reply() -> String {
+    let gap = "\u{00a0}".repeat(12);
     format!(
         "A paragraph above the rules, a line of plain text.\n\n\
          Ready $${READY}$$, up $${UP}$$ and down $${DOWN}$$ in one line.\n\n\
          A paragraph below the rules.\n\n\
+         {gap}$${LEFT}$${gap}$${RIGHT}$${gap}.\n\n\
          $$\n{UP}\n$$\n\n\
          Between the display blocks.\n\n\
          $$\n{DOWN}\n$$\n\n\
@@ -281,5 +287,44 @@ fn display_ink_past_the_block_is_drawn_whole() {
         // Beside the rule is the page, not ink: the column is the rule's.
         let dir = if up { -1. } else { 1. };
         assert!(!stage.is_ink(&f, x + EM, y + dir * EM), "{tex}: beside it");
+    }
+}
+
+/// U05z7a: inline `\mathllap` and `\mathrlap` keep their 1 px box floor and
+/// paint their 2 em rules unclipped to the left and right of that box.
+#[test]
+fn inline_horizontal_ink_past_the_box_is_drawn_whole() {
+    if !metal() {
+        return;
+    }
+    let mut stage = Stage::open();
+    let f = stage.frame();
+    for (tex, left) in [(LEFT, true), (RIGHT, false)] {
+        let b = stage.bounds("math-inline-", tex);
+        assert!(
+            f32::from(b.size.width) <= 1.,
+            "{tex}: the line holds a 0-wide box (1 px floor), not the rule: {b:?}"
+        );
+        let dir = if left { -1. } else { 1. };
+        let x0 = f32::from(b.origin.x);
+        let (_, y) = mid(b);
+        let missing: Vec<f32> = [0.25, 1.0, 1.75]
+            .into_iter()
+            .filter(|em| !stage.is_ink(&f, x0 + dir * em * EM, y))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{tex}: no ink {missing:?} em {} of ({x0}, {y}): {:?}",
+            if left { "left" } else { "right" },
+            missing
+                .iter()
+                .map(|em| f.at(x0 + dir * em * EM, y))
+                .collect::<Vec<_>>()
+        );
+        // The opposite side is page background, not ink.
+        assert!(
+            !stage.is_ink(&f, x0 - dir * 0.5 * EM, y),
+            "{tex}: unexpected ink on opposite side"
+        );
     }
 }

@@ -651,3 +651,77 @@ fn a_display_block_is_its_box_and_its_ink_is_drawn_past_it() {
         assert_eq!(scroll.size.width, block.size.width, "{tex}");
     }
 }
+
+/// U05z7a: a zero-width formula (`\mathllap{x}`, `\mathrlap{x}`,
+/// `\mathclap{x}`) floors at the 1 px inline box (gpui-base's
+/// `InlineMetrics::is_valid` requires `width > 0`), not its ink width,
+/// while its raster is drawn at `left = -ink_left * em` with width
+/// `ink_width * em` so its ink paints over the surrounding text instead
+/// of widening the line.
+#[test]
+fn a_zero_width_formula_takes_no_width_and_shifts_its_raster() {
+    let mut app = app();
+    let cases = [
+        (r"\mathllap{x}", 0.5715, 0.5715),
+        (r"\mathrlap{x}", 0.5715, 0.0),
+        (r"\mathclap{x}", 0.5715, 0.5715 / 2.0),
+    ];
+    let reply = format!(
+        "Before $${}$$ and $${}$$ and $${}$$ after.",
+        cases[0].0, cases[1].0, cases[2].0,
+    );
+    let (_, cx) = open(&mut app, "q", &reply);
+    for (tex, ink_w, ink_left) in cases {
+        let el = at(cx, "math-inline", tex).unwrap_or_else(|| panic!("{tex} is drawn"));
+        let img = image(cx, tex);
+        assert!(
+            f32::from(el.size.width) <= 1.,
+            "{tex}'s inline box is the 1 px floor, not its ink: {el:?}"
+        );
+        near(img.size.width, ink_w * EM, &format!("{tex}'s raster width"));
+        near(
+            img.origin.x,
+            f32::from(el.origin.x) - ink_left * EM,
+            &format!("{tex}'s raster left"),
+        );
+    }
+
+    // A wide zero-width rule (`\mathllap{\rule{4em}{0.5em}}`) does not
+    // widen the line between the flanking formulas (unlike before U05z7a,
+    // when its box was 4 em wide).
+    let wide_lap = r"\mathllap{\rule{4em}{0.5em}}";
+    let (_, cx) = open(
+        &mut app,
+        "q",
+        &format!("Inline $$a$$ $${wide_lap}$$ $$b$$ here."),
+    );
+    let el = at(cx, "math-inline", wide_lap).expect("wide lap is drawn");
+    let img = image(cx, wide_lap);
+    assert!(
+        f32::from(el.size.width) <= 1.,
+        "wide lap box is 1 px floor: {el:?}"
+    );
+    near(img.size.width, 4.0 * EM, "wide lap raster width");
+    near(
+        img.origin.x,
+        f32::from(el.origin.x) - 4.0 * EM,
+        "wide lap raster left",
+    );
+
+    // Display blocks: the 0-wide box (1 px floor) is centered in the block,
+    // and the raster is shifted left by `ink_left * em` from the box's left.
+    let display_reply = cases
+        .map(|(tex, ..)| format!("$$\n{tex}\n$$"))
+        .join("\n\nBetween.\n\n");
+    let (_, cx) = open(&mut app, "q", &display_reply);
+    for (tex, ink_w, ink_left) in cases {
+        let block = at(cx, "math-block", tex).unwrap_or_else(|| panic!("{tex} block is drawn"));
+        let img = image(cx, tex);
+        near(img.size.width, ink_w * EM, &format!("{tex} display width"));
+        near(
+            img.origin.x,
+            f32::from(block.center().x) - ink_left * EM,
+            &format!("{tex} display raster left"),
+        );
+    }
+}

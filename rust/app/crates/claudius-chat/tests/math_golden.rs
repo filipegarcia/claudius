@@ -958,12 +958,17 @@ fn ink_past_katexs_box_is_the_rasters_not_the_lines() {
         "the box and the raster:\n{}",
         bad.join("\n")
     );
-    // A zero-width formula is still as wide as its ink (U05z7a): for a
-    // zero-width root `to_display_list` moves the ink right by however far
-    // it reaches left of the box and widens the raster, and the list
-    // doesn't say how far, so the image can't be drawn from a 0-wide box
-    // (KaTeX's `\mathllap{x}` is 0 wide, its ink over the text before it).
-    let m = math::layout(r"\mathllap{x}", false).expect("lays out");
-    assert_eq!(layout_box(r"\mathllap{x}", false).0, 0.0);
-    assert!((m.width - 0.5715).abs() < 0.001, "{m:?}");
+    // A zero-width formula keeps its 0 em layout width while the raster
+    // holds its ink and `ink_left` records the left overhang shift (U05z7a).
+    for (tex, want_left) in [
+        (r"\mathllap{x}", 0.5715),
+        (r"\mathrlap{x}", 0.0),
+        (r"\mathclap{x}", 0.5715 / 2.0),
+    ] {
+        let m = math::layout(tex, false).expect("lays out");
+        assert_eq!(layout_box(tex, false).0, 0.0, "{tex}");
+        assert_eq!(m.width, 0.0, "{tex}: {m:?}");
+        assert!((m.ink_width - 0.5715).abs() < 0.001, "{tex}: {m:?}");
+        assert!((m.ink_left - want_left).abs() < 0.001, "{tex}: {m:?}");
+    }
 }
