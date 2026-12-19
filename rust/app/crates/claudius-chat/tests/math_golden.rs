@@ -866,6 +866,124 @@ fn op_base_shift_moves_only_a_symbol_base() {
     );
 }
 
+/// KaTeX `op.ts:126-129` (`slant = base.italic`): a one-symbol `\mathop` with
+/// limits takes its horizontal limit slant from the symbol's italic correction,
+/// shifting the upper limit right by `+slant/2` and the lower limit left by
+/// `-slant/2` in `assembleSupSub` while leaving vertical box height/depth
+/// unchanged. Upright zero-italic symbols and multi-symbol `\mathop` bodies
+/// keep `slant == 0` (symmetric limits). U05z8.
+#[test]
+fn mathop_single_symbol_limits_use_symbol_italic_slant() {
+    use ratex_layout::layout_box::BoxContent;
+    use ratex_types::display_item::DisplayItem;
+
+    // Vertical box height/depth stay identical to KaTeX.
+    assert_katex_boxes(
+        "mathop slant",
+        0.001,
+        &[
+            (r"\mathop{f}\limits_a^b", true, 1.4805, 0.8944),
+            (r"\mathop{f}\limits_a^b", false, 1.4805, 0.8944),
+            (r"\mathop{\alpha}\limits_a^b", true, 1.2514, 0.6653),
+            (r"\mathop{\mathrm{x}}\limits_a^b", true, 1.2514, 0.6653),
+            (r"\mathop{xy}\limits_a^b", true, 1.2167, 0.8944),
+        ],
+    );
+
+    let inspect_limits = |tex: &str| {
+        let nodes = ratex_parser::parse(tex).unwrap_or_else(|e| panic!("{tex}: {e}"));
+        let opts = ratex_layout::LayoutOptions::default();
+        let lbox = ratex_layout::layout(&nodes, &opts);
+        let dl = ratex_layout::to_display_list(&lbox);
+        let limits = match &lbox.content {
+            BoxContent::OpLimits { .. } => &lbox,
+            BoxContent::HBox(children) => children
+                .iter()
+                .find(|c| matches!(c.content, BoxContent::OpLimits { .. }))
+                .unwrap_or_else(|| panic!("{tex}: no OpLimits in HBox")),
+            _ => panic!("{tex}: expected OpLimits"),
+        };
+        let BoxContent::OpLimits {
+            sup,
+            sub,
+            slant,
+            sup_scale,
+            sub_scale,
+            ..
+        } = &limits.content
+        else {
+            unreachable!();
+        };
+        let sup_w = sup.as_ref().unwrap().width * sup_scale;
+        let sub_w = sub.as_ref().unwrap().width * sub_scale;
+        let glyph_x = |ch: char| -> f64 {
+            dl.items
+                .iter()
+                .rev()
+                .find_map(|item| match item {
+                    DisplayItem::GlyphPath { char_code, x, .. } if *char_code == ch as u32 => {
+                        Some(*x)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{tex}: glyph '{ch}' not found"))
+        };
+        (
+            *slant,
+            limits.width,
+            sup_w,
+            sub_w,
+            glyph_x('b'),
+            glyph_x('a'),
+        )
+    };
+
+    // Single-symbol italic \mathop: f.italic ≈ 0.10764 em.
+    let (slant, w, sup_w, sub_w, sup_x, sub_x) = inspect_limits(r"\mathop{f}\limits_a^b");
+    assert!((slant - 0.10764).abs() < 0.001, "slant={slant}");
+    assert!(
+        (sup_x - ((w - sup_w) / 2.0 + slant / 2.0)).abs() < 1e-6,
+        "sup_x={sup_x} want {}",
+        (w - sup_w) / 2.0 + slant / 2.0
+    );
+    assert!(
+        (sub_x - ((w - sub_w) / 2.0 - slant / 2.0)).abs() < 1e-6,
+        "sub_x={sub_x} want {}",
+        (w - sub_w) / 2.0 - slant / 2.0
+    );
+
+    // Non-italic / upright single-symbol and multi-symbol \mathop keep slant == 0.
+    for tex in [
+        r"\mathop{\mathrm{x}}\limits_a^b",
+        r"\mathop{ab}\limits_a^b",
+        r"\sum_a^b",
+    ] {
+        let (slant, w, sup_w, sub_w, sup_x, sub_x) = inspect_limits(tex);
+        assert_eq!(slant, 0.0, "{tex}: expected slant 0, got {slant}");
+        assert!(
+            (sup_x - (w - sup_w) / 2.0).abs() < 1e-6,
+            "{tex}: sup_x={sup_x} not centered"
+        );
+        assert!(
+            (sub_x - (w - sub_w) / 2.0).abs() < 1e-6,
+            "{tex}: sub_x={sub_x} not centered"
+        );
+    }
+
+    // Existing big operator with italic slant (\int\limits_a^b) stays intact.
+    let (int_slant, int_w, int_sup_w, int_sub_w, int_sup_x, int_sub_x) =
+        inspect_limits(r"\int\limits_a^b");
+    assert!((int_slant - 0.44445).abs() < 0.001, "int_slant={int_slant}");
+    assert!(
+        (int_sup_x - ((int_w - int_sup_w) / 2.0 + int_slant / 2.0)).abs() < 1e-6,
+        "int sup_x={int_sup_x}"
+    );
+    assert!(
+        (int_sub_x - ((int_w - int_sub_w) / 2.0 - int_slant / 2.0)).abs() < 1e-6,
+        "int sub_x={int_sub_x}"
+    );
+}
+
 /// RaTeX's own layout box, before `to_display_list` grows the raster to
 /// hold ink: (width, height, depth).
 fn layout_box(tex: &str, display: bool) -> (f64, f64, f64) {

@@ -123,13 +123,23 @@ patch takes them out, each change commented with the KaTeX rule it follows:
   callers can size the formula to `LayoutBox::width` and draw the raster at
   `left = -shift_x`. Unit tests `standalone_laps_report_horizontal_overhang_shift`
   and `ordinary_and_empty_formulas_have_zero_shift`. U05z7a.
+- `engine.rs` `build_op_base` / `layout_op_with_limits` (KaTeX `op.ts:126-129`,
+  `slant = base.italic`): a one-symbol `\mathop` body with limits
+  (`op_body_is_symbol`, when `suppress_base_shift` is false) takes its limits
+  `slant` from the symbol's italic correction (`op_symbol_italic`, unwrapping
+  single-child `HBox` and `Scaled` wrappers without scaling `italic`, as
+  KaTeX's `sizingGroup` does), offsetting the upper limit by `+slant/2` and the
+  lower limit by `-slant/2` in `OpLimits` without changing box height/depth.
+  Non-symbol / multi-symbol bodies and `\overset`/`\underset` keep `slant = 0`.
+  Unit tests `single_symbol_mathop_limits_take_slant_from_symbol_italic` and
+  `non_symbol_or_zero_italic_mathop_limits_keep_zero_slant`. U05z8.
 - `tests/layout_vs_katex.rs`: the 13 expectations these rules change, set to
   KaTeX's `.strut` box (KaTeX 0.16.47 and 0.19.0 agree; U05p, U05q, U05z,
-  U05z6 and U05z7a change none of upstream's). The crate's own tests pass, 186:
-  upstream's 160 less the merged multidot test, and the patch's twenty-seven
-  (run them from a copy outside `rust/app`, with an empty `[workspace]`
-  table appended to its `Cargo.toml`: inside, cargo takes it for a stray
-  member of the app workspace). The app gate doesn't build them. The
+  U05z6, U05z7a and U05z8 change none of upstream's). The crate's own tests
+  pass, 188: upstream's 160 less the merged multidot test, and the patch's
+  twenty-nine (run them from a copy outside `rust/app`, with an empty
+  `[workspace]` table appended to its `Cargo.toml`: inside, cargo takes it for
+  a stray member of the app workspace). The app gate doesn't build them. The
   patched files are `rustfmt`-clean (edition 2021), as upstream's are.
 
 Upstream measures its references from KaTeX's DOM in a browser

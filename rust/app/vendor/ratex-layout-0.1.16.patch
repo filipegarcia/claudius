@@ -1,6 +1,6 @@
 diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.rs
 --- a/crates/ratex-layout/src/engine.rs	2006-07-24 03:21:28
-+++ b/crates/ratex-layout/src/engine.rs	2026-12-19 05:07:40
++++ b/crates/ratex-layout/src/engine.rs	2026-12-19 05:35:15
 @@ -1,7 +1,7 @@
  use std::collections::HashMap;
  use std::sync::Arc;
@@ -231,7 +231,23 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
                  },
                  color: options.color,
              };
-@@ -1603,10 +1647,66 @@
+@@ -1571,7 +1615,14 @@
+         (base, italic)
+     } else if let Some(body_nodes) = body {
+         let base = layout_expression(body_nodes, options, true);
+-        (base, 0.0)
++        // KaTeX `op.ts`: a one-symbol `\mathop` body produces a `SymbolNode`,
++        // whose italic correction becomes the limits `slant` (`base.italic`).
++        let slant = if op_body_is_symbol(body_nodes) {
++            op_symbol_italic(&base)
++        } else {
++            0.0
++        };
++        (base, slant)
+     } else {
+         let base = layout_op_text(name.unwrap_or(""), options);
+         (base, 0.0)
+@@ -1603,10 +1654,90 @@
      make_hbox(children)
  }
  
@@ -290,6 +306,30 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
 +    (symbol.height * scale, symbol.depth * scale)
 +}
 +
++/// The italic correction KaTeX reads from `base.italic` for a one-symbol
++/// `\mathop` body (`op.ts`: `slant = base.italic ?? 0`). Unwraps single-child
++/// `HBox` and `Scaled` wrappers (matching `op_symbol_extent`) without scaling
++/// `italic`, as KaTeX's `sizingGroup` scales `height`/`depth` but not `italic`.
++fn op_symbol_italic(base: &LayoutBox) -> f64 {
++    let mut symbol = base;
++    loop {
++        match &symbol.content {
++            BoxContent::HBox(children) if children.len() == 1 => symbol = &children[0],
++            BoxContent::Scaled { body, .. } => symbol = body,
++            BoxContent::Glyph { font_id, char_code } => {
++                let metric_cp =
++                    ratex_font::font_and_metric_for_mathematical_alphanumeric(*char_code)
++                        .map(|(_, cp)| cp)
++                        .unwrap_or(*char_code);
++                return get_char_metrics(*font_id, metric_cp)
++                    .map(|m| m.italic)
++                    .unwrap_or(0.0);
++            }
++            _ => return 0.0,
++        }
++    }
++}
++
  /// Compute the vertical shift to center an op symbol on the math axis (Rule 13).
  fn compute_op_base_shift(base: &LayoutBox, options: &LayoutOptions) -> f64 {
      let metrics = options.metrics();
@@ -299,20 +339,24 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  }
  
  /// Resolve an op command name to its Unicode character.
-@@ -1660,22 +1760,17 @@
+@@ -1660,22 +1791,19 @@
      } else {
          build_op_base(name, symbol, body, options)
      };
 -    // baseShift only applies to symbol operators (KaTeX: base instanceof SymbolNode)
 -    let base_shift = if symbol && !suppress_base_shift {
-+    // baseShift only applies to a symbol base (KaTeX: base instanceof
-+    // SymbolNode): a symbol operator or a one-symbol \mathop body (not
-+    // \operatorname*, whose base is always a span).
+-        compute_op_base_shift(&base_box, options)
++    // baseShift and slant only apply to a symbol base when base shift is not
++    // suppressed (KaTeX `op.ts`: `(base instanceof SymbolNode || \oiint/\oiiint)
++    // && !group.suppressBaseShift`): a symbol operator or a one-symbol \mathop
++    // body (not \operatorname*, whose base is always a span, and not
++    // \overset/\underset, which suppress base shift).
 +    let base_is_symbol = symbol || (!is_operator_name && body.is_some_and(op_body_is_symbol));
-+    let base_shift = if base_is_symbol && !suppress_base_shift {
-         compute_op_base_shift(&base_box, options)
++    let (base_shift, slant) = if base_is_symbol && !suppress_base_shift {
++        (compute_op_base_shift(&base_box, options), slant)
      } else {
-         0.0
+-        0.0
++        (0.0, 0.0)
      };
  
 -    layout_op_limits_inner(
@@ -328,7 +372,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  }
  
  /// Assemble an operator with limits above/below (KaTeX's `assembleSupSub`).
-@@ -1685,15 +1780,14 @@
+@@ -1685,15 +1813,14 @@
      sub_node: Option<&ParseNode>,
      slant: f64,
      base_shift: f64,
@@ -346,7 +390,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  
      let sup_data = sup_node.map(|s| {
          let sup_opts = options.with_style(sup_style);
-@@ -1714,16 +1808,12 @@
+@@ -1714,16 +1841,12 @@
      });
  
      let sp5 = metrics.big_op_spacing5;
@@ -369,7 +413,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  
      let (total_height, total_depth, total_width) = match (&sup_data, &sub_data) {
          (Some((sup_elem, sup_kern)), Some((sub_elem, sub_kern))) => {
-@@ -1739,8 +1829,8 @@
+@@ -1739,8 +1862,8 @@
              let height = bottom + base.height - base_shift + sup_kern + sup_h + sup_d + sp5
                  - (base.height + base.depth);
  
@@ -380,7 +424,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  
              let w = base
                  .width
-@@ -1756,7 +1846,7 @@
+@@ -1756,7 +1879,7 @@
              let sub_d = sub_elem.depth * sub_ratio;
  
              let total_h = base.height - base_shift;
@@ -389,7 +433,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  
              let w = base.width.max(sub_elem.width * sub_ratio);
              (total_h, total_d, w)
-@@ -1767,7 +1857,7 @@
+@@ -1767,7 +1890,7 @@
              let sup_h = sup_elem.height * sup_ratio;
              let sup_d = sup_elem.depth * sup_ratio;
  
@@ -398,7 +442,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
              let total_d = base.depth + base_shift;
  
              let w = base.width.max(sup_elem.width * sup_ratio);
-@@ -1954,99 +2044,49 @@
+@@ -1954,99 +2077,49 @@
      ])
  }
  
@@ -540,7 +584,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  }
  
  /// Place a top-origin stretchy path with a shared clearance model.
-@@ -2096,6 +2136,10 @@
+@@ -2096,6 +2169,10 @@
      is_below: bool,
      options: &LayoutOptions,
  ) -> LayoutBox {
@@ -551,7 +595,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
      let body_box = layout_node(base, options);
      let base_w = body_box.width.max(0.5);
  
-@@ -2104,10 +2148,6 @@
+@@ -2104,10 +2181,6 @@
          return layout_textcircled(body_box, options);
      }
  
@@ -562,7 +606,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
      // Try KaTeX exact SVG paths first (widehat, widetilde, overgroup, etc.).
      // The path width must stay inside the accent box; renderers size their canvas from
      // DisplayList.width, so drawing wider than the box clips in an enclosing HBox.
-@@ -2241,7 +2281,7 @@
+@@ -2241,7 +2314,7 @@
          // - For simple letters (M, b, o): body_box.height is the letter top → use directly.
          // - For a body that is itself an above-accent (\r{a}, `\tilde{\tilde{x}}`, …):
          //   use the same kern basis as a plain base (`max(0, body.height - xHeight) +
@@ -571,7 +615,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
          //   double-counted stacked accent depths and inflated nested spacing vs KaTeX.
          let base_clearance = match &body_box.content {
              BoxContent::Accent {
-@@ -2268,24 +2308,17 @@
+@@ -2268,24 +2341,17 @@
                      // blew up to ~1.32em vs KaTeX ~0.90em). KaTeX recomputes clearance from the
                      // built inner span via `min(body.height, xHeight)`; matching the non-nested
                      // glyph path (`max(0, body.height - xHeight) + correction`) tracks that.
@@ -606,7 +650,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
                  }
              }
              _ => {
-@@ -2295,31 +2328,19 @@
+@@ -2295,31 +2361,19 @@
                  // above the formula baseline.  This keeps the accent within the
                  // body's height bounds for normal-height bases and produces a
                  // formula height == body_height (accent adds no extra height),
@@ -645,7 +689,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
      };
  
      let (height, depth) = if is_below {
-@@ -2332,15 +2353,12 @@
+@@ -2332,15 +2386,12 @@
          // so the actual visual top of the accent mark = clearance + min(0.35, accent.height).
          // Use this for the layout height so nested accents (e.g. \hat{\r{a}}) see the
          // correct base height instead of the over-estimated clearance + accent.height.
@@ -666,7 +710,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
          (h, body_box.depth)
      };
  
-@@ -2506,18 +2524,24 @@
+@@ -2506,18 +2557,24 @@
      }
  }
  
@@ -698,7 +742,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  }
  
  fn layout_left_right(
-@@ -2552,8 +2576,8 @@
+@@ -2552,8 +2609,8 @@
      let inner_height = inner.height;
      let inner_depth = inner.depth;
  
@@ -709,7 +753,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  
      let width = left_box.width + inner.width + right_box.width;
      let height = left_box.height.max(right_box.height).max(inner_height);
-@@ -2614,13 +2638,6 @@
+@@ -2614,13 +2671,6 @@
      Sized,
  }
  
@@ -723,7 +767,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  /// KaTeX `delimiter.makeStackedDelim`: total span of one repeat piece (U+2223 / U+2225) in Size1-Regular.
  fn vert_repeat_piece_height(is_double: bool) -> f64 {
      let code = if is_double { 8741_u32 } else { 8739 };
-@@ -2644,18 +2661,24 @@
+@@ -2644,18 +2694,24 @@
      let minimum_total = 2.0 * piece;
      let repeat_count = ((requested_total - minimum_total) / piece).ceil().max(0.0);
      let logical_total = minimum_total + repeat_count * piece;
@@ -755,7 +799,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
          view_box_height: (logical_total * 1000.0).round() as i64,
          middle_height: ((logical_total - minimum_total) * 1000.0).round() as i64,
      }
-@@ -3024,23 +3047,249 @@
+@@ -3024,23 +3080,249 @@
      }
  }
  
@@ -1013,7 +1057,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
      }
  
      // Normalize angle brackets to proper math angle bracket glyphs
-@@ -3188,7 +3437,7 @@
+@@ -3188,7 +3470,7 @@
          Some("small") => {
              // smallmatrix: thickspace × (script_multiplier / current_multiplier)
              // KaTeX: arraycolsep = 0.2778em × (scriptMultiplier / sizeMultiplier)
@@ -1022,7 +1066,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
                  / options.size_multiplier()
          }
          Some("align") | Some("alignat") => 0.0,
-@@ -3445,7 +3694,7 @@
+@@ -3445,7 +3727,7 @@
      // KaTeX `Options.havingSize`: inner is built in `this.style.text()` (≥ textstyle).
      // Keep the requested size as absolute layout state so nested sizing resets
      // replace, rather than compound with, the surrounding explicit size.
@@ -1031,7 +1075,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
      let inner_opts = options
          .with_style(options.style.text())
          .with_explicit_size_multiplier(multiplier);
-@@ -4324,10 +4573,13 @@
+@@ -4324,10 +4606,13 @@
  
      fn underline(options: &LayoutOptions) -> Self {
          let thickness = options.metrics().default_rule_thickness;
@@ -1047,7 +1091,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
          }
      }
  }
-@@ -4573,23 +4825,46 @@
+@@ -4573,23 +4858,46 @@
  // Measurement conversion
  // ============================================================================
  
@@ -1107,7 +1151,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
          _ => m.number,
      }
  }
-@@ -4797,8 +5072,8 @@
+@@ -4797,8 +5105,8 @@
  ) -> LayoutBox {
      let sup_style = options.style.superscript();
      let sub_style = options.style.subscript();
@@ -1118,7 +1162,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  
      let sup_opts = options.with_style(sup_style);
      let body_box = layout_node(body, &sup_opts);
-@@ -4855,21 +5130,24 @@
+@@ -4855,21 +5163,24 @@
      // Center the arrow on the math axis by shifting it up.
      let base_shift = -axis;
  
@@ -1152,7 +1196,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
      // Depth: arrow bottom below baseline = arrow_half - axis
      let mut depth = (arrow_half - axis).max(0.0);
  
-@@ -5586,7 +5864,7 @@
+@@ -5586,7 +5897,7 @@
  fn cd_side_label_scaled(body: &ParseNode, options: &LayoutOptions) -> LayoutBox {
      let sup_style = options.style.superscript();
      let sup_opts = options.with_style(sup_style);
@@ -1161,7 +1205,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
      let inner = layout_node(body, &sup_opts);
      if (sup_ratio - 1.0).abs() < 1e-6 {
          inner
-@@ -5759,8 +6037,8 @@
+@@ -5759,8 +6070,8 @@
              let sub_style = options.style.subscript();
              let sup_opts = options.with_style(sup_style);
              let sub_opts = options.with_style(sub_style);
@@ -1172,7 +1216,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  
              let above_has_ink = cd_label_has_ink(label_above);
              let below_has_ink = cd_label_has_ink(label_below);
-@@ -6752,13 +7030,10 @@
+@@ -6752,13 +7063,10 @@
  
          for (requested, repeats) in [(1.2, 0.0), (1.8, 1.0), (2.4, 2.0), (3.0, 3.0)] {
              let geometry = stacked_vert_geometry(requested, false, VertDelimKind::Sized, &options);
@@ -1188,7 +1232,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
                      < 1e-9
              );
          }
-@@ -6799,53 +7074,56 @@
+@@ -6799,53 +7107,56 @@
      use ratex_parser::parser::parse;
      use ratex_types::display_item::DisplayItem;
  
@@ -1278,7 +1322,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
          for (style, explicit_size_multiplier) in [
              (MathStyle::Display, 0.5),
              (MathStyle::Display, 0.9),
-@@ -6853,109 +7131,61 @@
+@@ -6853,109 +7164,61 @@
              (MathStyle::Display, 2.488),
              (MathStyle::Script, 0.9),
              (MathStyle::Script, 2.488),
@@ -1428,7 +1472,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
      }
  
      #[test]
-@@ -6986,6 +7216,35 @@
+@@ -6986,6 +7249,35 @@
          assert!((geometry.line_center_offset - 3.5 * rule).abs() < 1e-9);
          assert!((geometry.total_extent - 5.0 * rule).abs() < 1e-9);
      }
@@ -1464,7 +1508,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  }
  
  #[cfg(test)]
-@@ -7115,7 +7374,7 @@
+@@ -7115,7 +7407,7 @@
              color: Color::BLACK,
          };
  
@@ -1473,7 +1517,136 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
          let BoxContent::OpLimits {
              sup,
              sup_kern,
-@@ -7352,5 +7611,515 @@
+@@ -7193,6 +7485,128 @@
+         glyph_fonts(base, &mut fonts);
+         assert_eq!(fonts, vec![FontId::MainRegular; 4]);
+     }
++
++    fn find_op_limits(layout_box: &LayoutBox) -> Option<&LayoutBox> {
++        match &layout_box.content {
++            BoxContent::OpLimits { .. } => Some(layout_box),
++            BoxContent::HBox(children) => children.iter().find_map(find_op_limits),
++            BoxContent::Scaled { body, .. } | BoxContent::RaiseBox { body, .. } => {
++                find_op_limits(body)
++            }
++            BoxContent::SupSub { base, sup, sub, .. } => find_op_limits(base)
++                .or_else(|| sup.as_deref().and_then(find_op_limits))
++                .or_else(|| sub.as_deref().and_then(find_op_limits)),
++            _ => None,
++        }
++    }
++
++    #[test]
++    fn single_symbol_mathop_limits_take_slant_from_symbol_italic() {
++        use super::super::to_display::to_display_list;
++        use ratex_types::display_item::DisplayItem;
++
++        let f_italic = get_char_metrics(FontId::MathItalic, 'f' as u32)
++            .expect("MathItalic 'f' metrics")
++            .italic;
++        assert!(f_italic > 0.05, "expected positive italic for MathItalic f");
++
++        let alpha_italic = get_char_metrics(FontId::MathItalic, '\u{03B1}' as u32)
++            .expect("MathItalic alpha metrics")
++            .italic;
++        assert!(alpha_italic > 0.0, "expected positive italic for alpha");
++
++        let rm_f_italic = get_char_metrics(FontId::MainRegular, 'f' as u32)
++            .expect("MainRegular 'f' metrics")
++            .italic;
++        assert!(
++            rm_f_italic > 0.05,
++            "expected positive italic for MainRegular f"
++        );
++
++        let options = LayoutOptions::default();
++        for (tex, expected_slant) in [
++            (r"\mathop{f}\limits_a^b", f_italic),
++            (r"\mathop{\color{red}f}\limits_a^b", f_italic),
++            (r"\mathop{\large f}\limits_a^b", f_italic),
++            (r"x_{\mathop{f}\limits_a^b}", f_italic),
++            (r"\mathop{\alpha}\limits_a^b", alpha_italic),
++            (r"\mathop{\mathrm{f}}\limits_a^b", rm_f_italic),
++        ] {
++            let result = layout(&parse(tex).unwrap(), &options);
++            let limits = find_op_limits(&result).unwrap_or_else(|| panic!("{tex}: no OpLimits"));
++            let BoxContent::OpLimits { slant, .. } = &limits.content else {
++                unreachable!();
++            };
++            assert!(
++                (*slant - expected_slant).abs() < 1e-9,
++                "{tex}: slant {slant} != expected {expected_slant}"
++            );
++        }
++
++        // Verify horizontal offsets in the display list for \mathop{f}\limits_a^b:
++        // upper limit shifts right by +slant/2, lower limit shifts left by -slant/2.
++        let lbox = layout(&parse(r"\mathop{f}\limits_a^b").unwrap(), &options);
++        let limits = find_op_limits(&lbox).expect("OpLimits");
++        let BoxContent::OpLimits {
++            sup,
++            sub,
++            slant,
++            sup_scale,
++            sub_scale,
++            ..
++        } = &limits.content
++        else {
++            unreachable!();
++        };
++        let sup_w = sup.as_ref().unwrap().width * sup_scale;
++        let sub_w = sub.as_ref().unwrap().width * sub_scale;
++        let dl = to_display_list(&lbox);
++        let glyph_x = |ch: char| -> f64 {
++            dl.items
++                .iter()
++                .find_map(|item| match item {
++                    DisplayItem::GlyphPath { char_code, x, .. } if *char_code == ch as u32 => {
++                        Some(*x)
++                    }
++                    _ => None,
++                })
++                .unwrap_or_else(|| panic!("glyph '{ch}' not found"))
++        };
++        let sup_x = glyph_x('b');
++        let sub_x = glyph_x('a');
++        let want_sup_x = (limits.width - sup_w) / 2.0 + slant / 2.0;
++        let want_sub_x = (limits.width - sub_w) / 2.0 - slant / 2.0;
++        assert!(
++            (sup_x - want_sup_x).abs() < 1e-6,
++            "sup_x {sup_x} != {want_sup_x}"
++        );
++        assert!(
++            (sub_x - want_sub_x).abs() < 1e-6,
++            "sub_x {sub_x} != {want_sub_x}"
++        );
++    }
++
++    #[test]
++    fn non_symbol_or_zero_italic_mathop_limits_keep_zero_slant() {
++        let options = LayoutOptions::default();
++        for tex in [
++            r"\mathop{\mathrm{x}}\limits_a^b",
++            r"\mathop{x}\limits_a^b",
++            r"\mathop{ab}\limits_a^b",
++            r"\mathop{\mathrm{lim}}\limits_a^b",
++            r"\mathop{{f}}\limits_a^b",
++            r"\overset{a}{f}",
++            r"\underset{a}{f}",
++            r"\operatorname*{f}_a^b",
++        ] {
++            let result = layout(&parse(tex).unwrap(), &options);
++            let limits = find_op_limits(&result).unwrap_or_else(|| panic!("{tex}: no OpLimits"));
++            let BoxContent::OpLimits { slant, .. } = &limits.content else {
++                unreachable!();
++            };
++            assert_eq!(*slant, 0.0, "{tex}: expected zero slant, got {slant}");
++        }
++    }
+ }
+ 
+ #[cfg(test)]
+@@ -7352,5 +7766,515 @@
                  serde_json::to_value(render(dense)).unwrap()
              );
          }
@@ -1991,7 +2164,7 @@ diff -ruN a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.r
  }
 diff -ruN a/crates/ratex-layout/src/layout_box.rs b/crates/ratex-layout/src/layout_box.rs
 --- a/crates/ratex-layout/src/layout_box.rs	2006-07-24 03:21:28
-+++ b/crates/ratex-layout/src/layout_box.rs	2026-12-19 05:07:40
++++ b/crates/ratex-layout/src/layout_box.rs	2026-12-19 05:29:36
 @@ -85,7 +85,10 @@
          index_offset: f64,
          /// `scriptscript` size relative to the surrounding math style (for drawing the index).
@@ -2005,7 +2178,7 @@ diff -ruN a/crates/ratex-layout/src/layout_box.rs b/crates/ratex-layout/src/layo
  
 diff -ruN a/crates/ratex-layout/src/layout_options.rs b/crates/ratex-layout/src/layout_options.rs
 --- a/crates/ratex-layout/src/layout_options.rs	2006-07-24 03:21:28
-+++ b/crates/ratex-layout/src/layout_options.rs	2026-12-19 05:07:40
++++ b/crates/ratex-layout/src/layout_options.rs	2026-12-19 05:29:36
 @@ -41,13 +41,77 @@
      }
  }
@@ -2160,7 +2333,7 @@ diff -ruN a/crates/ratex-layout/src/layout_options.rs b/crates/ratex-layout/src/
  }
 diff -ruN a/crates/ratex-layout/src/lib.rs b/crates/ratex-layout/src/lib.rs
 --- a/crates/ratex-layout/src/lib.rs	2006-07-24 03:21:28
-+++ b/crates/ratex-layout/src/lib.rs	2026-12-19 05:12:52
++++ b/crates/ratex-layout/src/lib.rs	2026-12-19 05:29:36
 @@ -13,7 +13,7 @@
  pub use layout_box::LayoutBox;
  pub use layout_options::{FallbackGlyphMetrics, LayoutOptions};
@@ -2172,7 +2345,7 @@ diff -ruN a/crates/ratex-layout/src/lib.rs b/crates/ratex-layout/src/lib.rs
  
 diff -ruN a/crates/ratex-layout/src/stacked_delim.rs b/crates/ratex-layout/src/stacked_delim.rs
 --- a/crates/ratex-layout/src/stacked_delim.rs	2006-07-24 03:21:28
-+++ b/crates/ratex-layout/src/stacked_delim.rs	2026-12-19 05:07:40
++++ b/crates/ratex-layout/src/stacked_delim.rs	2026-12-19 05:29:36
 @@ -20,7 +20,6 @@
      RFloor,
      LCeil,
@@ -2964,7 +3137,7 @@ diff -ruN a/crates/ratex-layout/src/stacked_delim.rs b/crates/ratex-layout/src/s
  }
 diff -ruN a/crates/ratex-layout/src/surd.rs b/crates/ratex-layout/src/surd.rs
 --- a/crates/ratex-layout/src/surd.rs	2006-07-24 03:21:28
-+++ b/crates/ratex-layout/src/surd.rs	2026-12-19 05:07:40
++++ b/crates/ratex-layout/src/surd.rs	2026-12-19 05:29:36
 @@ -1,8 +1,8 @@
  use ratex_font::FontId;
  
@@ -2978,7 +3151,7 @@ diff -ruN a/crates/ratex-layout/src/surd.rs b/crates/ratex-layout/src/surd.rs
      } else if h < 1.5 {
 diff -ruN a/crates/ratex-layout/src/to_display.rs b/crates/ratex-layout/src/to_display.rs
 --- a/crates/ratex-layout/src/to_display.rs	2006-07-24 03:21:28
-+++ b/crates/ratex-layout/src/to_display.rs	2026-12-19 05:12:52
++++ b/crates/ratex-layout/src/to_display.rs	2026-12-19 05:29:36
 @@ -18,18 +18,30 @@
  /// - The origin (0, 0) is at the top-left of the bounding box
  /// - The baseline is at y = height
@@ -3164,7 +3337,7 @@ diff -ruN a/crates/ratex-layout/src/to_display.rs b/crates/ratex-layout/src/to_d
  }
 diff -ruN a/crates/ratex-layout/tests/layout_vs_katex.rs b/crates/ratex-layout/tests/layout_vs_katex.rs
 --- a/crates/ratex-layout/tests/layout_vs_katex.rs	2006-07-24 03:21:28
-+++ b/crates/ratex-layout/tests/layout_vs_katex.rs	2026-12-19 05:07:40
++++ b/crates/ratex-layout/tests/layout_vs_katex.rs	2026-12-19 05:29:36
 @@ -5,6 +5,12 @@
  /// `tools/layout_compare/katex_layout.mjs`. They represent the strut
  /// ascent (height) and depth in em units for display mode.

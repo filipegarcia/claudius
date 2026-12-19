@@ -1615,7 +1615,14 @@ fn build_op_base(
         (base, italic)
     } else if let Some(body_nodes) = body {
         let base = layout_expression(body_nodes, options, true);
-        (base, 0.0)
+        // KaTeX `op.ts`: a one-symbol `\mathop` body produces a `SymbolNode`,
+        // whose italic correction becomes the limits `slant` (`base.italic`).
+        let slant = if op_body_is_symbol(body_nodes) {
+            op_symbol_italic(&base)
+        } else {
+            0.0
+        };
+        (base, slant)
     } else {
         let base = layout_op_text(name.unwrap_or(""), options);
         (base, 0.0)
@@ -1702,6 +1709,30 @@ fn op_symbol_extent(base: &LayoutBox) -> (f64, f64) {
     (symbol.height * scale, symbol.depth * scale)
 }
 
+/// The italic correction KaTeX reads from `base.italic` for a one-symbol
+/// `\mathop` body (`op.ts`: `slant = base.italic ?? 0`). Unwraps single-child
+/// `HBox` and `Scaled` wrappers (matching `op_symbol_extent`) without scaling
+/// `italic`, as KaTeX's `sizingGroup` scales `height`/`depth` but not `italic`.
+fn op_symbol_italic(base: &LayoutBox) -> f64 {
+    let mut symbol = base;
+    loop {
+        match &symbol.content {
+            BoxContent::HBox(children) if children.len() == 1 => symbol = &children[0],
+            BoxContent::Scaled { body, .. } => symbol = body,
+            BoxContent::Glyph { font_id, char_code } => {
+                let metric_cp =
+                    ratex_font::font_and_metric_for_mathematical_alphanumeric(*char_code)
+                        .map(|(_, cp)| cp)
+                        .unwrap_or(*char_code);
+                return get_char_metrics(*font_id, metric_cp)
+                    .map(|m| m.italic)
+                    .unwrap_or(0.0);
+            }
+            _ => return 0.0,
+        }
+    }
+}
+
 /// Compute the vertical shift to center an op symbol on the math axis (Rule 13).
 fn compute_op_base_shift(base: &LayoutBox, options: &LayoutOptions) -> f64 {
     let metrics = options.metrics();
@@ -1760,14 +1791,16 @@ fn layout_op_with_limits(
     } else {
         build_op_base(name, symbol, body, options)
     };
-    // baseShift only applies to a symbol base (KaTeX: base instanceof
-    // SymbolNode): a symbol operator or a one-symbol \mathop body (not
-    // \operatorname*, whose base is always a span).
+    // baseShift and slant only apply to a symbol base when base shift is not
+    // suppressed (KaTeX `op.ts`: `(base instanceof SymbolNode || \oiint/\oiiint)
+    // && !group.suppressBaseShift`): a symbol operator or a one-symbol \mathop
+    // body (not \operatorname*, whose base is always a span, and not
+    // \overset/\underset, which suppress base shift).
     let base_is_symbol = symbol || (!is_operator_name && body.is_some_and(op_body_is_symbol));
-    let base_shift = if base_is_symbol && !suppress_base_shift {
-        compute_op_base_shift(&base_box, options)
+    let (base_shift, slant) = if base_is_symbol && !suppress_base_shift {
+        (compute_op_base_shift(&base_box, options), slant)
     } else {
-        0.0
+        (0.0, 0.0)
     };
 
     layout_op_limits_inner(&base_box, sup_node, sub_node, slant, base_shift, options)
@@ -7451,6 +7484,128 @@ mod operator_limits_geometry_tests {
         let mut fonts = Vec::new();
         glyph_fonts(base, &mut fonts);
         assert_eq!(fonts, vec![FontId::MainRegular; 4]);
+    }
+
+    fn find_op_limits(layout_box: &LayoutBox) -> Option<&LayoutBox> {
+        match &layout_box.content {
+            BoxContent::OpLimits { .. } => Some(layout_box),
+            BoxContent::HBox(children) => children.iter().find_map(find_op_limits),
+            BoxContent::Scaled { body, .. } | BoxContent::RaiseBox { body, .. } => {
+                find_op_limits(body)
+            }
+            BoxContent::SupSub { base, sup, sub, .. } => find_op_limits(base)
+                .or_else(|| sup.as_deref().and_then(find_op_limits))
+                .or_else(|| sub.as_deref().and_then(find_op_limits)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn single_symbol_mathop_limits_take_slant_from_symbol_italic() {
+        use super::super::to_display::to_display_list;
+        use ratex_types::display_item::DisplayItem;
+
+        let f_italic = get_char_metrics(FontId::MathItalic, 'f' as u32)
+            .expect("MathItalic 'f' metrics")
+            .italic;
+        assert!(f_italic > 0.05, "expected positive italic for MathItalic f");
+
+        let alpha_italic = get_char_metrics(FontId::MathItalic, '\u{03B1}' as u32)
+            .expect("MathItalic alpha metrics")
+            .italic;
+        assert!(alpha_italic > 0.0, "expected positive italic for alpha");
+
+        let rm_f_italic = get_char_metrics(FontId::MainRegular, 'f' as u32)
+            .expect("MainRegular 'f' metrics")
+            .italic;
+        assert!(
+            rm_f_italic > 0.05,
+            "expected positive italic for MainRegular f"
+        );
+
+        let options = LayoutOptions::default();
+        for (tex, expected_slant) in [
+            (r"\mathop{f}\limits_a^b", f_italic),
+            (r"\mathop{\color{red}f}\limits_a^b", f_italic),
+            (r"\mathop{\large f}\limits_a^b", f_italic),
+            (r"x_{\mathop{f}\limits_a^b}", f_italic),
+            (r"\mathop{\alpha}\limits_a^b", alpha_italic),
+            (r"\mathop{\mathrm{f}}\limits_a^b", rm_f_italic),
+        ] {
+            let result = layout(&parse(tex).unwrap(), &options);
+            let limits = find_op_limits(&result).unwrap_or_else(|| panic!("{tex}: no OpLimits"));
+            let BoxContent::OpLimits { slant, .. } = &limits.content else {
+                unreachable!();
+            };
+            assert!(
+                (*slant - expected_slant).abs() < 1e-9,
+                "{tex}: slant {slant} != expected {expected_slant}"
+            );
+        }
+
+        // Verify horizontal offsets in the display list for \mathop{f}\limits_a^b:
+        // upper limit shifts right by +slant/2, lower limit shifts left by -slant/2.
+        let lbox = layout(&parse(r"\mathop{f}\limits_a^b").unwrap(), &options);
+        let limits = find_op_limits(&lbox).expect("OpLimits");
+        let BoxContent::OpLimits {
+            sup,
+            sub,
+            slant,
+            sup_scale,
+            sub_scale,
+            ..
+        } = &limits.content
+        else {
+            unreachable!();
+        };
+        let sup_w = sup.as_ref().unwrap().width * sup_scale;
+        let sub_w = sub.as_ref().unwrap().width * sub_scale;
+        let dl = to_display_list(&lbox);
+        let glyph_x = |ch: char| -> f64 {
+            dl.items
+                .iter()
+                .find_map(|item| match item {
+                    DisplayItem::GlyphPath { char_code, x, .. } if *char_code == ch as u32 => {
+                        Some(*x)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("glyph '{ch}' not found"))
+        };
+        let sup_x = glyph_x('b');
+        let sub_x = glyph_x('a');
+        let want_sup_x = (limits.width - sup_w) / 2.0 + slant / 2.0;
+        let want_sub_x = (limits.width - sub_w) / 2.0 - slant / 2.0;
+        assert!(
+            (sup_x - want_sup_x).abs() < 1e-6,
+            "sup_x {sup_x} != {want_sup_x}"
+        );
+        assert!(
+            (sub_x - want_sub_x).abs() < 1e-6,
+            "sub_x {sub_x} != {want_sub_x}"
+        );
+    }
+
+    #[test]
+    fn non_symbol_or_zero_italic_mathop_limits_keep_zero_slant() {
+        let options = LayoutOptions::default();
+        for tex in [
+            r"\mathop{\mathrm{x}}\limits_a^b",
+            r"\mathop{x}\limits_a^b",
+            r"\mathop{ab}\limits_a^b",
+            r"\mathop{\mathrm{lim}}\limits_a^b",
+            r"\mathop{{f}}\limits_a^b",
+            r"\overset{a}{f}",
+            r"\underset{a}{f}",
+            r"\operatorname*{f}_a^b",
+        ] {
+            let result = layout(&parse(tex).unwrap(), &options);
+            let limits = find_op_limits(&result).unwrap_or_else(|| panic!("{tex}: no OpLimits"));
+            let BoxContent::OpLimits { slant, .. } = &limits.content else {
+                unreachable!();
+            };
+            assert_eq!(*slant, 0.0, "{tex}: expected zero slant, got {slant}");
+        }
     }
 }
 
