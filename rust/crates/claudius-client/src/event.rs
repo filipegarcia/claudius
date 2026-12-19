@@ -87,7 +87,9 @@ payload!(
 
 payload!(
     /// `HolderChangedEvent`: which tab holds the write lock.
-    HolderChangedEvent { holder_id: "holderId" }
+    HolderChangedEvent {
+        holder_id: "holderId"
+    }
 );
 
 payload!(
@@ -171,7 +173,9 @@ payload!(
 
 payload!(
     /// `ReplayDoneEvent`: the end of the subscribe replay.
-    ReplayDoneEvent { has_more_above: "hasMoreAbove" }
+    ReplayDoneEvent {
+        has_more_above: "hasMoreAbove"
+    }
 );
 
 payload!(
