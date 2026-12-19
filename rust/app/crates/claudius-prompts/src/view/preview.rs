@@ -1883,6 +1883,7 @@ fn paint_background(
     let size = [bounds.size.width.into(), bounds.size.height.into()];
     let shape = crate::preview_border::background(size, radii.resolve(size));
     paint_marks(
+        None,
         &[Mark {
             side: TOP,
             color,
@@ -1979,7 +1980,12 @@ fn border_marks(sides: [Side<Hsla>; 4], radii: BoxRadii) -> impl IntoElement {
                 sides,
                 radii: radii.resolve(size),
             };
-            paint_marks(&marks_at(&b, window.scale_factor()), bounds.origin, window);
+            paint_marks(
+                Some(&b),
+                &marks_at(&b, window.scale_factor()),
+                bounds.origin,
+                window,
+            );
         },
     )
     .size_full()
@@ -2090,7 +2096,7 @@ fn paint_cell_block(
                 sides: *sides,
                 radii: block.radii.resolve(size),
             };
-            paint_marks(&marks_at(&b, scale), bounds.origin, window);
+            paint_marks(Some(&b), &marks_at(&b, scale), bounds.origin, window);
         }
     }
 }
@@ -2199,7 +2205,7 @@ fn collapsed_borders(
                     radii: [[0.0; 2]; 4],
                 };
                 let origin = gpui_kit::point(px(x0), px(y0));
-                paint_marks(&marks_at(&b, scale), origin, window);
+                paint_marks(Some(&b), &marks_at(&b, scale), origin, window);
             }
         },
     )
@@ -2368,7 +2374,83 @@ fn coverage_bands(lo: f32, hi: f32) -> impl Iterator<Item = (f32, f32, f32)> {
     .filter(|&(a, b, alpha)| b > a && alpha > 0.0)
 }
 
-fn paint_marks(ms: &[Mark<Hsla>], origin: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window) {
+/// Area of a triangle in the unit pixel at the origin. Integrate x dy
+/// around its boundary, clipping each edge to the pixel's rows and
+/// clamping x to [0, 1]. The sloping portion is a trapezoid, the part
+/// beyond the right edge contributes its full height.
+fn pixel_area(t: [[f32; 2]; 3]) -> f32 {
+    let mut sum = 0.0;
+    for i in 0..3 {
+        let [x, y] = t[i];
+        let [u, v] = t[(i + 1) % 3];
+        let a = y.clamp(0., 1.);
+        let b = v.clamp(0., 1.);
+        if a == b {
+            continue;
+        }
+        let at = |row| x + (u - x) * ((row - y) / (v - y));
+        let (p, q): (f32, f32) = (at(a), at(b));
+        let (lo, hi) = (p.min(q), p.max(q));
+        let l = lo.clamp(0., 1.);
+        let h = hi.clamp(0., 1.);
+        let mean = if l == h {
+            l
+        } else {
+            ((h - l) * (h + l) * 0.5 + (hi - 1.).max(0.)) / (hi - lo)
+        };
+        sum += (b - a) * mean;
+    }
+    sum.abs()
+}
+
+/// U08k20b1. Accumulate the ring tiles before blending so their shared
+/// diagonals never show through translucent dashes. Bound both CPU work
+/// and quad count for oversized CSS borders, falling back to the GPU path.
+fn dash_pixels(
+    tris: &[[[f32; 2]; 3]],
+    origin: [f32; 2],
+    scale: f32,
+) -> Option<Vec<([f32; 2], f32)>> {
+    let device = |p: [f32; 2]| [(origin[0] + p[0]) * scale, (origin[1] + p[1]) * scale];
+    let mut min = [f32::INFINITY; 2];
+    let mut max = [f32::NEG_INFINITY; 2];
+    for p in tris.iter().flatten().copied().map(device) {
+        for k in 0..2 {
+            min[k] = min[k].min(p[k].floor());
+            max[k] = max[k].max(p[k].ceil());
+        }
+    }
+    let w = max[0] - min[0];
+    let h = max[1] - min[1];
+    if !(1.0..=1024.).contains(&(w * h)) || w * h * tris.len() as f32 > 32768. {
+        return None;
+    }
+    let mut pixels = Vec::new();
+    for j in 0..h as usize {
+        for i in 0..w as usize {
+            let x = min[0] + i as f32;
+            let y = min[1] + j as f32;
+            let mut ink = 0.;
+            for t in tris {
+                ink += pixel_area(t.map(|p| {
+                    let [u, v] = device(p);
+                    [u - x, v - y]
+                }));
+            }
+            if ink > 0. {
+                pixels.push(([x / scale, y / scale], ink.min(1.)));
+            }
+        }
+    }
+    Some(pixels)
+}
+
+fn paint_marks(
+    border: Option<&BoxBorder<Hsla>>,
+    ms: &[Mark<Hsla>],
+    origin: gpui_kit::Point<gpui_kit::Pixels>,
+    window: &mut Window,
+) {
     let at = |p: [f32; 2]| gpui_kit::point(origin.x + px(p[0]), origin.y + px(p[1]));
     let solid = gpui_kit::point(0.0f32, 1.0f32);
     // Triangles each corner of which has its `st`.
@@ -2423,6 +2505,28 @@ fn paint_marks(ms: &[Mark<Hsla>], origin: gpui_kit::Point<gpui_kit::Pixels>, win
                                 color,
                             ));
                         }
+                    }
+                    continue;
+                }
+                if border.is_some_and(|b| {
+                    matches!(b.sides[m.side].line, Line::Dashed | Line::Dotted)
+                        && b.radii != [[0.; 2]; 4]
+                }) && let Some(pixels) = dash_pixels(
+                    tris,
+                    [origin.x.into(), origin.y.into()],
+                    window.scale_factor(),
+                ) {
+                    let unit = px(1. / window.scale_factor());
+                    for ([x, y], ink) in pixels {
+                        let mut color = m.color;
+                        color.a *= ink;
+                        window.paint_quad(gpui_kit::fill(
+                            gpui_kit::Bounds {
+                                origin: gpui_kit::point(px(x), px(y)),
+                                size: gpui_kit::size(unit, unit),
+                            },
+                            color,
+                        ));
                     }
                     continue;
                 }
@@ -3498,6 +3602,19 @@ mod tests {
         let (ranges, urls) = slice_links(&links, 4..12);
         assert_eq!(ranges, vec![0..1, 4..8]);
         assert_eq!(urls, vec!["https://a.example", "https://b.example"]);
+    }
+
+    #[test]
+    fn oblique_dash_coverage_sums_tiles_before_blending() {
+        let t = [[0., 0.], [1., 0.], [0., 0.75]];
+        assert_eq!(pixel_area(t), 0.375);
+        assert_eq!(pixel_area([t[2], t[1], t[0]]), 0.375);
+        let tiles = [t, [t[1], [1., 0.75], t[2]]];
+        assert_eq!(
+            dash_pixels(&tiles, [0., 0.], 1.).unwrap(),
+            vec![([0., 0.], 0.75)]
+        );
+        assert!(dash_pixels(&tiles, [0., 0.], 100.).is_none());
     }
 
     #[test]

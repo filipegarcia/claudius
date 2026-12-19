@@ -241,7 +241,7 @@ impl Overlay {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(px(12.))
+            .rounded(px(PANEL_RADIUS))
             .border_1()
             .border_color(h(c.border))
             .bg(h(c.panel))
@@ -332,6 +332,9 @@ fn text_of<T: 'static>(title: &T) -> Option<SharedString> {
         any.downcast_ref::<SharedString>().cloned()
     }
 }
+
+/// Overlay.tsx rounded-xl.
+pub(super) const PANEL_RADIUS: f32 = 12.;
 
 #[cfg(test)]
 mod tests {

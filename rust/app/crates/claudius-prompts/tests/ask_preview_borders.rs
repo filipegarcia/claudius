@@ -2345,3 +2345,27 @@ fn a_cut_dot_keeps_an_antialiased_rim() {
         assert!(t / n <= 0.005, "{what}: {} off the cut disc", t / n);
     }
 }
+
+/// U08k20b1. Both slanting ends of the top-left dash, measured on the
+/// same 90 x 40 border box in Chromium at 2x (black on white).
+#[test]
+fn arc_dash_ends_keep_fractional_ink() {
+    if !metal() {
+        return;
+    }
+    let f = frame(
+        r#"<div style="width:90px;height:40px;box-sizing:border-box;border:3px dashed black;border-radius:12px"></div>"#,
+    );
+    for (x, y, want) in [
+        (16, 2, 181),
+        (17, 3, 13),
+        (17, 4, 96),
+        (17, 5, 181),
+        (6, 9, 124),
+        (7, 10, 74),
+        (8, 11, 44),
+    ] {
+        let got = ink_of(f.device((X0 * f.scale) as usize + x, (Y0 * f.scale) as usize + y)) * 255.;
+        assert!((got - want as f32).abs() < 15., "{x},{y}: {got} vs {want}");
+    }
+}

@@ -24,7 +24,7 @@
 use std::rc::Rc;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
-use claudius_gpui_theme::ThemeName;
+use claudius_gpui_theme::{ThemeName, rounded::clipped_fill};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -33,7 +33,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
-use super::frame::Overlay;
+use super::frame::{Overlay, PANEL_RADIUS};
 use super::style::{Colors, a, h, icon, tagged};
 use crate::frame::FrameProps;
 use crate::palette::{Activation, Item, ItemKind, NO_MATCHES, PLACEHOLDER, Palette, PaletteKey};
@@ -166,8 +166,10 @@ impl CommandPaletteView {
             ItemKind::Shortcut => "Keyboard",
         };
         let id = SharedString::from(format!("command-palette-row-{i}"));
+        let group = id.clone();
         div()
             .id(id.clone())
+            .group(id.clone())
             .debug_selector(move || id.to_string())
             // An option, not a tab stop (`tabIndex={-1}`).
             .pressable(Role::ListBoxOption, item.label.clone(), c.accent)
@@ -186,13 +188,6 @@ impl CommandPaletteView {
             .text_size(px(14.))
             .line_height(px(20.))
             .cursor_pointer()
-            .when(active, |d| {
-                d.bg(a(c.accent, 12.)).text_color(h(c.foreground))
-            })
-            .when(!active, |d| {
-                d.text_color(a(c.foreground, 90.))
-                    .hover(|d| d.bg(h(c.panel_2)))
-            })
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered && this.model.active() != i as i64 {
                     this.model.hover(i);
@@ -204,6 +199,26 @@ impl CommandPaletteView {
                     this.activate(a, cx);
                 }
             }))
+            // The results scroll under the panel's bottom corners. Its
+            // 4px padding is smaller than the 11px inner radius, even
+            // with just one match (CommandPalette.tsx:331,373).
+            .relative()
+            .when(active, |d| {
+                d.child(clipped_fill(a(c.accent, 12.), PANEL_RADIUS))
+                    .text_color(h(c.foreground))
+            })
+            .when(!active, |d| {
+                d.text_color(a(c.foreground, 90.)).child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .invisible()
+                        .group_hover(group, |s| s.visible())
+                        .child(clipped_fill(h(c.panel_2), PANEL_RADIUS)),
+                )
+            })
             .children(icon(name, 14., h(c.muted)).map(|i| i.flex_none()))
             .child(
                 div()

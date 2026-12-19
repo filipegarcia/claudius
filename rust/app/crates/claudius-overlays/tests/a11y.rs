@@ -760,3 +760,45 @@ fn tab_scrolls_the_focused_file_into_the_diff_overlay_s_list() {
     assert!(rows.last().unwrap().selected, "the file Tab focused");
     assert_eq!(rows.iter().filter(|r| r.selected).count(), 1);
 }
+
+#[test]
+fn palette_active_and_hover_fills_follow_the_panel_corners() {
+    use claudius_overlays::view::style::{a, h};
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let palette = ui.palette();
+    let colors = ui.cx.read(|cx| palette.read(cx).colors());
+    let last = ui.cx.debug_bounds("command-palette-row-2").unwrap();
+    let panel = ui.cx.debug_bounds("command-palette").unwrap();
+    ui.cx
+        .simulate_mouse_move(last.center(), None, Modifiers::none());
+    ui.settle();
+    for color in [a(colors.accent, 12.), h(colors.panel_2)] {
+        ui.cx.update(|window, _| {
+            let scale = window.scale_factor();
+            let row = last.scale(scale);
+            let fill = window
+                .painted_quads()
+                .into_iter()
+                .find(|q| {
+                    q.background.as_solid() == Some(color)
+                        && q.bounds
+                            .intersect(&q.content_mask.bounds)
+                            .contains(&row.center())
+                })
+                .expect("highlight over the last result");
+            assert_eq!(fill.corner_radii.bottom_left, px(11.).scale(scale));
+            assert_eq!(fill.corner_radii.bottom_right, px(11.).scale(scale));
+            assert_eq!(fill.bounds.bottom(), (panel.bottom() - px(1.)).scale(scale));
+            assert_eq!(fill.bounds.intersect(&fill.content_mask.bounds), row);
+        });
+        // Exercise the hover style independently of selection while
+        // keeping GPUI in mouse modality.
+        ui.cx.update(|_, cx| {
+            palette.update(cx, |p, cx| {
+                p.key(claudius_overlays::palette::PaletteKey::Up, cx)
+            })
+        });
+        ui.settle();
+    }
+}
