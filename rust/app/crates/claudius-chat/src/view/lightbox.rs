@@ -260,6 +260,7 @@ pub fn image_lightbox(
                                 img(i)
                                     .max_w(max.width)
                                     .max_h(max.height)
+                                    .rounded(px(8.))
                                     .when_some(fit, |img, s| img.w(s.width).h(s.height))
                                     .object_fit(ObjectFit::Contain)
                             })),

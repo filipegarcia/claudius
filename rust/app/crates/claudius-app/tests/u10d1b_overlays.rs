@@ -64,6 +64,8 @@ struct TestComposerTarget {
     cwd: Mutex<Option<String>>,
     rename_reply: Mutex<Option<Value>>,
     renames: Mutex<Vec<String>>,
+    output_style_reply: Mutex<Option<FetchOutcome>>,
+    fetches: Mutex<Vec<(String, String, Option<String>)>>,
 }
 
 impl TestComposerTarget {
@@ -74,11 +76,17 @@ impl TestComposerTarget {
             cwd: Mutex::new(None),
             rename_reply: Mutex::new(None),
             renames: Mutex::new(Vec::new()),
+            output_style_reply: Mutex::new(None),
+            fetches: Mutex::new(Vec::new()),
         })
     }
 
     fn set_account(&self, account: Value) {
         *self.account.lock().unwrap() = Some(account);
+    }
+
+    fn clear_account(&self) {
+        *self.account.lock().unwrap() = None;
     }
 
     fn set_cwd(&self, cwd: &str) {
@@ -91,6 +99,14 @@ impl TestComposerTarget {
 
     fn renames(&self) -> Vec<String> {
         self.renames.lock().unwrap().clone()
+    }
+
+    fn set_output_style_reply(&self, reply: FetchOutcome) {
+        *self.output_style_reply.lock().unwrap() = Some(reply);
+    }
+
+    fn fetches(&self) -> Vec<(String, String, Option<String>)> {
+        self.fetches.lock().unwrap().clone()
     }
 }
 
@@ -137,6 +153,19 @@ impl ComposerTarget for TestComposerTarget {
     }
 
     fn fetch(&self, req: FetchRequest) -> oneshot::Receiver<FetchOutcome> {
+        self.fetches.lock().unwrap().push((
+            req.method.to_owned(),
+            req.url.clone(),
+            req.body.clone(),
+        ));
+        if req.url.ends_with("/output-style")
+            && req.method == "PATCH"
+            && let Some(reply) = self.output_style_reply.lock().unwrap().clone()
+        {
+            let (tx, rx) = oneshot::channel();
+            let _ = tx.send(reply);
+            return rx;
+        }
         self.inner.fetch(req)
     }
 }
@@ -480,4 +509,190 @@ fn mobile_overlay_renders_qr_and_restores_focus_on_escape() {
             .is_focused(window)
     });
     assert!(composer_focused, "focus returns to composer after Escape");
+}
+
+/// `cc-parity-2.1.269-output-style-command`: `/output-style` lists all four
+/// styles (`default`, `explanatory`, `concise`, `developer`), `/output-style concise`
+/// PATCHes directly and confirms with `"Output style → concise"`, and a 500
+/// error reports `"Output style change failed: disk full"`.
+#[test]
+fn cc_parity_2_1_269_output_style_arg_switches_directly_and_reports_failure() {
+    let mut app = app();
+    let (h, cx) = open(&mut app);
+
+    // 1. No args opens the picker with all 4 styles from the spec.
+    send(&h.shell, cx, "/output-style");
+    assert_eq!(kind(&h.shell, cx), Some(OverlayKind::OutputStyle));
+    for style in ["default", "explanatory", "concise", "developer"] {
+        assert!(
+            cx.debug_bounds(Box::leak(
+                format!("output-style-row-{style}").into_boxed_str()
+            ))
+            .is_some(),
+            "expected output-style-row-{style}"
+        );
+    }
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(kind(&h.shell, cx), None);
+
+    // 2. `/output-style concise` switches directly without opening the overlay.
+    h.composer.set_output_style_reply(FetchOutcome::Response {
+        status: 200,
+        body: json!({ "ok": true, "outputStyle": "concise" }).to_string(),
+    });
+    send(&h.shell, cx, "/output-style concise");
+    assert_eq!(kind(&h.shell, cx), None);
+    let patch = h
+        .composer
+        .fetches()
+        .into_iter()
+        .rev()
+        .find(|(m, u, _)| m == "PATCH" && u.ends_with("/output-style"))
+        .expect("PATCH /output-style sent");
+    assert_eq!(
+        serde_json::from_str::<Value>(patch.2.as_deref().unwrap()).unwrap(),
+        json!({ "outputStyle": "concise" })
+    );
+    assert_eq!(
+        toast(&h.shell, cx).as_deref(),
+        Some("Output style \u{2192} concise")
+    );
+
+    // 3. A failed PATCH surfaces the server's error message.
+    h.composer.set_output_style_reply(FetchOutcome::Response {
+        status: 500,
+        body: json!({ "ok": false, "error": "disk full" }).to_string(),
+    });
+    send(&h.shell, cx, "/output-style concise");
+    assert_eq!(
+        toast(&h.shell, cx).as_deref(),
+        Some("Output style change failed: disk full")
+    );
+}
+
+/// `cc-parity-2.1.275-status-account`: `/status` shows a named account,
+/// names the drifted-to account when pinned off default, and falls back to
+/// `"ambient environment"` (with no `status-account` selector) when unconfigured.
+#[test]
+fn cc_parity_2_1_275_status_account_named_drifted_and_ambient() {
+    let mut app = app();
+    let (h, cx) = open(&mut app);
+
+    // 1. Named account without drift.
+    h.composer
+        .set_account(json!({ "id": "acct-1", "label": "Personal Max" }));
+    send(&h.shell, cx, "/status");
+    assert!(cx.debug_bounds("status-account").is_some());
+    let rows = cx.read(|cx| {
+        status_rows(
+            h.shell
+                .read(cx)
+                .status_overlay()
+                .expect("status overlay")
+                .read(cx)
+                .facts(),
+        )
+    });
+    assert!(rows.iter().any(|r| {
+        r.label == "Account"
+            && matches!(
+                &r.value,
+                StatusValue::Account { label, note } if label == "Personal Max" && note.is_none()
+            )
+    }));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+
+    // 2. Drifted account names both the pinned account and the active default.
+    h.composer.set_account(json!({
+        "id": "acct-1",
+        "label": "Work",
+        "driftFromActive": { "id": "acct-2", "label": "Personal Max" }
+    }));
+    send(&h.shell, cx, "/status");
+    assert!(cx.debug_bounds("status-account").is_some());
+    let rows = cx.read(|cx| {
+        status_rows(
+            h.shell
+                .read(cx)
+                .status_overlay()
+                .expect("status overlay")
+                .read(cx)
+                .facts(),
+        )
+    });
+    assert!(rows.iter().any(|r| {
+        r.label == "Account"
+            && matches!(
+                &r.value,
+                StatusValue::Account { label, note }
+                    if label == "Work" && note.as_deref().is_some_and(|n| n.contains("Personal Max"))
+            )
+    }));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+
+    // 3. No account profile: no `status-account`, falls back to "ambient environment".
+    h.composer.clear_account();
+    send(&h.shell, cx, "/status");
+    assert!(cx.debug_bounds("status-overlay").is_some());
+    assert!(cx.debug_bounds("status-account").is_none());
+    let rows = cx.read(|cx| {
+        status_rows(
+            h.shell
+                .read(cx)
+                .status_overlay()
+                .expect("status overlay")
+                .read(cx)
+                .facts(),
+        )
+    });
+    assert!(rows.iter().any(|r| {
+        r.label == "Account"
+            && matches!(&r.value, StatusValue::Muted(s) if s == "ambient environment")
+    }));
+}
+
+/// `cc-parity-2.1.319-rename-warning`: `/rename Auth audit` surfaces the
+/// transcript-write warning, reports a failed rename, and shows plain `"Renamed"`
+/// when it lands cleanly.
+#[test]
+fn cc_parity_2_1_319_rename_command_with_arg_warns_fails_and_succeeds() {
+    let mut app = app();
+    let (h, cx) = open(&mut app);
+
+    // 1. Transcript write failed -> warning toast.
+    h.composer.set_rename_reply(json!({
+        "ok": true,
+        "warning": "The new name may not last: the session transcript could not be updated"
+    }));
+    send(&h.shell, cx, "/rename Auth audit");
+    assert_eq!(kind(&h.shell, cx), None);
+    assert_eq!(
+        h.composer.renames().last().map(String::as_str),
+        Some("Auth audit")
+    );
+    assert_eq!(
+        toast(&h.shell, cx).as_deref(),
+        Some(
+            "Renamed \u{2014} the new name may not last: the session transcript could not be updated"
+        )
+    );
+
+    // 2. Rename failed -> error toast.
+    h.composer.set_rename_reply(json!({
+        "ok": false,
+        "error": "disk I/O error"
+    }));
+    send(&h.shell, cx, "/rename Auth audit");
+    assert_eq!(
+        toast(&h.shell, cx).as_deref(),
+        Some("Rename failed: disk I/O error")
+    );
+
+    // 3. Clean rename -> plain "Renamed".
+    h.composer.set_rename_reply(json!({ "ok": true }));
+    send(&h.shell, cx, "/rename Auth audit");
+    assert_eq!(toast(&h.shell, cx).as_deref(), Some("Renamed"));
 }

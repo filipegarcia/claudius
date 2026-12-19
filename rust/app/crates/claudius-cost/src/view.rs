@@ -44,7 +44,7 @@ use std::time::Duration;
 use claudius_a11y::table::{SortDirection, TableExt as _};
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
-use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -1442,12 +1442,13 @@ fn head_row(c: &Colors) -> Div {
 }
 
 /// A body row (`border-b last:border-b-0 hover:bg-[var(--panel-2)]/40`).
-fn body_row(last: bool, c: &Colors) -> Div {
+fn body_row(last: bool, flush_bottom: bool, c: &Colors) -> Div {
     let hover = a(c.panel_2, 40.);
     div()
         .flex()
         .items_center()
         .when(!last, |d| d.border_b_1().border_color(h(c.border)))
+        .when(flush_bottom, |d| d.rounded_b(inner_radius(px(8.), px(1.))))
         .hover(move |s| s.bg(hover))
 }
 
@@ -1547,6 +1548,7 @@ fn session_table(
                 .a11y_sort(sort),
         );
     }
+    let total_pages = SessionTable::total_pages(sessions.len());
     let slice = table.slice(sessions);
     let n = slice.len();
     let mut body = tagged("cost-sessions").flex().flex_col();
@@ -1564,7 +1566,7 @@ fn session_table(
         let cost = format::fmt_usd(s.total_usd);
         body = body.child(
             part(
-                body_row(i + 1 == n, c)
+                body_row(i + 1 == n, i + 1 == n && total_pages <= 1, c)
                     .child(td(
                         cell(None, false).child(session_cell(
                             "cost-session",
@@ -1662,7 +1664,6 @@ fn session_table(
     }
     // The header row and the rows drawn (the page's, or the empty one).
     let row_count = 1 + n.max(1);
-    let total_pages = SessionTable::total_pages(sessions.len());
     let page = table.page;
     table_frame(c)
         // The `<table>` (it has no caption or name in the TS); the pager
@@ -1687,6 +1688,7 @@ fn session_table(
                     .justify_between()
                     .border_t_1()
                     .border_color(h(c.border))
+                    .rounded_b(inner_radius(px(8.), px(1.)))
                     .bg(a(c.panel_2, 30.))
                     .px(px(12.))
                     .py(px(6.))
@@ -1867,51 +1869,55 @@ fn loops_table(
         let last_run = format::fmt_rel(&chrono::Local, r.last_run, now);
         body = body.child(
             part(
-                body_row(i + 1 == n && rows.is_some(), c)
-                    .debug_selector(|| "loops-breakdown-row".into())
-                    .child(td(
-                        cell(None, false).child(session_cell(
-                            "loops-session",
-                            &r.session_id,
-                            r.session_title.as_deref().filter(|t| !t.is_empty()),
-                            tip,
-                            c,
-                            cx,
-                        )),
-                        "session",
-                        None,
-                        0,
-                    ))
-                    .child(td(
-                        cell(Some(80.), true)
-                            .font_family(fonts::MONO)
-                            .child(runs.clone()),
-                        "runs",
-                        Some(runs),
-                        1,
-                    ))
-                    .child(td(
-                        cell(Some(W_NUM), true)
-                            .font_family(fonts::MONO)
-                            .child(total.clone()),
-                        "total",
-                        Some(total),
-                        2,
-                    ))
-                    .child(td(
-                        cell(Some(W_NUM), true)
-                            .font_family(fonts::MONO)
-                            .child(per_run.clone()),
-                        "per-run",
-                        Some(per_run),
-                        3,
-                    ))
-                    .child(td(
-                        cell(Some(W_DATE), false).child(last_run.clone()),
-                        "last",
-                        Some(last_run),
-                        4,
+                body_row(
+                    i + 1 == n && rows.is_some(),
+                    i + 1 == n && rows.is_some(),
+                    c,
+                )
+                .debug_selector(|| "loops-breakdown-row".into())
+                .child(td(
+                    cell(None, false).child(session_cell(
+                        "loops-session",
+                        &r.session_id,
+                        r.session_title.as_deref().filter(|t| !t.is_empty()),
+                        tip,
+                        c,
+                        cx,
                     )),
+                    "session",
+                    None,
+                    0,
+                ))
+                .child(td(
+                    cell(Some(80.), true)
+                        .font_family(fonts::MONO)
+                        .child(runs.clone()),
+                    "runs",
+                    Some(runs),
+                    1,
+                ))
+                .child(td(
+                    cell(Some(W_NUM), true)
+                        .font_family(fonts::MONO)
+                        .child(total.clone()),
+                    "total",
+                    Some(total),
+                    2,
+                ))
+                .child(td(
+                    cell(Some(W_NUM), true)
+                        .font_family(fonts::MONO)
+                        .child(per_run.clone()),
+                    "per-run",
+                    Some(per_run),
+                    3,
+                ))
+                .child(td(
+                    cell(Some(W_DATE), false).child(last_run.clone()),
+                    "last",
+                    Some(last_run),
+                    4,
+                )),
                 Role::Row,
                 format!("loops-row-{i}"),
                 None,

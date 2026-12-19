@@ -51,7 +51,7 @@ use claudius_a11y::{
     A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role, Toggled, scroll, tab_leaves,
 };
 use claudius_context_menu::MenuKeys as _;
-use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -2155,6 +2155,8 @@ impl GitScreen {
                         .map(text_px(10., 14.))
                         .child(br.name.clone()),
                 );
+            let last_idx = items.len().saturating_sub(1);
+            let menu_inner = inner_radius(px(8.), px(1.));
             for (i, item) in items.into_iter().enumerate() {
                 let enabled = b.item_enabled(&item);
                 let danger = item.danger;
@@ -2169,6 +2171,7 @@ impl GitScreen {
                         .px(px(12.))
                         .py(px(6.))
                         .map(text_px(12., 16.))
+                        .when(i == last_idx, |d| d.rounded_b(menu_inner))
                         .when(danger, |d| d.text_color(red300))
                         .when(!enabled, |d| d.opacity(0.4))
                         .when(enabled, |d| {
@@ -3319,6 +3322,7 @@ impl GitScreen {
         };
         let (panel, panel_2, fg) = (h(c.panel), h(c.panel_2), h(c.foreground));
         let accent20 = a(c.accent, 20.);
+        let toggle_inner = inner_radius(px(4.), px(1.));
         let mode_tab = |m: DiffMode, cx: &mut Context<Self>| {
             let on = selected.mode == m;
             // `role="tab" aria-selected` (GitFileView.tsx:141-167).
@@ -3331,8 +3335,11 @@ impl GitScreen {
                 }))
                 .px(px(8.))
                 .py(px(2.))
+                .when(m == DiffMode::Staged, |d| d.rounded_l(toggle_inner))
                 .when(m == DiffMode::Worktree, |d| {
-                    d.border_l_1().border_color(h(c.border))
+                    d.rounded_r(toggle_inner)
+                        .border_l_1()
+                        .border_color(h(c.border))
                 })
                 .when(on, |d| d.bg(accent20).text_color(fg))
                 .when(!on, |d| d.text_color(muted).hover(move |d| d.bg(panel_2)))
@@ -3396,6 +3403,8 @@ impl GitScreen {
                 .tooltip(tooltip(title.into()))
                 .px(px(8.))
                 .py(px(2.))
+                .when(!to_split, |d| d.rounded_l(toggle_inner))
+                .when(to_split, |d| d.rounded_r(toggle_inner))
                 .when(on, |d| d.bg(accent20).text_color(fg))
                 .when(!on, |d| d.text_color(muted))
                 .when(!on && enabled, |d| d.hover(move |d| d.bg(panel_2)))

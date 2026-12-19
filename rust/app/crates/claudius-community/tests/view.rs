@@ -1080,3 +1080,40 @@ fn text_after_a_url_flows_inline_not_as_a_flex_item() {
     ui.click("community-message-link-url-inline-0");
     assert_eq!(ui.externals(), vec!["https://example.com/notes".to_owned()]);
 }
+
+/// `community-nav`: leaving `/community` and coming back re-fetches and draws
+/// the rooms list, reconnects the stream, and restores the last-open room.
+#[test]
+fn leaving_and_returning_refetches_rooms_and_restores_last_room() {
+    let app = &mut app();
+    let mut ui = open(
+        app,
+        FixtureCommunityData::demo_at(NOW),
+        opted_in(Some("linus")),
+    );
+    assert_eq!(ui.logged("rooms").len(), 1);
+    assert!(ui.drawn("community-room-general"));
+    assert!(ui.drawn("community-room-help"));
+
+    // Switch to `help` before leaving.
+    ui.click("community-room-help");
+    assert_eq!(ui.data.open_streams(), ["help"]);
+
+    // Leave `/community`.
+    let screen = ui.screen.clone();
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.sync(false, ThemeName::Dark, cx)));
+    ui.settle();
+    assert!(ui.data.open_streams().is_empty());
+    assert!(!ui.drawn("community-page"));
+
+    // Return to `/community`: rooms are fetched and drawn again, and `help` is restored.
+    ui.cx
+        .update(|_, cx| screen.update(cx, |s, cx| s.sync(true, ThemeName::Dark, cx)));
+    ui.settle();
+    assert_eq!(ui.logged("rooms").len(), 2);
+    assert!(ui.drawn("community-page"));
+    assert!(ui.drawn("community-room-general"));
+    assert!(ui.drawn("community-room-help"));
+    assert_eq!(ui.data.open_streams(), ["help"]);
+}

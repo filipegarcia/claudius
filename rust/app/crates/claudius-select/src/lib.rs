@@ -93,7 +93,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Role};
-use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_gpui_theme::{ThemeName, clipped_fill, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens};
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -735,10 +735,13 @@ impl PageSelect {
                                 .on_mouse_down(MouseButton::Left, |_, window, _| {
                                     window.prevent_default()
                                 })
+                                .relative()
                                 .px(px(look.pad_x))
                                 .py(px(4.))
                                 .cursor_pointer()
-                                .when(i == active, |d| d.bg(panel_2))
+                                .when(i == active, |d| {
+                                    d.child(clipped_fill(panel_2, inner_radius(px(6.), px(1.))))
+                                })
                                 .when(Some(i) == selected, |d| d.text_color(h(c.accent)))
                                 .child(opt_text)
                                 .on_mouse_move(move |_, _, cx| {

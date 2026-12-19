@@ -24,11 +24,13 @@
 pub mod clamp;
 pub mod code;
 pub mod colors;
+pub mod corners;
 pub mod density;
 pub mod fonts;
 pub mod icons;
 pub mod motion;
 pub mod resize;
+pub mod rounded;
 pub mod tab_text;
 pub mod thin_scroll;
 pub mod tracking;
@@ -37,6 +39,7 @@ use std::rc::Rc;
 
 pub use claudius_theme::ThemeName;
 use claudius_theme::{Rgba, Theme as Tokens};
+pub use corners::{clipped_fill, clipped_fill_bottom, clipped_fill_corners, inner_radius};
 use gpui_kit::{
     App, Hsla,
     component::{Theme, ThemeConfig, ThemeMode},

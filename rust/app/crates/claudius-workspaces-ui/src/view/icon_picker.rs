@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role, scroll};
-use claudius_gpui_theme::fonts;
+use claudius_gpui_theme::{fonts, inner_radius};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -189,6 +189,7 @@ pub fn icon_section_with(
                     .border_color(h(c.border))
                     .overflow_hidden()
             };
+            let frame_inner = inner_radius(px(8.), px(1.));
             let preview = match (&p.pending, pending, current) {
                 (Some(_), Some(image), _) => {
                     let on = on.clone();
@@ -197,7 +198,8 @@ pub fn icon_section_with(
                         .child(
                             frame(div()).child(
                                 img(image)
-                                    .size(px(48.))
+                                    .size_full()
+                                    .rounded(frame_inner)
                                     .object_fit(gpui_kit::ObjectFit::Cover),
                             ),
                         )
@@ -228,7 +230,8 @@ pub fn icon_section_with(
                 }
                 (None, _, Some(image)) => tag(frame(div()), "icon-current").child(
                     img(image)
-                        .size(px(48.))
+                        .size_full()
+                        .rounded(frame_inner)
                         .object_fit(gpui_kit::ObjectFit::Cover),
                 ),
                 _ => tag(div(), "icon-empty")

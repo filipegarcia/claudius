@@ -1,61 +1,19 @@
-//! `white-space: pre-wrap` as Chromium lays it out (U06f, U36c2i): each
-//! line of the text wraps where Blink's line breaker may break it
-//! (`claudius_gpui_theme::clamp`'s [`break_opportunities`], U36c2f: no
-//! break after a `/`, `.` or `:` before a letter, so a path or a URL stays
-//! whole unless it has a `-` or a `?`), trailing spaces and tabs hang, and a
-//! run with no opportunity that doesn't fit stays whole and overflows
-//! (`overflow-wrap: normal`), so its `overflow-auto` box scrolls sideways.
-//! GPUI's own wrapper breaks inside such a run, and after the `/`.
+//! `white-space: pre-wrap` as Chromium lays it out (U06f, U36c2i, U36c2x):
+//! thin wrapper over [`claudius_gpui_theme::tab_text::TabText`], preserving
+//! [`PreWrapHandle`], [`PreWrapLayout`], and [`PreWrapText::no_wrap`].
 //!
-//! A tab goes to the next stop of `tab-size: 8` (eight of the font's space
-//! advances, counted from its visual line's start, a stop nearer than half
-//! a space skipped: [`tab_stop`] via [`line_advance`], U36c2e), not to
-//! CoreText's 28 px stop: each visual line is shaped whole, then cut after
-//! each tab ([`set_tabs`]), and each piece is painted at its stop. The
-//! find highlights ride on the shaped runs, so each piece keeps its part,
-//! and a tab paints no highlight background: Chromium paints a
-//! `::highlight()` (TranscriptSearch.tsx) under the characters around a
-//! tab and under spaces, but not under the tab (measured in headless
-//! Chromium 147, Geist Mono 12px: "a\tx" highlighted is yellow under "a"
-//! and "x" only). The text's last `\n` makes no line, as in Chromium
-//! (`pre_wrap_text_golden.json`'s `pre_wrap_a_final_break_makes_no_line`);
-//! a blank line before it is one.
-//!
-//! [`PreWrapText::no_wrap`] is the same text in a `white-space: pre` box (a
-//! tool call's `<pre>`): its lines never wrap, and its tabs sit at the same
-//! stops.
-//!
-//! Each line is painted by `claudius_gpui_theme::tab_text::paint_line`,
-//! which `TabText` paints with too (U36c2n): the highlights' backgrounds
-//! clipped at each tab, then the glyphs.
-//!
-//! [`PreWrapText`] is a leaf element: it wraps at the width its parent
-//! offers and reports its widest line, so the parent must not stretch it
-//! (`items_start` in a column): a scroll box then takes the overflowing
-//! line as its content width. A later pass that hands the reported width
-//! back as a fixed width keeps the layout.
-//!
-//! [`break_opportunities`]: claudius_gpui_theme::clamp::break_opportunities
-//! [`tab_stop`]: claudius_gpui_theme::clamp::tab_stop
+//! Layout, Blink line-breaking (`break_opportunities`, U36c2f), `tab-size: 8`
+//! stops (`line_advance` / `set_tabs`, U36c2e), offered-width echo handling
+//! (a column parent with `items_start` handing the reported width back as
+//! available width), and highlight painting (`paint_line`, clipped at tabs)
+//! all live in [`TabText`].
 
-use std::cell::RefCell;
 use std::ops::Range;
-use std::rc::Rc;
 
-use claudius_gpui_theme::clamp::{DrawnLine, line_advance, set_tabs, wrap_line_by};
-use claudius_gpui_theme::tab_text::paint_line;
-use gpui_kit::{
-    App, AvailableSpace, Bounds, Element, ElementId, GlobalElementId, HighlightStyle,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Point, SharedString, Size, TextRun,
-    TextStyle, Window, point, px,
-};
-
-/// What the box lays out of `text`: Chromium makes no line after the
-/// text's last `\n`, so it is dropped; a blank line before it stays a line
-/// ("three\n\n" is "three" and a blank line).
-pub fn laid_out(text: &str) -> &str {
-    text.strip_suffix('\n').unwrap_or(text)
-}
+use claudius_gpui_theme::clamp::{line_advance, wrap_line_by};
+pub use claudius_gpui_theme::tab_text::laid_out;
+use claudius_gpui_theme::tab_text::{TabText, TabTextLayout};
+use gpui_kit::{HighlightStyle, IntoElement, Pixels, Point, SharedString, Size};
 
 /// The visual lines of one hard line `hard` (no `\n`): each one's byte
 /// range (the breaking spaces kept at the end of the line before) and its
@@ -76,46 +34,6 @@ pub fn visual_lines(
     }
 }
 
-/// The runs of `text` styled `base`, with `highlights` (sorted, not
-/// overlapping) over it.
-fn runs(
-    text: &str,
-    base: &TextStyle,
-    highlights: &[(Range<usize>, HighlightStyle)],
-) -> Vec<TextRun> {
-    let mut out = Vec::new();
-    let mut ix = 0;
-    for (range, style) in highlights {
-        if range.start > ix {
-            out.push(base.to_run(range.start - ix));
-        }
-        out.push(base.clone().highlight(*style).to_run(range.len()));
-        ix = range.end;
-    }
-    if ix < text.len() {
-        out.push(base.to_run(text.len() - ix));
-    }
-    out
-}
-
-/// The part of `runs` (over the whole text) that covers `range`.
-fn slice_runs(runs: &[TextRun], range: Range<usize>) -> Vec<TextRun> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    for run in runs {
-        let (start, end) = (at, at + run.len);
-        at = end;
-        let (s, e) = (start.max(range.start), end.min(range.end));
-        if s < e {
-            out.push(TextRun {
-                len: e - s,
-                ..run.clone()
-            });
-        }
-    }
-    out
-}
-
 /// The laid-out text: its visual lines, the width they wrapped at, and
 /// the size it reported.
 #[derive(Clone, Debug, Default)]
@@ -127,21 +45,17 @@ pub struct PreWrapLayout {
     pub size: Size<Pixels>,
 }
 
-struct Inner {
-    layout: PreWrapLayout,
-    drawn: Vec<DrawnLine>,
-    line_height: Pixels,
-    origin: Option<Point<Pixels>>,
-    highlights: Vec<(Range<usize>, HighlightStyle)>,
-}
-
 /// A handle on a [`PreWrapText`]'s last layout (the tests read it).
 #[derive(Clone, Default)]
-pub struct PreWrapHandle(Rc<RefCell<Option<Inner>>>);
+pub struct PreWrapHandle(TabTextLayout);
 
 impl PreWrapHandle {
     pub fn layout(&self) -> Option<PreWrapLayout> {
-        self.0.borrow().as_ref().map(|i| i.layout.clone())
+        Some(PreWrapLayout {
+            lines: self.0.lines()?,
+            wrap_width: self.0.wrap_width()?,
+            size: self.0.size()?,
+        })
     }
 
     /// Where the last layout set byte `index` of visual line `line` (an
@@ -149,15 +63,13 @@ impl PreWrapHandle {
     /// the line's start, its tabs at their stops (U36c2i). `None` before
     /// the first layout or past the lines.
     pub fn x_for(&self, line: usize, index: usize) -> Option<f32> {
-        let inner = self.0.borrow();
-        let l = inner.as_ref()?.drawn.get(line)?;
-        Some(f32::from(l.x_for_index(index)))
+        self.0.x_for(line, index)
     }
 
     /// Where the last frame put the text's top left, in the window. `None`
     /// before it is drawn.
     pub fn origin(&self) -> Option<Point<Pixels>> {
-        self.0.borrow().as_ref()?.origin
+        self.0.origin()
     }
 
     /// The highlights the last layout drew, as the element was given them
@@ -165,232 +77,41 @@ impl PreWrapHandle {
     /// byte ranges in the text and their styles. `None` before the first
     /// layout.
     pub fn highlights(&self) -> Option<Vec<(Range<usize>, HighlightStyle)>> {
-        Some(self.0.borrow().as_ref()?.highlights.clone())
+        self.0.highlights()
     }
 }
 
 /// `white-space: pre-wrap` text in the window's text style, with
-/// `highlights` (sorted, not overlapping) over it.
-pub struct PreWrapText {
-    text: SharedString,
-    highlights: Vec<(Range<usize>, HighlightStyle)>,
-    handle: PreWrapHandle,
-    wraps: bool,
-}
+/// `highlights` over it. Backed by [`TabText`].
+pub struct PreWrapText(TabText);
 
 impl PreWrapText {
     pub fn new(text: impl Into<SharedString>) -> Self {
-        PreWrapText {
-            text: text.into(),
-            highlights: Vec::new(),
-            handle: PreWrapHandle::default(),
-            wraps: true,
-        }
+        Self(TabText::new(text))
     }
 
-    pub fn with_highlights(mut self, highlights: Vec<(Range<usize>, HighlightStyle)>) -> Self {
-        self.highlights = highlights;
-        self
+    pub fn with_highlights(self, highlights: Vec<(Range<usize>, HighlightStyle)>) -> Self {
+        Self(self.0.with_highlights(highlights))
     }
 
     /// Lays out into `handle` (a test reads the lines back).
-    pub fn with_handle(mut self, handle: PreWrapHandle) -> Self {
-        self.handle = handle;
-        self
+    pub fn with_handle(self, handle: PreWrapHandle) -> Self {
+        Self(self.0.with_layout(handle.0))
     }
 
     /// The box is `white-space: pre` (a `<pre>` with no `whitespace-*`
     /// class): every line whole, however wide, its tabs at Chromium's
     /// stops.
-    pub fn no_wrap(mut self) -> Self {
-        self.wraps = false;
-        self
+    pub fn no_wrap(self) -> Self {
+        Self(self.0.no_wrap())
     }
-}
-
-/// The font the text is laid out in.
-struct Font {
-    size: Pixels,
-    line_height: Pixels,
-    /// The space's advance (a tab's stops); 0 for a text with no tab.
-    space: f32,
-}
-
-/// Lays `text` out at `wrap` wide (`None`: each line whole).
-fn lay_out(
-    text: &SharedString,
-    runs: &[TextRun],
-    font: &Font,
-    wrap: Option<Pixels>,
-    window: &mut Window,
-) -> (PreWrapLayout, Vec<DrawnLine>) {
-    let ts = window.text_system().clone();
-    let shape = |s: &str, range: Range<usize>| {
-        ts.shape_line(
-            SharedString::from(s.to_owned()),
-            font.size,
-            &slice_runs(runs, range),
-            None,
-        )
-    };
-    let mut lines = Vec::new();
-    let mut drawn = Vec::new();
-    let mut size: Size<Pixels> = Size::default();
-    let mut at = 0;
-    for hard in laid_out(text).split('\n') {
-        let range = at..at + hard.len();
-        at = range.end + 1;
-        let whole = shape(hard, range.clone());
-        let x = |i: usize| f32::from(whole.x_for_index(i));
-        for (r, width) in visual_lines(hard, wrap.map(f32::from), x, font.space) {
-            let abs = range.start + r.start..range.start + r.end;
-            size.width = size.width.max(px(width));
-            size.height += font.line_height;
-            let shaped = if r == (0..hard.len()) {
-                whole.clone()
-            } else {
-                shape(&hard[r], abs.clone())
-            };
-            drawn.push(set_tabs(shaped, font.space));
-            lines.push(abs);
-        }
-    }
-    size.width = size.width.ceil();
-    (
-        PreWrapLayout {
-            lines,
-            wrap_width: wrap,
-            size,
-        },
-        drawn,
-    )
-}
-
-impl Element for PreWrapText {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        window: &mut Window,
-        _cx: &mut App,
-    ) -> (LayoutId, ()) {
-        let style = window.text_style();
-        let font_size = style.font_size.to_pixels(window.rem_size());
-        let line_height = window.pixel_snap(
-            style
-                .line_height
-                .to_pixels(font_size.into(), window.rem_size()),
-        );
-        // A tab's stops are eight of the font's spaces (U36c2e).
-        let space = if self.text.contains('\t') {
-            let space = window.text_system().shape_line(
-                SharedString::new_static(" "),
-                font_size,
-                &[style.to_run(1)],
-                None,
-            );
-            f32::from(space.width())
-        } else {
-            0.
-        };
-        let font = Font {
-            size: font_size,
-            line_height,
-            space,
-        };
-        let runs = runs(&self.text, &style, &self.highlights);
-        let highlights = self.highlights.clone();
-        let text = self.text.clone();
-        let handle = self.handle.clone();
-        let wraps = self.wraps;
-        let id = window.request_measured_layout(
-            Default::default(),
-            move |known, available, window, _| {
-                let offered = match available.width {
-                    AvailableSpace::Definite(w) => Some(w),
-                    _ => None,
-                };
-                let cached = handle.0.borrow().as_ref().map(|i| i.layout.clone());
-                if let Some(c) = &cached {
-                    // Our own width handed back as a fixed one, the same
-                    // offer again, or no wrap at all: the layout stands.
-                    let echoed = known.width == Some(c.size.width);
-                    let same = known.width.is_none() && offered == c.wrap_width;
-                    if echoed || same || !wraps {
-                        return c.size;
-                    }
-                }
-                let wrap = known.width.or(offered).filter(|_| wraps);
-                let (layout, drawn) = lay_out(&text, &runs, &font, wrap, window);
-                let size = layout.size;
-                *handle.0.borrow_mut() = Some(Inner {
-                    layout,
-                    drawn,
-                    line_height: font.line_height,
-                    origin: None,
-                    highlights: highlights.clone(),
-                });
-                size
-            },
-        );
-        (id, ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        _window: &mut Window,
-        _cx: &mut App,
-    ) {
-        if let Some(inner) = self.handle.0.borrow_mut().as_mut() {
-            inner.origin = Some(bounds.origin);
-        }
-    }
-
-    fn paint(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let inner = self.handle.0.borrow();
-        let Some(inner) = inner.as_ref() else { return };
-        let Some(origin) = inner.origin else { return };
-        let lh = inner.line_height;
-        for (line, at) in inner.drawn.iter().zip(line_origins(origin, lh)) {
-            paint_line(line, at, lh, window, cx);
-        }
-    }
-}
-
-/// Where each visual line paints: one under the other from `origin`.
-fn line_origins(origin: Point<Pixels>, line_height: Pixels) -> impl Iterator<Item = Point<Pixels>> {
-    (0..).map(move |i| origin + point(px(0.), line_height * i as f32))
 }
 
 impl IntoElement for PreWrapText {
-    type Element = Self;
+    type Element = TabText;
 
-    fn into_element(self) -> Self {
-        self
+    fn into_element(self) -> TabText {
+        self.0
     }
 }
 
@@ -520,31 +241,5 @@ mod tests {
         assert_eq!(laid_out("one\r\n"), "one\r");
         assert_eq!(laid_out("\n"), "");
         assert_eq!(laid_out("one"), "one");
-    }
-
-    #[test]
-    fn lines_paint_one_under_the_other() {
-        let at: Vec<_> = line_origins(point(px(5.), px(10.)), px(15.))
-            .take(3)
-            .collect();
-        assert_eq!(
-            at,
-            [
-                point(px(5.), px(10.)),
-                point(px(5.), px(25.)),
-                point(px(5.), px(40.))
-            ]
-        );
-    }
-
-    #[test]
-    fn runs_cover_the_text_and_slices_cut_them() {
-        let base = TextStyle::default();
-        let hl = HighlightStyle::default();
-        let r = runs("abcdefgh", &base, &[(2..4, hl), (4..6, hl)]);
-        assert_eq!(r.iter().map(|r| r.len).collect::<Vec<_>>(), [2, 2, 2, 2]);
-        let s = slice_runs(&r, 3..7);
-        assert_eq!(s.iter().map(|r| r.len).collect::<Vec<_>>(), [1, 2, 1]);
-        assert!(slice_runs(&r, 8..8).is_empty());
     }
 }

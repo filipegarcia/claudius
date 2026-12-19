@@ -21,7 +21,7 @@ use claudius_a11y::{A11yExt as _, Pressable as _, Role};
 use claudius_chat::verbose::Verbose;
 use claudius_client::effect::{FetchId, FetchOutcome, FetchRequest};
 use claudius_client::state::ChatState;
-use claudius_gpui_theme::{fonts, hsla};
+use claudius_gpui_theme::{clipped_fill_bottom, fonts, hsla, inner_radius};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, Div, FontWeight, Hsla, InteractiveElement as _,
@@ -769,9 +769,17 @@ pub(crate) fn workspace_chip(
             this.seams.host.active_id.as_deref(),
             w,
         );
-        let items = rows.into_iter().map(|r| {
+        let menu_inner = inner_radius(px(6.), px(1.));
+        let panel_2 = hsla(c.panel_2);
+        let last_idx = rows.len().saturating_sub(1);
+        let items = rows.into_iter().enumerate().map(|(i, r)| {
             let wid = r.entry.id.clone();
-            menu_row(format!("status-line-workspace-option-{wid}"), r.active, c)
+            menu_row(format!("status-line-workspace-option-{wid}"), false, c)
+                .relative()
+                .when(i == last_idx, |d| d.rounded_b(menu_inner))
+                .when(r.active, |d| {
+                    d.child(clipped_fill_bottom(panel_2, menu_inner))
+                })
                 .items_center()
                 .child(check(r.active, c).mt(px(0.)))
                 .child(mark(&r.entry, &this.seams.host, 16., c))
@@ -1011,6 +1019,7 @@ pub(crate) fn session_picker(
                             )
                             .border_t_1()
                             .border_color(border)
+                            .rounded_b(inner_radius(px(8.), px(1.)))
                             .tooltip(tip("Browse the full session history".into()))
                             .pressable(Role::MenuItem, "View all sessions", c.accent)
                             .on_click(cx.listener(|this, _, _, cx| this.all_sessions(cx)))
@@ -1077,7 +1086,9 @@ pub(crate) fn agent_menu(
     match &this.seams.agents {
         None => frame = frame.child(note("agent-picker-loading", seams::AGENTS_LOADING)),
         Some(list) => {
-            for a in list {
+            let last_idx = list.len().saturating_sub(1);
+            let menu_inner = inner_radius(px(6.), px(1.));
+            for (i, a) in list.iter().enumerate() {
                 let name = a.name.clone();
                 let checked = seams::agent_checked(current.as_deref(), Some(&a.name));
                 let mut notes = Vec::new();
@@ -1090,6 +1101,7 @@ pub(crate) fn agent_menu(
                         a.name.clone(),
                         notes,
                     )
+                    .when(i == last_idx, |d| d.rounded_b(menu_inner))
                     .pressable(Role::MenuItem, a.name.clone(), c.accent)
                     .aria_selected(checked)
                     .on_click(

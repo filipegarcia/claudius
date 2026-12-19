@@ -37,7 +37,7 @@ use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, Live, Pressable as _, Role};
 use claudius_client::state::ChatState;
-use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
 use gpui_kit::component::Icon;
@@ -1462,7 +1462,10 @@ fn mode_menu(this: &StatusLineView, c: &Colors, cx: &mut Context<StatusLineView>
         .as_ref()
         .map(|p| (p.permission_mode.clone(), p.disabled_modes.clone()))
         .unwrap_or_default();
-    let rows = modes::menu(&mode, &disabled).into_iter().map(|o| {
+    let options = modes::menu(&mode, &disabled);
+    let last_idx = options.len().saturating_sub(1);
+    let menu_inner = inner_radius(px(8.), px(1.));
+    let rows = options.into_iter().enumerate().map(|(i, o)| {
         let m = o.meta.mode;
         let name = format!("mode-selector-option-{m}");
         div()
@@ -1477,6 +1480,7 @@ fn mode_menu(this: &StatusLineView, c: &Colors, cx: &mut Context<StatusLineView>
             .text_size(px(12.))
             .line_height(px(16.))
             .cursor_pointer()
+            .when(i == last_idx, |d| d.rounded_b(menu_inner))
             .when(o.active, |d| d.bg(hsla(c.panel_2)))
             .hover(|d| d.bg(hsla(c.panel_2)))
             .child(div().mt(px(1.)).flex_none().children(icon(

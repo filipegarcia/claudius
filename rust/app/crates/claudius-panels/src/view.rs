@@ -1634,6 +1634,7 @@ fn context_bar(k: &ContextBar, c: &Colors, cx: &mut Context<RailPanel>) -> AnyEl
                     div()
                         .debug_selector(|| "context-bar-fill".into())
                         .h_full()
+                        .rounded_full()
                         .bg(c.ink(k.fill))
                         .w(gpui_kit::relative((k.width_pct / 100.0) as f32)),
                 ),

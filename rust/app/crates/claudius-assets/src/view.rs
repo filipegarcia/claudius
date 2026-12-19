@@ -36,7 +36,7 @@ use std::sync::Arc;
 use chrono::Local;
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Pressable as _, Ring, Role, scroll};
 use claudius_dialog::{Ids, PageDialog, Spec};
-use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_overlays::Overlay;
 use claudius_overlays::frame::FrameProps;
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -898,11 +898,13 @@ impl AssetsScreen {
         let key = asset.key();
         let muted = h(c.muted);
         let accent = a(c.accent, 40.);
+        let tile_inner = inner_radius(px(6.), px(1.));
         let content = if asset.is_image() {
             let cwd = asset.effective_cwd(p.cwd());
             match self.thumb(&cwd, &asset.hash) {
                 Some(Thumb::Ready(image)) => img(image.clone())
                     .size_full()
+                    .rounded(tile_inner)
                     .object_fit(ObjectFit::Cover)
                     .into_any_element(),
                 Some(Thumb::Broken) => broken(asset, muted),
@@ -937,6 +939,7 @@ impl AssetsScreen {
                 .left_0()
                 .right_0()
                 .bottom_0()
+                .rounded_b(tile_inner)
                 .flex()
                 .items_center()
                 .justify_between()
@@ -1027,6 +1030,7 @@ impl AssetsScreen {
                 Some(Thumb::Ready(image)) => img(image.clone())
                     .w(px(left_w))
                     .max_h(px(vh * 0.6))
+                    .rounded(inner_radius(px(6.), px(1.)))
                     .object_fit(ObjectFit::Contain)
                     .into_any_element(),
                 Some(Thumb::Broken) => div()
@@ -1157,6 +1161,7 @@ impl AssetsScreen {
             .gap(px(8.))
             .border_t_1()
             .border_color(h(c.border))
+            .rounded_b(inner_radius(px(12.), px(1.)))
             .bg(a(c.panel_2, 50.))
             .px(px(16.))
             .py(px(12.))

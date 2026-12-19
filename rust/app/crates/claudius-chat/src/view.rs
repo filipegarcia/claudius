@@ -55,7 +55,7 @@ use claudius_context_menu::MenuKeys as _;
 use claudius_gpui_theme::clamp::{Drawn, clamped_text, wrapped_text};
 use claudius_gpui_theme::tab_text::{TabText, TabTextLayout, tab_text};
 use claudius_gpui_theme::thin_scroll::{thin_scroll, thin_scroll_y};
-use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons};
+use claudius_gpui_theme::{ThemeName, code, density, fonts, hsla, icons, inner_radius};
 use claudius_theme::chat::ChatSize;
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::StreamExt as _;
@@ -2575,6 +2575,8 @@ impl TranscriptView {
                     .gap(px(8.))
                     .px(px(8.))
                     .py(px(4.))
+                    .rounded_t(inner_radius(px(8.), px(1.)))
+                    .when(!open, |d| d.rounded_b(inner_radius(px(8.), px(1.))))
                     .border_b_1()
                     .border_color(a(amber, 20.))
                     .bg(a(amber, 5.))
@@ -2740,6 +2742,7 @@ impl TranscriptView {
                                         img(image)
                                             .debug_selector(|| "user-thumb-image".into())
                                             .size_full()
+                                            .rounded(inner_radius(px(6.), px(1.)))
                                             .object_fit(ObjectFit::Cover),
                                     )
                                 })
@@ -2748,6 +2751,7 @@ impl TranscriptView {
                                     div()
                                         .absolute()
                                         .inset_0()
+                                        .rounded(inner_radius(px(6.), px(1.)))
                                         .hover(|d| d.bg(gpui_kit::white().opacity(0.1))),
                                 )
                                 .a11y(),

@@ -503,3 +503,108 @@ fn a_tool_result_sets_tabs_as_chromium_and_never_wraps() {
     let right = want.last().unwrap().unwrap() + 7.2;
     assert_eq!(text.size.width, px(right).ceil(), "right edge {right}");
 }
+
+/// U36c2x: `PreWrapText` folded onto `TabText` inherits the offered-width echo
+/// safeguard — a column parent with `items_start` that hands the reported
+/// width of an overflowing line back as `available.width` must not re-wrap
+/// the surrounding lines at that wider width — while preserving `no_wrap()`,
+/// `PreWrapHandle`, and highlight inspection.
+#[test]
+fn items_start_column_echo_does_not_rewrap_and_preserves_handle_and_highlights() {
+    use claudius_chat::find_highlight::styled_highlight;
+    use gpui::HighlightStyle;
+
+    struct BoxView {
+        text: String,
+        highlights: Vec<(Range<usize>, HighlightStyle)>,
+        width: f32,
+        no_wrap: bool,
+        handle: PreWrapHandle,
+    }
+
+    impl Render for BoxView {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let mut el = PreWrapText::new(self.text.clone())
+                .with_highlights(self.highlights.clone())
+                .with_handle(self.handle.clone());
+            if self.no_wrap {
+                el = el.no_wrap();
+            }
+            div().flex().items_start().child(
+                div()
+                    .w(px(self.width))
+                    .font_family(fonts::MONO)
+                    .text_size(px(12.))
+                    .line_height(px(18.))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .child(el),
+            )
+        }
+    }
+
+    let path = format!("/usr/{}x.js", "node_modules/pkg/".repeat(4));
+    let text = format!("see {path} and some words after it");
+    let path_start = 4;
+    let path_end = path_start + path.len();
+    let after_start = text.find("after").unwrap();
+    let highlights = vec![
+        (path_start..path_end, styled_highlight(false)),
+        (after_start..after_start + 5, styled_highlight(true)),
+    ];
+
+    // 1. Wrapping mode under an `items_start` column parent (offered-width echo).
+    let handle = PreWrapHandle::default();
+    let mut app_cx = app();
+    let (_, cx) = app_cx.add_window_view(|_, _| BoxView {
+        text: text.clone(),
+        highlights: highlights.clone(),
+        width: 120.,
+        no_wrap: false,
+        handle: handle.clone(),
+    });
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    settle(cx);
+
+    let layout = handle.layout().expect("laid out");
+    let got: Vec<&str> = layout.lines.iter().map(|r| &text[r.clone()]).collect();
+    // Without the offered-width echo safeguard, the second Taffy pass offers
+    // the overflowing path's width (~500 px) as `available.width` and collapses
+    // "and some words after it" onto a single line.
+    assert_eq!(
+        got,
+        vec!["see ", &format!("{path} "), "and some words ", "after it"]
+    );
+    assert_eq!(layout.wrap_width, Some(px(120.)));
+    let path_ink = handle.x_for(1, path.len()).expect("path line x");
+    assert!(path_ink > 120.);
+    assert_eq!(layout.size.width, px(path_ink).ceil());
+    assert_eq!(layout.size.height, px(4. * 18.));
+    assert!(handle.origin().is_some());
+    assert_eq!(handle.highlights().as_deref(), Some(highlights.as_slice()));
+
+    // 2. `no_wrap()` mode keeps the entire line whole with identical highlights.
+    let no_wrap_handle = PreWrapHandle::default();
+    let mut app_cx = app();
+    let (_, cx) = app_cx.add_window_view(|_, _| BoxView {
+        text: text.clone(),
+        highlights: highlights.clone(),
+        width: 120.,
+        no_wrap: true,
+        handle: no_wrap_handle.clone(),
+    });
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    settle(cx);
+
+    let nw_layout = no_wrap_handle.layout().expect("laid out");
+    assert_eq!(nw_layout.lines, vec![0..text.len()]);
+    assert_eq!(nw_layout.wrap_width, None);
+    assert_eq!(nw_layout.size.height, px(18.));
+    assert!(nw_layout.size.width > layout.size.width);
+    assert!(no_wrap_handle.origin().is_some());
+    assert_eq!(
+        no_wrap_handle.highlights().as_deref(),
+        Some(highlights.as_slice())
+    );
+}

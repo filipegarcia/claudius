@@ -63,7 +63,7 @@ use std::sync::Arc;
 
 use claudius_a11y::{A11yExt as _, A11yExtra, FocusScroll as _, Pressable as _, Role, scroll};
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
-use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
+use claudius_gpui_theme::{ThemeName, fonts, hsla, icons, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -2633,8 +2633,10 @@ impl UsageScreen {
         // SpendOverview.tsx:456-462.
         const COLUMNS: usize = 4;
         let range_head = format!("{}d", o.range);
+        let table_inner = inner_radius(px(8.), px(1.));
         let head = div()
             .flex()
+            .rounded_t(table_inner)
             .bg(a(c.panel_2, 60.))
             .map(text_px(10., 14.))
             .font_weight(FontWeight::MEDIUM)
@@ -2781,6 +2783,7 @@ impl UsageScreen {
             hit(format!("{test_id}-show-all"))
                 .border_t_1()
                 .border_color(h(c.border))
+                .rounded_b(table_inner)
                 .px(px(12.))
                 .py(px(6.))
                 .map(text_px(11., 16.))
@@ -2813,6 +2816,7 @@ impl UsageScreen {
             )
             .child(
                 div()
+                    .debug_selector(move || format!("{test_id}-frame"))
                     .overflow_hidden()
                     .rounded(px(8.))
                     .border_1()
@@ -2825,10 +2829,13 @@ impl UsageScreen {
                             .aria_row_count(row_count)
                             .aria_column_count(COLUMNS)
                             .child(
-                                head.id(ElementId::Name(format!("{test_id}-head").into()))
-                                    .role(Role::Row)
-                                    .aria_row_index(0)
-                                    .a11y(),
+                                head.when(row_count == 1 && more.is_none(), |d| {
+                                    d.rounded_b(table_inner)
+                                })
+                                .id(ElementId::Name(format!("{test_id}-head").into()))
+                                .role(Role::Row)
+                                .aria_row_index(0)
+                                .a11y(),
                             )
                             .child(body)
                             .a11y(),

@@ -65,6 +65,7 @@ pub struct TabText {
     text: SharedString,
     highlights: Vec<(Range<usize>, HighlightStyle)>,
     break_words: bool,
+    no_wrap: bool,
     layout: TabTextLayout,
 }
 
@@ -75,6 +76,7 @@ impl TabText {
             text: text.into(),
             highlights: Vec::new(),
             break_words: false,
+            no_wrap: false,
             layout: TabTextLayout::default(),
         }
     }
@@ -96,6 +98,22 @@ impl TabText {
     /// overflowing whole.
     pub fn break_words(mut self) -> Self {
         self.break_words = true;
+        self
+    }
+
+    /// The box is `white-space: pre` (a `<pre>` with no `whitespace-*`
+    /// class): every line whole, however wide, its tabs at Chromium's
+    /// stops. Equivalent to placing the element in a `whitespace_nowrap`
+    /// parent.
+    pub fn no_wrap(mut self) -> Self {
+        self.no_wrap = true;
+        self
+    }
+
+    /// Lays out into `layout` instead of a fresh [`TabTextLayout`] (for
+    /// callers and tests that pass a handle in before layout).
+    pub fn with_layout(mut self, layout: TabTextLayout) -> Self {
+        self.layout = layout;
         self
     }
 
@@ -121,6 +139,7 @@ struct Laid {
     wrap_width: Option<Pixels>,
     size: Size<Pixels>,
     origin: Option<Point<Pixels>>,
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
 }
 
 impl TabTextLayout {
@@ -164,6 +183,12 @@ impl TabTextLayout {
         Some(f32::from(l.x_for_index(index)))
     }
 
+    /// The width the last layout wrapped at (`Some(None)` when each line was
+    /// laid out whole; `None` before the first layout).
+    pub fn wrap_width(&self) -> Option<Option<Pixels>> {
+        Some(self.0.borrow().as_ref()?.wrap_width)
+    }
+
     /// The size the last layout reported: its widest line (rounded up)
     /// by its lines' height.
     pub fn size(&self) -> Option<Size<Pixels>> {
@@ -174,6 +199,13 @@ impl TabTextLayout {
     /// `None` before it is drawn.
     pub fn origin(&self) -> Option<Point<Pixels>> {
         self.0.borrow().as_ref()?.origin
+    }
+
+    /// The highlights the last layout drew, as the element was given them:
+    /// byte ranges in the text and their styles. `None` before the first
+    /// layout.
+    pub fn highlights(&self) -> Option<Vec<(Range<usize>, HighlightStyle)>> {
+        Some(self.0.borrow().as_ref()?.highlights.clone())
     }
 }
 
@@ -396,9 +428,9 @@ impl Element for TabText {
         } else {
             0.
         };
-        // `white-space: nowrap` is `pre`; GPUI's `normal` is `pre-wrap`
-        // here (the text keeps its spaces and breaks either way).
-        let wraps = style.white_space == WhiteSpace::Normal;
+        // `white-space: nowrap` (or `no_wrap()`) is `pre`; GPUI's `normal` is
+        // `pre-wrap` here (the text keeps its spaces and breaks either way).
+        let wraps = !self.no_wrap && style.white_space == WhiteSpace::Normal;
         let font = Font {
             style,
             size,
@@ -409,6 +441,10 @@ impl Element for TabText {
         let highlights = self.highlights.clone();
         let break_words = self.break_words;
         let slot = self.layout.0.clone();
+        // Reset any previous frame's layout on a reused handle so changes to
+        // text, highlights, or wrap mode are never masked by the intra-frame
+        // echo/same cache below.
+        *slot.borrow_mut() = None;
         let id =
             window.request_measured_layout(Style::default(), move |known, available, window, _| {
                 let offered = match available.width {
@@ -437,6 +473,7 @@ impl Element for TabText {
                     wrap_width: width,
                     size,
                     origin: None,
+                    highlights: highlights.clone(),
                 });
                 size
             });

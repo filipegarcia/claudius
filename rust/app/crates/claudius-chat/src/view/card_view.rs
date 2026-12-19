@@ -18,8 +18,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use claudius_a11y::{A11yExt as _, Pressable as _, Ring, Role as AxRole};
-use claudius_gpui_theme::fonts;
 use claudius_gpui_theme::thin_scroll::{ThinScroll, thin_scroll, thin_scroll_y};
+use claudius_gpui_theme::{fonts, inner_radius};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Div, Element, ElementId, FontWeight, GlobalElementId,
@@ -1122,6 +1122,8 @@ impl TranscriptView {
             .gap(px(8.))
             .px(px(8.))
             .py(px(4.))
+            .rounded_t(inner_radius(px(6.), px(1.)))
+            .when(!p.open, |d| d.rounded_b(inner_radius(px(6.), px(1.))))
             .cursor_pointer()
             .hover(|s| s.bg(h(c.panel_2)))
             .children(chevron(p.open, 12., h(c.muted)))
@@ -1210,6 +1212,7 @@ impl TranscriptView {
                                         img(path)
                                             .max_h(px(320.))
                                             .max_w_full()
+                                            .rounded(inner_radius(px(4.), px(1.)))
                                             .object_fit(ObjectFit::Contain),
                                     )
                                     .a11y(),
@@ -1219,6 +1222,7 @@ impl TranscriptView {
                                 div()
                                     .absolute()
                                     .inset_0()
+                                    .rounded(inner_radius(px(4.), px(1.)))
                                     .hover(|d| d.bg(gpui_kit::white().opacity(0.1))),
                             )
                             .a11y(),

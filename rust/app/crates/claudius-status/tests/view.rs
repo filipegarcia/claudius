@@ -534,3 +534,60 @@ fn the_clear_button_shows_with_the_page_s_handler_and_runs_it() {
     click(cx, "status-line-clear");
     assert_eq!(clicks.get(), 2);
 }
+
+/// `cc-parity-2.1.316-opus48-fast-deprecation`: the model picker draws
+/// `model-picker-fast-deprecation` under the Fast toggle while Opus 4.8 is
+/// active (before Nov 30, 2026), and hides it after switching to Opus 5.5.
+#[gpui::test]
+fn cc_parity_2_1_316_opus48_fast_deprecation_shown_only_on_opus48() {
+    let mut app = app();
+    let chat = FixtureStatus::new("s1");
+    chat.update(|s| s.model = json!("claude-opus-4-8"));
+    chat.reply(
+        &picker::models_url(Some("s1")).unwrap(),
+        200,
+        json!({
+            "models": [
+                {
+                    "value": "claude-opus-4-8",
+                    "displayName": "Opus 4.8",
+                    "description": "Previous-generation Opus.",
+                    "supportsEffort": true,
+                    "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"],
+                    "supportsAdaptiveThinking": true,
+                    "supportsFastMode": true
+                },
+                {
+                    "value": "opus",
+                    "resolvedModel": "claude-opus-5-5",
+                    "displayName": "Opus 5.5",
+                    "description": "Most capable for complex work.",
+                    "supportsEffort": true,
+                    "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"],
+                    "supportsAdaptiveThinking": true,
+                    "supportsFastMode": true
+                }
+            ]
+        }),
+    );
+    let (view, cx) = open(&mut app, &chat, 1200.);
+    // 2026-10-31T12:00:00Z — before the Nov 30, 2026 removal date.
+    now(&view, cx, 1_793_448_000_000.0);
+
+    click(cx, "status-line-model");
+    scroll_picker_down(cx);
+    assert!(drawn(cx, "model-picker-fast-off"));
+    assert!(drawn(cx, "model-picker-fast-deprecation"));
+
+    // Turning fast mode on still POSTs `{ enabled: true }`.
+    click(cx, "model-picker-fast-off");
+    assert_eq!(posted(&chat, "fast"), vec![json!({ "enabled": true })]);
+
+    // Switching to Opus 5.5 (`opus` alias) removes the deprecation warning.
+    chat.update(|s| s.model = json!("opus"));
+    settle(cx);
+    click(cx, "status-line-model");
+    scroll_picker_down(cx);
+    assert!(drawn(cx, "model-picker-fast-on"));
+    assert!(!drawn(cx, "model-picker-fast-deprecation"));
+}

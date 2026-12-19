@@ -6,7 +6,7 @@
 
 use claudius_a11y::{A11yExt as _, PaneExt as _, Pressable as _, Ring, Role};
 use claudius_context_menu::MenuKeys as _;
-use claudius_gpui_theme::{ThemeName, fonts, hsla};
+use claudius_gpui_theme::{ThemeName, fonts, hsla, inner_radius};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::{Icon, tooltip::Tooltip};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -1719,132 +1719,136 @@ fn overflow_menu(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let by_number = shortcuts::binding_of("tab.selectByNumber", shortcuts::active(cx));
-    let rows = views
+    let hidden_rows: Vec<_> = views
         .iter()
         .enumerate()
         .filter(|(_, t)| hidden.contains(&t.id))
-        .enumerate()
-        .map(|(k, (i, t))| {
-            let id = t.id.clone();
-            let close_id = t.id.clone();
-            let pin_id = t.id.clone();
-            let selector = format!("overflow-{i}");
-            let shortcut = shortcut_for_tab_index(i, len);
-            let name = t.a11y_name();
-            let key = number_chord(shortcut, by_number, cfg!(target_os = "macos"));
-            let first = first.clone().filter(|_| k == 0);
-            let n = unread.get(&t.id).copied().unwrap_or(0);
-            div()
-                .id(ElementId::Name(format!("overflow-{}", t.id).into()))
-                .debug_selector(move || selector.clone())
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .w_full()
-                .px(px(12.))
-                .py(px(6.))
-                .map(text_px(11.))
-                .hover(|d| d.bg(c.panel_2))
-                .child(status_dot(t.status, format!("overflow-dot-{i}"), c))
-                .child(
+        .collect();
+    let hidden_count = hidden_rows.len();
+    let menu_inner = inner_radius(px(6.), px(1.));
+    let rows = hidden_rows.into_iter().enumerate().map(|(k, (i, t))| {
+        let last = k + 1 == hidden_count;
+        let id = t.id.clone();
+        let close_id = t.id.clone();
+        let pin_id = t.id.clone();
+        let selector = format!("overflow-{i}");
+        let shortcut = shortcut_for_tab_index(i, len);
+        let name = t.a11y_name();
+        let key = number_chord(shortcut, by_number, cfg!(target_os = "macos"));
+        let first = first.clone().filter(|_| k == 0);
+        let n = unread.get(&t.id).copied().unwrap_or(0);
+        div()
+            .id(ElementId::Name(format!("overflow-{}", t.id).into()))
+            .debug_selector(move || selector.clone())
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .w_full()
+            .px(px(12.))
+            .py(px(6.))
+            .map(text_px(11.))
+            .when(last, |d| d.rounded_b(menu_inner))
+            .hover(|d| d.bg(c.panel_2))
+            .child(status_dot(t.status, format!("overflow-dot-{i}"), c))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(fonts::MONO)
+                    .child(t.label.clone()),
+            )
+            // `t.unread > 0` (:967): the badge, before the number.
+            .children(crate::notifications::overflow_badge(n, i, c))
+            // `shortcut != null && bindingByNumber` (SessionTabs.tsx:975).
+            .when_some(key.clone(), |d, label| {
+                d.child(
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
+                        .debug_selector(move || format!("overflow-number-{i}"))
+                        .flex_none()
                         .font_family(fonts::MONO)
-                        .child(t.label.clone()),
+                        .map(text_px(9.))
+                        .text_color(c.alpha(c.muted, 70.))
+                        .child(label),
                 )
-                // `t.unread > 0` (:967): the badge, before the number.
-                .children(crate::notifications::overflow_badge(n, i, c))
-                // `shortcut != null && bindingByNumber` (SessionTabs.tsx:975).
-                .when_some(key.clone(), |d, label| {
-                    d.child(
-                        div()
-                            .debug_selector(move || format!("overflow-number-{i}"))
-                            .flex_none()
-                            .font_family(fonts::MONO)
-                            .map(text_px(9.))
-                            .text_color(c.alpha(c.muted, 70.))
-                            .child(label),
+            })
+            .child(
+                div()
+                    .id(ElementId::Name(format!("overflow-pin-{}", t.id).into()))
+                    .debug_selector({
+                        let sel = format!("overflow-pin-{i}");
+                        move || sel.clone()
+                    })
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(16.))
+                    .rounded(px(4.))
+                    .hover(|d| d.bg(c.panel))
+                    .child(icon(
+                        IconName::Pin,
+                        12.,
+                        if t.pinned { c.accent } else { c.muted },
+                    ))
+                    .tooltip(tooltip(
+                        if t.pinned { "Unpin tab" } else { "Pin tab" }.into(),
+                    ))
+                    .pressable(
+                        Role::Button,
+                        if t.pinned { "Unpin tab" } else { "Pin tab" },
+                        c.accent,
                     )
-                })
-                .child(
-                    div()
-                        .id(ElementId::Name(format!("overflow-pin-{}", t.id).into()))
-                        .debug_selector({
-                            let sel = format!("overflow-pin-{i}");
-                            move || sel.clone()
-                        })
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .size(px(16.))
-                        .rounded(px(4.))
-                        .hover(|d| d.bg(c.panel))
-                        .child(icon(
-                            IconName::Pin,
-                            12.,
-                            if t.pinned { c.accent } else { c.muted },
-                        ))
-                        .tooltip(tooltip(
-                            if t.pinned { "Unpin tab" } else { "Pin tab" }.into(),
-                        ))
-                        .pressable(
-                            Role::Button,
-                            if t.pinned { "Unpin tab" } else { "Pin tab" },
-                            c.accent,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            let id = pin_id.clone();
-                            // The menu stays open (the button stops the
-                            // row's click, which would close it).
-                            this.update_state(cx, |s| s.toggle_pin(&id));
-                            this.overflow_open = true;
-                        }))
-                        .map(|d| press_keeps_focus(d, cx))
-                        .a11y(),
-                )
-                .child(
-                    div()
-                        .id(ElementId::Name(format!("overflow-close-{}", t.id).into()))
-                        .debug_selector({
-                            let sel = format!("overflow-close-{i}");
-                            move || sel.clone()
-                        })
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .size(px(16.))
-                        .rounded(px(4.))
-                        .hover(|d| d.bg(c.panel))
-                        .child(icon(IconName::X, 12., c.muted))
-                        .pressable(Role::Button, close_tab_label(&name), c.accent)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            let id = close_id.clone();
-                            this.update_state(cx, |s| s.close_tab(&id));
-                            this.overflow_open = true;
-                        }))
-                        .map(|d| press_keeps_focus(d, cx))
-                        .a11y(),
-                )
-                .pressable(Role::Button, name.clone(), c.accent)
-                .when_some(
-                    crate::notifications::overflow_row_description(n),
-                    |d, text| d.aria_description(text),
-                )
-                .when_some(key, |d, k| d.aria_keyshortcuts(k))
-                .when_some(first, |d, f| d.track_focus(&f))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let id = id.clone();
-                    this.update_state(cx, |s| s.select_tab(&id));
-                }))
-                .map(|d| press_keeps_focus(d, cx))
-                .a11y()
-        });
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        let id = pin_id.clone();
+                        // The menu stays open (the button stops the
+                        // row's click, which would close it).
+                        this.update_state(cx, |s| s.toggle_pin(&id));
+                        this.overflow_open = true;
+                    }))
+                    .map(|d| press_keeps_focus(d, cx))
+                    .a11y(),
+            )
+            .child(
+                div()
+                    .id(ElementId::Name(format!("overflow-close-{}", t.id).into()))
+                    .debug_selector({
+                        let sel = format!("overflow-close-{i}");
+                        move || sel.clone()
+                    })
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(16.))
+                    .rounded(px(4.))
+                    .hover(|d| d.bg(c.panel))
+                    .child(icon(IconName::X, 12., c.muted))
+                    .pressable(Role::Button, close_tab_label(&name), c.accent)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        let id = close_id.clone();
+                        this.update_state(cx, |s| s.close_tab(&id));
+                        this.overflow_open = true;
+                    }))
+                    .map(|d| press_keeps_focus(d, cx))
+                    .a11y(),
+            )
+            .pressable(Role::Button, name.clone(), c.accent)
+            .when_some(
+                crate::notifications::overflow_row_description(n),
+                |d, text| d.aria_description(text),
+            )
+            .when_some(key, |d, k| d.aria_keyshortcuts(k))
+            .when_some(first, |d, f| d.track_focus(&f))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let id = id.clone();
+                this.update_state(cx, |s| s.select_tab(&id));
+            }))
+            .map(|d| press_keeps_focus(d, cx))
+            .a11y()
+    });
     deferred(
         div()
             .id("tabs-overflow-menu")

@@ -79,7 +79,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use claudius_a11y::{A11yExt as _, Live, Pressable as _, Ring, Role};
 use claudius_chat::view::lightbox::{self, image_lightbox};
 use claudius_client::effect::{FetchOutcome, TimerId};
-use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons};
+use claudius_gpui_theme::{ThemeName, density, fonts, hsla, icons, inner_radius};
 use claudius_theme::chat::ChatSize;
 use claudius_theme::prompt::{ComposerState, PromptColor, composer_frame};
 use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
@@ -3146,6 +3146,7 @@ impl ComposerView {
             let picture = match thumb {
                 Some(t) => img(t)
                     .size(px(56.))
+                    .rounded(inner_radius(px(6.), px(1.)))
                     .object_fit(ObjectFit::Cover)
                     .into_any_element(),
                 None => div()
