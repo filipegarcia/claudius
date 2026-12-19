@@ -1054,6 +1054,37 @@ fn pre_text(selector: String, text: String, c: &Colors) -> Stateful<Div> {
         )
 }
 
+/// A resolved segment's text (`<pre className="overflow-x-auto px-3 py-2
+/// font-mono text-[11px] leading-5 whitespace-pre-wrap scroll-thin">`,
+/// page.tsx:245), the same kind of box as [`pre_text`] (U36c2s): the
+/// theme's `tab_text` breaks the words where Chromium breaks them, sets a
+/// tab at Chromium's stop and draws no line after the text's last `\n`; a
+/// run that can't break overflows whole and the box scrolls it sideways,
+/// the text in a box of its own (`{selector}-text`). The `<pre>` sets no
+/// color: the text inherits the page's. A vertical wheel over it scrolls
+/// the resolved list, not the box sideways, as over the browser's
+/// `overflow-x: auto` box (GPUI's `overflow_x_scroll` alone would turn it
+/// sideways).
+fn segment_pre(selector: String, text: String) -> Stateful<Div> {
+    tag(selector.clone())
+        .id(SharedString::from(selector.clone()))
+        .overflow_x_scroll()
+        .restrict_scroll_to_axis()
+        .flex()
+        .flex_col()
+        .items_start()
+        .px(px(12.))
+        .py(px(8.))
+        .font_family(fonts::MONO)
+        .text_size(px(11.))
+        .line_height(px(20.))
+        .child(
+            tag(format!("{selector}-text"))
+                .flex_none()
+                .child(tab_text(text)),
+        )
+}
+
 /// [`pre_text`]'s block, empty.
 fn pre_box(selector: String, c: &Colors) -> Div {
     tag(selector)
@@ -1644,15 +1675,10 @@ impl MemoryScreen {
                                 }),
                         );
                     }
-                    item = item.child(
-                        div()
-                            .px(px(12.))
-                            .py(px(8.))
-                            .font_family(fonts::MONO)
-                            .text_size(px(11.))
-                            .line_height(px(20.))
-                            .child(seg.content.clone()),
-                    );
+                    item = item.child(segment_pre(
+                        format!("claudemd-segment-{}-{i}", s.scope.as_str()),
+                        seg.content.clone(),
+                    ));
                     block = block.child(item);
                 }
             }

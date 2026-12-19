@@ -37,7 +37,9 @@
 //! selection (a drag across them, a double click on a word, ⌘C under the
 //! kit's `Root`), the gutters and the `+` / `−` column left out as the TS's
 //! `select-none`; Tab in the editable file types two spaces over the
-//! selection.
+//! selection. U36c2q: the diff's lines are drawn by the theme's `tab_text`,
+//! each tab at Chromium's stop, and stay selectable
+//! ([`crate::selectable_tab_text`]).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -87,6 +89,7 @@ use crate::motion;
 use crate::page::{self, GitPage, MenuKey, Out, Reply, Req, Scope};
 use crate::pr_badge::{self, BadgeTone};
 use crate::resize::{self, Button, Buttons, Drag, Strip};
+use crate::selectable_tab_text::SelectableTabText;
 use crate::types::{BranchInfo, GitFileChange, js_number, plural};
 
 gpui_kit::actions!(
@@ -3678,17 +3681,21 @@ fn diff_rows(lines: &[Line], c: &Colors) -> AnyElement {
             .child(
                 // U12i: `whitespace-pre`, the row's only selectable cell
                 // (the gutters and the prefix are `select-none`,
-                // DiffViewer.tsx:100-106).
+                // DiffViewer.tsx:100-106). U36c2q: its tabs at Chromium's
+                // stops (`tab-size: 8`, from the cell's start), the line
+                // kept whole by the `nowrap`.
                 div()
                     .debug_selector(sel(format!("diff-text-{i}")))
                     .flex_none()
                     .px(px(8.))
                     .whitespace_nowrap()
-                    .child(selectable(
-                        ElementId::Name(format!("diff-text-{i}").into()),
-                        DIFF_ORDER + i as u64,
-                        l.text().to_owned(),
-                    )),
+                    .child(
+                        SelectableTabText::new(
+                            ElementId::Name(format!("diff-text-{i}").into()),
+                            l.text().to_owned(),
+                        )
+                        .document_order(DIFF_ORDER + i as u64),
+                    ),
             )
     });
     div()

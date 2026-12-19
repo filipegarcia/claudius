@@ -1,7 +1,8 @@
 //! Screenshots of the Memory page (U13f) over the fixture, light and dark,
 //! drawn offscreen by gpui's headless Metal renderer (no window on screen,
 //! no Screen Recording grant): the project CLAUDE.md with a memory file
-//! open, a dirty draft, the resolved view, the account side (and its note
+//! open, a dirty draft, the resolved view (and a segment with tabs and a
+//! long path, U36c2s), the account side (and its note
 //! in a 900 px window, U13f6), the AGENTS.md
 //! fallback, the read-only notices and a refused save, the create forms
 //! (and their errors, and the type select's list open, U37), a rule open,
@@ -106,6 +107,23 @@ mod shots {
             Scene {
                 name: "resolved",
                 data: FixtureMemoryData::demo,
+                steps: vec![page(|p| {
+                    p.toggle_resolved();
+                    Vec::new()
+                })],
+            },
+            Scene {
+                name: "resolved-tabs",
+                data: || {
+                    let f = FixtureMemoryData::demo();
+                    let mut scopes = f.scopes();
+                    scopes[0] = present(
+                        Scope::User,
+                        "# Me\n\nBuild with:\n\tmake build\t# the app\n\tmake test\t# then its tests\n        (eight spaces)\n\nLogs: /Users/me/Library/Logs/claudius/node_modules/some_package/dist/node_modules/some_package/dist/index.js\n",
+                    );
+                    f.set_scopes(scopes);
+                    f
+                },
                 steps: vec![page(|p| {
                     p.toggle_resolved();
                     Vec::new()

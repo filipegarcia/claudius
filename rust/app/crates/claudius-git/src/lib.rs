@@ -19,6 +19,8 @@
 //! U12g: the three drag handles ([`resize`]) and the busy indicators that
 //! spin or pulse ([`motion`]). U12i: the console's output and the read-only
 //! diff's lines are selectable text, and the editor's Tab types two spaces.
+//! U36c2q: the read-only diff's lines set their tabs at Chromium's stops,
+//! still selectable ([`selectable_tab_text`]).
 
 pub mod branches;
 pub mod changes;
@@ -35,5 +37,6 @@ pub mod page;
 pub mod poll;
 pub mod pr_badge;
 pub mod resize;
+pub mod selectable_tab_text;
 pub mod types;
 pub mod view;

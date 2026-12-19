@@ -9,7 +9,8 @@
 //! at the TS's size (U13f4), the forms, tabs and rows on the TS's lines
 //! (U13f5), the bars, notices, heads, empty lines and the account note on
 //! them too (U13f6), and the header and its scope toggle (U13f7); the
-//! `<pre>`s' words wrapping and a long path scrolling sideways (U36c2n).
+//! `<pre>`s' words wrapping and a long path scrolling sideways (U36c2n),
+//! the resolved segments' too, and their tabs at Chromium's stops (U36c2s).
 //! macOS (the CoreText text system).
 
 #![cfg(target_os = "macos")]
@@ -1090,6 +1091,96 @@ fn a_raw_file_wraps_its_words_and_scrolls_a_long_path_sideways() {
     let mut ui = open(&mut app, data);
     ui.click("auto-row-notes.md");
     wraps_and_scrolls_sideways(&mut ui, "auto-edit-raw", "auto-edit-raw-text");
+}
+
+/// The page over the demo, its user CLAUDE.md `user` and its local one
+/// `local`, the resolved view open (each scope's text its one segment).
+fn resolved(app: &mut TestAppContext, user: &str, local: &str) -> Ui {
+    let data = FixtureMemoryData::demo();
+    let mut scopes = data.scopes();
+    scopes[0] = present(Scope::User, user);
+    scopes[3] = present(Scope::Local, local);
+    data.set_scopes(scopes);
+    let mut ui = open(app, data);
+    ui.click("claudemd-resolved-toggle");
+    ui
+}
+
+/// A resolved segment (page.tsx:245, `<pre className="overflow-x-auto
+/// px-3 py-2 font-mono text-[11px] leading-5 whitespace-pre-wrap">`) is
+/// the same box as MEMORY.md's (U36c2s): its words wrap at its width, the
+/// path overflows whole and scrolls sideways, its last `\n` makes no line.
+/// It was a plain string: GPUI's breaks, a line after the last `\n`, the
+/// path clamped to the box and out of the scroll's reach.
+#[test]
+fn a_resolved_segment_wraps_its_words_and_scrolls_a_long_path_sideways() {
+    let mut app = app();
+    let (text, _) = words_and_a_path();
+    let mut ui = resolved(&mut app, &text, "x\n");
+    wraps_and_scrolls_sideways(
+        &mut ui,
+        "claudemd-segment-user-0",
+        "claudemd-segment-user-0-text",
+    );
+}
+
+/// A vertical wheel over a segment that scrolls sideways leaves it where
+/// it is, as the browser does with an `overflow-x: auto` box (GPUI's
+/// sideways-only scroll turns a vertical wheel sideways unless restricted
+/// to its axis).
+#[test]
+fn a_vertical_wheel_over_a_resolved_segment_doesnt_scroll_it_sideways() {
+    let mut app = app();
+    let (text, _) = words_and_a_path();
+    let mut ui = resolved(&mut app, &text, "x\n");
+    let inset = |ui: &mut Ui| {
+        ui.bounds("claudemd-segment-user-0-text").left()
+            - ui.bounds("claudemd-segment-user-0").left()
+    };
+    assert_eq!(inset(&mut ui), px(12.));
+    ui.wheel("claudemd-segment-user-0", -300.);
+    assert_eq!(inset(&mut ui), px(12.));
+}
+
+/// A tab in a resolved segment goes to Chromium's stop (`tab-size: 8`,
+/// eight of Geist Mono 11px's 6.6 px spaces from the line's start, not
+/// CoreText's 28 px): "ab\tcdef\tgh" is as wide as Chromium sets it
+/// (`pre_wrap_text_golden.json`'s `card_pre_wrap` case
+/// `pre_wrap_tabs_set_at_8_columns`, the same font: x of its line's 10th
+/// byte). The text's last `\n` makes no line, a blank line before it is
+/// one; the `<pre>` is the text and its `py-2`.
+#[test]
+fn a_resolved_segment_sets_its_tabs_at_chromium_s_stops_and_draws_no_line_after_its_last_newline() {
+    let golden: serde_json::Value = serde_json::from_str(include_str!(
+        "../../claudius-gpui-theme/tests/fixtures/pre_wrap_text_golden.json"
+    ))
+    .unwrap();
+    let case = golden["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["site"] == "card_pre_wrap" && c["name"] == "pre_wrap_tabs_set_at_8_columns")
+        .expect("the golden case");
+    assert_eq!(case["family"], "Geist Mono");
+    assert_eq!(case["font_px"], 11);
+    let line = &case["lines"][2];
+    let start = line["start"].as_u64().unwrap() as usize;
+    let text = case["text"].as_str().unwrap();
+    assert_eq!(&text[start..start + 10], "ab\tcdef\tgh");
+    let chromium = line["x"][10].as_f64().unwrap() as f32;
+
+    let mut app = app();
+    let mut ui = resolved(&mut app, "ab\tcdef\tgh\n", "ab\n\n");
+    let tabs = ui.bounds("claudemd-segment-user-0-text");
+    assert!(
+        (f32::from(tabs.size.width) - chromium).abs() < 1.,
+        "{:?} wide, Chromium {chromium}",
+        tabs.size
+    );
+    assert_eq!(tabs.size.height, px(20.), "one line");
+    assert_eq!(ui.bounds("claudemd-segment-user-0").size.height, px(36.));
+    let blank = ui.bounds("claudemd-segment-local-0-text");
+    assert_eq!(blank.size.height, px(40.), "a line and a blank one");
 }
 
 // ---- U13f4: the fields at the TS's size ---------------------------------------

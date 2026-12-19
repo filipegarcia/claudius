@@ -6,7 +6,8 @@
 //! the `/git/file` page's Refresh too, a drag over the console's output or
 //! the read-only diff selects text that ⌘C copies, and Tab in the editor
 //! types two spaces over the selection while the commit box's Tab leaves
-//! it. macOS (CoreText).
+//! it; the read-only diff's tabs stop where Chromium's do, and its lines
+//! still select, a tab copying as a tab (U36c2q). macOS (CoreText).
 
 #![cfg(target_os = "macos")]
 
@@ -1291,6 +1292,163 @@ fn a_drag_from_the_diff_into_the_console_selects_in_reading_order() {
     assert!(picked.starts_with("second old line\n"), "{picked:?}");
     assert!(picked.ends_with("git status -sb\n## main"), "{picked:?}");
     assert!(!picked.contains("first"), "{picked:?}");
+}
+
+// ---- U36c2q: the diff's tabs at Chromium's stops ---------------------------
+
+/// `pre_wrap_text_golden.json`'s `call_pre` cases (headless Chromium, a
+/// `white-space: pre` box in Geist Mono 12px, the diff's `font-mono
+/// text-[12px]`): `(line, its width)` for each line of case `name`.
+fn chromium_lines(name: &str) -> Vec<(String, f32)> {
+    let golden: serde_json::Value = serde_json::from_str(include_str!(
+        "../../claudius-gpui-theme/tests/fixtures/pre_wrap_text_golden.json"
+    ))
+    .unwrap();
+    let case = golden["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["site"] == "call_pre" && c["name"] == name)
+        .unwrap_or_else(|| panic!("no call_pre case {name}"));
+    assert_eq!(case["family"], "Geist Mono");
+    assert_eq!(case["font_px"], 12);
+    assert_eq!(case["white_space"], "pre");
+    let text = case["text"].as_str().unwrap();
+    case["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            let (start, end) = (
+                l["start"].as_u64().unwrap() as usize,
+                l["end"].as_u64().unwrap() as usize,
+            );
+            let line = text[start..end].trim_end_matches('\n').to_owned();
+            let x = l["x"].as_array().unwrap();
+            (line.clone(), x[line.len()].as_f64().unwrap() as f32)
+        })
+        .collect()
+}
+
+/// The read-only diff showing `lines` as context rows (after the hunk's).
+fn diff_of(lines: &[&str]) -> Ui {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    let body: String = lines.iter().map(|l| format!(" {l}\n")).collect();
+    let n = lines.len();
+    ui.data.put_diff(
+        GONE,
+        DiffMode::Worktree,
+        &format!("@@ -1,{n} +1,{n} @@\n{body}"),
+    );
+    ui.click(&row("worktree", GONE));
+    assert!(ui.drawn("diff-rows"));
+    ui
+}
+
+#[test]
+fn a_tab_in_the_read_only_diff_stops_where_chromium_s_does() {
+    // DiffViewer.tsx:105: `<td className="whitespace-pre px-2">`, no
+    // `tab-size`: a tab goes to the next of eight 7.2 px spaces from the
+    // cell's start (57.6 px), not to CoreText's next 28 px, so each line
+    // is as wide as Chromium lays it out: three tabs, two tabs after a
+    // stop (the first goes a whole stop on), a tab late in a long line, and
+    // lines without one. The cell is the text and its `px-2`.
+    let mut want = Vec::new();
+    for name in [
+        "pre_wrap_tabs_set_at_8_columns",
+        "pre_wrap_two_tabs_after_a_stop",
+        "pre_wrap_a_wrapped_line_s_tab_sets_the_next_wrap",
+    ] {
+        want.extend(chromium_lines(name));
+    }
+    assert_eq!(want.iter().filter(|(l, _)| l.contains('\t')).count(), 3);
+    let lines: Vec<&str> = want.iter().map(|(l, _)| l.as_str()).collect();
+    let mut ui = diff_of(&lines);
+    for (i, (line, chromium)) in want.iter().enumerate() {
+        // Row 0 is the hunk's.
+        let cell = ui.bounds(&format!("diff-text-{}", i + 1));
+        let text = w(cell) - 16.;
+        assert!(
+            (text - chromium).abs() < 1.,
+            "{line:?}: {text} px wide, Chromium {chromium}"
+        );
+        assert_eq!(h(cell), 20., "{line:?} on one line");
+    }
+}
+
+#[test]
+fn a_diff_line_wider_than_the_pane_stays_whole() {
+    // `whitespace-pre`: the line never wraps, the table grows past the
+    // pane and the pane scrolls it sideways (`overflow-auto`).
+    let long = format!("{}\tend", "x".repeat(200));
+    let mut ui = diff_of(&[&long]);
+    let rows = ui.bounds("diff-rows");
+    let cell = ui.bounds("diff-text-1");
+    assert_eq!(h(cell), 20., "one line");
+    // 200 × 7.2 = 1440 is a stop: the tab goes a whole one on.
+    let text = w(cell) - 16.;
+    assert!((text - (1497.6 + 3. * 7.2)).abs() < 1., "{text}");
+    assert!(cell.right() > rows.right(), "{cell:?} in {rows:?}");
+}
+
+#[test]
+fn a_drag_over_a_diff_line_with_tabs_selects_and_copies_its_tabs() {
+    let line = "ab\tcdef\tgh\tij klmnop qrstu vwxyz";
+    let mut ui = diff_of(&["first", line]);
+    let cell = ui.bounds("diff-text-2");
+    let from = point(cell.left() + px(9.), cell.center().y);
+    let to = point(cell.right() - px(9.), cell.center().y);
+    ui.press(from);
+    ui.move_held(to);
+    ui.release(to);
+    assert_eq!(ui.selected(), line);
+    ui.keys("cmd-c");
+    assert_eq!(ui.clipboard().as_deref(), Some(line));
+    // From the first line into the second: a line break between them.
+    let first = ui.bounds("diff-text-1");
+    ui.press(point(first.left() + px(9.), first.center().y));
+    ui.move_held(to);
+    ui.release(to);
+    assert_eq!(ui.selected(), format!("first\n{line}"));
+}
+
+#[test]
+fn a_double_click_after_a_tab_takes_the_word_drawn_there() {
+    // Each word where Chromium draws it: "klmnop" starts three columns past
+    // the third tab's stop (172.8 px), where CoreText's stops would have
+    // drawn "qrstu".
+    let line = "ab\tcdef\tgh\tij klmnop qrstu vwxyz";
+    let mut ui = diff_of(&[line]);
+    let cell = ui.bounds("diff-text-1");
+    let y = cell.center().y;
+    for (x, word) in [
+        (7.2, "ab"),
+        (57.6 + 14.4, "cdef"),
+        (115.2 + 7.2, "gh"),
+        (172.8 + 7.2, "ij"),
+        (172.8 + 3. * 7.2 + 21.6, "klmnop"),
+        (172.8 + 10. * 7.2 + 18., "qrstu"),
+    ] {
+        let at = point(cell.left() + px(8. + x), y);
+        for clicks in [1, 2] {
+            ui.cx.simulate_event(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::none(),
+                click_count: clicks,
+                first_mouse: false,
+            });
+            ui.cx.simulate_event(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::none(),
+                click_count: clicks,
+            });
+        }
+        ui.settle();
+        assert_eq!(ui.selected(), word, "at {x}");
+    }
 }
 
 // ---- U12i: the editor's Tab -------------------------------------------------
