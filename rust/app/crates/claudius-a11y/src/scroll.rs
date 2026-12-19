@@ -271,7 +271,11 @@ pub trait FocusScroll: StatefulInteractiveElement + Element + Sized {
     /// `overflow_x_scroll()` / `overflow_y_scroll()`: only the ways the
     /// element scrolls then are moved (GPUI keeps an offset for the other
     /// way too, and would draw it). An element that scrolls neither way
-    /// yet is taken to scroll both.
+    /// yet is taken to scroll both. A single-axis scroll area also restricts
+    /// wheel events to its axis (`restrict_scroll_to_axis`) unless the caller
+    /// set it explicitly, so a vertical wheel never scrolls a horizontal-only
+    /// box sideways and a horizontal wheel never scrolls a vertical-only box
+    /// vertically (U36c2z).
     fn scroll_focus_into_view(mut self, handle: &ScrollHandle) -> A11yExtra<Self> {
         let overflow = &self.interactivity().base_style.overflow;
         let (x, y) = (
@@ -283,6 +287,12 @@ pub trait FocusScroll: StatefulInteractiveElement + Element + Sized {
         } else {
             Axes { x: true, y: true }
         };
+        if x != y {
+            self.interactivity()
+                .base_style
+                .restrict_scroll_to_axis
+                .get_or_insert(true);
+        }
         A11yExtra::new(self.track_scroll(handle)).scroll_area(handle, axes)
     }
 }

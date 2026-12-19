@@ -5425,6 +5425,10 @@ impl GitScreen {
                             ),
                     )
                     .when(!e.output.is_empty(), |d| {
+                        // U36c2aa: `<pre className="mt-0.5 whitespace-pre-wrap break-words text-[11px]">`
+                        // (GitConsole.tsx:378-380) at Chromium's 8-column tab stops, Blink's
+                        // breaks with `break-words`, and no extra line after a trailing `\n`,
+                        // keeping U12i's text selection.
                         d.child(
                             div()
                                 .debug_selector(sel(format!("git-console-output-{i}")))
@@ -5436,7 +5440,11 @@ impl GitScreen {
                                 } else {
                                     fg
                                 })
-                                .child(selectable(id("output"), order(3), e.output.clone())),
+                                .child(
+                                    SelectableTabText::new(id("output"), e.output.clone())
+                                        .document_order(order(3))
+                                        .break_words(),
+                                ),
                         )
                     })
             });

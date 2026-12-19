@@ -347,7 +347,7 @@ impl Shell {
         }
         let entries = self
             .chat_view(&tab)
-            .map(|v| extract_search_entries(v.read(cx)))
+            .map(|v| extract_search_entries(v.read(cx), cx))
             .unwrap_or_default();
         self.overlay.search_restore = window.focused(cx);
         let theme = self.theme;
@@ -481,7 +481,7 @@ impl Shell {
                 .rows
                 .iter()
                 .any(|r| matches!(r, Row::Older { .. }));
-            (extract_search_entries(tv), has_more)
+            (extract_search_entries(tv, cx), has_more)
         };
         let prev_match = search
             .read(cx)
@@ -661,7 +661,7 @@ impl Shell {
                 .rows
                 .iter()
                 .any(|r| matches!(r, Row::Older { .. }));
-            (extract_search_entries(tv), has_more)
+            (extract_search_entries(tv, cx), has_more)
         };
 
         if !has_more_above || self.transcript_contains_uuid(&tab, &entries, &target_uuid) {
@@ -751,7 +751,7 @@ impl Shell {
                 .rows
                 .iter()
                 .any(|r| matches!(r, Row::Older { .. }));
-            (extract_search_entries(tv), has_more)
+            (extract_search_entries(tv, cx), has_more)
         };
         let prev_match = search
             .read(cx)
@@ -1644,32 +1644,14 @@ fn find_highlight_from_model(m: &TranscriptSearchModel) -> Option<FindHighlight>
     })
 }
 
-pub fn extract_search_entries(view: &TranscriptView) -> Vec<SearchEntry> {
-    let mut out = Vec::new();
-    for row in &view.transcript().rows {
-        match row {
-            Row::User(u) => {
-                let text = user_row_text(u);
-                if !text.is_empty() {
-                    out.push(SearchEntry::new(u.uuid.clone(), "user", text));
-                }
-            }
-            Row::Assistant(a) => {
-                let text = assistant_row_text(a);
-                if !text.is_empty() {
-                    out.push(SearchEntry::new(a.uuid.clone(), "assistant", text));
-                }
-            }
-            Row::System(s) => {
-                let text = system_row_text(&s.pill);
-                if !text.is_empty() {
-                    out.push(SearchEntry::new(s.uuid.clone(), "system", text));
-                }
-            }
-            Row::Older { .. } | Row::Beginning | Row::Working { .. } => {}
-        }
-    }
-    out
+pub fn extract_search_entries(view: &TranscriptView, cx: &App) -> Vec<SearchEntry> {
+    view.searchable_rows(cx)
+        .into_iter()
+        .filter_map(|row| {
+            let text = row.segments.join("\n");
+            (!text.is_empty()).then(|| SearchEntry::new(row.uuid, row.role, text))
+        })
+        .collect()
 }
 
 /// Extracts [`TranscriptRow`]s and a JSONL summary from a mounted

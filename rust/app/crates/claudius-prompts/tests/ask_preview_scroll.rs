@@ -460,3 +460,45 @@ fn a_wide_plain_text_preview_scrolls_inside_its_box_not_the_pane() {
         "short text overflowed: {text_max:?}"
     );
 }
+
+#[test]
+fn a_vertical_wheel_over_plain_text_preview_scrolls_the_pane_not_sideways() {
+    let line = long_line();
+    let mut plain = format!("{line}\n");
+    for i in 1..=80 {
+        plain.push_str(&format!("line {i}\n"));
+    }
+    let mut app = app();
+    let (view, cx) = open(&mut app, &[&plain, "short"]);
+    let pane = bounds(cx, "ask-preview");
+    let over = point(pane.center().x, pane.top() + px(40.));
+
+    // A vertical wheel over the wide plain-text `<pre>` leaves its horizontal
+    // scroll at 0 and scrolls the outer preview pane vertically (U36c2z).
+    cx.simulate_event(ScrollEvent {
+        position: over,
+        delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+        ..Default::default()
+    });
+    settle(cx);
+    let text_off = cx.read(|cx| view.read(cx).preview_text_scroll().offset());
+    let pane_off = cx.read(|cx| view.read(cx).preview_scroll().offset());
+    assert!(
+        text_off.x.abs() < px(0.01),
+        "vertical wheel scrolled plain-text sideways: {text_off:?}"
+    );
+    assert!(
+        pane_off.y < px(-50.),
+        "vertical wheel did not scroll outer preview pane: {pane_off:?}"
+    );
+
+    // A horizontal wheel over the same point still scrolls the `<pre>` sideways.
+    wheel(cx, over, -120.);
+    let text_off = cx.read(|cx| view.read(cx).preview_text_scroll().offset());
+    assert!(
+        (f32::from(text_off.x) + 120.).abs() < 0.5,
+        "horizontal wheel did not scroll plain-text sideways: {text_off:?}"
+    );
+}

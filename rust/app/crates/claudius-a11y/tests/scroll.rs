@@ -18,8 +18,9 @@ use claudius_gpui_theme::ThemeName;
 use gpui::{
     AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ParentElement as _, Pixels, Point, Render,
-    ScrollHandle, StatefulInteractiveElement as _, Styled as _, TestAppContext, TestDispatcher,
-    VisualTestContext, Window, WindowOptions, div, point, prelude::FluentBuilder as _, px, size,
+    ScrollDelta, ScrollEvent, ScrollHandle, ScrollSource, StatefulInteractiveElement as _,
+    Styled as _, TestAppContext, TestDispatcher, TouchPhase, VisualTestContext, Window,
+    WindowOptions, div, point, prelude::FluentBuilder as _, px, size,
 };
 use gpui_apple::AppleTextSystem;
 use gpui_kit::component::input::{Input, InputState};
@@ -882,4 +883,50 @@ fn scroll_top_inset_keeps_a_revealed_control_below_a_sticky_header() {
     ui.press("shift-tab", 1);
     assert_eq!(ui.span("row-1").0, view_top + 30.);
     assert_eq!(ui.scrolled(), 0.);
+}
+
+#[test]
+fn a_vertical_wheel_over_a_horizontal_area_scrolls_its_vertical_parent() {
+    let mut app = app();
+    let mut ui = open(&mut app, |p| {
+        p.across = true;
+        p.nested = true;
+    });
+    // `list` starts at y=150 inside `outer` (height 200), so its top 50 px
+    // is visible inside `outer`.
+    let outer = ui.bounds("outer");
+    let list = ui.bounds("list");
+    let over = point(list.left() + px(20.), outer.bottom() - px(10.));
+    assert!(list.contains(&over) && outer.contains(&over));
+
+    // A vertical wheel over the horizontal-only area must not scroll it
+    // sideways; it bubbles to the vertical scroll parent instead (U36c2z).
+    ui.cx.simulate_event(ScrollEvent {
+        position: over,
+        delta: ScrollDelta::Pixels(point(px(0.), px(-60.))),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    ui.settle();
+    let list_x = f32::from(-ui.page.read_with(&ui.cx, |p, _| p.list.offset().x));
+    assert_eq!(list_x, 0., "vertical wheel must not scroll sideways");
+    assert_eq!(ui.outer_scrolled(), 60., "vertical parent scrolls instead");
+
+    // A horizontal wheel over the same box (re-queried after `outer` scrolled)
+    // still scrolls it horizontally.
+    let list_after = ui.bounds("list");
+    let over_after = point(list_after.left() + px(20.), list_after.top() + px(20.));
+    assert!(list_after.contains(&over_after) && outer.contains(&over_after));
+    ui.cx.simulate_event(ScrollEvent {
+        position: over_after,
+        delta: ScrollDelta::Pixels(point(px(-40.), px(0.))),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    ui.settle();
+    let list_x = f32::from(-ui.page.read_with(&ui.cx, |p, _| p.list.offset().x));
+    assert_eq!(list_x, 40., "horizontal wheel scrolls sideways");
+    assert_eq!(ui.outer_scrolled(), 60., "vertical parent stays put");
 }

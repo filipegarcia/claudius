@@ -57,6 +57,81 @@ impl FindHighlight {
     }
 }
 
+/// One visible searchable row in [`crate::TranscriptView`], in document order
+/// (U36c2t): `segments` are the exact rendered text segments that
+/// `TranscriptView` paints find highlights over, in the exact order each row's
+/// occurrence counter advances.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchableRow {
+    /// Owning row's message uuid.
+    pub uuid: String,
+    /// Row role (`"user"`, `"assistant"`, `"system"`).
+    pub role: &'static str,
+    /// Visible rendered text segments in paint order.
+    pub segments: Vec<String>,
+}
+
+/// Plain text of a markdown block, matching what `TextViewState::rendered_text`
+/// paints when the block is not yet cached in [`crate::markdown::MarkdownBlocks`].
+pub(crate) fn markdown_plain_text(source: &str) -> String {
+    let Some(root) = crate::markdown_a11y::parse(source) else {
+        return source.to_owned();
+    };
+    let mut out = String::new();
+    push_md_plain(&root, &mut out);
+    out
+}
+
+fn push_md_plain(node: &markdown::mdast::Node, out: &mut String) {
+    use markdown::mdast::Node as Md;
+    match node {
+        Md::Text(t) => out.push_str(&t.value),
+        Md::InlineCode(c) => out.push_str(&c.value),
+        Md::Code(c) => {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(&c.value);
+        }
+        Md::InlineMath(m) => out.push_str(&m.value),
+        Md::Math(m) => {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(&m.value);
+        }
+        Md::Break(_) => out.push('\n'),
+        Md::Image(i) => out.push_str(&i.alt),
+        Md::ImageReference(i) => out.push_str(&i.alt),
+        Md::Definition(_) | Md::ThematicBreak(_) | Md::Yaml(_) | Md::Toml(_) => {}
+        Md::Paragraph(_)
+        | Md::Heading(_)
+        | Md::Blockquote(_)
+        | Md::List(_)
+        | Md::ListItem(_)
+        | Md::Table(_)
+        | Md::TableRow(_)
+        | Md::TableCell(_)
+        | Md::FootnoteDefinition(_) => {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            if let Some(children) = node.children() {
+                for c in children {
+                    push_md_plain(c, out);
+                }
+            }
+        }
+        _ => {
+            if let Some(children) = node.children() {
+                for c in children {
+                    push_md_plain(c, out);
+                }
+            }
+        }
+    }
+}
+
 /// One inline find-in-transcript hit painted in a transcript row (U21p9).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaintedFindHit {
@@ -124,21 +199,6 @@ impl CompiledFind {
             out.push((m.start()..m.end(), is_current));
         }
         out
-    }
-
-    /// Every non-empty match in `text` (at most [`MAX_MATCHES`]), none
-    /// current and no row's count advanced: a text the find bar doesn't
-    /// count, which still paints its matches `HL_ALL` (a card's `<pre>`,
-    /// U36c2o).
-    pub fn uncounted_ranges(&self, text: &str) -> Vec<Range<usize>> {
-        let Some(re) = &self.regex else {
-            return Vec::new();
-        };
-        re.find_iter(text)
-            .filter(|m| m.start() != m.end())
-            .take(MAX_MATCHES)
-            .map(|m| m.range())
-            .collect()
     }
 
     /// Collects [`PaintedFindHit`]s for `text`, advancing `row_occ`.
@@ -317,5 +377,14 @@ mod tests {
             );
         }
         assert_ne!(styled_highlight(false), styled_highlight(true));
+    }
+
+    #[test]
+    fn markdown_plain_text_strips_syntax_and_link_urls() {
+        let md = "The **D10** rule and [label](https://example.com/d10) with `code`.";
+        let plain = markdown_plain_text(md);
+        assert_eq!(plain, "The D10 rule and label with code.");
+        assert!(!plain.contains("**"));
+        assert!(!plain.contains("https://"));
     }
 }

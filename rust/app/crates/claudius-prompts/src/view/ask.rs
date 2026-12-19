@@ -819,6 +819,7 @@ impl AskView {
                                     .w_full()
                                     .flex()
                                     .overflow_x_scroll()
+                                    .restrict_scroll_to_axis()
                                     .track_scroll(&handle)
                                     .on_scroll(move |event: &ScrollEvent, window, cx| {
                                         let delta = event.delta.pixel_delta(window.line_height());

@@ -40,6 +40,6 @@ pub mod verbose;
 pub mod view;
 
 pub use clock::{ClockOptions, HourCycle};
-pub use find_highlight::{FindHighlight, PaintedFindHit};
+pub use find_highlight::{FindHighlight, PaintedFindHit, SearchableRow};
 pub use source::{TranscriptChange, TranscriptSource};
 pub use view::TranscriptView;

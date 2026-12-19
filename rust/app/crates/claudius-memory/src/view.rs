@@ -1038,12 +1038,14 @@ fn danger(selector: String, text: &'static str, enabled: bool) -> Stateful<Div> 
 /// broken where Chromium breaks it, a run that can't break overflowing
 /// whole, so the block scrolls it sideways (`overflow-x-auto`; the text's
 /// box not stretched, so the text's widest line is the scroll's width;
-/// U36c2n). The text in a box of its own (`{selector}-text`), as the raw
+/// U36c2n). A vertical wheel over it scrolls the pane, not the box sideways
+/// (U36c2z). The text in a box of its own (`{selector}-text`), as the raw
 /// file's: a test reads where it went.
 fn pre_text(selector: String, text: String, c: &Colors) -> Stateful<Div> {
     pre_box(selector.clone(), c)
         .id(SharedString::from(selector.clone()))
         .overflow_x_scroll()
+        .restrict_scroll_to_axis()
         .flex()
         .flex_col()
         .items_start()

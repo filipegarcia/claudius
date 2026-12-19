@@ -72,9 +72,11 @@ use gpui_kit::{
     Transformation, Window, div, img, list, percentage, point, px, relative,
 };
 
-use crate::cards::{Card, CardKind, FileLink};
+use crate::cards::{
+    CallCard, CallMain, Card, CardKind, FileLink, JsonView, MdText, SubBlock, SubMessage,
+};
 use crate::clock::{self, ClockOptions};
-use crate::find_highlight::{self, CompiledFind, FindHighlight, PaintedFindHit};
+use crate::find_highlight::{self, CompiledFind, FindHighlight, PaintedFindHit, SearchableRow};
 pub use crate::markdown::TOO_DEEP_NOTE;
 use crate::markdown::{A11yCache, A11yStats, MarkdownBlocks, MarkdownStats, Shown};
 use crate::markdown_a11y::Plan;
@@ -1302,23 +1304,165 @@ impl TranscriptView {
         self.md.highlights(key)
     }
 
-    /// Every inline find-in-transcript hit currently painted across the
-    /// transcript's rows (U21p9), in document order.
-    ///
-    /// Returns an empty `Vec` when no find highlight is active, on a miss, or
-    /// after Escape clears the find bar. For markdown blocks cached in
-    /// [`MarkdownBlocks`], matches are read against the live
-    /// `TextViewState::rendered_text()` so markdown formatting (`**bold**`,
-    /// `` `code` ``) matches what is painted on screen.
-    pub fn painted_find_hits(&self, cx: &App) -> Vec<PaintedFindHit> {
-        let Some(find) = &self.find_highlight else {
-            return Vec::new();
+    fn rendered_markdown_text(&self, key: &str, shown: &str, cx: &App) -> String {
+        if let Some(state) = self.md.state(key) {
+            state.read(cx).rendered_text().as_str().to_owned()
+        } else {
+            find_highlight::markdown_plain_text(shown)
+        }
+    }
+
+    fn collect_md_section(&self, md: &MdText, out: &mut Vec<String>, cx: &App) {
+        let (key, shown) = match &md.fold {
+            Fold::Folded { shown, .. } => (format!("fold:{}", md.key), shown.as_ref()),
+            _ => (md.key.clone(), md.text.as_ref()),
         };
+        let rendered = self.rendered_markdown_text(&key, shown, cx);
+        if !rendered.is_empty() {
+            out.push(rendered);
+        }
+    }
+
+    fn collect_json_view(j: &JsonView, out: &mut Vec<String>) {
+        if let Some(tokens) = &j.tokens {
+            let text: String = tokens.iter().map(|(t, _)| t.as_str()).collect();
+            if !text.is_empty() {
+                out.push(text);
+            }
+        }
+    }
+
+    fn collect_call_segments(&self, call: &CallCard, out: &mut Vec<String>, cx: &App) {
+        if !call.title.is_empty() {
+            out.push(call.title.clone());
+        }
+        if let Some(body) = &call.body {
+            match &body.main {
+                CallMain::Plan(md) | CallMain::Feedback(md) => {
+                    self.collect_md_section(md, out, cx);
+                }
+                CallMain::Input { json, .. } => {
+                    if !json.text.is_empty() {
+                        out.push(json.text.to_string());
+                    }
+                }
+            }
+            if let Some(r) = &body.result
+                && !r.text.text.is_empty()
+            {
+                out.push(r.text.text.to_string());
+            }
+        }
+    }
+
+    fn collect_card_segments(&self, card: &Card, out: &mut Vec<String>, cx: &App) {
+        match card {
+            Card::Call(call) => self.collect_call_segments(call, out, cx),
+            Card::Task(task) => {
+                if !task.agent.is_empty() {
+                    out.push(task.agent.clone());
+                }
+                if let Some(body) = &task.body {
+                    if let Some(p) = &body.prompt
+                        && let Some(text) = &p.body
+                        && !text.text.is_empty()
+                    {
+                        out.push(text.text.to_string());
+                    }
+                    if body.empty_note.is_none() {
+                        for m in &body.inner {
+                            match m {
+                                SubMessage::User { text, .. } => {
+                                    if !text.is_empty() {
+                                        out.push(text.to_string());
+                                    }
+                                }
+                                SubMessage::Assistant { blocks, .. } => {
+                                    for b in blocks {
+                                        match b {
+                                            SubBlock::Text(md) => {
+                                                self.collect_md_section(md, out, cx);
+                                            }
+                                            SubBlock::Thinking {
+                                                open: true,
+                                                body: ThinkingBody::Text(t),
+                                                ..
+                                            } => {
+                                                if !t.is_empty() {
+                                                    out.push(t.to_string());
+                                                }
+                                            }
+                                            SubBlock::Thinking { .. } => {}
+                                            SubBlock::Tool(call) => {
+                                                self.collect_call_segments(call, out, cx);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(r) = &body.returned
+                        && let Some(ret) = &r.body
+                        && !ret.text.text.is_empty()
+                    {
+                        out.push(ret.text.text.to_string());
+                    }
+                }
+            }
+            Card::Workflow(w) => {
+                if !w.name.is_empty() {
+                    out.push(w.name.clone());
+                }
+                if let Some(b) = &w.body {
+                    if let Some(args) = &b.args
+                        && let Some(j) = &args.body
+                    {
+                        Self::collect_json_view(j, out);
+                    }
+                    if let Some(raw) = &b.raw
+                        && let Some(j) = &raw.body
+                    {
+                        Self::collect_json_view(j, out);
+                    }
+                    if let Some(script) = &b.script
+                        && let Some(p) = &script.body
+                        && !p.text.is_empty()
+                    {
+                        out.push(p.text.to_string());
+                    }
+                }
+            }
+            Card::Goal(g) => {
+                if let Some(cond) = &g.condition
+                    && !cond.is_empty()
+                {
+                    out.push(cond.clone());
+                }
+                if let Some(b) = &g.body
+                    && let Some(cond) = &b.condition
+                    && !cond.is_empty()
+                {
+                    out.push(cond.clone());
+                }
+            }
+        }
+    }
+
+    /// Every visible searchable row in document order (U36c2t), whose
+    /// `segments` match the exact texts and order in which [`TranscriptView`]
+    /// paints find highlights and advances each row's `current_occurrence`.
+    ///
+    /// Collapsed content (closed reminder body, closed compaction summary,
+    /// closed thinking, closed bash output, collapsed tool card bodies) is
+    /// omitted until expanded; markdown blocks use their rendered text rather
+    /// than raw markdown syntax.
+    pub fn searchable_rows(&self, cx: &App) -> Vec<SearchableRow> {
         let mut out = Vec::new();
         for row in &self.transcript.rows {
-            let mut row_occ = 0;
             match row {
                 Row::User(u) => {
+                    let mut segments = Vec::new();
                     for (n, seg) in u.body.iter().enumerate() {
                         match seg {
                             UserSegment::Markdown {
@@ -1327,25 +1471,26 @@ impl TranscriptView {
                                 too_deep,
                             } => {
                                 let (key, shown) = shown_block("u", &u.uuid, n, text, fold);
-                                if !*too_deep && let Some(state) = self.md.state(&key) {
-                                    let rendered = state.read(cx).rendered_text();
-                                    find.collect_hits(
-                                        &u.uuid,
-                                        rendered.as_str(),
-                                        &mut row_occ,
-                                        &mut out,
-                                    );
+                                let s = if *too_deep {
+                                    shown.to_string()
                                 } else {
-                                    find.collect_hits(&u.uuid, &shown, &mut row_occ, &mut out);
+                                    self.rendered_markdown_text(&key, &shown, cx)
+                                };
+                                if !s.is_empty() {
+                                    segments.push(s);
                                 }
                             }
                             UserSegment::Plain { text } => {
-                                find.collect_hits(&u.uuid, text, &mut row_occ, &mut out);
+                                if !text.is_empty() {
+                                    segments.push(text.to_string());
+                                }
                             }
                             UserSegment::Images { parts } => {
                                 for p in parts {
-                                    if let InlinePart::Text(t) = p {
-                                        find.collect_hits(&u.uuid, t, &mut row_occ, &mut out);
+                                    if let InlinePart::Text(t) = p
+                                        && !t.is_empty()
+                                    {
+                                        segments.push(t.to_string());
                                     }
                                 }
                             }
@@ -1355,16 +1500,30 @@ impl TranscriptView {
                                 stderr,
                                 open,
                             } => {
-                                find.collect_hits(&u.uuid, command, &mut row_occ, &mut out);
+                                if !command.is_empty() {
+                                    segments.push(command.to_string());
+                                }
                                 if *open {
-                                    find.collect_hits(&u.uuid, stdout, &mut row_occ, &mut out);
-                                    find.collect_hits(&u.uuid, stderr, &mut row_occ, &mut out);
+                                    if !stdout.is_empty() {
+                                        segments.push(stdout.to_string());
+                                    }
+                                    if !stderr.is_empty() {
+                                        segments.push(stderr.to_string());
+                                    }
                                 }
                             }
                         }
                     }
+                    if !segments.is_empty() {
+                        out.push(SearchableRow {
+                            uuid: u.uuid.clone(),
+                            role: "user",
+                            segments,
+                        });
+                    }
                 }
                 Row::Assistant(a) => {
+                    let mut segments = Vec::new();
                     for b in &a.blocks {
                         match b {
                             AssistantBlock::Text {
@@ -1375,16 +1534,13 @@ impl TranscriptView {
                                 ..
                             } => {
                                 let (key, shown) = shown_block("t", &a.uuid, *index, text, fold);
-                                if !*too_deep && let Some(state) = self.md.state(&key) {
-                                    let rendered = state.read(cx).rendered_text();
-                                    find.collect_hits(
-                                        &a.uuid,
-                                        rendered.as_str(),
-                                        &mut row_occ,
-                                        &mut out,
-                                    );
+                                let s = if *too_deep {
+                                    shown.to_string()
                                 } else {
-                                    find.collect_hits(&a.uuid, &shown, &mut row_occ, &mut out);
+                                    self.rendered_markdown_text(&key, &shown, cx)
+                                };
+                                if !s.is_empty() {
+                                    segments.push(s);
                                 }
                             }
                             AssistantBlock::Thinking {
@@ -1392,56 +1548,125 @@ impl TranscriptView {
                                 body: ThinkingBody::Text(t),
                                 ..
                             } => {
-                                find.collect_hits(&a.uuid, t, &mut row_occ, &mut out);
+                                if !t.is_empty() {
+                                    segments.push(t.to_string());
+                                }
                             }
-                            _ => {}
+                            AssistantBlock::Thinking { .. } => {}
+                            AssistantBlock::Tool(t) => {
+                                self.collect_card_segments(&t.card, &mut segments, cx);
+                            }
                         }
+                    }
+                    if !segments.is_empty() {
+                        out.push(SearchableRow {
+                            uuid: a.uuid.clone(),
+                            role: "assistant",
+                            segments,
+                        });
                     }
                 }
-                Row::System(s) => match &s.pill {
-                    Pill::Plain { label, detail, .. }
-                    | Pill::Reset { label, detail, .. }
-                    | Pill::HookFailure { label, detail, .. }
-                    | Pill::Refusal { label, detail, .. } => {
-                        find.collect_hits(&s.uuid, label, &mut row_occ, &mut out);
-                        if let Some(d) = detail {
-                            find.collect_hits(&s.uuid, d, &mut row_occ, &mut out);
+                Row::System(s) => {
+                    let mut segments = Vec::new();
+                    match &s.pill {
+                        Pill::Plain { label, detail, .. }
+                        | Pill::Reset { label, detail, .. }
+                        | Pill::HookFailure { label, detail, .. }
+                        | Pill::Refusal { label, detail, .. } => {
+                            if !label.is_empty() {
+                                segments.push(label.clone());
+                            }
+                            if let Some(d) = detail
+                                && !d.is_empty()
+                            {
+                                segments.push(d.clone());
+                            }
+                        }
+                        Pill::Compaction {
+                            label,
+                            stats,
+                            detail,
+                            summary,
+                            expanded,
+                            ..
+                        } => {
+                            if !label.is_empty() {
+                                segments.push(label.clone());
+                            }
+                            if let Some(st) = stats
+                                && !st.is_empty()
+                            {
+                                segments.push(st.clone());
+                            }
+                            if let Some(d) = detail
+                                && !d.is_empty()
+                            {
+                                segments.push(d.clone());
+                            }
+                            if summary.is_some() {
+                                segments.push(
+                                    if *expanded {
+                                        "hide summary"
+                                    } else {
+                                        "show summary"
+                                    }
+                                    .to_owned(),
+                                );
+                            }
+                            if *expanded
+                                && let Some(sum) = summary
+                                && !sum.is_empty()
+                            {
+                                segments.push(sum.to_string());
+                            }
+                        }
+                        Pill::RateLimit { headline, .. } => {
+                            if !headline.is_empty() {
+                                segments.push(headline.clone());
+                            }
+                        }
+                        Pill::Reminder {
+                            title,
+                            body,
+                            expanded,
+                        } => {
+                            if !title.is_empty() {
+                                segments.push(title.to_string());
+                            }
+                            if *expanded && !body.is_empty() {
+                                segments.push(body.to_string());
+                            }
                         }
                     }
-                    // The find bar counts a compaction as its label, its
-                    // stats and its summary (claudius-app overlays.rs
-                    // `system_row_text`), not its detail: the painted
-                    // summary counts on from the stats (U36c2o).
-                    Pill::Compaction {
-                        label,
-                        stats,
-                        summary,
-                        expanded,
-                        ..
-                    } => {
-                        find.collect_hits(&s.uuid, label, &mut row_occ, &mut out);
-                        if let Some(st) = stats {
-                            find.collect_hits(&s.uuid, st, &mut row_occ, &mut out);
-                        }
-                        if *expanded && let Some(sum) = summary {
-                            find.collect_hits(&s.uuid, sum, &mut row_occ, &mut out);
-                        }
+                    if !segments.is_empty() {
+                        out.push(SearchableRow {
+                            uuid: s.uuid.clone(),
+                            role: "system",
+                            segments,
+                        });
                     }
-                    Pill::RateLimit { headline, .. } => {
-                        find.collect_hits(&s.uuid, headline, &mut row_occ, &mut out);
-                    }
-                    Pill::Reminder {
-                        title,
-                        body,
-                        expanded,
-                    } => {
-                        find.collect_hits(&s.uuid, title, &mut row_occ, &mut out);
-                        if *expanded {
-                            find.collect_hits(&s.uuid, body, &mut row_occ, &mut out);
-                        }
-                    }
-                },
+                }
                 Row::Older { .. } | Row::Beginning | Row::Working { .. } => {}
+            }
+        }
+        out
+    }
+
+    /// Every inline find-in-transcript hit currently painted across the
+    /// transcript's rows (U21p9, U36c2t), in document order.
+    ///
+    /// Returns an empty `Vec` when no find highlight is active, on a miss, or
+    /// after Escape clears the find bar. Walks [`Self::searchable_rows`] so
+    /// painted hits and the find bar's match count stay in exact lockstep.
+    pub fn painted_find_hits(&self, cx: &App) -> Vec<PaintedFindHit> {
+        let Some(find) = &self.find_highlight else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for row in self.searchable_rows(cx) {
+            let mut row_occ = 0;
+            for seg in &row.segments {
+                find.collect_hits(&row.uuid, seg, &mut row_occ, &mut out);
             }
         }
         out
@@ -1507,51 +1732,6 @@ impl TranscriptView {
             format!("{prefix}{text}")
         };
         find_highlight::styled_text(display, &ranges)
-    }
-
-    /// Renders a pill's one-line text that the find bar doesn't count (a
-    /// compaction's detail, U36c2u): every match in `text` painted `HL_ALL`,
-    /// none current, leaving `row_occ` untouched, and recorded under `key`.
-    fn pill_find_uncounted_styled_text(
-        &mut self,
-        key: &str,
-        prefix: &str,
-        text: &str,
-    ) -> StyledText {
-        let shift = prefix.len();
-        let ranges: Vec<(Range<usize>, bool)> = self
-            .find_highlight
-            .as_ref()
-            .map(|f| {
-                f.uncounted_ranges(text)
-                    .into_iter()
-                    .map(|r| (r.start + shift..r.end + shift, false))
-                    .collect()
-            })
-            .unwrap_or_default();
-        self.pill_find_highlights
-            .insert(key.to_owned(), ranges.clone());
-        let display = if prefix.is_empty() {
-            text.to_owned()
-        } else {
-            format!("{prefix}{text}")
-        };
-        find_highlight::styled_text(display, &ranges)
-    }
-
-    /// Find highlights for a text the find bar doesn't count (a card's
-    /// `<pre>`, U36c2o): each match `HL_ALL`, none current, the row's
-    /// count left alone.
-    fn find_uncounted_highlights(&self, text: &str) -> Vec<(Range<usize>, HighlightStyle)> {
-        self.find_highlight
-            .as_ref()
-            .map(|f| {
-                f.uncounted_ranges(text)
-                    .into_iter()
-                    .map(|r| (r, find_highlight::styled_highlight(false)))
-                    .collect()
-            })
-            .unwrap_or_default()
     }
 
     /// Jumps to and highlights any transcript row (user, assistant, or system)
@@ -2837,7 +3017,7 @@ impl TranscriptView {
                     c,
                     cx,
                 ),
-                AssistantBlock::Tool(t) => self.tool_card(t, c, cx),
+                AssistantBlock::Tool(t) => self.tool_card(t, &m.uuid, &mut row_occ, c, cx),
             };
             body = body.child(el);
         }
@@ -2923,13 +3103,12 @@ impl TranscriptView {
             } => {
                 let open = *expanded;
                 let line = |c: &Colors| div().h(px(1.)).flex_1().bg(h(c.border));
-                // Its one-line texts (U22f4a1, U36c2u): the label, the stats
-                // and the detail (SystemPill.tsx:392-394); in a resumed
-                // session the lead, the path's `<span title>` and the " · "
-                // before the link (:408-427). The find bar counts label,
-                // stats and summary (not detail), so `row_occ` advances
-                // across label and stats into summary while detail paints
-                // uncounted `HL_ALL`.
+                // Its one-line texts (U22f4a1, U36c2u, U36c2t): the label, the
+                // stats, the detail and the "show/hide summary" button
+                // (SystemPill.tsx:392-404); in a resumed session the lead, the
+                // path's `<span title>` and the " · " before the link (:408-427).
+                // `row_occ` advances across label, stats, detail, toggle button,
+                // and (when open) summary in lockstep with `searchable_rows`.
                 let mut row_occ = 0usize;
                 let label_styled =
                     self.pill_find_styled_text(&pk("label"), &s.uuid, "", label, &mut row_occ);
@@ -2948,9 +3127,19 @@ impl TranscriptView {
                 });
                 let detail_el = detail.as_deref().map(|t| {
                     let full = format!("— {t}");
-                    let styled = self.pill_find_uncounted_styled_text(&pk("detail"), "— ", t);
+                    let styled =
+                        self.pill_find_styled_text(&pk("detail"), &s.uuid, "— ", t, &mut row_occ);
                     let el = div().opacity(0.7).child(styled);
                     self.text_a11y(&pk("detail"), &full, TextShape::Text, el)
+                });
+                let toggle_styled = summary.is_some().then(|| {
+                    self.pill_find_styled_text(
+                        &pk("toggle"),
+                        &s.uuid,
+                        if open { "▾ " } else { "▸ " },
+                        if open { "hide summary" } else { "show summary" },
+                        &mut row_occ,
+                    )
                 });
                 let session = self.acts.session.clone();
                 let workspace_id = self.peers.workspace_id.clone();
@@ -3003,7 +3192,7 @@ impl TranscriptView {
                                     .child(label_el)
                                     .children(stats_el)
                                     .children(detail_el)
-                                    .when(summary.is_some(), |d| {
+                                    .when_some(toggle_styled, |d, toggle_label| {
                                         d.child(
                                             text_px(div(), 10., 14.)
                                                 .id(toggle_id.clone())
@@ -3026,11 +3215,7 @@ impl TranscriptView {
                                                 .px(px(6.))
                                                 .py(px(2.))
                                                 .cursor_pointer()
-                                                .child(if open {
-                                                    "▾ hide summary"
-                                                } else {
-                                                    "▸ show summary"
-                                                })
+                                                .child(toggle_label)
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     this.toggle(key.clone(), cx)
                                                 }))

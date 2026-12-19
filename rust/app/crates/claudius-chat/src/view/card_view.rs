@@ -247,7 +247,7 @@ fn badge(name: &str, text_step: &str) -> Div {
 }
 
 /// The accent-tinted pill (the agent type, the workflow name).
-fn accent_pill(c: &Colors, text: String) -> Div {
+fn accent_pill(c: &Colors, text: impl IntoElement) -> Div {
     text_px(div(), 10., 14.)
         .min_w_0()
         .overflow_hidden()
@@ -301,14 +301,16 @@ impl TranscriptView {
     pub(super) fn tool_card(
         &mut self,
         t: &ToolRow,
+        row_uuid: &str,
+        row_occ: &mut usize,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match &t.card {
-            Card::Call(call) => self.call(call, Some(&t.id), c, cx),
-            Card::Task(task) => self.task(task, c, cx),
-            Card::Workflow(w) => self.workflow(w, c, cx),
-            Card::Goal(g) => goal(self, g, c, cx),
+            Card::Call(call) => self.call(call, Some(&t.id), row_uuid, row_occ, c, cx),
+            Card::Task(task) => self.task(task, row_uuid, row_occ, c, cx),
+            Card::Workflow(w) => self.workflow(w, row_uuid, row_occ, c, cx),
+            Card::Goal(g) => goal(self, g, row_uuid, row_occ, c, cx),
         }
     }
 
@@ -371,6 +373,8 @@ impl TranscriptView {
         size: f32,
         color: Hsla,
         selector: &'static str,
+        row_uuid: &str,
+        row_occ: &mut usize,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -381,9 +385,7 @@ impl TranscriptView {
             .p(px(8.))
             .font_family(fonts::MONO)
             .text_color(color);
-        // Every find hit in it, none current: the find bar doesn't count a
-        // card's text (U36c2o).
-        let highlights = self.find_uncounted_highlights(&p.text);
+        let highlights = self.find_pre_wrap_highlights(row_uuid, &p.text, row_occ);
         let text = self
             .pre_wrap_text(&format!("pre:{}", p.key), &p.text)
             .with_highlights(highlights);
@@ -431,10 +433,13 @@ impl TranscriptView {
     }
 
     /// Markdown inside a card, folded as message text.
+    #[allow(clippy::too_many_arguments)]
     fn md_section(
         &mut self,
         m: &MdText,
         text_size: f32,
+        row_uuid: &str,
+        row_occ: &mut usize,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -442,8 +447,7 @@ impl TranscriptView {
             Fold::Folded { shown, .. } => (format!("fold:{}", m.key), shown.clone()),
             _ => (m.key.clone(), m.text.clone()),
         };
-        let mut occ = 0usize;
-        let md = self.markdown(cache_key, &shown, text_size, m.math, "", &mut occ, cx);
+        let md = self.markdown(cache_key, &shown, text_size, m.math, row_uuid, row_occ, cx);
         let fold = match m.fold {
             Fold::Whole => PreFold::Whole,
             Fold::Folded { hidden_bytes, .. } => PreFold::Folded { hidden_bytes },
@@ -459,7 +463,16 @@ impl TranscriptView {
 
     /// `JsonBlock`: the colored dump, behind "N lines — click to expand"
     /// past 12 lines. The `<pre>` holds its text's node (U22f4).
-    fn json(&mut self, j: &JsonView, b: PreBox, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+    #[allow(clippy::too_many_arguments)]
+    fn json(
+        &mut self,
+        j: &JsonView,
+        b: PreBox,
+        row_uuid: &str,
+        row_occ: &mut usize,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let foldable = j.lines > crate::cards::JSON_COLLAPSED_LINES;
         let key = j.key.clone();
         let mut out = div().flex().flex_col();
@@ -506,8 +519,7 @@ impl TranscriptView {
                 .p(px(8.))
                 .font_family(fonts::MONO)
                 .text_color(a(c.foreground, 80.));
-            // The find hits over the token colors, none current (U36c2o).
-            let found = self.find_uncounted_highlights(&text);
+            let found = self.find_pre_wrap_highlights(row_uuid, &text, row_occ);
             let text = self
                 .pre_wrap_text(&format!("json:{}", j.key), &text)
                 .with_highlights(find_highlight::overlay(&runs, &found));
@@ -527,10 +539,13 @@ impl TranscriptView {
     }
 
     /// `ToolCall`.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn call(
         &mut self,
         t: &CallCard,
         tool_use_id: Option<&str>,
+        row_uuid: &str,
+        row_occ: &mut usize,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -544,6 +559,13 @@ impl TranscriptView {
             t.plan_suffix.then(|| "— Plan".to_owned()),
             t.schedule_action.as_ref().map(|act| format!("— {act}")),
         ]);
+        let title_styled = self.pill_find_styled_text(
+            &format!("card:{}/title", t.key),
+            row_uuid,
+            "",
+            &t.title,
+            row_occ,
+        );
         let toggle = div()
             .id(sid(format!("toggle-{}", t.key)))
             .debug_selector(move || format!("tool-toggle:{name}"))
@@ -570,7 +592,7 @@ impl TranscriptView {
                 div()
                     .font_family(fonts::MONO)
                     .whitespace_nowrap()
-                    .child(t.title.clone()),
+                    .child(title_styled),
             )
             .when(t.plan_suffix, |d| {
                 d.child(
@@ -709,7 +731,7 @@ impl TranscriptView {
             card = card.child(self.preview(p, c, cx));
         }
         if let Some(body) = &t.body {
-            card = card.child(self.call_body(&t.key, body, t.status, c, cx));
+            card = card.child(self.call_body(&t.key, body, t.status, row_uuid, row_occ, c, cx));
         }
         card.a11y().into_any_element()
     }
@@ -854,11 +876,14 @@ impl TranscriptView {
     }
 
     /// `key`: the card's.
+    #[allow(clippy::too_many_arguments)]
     fn call_body(
         &mut self,
         key: &str,
         body: &CallBody,
         status: CallStatus,
+        row_uuid: &str,
+        row_occ: &mut usize,
         c: &Colors,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -886,11 +911,9 @@ impl TranscriptView {
                             .bg(h(c.panel_2))
                             .px(px(12.))
                             .py(px(8.))
-                            .child(
-                                div()
-                                    .debug_selector(|| "tool-call-plan-text".into())
-                                    .child(self.md_section(md, self.chat_text, c, cx)),
-                            ),
+                            .child(div().debug_selector(|| "tool-call-plan-text".into()).child(
+                                self.md_section(md, self.chat_text, row_uuid, row_occ, c, cx),
+                            )),
                     )
                     .bar_selector("tool-call-plan-scrollbar"),
                 ),
@@ -911,7 +934,14 @@ impl TranscriptView {
                             .child(
                                 div()
                                     .debug_selector(|| "tool-call-feedback-text".into())
-                                    .child(self.md_section(md, FEEDBACK_TEXT, c, cx)),
+                                    .child(self.md_section(
+                                        md,
+                                        FEEDBACK_TEXT,
+                                        row_uuid,
+                                        row_occ,
+                                        c,
+                                        cx,
+                                    )),
                             ),
                     )
                     .bar_selector("tool-call-feedback-scrollbar"),
@@ -982,6 +1012,8 @@ impl TranscriptView {
                     12.,
                     h(c.foreground),
                     "tool-call-input",
+                    row_uuid,
+                    row_occ,
                     c,
                     cx,
                 ))
@@ -1014,7 +1046,17 @@ impl TranscriptView {
                     .flex()
                     .flex_col()
                     .child(result_label)
-                    .child(self.pre(&r.text, PreBox::CALL_RESULT, 12., color, selector, c, cx)),
+                    .child(self.pre(
+                        &r.text,
+                        PreBox::CALL_RESULT,
+                        12.,
+                        color,
+                        selector,
+                        row_uuid,
+                        row_occ,
+                        c,
+                        cx,
+                    )),
             );
         }
         if !body.links.is_empty() {
@@ -1219,7 +1261,14 @@ impl TranscriptView {
     }
 
     /// `TaskBlock`.
-    fn task(&mut self, t: &TaskCard, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn task(
+        &mut self,
+        t: &TaskCard,
+        row_uuid: &str,
+        row_occ: &mut usize,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let key = t.key.clone();
         let muted = h(c.muted);
         // TaskBlock.tsx:151-210: a button named by its text; the native
@@ -1235,6 +1284,13 @@ impl TranscriptView {
             Some(t.chip.label.clone()),
             t.stats.clone(),
         ]);
+        let agent_styled = self.pill_find_styled_text(
+            &format!("card:{}/title", t.key),
+            row_uuid,
+            "",
+            &t.agent,
+            row_occ,
+        );
         let header = text_px(div(), 12., 16.)
             .id(sid(format!("task-{}", t.key)))
             .debug_selector(|| "task-toggle".into())
@@ -1252,7 +1308,7 @@ impl TranscriptView {
             .hover(|s| s.bg(a(c.panel_2, 40.)))
             .children(chevron(t.open, 14., muted))
             .children(icon("Bot", 14., h(c.accent)))
-            .child(accent_pill(c, t.agent.clone()).flex_shrink(1.))
+            .child(accent_pill(c, agent_styled).flex_shrink(1.))
             .when_some(t.title.clone(), |d, title| {
                 d.child(
                     div()
@@ -1318,6 +1374,8 @@ impl TranscriptView {
                             11.,
                             h(c.foreground),
                             "task-prompt",
+                            row_uuid,
+                            row_occ,
                             c,
                             cx,
                         )))
@@ -1353,7 +1411,7 @@ impl TranscriptView {
             } else {
                 let mut list = div().flex().flex_col().gap(px(8.));
                 for m in &body.inner {
-                    list = list.child(self.sub_message(m, c, cx));
+                    list = list.child(self.sub_message(m, row_uuid, row_occ, c, cx));
                 }
                 d = d.child(list);
             }
@@ -1375,6 +1433,8 @@ impl TranscriptView {
                                 11.,
                                 color,
                                 "task-returned",
+                                row_uuid,
+                                row_occ,
                                 c,
                                 cx,
                             ));
@@ -1437,35 +1497,45 @@ impl TranscriptView {
     }
 
     /// `SubMessage`.
-    fn sub_message(&mut self, m: &SubMessage, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn sub_message(
+        &mut self,
+        m: &SubMessage,
+        row_uuid: &str,
+        row_occ: &mut usize,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let muted = h(c.muted);
         match m {
             // TaskBlock.tsx:311-314: the label and the text, static text
             // (U22f4).
-            SubMessage::User { uuid, text } => text_px(div(), 11., 16.)
-                .debug_selector(|| "subagent-prompt".into())
-                .rounded(px(6.))
-                .bg(a(c.panel_2, 60.))
-                .px(px(8.))
-                .py(px(4.))
-                .child(
-                    self.text_a11y(
-                        &format!("sub:{uuid}/label"),
-                        "→ subagent",
+            SubMessage::User { uuid, text } => {
+                let styled = self.find_styled_text(row_uuid, text, row_occ);
+                text_px(div(), 11., 16.)
+                    .debug_selector(|| "subagent-prompt".into())
+                    .rounded(px(6.))
+                    .bg(a(c.panel_2, 60.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .child(
+                        self.text_a11y(
+                            &format!("sub:{uuid}/label"),
+                            "→ subagent",
+                            TextShape::Text,
+                            text_px(div(), 10., 14.)
+                                .mb(px(2.))
+                                .text_color(muted)
+                                .child("→ SUBAGENT"),
+                        ),
+                    )
+                    .child(self.text_a11y(
+                        &format!("sub:{uuid}/text"),
+                        text,
                         TextShape::Text,
-                        text_px(div(), 10., 14.)
-                            .mb(px(2.))
-                            .text_color(muted)
-                            .child("→ SUBAGENT"),
-                    ),
-                )
-                .child(self.text_a11y(
-                    &format!("sub:{uuid}/text"),
-                    text,
-                    TextShape::Text,
-                    div().font_family(fonts::MONO).child(text.to_string()),
-                ))
-                .into_any_element(),
+                        div().font_family(fonts::MONO).child(styled),
+                    ))
+                    .into_any_element()
+            }
             SubMessage::Assistant { uuid, blocks } => {
                 let mut col = div().flex().flex_col().gap(px(6.));
                 for b in blocks {
@@ -1473,28 +1543,25 @@ impl TranscriptView {
                         SubBlock::Text(md) => div()
                             .text_size(px(12.))
                             .line_height(px(20.))
-                            .child(self.md_section(md, 12., c, cx))
+                            .child(self.md_section(md, 12., row_uuid, row_occ, c, cx))
                             .into_any_element(),
                         SubBlock::Thinking {
                             key,
                             label,
                             open,
                             body,
-                        } => {
-                            let mut occ = 0usize;
-                            super::thinking(
-                                self,
-                                "",
-                                key.clone(),
-                                label,
-                                *open,
-                                body,
-                                &mut occ,
-                                c,
-                                cx,
-                            )
-                        }
-                        SubBlock::Tool(call) => self.call(call, None, c, cx),
+                        } => super::thinking(
+                            self,
+                            row_uuid,
+                            key.clone(),
+                            label,
+                            *open,
+                            body,
+                            row_occ,
+                            c,
+                            cx,
+                        ),
+                        SubBlock::Tool(call) => self.call(call, None, row_uuid, row_occ, c, cx),
                     });
                 }
                 text_px(div(), 11., 16.)
@@ -1526,7 +1593,14 @@ impl TranscriptView {
     }
 
     /// `WorkflowBlock`.
-    fn workflow(&mut self, w: &WorkflowCard, c: &Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn workflow(
+        &mut self,
+        w: &WorkflowCard,
+        row_uuid: &str,
+        row_occ: &mut usize,
+        c: &Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let key = w.key.clone();
         let muted = h(c.muted);
         // WorkflowBlock.tsx:133-170: a button named by its text; the native
@@ -1539,6 +1613,13 @@ impl TranscriptView {
             Some(w.chip.label.clone()),
             w.stats.clone(),
         ]);
+        let name_styled = self.pill_find_styled_text(
+            &format!("card:{}/title", w.key),
+            row_uuid,
+            "",
+            &w.name,
+            row_occ,
+        );
         let header = text_px(div(), 12., 16.)
             .id(sid(format!("workflow-{}", w.key)))
             .debug_selector(|| "workflow-toggle".into())
@@ -1557,7 +1638,7 @@ impl TranscriptView {
             .children(chevron(w.open, 14., muted))
             .children(icon("Workflow", 14., h(c.accent)))
             .child(div().flex_none().text_color(muted).child("Workflow"))
-            .child(accent_pill(c, w.name.clone()).flex_shrink(1.))
+            .child(accent_pill(c, name_styled).flex_shrink(1.))
             .when_some(w.phases_label.clone(), |d, l| {
                 d.child(text_px(div(), 10., 14.).flex_none().text_color(muted).child(l))
             })
@@ -1791,14 +1872,28 @@ impl TranscriptView {
             if let Some(args) = &b.args {
                 d = d.child(
                     div().child(self.summary(args, c, cx)).when_some(args.body.as_ref(), |el, j| {
-                        el.child(div().mt(px(4.)).child(self.json(j, PreBox::WORKFLOW_ARGS, c, cx)))
+                        el.child(div().mt(px(4.)).child(self.json(
+                            j,
+                            PreBox::WORKFLOW_ARGS,
+                            row_uuid,
+                            row_occ,
+                            c,
+                            cx,
+                        )))
                     }),
                 );
             }
             if let Some(raw) = &b.raw {
                 d = d.child(
                     div().child(self.summary(raw, c, cx)).when_some(raw.body.as_ref(), |el, j| {
-                        el.child(div().mt(px(4.)).child(self.json(j, PreBox::JSON, c, cx)))
+                        el.child(div().mt(px(4.)).child(self.json(
+                            j,
+                            PreBox::JSON,
+                            row_uuid,
+                            row_occ,
+                            c,
+                            cx,
+                        )))
                     }),
                 );
             }
@@ -1811,6 +1906,8 @@ impl TranscriptView {
                             11.,
                             h(c.foreground),
                             "workflow-script",
+                            row_uuid,
+                            row_occ,
                             c,
                             cx,
                         )))
@@ -1843,6 +1940,8 @@ impl TranscriptView {
 fn goal(
     view: &mut TranscriptView,
     g: &GoalCard,
+    row_uuid: &str,
+    row_occ: &mut usize,
     c: &Colors,
     cx: &mut Context<TranscriptView>,
 ) -> AnyElement {
@@ -1895,7 +1994,8 @@ fn goal(
         .children(chevron(g.open, 14., muted))
         .children(icon("Target", 14., h(c.accent)))
         .child(div().flex_none().text_color(muted).child("Proposed goal"))
-        .when_some(g.condition.clone(), |d, cond| {
+        .when_some(g.condition.as_deref(), |d, cond| {
+            let styled = view.find_styled_text(row_uuid, cond, row_occ);
             d.child(
                 text_px(div(), 11., 16.)
                     .min_w_0()
@@ -1903,7 +2003,7 @@ fn goal(
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .text_color(a(c.foreground, 80.))
-                    .child(cond),
+                    .child(styled),
             )
         })
         .child(
@@ -1943,18 +2043,21 @@ fn goal(
                 div()
                     .child(view.section_label(&k("condition"), c, "Completion condition"))
                     .child(match &b.condition {
-                        Some(cond) => view.text_a11y(
-                            &k("condition/text"),
-                            cond,
-                            TextShape::Text,
-                            text_px(div(), 11., 20.)
-                                .rounded(px(4.))
-                                .bg(h(c.panel_2))
-                                .px(px(8.))
-                                .py(px(6.))
-                                .text_color(a(c.foreground, 90.))
-                                .child(cond.clone()),
-                        ),
+                        Some(cond) => {
+                            let styled = view.find_styled_text(row_uuid, cond, row_occ);
+                            view.text_a11y(
+                                &k("condition/text"),
+                                cond,
+                                TextShape::Text,
+                                text_px(div(), 11., 20.)
+                                    .rounded(px(4.))
+                                    .bg(h(c.panel_2))
+                                    .px(px(8.))
+                                    .py(px(6.))
+                                    .text_color(a(c.foreground, 90.))
+                                    .child(styled),
+                            )
+                        }
                         None => view.text_a11y(
                             &k("condition/text"),
                             "Proposing a goal…",

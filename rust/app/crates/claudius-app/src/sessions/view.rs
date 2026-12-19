@@ -1202,6 +1202,7 @@ impl SessionsScreen {
                 .px(px(16.))
                 .py(px(6.))
                 .overflow_x_scroll()
+                .restrict_scroll_to_axis()
                 .border_b_1()
                 .border_color(c.border)
                 .bg(c.alpha(c.panel, 30.))

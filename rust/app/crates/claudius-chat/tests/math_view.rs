@@ -194,6 +194,21 @@ fn display_math_wider_than_the_bubble_scrolls_sideways() {
         (left - right).abs() < px(1.),
         "centered: {left:?} vs {right:?}"
     );
+    // A vertical wheel over a wide display formula must not scroll it
+    // sideways (U36c2z).
+    cx.simulate_event(ScrollEvent {
+        position: wide_box.center(),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-200.))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    settle(cx);
+    assert_eq!(
+        image(cx, &wide).origin.x,
+        wide_img.origin.x,
+        "vertical wheel must not scroll wide display math sideways"
+    );
     // A sideways wheel over it scrolls it, and only it.
     cx.simulate_event(ScrollEvent {
         position: wide_box.center(),

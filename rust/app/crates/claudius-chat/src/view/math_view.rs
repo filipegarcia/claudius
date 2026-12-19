@@ -439,6 +439,7 @@ impl MarkdownPlugin for BlockMath {
                             .w_full()
                             .flex()
                             .overflow_x_scroll()
+                            .restrict_scroll_to_axis()
                             .mt(px(-above))
                             .mb(px(-below))
                             .pt(px(pad + above))

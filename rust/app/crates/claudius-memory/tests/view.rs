@@ -1081,6 +1081,66 @@ fn memory_md_wraps_its_words_and_scrolls_a_long_path_sideways() {
     wraps_and_scrolls_sideways(&mut ui, "auto-index", "auto-index-text");
 }
 
+/// A vertical wheel over MEMORY.md (`pre_text`, page.tsx:366) scrolls the
+/// detail pane vertically rather than turning sideways, while a horizontal
+/// wheel still scrolls the wide line sideways (U36c2z).
+#[test]
+fn a_vertical_wheel_over_memory_md_scrolls_the_pane_not_sideways() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let (_, path) = words_and_a_path();
+    let mut text = format!("{path}\n");
+    for i in 1..=80 {
+        text.push_str(&format!("Line {i} of MEMORY.md.\n"));
+    }
+    data.put_file(Kind::Auto, "MEMORY.md", &text, 1.0);
+    let mut ui = open(&mut app, data);
+    ui.click("auto-row-MEMORY.md");
+
+    let pane = ui.bounds("auto-detail");
+    let before = ui.bounds("auto-index-text");
+    let inset = |ui: &mut Ui| ui.bounds("auto-index-text").left() - ui.bounds("auto-index").left();
+    assert_eq!(inset(&mut ui), px(12.));
+
+    // Wheel vertically over the visible part of `auto-index` inside the pane.
+    let at = gpui::point(pane.center().x, pane.top() + px(40.));
+    ui.cx.simulate_event(gpui::ScrollEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-200.))),
+        modifiers: Modifiers::default(),
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    });
+    ui.settle();
+    assert_eq!(
+        inset(&mut ui),
+        px(12.),
+        "vertical wheel must not scroll MEMORY.md sideways"
+    );
+    let after_y = ui.bounds("auto-index-text");
+    assert!(
+        after_y.top() < before.top() - px(100.),
+        "vertical wheel scrolls the detail pane: {:?} -> {:?}",
+        before.top(),
+        after_y.top()
+    );
+
+    // A horizontal wheel over the same point still scrolls sideways.
+    ui.cx.simulate_event(gpui::ScrollEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(-200.), px(0.))),
+        modifiers: Modifiers::default(),
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    });
+    ui.settle();
+    assert!(
+        inset(&mut ui) < px(12.) - px(100.),
+        "horizontal wheel still scrolls MEMORY.md sideways: {:?}",
+        inset(&mut ui)
+    );
+}
+
 /// A memory file without frontmatter, shown raw (page.tsx:621).
 #[test]
 fn a_raw_file_wraps_its_words_and_scrolls_a_long_path_sideways() {

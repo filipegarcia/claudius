@@ -1,17 +1,15 @@
-//! U36c2o: the find bar's highlights (TranscriptSearch.tsx:50-114 paints
-//! every text node's matches, `find-in-transcript.ts:91`) reach the boxes
-//! past the user rows: an opened reminder's body (SystemPill.tsx:290), an
-//! opened compaction summary (:431), a tool card's `<pre>`s
-//! (ToolCall.tsx:437, :455) and a workflow's JSON (JsonBlock.tsx:44).
+//! U36c2o / U36c2u / U36c2t: the find bar's highlights (`TranscriptSearch.tsx`
+//! paints every visible text node's matches, `find-in-transcript.ts:91`) reach
+//! the boxes past the user rows: an opened reminder's body (SystemPill.tsx:290),
+//! an opened compaction summary (:431), a compaction's detail & "show/hide
+//! summary" button, a tool card's header & `<pre>`s (ToolCall.tsx:437, :455),
+//! and a workflow's JSON (JsonBlock.tsx:44).
 //!
-//! The current match is where the native find bar counts it: claudius-app
-//! counts a reminder as its title, then its body, and a compaction as its
-//! label, its stats, then its summary, so a body's / summary's matches
-//! count on from the title's / label's. It doesn't count a card's text, so
-//! a card's matches are all `HL_ALL`, none current, and no row's count
-//! moves (`painted_find_hits` has none of them). A compaction's detail
-//! isn't in the find bar's count, so `painted_find_hits` doesn't count it
-//! either. macOS (CoreText).
+//! Every visible text segment that paints find highlights is counted in exact
+//! lockstep via `TranscriptView::searchable_rows` so `HL_CURRENT` lands on the
+//! exact N-th painted match with zero off-by-one drift, and collapsed content
+//! (closed reminder body, closed compaction summary, closed thinking, closed
+//! card bodies) is excluded until opened. macOS (CoreText).
 
 #![cfg(target_os = "macos")]
 
@@ -330,14 +328,11 @@ fn a_compaction_summary_paints_its_matches_counted_after_the_label() {
     assert_eq!(got, want(&summary, "conversation", Some(1)), "occurrence 2");
 }
 
-/// A compaction's detail ("— {detail}", drawn but not painted) isn't in
-/// the find bar's count (claudius-app `system_row_text`: label, stats,
-/// summary), so `painted_find_hits` counts the summary on from the label,
-/// as the summary paints it. No compaction gets a detail today (the
-/// boundary sets none, as `mergeCompactBoundary`); this one is put in by
-/// hand.
+/// A compaction's detail ("— {detail}") is counted and painted in visual order
+/// between label/stats and the opened summary (U36c2t), so occurrence 1 lands
+/// on the detail and occurrence 2 lands on the summary's first match.
 #[test]
-fn a_compaction_s_detail_is_not_counted() {
+fn a_compaction_s_detail_is_counted_and_advances_current() {
     let mut state = fixture::replay("s", &compaction(SUMMARY));
     let boundary = state
         .system_entries
@@ -372,7 +367,21 @@ fn a_compaction_s_detail_is_not_counted() {
     };
     let summary = summary.to_string();
 
+    // Occurrence 1 is the detail; occurrence 2 is the summary's first match.
     find(&view, cx, "conversation", Some(&uuid), 1);
+    let dash = "— ".len();
+    assert_eq!(
+        pill_hits(&view, cx, &format!("pill:{uuid}/detail")),
+        [(dash + 4..dash + 16, true)]
+    );
+    let got = hits(&pre_wrap(&view, cx, &format!("pill:{uuid}/summary")));
+    assert_eq!(got, want(&summary, "conversation", None));
+
+    find(&view, cx, "conversation", Some(&uuid), 2);
+    assert_eq!(
+        pill_hits(&view, cx, &format!("pill:{uuid}/detail")),
+        [(dash + 4..dash + 16, false)]
+    );
     let got = hits(&pre_wrap(&view, cx, &format!("pill:{uuid}/summary")));
     assert_eq!(got, want(&summary, "conversation", Some(0)));
     let painted: Vec<(String, bool)> = cx
@@ -385,11 +394,12 @@ fn a_compaction_s_detail_is_not_counted() {
         painted,
         [
             ("conversation".into(), false),
+            ("conversation".into(), false),
             ("conversation".into(), true),
             ("conversation".into(), false),
             ("conversation".into(), false),
         ],
-        "the label's, then the summary's"
+        "the label's, the detail's, then the summary's"
     );
 }
 
@@ -410,11 +420,11 @@ fn tools(rows: &[Row]) -> Vec<(String, Card)> {
         .collect()
 }
 
-/// An opened tool call's input and result `<pre>`s paint every match
-/// `HL_ALL`: the find bar doesn't count a card's text, so none is current
-/// (the row's own current match included) and no painted hit is counted.
+/// An opened tool call's input and result `<pre>`s paint every match and are
+/// counted in lockstep (U36c2t), so occurrences 0, 1, 2 each become `HL_CURRENT`
+/// across input and result.
 #[test]
-fn a_tool_card_s_pres_paint_every_match_uncounted() {
+fn a_tool_card_s_pres_paint_every_match_and_advance_current() {
     let result = "tabs one\n\ttabs two\n";
     let mut s = Script::new("s", DEMO_START_MS);
     s.ready().replay_done();
@@ -440,18 +450,34 @@ fn a_tool_card_s_pres_paint_every_match_uncounted() {
     };
     let output = body.result.expect("its result").text;
 
+    // Occurrence 0: input's "tabs" is HL_CURRENT; result's two are HL_ALL.
     find(&view, cx, "tabs", Some(&uuid), 0);
     let got = hits(&pre_wrap(&view, cx, &format!("pre:{}", input.key)));
-    assert_eq!(got, want(&input.text, "tabs", None), "the input");
+    assert_eq!(got, want(&input.text, "tabs", Some(0)), "the input");
     assert_eq!(got.len(), 1);
     let got = hits(&pre_wrap(&view, cx, &format!("pre:{}", output.key)));
     assert_eq!(got, want(&output.text, "tabs", None), "the result");
     assert_eq!(got.len(), 2);
-    let painted = cx.update(|_, cx| view.read(cx).painted_find_hits(cx));
-    assert!(
-        painted.is_empty(),
-        "the card's hits aren't counted: {painted:?}"
+    let painted: Vec<(String, bool)> = cx
+        .update(|_, cx| view.read(cx).painted_find_hits(cx))
+        .into_iter()
+        .map(|h| (h.text, h.is_current))
+        .collect();
+    assert_eq!(
+        painted,
+        [
+            ("tabs".into(), true),
+            ("tabs".into(), false),
+            ("tabs".into(), false),
+        ],
     );
+
+    // Occurrence 2: result's second "tabs" is HL_CURRENT.
+    find(&view, cx, "tabs", Some(&uuid), 2);
+    let got = hits(&pre_wrap(&view, cx, &format!("pre:{}", input.key)));
+    assert_eq!(got, want(&input.text, "tabs", None), "the input");
+    let got = hits(&pre_wrap(&view, cx, &format!("pre:{}", output.key)));
+    assert_eq!(got, want(&output.text, "tabs", Some(1)), "the result");
 
     // No find: nothing painted.
     cx.update(|_, cx| view.update(cx, |v, cx| v.set_find_highlight(None, cx)));
@@ -460,8 +486,9 @@ fn a_tool_card_s_pres_paint_every_match_uncounted() {
     assert_eq!(got.highlights(), Some(Vec::new()));
 }
 
-/// A workflow's Args JSON paints every match over its tokens' colors: a
-/// hit takes the find's colors, every other byte keeps its token's.
+/// A workflow's Args JSON paints every match over its tokens' colors and
+/// counts them in lockstep (U36c2t): occurrence 0 is `HL_CURRENT`, occurrence
+/// 1 is `HL_ALL`, and every other byte keeps its token's color.
 #[test]
 fn a_workflow_s_json_paints_matches_over_its_token_colors() {
     let mut s = Script::new("s", DEMO_START_MS);
@@ -505,20 +532,20 @@ fn a_workflow_s_json_paints_matches_over_its_token_colors() {
         .iter()
         .filter_map(|(r, s)| hit(s).map(|c| (r.clone(), c)))
         .collect();
-    assert_eq!(found, want(&text, "find", None));
+    assert_eq!(found, want(&text, "find", Some(0)));
     assert_eq!(found.len(), 2);
-    // Byte by byte: a hit in the find's colors, every other byte in its
-    // token's.
+    // Byte by byte: a hit in the find's colors (current vs all), every other
+    // byte in its token's.
     let style_at = |runs: &[(Range<usize>, HighlightStyle)], i: usize| {
         runs.iter().find(|(r, _)| r.contains(&i)).map(|(_, s)| *s)
     };
     for i in 0..text.len() {
         let got = style_at(&after, i).expect("every byte is styled");
-        if found.iter().any(|(r, _)| r.contains(&i)) {
-            assert_eq!(got.color, styled_highlight(false).color, "byte {i}");
+        if let Some((_, is_current)) = found.iter().find(|(r, _)| r.contains(&i)) {
+            assert_eq!(got.color, styled_highlight(*is_current).color, "byte {i}");
             assert_eq!(
                 got.background_color,
-                styled_highlight(false).background_color,
+                styled_highlight(*is_current).background_color,
                 "byte {i}"
             );
         } else {
@@ -601,10 +628,9 @@ fn a_reminder_title_and_body_paint_and_advance_current_and_clear() {
     );
 }
 
-/// A compaction's label, stats and detail all paint their find hits:
-/// `current_occurrence` advances across label -> stats -> summary (as the
-/// find bar counts them), while detail paints uncounted `HL_ALL` without
-/// shifting the summary's occurrence index, and everything clears on empty /
+/// A compaction's label, stats, detail and summary all paint and count their
+/// find hits in visual order: `current_occurrence` advances across
+/// label -> stats -> detail -> summary (U36c2t), and everything clears on
 /// Esc (`None`).
 #[test]
 fn a_compaction_label_stats_detail_and_summary_paint_and_advance_current() {
@@ -668,7 +694,7 @@ fn a_compaction_label_stats_detail_and_summary_paint_and_advance_current() {
     let detail_at = detail.find("tokens").unwrap();
     let label_at = label.find("tokens").unwrap();
 
-    // Occurrence 0: label is HL_CURRENT; stats, detail (uncounted), summary HL_ALL.
+    // Occurrence 0: label is HL_CURRENT; stats, detail, summary HL_ALL.
     find(&view, cx, "tokens", Some(&uuid), 0);
     assert_eq!(
         pill_hits(&view, cx, &label_key),
@@ -687,7 +713,7 @@ fn a_compaction_label_stats_detail_and_summary_paint_and_advance_current() {
         want(&summary, "tokens", None)
     );
 
-    // Occurrence 1: stats is HL_CURRENT; label, detail, summary HL_ALL.
+    // Occurrence 1: stats is HL_CURRENT.
     find(&view, cx, "tokens", Some(&uuid), 1);
     assert_eq!(
         pill_hits(&view, cx, &label_key),
@@ -717,11 +743,23 @@ fn a_compaction_label_stats_detail_and_summary_paint_and_advance_current() {
             ("tokens".into(), false),
             ("tokens".into(), true),
             ("tokens".into(), false),
+            ("tokens".into(), false),
         ]
     );
 
-    // Occurrence 2: summary is HL_CURRENT (detail did not shift the count).
+    // Occurrence 2: detail is HL_CURRENT.
     find(&view, cx, "tokens", Some(&uuid), 2);
+    assert_eq!(
+        pill_hits(&view, cx, &detail_key),
+        [(dash + detail_at..dash + detail_at + 6, true)]
+    );
+    assert_eq!(
+        hits(&pre_wrap(&view, cx, &summary_key)),
+        want(&summary, "tokens", None)
+    );
+
+    // Occurrence 3: summary is HL_CURRENT.
+    find(&view, cx, "tokens", Some(&uuid), 3);
     assert_eq!(
         pill_hits(&view, cx, &label_key),
         [(label_at..label_at + 6, false)]
@@ -888,4 +926,146 @@ fn other_pills_one_line_texts_paint_and_advance_current() {
     ] {
         assert!(pill_hits(&view, cx, key).is_empty(), "{key} cleared");
     }
+}
+
+// ------------- U36c2t: lockstep count, collapsed boxes, replies ------------
+
+/// A closed reminder's body and a closed compaction's summary are not counted
+/// in `searchable_rows` or `painted_find_hits`; the compaction's "show summary"
+/// button IS counted and highlighted, and opening either includes its body.
+#[test]
+fn closed_reminder_and_compaction_exclude_hidden_body_and_count_show_summary() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, &compaction("A summary with summary words."));
+    let rows = rows(&view, cx);
+    let (uuid, _) = system(&rows, |p| matches!(p, Pill::Compaction { .. }));
+    let uuid = uuid.to_owned();
+
+    // Closed: only "show summary" button matches "summary" (not the hidden body).
+    find(&view, cx, "summary", Some(&uuid), 0);
+    let closed_hits: Vec<(String, bool)> = cx
+        .update(|_, cx| view.read(cx).painted_find_hits(cx))
+        .into_iter()
+        .filter(|h| h.message_uuid == uuid)
+        .map(|h| (h.text, h.is_current))
+        .collect();
+    assert_eq!(closed_hits, [("summary".into(), true)]);
+    let prefix = "▸ ".len();
+    assert_eq!(
+        pill_hits(&view, cx, &format!("pill:{uuid}/toggle")),
+        [(prefix + 5..prefix + 12, true)]
+    );
+
+    // Open: "hide summary" is occ 0, then the two "summary" in the body are occ 1 & 2.
+    toggle(&view, cx, format!("pill:{uuid}"));
+    find(&view, cx, "summary", Some(&uuid), 1);
+    let open_hits: Vec<(String, bool)> = cx
+        .update(|_, cx| view.read(cx).painted_find_hits(cx))
+        .into_iter()
+        .filter(|h| h.message_uuid == uuid)
+        .map(|h| (h.text, h.is_current))
+        .collect();
+    assert_eq!(
+        open_hits,
+        [
+            ("summary".into(), false),
+            ("summary".into(), true),
+            ("summary".into(), false),
+        ]
+    );
+    let open_prefix = "▾ ".len();
+    assert_eq!(
+        pill_hits(&view, cx, &format!("pill:{uuid}/toggle")),
+        [(open_prefix + 5..open_prefix + 12, false)]
+    );
+}
+
+/// An assistant row with a tool call (header name + `<pre>`s) and a closed
+/// thinking block before a markdown reply keeps `row_occ` in exact lockstep:
+/// closed thinking doesn't shift the reply, tool name & `<pre>`s advance into
+/// the reply, and markdown syntax (`**`, `[label](url)`) doesn't drift counts.
+#[test]
+fn assistant_tool_and_thinking_advance_current_into_reply_without_drift() {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Go.");
+    s.event(json!({
+        "type": "sdk",
+        "message": {
+            "type": "assistant",
+            "uuid": "asst-combo",
+            "parent_tool_use_id": null,
+            "message": {
+                "model": "claude-sonnet-4-6",
+                "content": [
+                    { "type": "thinking", "thinking": "Bash thinking note" },
+                    { "type": "tool_use", "id": "toolu_c1", "name": "Bash", "input": { "command": "echo Bash" } },
+                    { "type": "text", "text": "Done with **Bash** and [docs](https://example.com/Bash)." }
+                ],
+                "usage": { "input_tokens": 10, "output_tokens": 10 }
+            }
+        }
+    }));
+    s.tool_result("toolu_c1", "Bash output", false);
+    s.result();
+
+    let mut app = app();
+    let (view, cx) = open(&mut app, &s.lines());
+
+    // Thinking is closed, tool card is collapsed:
+    // occ 0 = tool header "Bash", occ 1 = reply's rendered "Bash" (URL not counted!).
+    find(&view, cx, "bash", Some("asst-combo"), 1);
+    let hits_closed: Vec<(String, bool)> = cx
+        .update(|_, cx| view.read(cx).painted_find_hits(cx))
+        .into_iter()
+        .filter(|h| h.message_uuid == "asst-combo")
+        .map(|h| (h.text, h.is_current))
+        .collect();
+    assert_eq!(hits_closed, [("Bash".into(), false), ("Bash".into(), true)]);
+    // The markdown block's own painted highlight has its single "Bash" as current.
+    let md_hl = cx
+        .update(|_, cx| {
+            view.read(cx)
+                .painted_markdown_highlights("t:asst-combo:2")
+                .map(ToOwned::to_owned)
+        })
+        .expect("reply markdown highlights");
+    assert_eq!(md_hl.len(), 1);
+    assert!(md_hl[0].1, "reply Bash must be HL_CURRENT");
+
+    // Raw markdown markers "**" must not match rendered text.
+    find(&view, cx, "**", Some("asst-combo"), 0);
+    assert!(
+        cx.update(|_, cx| view.read(cx).painted_find_hits(cx))
+            .is_empty()
+    );
+
+    // Open the tool card: occ 0 = header "Bash", occ 1 = input "Bash",
+    // occ 2 = result "Bash", occ 3 = reply "Bash".
+    click(cx, "tool-toggle:Bash");
+    find(&view, cx, "bash", Some("asst-combo"), 3);
+    let hits_open: Vec<(String, bool)> = cx
+        .update(|_, cx| view.read(cx).painted_find_hits(cx))
+        .into_iter()
+        .filter(|h| h.message_uuid == "asst-combo")
+        .map(|h| (h.text, h.is_current))
+        .collect();
+    assert_eq!(
+        hits_open,
+        [
+            ("Bash".into(), false),
+            ("Bash".into(), false),
+            ("Bash".into(), false),
+            ("Bash".into(), true),
+        ]
+    );
+    let md_hl = cx
+        .update(|_, cx| {
+            view.read(cx)
+                .painted_markdown_highlights("t:asst-combo:2")
+                .map(ToOwned::to_owned)
+        })
+        .expect("reply markdown highlights after opening tool");
+    assert_eq!(md_hl.len(), 1);
+    assert!(md_hl[0].1, "reply Bash is occ 3 after opening tool");
 }

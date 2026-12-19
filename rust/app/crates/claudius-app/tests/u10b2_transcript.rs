@@ -91,7 +91,7 @@ fn cmd_f_opens_transcript_search_jumps_highlights_and_escape_closes() {
         let s = shell.read(cx);
         let tab = s.chat_tab().expect("active chat tab");
         let tv = s.chat_view(&tab).expect("mounted transcript view");
-        (tab, extract_search_entries(tv.read(cx)))
+        (tab, extract_search_entries(tv.read(cx), cx))
     });
     assert!(
         !entries.is_empty(),
@@ -311,7 +311,7 @@ mod find_spec {
                 .model()
                 .clone();
             let chat = s.chat_view(&s.chat_tab().unwrap()).unwrap().read(cx);
-            let entries = extract_search_entries(chat);
+            let entries = extract_search_entries(chat, cx);
             let hits = m
                 .matches()
                 .iter()
@@ -1624,5 +1624,224 @@ mod older_paging_spec {
             pages.searches(),
             [format!("/api/sessions/{sid}/search?q={NEEDLE}&limit=1")]
         );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// U36c2t: find bar count and HL_CURRENT stay in lockstep with TranscriptView
+// ---------------------------------------------------------------------------
+
+mod u36c2t_find_lockstep {
+    use std::sync::Arc;
+
+    use claudius_app::data::ShellData;
+    use claudius_app::fixture::FixtureShellData;
+    use claudius_app::shell::{Appearance, Shell};
+    use claudius_chat::TranscriptSource;
+    use claudius_chat::fixture::{DEMO_START_MS, FixtureTranscripts, ids};
+    use claudius_chat::rows::{Pill, Row, Toggle};
+    use claudius_chat::script::Script;
+    use claudius_composer::fixture::FixtureComposer;
+    use claudius_gpui_theme::ThemeName;
+    use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
+    use serde_json::json;
+
+    use super::{app, click, settle};
+
+    fn open_script<'a>(
+        app: &'a mut TestAppContext,
+        lines: &[claudius_chat::fixture::EventLine],
+    ) -> (Entity<Shell>, &'a mut VisualTestContext, String) {
+        app.update(|cx| claudius_app::init(ThemeName::Dark, cx));
+        let src = Arc::new(FixtureTranscripts::new());
+        src.insert(ids::DEMO, lines);
+        let fx = FixtureComposer::builtin(src.clone(), None);
+        let fixture = FixtureShellData::builtin();
+        let target = claudius_app::status::FixtureShellStatus::new(fixture.clone());
+        let data: Arc<dyn ShellData> = Arc::new(fixture);
+        let transcripts: Arc<dyn TranscriptSource> = src;
+        let (shell, cx) = app.add_window_view(|window, cx| {
+            let mut shell = Shell::with_transcripts(
+                data,
+                transcripts,
+                Appearance::Fixed(ThemeName::Dark),
+                window,
+                cx,
+            );
+            shell.set_status_target(target, cx);
+            shell
+        });
+        cx.simulate_resize(size(px(1440.), px(900.)));
+        shell.update(cx, |s, cx| s.set_composer_target(fx, cx));
+        settle(cx);
+        let tab = cx.read(|cx| shell.read(cx).chat_tab().expect("active chat tab"));
+        click(cx, "verbose-selector");
+        click(cx, "verbose-option-verbose");
+        (shell, cx, tab)
+    }
+
+    #[test]
+    fn find_bar_excludes_collapsed_bodies_and_updates_when_expanded() {
+        let mut s = Script::new(ids::DEMO, DEMO_START_MS);
+        s.ready().replay_done();
+        s.user("<system-reminder>\nsecret-needle in reminder\n</system-reminder>\nHello.");
+        s.event(json!({
+            "type": "sdk",
+            "message": {
+                "type": "assistant",
+                "uuid": "asst-1",
+                "parent_tool_use_id": null,
+                "message": {
+                    "model": "claude-sonnet-4-6",
+                    "content": [
+                        { "type": "thinking", "thinking": "secret-needle in thinking" },
+                        { "type": "tool_use", "id": "toolu_1", "name": "Bash", "input": { "command": "echo secret-needle" } },
+                        { "type": "text", "text": "Visible **secret-needle** and [link](https://example.com/secret-needle)." }
+                    ],
+                    "usage": { "input_tokens": 10, "output_tokens": 10 }
+                }
+            }
+        }));
+        s.tool_result("toolu_1", "result secret-needle", false);
+        s.result();
+        s.compact_summary("secret-needle in compaction summary");
+        s.user("After.");
+        s.text("msg_2", "Done.");
+        s.result();
+
+        let mut app = app();
+        let (shell, cx, tab) = open_script(&mut app, &s.lines());
+
+        // Open find bar and search for "secret-needle".
+        cx.simulate_keystrokes("cmd-f");
+        settle(cx);
+        let search = cx.read(|cx| shell.read(cx).transcript_search_view().unwrap());
+        cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("secret-needle", window, cx)));
+        settle(cx);
+
+        // Only the rendered reply's "secret-needle" counts (1 match):
+        // closed reminder body, closed thinking, collapsed tool card, closed
+        // compaction summary, and the markdown link URL are all excluded!
+        cx.read(|cx| {
+            let m = search.read(cx).model();
+            assert_eq!(m.count(), 1, "only visible reply match should count");
+            assert_eq!(m.status_text(), "1 of 1 match");
+            assert_eq!(m.current_message_uuid(), Some("asst-1"));
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            let painted = tv.read(cx).painted_find_hits(cx);
+            assert_eq!(painted.len(), 1);
+            assert!(painted[0].is_current);
+        });
+
+        // Raw markdown "**" has 0 matches in the find bar.
+        cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("**", window, cx)));
+        settle(cx);
+        cx.read(|cx| {
+            assert_eq!(search.read(cx).model().count(), 0);
+        });
+
+        // Restore "secret-needle", then expand reminder, thinking, tool card,
+        // and compaction summary one by one: find bar count & painted hits
+        // must stay in exact 1-to-1 lockstep at every step.
+        cx.update(|window, cx| search.update(cx, |v, cx| v.set_query("secret-needle", window, cx)));
+        settle(cx);
+
+        let (rem_uuid, comp_uuid) = cx.read(|cx| {
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            let rows = &tv.read(cx).transcript().rows;
+            let rem = rows
+                .iter()
+                .find_map(|r| match r {
+                    Row::System(s) if matches!(s.pill, Pill::Reminder { .. }) => {
+                        Some(s.uuid.clone())
+                    }
+                    _ => None,
+                })
+                .expect("reminder pill");
+            let comp = rows
+                .iter()
+                .find_map(|r| match r {
+                    Row::System(s) if matches!(s.pill, Pill::Compaction { .. }) => {
+                        Some(s.uuid.clone())
+                    }
+                    _ => None,
+                })
+                .expect("compaction pill");
+            (rem, comp)
+        });
+
+        // 1. Open reminder -> count becomes 2.
+        cx.update(|_, cx| {
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            tv.update(cx, |v, cx| v.toggle(format!("pill:{rem_uuid}"), cx));
+        });
+        settle(cx);
+        cx.read(|cx| {
+            assert_eq!(search.read(cx).model().count(), 2);
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            assert_eq!(tv.read(cx).painted_find_hits(cx).len(), 2);
+        });
+
+        // 2. Open thinking -> count becomes 3.
+        cx.update(|_, cx| {
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            tv.update(cx, |v, cx| {
+                v.toggle(Toggle::Thinking("asst-1".into(), 0).key(), cx)
+            });
+        });
+        settle(cx);
+        cx.read(|cx| {
+            assert_eq!(search.read(cx).model().count(), 3);
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            assert_eq!(tv.read(cx).painted_find_hits(cx).len(), 3);
+        });
+
+        // 3. Open tool card (input + result) -> count becomes 5.
+        cx.update(|_, cx| {
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            tv.update(cx, |v, cx| {
+                v.toggle(Toggle::Tool("asst-1".into(), 1).key(), cx)
+            });
+        });
+        settle(cx);
+        cx.read(|cx| {
+            assert_eq!(search.read(cx).model().count(), 5);
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            assert_eq!(tv.read(cx).painted_find_hits(cx).len(), 5);
+        });
+
+        // 4. Open compaction summary -> count becomes 6.
+        cx.update(|_, cx| {
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            tv.update(cx, |v, cx| v.toggle(format!("pill:{comp_uuid}"), cx));
+        });
+        settle(cx);
+        cx.read(|cx| {
+            assert_eq!(search.read(cx).model().count(), 6);
+            let tv = shell.read(cx).chat_view(&tab).unwrap();
+            assert_eq!(tv.read(cx).painted_find_hits(cx).len(), 6);
+        });
+
+        // Step through every single match: the N-th match in the find bar must
+        // be the EXACT N-th painted hit with `is_current == true`.
+        for _ in 0..6 {
+            cx.read(|cx| {
+                let cur = search.read(cx).model().current_index().expect("current");
+                let tv = shell.read(cx).chat_view(&tab).unwrap();
+                let painted = tv.read(cx).painted_find_hits(cx);
+                let current_positions: Vec<usize> = painted
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, h)| h.is_current.then_some(i))
+                    .collect();
+                assert_eq!(
+                    current_positions,
+                    vec![cur],
+                    "HL_CURRENT must land on the exact find bar index"
+                );
+            });
+            cx.simulate_keystrokes("cmd-g");
+            settle(cx);
+        }
     }
 }
