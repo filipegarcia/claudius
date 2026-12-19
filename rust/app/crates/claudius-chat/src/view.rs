@@ -2793,7 +2793,6 @@ impl TranscriptView {
     /// A markdown block, folded behind "Show more" past the fold size.
     /// `(too_deep, math)`: plain text with the note, or `<Markdown math>`.
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     fn folded_text(
         &mut self,
         uuid: &str,

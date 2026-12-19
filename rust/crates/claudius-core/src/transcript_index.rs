@@ -1113,7 +1113,7 @@ fn splice_parallel<'a>(
     let mut by_msg: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut tool_owner: HashMap<&str, Option<usize>> = HashMap::new();
     let mut results: Vec<usize> = Vec::new();
-    for x in 0..e.slots.len() {
+    for (x, slot) in e.slots.iter().enumerate() {
         let rx = rec(x);
         if let Some(c) = rx.msg_id() {
             by_msg.entry(c).or_default().push(x);
@@ -1125,7 +1125,7 @@ fn splice_parallel<'a>(
                 };
                 tool_owner.insert(id, next);
             }
-        } else if rx.is_tool_result_user(e.slots[x].parent.as_ref()) {
+        } else if rx.is_tool_result_user(slot.parent.as_ref()) {
             results.push(x);
         }
     }
