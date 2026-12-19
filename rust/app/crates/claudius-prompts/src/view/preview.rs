@@ -830,7 +830,7 @@ impl HtmlPreview {
                         c.a *= box_opacity;
                         c
                     });
-                    let radii = st.radius.map(|r| corner_px(st, r));
+                    let radii = BoxRadii::new(st);
                     let block_border = if !has_border {
                         BlockBorder::None
                     } else if painted_border(st) {
@@ -904,7 +904,7 @@ impl HtmlPreview {
         };
         let delegated = bounds_slot.is_some();
         let mut el = self.extent.listen(apply_box(div(), st, border));
-        if delegated {
+        if delegated || BoxRadii::new(st).needs_path() {
             let s = el.style();
             s.background = None;
             if has_border {
@@ -952,6 +952,11 @@ impl HtmlPreview {
         };
         let el = el
             .debug_selector(move || format!("ask-preview-box-{n}"))
+            .children(if delegated {
+                None
+            } else {
+                background_canvas(st)
+            })
             .children(children)
             .children(marker)
             .children(edge)
@@ -1826,6 +1831,7 @@ fn length(s: PxSize) -> Option<Length> {
     }
 }
 
+/// GPUI style fallback only. The paint canvases resolve both axes at layout.
 /// A corner radius in px: a percent is of the box's px width when known,
 /// else a pill (gpui clamps the radius to the box).
 fn corner_px(st: &Computed, r: Px) -> f32 {
@@ -1839,13 +1845,85 @@ fn corner_px(st: &Computed, r: Px) -> f32 {
     }
 }
 
+/// Keep percentages until layout, including for auto-sized flex children.
+#[derive(Clone, Copy)]
+struct BoxRadii {
+    x: [Px; 4],
+    y: [Px; 4],
+}
+
+impl BoxRadii {
+    fn new(st: &Computed) -> Self {
+        Self {
+            x: st.radius,
+            y: st.radius_y,
+        }
+    }
+
+    // GPUI quads can draw uniform circular px corners directly.
+    fn needs_path(self) -> bool {
+        !matches!(self.x[0], Px::Px(_)) || self.x != [self.x[0]; 4] || self.x != self.y
+    }
+
+    fn resolve(self, [w, h]: [f32; 2]) -> [[f32; 2]; 4] {
+        let axis = |r, len| match r {
+            Px::Px(v) => v,
+            Px::Pct(p) => len * (p / 100.),
+        };
+        std::array::from_fn(|i| [axis(self.x[i], w), axis(self.y[i], h)])
+    }
+}
+
+fn paint_background(
+    radii: BoxRadii,
+    color: Hsla,
+    bounds: gpui_kit::Bounds<gpui_kit::Pixels>,
+    window: &mut Window,
+) {
+    let size = [bounds.size.width.into(), bounds.size.height.into()];
+    let shape = crate::preview_border::background(size, radii.resolve(size));
+    paint_marks(
+        &[Mark {
+            side: TOP,
+            color,
+            shape,
+        }],
+        bounds.origin,
+        window,
+    );
+}
+
+fn background_canvas(st: &Computed) -> Option<AnyElement> {
+    let radii = BoxRadii::new(st);
+    if !radii.needs_path() {
+        return None;
+    }
+    let bg = color(st.background?);
+    let [t, r, b, l] = st.border_width;
+    Some(
+        gpui_kit::canvas(
+            |_, _, _| {},
+            move |bounds, (), window, _| {
+                paint_background(radii, bg, bounds, window);
+            },
+        )
+        .absolute()
+        .top(px(-t))
+        .right(px(-r))
+        .bottom(px(-b))
+        .left(px(-l))
+        .into_any_element(),
+    )
+}
+
 /// Whether `st`'s border is drawn by [`border_canvas`] rather than by
 /// GPUI (U08k): its drawn sides differ in line or colour, or they are
 /// dotted or dashed (U08k1: GPUI's dash pattern isn't Chromium's), double
-/// or 3-D (U08k3).
+/// or 3-D (U08k3), or the corners need a path (U08k7a).
 pub(crate) fn painted_border(st: &Computed) -> bool {
     st.border_width.iter().any(|w| *w > 0.0)
-        && !matches!(st.uniform_border(), Some((Line::Solid, _)))
+        && (BoxRadii::new(st).needs_path()
+            || !matches!(st.uniform_border(), Some((Line::Solid, _))))
 }
 
 /// `st`'s sides with their colours resolved (`None`: the page's border).
@@ -1873,7 +1951,7 @@ fn border_canvas(st: &Computed, page_border: Hsla, name: String) -> Option<AnyEl
         return None;
     }
     let sides = border_sides(st, page_border);
-    let radii = st.radius.map(|r| corner_px(st, r));
+    let radii = BoxRadii::new(st);
     let w = st.border_width;
     Some(
         div()
@@ -1891,14 +1969,15 @@ fn border_canvas(st: &Computed, page_border: Hsla, name: String) -> Option<AnyEl
 /// A canvas filling its parent that paints the border of `sides` and
 /// `radii` at its size (a rounded dotted or dashed one measured at the
 /// window's scale, as Skia measures it at the canvas's: U08k2).
-fn border_marks(sides: [Side<Hsla>; 4], radii: [f32; 4]) -> impl IntoElement {
+fn border_marks(sides: [Side<Hsla>; 4], radii: BoxRadii) -> impl IntoElement {
     gpui_kit::canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
+            let size = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
             let b = BoxBorder {
-                size: [f32::from(bounds.size.width), f32::from(bounds.size.height)],
+                size,
                 sides,
-                radii,
+                radii: radii.resolve(size),
             };
             paint_marks(&marks_at(&b, window.scale_factor()), bounds.origin, window);
         },
@@ -1935,7 +2014,7 @@ struct CellBlock {
     clips: Vec<BoxSlot>,
     background: Option<Hsla>,
     border: BlockBorder,
-    radii: [f32; 4],
+    radii: BoxRadii,
 }
 
 /// Insets a border box `b` by border widths `[top, right, bottom, left]` to
@@ -1962,25 +2041,26 @@ fn paint_cell_block(
     scale: f32,
     window: &mut Window,
 ) {
-    let corner_radii = gpui_kit::Corners {
-        top_left: px(block.radii[0]),
-        top_right: px(block.radii[1]),
-        bottom_right: px(block.radii[2]),
-        bottom_left: px(block.radii[3]),
-    };
+    let corner_radii = gpui_kit::Corners::all(px(block
+        .radii
+        .resolve([bounds.size.width.into(), bounds.size.height.into()])[0][0]));
     if let Some(bg) = block.background
         && bg.a > 0.0
     {
-        let mut transparent_border = bg;
-        transparent_border.a = 0.0;
-        window.paint_quad(gpui_kit::quad(
-            bounds,
-            corner_radii,
-            bg,
-            gpui_kit::Edges::default(),
-            transparent_border,
-            gpui_kit::BorderStyle::Solid,
-        ));
+        if block.radii.needs_path() {
+            paint_background(block.radii, bg, bounds, window);
+        } else {
+            let mut transparent_border = bg;
+            transparent_border.a = 0.0;
+            window.paint_quad(gpui_kit::quad(
+                bounds,
+                corner_radii,
+                bg,
+                gpui_kit::Edges::default(),
+                transparent_border,
+                gpui_kit::BorderStyle::Solid,
+            ));
+        }
     }
     match &block.border {
         BlockBorder::None => {}
@@ -2004,10 +2084,11 @@ fn paint_cell_block(
         }
         BlockBorder::Solid { .. } => {}
         BlockBorder::Marks(sides) => {
+            let size = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
             let b = BoxBorder {
-                size: [f32::from(bounds.size.width), f32::from(bounds.size.height)],
+                size,
                 sides: *sides,
-                radii: block.radii,
+                radii: block.radii.resolve(size),
             };
             paint_marks(&marks_at(&b, scale), bounds.origin, window);
         }
@@ -2115,7 +2196,7 @@ fn collapsed_borders(
                 let b = BoxBorder {
                     size: [x1 - x0, y1 - y0],
                     sides,
-                    radii: [0.0; 4],
+                    radii: [[0.0; 2]; 4],
                 };
                 let origin = gpui_kit::point(px(x0), px(y0));
                 paint_marks(&marks_at(&b, scale), origin, window);
@@ -2853,6 +2934,21 @@ mod tests {
         );
         assert_eq!(block.flex_basis, Some(Length::Auto));
         assert_eq!((block.flex_grow, block.flex_shrink), (Some(0.0), Some(1.0)));
+    }
+
+    #[test]
+    fn percentages_follow_the_measured_border_box_on_each_axis() {
+        let st = computed("border:2px solid red;background:blue;border-radius:50% 4px / 25% 7px");
+        let r = BoxRadii::new(&st);
+        assert!(painted_border(&st));
+        assert!(background_canvas(&st).is_some());
+        assert_eq!(
+            r.resolve([120., 40.]),
+            [[60., 10.], [4., 7.], [60., 10.], [4., 7.]]
+        );
+        assert_eq!(r.resolve([80., 60.])[0], [40., 15.]);
+        let circle = computed("border-radius:50%");
+        assert_eq!(BoxRadii::new(&circle).resolve([100., 40.]), [[50., 20.]; 4]);
     }
 
     #[test]

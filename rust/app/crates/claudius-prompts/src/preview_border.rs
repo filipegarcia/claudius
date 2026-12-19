@@ -63,9 +63,7 @@
 //!
 //! Differences: GPUI antialiases every path, so Chromium's hard
 //! (non-antialiased) miters between same-coloured sides of different
-//! styles are soft here; corner radii are GPUI's (each clamped to half the
-//! box's shorter side, as the box's background is), not CSS's overlap
-//! scaling; translucent sides that overlap at a corner blend twice
+//! styles are soft here; translucent sides that overlap at a corner blend twice
 //! (Chromium paints them in one transparency layer).
 
 use crate::preview_css::{Line, Rgba};
@@ -241,7 +239,7 @@ impl<C> Side<C> {
 pub struct BoxBorder<C> {
     pub size: Pt,
     pub sides: [Side<C>; 4],
-    pub radii: [f32; 4],
+    pub radii: [Pt; 4],
 }
 
 /// What a mark covers.
@@ -344,11 +342,8 @@ pub fn marks_at<C: Tone>(b: &BoxBorder<C>, scale: f32) -> Vec<Mark<C>> {
     for s in &mut b.sides {
         s.line = effective(s.line, s.width);
     }
-    // GPUI clamps each corner radius to half the shorter side (its
-    // `clamp_radii_for_quad_size`), and so is the box's background.
-    let max = b.size[0].min(b.size[1]).max(0.0) / 2.0;
-    let radii = b.radii.map(|r| r.clamp(0.0, max));
-    if radii.iter().all(|r| *r <= 0.0) {
+    let radii = fit_radii(b.size, b.radii);
+    if radii == [[0.; 2]; 4] {
         straight(&b)
     } else {
         rounded(&b, radii, scale)
@@ -1046,9 +1041,29 @@ impl RRect {
     }
 }
 
+/// CSS Backgrounds §4.5: if any pair overlaps, shrink every radius by
+/// the same factor. A zero on either axis makes the corner square.
+fn fit_radii([w, h]: Pt, radii: [Pt; 4]) -> [Pt; 4] {
+    let r = radii.map(|p| if p[0] > 0. && p[1] > 0. { p } else { [0.; 2] });
+    let mut factor = 1.0_f32;
+    for (i, len) in [w, h, w, h].into_iter().enumerate() {
+        let sum = r[i][i % 2] + r[(i + 1) % 4][i % 2];
+        if sum > len {
+            factor = factor.min(len.max(0.) / sum);
+        }
+    }
+    r.map(|p| p.map(|x| x * factor))
+}
+
+/// Fill the same outer contour as the border, including under translucent sides.
+pub fn background(size: Pt, radii: [Pt; 4]) -> Shape {
+    let outer = inset_rrect(size, [0.; 4], fit_radii(size, radii));
+    Shape::Tris(fan(&rim(&outer)))
+}
+
 /// The rounded rect `ins` px (top, right, bottom, left) inside the border
 /// box: each corner's radii less the insets of its two sides.
-fn inset_rrect(size: Pt, ins: [f32; 4], radii: [f32; 4]) -> RRect {
+fn inset_rrect(size: Pt, ins: [f32; 4], radii: [Pt; 4]) -> RRect {
     let [width, height] = size;
     let e = [
         ins[LEFT],
@@ -1061,8 +1076,8 @@ fn inset_rrect(size: Pt, ins: [f32; 4], radii: [f32; 4]) -> RRect {
         edges: e,
         radii: std::array::from_fn(|c| {
             [
-                (radii[c] - ins[h[c]]).max(0.0),
-                (radii[c] - ins[v[c]]).max(0.0),
+                (radii[c][0] - ins[h[c]]).max(0.0),
+                (radii[c][1] - ins[v[c]]).max(0.0),
             ]
         }),
     }
@@ -1088,7 +1103,7 @@ fn rim(r: &RRect) -> Vec<Pt> {
 }
 
 /// The sides' outer, inner and centre rounded rects.
-fn rrects(size: Pt, w: [f32; 4], radii: [f32; 4]) -> [RRect; 3] {
+fn rrects(size: Pt, w: [f32; 4], radii: [Pt; 4]) -> [RRect; 3] {
     [
         inset_rrect(size, [0.0; 4], radii),
         inset_rrect(size, w, radii),
@@ -1194,7 +1209,7 @@ fn runs_of<C: PartialEq>(sides: &[Side<C>; 4]) -> Vec<Run> {
         .collect()
 }
 
-fn rounded<C: Tone>(b: &BoxBorder<C>, radii: [f32; 4], scale: f32) -> Vec<Mark<C>> {
+fn rounded<C: Tone>(b: &BoxBorder<C>, radii: [Pt; 4], scale: f32) -> Vec<Mark<C>> {
     let s = &b.sides;
     let w = widths(s);
     let [outer, inner, centre] = rrects(b.size, w, radii);
@@ -2058,7 +2073,7 @@ mod tests {
         BoxBorder {
             size,
             sides,
-            radii: [radius; 4],
+            radii: [[radius; 2]; 4],
         }
     }
 
@@ -2583,7 +2598,7 @@ mod tests {
     /// tiles, clockwise and convex, cover the ring (U08k6).
     #[test]
     fn the_ring_s_rungs_run_out_of_its_arcs_and_tile_it() {
-        let [outer, inner, centre] = rrects([40.0, 20.0], [2.0; 4], [8.0; 4]);
+        let [outer, inner, centre] = rrects([40.0, 20.0], [2.0; 4], [[8.0; 2]; 4]);
         let path = Loop::new(&centre, &outer, &inner, [2.0; 4], 1.0);
         // The top-left arc: radii 8, 7 and 6 about (8, 8).
         let (from, to) = path.corner[0];
@@ -2637,7 +2652,7 @@ mod tests {
     fn a_dotted_or_dashed_side_is_straight_where_its_inner_edge_doesn_t_arc() {
         let flat = |line: Line, w: [f32; 4], radii: [f32; 4]| {
             let s = std::array::from_fn(|i| side(w[i], line, RED));
-            let [_, inner, _] = rrects([104.0, 56.0], w, radii);
+            let [_, inner, _] = rrects([104.0, 56.0], w, radii.map(|r| [r; 2]));
             painted_straight(&s, &inner)
         };
         let (dot, dash) = (Line::Dotted, Line::Dashed);
@@ -2671,7 +2686,7 @@ mod tests {
             side(6.0, dash, BLUE),
             side(6.0, Line::Solid, RED),
         ];
-        let [_, inner, _] = rrects([104.0, 56.0], [6.0; 4], [6.0; 4]);
+        let [_, inner, _] = rrects([104.0, 56.0], [6.0; 4], [[6.0; 2]; 4]);
         assert_eq!(painted_straight(&s, &inner), [true, false, true, false]);
     }
 
@@ -2782,7 +2797,7 @@ mod tests {
         let b = BoxBorder {
             size: [104.0, 56.0],
             sides: [side(6.0, Line::Dotted, RED); 4],
-            radii: [4.0, 4.0, 20.0, 20.0],
+            radii: [4.0, 4.0, 20.0, 20.0].map(|r| [r; 2]),
         };
         let ms = marks(&b);
         // The top's corner dots, straight, then the rest from the right.
@@ -2808,7 +2823,7 @@ mod tests {
     #[test]
     fn a_dash_round_a_corner_between_widths_fills_the_ring_between_its_ends() {
         let w = [6.0, 2.0, 6.0, 2.0];
-        let [outer, inner, centre] = rrects([104.0, 56.0], w, [12.0; 4]);
+        let [outer, inner, centre] = rrects([104.0, 56.0], w, [[12.0; 2]; 4]);
         let path = Loop::new(&centre, &outer, &inner, w, 2.0);
         // Inside the outer curve (radius 12 about (12, 12)) and outside
         // the inner one (radii 10 and 6), by `m`.
@@ -2867,7 +2882,7 @@ mod tests {
     #[test]
     fn a_dot_reaches_in_past_the_inner_edge_s_sampling() {
         let w = [8.0, 3.0, 8.0, 3.0];
-        let [outer, inner, centre] = rrects([104.0, 56.0], w, [16.0; 4]);
+        let [outer, inner, centre] = rrects([104.0, 56.0], w, [[16.0; 2]; 4]);
         let path = Loop::new(&centre, &outer, &inner, w, 2.0);
         // The inner edge's top runs along y = 8.
         assert!(!path.reaches_in([50.0, 4.0], 8.0));
@@ -2882,7 +2897,7 @@ mod tests {
     fn a_dot_cut_by_the_inner_curve_is_its_part_of_the_ring() {
         let area_of = |t: &[[Pt; 3]]| t.iter().map(|t| area(t).abs()).sum::<f32>();
         for (w, d) in [([8.0, 3.0, 8.0, 3.0], 8.0), ([6.0, 2.0, 6.0, 2.0], 6.0)] {
-            let [outer, inner, centre] = rrects([104.0, 56.0], w, [16.0; 4]);
+            let [outer, inner, centre] = rrects([104.0, 56.0], w, [[16.0; 2]; 4]);
             let path = Loop::new(&centre, &outer, &inner, w, 2.0);
             let mut cut = 0;
             for k in 0..(path.skia.len() / 0.25) as usize {
@@ -2919,7 +2934,7 @@ mod tests {
         let b = BoxBorder {
             size,
             sides: std::array::from_fn(|i| side(w[i], Line::Dotted, RED)),
-            radii: [16.0; 4],
+            radii: [[16.0; 2]; 4],
         };
         let ms = marks_at(&b, 2.0);
         // The inner rounded rect: (3, 8) to (101, 48), radii 13 and 8.
@@ -3343,6 +3358,33 @@ mod tests {
     }
 
     #[test]
+    fn ellipse_background_and_border_share_the_outer_arc() {
+        let b = BoxBorder {
+            size: [100., 40.],
+            sides: [side(2., Line::Solid, RED); 4],
+            radii: [[50., 20.]; 4],
+        };
+        let bg = [Mark {
+            side: TOP,
+            color: BLUE,
+            shape: background(b.size, b.radii),
+        }];
+        let border = marks(&b);
+        for p in [[10., 6.], [25., 1.]] {
+            assert_eq!(color_at(&bg, p), None);
+            assert_eq!(color_at(&border, p), None);
+        }
+        assert_eq!(color_at(&bg, [10., 9.]), Some(BLUE));
+        assert_eq!(color_at(&border, [10., 9.]), Some(RED));
+        assert_eq!(color_at(&bg, [10., 13.]), Some(BLUE));
+        assert_eq!(color_at(&border, [10., 13.]), None);
+        assert_eq!(
+            fit_radii([100., 40.], [[80., 60.], [20., 10.], [10., 0.], [8., 20.]]),
+            [[40., 30.], [10., 5.], [0., 0.], [4., 10.]]
+        );
+    }
+
+    #[test]
     fn rounded_radii_clamp_to_half_the_shorter_side() {
         let b = BoxBorder {
             size: [100.0, 20.0],
@@ -3352,7 +3394,7 @@ mod tests {
                 side(2.0, Line::Solid, RED),
                 side(2.0, Line::Solid, BLUE),
             ],
-            radii: [9999.0; 4],
+            radii: [[9999.0; 2]; 4],
         };
         let ms = marks(&b);
         // A pill: the left end's leftmost point is (0, 10).
@@ -3593,7 +3635,7 @@ mod tests {
     fn skia_s_distances_map_onto_the_drawn_path() {
         let size = [104.0, 56.0];
         let w = [3.0; 4];
-        let [outer, inner, centre] = rrects(size, w, [12.0; 4]);
+        let [outer, inner, centre] = rrects(size, w, [[12.0; 2]; 4]);
         let path = Loop::new(&centre, &outer, &inner, w, 2.0);
         // Distance 0: where the top edge leaves the top-left corner, on
         // both paths; the whole of Skia's path is the whole loop.
@@ -3815,7 +3857,7 @@ mod tests {
         // the inner curve: the rim left, kept off the inner edge and in
         // the outer one.
         let w = [8.0, 3.0, 8.0, 3.0];
-        let [outer, inner, centre] = rrects([104.0, 56.0], w, [16.0; 4]);
+        let [outer, inner, centre] = rrects([104.0, 56.0], w, [[16.0; 2]; 4]);
         let path = Loop::new(&centre, &outer, &inner, w, scale);
         let past = |poly: &[Pt], p: Pt| {
             halves_of(poly)
