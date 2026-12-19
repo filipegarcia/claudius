@@ -164,4 +164,6 @@ debug = false
 # `\left` / `\right` sizing (U05i, U05j): see vendor/README.md. Same version
 # as the pinned `=0.1.16`; drop the entry when upstream ships the fix.
 [patch.crates-io]
+# Hang trailing spaces at soft wraps (U13f8, vendor/README.md).
+gpui-pre = { path = "vendor/gpui-pre-0.3.12" }
 ratex-layout = { path = "vendor/ratex-layout-0.1.16" }

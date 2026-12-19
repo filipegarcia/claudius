@@ -114,7 +114,21 @@ fn mounted(shell: &Shell, ws: &str, old: Option<&LiveChat>) -> Option<(LiveChat,
     let st = chat.state();
     let id = st.session_id.clone().filter(|id| !id.is_empty())?;
     let fresh = old.is_none_or(|o| !o.ptr_eq(chat));
-    (fresh && chat.workspace_id() == ws && st.ready && !st.replaying).then(|| (chat.clone(), id))
+    // The session binds before the 500 ms URL writer replaces this
+    // history entry. Leave each chat only once Back/Forward can resume
+    // that exact session, independent of the current open tab.
+    let route = Route::page(
+        ws,
+        WorkspacePage::Chat {
+            session: Some(id.clone()),
+        },
+    );
+    (fresh
+        && chat.workspace_id() == ws
+        && st.ready
+        && !st.replaying
+        && shell.state().route() == &route)
+        .then(|| (chat.clone(), id))
 }
 
 fn type_draft(shell: &Entity<Shell>, cx: &mut VisualTestContext, text: &str) {
@@ -343,7 +357,7 @@ fn document_loads_renew_the_page_and_remount_chat_and_composer() {
 
     // ── 4b. Cross-document Back and Forward (U21p6i7): crossing back over the
     // community toast's document load (doc_after_toast -> doc_before_toast)
-    // renews TabPage.load and remounts the chat (boot guard skips s4).
+    // renews TabPage.load and remounts the chat (boot guard skips s3).
     // History right now ends with:
     //   [..., w1 Chat (before toast, doc A), Community (toast, doc B), w1 Chat (doc B)]
     // Back once lands on Community (same doc B).
@@ -391,9 +405,10 @@ fn document_loads_renew_the_page_and_remount_chat_and_composer() {
         Route::Community
     );
     shell.update(cx, |s, cx| s.update_state(cx, |st| st.forward()));
-    let (m7, _) = wait(cx, &shell, "chat mounted after cross-doc forward", |s| {
+    let (m7, s7) = wait(cx, &shell, "chat mounted after cross-doc forward", |s| {
         mounted(s, &w1.id, Some(&m6))
     });
+    assert_eq!(s7, s4, "Forward restores the post-toast session");
     assert!(
         m7.state().page_load > load6,
         "cross-document Forward renewed TabPage.load: {} after {load6}",

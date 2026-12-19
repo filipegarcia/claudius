@@ -1,0 +1,11 @@
+--- a/src/text_system/line_layout.rs
++++ b/src/text_system/line_layout.rs
+@@ -241,5 +241,7 @@
+         while let Some((boundary, index, x)) = glyphs.next() {
+             let byte = text.as_bytes()[index];
+-            if byte == b'\n' {
++            // Claudius U13f8: let spaces after text hang at the soft edge.
++            // Their advances still count when the next word is measured.
++            if byte == b'\n' || (byte == b' ' && current_segment.is_some()) {
+                 continue;
+             }

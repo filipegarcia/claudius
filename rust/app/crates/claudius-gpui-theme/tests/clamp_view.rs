@@ -287,8 +287,8 @@ fn white_space_normal_collapses_newlines_and_pre_wrap_preserves_them() {
 }
 
 /// White space at the end of the text hangs in Chromium: it never makes a
-/// line (the golden's `trailing_spaces_hang`, at its 166 px). GPUI's own
-/// wrap counts it, and moves the last word down.
+/// line (the golden's `trailing_spaces_hang`, at its 166 px). Since
+/// U13f8 this holds for a plain StyledText as well as the clamp.
 #[test]
 fn white_space_at_the_end_makes_no_line() {
     let text = "Plans and writes database migrations safely, one step at a time.";
@@ -298,7 +298,21 @@ fn white_space_at_the_end_makes_no_line() {
     let spaced = format!("{text}                    ");
     ui.set(|v| v.text = spaced.clone());
     assert_eq!(ui.drawn(), drawn);
-    assert_eq!(ui.plain_lines(), 3, "GPUI's own wrap of {spaced:?}");
+    assert_eq!(ui.plain_lines(), 2, "GPUI's own wrap of {spaced:?}");
+}
+
+/// U13f8: the first line of Chromium's `hangs_the_wrap_space` golden.
+/// Keep the break space in the text, even when it extends past the edge.
+#[test]
+fn plain_text_hangs_the_wrap_space() {
+    let mut ui = open(REVIEW, 230.);
+    ui.drawn();
+    let wrapped = ui.plain.borrow().as_ref().unwrap().wrapped_text();
+    assert_eq!(
+        wrapped.lines().next(),
+        Some("Independent code review on the current branch: ")
+    );
+    assert_eq!(wrapped.replace('\n', ""), REVIEW);
 }
 
 /// The graphemes GPUI's own wrapper breaks a too-long word at: a

@@ -208,9 +208,12 @@ fn text_width(app: &mut TestAppContext, md: &str, width: f32) -> Pixels {
 #[test]
 fn the_plan_overlay_s_preview_is_as_large_as_the_chat_size_says() {
     assert_eq!(PlanView::LEADING, 28.);
+    // At 1280 px hanging spaces let both 14 and 15 px fit in 18
+    // lines. Use a narrower preview to distinguish the old fixed size.
+    let width = 960.;
     let md = paragraph();
     let mut app = app();
-    let inner = text_width(&mut app, &md, 1280.);
+    let inner = text_width(&mut app, &md, width);
 
     // Auto below the fluid tier is 14 px (`--chat-text: 0.875rem`), then the
     // spec's 20 px (:30), the setting's bounds (13 and 48, chat-size.ts
@@ -233,7 +236,7 @@ fn the_plan_overlay_s_preview_is_as_large_as_the_chat_size_says() {
     // The size it used to be drawn at, whatever the setting.
     let old = reference(&mut app, &md, inner, 15.);
 
-    let (host, cx) = open(&mut app, pending(&md), 1280.);
+    let (host, cx) = open(&mut app, pending(&md), width);
     for ((size, text), wanted) in sizes.into_iter().zip(wanted) {
         set_size(&host, cx, size);
         let shown = cx.read(|cx| {

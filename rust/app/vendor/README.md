@@ -151,3 +151,23 @@ browser's line box, and what `math_golden.rs` checks.
   patch (fix the hunks by hand if they don't apply), regenerate the `.patch`
   with `diff -ruN` against the pristine crate, and rename both and the
   `[patch]` path to the new version.
+
+## `gpui-pre-0.3.12/`
+
+U13f8 patches the single shared GPUI text layout used by native screens.
+When a word fits but its following spaces exceed the wrap width, the spaces
+stay on that line. The next glyph still sees the full advance of the spaces.
+Leading indentation, tabs, nonbreaking spaces and shaped clusters retain
+GPUI's rules. The plain `StyledText` checks in
+`crates/claudius-gpui-theme/tests/clamp_view.rs` compare both a soft break
+and trailing spaces at the end of the paragraph with Chromium.
+
+Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
+see `LICENSE-APACHE`), archive SHA-256
+`29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.
+To refresh, copy the published library's `src/`, `resources/`, `build.rs`,
+`README.md`, `LICENSE-APACHE` and normalized `Cargo.toml`, omitting the
+manifest's example and test targets. Apply `gpui-pre-0.3.12.patch` with
+`patch -p1` inside the copy. The copy also trims two blank doc lines in
+`src/_accessibility.rs`. Remove the Cargo override once upstream
+passes the same wrap tests.

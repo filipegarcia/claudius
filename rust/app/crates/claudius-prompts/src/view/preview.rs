@@ -2332,6 +2332,42 @@ fn snapped(b: gpui_kit::Bounds<gpui_kit::Pixels>) -> gpui_kit::Bounds<gpui_kit::
     }
 }
 
+/// A straight dash or square dot on a rounded border comes from a
+/// four-corner fan. Only replace it when both triangles share the
+/// diagonal and the other corners complete an axis-aligned rectangle.
+fn rectangular_mark(tris: &[[[f32; 2]; 3]]) -> Option<[f32; 4]> {
+    let [[a, b, c], [d, e, f]] = *tris else {
+        return None;
+    };
+    if a != d || c != e {
+        return None;
+    }
+    let near =
+        |p: [f32; 2], q: [f32; 2]| (p[0] - q[0]).abs() < 0.0001 && (p[1] - q[1]).abs() < 0.0001;
+    let (u, v) = ([a[0], c[1]], [c[0], a[1]]);
+    ((near(b, u) && near(f, v)) || (near(b, v) && near(f, u))).then_some([
+        a[0].min(c[0]),
+        a[1].min(c[1]),
+        a[0].max(c[0]),
+        a[1].max(c[1]),
+    ])
+}
+
+/// Disjoint device-pixel bands (start, end, coverage). A subpixel
+/// interval inside one pixel contributes just once.
+fn coverage_bands(lo: f32, hi: f32) -> impl Iterator<Item = (f32, f32, f32)> {
+    let start = lo.floor();
+    let end = hi.ceil();
+    let first = lo.ceil().min(hi);
+    [
+        (start, first.ceil(), first - lo),
+        (lo.ceil(), hi.floor(), 1.0),
+        (hi.floor(), end, hi - hi.floor().max(first)),
+    ]
+    .into_iter()
+    .filter(|&(a, b, alpha)| b > a && alpha > 0.0)
+}
+
 fn paint_marks(ms: &[Mark<Hsla>], origin: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window) {
     let at = |p: [f32; 2]| gpui_kit::point(origin.x + px(p[0]), origin.y + px(p[1]));
     let solid = gpui_kit::point(0.0f32, 1.0f32);
@@ -2365,6 +2401,31 @@ fn paint_marks(ms: &[Mark<Hsla>], origin: gpui_kit::Point<gpui_kit::Pixels>, win
             // What a cut leaves of those wedges (U08k13).
             Shape::DotPart(wedges) => paint_wedges(wedges, m.color, window),
             Shape::Tris(tris) => {
+                // U08k20a. A path has only four coverage samples per pixel.
+                // Paint the snapped interior and fractional edge pixels
+                // separately so their opacity follows the exact overlap.
+                if let Some([l, t, r, b]) = rectangular_mark(tris) {
+                    let scale = window.scale_factor();
+                    let x = f32::from(origin.x);
+                    let y = f32::from(origin.y);
+                    for (left, right, w) in coverage_bands((x + l) * scale, (x + r) * scale) {
+                        for (top, bottom, h) in coverage_bands((y + t) * scale, (y + b) * scale) {
+                            let mut color = m.color;
+                            color.a *= w * h;
+                            window.paint_quad(gpui_kit::fill(
+                                gpui_kit::Bounds {
+                                    origin: gpui_kit::point(px(left / scale), px(top / scale)),
+                                    size: gpui_kit::size(
+                                        px((right - left) / scale),
+                                        px((bottom - top) / scale),
+                                    ),
+                                },
+                                color,
+                            ));
+                        }
+                    }
+                    continue;
+                }
                 let Some(first) = tris.first() else { continue };
                 let mut path = gpui_kit::Path::new(at(first[0]));
                 for t in tris {
@@ -3437,6 +3498,24 @@ mod tests {
         let (ranges, urls) = slice_links(&links, 4..12);
         assert_eq!(ranges, vec![0..1, 4..8]);
         assert_eq!(urls, vec!["https://a.example", "https://b.example"]);
+    }
+
+    #[test]
+    fn rectangular_marks_keep_fractional_end_coverage() {
+        let bands = |a, b| coverage_bands(a, b).collect::<Vec<_>>();
+        assert_eq!(bands(1.25, 1.75), [(1., 2., 0.5)]);
+        assert_eq!(bands(1., 1.75), [(1., 2., 0.75)]);
+        assert_eq!(
+            bands(-0.25, 2.125),
+            [(-1., 0., 0.25), (0., 2., 1.), (2., 3., 0.125)]
+        );
+        assert_eq!(bands(2., 4.), [(2., 4., 1.)]);
+        let [a, b, c, d] = [[2., 3.], [2., 1.], [0., 1.], [0., 3.]];
+        assert_eq!(
+            rectangular_mark(&[[a, b, c], [a, c, d]]),
+            Some([0., 1., 2., 3.])
+        );
+        assert_eq!(rectangular_mark(&[[a, b, c], [a, c, [0.5, 3.]]]), None);
     }
 
     /// U08k11: a path's bounds round out to the device pixels they touch,

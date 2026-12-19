@@ -2239,9 +2239,9 @@ const ENDS_IN_CHROMIUM: [(f32, f32, f32, (i32, i32)); 21] = [
 /// lie inside them, so those pixels, antialiased in the texture, were
 /// left there (blank on screen); the border layer rounds each path's
 /// bounds out to whole device px. Each of Chromium's end pixels in
-/// [`ENDS_IN_CHROMIUM`] has ink (GPUI's 4x multisampling covers a quarter
-/// or a half of it), within 0.2 of Chromium's, and the device px past it
-/// stays blank.
+/// [`ENDS_IN_CHROMIUM`] has ink and the next pixel stays blank. U08k20a
+/// brings the straight dashes within 0.012 of Chromium. The vertical
+/// square dots include the transitions onto the corner arcs.
 #[test]
 fn a_mark_keeps_the_edge_pixels_it_partly_covers() {
     if !metal() {
@@ -2255,7 +2255,7 @@ fn a_mark_keeps_the_edge_pixels_it_partly_covers() {
         let got = ink_of(f.device(i, j));
         assert!(got > 0.1, "{what}: {got} ink, Chromium's {want}");
         assert!(
-            (got - want).abs() <= 0.2,
+            (got - want).abs() <= if dx != 0 { 0.012 } else { 0.14 },
             "{what}: {got} ink, Chromium's {want}"
         );
         let past = f.device((i as i32 + dx) as usize, (j as i32 + dy) as usize);
