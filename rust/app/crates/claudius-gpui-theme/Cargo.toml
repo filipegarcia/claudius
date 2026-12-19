@@ -24,4 +24,6 @@ gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # gpui's CoreText text system, for the font tests: `TestAppContext`'s
 # default text system has no fonts. Already in the tree (gpui-pre-macos).
+# `test-support`: the offscreen Metal renderer (`tests/thin_scroll_clip.rs`,
+# U21c2z), as the other crates' pixel tests take it.
 gpui_apple = { package = "gpui-pre-apple", version = "=0.3.12", features = ["font-kit", "test-support"] }

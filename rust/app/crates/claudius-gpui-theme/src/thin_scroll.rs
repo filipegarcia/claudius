@@ -27,14 +27,22 @@
 //! [`ThinScroll`] reads the last frame's answer from the box's scroll
 //! handle, and asks for one more frame when this frame's layout gives
 //! another.
+//!
+//! A box in an `overflow-hidden rounded-* border` container
+//! ([`ThinScroll::clip_to`]) has its thumbs clipped to the container's
+//! curve, as Chromium clips them, where they run into its corners (U21c2z).
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, DefiniteLength, Div, ElementId, Hsla, InteractiveElement as _, IntoElement, IsZero as _,
-    ParentElement as _, Pixels, Point, RenderOnce, ScrollEvent, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled, Window, canvas, div, px,
+    App, Bounds, ContentMask, DefiniteLength, DispatchPhase, Div, ElementId, HitboxBehavior, Hsla,
+    InteractiveElement as _, IntoElement, IsZero as _, MouseMoveEvent, ParentElement as _, Pixels,
+    Point, RenderOnce, ScrollEvent, ScrollHandle, SharedString, Size,
+    StatefulInteractiveElement as _, Styled, Window, canvas, div, fill, point, px, size,
 };
 
 /// `.scroll-thin::-webkit-scrollbar { width: 8px }`.
@@ -54,6 +62,9 @@ pub struct ThinScroll {
     handle: Option<ScrollHandle>,
     /// `overflow-auto`: the box scrolls sideways too.
     sideways: bool,
+    /// The curve of the rounded container the thumbs are clipped to: its
+    /// padding box's corner radius.
+    clip_radius: Option<f32>,
 }
 
 /// `body` as an `overflow-y-auto scroll-thin` box: it scrolls up and down
@@ -73,6 +84,7 @@ pub fn thin_scroll_y(id: impl Into<ElementId>, body: Div) -> ThinScroll {
         bar_selector: None,
         handle: None,
         sideways: false,
+        clip_radius: None,
     }
 }
 
@@ -122,6 +134,331 @@ impl ThinScroll {
         self.handle = Some(handle);
         self
     }
+
+    /// The box stands in an `overflow-hidden rounded-* border` container
+    /// (the plan panel, Overlay.tsx:152, whose body is this box) with
+    /// corners of `radius` and a `border` wide border. Chromium clips the
+    /// container's children to its padding box's curve, `radius - border`
+    /// about the same centre, and the scrollbar's thumb with them: a thumb
+    /// that runs into the container's corner (at the end of its track) is
+    /// cut on the curve, its own 4 px corners kept wherever they are the
+    /// tighter.
+    ///
+    /// GPUI's content mask is a rectangle (gpui-pre 0.3.12's
+    /// `Style::overflow_mask` keeps no radii) and gpui-component's
+    /// `Scrollbar` paints its thumb as one quad of its own radius, so here
+    /// the thumb is painted by the box: gpui-component's scrollbar keeps
+    /// the pointer (hover, drag, clicks on the track) with a transparent
+    /// thumb, and the box paints the thumb where it put it, in the colour
+    /// its state gives, clipped to `radius` about the content mask it is
+    /// painted under (the container's padding box). Away from the corners
+    /// that is gpui-component's own quad, pixel for pixel.
+    pub fn clip_to(mut self, radius: f32, border: f32) -> Self {
+        self.clip_radius = Some((radius - border).max(0.));
+        self
+    }
+}
+
+/// One thumb's pointer state, as gpui-component's `Scrollbar` keeps it for
+/// its own thumb (gpui-base 0.10 `ScrollbarStateInner`), for a thumb
+/// [`ThinScroll`] paints itself.
+#[derive(Clone, Default)]
+struct ThumbState {
+    /// The pointer was on the thumb at its last move (`hovered_on_thumb`).
+    hovered: Rc<Cell<bool>>,
+    /// The thumb is being dragged (`dragged_axis`): the scrollbar's
+    /// `start_drag` / `end_drag` calls on its handle, [`Watched`].
+    dragging: Rc<Cell<bool>>,
+}
+
+impl ThumbState {
+    /// `.scroll-thin::-webkit-scrollbar-thumb:hover` while hovered or
+    /// dragged (thin_bar's `thumb_hover` and `thumb_active`).
+    fn color(&self, thumb: Hsla, hover: Hsla) -> Hsla {
+        if self.dragging.get() || self.hovered.get() {
+            hover
+        } else {
+            thumb
+        }
+    }
+}
+
+/// The box's scroll handle as the scrollbar sees it, telling `dragging`
+/// when a drag of the thumb starts and ends.
+#[derive(Clone)]
+struct Watched {
+    handle: ScrollHandle,
+    dragging: Rc<Cell<bool>>,
+}
+
+impl ScrollbarHandle for Watched {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        ScrollbarHandle::viewport_bounds(&self.handle)
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        ScrollbarHandle::offset(&self.handle)
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        ScrollbarHandle::set_offset(&self.handle, offset);
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        ScrollbarHandle::content_size(&self.handle)
+    }
+
+    fn start_drag(&self) {
+        self.dragging.set(true);
+    }
+
+    fn end_drag(&self) {
+        self.dragging.set(false);
+    }
+}
+
+/// Where gpui-component's `Scrollbar` (`viewport_from_layout`, no inset, a
+/// [`THIN_PX`] least length: [`thin_bar`]) puts its thumb, as gpui-base
+/// 0.10's `ThumbGeometry` does: `track` is the scrollbar's box within the
+/// content mask (its hitbox), which is also the viewport it measures;
+/// `content` and `offset` are the box's (its scroll handle's
+/// `content_size` and `offset`). None while the content fits.
+fn thumb_bounds(
+    track: Bounds<Pixels>,
+    vertical: bool,
+    offset: Point<Pixels>,
+    content: Size<Pixels>,
+) -> Option<Bounds<Pixels>> {
+    let thin = px(THIN_PX);
+    let (container, content, position) = if vertical {
+        (track.size.height, content.height, offset.y)
+    } else {
+        (track.size.width, content.width, offset.x)
+    };
+    if content <= container {
+        return None;
+    }
+    let length = (container / content * container).max(thin).min(container);
+    let travel = container - length;
+    let extent = content - container;
+    let (origin, bar) = if vertical {
+        (
+            track.origin.y,
+            point(track.origin.x + track.size.width - thin, track.origin.y),
+        )
+    } else {
+        (
+            track.origin.x,
+            point(track.origin.x, track.origin.y + track.size.height - thin),
+        )
+    };
+    // In gpui-base's order of operations (the bar's box, its start along
+    // it, the thumb anchored at the bar's top right or bottom left), so
+    // the thumb lands on the same floats as the scrollbar's own.
+    let start = origin + (-position / extent).clamp(0., 1.) * travel - origin;
+    Some(if vertical {
+        Bounds {
+            origin: point(bar.x + thin - thin, bar.y + start),
+            size: size(thin, length),
+        }
+    } else {
+        Bounds {
+            origin: point(bar.x + start, bar.y + thin - thin),
+            size: size(length, thin),
+        }
+    })
+}
+
+/// Which quad paints a run of a clipped thumb's pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    /// The thumb's own rounded box.
+    Thumb,
+    /// The container's padding box, rounded on its curve.
+    Clip,
+}
+
+/// GPUI's signed distance (window px, negative inside) from `(x, y)` to a
+/// box with all four corners of `radius` (gpui-pre 0.3.12 `quad_sdf_impl`).
+fn quad_sdf(b: Bounds<Pixels>, radius: f32, x: f32, y: f32) -> f32 {
+    let (l, t) = (f32::from(b.origin.x), f32::from(b.origin.y));
+    let (hw, hh) = (f32::from(b.size.width) / 2., f32::from(b.size.height) / 2.);
+    let cx = (x - (l + hw)).abs() - hw + radius;
+    let cy = (y - (t + hh)).abs() - hh + radius;
+    if radius == 0. {
+        return cx.max(cy);
+    }
+    cx.max(0.).hypot(cy.max(0.)) + cx.max(cy).min(0.) - radius
+}
+
+/// GPUI's coverage of a device pixel whose centre is `sdf` window px from
+/// a quad's edge, at `scale` device px per window px.
+fn coverage(sdf: f32, scale: f32) -> f32 {
+    (0.5 - sdf * scale).clamp(0., 1.)
+}
+
+/// The thumb `thumb` (corners `radius`) clipped to `clip` rounded by
+/// `clip_radius` (window px), painted at `scale`: each device pixel takes
+/// the smaller coverage of the two shapes, so the content mask of each
+/// returned box (whole device pixels) says which quad paints there. Only
+/// the pixels in the clip's corner squares can take the clip's; None when
+/// none does (the thumb is then its own quad, as gpui-component paints it).
+///
+/// Chromium multiplies the two coverages; the smaller one is the same
+/// wherever one shape covers the pixel whole, which is everywhere but the
+/// pixel or two where the two curves cross.
+fn clipped_thumb(
+    thumb: Bounds<Pixels>,
+    radius: f32,
+    clip: Bounds<Pixels>,
+    clip_radius: f32,
+    scale: f32,
+) -> Option<Vec<(Bounds<Pixels>, Shape)>> {
+    let (cw, ch) = (f32::from(clip.size.width), f32::from(clip.size.height));
+    let cr = clip_radius.min(cw / 2.).min(ch / 2.);
+    if cr <= 0. {
+        return None;
+    }
+    let (cl, ct) = (f32::from(clip.origin.x), f32::from(clip.origin.y));
+    let (cright, cbottom) = (cl + cw, ct + ch);
+    let x0 = (f32::from(thumb.origin.x) * scale).floor() as i32;
+    let x1 = (f32::from(thumb.right()) * scale).ceil() as i32;
+    let y0 = (f32::from(thumb.origin.y) * scale).floor() as i32;
+    let y1 = (f32::from(thumb.bottom()) * scale).ceil() as i32;
+    let device = |d: i32| px(d as f32 / scale);
+    let span = |a: i32, b: i32, row: i32| Bounds {
+        origin: point(device(a), device(row)),
+        size: size(device(b) - device(a), device(row + 1) - device(row)),
+    };
+    let mut out: Vec<(Bounds<Pixels>, Shape)> = Vec::new();
+    // The first row of the run of rows the thumb paints alone.
+    let mut plain_from: Option<i32> = None;
+    let mut clipped = false;
+    for row in y0..y1 {
+        let y = (row as f32 + 0.5) / scale;
+        let corner_row = y < ct + cr || y > cbottom - cr;
+        let mut runs: Vec<(i32, i32, Shape)> = Vec::new();
+        for col in x0..x1 {
+            let x = (col as f32 + 0.5) / scale;
+            let corner = corner_row && (x < cl + cr || x > cright - cr);
+            let shape = if corner
+                && coverage(quad_sdf(clip, cr, x, y), scale)
+                    < coverage(quad_sdf(thumb, radius, x, y), scale)
+            {
+                Shape::Clip
+            } else {
+                Shape::Thumb
+            };
+            match runs.last_mut() {
+                Some((_, end, s)) if *s == shape => *end = col + 1,
+                _ => runs.push((col, col + 1, shape)),
+            }
+        }
+        if runs.iter().all(|r| r.2 == Shape::Thumb) {
+            plain_from.get_or_insert(row);
+            continue;
+        }
+        clipped = true;
+        if let Some(from) = plain_from.take() {
+            out.push((
+                Bounds {
+                    origin: point(device(x0), device(from)),
+                    size: size(device(x1) - device(x0), device(row) - device(from)),
+                },
+                Shape::Thumb,
+            ));
+        }
+        out.extend(runs.into_iter().map(|(a, b, s)| (span(a, b, row), s)));
+    }
+    if !clipped {
+        return None;
+    }
+    if let Some(from) = plain_from {
+        out.push((
+            Bounds {
+                origin: point(device(x0), device(from)),
+                size: size(device(x1) - device(x0), device(y1) - device(from)),
+            },
+            Shape::Thumb,
+        ));
+    }
+    Some(out)
+}
+
+/// The thumb of the scrollbar standing in this canvas's box (the strip),
+/// painted by [`ThinScroll`] for a box in a rounded container
+/// ([`ThinScroll::clip_to`]), its padding box's curve `clip_radius`:
+/// where gpui-component's scrollbar puts it ([`thumb_bounds`]), in the
+/// colour its state gives, clipped to the container's curve
+/// ([`clipped_thumb`]).
+fn thumb_painter(
+    handle: ScrollHandle,
+    vertical: bool,
+    state: ThumbState,
+    clip_radius: f32,
+    (thumb, hover): (Hsla, Hsla),
+) -> impl IntoElement {
+    canvas(
+        move |bounds, window, _| {
+            // The scrollbar's hitbox and track: its box within the mask.
+            let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+            let track = bounds.intersect(&window.content_mask().bounds);
+            let content = ScrollbarHandle::content_size(&handle);
+            let at = thumb_bounds(track, vertical, handle.offset(), content);
+            (hitbox, at)
+        },
+        move |bounds, (hitbox, at), window, cx| {
+            let Some(at) = at else { return };
+            // The scrollbar's hover of its thumb, updated where it updates
+            // its own: on each move of the pointer, ahead of it (it stops a
+            // drag's moves from going further, in either phase).
+            let view = window.current_view();
+            let hovered = state.hovered.clone();
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
+                let on = hitbox.is_hovered(window) && at.contains(&e.position);
+                if hovered.replace(on) != on {
+                    cx.notify(view);
+                }
+            });
+            let color = state.color(thumb, hover);
+            // gpui-component's `clamp_thumb_radius`, and its square thumb
+            // under a theme without radii.
+            let radius = if cx.theme().radius.is_zero() {
+                0.
+            } else {
+                THIN_RADIUS_PX
+                    .min(f32::from(at.size.width) / 2.)
+                    .min(f32::from(at.size.height) / 2.)
+            };
+            let clip = window.content_mask().bounds;
+            let scale = window.scale_factor();
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                let Some(runs) = clipped_thumb(at, radius, clip, clip_radius, scale) else {
+                    window.paint_quad(fill(at, color).corner_radii(px(radius)));
+                    return;
+                };
+                for (mask, shape) in runs {
+                    let quad = match shape {
+                        Shape::Thumb => fill(at, color).corner_radii(px(radius)),
+                        Shape::Clip => {
+                            let r = clip_radius
+                                .min(f32::from(clip.size.width) / 2.)
+                                .min(f32::from(clip.size.height) / 2.);
+                            fill(clip, color).corner_radii(px(r))
+                        }
+                    };
+                    window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+                        window.paint_quad(quad);
+                    });
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 /// Which ways the box `handle` tracks had more content than room when it
@@ -237,6 +574,50 @@ impl RenderOnce for ThinScroll {
             (true, true) => (thin, thin),
             _ => (px(0.), px(0.)),
         };
+        // In a rounded container the box paints the thumbs itself
+        // (`clip_to`): the scrollbars' own are transparent.
+        let painted = self.clip_radius.map(|radius| {
+            let states = window
+                .use_keyed_state((self.id.clone(), "thin-scroll-thumbs"), cx, |_, _| {
+                    (ThumbState::default(), ThumbState::default())
+                })
+                .read(cx)
+                .clone();
+            (radius, states)
+        });
+        let clear = gpui_kit::transparent_black();
+        let scrollbar = |vertical: bool, id: ElementId| match &painted {
+            Some((_, (y, x))) => {
+                let watched = Watched {
+                    handle: handle.clone(),
+                    dragging: if vertical { y } else { x }.dragging.clone(),
+                };
+                let bar = if vertical {
+                    Scrollbar::vertical(&watched)
+                } else {
+                    Scrollbar::horizontal(&watched)
+                };
+                thin_bar(bar, id, clear, clear)
+            }
+            None => {
+                let bar = if vertical {
+                    Scrollbar::vertical(&handle)
+                } else {
+                    Scrollbar::horizontal(&handle)
+                };
+                thin_bar(bar, id, thumb, hover)
+            }
+        };
+        // Before the scrollbar in its strip: the painter's pointer listener
+        // sees each move first, as gpui-component's own hover update does
+        // (its listener stops a drag's moves in either phase), and the
+        // scrollbar's transparent thumb lies over the painted one.
+        let painter = |vertical: bool| {
+            painted.as_ref().map(|(radius, (y, x))| {
+                let state = if vertical { y } else { x }.clone();
+                thumb_painter(handle.clone(), vertical, state, *radius, (thumb, hover))
+            })
+        };
         let bar = down.then(|| {
             let selector = self.bar_selector.clone();
             div()
@@ -247,12 +628,8 @@ impl RenderOnce for ThinScroll {
                 .w(thin)
                 .when_some(cover.clone(), |d, bg| d.bg(bg))
                 .when_some(selector, |d, s| d.debug_selector(move || s.to_string()))
-                .child(thin_bar(
-                    Scrollbar::vertical(&handle),
-                    (self.id.clone(), "thin-scrollbar").into(),
-                    thumb,
-                    hover,
-                ))
+                .children(painter(true))
+                .child(scrollbar(true, (self.id.clone(), "thin-scrollbar").into()))
         });
         let bar_x = across.then(|| {
             let selector = self.bar_selector.clone();
@@ -264,11 +641,10 @@ impl RenderOnce for ThinScroll {
                 .h(thin)
                 .when_some(cover.clone(), |d, bg| d.bg(bg))
                 .when_some(selector, |d, s| d.debug_selector(move || format!("{s}-x")))
-                .child(thin_bar(
-                    Scrollbar::horizontal(&handle),
+                .children(painter(false))
+                .child(scrollbar(
+                    false,
                     (self.id.clone(), "thin-scrollbar-x").into(),
-                    thumb,
-                    hover,
                 ))
         });
         let corner = (down && across).then(|| {
@@ -320,7 +696,94 @@ impl RenderOnce for ThinScroll {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::point;
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
+        Bounds {
+            origin: point(px(x), px(y)),
+            size: size(px(w), px(h)),
+        }
+    }
+
+    /// gpui-base 0.10's `ThumbGeometry` (no inset, an 8 px least length):
+    /// a 100 px track over 400 px of content has a 25 px thumb that
+    /// travels 75 px over the 300 px of scroll.
+    #[test]
+    fn the_thumb_is_where_the_scrollbar_puts_it() {
+        let down = rect(10., 20., 8., 100.);
+        let tall = size(px(8.), px(400.));
+        assert_eq!(
+            thumb_bounds(down, true, point(px(0.), px(0.)), tall),
+            Some(rect(10., 20., 8., 25.))
+        );
+        assert_eq!(
+            thumb_bounds(down, true, point(px(0.), px(-300.)), tall),
+            Some(rect(10., 95., 8., 25.))
+        );
+        // Past the ends, it stays at them.
+        assert_eq!(
+            thumb_bounds(down, true, point(px(0.), px(-900.)), tall),
+            Some(rect(10., 95., 8., 25.))
+        );
+        // Content that fits draws none; a thumb under 8 px is 8.
+        assert_eq!(
+            thumb_bounds(down, true, Point::default(), size(px(8.), px(100.))),
+            None
+        );
+        let thin = thumb_bounds(down, true, Point::default(), size(px(8.), px(10_000.)));
+        assert_eq!(thin.map(|t| t.size.height), Some(px(THIN_PX)));
+        // Sideways: along the bottom of its strip.
+        let across = rect(10., 20., 100., 8.);
+        assert_eq!(
+            thumb_bounds(
+                across,
+                false,
+                point(px(-150.), px(0.)),
+                size(px(400.), px(8.))
+            ),
+            Some(rect(47.5, 20., 25., 8.))
+        );
+    }
+
+    /// Only a thumb that runs into a corner of the clip is cut, by runs of
+    /// whole device pixels that tile its device box: the rows above the
+    /// corner in one piece, then each row's runs, the clip's quad past
+    /// the thumb's own curve.
+    #[test]
+    fn a_thumb_is_cut_only_in_the_clips_corners() {
+        let clip = rect(0., 0., 200., 100.);
+        let mid = rect(192., 40., 8., 20.);
+        assert_eq!(clipped_thumb(mid, 4., clip, 11., 2.), None);
+        let end = rect(192., 80., 8., 20.);
+        assert_eq!(clipped_thumb(end, 4., clip, 0., 2.), None, "a square clip");
+        let runs = clipped_thumb(end, 4., clip, 11., 2.).expect("cut at the bottom right");
+        let (first, shape) = runs[0];
+        assert_eq!(shape, Shape::Thumb);
+        assert_eq!(
+            (first.left(), first.top(), first.right()),
+            (px(192.), px(80.), px(200.))
+        );
+        assert!(first.bottom() >= px(89.), "{first:?}");
+        assert!(runs.iter().any(|r| r.1 == Shape::Clip));
+        let area: f32 = runs
+            .iter()
+            .map(|(b, _)| f32::from(b.size.width) * f32::from(b.size.height))
+            .sum();
+        assert_eq!(area, 8. * 20.);
+        for (b, _) in &runs {
+            for v in [b.left(), b.top(), b.right(), b.bottom()] {
+                assert_eq!((f32::from(v) * 2.).fract(), 0., "{b:?}");
+            }
+        }
+        // The thumb's own bottom-left curve is the tighter there: its own
+        // quad; past the clip's curve at the far right, the clip's.
+        let at = |x: f32, y: f32| {
+            runs.iter()
+                .find(|(b, _)| b.contains(&point(px(x), px(y))))
+                .map(|r| r.1)
+        };
+        assert_eq!(at(192.25, 99.75), Some(Shape::Thumb));
+        assert_eq!(at(199.75, 94.25), Some(Shape::Clip));
+    }
 
     #[test]
     fn consumed_scroll_stops_while_moving_and_chains_at_ends() {

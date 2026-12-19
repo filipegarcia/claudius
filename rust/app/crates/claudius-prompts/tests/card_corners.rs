@@ -16,6 +16,14 @@
 //! a shadow spreads: the card is the one box that isn't, and a pixel
 //! outside its curve (past the antialiased edge) that isn't the
 //! backdrop's black is a child's paint.
+//!
+//! U21c2z: the plan body's thin scrollbar thumb at the end of its track,
+//! and the footer's `border-t` while it passes the panel's rounded bottom
+//! (a short window, the body scrolled), are clipped to the panel's curve
+//! too, as Chromium clips them (measured on a static page with the same
+//! CSS in playwright's headless shell: the thumb is its 4 px box cut by
+//! the 11 px padding-box curve; nothing of the border is lit past the
+//! outer curve).
 
 #![cfg(target_os = "macos")]
 
@@ -212,8 +220,7 @@ struct Scene {
     /// What the card paints just inside its corners (top left, top right,
     /// bottom left, bottom right), where a check is made.
     inside: fn(&Colors) -> [Option<[u8; 3]>; 4],
-    /// The corners whose outside is checked (a plan scrolled to its end
-    /// has the scrollbar's thumb at its bottom right: U21c2z).
+    /// The corners whose outside is checked.
     outside: &'static [Corner],
 }
 
@@ -297,6 +304,22 @@ fn ask_strip(c: &Colors) -> [u8; 3] {
     over(a(c.panel_2, 40.), bytes(c.panel))
 }
 
+/// Scrolls the plan's body so the footer's top border is `D` px above the
+/// panel's inner bottom (the body's bottom): the footer, the body's last
+/// child, is `h` high, so its top is there at an offset of `max - h + D`.
+fn footer_border_at<const D: u32>(p: &ChatPrompts, _: &mut Window, cx: &mut App) {
+    let v = p.overlays.read(cx).plan().cloned().expect("the plan");
+    let scroll = v.read(cx).body_scroll();
+    let footer = scroll.bounds_for_item(2).expect("the footer");
+    let max = scroll.max_offset().y;
+    let offset = max - footer.size.height + px(D as f32);
+    assert!(
+        offset > px(0.),
+        "the body scrolls past the footer's top: {max:?}"
+    );
+    scroll.set_offset(point(px(0.), -offset));
+}
+
 fn scenes() -> Vec<Scene> {
     const ALL: &[Corner] = &Corner::ALL;
     vec![
@@ -373,11 +396,64 @@ fn scenes() -> Vec<Scene> {
                 let v = p.overlays.read(cx).plan().cloned().expect("the plan");
                 v.read(cx).body_scroll().scroll_to_bottom();
             },
+            // The body's thumb at the end of its track: inside the curve
+            // at the bottom right, cut by it (U21c2z).
             inside: |c| {
                 let p = Some(bytes(c.panel));
-                [p, p, Some(footer(c)), None]
+                [p, p, Some(footer(c)), Some(bytes(c.border))]
             },
-            outside: &[Corner::TopLeft, Corner::TopRight, Corner::BottomLeft],
+            outside: ALL,
+        },
+        // A short window, the body scrolled so the footer's top border is
+        // 1, 2 or 4 px above the panel's inner bottom: it ends on the
+        // curve, as the panel clips it (U21c2z).
+        Scene {
+            name: "plan-footer-border-1",
+            seed: "plan-mode,plan-long",
+            window: (1280., 400.),
+            radius: PANEL_RADIUS,
+            setup: footer_border_at::<1>,
+            inside: |c| {
+                [
+                    Some(bytes(c.panel)),
+                    Some(bytes(c.panel)),
+                    Some(bytes(c.panel)),
+                    None,
+                ]
+            },
+            outside: ALL,
+        },
+        Scene {
+            name: "plan-footer-border-2",
+            seed: "plan-mode,plan-long",
+            window: (1280., 400.),
+            radius: PANEL_RADIUS,
+            setup: footer_border_at::<2>,
+            inside: |c| {
+                [
+                    Some(bytes(c.panel)),
+                    Some(bytes(c.panel)),
+                    Some(bytes(c.panel)),
+                    None,
+                ]
+            },
+            outside: ALL,
+        },
+        Scene {
+            name: "plan-footer-border-4",
+            seed: "plan-mode,plan-long",
+            window: (1280., 400.),
+            radius: PANEL_RADIUS,
+            setup: footer_border_at::<4>,
+            inside: |c| {
+                [
+                    Some(bytes(c.panel)),
+                    Some(bytes(c.panel)),
+                    Some(bytes(c.panel)),
+                    None,
+                ]
+            },
+            outside: ALL,
         },
         // A short window: the 55vh editor runs on under the panel's
         // bottom (the body scrolls), its `focus:bg-[var(--panel-2)]` cut
@@ -552,6 +628,133 @@ fn rows_off_the_curve_stay_square() {
             "{theme:?}: the cut footer's corner by the scrollbar is {got:?}, not {:?}",
             footer(&c)
         );
+    }
+}
+
+/// A rounded box's signed distance (window px, negative inside).
+fn rrect_sdf((l, t, r, b): (f32, f32, f32, f32), rad: f32, x: f32, y: f32) -> f32 {
+    let qx = x.clamp(l + rad, r - rad);
+    let qy = y.clamp(t + rad, b - rad);
+    let d = (x - qx).hypot(y - qy);
+    if d > 0. {
+        d - rad
+    } else {
+        -(x - l).min(r - x).min(y - t).min(b - y) - rad
+    }
+}
+
+/// U21c2z: what the panel's curve cuts reaches the curve and no further,
+/// pixel by pixel, half a pixel from each edge (the panel's border, painted
+/// over the children, is opaque in its 1 px ring; past the outer curve by a
+/// quarter pixel the panel paints nothing, so only a child could).
+///
+/// - The body's thumb at the end of its track (plan-long-scrolled): in the
+///   scrollbar's 8 px, its 4 px box inside the panel's padding-box curve
+///   (11 px about the outer 12's centre), the panel's colour in the rest
+///   of that curve, the panel's border in the ring, the backdrop outside.
+/// - The footer's top border 1, 2 and 4 px above the panel's inner bottom:
+///   along its row at the bottom left, the border's colour up to the
+///   inner curve (no gap before the panel's own border ring, the same
+///   colour), the ring, then the backdrop (no square end past it).
+#[test]
+fn the_cut_thumb_and_border_reach_the_curve() {
+    if !metal() {
+        return;
+    }
+    for theme in [ThemeName::Dark, ThemeName::Light] {
+        let c = Colors::of(theme);
+        let (border, panel_bg) = (bytes(c.border), bytes(c.panel));
+        let all = scenes();
+        let scene = |name: &str| all.iter().find(|s| s.name == name).expect("a scene");
+
+        let s = scene("plan-long-scrolled");
+        let (mut cx, handle, _host) = stage(theme, s);
+        let f = frame(&mut cx, handle, s.window.0);
+        let card = f.lit_box();
+        let (l, t, r, b) = card;
+        let inner = (l + 1., t + 1., r - 1., b - 1.);
+        let thumb = (r - 9., b - 61., r - 1., b - 1.);
+        let mut checked = [0; 4];
+        let mut wrong = Vec::new();
+        for dy in ((b - 14.) * f.scale) as usize..(b * f.scale) as usize {
+            for dx in ((r - 9.) * f.scale) as usize..(r * f.scale) as usize {
+                let (x, y) = ((dx as f32 + 0.5) / f.scale, (dy as f32 + 0.5) / f.scale);
+                let si = rrect_sdf(inner, PANEL_RADIUS - 1., x, y);
+                let so = rrect_sdf(card, PANEL_RADIUS, x, y);
+                let st = rrect_sdf(thumb, 4., x, y);
+                let (k, want) = if si <= -0.5 && st <= -0.5 {
+                    (0, border)
+                } else if si <= -0.5 && st >= 0.25 {
+                    (1, panel_bg)
+                } else if si >= 0.25 && so <= -0.25 {
+                    (2, border)
+                } else if so >= 0.25 {
+                    (3, BLACK)
+                } else {
+                    continue;
+                };
+                checked[k] += 1;
+                let got = f.device(dx, dy);
+                if off(got, want) > 3 {
+                    wrong.push((x, y, k, got, want));
+                }
+            }
+        }
+        assert!(
+            checked[0] > 40 && checked[2] > 4 && checked[3] > 4,
+            "{theme:?} thumb: {checked:?} pixels (thumb, panel, ring, backdrop)"
+        );
+        assert!(
+            wrong.is_empty(),
+            "{theme:?} thumb (card {card:?}): {} pixels wrong, the first {:?}",
+            wrong.len(),
+            &wrong[..wrong.len().min(6)]
+        );
+
+        for d in [1., 2., 4.] {
+            let name = format!("plan-footer-border-{d}");
+            let s = scene(&name);
+            let (mut cx, handle, _host) = stage(theme, s);
+            let f = frame(&mut cx, handle, s.window.0);
+            let card = f.lit_box();
+            let (l, t, r, b) = card;
+            let inner = (l + 1., t + 1., r - 1., b - 1.);
+            // The border's row: its top `d` above the inner bottom.
+            let top = b - 1. - d;
+            let mut checked = [0; 3];
+            let mut wrong = Vec::new();
+            for dy in (top * f.scale) as usize..((top + 1.) * f.scale) as usize {
+                for dx in (l * f.scale) as usize..((l + 24.) * f.scale) as usize {
+                    let (x, y) = ((dx as f32 + 0.5) / f.scale, (dy as f32 + 0.5) / f.scale);
+                    let si = rrect_sdf(inner, PANEL_RADIUS - 1., x, y);
+                    let so = rrect_sdf(card, PANEL_RADIUS, x, y);
+                    let (k, want) = if si <= -0.5 {
+                        (0, border)
+                    } else if si >= 0.25 && so <= -0.25 {
+                        (1, border)
+                    } else if so >= 0.25 {
+                        (2, BLACK)
+                    } else {
+                        continue;
+                    };
+                    checked[k] += 1;
+                    let got = f.device(dx, dy);
+                    if off(got, want) > 3 {
+                        wrong.push((x, y, k, got, want));
+                    }
+                }
+            }
+            assert!(
+                checked[0] > 10 && checked[1] > 0 && checked[2] > 0,
+                "{theme:?} {name}: {checked:?} pixels (border, ring, backdrop)"
+            );
+            assert!(
+                wrong.is_empty(),
+                "{theme:?} {name} (card {card:?}): {} pixels wrong, the first {:?}",
+                wrong.len(),
+                &wrong[..wrong.len().min(6)]
+            );
+        }
     }
 }
 

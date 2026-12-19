@@ -560,8 +560,11 @@ impl Render for PlanView {
             .flex()
             .items_center()
             .gap(px(8.))
+            // `border-t border-[var(--border)]` (PlanOverlay.tsx:104): the
+            // 1 px stays in the layout, and is painted below (GPUI would
+            // paint it square).
             .border_t_1()
-            .border_color(h(c.border))
+            .border_color(gpui_kit::transparent_black())
             .px(px(16.))
             .py(px(12.))
             // `bg-[var(--panel-2)]/50` (PlanOverlay.tsx:104), as the panel's
@@ -570,6 +573,19 @@ impl Render for PlanView {
             // body is scrolled short of it (U21c2y).
             .relative()
             .child(clipped_fill(a(c.panel_2, 50.), PANEL_RADIUS))
+            // The border's row (above the padding box the fill covers),
+            // clipped the same way: it ends on the panel's curve while it
+            // passes the rounded bottom, a short window's body scrolled
+            // (U21c2z).
+            .child(
+                div()
+                    .absolute()
+                    .top(px(-1.))
+                    .left_0()
+                    .right_0()
+                    .h(px(1.))
+                    .child(clipped_fill(h(c.border), PANEL_RADIUS)),
+            )
             .child(
                 icon_button(
                     "plan-overlay-accept",
@@ -665,7 +681,11 @@ impl Render for PlanView {
                         )
                         .frame(|f| f.flex().flex_col().flex_1().min_h_0())
                         .handle(self.body_scroll.clone())
-                        .bar_selector("plan-overlay-body-scrollbar"),
+                        .bar_selector("plan-overlay-body-scrollbar")
+                        // Its thumb, at the end of its track, is cut on the
+                        // `rounded-xl border` panel's curve, as the panel
+                        // clips it (U21c2z).
+                        .clip_to(PANEL_RADIUS, 1.),
                     ),
             )
             .into_any_element()
