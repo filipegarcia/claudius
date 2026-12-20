@@ -8,6 +8,14 @@
 //! `<customizations>/<id>/src`, or answers 404 `customization not found`.
 //! A store that can't be read throws in TS (Next's empty 500).
 //!
+//! CC 2.1.352: `status` and `diff` take `?repo=<id>`, an id from
+//! `git/repos` (`primary`, `root:<n>`, `nested:<n>`) that
+//! [`workspace_roots::resolve_workspace_repo`] matches against the
+//! server-built candidates; the route runs in that repo's toplevel. An
+//! unknown workspace, customization or id is 404 `repository not found`
+//! (for `diff` too, a `cust_…` id with `repo=primary` reaches the mirror).
+//! A missing or empty `repo` keeps the behaviour above.
+//!
 //! Query parameters are read like `searchParams.get` (the first one wins,
 //! form-decoded). Every body is `JSON.stringify` text:
 //! * `status`: the status, or `{isRepo: false, files: []}` outside a work
@@ -27,7 +35,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use claudius_agent::js;
 use claudius_core::git::{self, DiffMode, GitError, GitErrorCode};
-use claudius_core::workspace_roots;
+use claudius_core::workspace_roots::{self, ResolvedRepo};
 use claudius_core::workspaces::{self, Workspace};
 use claudius_core::{customizations, log};
 use serde_json::{Value, json};
@@ -104,9 +112,35 @@ async fn repos(Path(id): Path<String>) -> Response {
     }
 }
 
-async fn status(Path(id): Path<String>) -> Response {
-    // The Git pane passes a customization's `cust_<id>`: its mirror dir.
-    let root_path = if id.starts_with("cust_") {
+/// `?repo=<id>` (CC 2.1.352): the toplevel `resolveWorkspaceRepo` picks,
+/// or `Err` with the route's 404 `repository not found` (an unknown
+/// workspace, customization or id) or Next's empty 500 (a throw).
+async fn repo_root(id: &str, repo: &str, route: &str) -> Result<String, Box<Response>> {
+    match workspace_roots::resolve_workspace_repo(id, Some(repo)).await {
+        Ok(Some(ResolvedRepo {
+            repo: Some(repo), ..
+        })) => Ok(repo.abs_path),
+        Ok(_) => Err(Box::new(error(
+            StatusCode::NOT_FOUND,
+            "repository not found",
+        ))),
+        Err(e) => {
+            tracing::error!(target: log::API, "[api/workspaces/git/{route}] {e:#}");
+            Err(Box::new(thrown()))
+        }
+    }
+}
+
+async fn status(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
+    // `if (repoParam)`: an empty `repo=` is no selector.
+    let repo = search_param(query.as_deref(), "repo").filter(|r| !r.is_empty());
+    let root_path = if let Some(repo) = repo {
+        match repo_root(&id, &repo, "status").await {
+            Ok(top) => top,
+            Err(r) => return *r,
+        }
+    } else if id.starts_with("cust_") {
+        // The Git pane passes a customization's `cust_<id>`: its mirror dir.
         // `getCustomization(id).catch(() => null)`.
         if !matches!(customizations::get_customization(&id), Ok(Some(_))) {
             return error(StatusCode::NOT_FOUND, "customization not found");
@@ -141,11 +175,19 @@ async fn diff(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
             &format!("mode must be one of {}", modes.join(", ")),
         );
     };
-    let ws = match workspace(&id, "diff") {
-        Ok(ws) => ws,
-        Err(r) => return *r,
+    let repo = search_param(q, "repo").filter(|r| !r.is_empty());
+    let root_path = if let Some(repo) = repo {
+        match repo_root(&id, &repo, "diff").await {
+            Ok(top) => top,
+            Err(r) => return *r,
+        }
+    } else {
+        match workspace(&id, "diff") {
+            Ok(ws) => ws.root_path,
+            Err(r) => return *r,
+        }
     };
-    match git::get_diff(&ws.root_path, &path, mode).await {
+    match git::get_diff(&root_path, &path, mode).await {
         Ok(d) => json_text(StatusCode::OK, &d.to_json()),
         Err(e) => git_error(&e),
     }

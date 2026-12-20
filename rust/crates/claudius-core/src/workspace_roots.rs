@@ -12,6 +12,11 @@
 //! wins), with ids `extra:<n>` by position. Replayed against the TS
 //! through the routes: `claudius-server/tests/workspace_roots.rs` (`roots`
 //! and `reveal`, D02) and `workspaces.rs` (D01's `roots` requests).
+//!
+//! CC 2.1.352's repos (`listWorkspaceRepos`, behind `GET …/git/repos`,
+//! R14z3) and the `?repo=<id>` lookup on `git/status` / `git/diff`
+//! (`resolveWorkspaceRepo`, R14t4) sit below; they read main's newer root
+//! list (local settings too, settings entries relative to the primary).
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -335,30 +340,36 @@ fn list_roots_for_repos(ws: &Value) -> anyhow::Result<Vec<(String, String, RepoS
     Ok(out)
 }
 
-fn nested_repo_dirs(parent: &str) -> Vec<String> {
-    let Ok(rd) = std::fs::read_dir(lossy(parent).as_ref()) else {
-        return Vec::new();
+/// `nestedRepoDirs(parent)`: the immediate child directories holding a
+/// `.git` entry, in name order. Lazy like the TS generator, so a per-id
+/// lookup ([`resolve_repo_by_id`]) stops probing once it has its repo;
+/// yields at most [`MAX_NESTED_REPOS`].
+fn nested_repo_dirs(parent: &str) -> impl Iterator<Item = String> + '_ {
+    let mut names: Vec<String> = match std::fs::read_dir(lossy(parent).as_ref()) {
+        Ok(rd) => rd
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|name| !name.starts_with('.'))
+            .collect(),
+        Err(_) => Vec::new(),
     };
-    let mut names: Vec<String> = rd
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|name| !name.starts_with('.'))
-        .collect();
     names.sort_by(|a, b| collate::locale_compare(a, b));
     names.truncate(MAX_NESTED_PROBES);
+    names
+        .into_iter()
+        .map(move |name| node_path::resolve(&[parent, &name]))
+        .filter(|child| std::fs::metadata(Path::new(lossy(child).as_ref()).join(".git")).is_ok())
+        .take(MAX_NESTED_REPOS)
+}
 
-    let mut out = Vec::new();
-    for name in names {
-        if out.len() >= MAX_NESTED_REPOS {
-            break;
-        }
-        let child = node_path::resolve(&[parent, &name]);
-        if std::fs::metadata(Path::new(lossy(&child).as_ref()).join(".git")).is_ok() {
-            out.push(child);
-        }
-    }
-    out
+/// `repoIdForRoot`: `extra:<n>` → `root:<n>`, so an additional root's repo
+/// keeps the root's index.
+fn repo_id_for_root(root_id: &str) -> String {
+    root_id
+        .strip_prefix("extra:")
+        .map(|rest| format!("root:{rest}"))
+        .unwrap_or_else(|| root_id.to_owned())
 }
 
 fn make_repo(id: String, source: RepoSource, top: &str) -> WorkspaceRepo {
@@ -396,7 +407,7 @@ pub async fn list_workspace_repos(ws: &Value) -> anyhow::Result<Vec<WorkspaceRep
     if let Some(primary_top) = tops[0].as_deref() {
         add("primary".into(), RepoSource::Primary, primary_top);
     } else {
-        let dirs = nested_repo_dirs(&roots[0].1);
+        let dirs: Vec<String> = nested_repo_dirs(&roots[0].1).collect();
         let nested_tops: Vec<Option<String>> =
             join_all(dirs.iter().map(|d| git::get_repo_root(d))).await;
         let mut n = 0usize;
@@ -411,11 +422,7 @@ pub async fn list_workspace_repos(ws: &Value) -> anyhow::Result<Vec<WorkspaceRep
         let Some(top) = top.as_deref() else {
             continue;
         };
-        let repo_id = id
-            .strip_prefix("extra:")
-            .map(|rest| format!("root:{rest}"))
-            .unwrap_or_else(|| id.clone());
-        add(repo_id, *source, top);
+        add(repo_id_for_root(id), *source, top);
     }
 
     // Disambiguate colliding labels by prefixing the parent folder name.
@@ -431,6 +438,139 @@ pub async fn list_workspace_repos(ws: &Value) -> anyhow::Result<Vec<WorkspaceRep
     }
 
     Ok(out)
+}
+
+/// `NESTED_ID` (`/^nested:(0|[1-9]\d*)$/`) and the `MAX_NESTED_REPOS`
+/// bound, by hand: the index of a `nested:<n>` id whose `<n>` is a
+/// canonical ASCII decimal (no sign, no leading zero) below the cap, else
+/// `None`. Only the digits are read, never a path.
+fn nested_index(id: &str) -> Option<usize> {
+    let digits = id.strip_prefix("nested:")?;
+    let canonical = digits == "0"
+        || (digits.starts_with(|c: char| matches!(c, '1'..='9'))
+            && digits.bytes().all(|b| b.is_ascii_digit()));
+    if !canonical {
+        return None;
+    }
+    // An index past `usize` is past the cap too (`Number(m[1]) >= 20`).
+    digits
+        .parse::<usize>()
+        .ok()
+        .filter(|&n| n < MAX_NESTED_REPOS)
+}
+
+/// `resolveRepoById(ws, id)`: one repo id resolved without building the
+/// whole list, running only the git calls that id needs.
+///
+/// * `primary` → the workspace folder's toplevel.
+/// * `root:<n>` → matched against the ids built from the server's own
+///   root list ([`list_roots_for_repos`], so they are the ids `GET
+///   git/repos` hands out), then that root's toplevel. A `root:<n>` the
+///   list folded into an earlier tab still resolves, to the same toplevel.
+/// * `nested:<n>` → only when the workspace folder isn't a repo: its child
+///   repos in order ([`nested_repo_dirs`]), a `.git` git rejects or a
+///   repeated toplevel taking no index, as in [`list_workspace_repos`].
+///
+/// Anything else is `None`. A `rootPath` that isn't a string throws
+/// (`path.resolve`'s TypeError), whatever the id.
+async fn resolve_repo_by_id(ws: &Value, id: &str) -> anyhow::Result<Option<WorkspaceRepo>> {
+    let Some(root_path) = ws.get("rootPath").and_then(Value::as_str) else {
+        bail!("The \"paths[0]\" argument must be of type string");
+    };
+    let primary = node_path::resolve(&[root_path]);
+    if id == "primary" {
+        let top = git::get_repo_root(&primary).await;
+        return Ok(top.map(|top| make_repo("primary".into(), RepoSource::Primary, &top)));
+    }
+    if id.starts_with("root:") {
+        // The request value is only ever compared, never parsed.
+        let roots = list_roots_for_repos(ws)?;
+        let Some((_, abs, source)) = roots
+            .iter()
+            .find(|(root_id, _, _)| root_id != "primary" && repo_id_for_root(root_id) == id)
+        else {
+            return Ok(None);
+        };
+        let top = git::get_repo_root(abs).await;
+        return Ok(top.map(|top| make_repo(id.to_owned(), *source, &top)));
+    }
+    let Some(want) = nested_index(id) else {
+        return Ok(None);
+    };
+    if git::get_repo_root(&primary).await.is_some() {
+        return Ok(None);
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut n = 0usize;
+    for dir in nested_repo_dirs(&primary) {
+        let Some(top) = git::get_repo_root(&dir).await else {
+            continue;
+        };
+        let abs = node_path::resolve(&[&top]);
+        if !seen.insert(abs.clone()) {
+            continue;
+        }
+        if n == want {
+            return Ok(Some(make_repo(id.to_owned(), RepoSource::Nested, &abs)));
+        }
+        n += 1;
+    }
+    Ok(None)
+}
+
+/// What `resolveWorkspaceRepo` resolves to: the workspace entry (`None` for
+/// a customization) and the repo (`None` only when no selector was given
+/// and there is no repo at all).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResolvedRepo {
+    pub ws: Option<Value>,
+    pub repo: Option<WorkspaceRepo>,
+}
+
+/// `resolveWorkspaceRepo(workspaceId, selector)` (CC 2.1.352): a `?repo=`
+/// selector to its git toplevel. A missing or empty selector picks the
+/// default, `listWorkspaceRepos(ws)[0]` (`repo: None` when there is none);
+/// any other is resolved on its own by [`resolve_repo_by_id`]. A `cust_…`
+/// id is single-root: when `getCustomization` finds it (a failure reading
+/// the index counts as not found), only `primary` resolves, to the
+/// toplevel of `resolve(customizationSrcDir(id))`. `Ok(None)` is TS's
+/// `null` (an unknown workspace, customization or selector: the routes'
+/// 404); `Err` is what TS lets throw (the workspace store's errors, the
+/// root list's TypeErrors).
+pub async fn resolve_workspace_repo(
+    workspace_id: &str,
+    selector: Option<&str>,
+) -> anyhow::Result<Option<ResolvedRepo>> {
+    let selector = selector.filter(|s| !s.is_empty());
+    if workspace_id.starts_with("cust_") {
+        if !matches!(customizations::get_customization(workspace_id), Ok(Some(_))) {
+            return Ok(None);
+        }
+        if selector.is_some_and(|s| s != "primary") {
+            return Ok(None);
+        }
+        let src = node_path::resolve(&[&customizations::customization_src_dir(workspace_id)]);
+        let repo = git::get_repo_root(&src).await.map(|top| WorkspaceRepo {
+            id: "primary".into(),
+            label: node_path::basename(&top),
+            source: RepoSource::Primary,
+            abs_path: node_path::resolve(&[&top]),
+        });
+        return Ok(Some(ResolvedRepo { ws: None, repo }));
+    }
+    let Some(ws) = workspaces::get_raw(workspace_id)? else {
+        return Ok(None);
+    };
+    let Some(selector) = selector else {
+        let repo = list_workspace_repos(&ws).await?.into_iter().next();
+        return Ok(Some(ResolvedRepo { ws: Some(ws), repo }));
+    };
+    Ok(resolve_repo_by_id(&ws, selector)
+        .await?
+        .map(|repo| ResolvedRepo {
+            ws: Some(ws),
+            repo: Some(repo),
+        }))
 }
 
 #[cfg(test)]
@@ -507,5 +647,185 @@ mod repos_tests {
         assert_eq!(repos[1].id, "nested:1");
         assert_eq!(repos[1].label, "beta");
         assert_eq!(repos[1].source, RepoSource::Nested);
+    }
+
+    /// `listWorkspaceRepos` and the per-id lookup agree on every listed id
+    /// (the TS unit spec's `expectListAndPerIdAgree`).
+    async fn list_and_per_id_agree(ws: &Value) -> Vec<WorkspaceRepo> {
+        let repos = list_workspace_repos(ws).await.unwrap();
+        for r in &repos {
+            let got = resolve_repo_by_id(ws, &r.id).await.unwrap();
+            assert_eq!(
+                got.map(|g| g.abs_path),
+                Some(r.abs_path.clone()),
+                "{}",
+                r.id
+            );
+        }
+        repos
+    }
+
+    async fn resolves(ws: &Value, id: &str) -> Option<WorkspaceRepo> {
+        resolve_repo_by_id(ws, id).await.unwrap()
+    }
+
+    #[test]
+    fn nested_index_is_the_nested_id_pattern_under_the_cap() {
+        assert_eq!(nested_index("nested:0"), Some(0));
+        assert_eq!(nested_index("nested:7"), Some(7));
+        assert_eq!(nested_index("nested:19"), Some(19));
+        for bad in [
+            "nested:20",
+            "nested:99999999999999999999999999",
+            "nested:01",
+            "nested:00",
+            "nested:1e0",
+            "nested:-1",
+            "nested:+1",
+            "nested:",
+            "nested:1 ",
+            "nested:1\n",
+            "nested: 1",
+            "nested:\u{0661}",
+            " nested:1",
+            "Nested:1",
+            "nested",
+            "root:0",
+            "primary",
+        ] {
+            assert_eq!(nested_index(bad), None, "{bad:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn per_id_primary_and_root_match_the_list() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let proj = home.join("proj");
+        let plain = home.join("plain");
+        let a = home.join("lib-a");
+        let b = home.join("lib-b");
+        git_init(&proj);
+        git_init(&a);
+        git_init(&b);
+        std::fs::create_dir_all(&plain).unwrap();
+        let ws = json!({
+            "rootPath": proj.to_str().unwrap(),
+            // A non-repo root between repo roots keeps its index slot.
+            "defaults": {"additionalDirectories": [
+                a.to_str().unwrap(), plain.to_str().unwrap(), b.to_str().unwrap(),
+            ]},
+        });
+        let repos = list_and_per_id_agree(&ws).await;
+        let ids: Vec<&str> = repos.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["primary", "root:0", "root:2"]);
+
+        let p = resolves(&ws, "primary").await.unwrap();
+        assert_eq!((p.id.as_str(), p.source), ("primary", RepoSource::Primary));
+        assert_eq!(p.abs_path, proj.to_str().unwrap());
+        let r2 = resolves(&ws, "root:2").await.unwrap();
+        assert_eq!(
+            (r2.id.as_str(), r2.source),
+            ("root:2", RepoSource::Workspace)
+        );
+        assert_eq!(
+            (r2.label.as_str(), r2.abs_path.as_str()),
+            ("lib-b", b.to_str().unwrap())
+        );
+
+        // The non-repo root, a missing index, nested ids (the primary IS a
+        // repo) and anything that isn't a server-built id are unknown.
+        for bad in [
+            "root:1",
+            "root:9",
+            "root:",
+            "root:02",
+            "nested:0",
+            "extra:0",
+            "Primary",
+            "../lib-a",
+            a.to_str().unwrap(),
+        ] {
+            assert_eq!(resolves(&ws, bad).await, None, "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn per_id_root_folded_into_the_primary_still_resolves() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = tmp.path().canonicalize().unwrap().join("proj");
+        let inside = proj.join("packages/core");
+        git_init(&proj);
+        std::fs::create_dir_all(&inside).unwrap();
+        let ws = json!({
+            "rootPath": proj.to_str().unwrap(),
+            "defaults": {"additionalDirectories": [inside.to_str().unwrap()]},
+        });
+        let repos = list_and_per_id_agree(&ws).await;
+        assert_eq!(repos.len(), 1);
+        let r0 = resolves(&ws, "root:0").await.unwrap();
+        assert_eq!(
+            (r0.id.as_str(), r0.source),
+            ("root:0", RepoSource::Workspace)
+        );
+        assert_eq!(r0.abs_path, proj.to_str().unwrap());
+    }
+
+    #[tokio::test]
+    async fn per_id_nested_skips_a_broken_git_and_matches_the_list() {
+        let tmp = tempfile::tempdir().unwrap();
+        let parent = tmp.path().canonicalize().unwrap().join("projects");
+        git_init(&parent.join("a-api"));
+        // A `.git` file that points nowhere: probed, but rev-parse rejects
+        // it, so it takes no index in either the list or the lookup.
+        std::fs::create_dir_all(parent.join("b-broken")).unwrap();
+        std::fs::write(parent.join("b-broken/.git"), "gitdir: /nonexistent\n").unwrap();
+        git_init(&parent.join("c-web"));
+        git_init(&parent.join("d-docs"));
+        let ws = json!({"rootPath": parent.to_str().unwrap()});
+        let repos = list_and_per_id_agree(&ws).await;
+        let ids: Vec<(&str, &str)> = repos
+            .iter()
+            .map(|r| (r.id.as_str(), r.label.as_str()))
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                ("nested:0", "a-api"),
+                ("nested:1", "c-web"),
+                ("nested:2", "d-docs")
+            ]
+        );
+        let n1 = resolves(&ws, "nested:1").await.unwrap();
+        assert_eq!(
+            (n1.label.as_str(), n1.source),
+            ("c-web", RepoSource::Nested)
+        );
+        assert_eq!(n1.abs_path, parent.join("c-web").to_str().unwrap());
+
+        // `primary` isn't a repo here; out-of-range and non-canonical ids miss.
+        for bad in [
+            "primary",
+            "nested:3",
+            "nested:01",
+            "nested:1e0",
+            "nested:-1",
+            "nested:",
+            "root:",
+            "root:0",
+            "extra:0",
+            "../a-api",
+            "a-api",
+        ] {
+            assert_eq!(resolves(&ws, bad).await, None, "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn per_id_with_a_non_string_root_path_throws() {
+        let ws = json!({"rootPath": 3});
+        for id in ["primary", "root:0", "nested:0", "bogus"] {
+            assert!(resolve_repo_by_id(&ws, id).await.is_err(), "{id}");
+        }
     }
 }
