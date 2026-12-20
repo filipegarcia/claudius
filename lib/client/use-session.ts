@@ -1,6 +1,7 @@
 "use client";
 
 import { nonExecutionKindOf, USER_REJECTED_KIND } from "@/lib/shared/user-rejected-stamp";
+import type { WebFetchStatus } from "@/lib/shared/web-fetch-outcome";
 import { evictSupersededFromRecord, evictSupersededMessages, supersededUuidsOf } from "@/lib/client/evict-superseded";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sessionStartConnectionLost, sessionStartHttpError } from "@/lib/shared/session-start-error";
@@ -15,7 +16,8 @@ import {
 } from "@/lib/client/boot-guard";
 import { usePathname } from "next/navigation";
 import { navIntentSeq } from "./nav-intent";
-import type { PermissionMode } from "@anthropic-ai/claude-agent-sdk";
+import { openTabsUrl, type ChatContextRef } from "./open-tabs-scope";
+import type { PermissionMode, SDKStartupFailureReason } from "@anthropic-ai/claude-agent-sdk";
 import type {
   AuthFailedNudgeEvent,
   CreateSessionRequest,
@@ -31,6 +33,7 @@ import type {
   PlanDecision,
   ServerEvent,
   SessionReadyEvent,
+  TaskEndReason,
   TaskResourceLink,
   TaskSnapshotEntry,
   TokenExpiringNudgeEvent,
@@ -38,9 +41,17 @@ import type {
 import type { Tip } from "@/lib/shared/tips";
 import type { ApiRetryState } from "@/lib/client/api-retry";
 import { costFromTokens } from "@/lib/shared/cost-pricing";
-import { readCronNextFireAt, readEndedLoopWakeup } from "@/lib/shared/session-loops";
+import { promptCacheTouchAt, promptCacheTtlFromUsage, type PromptCacheTtl } from "@/lib/shared/prompt-cache";
+import {
+  isForkedCopy,
+  readCronMaxAgeMs,
+  readCronNextFireAt,
+  readCronRecurring,
+  readEndedLoopWakeup,
+} from "@/lib/shared/session-loops";
 import {
   OPUS48_FAST_DEPRECATION_KEY,
+  effectiveFastMode,
   isFastModeCreditsRejectedNotice,
   notificationColor,
   opus48FastDeprecationText,
@@ -53,7 +64,12 @@ import { hookEventGetsDurablePill } from "@/lib/shared/hook-events";
 import { commandNamesFromChanged } from "@/lib/shared/slash-commands";
 import { clearPendingMessages } from "./clear-pending";
 import { ADVISOR_ACTIVE_SENTINEL, prettyModelName } from "@/lib/shared/advisor";
-import { matchesUsageLimitPrefix, modelRequiringCreditsFromText } from "@/lib/shared/rate-limit-prefixes";
+import {
+  isCreditsExhaustedText,
+  isSyntheticApiMessage,
+  matchesUsageLimitPrefix,
+  modelRequiringCreditsFromText,
+} from "@/lib/shared/rate-limit-prefixes";
 import {
   isCompactSummaryContent,
   isImageResizeNoteContent,
@@ -64,11 +80,15 @@ import {
   isSyntheticTaskNotification,
   parseSyntheticCliWrapper,
 } from "./sdk-message-filters";
+import { taskNotificationNotice } from "./task-notification-notice";
+import type { SpinnerVerbs } from "@/lib/shared/spinner-verbs";
 import { splitLeadingSystemReminders, stripGoalReminder } from "@/lib/shared/user-prompt";
+import { stripPastedContentTags } from "@/lib/shared/large-paste";
 import { parseWorkflowMeta } from "@/lib/shared/workflow-meta";
 import { dropPrompt, enqueuePrompt, mergeServerPrompts } from "./prompt-queue";
 import { parseTaskListResult } from "@/lib/shared/parse-tasklist-result";
 import { newTabId } from "@/lib/client/tab-id";
+import { addCwdMarker, type CwdMarker } from "@/lib/client/link-cwd";
 import {
   dropProvisionalForToolUse,
   findToolUseBlock,
@@ -105,6 +125,9 @@ import type {
   ToolProgressInfo,
 } from "./types";
 import { appendCoalescedSystemEntry } from "./system-entries";
+import { describeAutoCompactFailure, isAutoCompactFailure } from "@/lib/shared/compaction-stall";
+import { readSearchFound, type SearchFound } from "@/lib/shared/search-found";
+import { objectTodoItems } from "@/lib/shared/todo-snapshot";
 import { trailingBubbleUuid } from "@/lib/shared/forkable-uuid";
 import {
   NO_EFFORT_WAIT,
@@ -120,6 +143,9 @@ import {
   streamRecoveryDelayMs,
 } from "./stream-recovery";
 import { stripSubagentHandBackFrame } from "@/lib/shared/subagent-handback";
+import { isSessionUrlPath } from "@/lib/shared/chat-window-path";
+import { coerceToolInput } from "@/lib/shared/tool-input";
+import { outgoingPromptText } from "@/lib/shared/outgoing-prompt-text";
 
 type SDKContentBlock =
   | { type: "text"; text: string }
@@ -244,6 +270,19 @@ export function isRateLimitHitText(blocks: DisplayBlock[]): boolean {
 }
 
 /**
+ * CC 2.1.332 — "Fixed replies that start with phrases like "You've used" or
+ * "You've hit your" showing as a red usage limit error". The rate-limit panel
+ * is for the engine's synthetic API-error message only: `error: "rate_limit"`
+ * live, else the limit prose on a message `isSyntheticApiMessage` accepts
+ * (`message.model: "<synthetic>"` survives replay and pagination). Used by the
+ * live/replay `applyEvent` branch and `synthesizeOlder`. Exported for testing.
+ */
+export function isRateLimitHitMessage(msg: unknown, blocks: DisplayBlock[]): boolean {
+  if ((msg as { error?: unknown } | null)?.error === "rate_limit") return true;
+  return isSyntheticApiMessage(msg) && isRateLimitHitText(blocks);
+}
+
+/**
  * Best-effort map the CLI's prose limit label onto the SDK's `rateLimitType`
  * so the inline hit panel can show a meaningful tier headline on the replay
  * path (where the structured payload is gone). Returns undefined when the
@@ -321,7 +360,22 @@ export const STARTUP_FAILURE_REASON_LABELS: Record<string, string> = {
   // SDK 0.3.327 — as managed_settings_not_delivered, for `--initialize-fields` and the settings / disallowedTools it names.
   initialize_fields_not_delivered:
     "the settings or disallowed-tools fields the session process was told to read from its initialize request could not be delivered — restart the session",
-};
+  // SDK 0.3.331 — managed `disableSideloadFlags` refused a launch that names its own plugins, agents or MCP servers.
+  sideload_flags_disabled:
+    "your organization's managed settings (disableSideloadFlags) don't allow this session to load its own plugins, agents or MCP servers — remove them or ask your administrator",
+  // SDK 0.3.334 — the updated Consumer Terms wait for an answer; the start ends instead of prompting.
+  consumer_terms_review_in_terminal:
+    "the updated Consumer Terms need to be reviewed in a terminal — run Claude Code there once to review them, then restart the session",
+  consumer_terms_accept_on_web:
+    "the updated Consumer Terms need to be accepted on the web — accept them at claude.ai, then restart the session",
+  // SDK 0.3.334 — `--resume` found no conversation to load.
+  resume_target_not_found: "the conversation to resume could not be found — it may have been deleted or belong to another project",
+  // SDK 0.3.336 — the organization sign-in ended and Claude Code removed it; this start must load that organization's managed settings.
+  org_signin_ended:
+    "your organization sign-in has ended — sign in again, then restart the session",
+  // `satisfies` makes a reason the SDK adds (or renames) a type error here, so an
+  // SDK bump can't leave the banner showing a raw reason code.
+} satisfies Record<SDKStartupFailureReason, string>;
 
 /**
  * Detect the Opus-4 high-demand banner the Anthropic backend emits as
@@ -433,6 +487,17 @@ export function rateLimitHitFromBlocks(
     if (subscriptionType) hit.subscriptionType = subscriptionType;
     return hit;
   }
+  // CC 2.1.328 — "Fixed the error shown when usage credits run out
+  // mid-response, which named a rate limit". "You're out of usage credits…"
+  // is not a plan window either: no tier or countdown from an earlier
+  // rate_limit_event (the prose already prints any reset), just the
+  // buy-credits / ask-your-admin next step.
+  if (isCreditsExhaustedText(text)) {
+    const hit: NonNullable<DisplayMessage["rateLimitHit"]> = { creditsExhausted: true };
+    if (typeof last?.canUserPurchaseCredits === "boolean") hit.canUserPurchaseCredits = last.canUserPurchaseCredits;
+    if (subscriptionType) hit.subscriptionType = subscriptionType;
+    return hit;
+  }
   const rateLimitType = last?.rateLimitType ?? rateLimitTypeFromText(text);
   const hit: NonNullable<DisplayMessage["rateLimitHit"]> = {};
   if (rateLimitType) hit.rateLimitType = rateLimitType;
@@ -469,8 +534,10 @@ export function rateLimitHitFromBlocks(
  * we want to keep the row instead of dropping it.
  */
 function coerceTodos(raw: unknown[]): AgentTodo[] {
-  return raw.map((t, i) => {
-    const o = (t as Record<string, unknown>) ?? {};
+  // CC 2.1.336 — non-object items (`todos: [null, …]`) are dropped, as the
+  // server's snapshot drops them, so the live list and a reload agree on the
+  // rows and their index-based ids.
+  return objectTodoItems(raw).map((o, i) => {
     const content =
       typeof o.content === "string"
         ? o.content
@@ -503,7 +570,9 @@ function blocksFromSDKContent(content: unknown): DisplayBlock[] {
       // replayed/completed block: its `result` is attached immediately
       // after by the caller, so `startedAt` never drives a visible elapsed
       // reading once `!result` is false.
-      out.push({ kind: "tool_use", id: tu.id, name: tu.name, input: tu.input ?? {}, startedAt: Date.now() });
+      // CC 2.1.334 — a non-object input (string, array, null) is coerced
+      // for rendering; see coerceToolInput.
+      out.push({ kind: "tool_use", id: tu.id, name: tu.name, input: coerceToolInput(tu.input), startedAt: Date.now() });
     }
   }
   return out;
@@ -541,8 +610,11 @@ export function buildSubagentMessages(
     } else if (m.type === "user") {
       const uuid = m.uuid ?? crypto.randomUUID();
       if (seenUserUuids.has(uuid)) continue;
-      let text = "";
       const content = m.message?.content;
+      // Same filter as the live subagent branch: a background task's
+      // <task-notification> wake-up isn't a prompt to show in the trail.
+      if (isSyntheticTaskNotification(content)) continue;
+      let text = "";
       if (typeof content === "string") text = content;
       else if (Array.isArray(content)) {
         for (const c of content as Array<{ type?: string; text?: string }>) {
@@ -613,7 +685,7 @@ export function extractUserContent(content: unknown): {
   if (typeof content === "string") {
     const goalStripped = stripGoalReminder(content);
     const { reminders, rest } = splitLeadingSystemReminders(goalStripped);
-    return { text: rest, images: [], reminderBodies: reminders };
+    return { text: stripPastedContentTags(rest), images: [], reminderBodies: reminders };
   }
   if (!Array.isArray(content)) return { text: "", images: [], reminderBodies: [] };
   let text = "";
@@ -624,7 +696,11 @@ export function extractUserContent(content: unknown): {
     const type = (raw as { type?: unknown }).type;
     if (type === "text") {
       const t = (raw as { text?: unknown }).text;
-      if (typeof t === "string") text += t;
+      // CC 2.1.334 parity — "Fixed raw <pasted_content> tags showing in
+      // prompts after forking or rewinding a session". The JSONL keeps the
+      // CLI's wrapper around each large paste; strip it per text block (as
+      // the CLI does) so the wrapper's newlines never eat into a neighbour.
+      if (typeof t === "string") text += stripPastedContentTags(t);
     } else if (type === "image") {
       const src = (raw as { source?: unknown }).source as
         | { type?: unknown; media_type?: unknown; data?: unknown }
@@ -831,6 +907,8 @@ export function extractToolResult(
   detached?: boolean;
   notRun?: boolean;
   rejected?: boolean;
+  fetchStatus?: WebFetchStatus;
+  found?: SearchFound;
 } | null {
   if (!Array.isArray(content)) return null;
   for (const raw of content as SDKContentBlock[]) {
@@ -845,6 +923,14 @@ export function extractToolResult(
       const tur = toolUseResult && typeof toolUseResult === "object" ? (toolUseResult as Record<string, unknown>) : null;
       const staged = tur?.staged === true;
       const detached = tur?.detachedToolCall === true;
+      // CC 2.1.332 — WebFetch's HTTP status (`WebFetchOutput.code`/`codeText`).
+      const fetchStatus =
+        typeof tur?.code === "number" && typeof tur.codeText === "string"
+          ? { code: tur.code, codeText: tur.codeText }
+          : undefined;
+      // CC 2.1.336 — Grep/Glob's found files and counts (`GlobOutput` /
+      // `GrepOutput`), for the links and count on their row.
+      const found = tr.is_error === true ? undefined : readSearchFound(tur);
       const kind = tr.is_error === true ? notRunKind(toolResultMeta, tr.tool_use_id) : null;
       return {
         tool_use_id: tr.tool_use_id,
@@ -852,6 +938,8 @@ export function extractToolResult(
         isError: tr.is_error,
         ...(staged ? { staged } : {}),
         ...(detached ? { detached } : {}),
+        ...(fetchStatus ? { fetchStatus } : {}),
+        ...(found ? { found } : {}),
         ...(kind ? { notRun: true } : {}),
         ...(kind === USER_REJECTED_KIND ? { rejected: true } : {}),
       };
@@ -1038,15 +1126,54 @@ function withPagesLoaded(committed: DisplayMessage[], loaded: DisplayMessage[]):
   return sortMessagesByChronology([...loaded.filter((m) => !seen.has(m.uuid)), ...committed]);
 }
 
-export function useSession(opts?: { defaultCwd?: string | null }): ChatState & ChatActions {
+export function useSession(opts?: {
+  defaultCwd?: string | null;
+  /**
+   * Split-view pane mode. The instance boots straight into `sessionId` (a
+   * fresh session when null) instead of reading `?session=` / the persisted
+   * active tab, never writes the URL, and never broadcasts
+   * `claudius:session-bound` — the URL and the notification "foreground
+   * session" stay owned by the window's main chat. Read once at mount: a
+   * hook instance is either a pane or not for its whole life.
+   */
+  pane?: { sessionId: string | null } | null;
+  /**
+   * With no `?session=` in the URL, resume the strip's last-active tab
+   * (default) rather than starting fresh. The detached chat window turns this
+   * off: resuming the main window's active tab there would put one session in
+   * two windows.
+   */
+  restoreLastActive?: boolean;
+  /**
+   * The workspace / customization this chat belongs to (from its URL). Scopes
+   * the boot's last-active-tab lookup, and gives a fresh workspace session its
+   * cwd, instead of trusting the shared active-context cookie — which another
+   * window, a workspace switch or a prefetched link can point elsewhere.
+   */
+  context?: ChatContextRef | null;
+}): ChatState & ChatActions {
   // The cwd to use when creating a *fresh* session (no resume). Workspaces
-  // leave this null and let the server resolve cwd from the active-workspace
-  // cookie; customizations pass their mirror src dir so a brand-new chat lands
+  // leave this null and send their `context` workspace id instead (the server
+  // resolves the cwd from it, not from the shared cookie); customizations
+  // pass their mirror src dir so a brand-new chat lands
   // in the right place even on a direct deeplink (no cookie dependency). Held
   // in a ref so the create callbacks always read the latest without being
   // re-created on every prop change.
   const defaultCwdRef = useRef<string | null>(opts?.defaultCwd ?? null);
   defaultCwdRef.current = opts?.defaultCwd ?? null;
+  // The chat's own context (see `context`), read by the boot effect and
+  // `createSession`. Seeded at mount; kept current by the effect below (the
+  // option is a fresh object each render, so sync on its fields).
+  const contextRef = useRef<ChatContextRef | null>(opts?.context ?? null);
+  const contextKind = opts?.context?.kind ?? null;
+  const contextId = opts?.context?.id ?? null;
+  useEffect(() => {
+    contextRef.current = contextKind && contextId ? { kind: contextKind, id: contextId } : null;
+  }, [contextKind, contextId]);
+  // Frozen at mount (lazy useState) — see the `pane` option doc above.
+  const [paneBoot] = useState(() => (opts?.pane ? { sessionId: opts.pane.sessionId } : null));
+  const isPane = paneBoot !== null;
+  const [restoreLastActive] = useState(() => opts?.restoreLastActive ?? true);
   const [sessionId, setSessionId] = useState<string | null>(null);
   // Stable per-mount tab identifier. Uses the same lazy-useState trick as
   // `useTabClaim` so it's generated once and never changes across re-renders.
@@ -1081,6 +1208,22 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
   // no-op instead of resetting the clock mid-turn.
   const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null);
   const [lastTurnCompletedAt, setLastTurnCompletedAt] = useState<number | null>(null);
+  // CC 2.1.347 — the 5m/1h bucket the last main-thread cache write landed in
+  // (from `usage.cache_creation`), for the status line's "cache Nm" chip. Only
+  // moved by a call that actually wrote to cache, so a pure cache hit keeps the
+  // last known value; subagent calls are ignored (they run on
+  // `subagentPromptCacheTtl`, not the main conversation's TTL).
+  const [observedPromptCacheTtl, setObservedPromptCacheTtl] = useState<PromptCacheTtl | null>(null);
+  // CC 2.1.347 — epoch ms the last real (non-`<synthetic>`) main-thread API
+  // call read from or wrote to the prompt cache, taken from its stream start.
+  // The chip counts down from here rather than from the newest message: a
+  // turn that fails before reaching the model still adds bubbles but leaves
+  // the cache untouched. Cleared on compaction / conversation reset, since the
+  // next request runs on a new prefix and won't hit the old one.
+  const [promptCacheTouchedAt, setPromptCacheTouchedAt] = useState<number | null>(null);
+  // Main-thread `message_start` time per Anthropic message id, consumed by the
+  // terminal assistant event to stamp `promptCacheTouchedAt`.
+  const promptCacheStreamStartRef = useRef<Map<string, number>>(new Map());
   // tabId of whichever client currently holds the write lock for this session.
   // Null means no holder is registered (no live subscriber sent a tabId yet).
   // readOnly is derived: holderId !== null && holderId !== myTabId.
@@ -1102,6 +1245,14 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
   const [pendingAsks, setPendingAsks] = useState<AskUserQuestionEvent[]>([]);
   const [pendingElicitations, setPendingElicitations] = useState<McpElicitationRequestEvent[]>([]);
   const pendingPermission = pendingPermissions[0] ?? null;
+  // CC 2.1.347 — a non-blocking ask (an action auto mode blocked, offered
+  // after the turn ended) docks above the composer while Claude carries on,
+  // so it can't be the modal's head: a blocking ask raised behind it would
+  // otherwise sit unseen and stall the turn. Split the queue by kind; each
+  // half keeps its FIFO order.
+  const blockingPermissions = useMemo(() => pendingPermissions.filter((p) => !p.nonBlocking), [pendingPermissions]);
+  const pendingBlockingPermission = blockingPermissions[0] ?? null;
+  const pendingNonBlockingPermission = pendingPermissions.find((p) => p.nonBlocking) ?? null;
   const pendingAsk = pendingAsks[0] ?? null;
   const pendingElicitation = pendingElicitations[0] ?? null;
   // Ids of prompts this tab has seen leave (answered here, or
@@ -1143,6 +1294,8 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
   // emits the catalog on subscribe; the renderer falls back to its built-in
   // defaults in the meantime.
   const [tips, setTips] = useState<Tip[]>([]);
+  // CC 2.1.332 — the `spinnerVerbs` setting, carried on the same `tips` frame.
+  const [spinnerVerbs, setSpinnerVerbs] = useState<SpinnerVerbs | null>(null);
   // "Where were we?" recap banner state. Driven by `session_recap` /
   // `session_recap_error` SSE events; cleared on the next user send.
   // Live-only on the wire: the server skips replay so a stale recap never
@@ -1184,6 +1337,9 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
   // the agent moves back to the root this becomes === cwd and the badge
   // self-clears (so there's no separate "exit" reset to forget).
   const [agentCwd, setAgentCwd] = useState<string | null>(null);
+  // CC 2.1.337 — where in the transcript Claude changed folder, so each reply's
+  // relative file links resolve against the folder it was written in.
+  const [cwdMarkers, setCwdMarkers] = useState<CwdMarker[]>([]);
   const [usage, setUsage] = useState<SessionUsage | null>(null);
   const [planUsage, setPlanUsage] = useState<PlanRateLimits | null>(null);
   // CC 2.1.284 — last-known subscription tier, mirrored in a ref so the
@@ -1496,11 +1652,11 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     // brand-new session because `?session=` was absent. Regression
     // reported by the user ("the current chat now doesn't have the
     // session id in the url, I wanted this").
-    const isChatRoot =
-      pathname === "/" ||
-      /^\/wks_[a-f0-9]+\/?$/.test(pathname ?? "") ||
-      /^\/customize\/cust_[a-f0-9]+\/chat\/?$/.test(pathname ?? "");
-    if (!isChatRoot) return;
+    // A split-view pane never touches the URL — `?session=` names the
+    // window's main chat. (The detached chat window is NOT a pane: its path
+    // is in `isSessionUrlPath` and it reflects its session like the main chat.)
+    if (isPane) return;
+    if (!isSessionUrlPath(pathname)) return;
     if (!sessionId) return;
     // Defer the write so it lands AFTER any in-flight Next.js navigation
     // has had a chance to commit. usePathname returns the *committed*
@@ -1572,11 +1728,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       // `/<wks>/git` etc.), in which case appending `?session=` to the new
       // path would clobber it.
       const livePath = window.location.pathname;
-      const stillOnChatRoot =
-        livePath === "/" ||
-        /^\/wks_[a-f0-9]+\/?$/.test(livePath) ||
-        /^\/customize\/cust_[a-f0-9]+\/chat\/?$/.test(livePath);
-      if (!stillOnChatRoot) return;
+      if (!isSessionUrlPath(livePath)) return;
       try {
         const url = new URL(window.location.href);
         if (
@@ -1597,7 +1749,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       document.removeEventListener("click", onAnchorClick, true);
       nav?.removeEventListener?.("navigate", onNav);
     };
-  }, [sessionId, pathname]);
+  }, [sessionId, pathname, isPane]);
 
   const [permissionMode, setPermissionModeState] = useState<PermissionMode>("default");
   const [model, setModelState] = useState<string | null>(null);
@@ -1654,6 +1806,10 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
   // runtime status (off/cooldown/on); this is just the last toggle the user
   // made through the picker.
   const [fastMode, setFastEnabled] = useState<boolean>(false);
+  // CC 2.1.341 — true from a toggle until the engine next reports
+  // `fast_mode_state`; until then the badge shows the click, after that the
+  // engine's state (`effectiveFastMode`).
+  const [fastAwaitingEngine, setFastAwaitingEngine] = useState<boolean>(false);
   // Advisor model the SDK escalates to mid-turn. Same optimistic-mirror
   // pattern as `effort` / `ultracode` / `fastMode`: the SDK doesn't emit a
   // dedicated change event for this either, so the picker's pick is the
@@ -1887,6 +2043,9 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     pendingRef.current = false;
     setTurnStartedAt(null);
     setLastTurnCompletedAt(null);
+    setObservedPromptCacheTtl(null);
+    setPromptCacheTouchedAt(null);
+    promptCacheStreamStartRef.current.clear();
     setMessages([]);
     setSystemEntries([]);
     setToolProgress({});
@@ -1905,6 +2064,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     setOpusOverloadNudge(null);
     setApiRetry(null);
     setTips([]);
+    setSpinnerVerbs(null);
     // Reset recap state to idle on session switch — a recap belongs to the
     // session it was generated against, not the next one.
     setSessionRecap({
@@ -1923,6 +2083,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     setSkills([]);
     setCwd(null);
     setAgentCwd(null);
+    setCwdMarkers([]);
     setUsage(null);
     setPlanUsage(null);
     countedUsageRef.current = new Set();
@@ -1965,6 +2126,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     updateEffortWait(NO_EFFORT_WAIT);
     setUltracodeState(false);
     setFastEnabled(false);
+    setFastAwaitingEngine(false);
     setAdvisorModelState(null);
     scratchRef.current.clear();
     scopeMessageIdRef.current = new Map();
@@ -2402,6 +2564,13 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
         else setPendingElicitations((prev) => dropPrompt(prev, ev.requestId));
         return;
       }
+      if (ev.type === "loop_wakeups_cancelled") {
+        // CC 2.1.346 — a user Stop ended the self-paced `/loop`'s pending
+        // wake-up. Same marking as a `ScheduleWakeup { stop: true }`; the
+        // `at` bound keeps a replay from ending a newer wake-up.
+        setScheduledLoops((prev) => markWakeupsStopped(prev, ev.at));
+        return;
+      }
       if (ev.type === "feedback_survey") {
         setFeedbackSurvey(ev);
         return;
@@ -2463,6 +2632,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       }
       if (ev.type === "tips") {
         setTips(ev.tips);
+        setSpinnerVerbs(ev.spinnerVerbs ?? null);
         return;
       }
       if (ev.type === "queue:updated") {
@@ -2478,6 +2648,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
           ...(q.slash ? { slash: true } : {}),
           ...(q.fromSuggestion ? { fromSuggestion: true } : {}),
           ...(q.fromGoal ? { fromGoal: true } : {}),
+          ...(q.heldByStop ? { heldByStop: true } : {}),
         }));
         writeQueueLocal(next);
         // Sends parked in the SDK's own command queue (asap mode /
@@ -2628,6 +2799,9 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
         // isn't a Claudius-initiated action worth interrupting the chat for.
         // CC 2.1.218 parity: announce a fast-mode capability change caused by
         // this switch (see `fastModeNowSupported`'s doc in lib/shared/events.ts).
+        // CC 2.1.341 — the new model can't run fast mode, so it is off: drop
+        // the toggle's "on" now instead of showing it until the next result.
+        if (ev.fastModeNowSupported === false) setFastEnabled(false);
         if (ev.fastModeNowSupported !== undefined && ev.model) {
           setFastModeNotice({
             uuid: crypto.randomUUID(),
@@ -2880,6 +3054,12 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
         // this event fires with `cwd === root`, the stored value equals the
         // root, and the badge self-clears.
         setAgentCwd(ev.cwd);
+        // CC 2.1.337 — only Claude's own `cd`, in transcript order, moves the
+        // base for file links in the replies that follow it.
+        if (ev.source === "cd") {
+          const marker = { afterUuid: lastAssistantUuidRef.current || null, cwd: ev.cwd };
+          setCwdMarkers((prev) => addCwdMarker(prev, marker));
+        }
         return;
       }
       if (ev.type === "replay_done") {
@@ -2944,6 +3124,10 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
             output_tokens?: number;
             cache_read_input_tokens?: number;
             cache_creation_input_tokens?: number;
+            cache_creation?: {
+              ephemeral_5m_input_tokens?: number;
+              ephemeral_1h_input_tokens?: number;
+            } | null;
           };
         };
         const sdkUuid = msg.uuid;
@@ -3052,6 +3236,21 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
           // Don't override the main lastAssistantUuid — deltas anchor to top-level.
           return;
         }
+        // CC 2.1.347 — main-thread only (after the subagent return above):
+        // remember which TTL bucket this call's cache write used.
+        const cacheTtl = promptCacheTtlFromUsage(beta.usage);
+        if (cacheTtl) setObservedPromptCacheTtl(cacheTtl);
+        // …and when it last touched the cache (real calls with a cache read or
+        // write only; stream-start time preferred over this envelope's).
+        const cacheTouchAt = promptCacheTouchAt({
+          model: (beta as { model?: string }).model,
+          usage: beta.usage,
+          streamStartAt: promptCacheStreamStartRef.current.get(messageId),
+          at: ev.at,
+        });
+        if (cacheTouchAt !== null) {
+          setPromptCacheTouchedAt((prev) => (prev !== null && prev >= cacheTouchAt ? prev : cacheTouchAt));
+        }
         // Hard rate-limit hit. The SDK reports the *wall* as an assistant
         // message ("You've hit your session limit · resets …") rather than a
         // structured `rate_limit_event`, so the rich `RateLimitPill` never
@@ -3068,7 +3267,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
         // `synthesizeOlder` pagination — and only the message reaches them all.
         const assistantError = (msg as { error?: string }).error;
         const rateLimitHit =
-          assistantError === "rate_limit" || isRateLimitHitText(blocks)
+          isRateLimitHitMessage(msg, blocks)
             ? rateLimitHitFromBlocks(
                 blocks,
                 lastRateLimitInfoRef.current,
@@ -3313,8 +3512,12 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
                   humanSchedule: null,
                   delaySeconds: null,
                   prompt,
-                  recurring: inp.recurring === true,
+                  // CronCreateInput.recurring: "true (default)" — omitted means recurring.
+                  recurring: inp.recurring !== false,
                   durable: false,
+                  // CC 2.1.330 — copied from a fork's source session: that
+                  // session's loop, not this one's (see `isForkedCopy`).
+                  ...(isForkedCopy(msg) ? { inherited: true } : {}),
                   // Anchor to when the loop was originally armed (the
                   // SSE event's `at` is the JSONL timestamp on replay,
                   // or the live broadcast time otherwise). Using
@@ -3421,6 +3624,8 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
                 // `trackScheduledLoops` for the matching logic).
                 startedAt: ev.at ?? Date.now(),
                 ...(noop ? { noop: true, noopStreak } : {}),
+                // CC 2.1.330 — a wake-up copied from a fork's source session.
+                ...(isForkedCopy(msg) ? { inherited: true } : {}),
               };
               next[b.id] = entry;
               return next;
@@ -3462,6 +3667,11 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
             updateEffortWait(effortRequestStarted(effortWaitRef.current));
           }
           scopeMessageIdRef.current.set(scopeKey, evt.message.id);
+          // CC 2.1.347 — the cache is refreshed when the request is served, so
+          // remember when the main-thread stream started for the chip.
+          if (subagentParent === null && typeof ev.at === "number") {
+            promptCacheStreamStartRef.current.set(evt.message.id, ev.at);
+          }
           // Initialize a (possibly empty) scratch so subsequent
           // content_block_start events have a slot. No bubble yet — we wait
           // for the first content_block_start so an empty placeholder bubble
@@ -3595,7 +3805,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
             else if (slot.kind === "tool_use") {
               let parsed: Record<string, unknown> = {};
               try {
-                parsed = slot.partialJson ? JSON.parse(slot.partialJson) : {};
+                parsed = slot.partialJson ? coerceToolInput(JSON.parse(slot.partialJson)) : {};
               } catch {
                 parsed = { __partial: slot.partialJson ?? "" };
               }
@@ -3693,6 +3903,8 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
             detached: result.detached,
             notRun: result.notRun,
             rejected: result.rejected,
+            fetchStatus: result.fetchStatus,
+            found: result.found,
           };
           setMessages((prev) =>
             prev.map((m) => ({
@@ -3760,7 +3972,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
               prev,
               result.tool_use_id,
               result.isError,
-              isBackgroundedToolUse(taskToolBlock),
+              isBackgroundedToolUse(taskToolBlock, result.text),
             ),
           );
           // The Workflow tool returns a "started in background, here's the
@@ -3844,7 +4056,9 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
           //
           //   "Scheduled recurring job 1545ddb6 (Every minute). Session-only
           //    (not written to disk, dies when Claude exits). Auto-expires
-          //    after 7 days. Use CronDelete to cancel sooner."
+          //    after 30 days. Use CronDelete to cancel sooner."
+          //
+          // (CC 2.1.330 raised that from 7 days; jobs made before still say 7.)
           //
           // If parsing fails (text shape changes), we leave the pending
           // entry in place keyed by tool_use_id — visible but with a
@@ -3862,13 +4076,20 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
             const humanSchedule = idMatch?.[2] ?? null;
             const durable = !/session[- ]only/i.test(result.text);
             // SDK 0.3.299 — structured CronCreate output carries `nextFireAt`.
-            const nextFireAt = readCronNextFireAt((msg as { tool_use_result?: unknown }).tool_use_result);
+            const toolUseResult = (msg as { tool_use_result?: unknown }).tool_use_result;
+            const nextFireAt = readCronNextFireAt(toolUseResult);
+            // CC 2.1.330 / SDK 0.3.332 — whether it repeats and when a
+            // recurring job ends. Same reads as the server — keep in sync.
+            const recurring = readCronRecurring(toolUseResult, result.text) ?? pending.recurring;
+            const maxAgeMs = recurring ? readCronMaxAgeMs(toolUseResult, result.text) : undefined;
             const promoted: ScheduledLoop = {
               ...pending,
               id: cronId,
               humanSchedule,
               durable,
+              recurring,
               ...(nextFireAt !== undefined ? { nextFireAt } : {}),
+              ...(maxAgeMs !== undefined ? { maxAgeMs } : {}),
             };
             const copy = { ...prev };
             delete copy[result.tool_use_id];
@@ -3913,6 +4134,11 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
         // Subagent user-shaped message (typically the spawning prompt). Route to subagent.
         if (parent && inner) {
           const content = inner.content;
+          // When a subagent's background task finishes, the engine wakes the
+          // subagent with a parented <task-notification> wrapper. Drop it here
+          // like the top-level filter below does — it's model context, not a
+          // prompt, and the trail would otherwise show raw XML.
+          if (isSyntheticTaskNotification(content)) return;
           let text = "";
           if (typeof content === "string") text = content;
           else if (Array.isArray(content)) {
@@ -3967,6 +4193,9 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
           ) {
             const uuid = (msg as { uuid?: string }).uuid ?? crypto.randomUUID();
             const anchor = lastAssistantUuidRef.current;
+            // CC 2.1.347 — on resume this record is the only compaction marker;
+            // the old cached prefix is gone, so drop the chip's timestamp.
+            setPromptCacheTouchedAt(null);
             // The record content IS the full compaction summary — capture it so
             // the divider can expand it on demand (the CLI's ctrl+o view).
             let summaryText = "";
@@ -4004,7 +4233,22 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
           // for the model, not user-authored prose, and rendering them as a
           // user bubble surfaces XML the user didn't write. The matching
           // system `task_notification` event still updates the TaskBlock UI.
-          if (isSyntheticTaskNotification(content)) return;
+          if (isSyntheticTaskNotification(content)) {
+            // CC 2.1.332 — "[VSCode] Fixed the chat showing no notice when a
+            // background command, agent, workflow or monitor finished while
+            // Claude was idle". A finished task's wrapper becomes a pill with
+            // its summary (the bubble itself stays dropped).
+            const notice = taskNotificationNotice(content);
+            if (notice) {
+              const uuid = (msg as { uuid?: string }).uuid ?? crypto.randomUUID();
+              const anchor = lastAssistantUuidRef.current;
+              setSystemEntries((prev) => {
+                if (prev.some((e) => e.uuid === uuid)) return prev;
+                return [...prev, { uuid, afterMessageUuid: anchor, kind: "info", label: notice }];
+              });
+            }
+            return;
+          }
           // Same idea for SDK-handled slash commands replayed from disk: a
           // prior `/compact` lives on in the JSONL as a user message, and
           // re-rendering it as user prose would re-introduce the echo bug on
@@ -4090,7 +4334,9 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
             // CC 2.1.285 — a user message that leads with a quoted CC/IDE tag
             // still has its real text after the wrapper. Render that as a normal
             // user bubble instead of dropping it with the pill.
-            if (cli.trailing) {
+            // CC 2.1.334 — the trailing text can hold a paste wrapper too.
+            const trailing = cli.trailing ? stripPastedContentTags(cli.trailing) : "";
+            if (trailing.trim()) {
               // CC 2.1.295 — display-only id; Rewind maps it back to `uuid`
               // (the JSONL record) via forkableUuid before forking.
               const trailUuid = trailingBubbleUuid(uuid);
@@ -4098,7 +4344,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
                 if (prev.some((m) => m.uuid === trailUuid)) return prev;
                 return [
                   ...prev,
-                  { uuid: trailUuid, role: "user", blocks: [{ kind: "text", text: cli.trailing }] },
+                  { uuid: trailUuid, role: "user", blocks: [{ kind: "text", text: trailing }] },
                 ];
               });
             }
@@ -4228,6 +4474,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
         };
         if (r.fast_mode_state) {
           setFastModeState(r.fast_mode_state);
+          setFastAwaitingEngine(false);
           // Mirror the reason alongside the state on every observation
           // (not just when a reason string is present) — otherwise a
           // recovery to "on", or a later cooldown that happens to omit the
@@ -4368,6 +4615,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
             tool_name: string;
             elapsed_time_seconds: number;
             parent_tool_use_id: string | null;
+            description?: string;
             subagent_type?: string;
             subagent_retry?: {
               agent_id: string;
@@ -4512,12 +4760,37 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
           return;
         }
         if (sysAny.subtype === "status") {
-          const s = sysAny as { status?: string };
+          const s = sysAny as { status?: string; compact_result?: unknown; compact_error?: unknown };
+          // CC 2.1.336 — an automatic compaction that failed gets its own
+          // warning line (the CLI's "Could not compact · try /compact" is
+          // terminal-only). `info` rather than `status`, so compact verbosity
+          // keeps it; repeats fold onto one ×N pill.
+          if (isAutoCompactFailure(s, pendingCompactRef.current)) {
+            setSystemEntries((prev) =>
+              appendCoalescedSystemEntry(prev, {
+                ...baseEntry,
+                kind: "info",
+                infoLevel: "warning",
+                compactFailure: true,
+                label: describeAutoCompactFailure(s.compact_error),
+              }),
+            );
+            return;
+          }
+          // A compaction that then succeeds clears the earlier failure line:
+          // the engine retries, and only a failure it didn't recover from
+          // should stay in the chat.
+          if (s.compact_result === "success") {
+            setSystemEntries((prev) => (prev.some((e) => e.compactFailure) ? prev.filter((e) => !e.compactFailure) : prev));
+          }
+          // A cleared status (`status: null`, e.g. the end of a compaction)
+          // has nothing to say; it used to leave an empty "Status:" pill.
+          if (!s.status) return;
           setSystemEntries((prev) =>
             appendCoalescedSystemEntry(prev, {
               ...baseEntry,
               kind: "status",
-              label: `Status: ${s.status ?? ""}`,
+              label: `Status: ${s.status}`,
             }),
           );
           return;
@@ -4533,9 +4806,13 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
               (sysAny as { compactMetadata?: unknown }).compactMetadata,
           );
           pendingCompactRef.current = false;
+          // CC 2.1.347 — the next request runs on the summary, not the old
+          // cached prefix: stop counting down for it.
+          setPromptCacheTouchedAt(null);
           setSystemEntries((prev) =>
             mergeCompactBoundary(
-              prev,
+              // CC 2.1.336 — a compaction landed: drop any earlier failure line.
+              prev.some((e) => e.compactFailure) ? prev.filter((e) => !e.compactFailure) : prev,
               baseEntry.uuid,
               baseEntry.afterMessageUuid,
               stats ? { compactStats: stats } : {},
@@ -4689,13 +4966,18 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
             summary?: string;
             output_file?: string;
             usage?: { total_tokens?: number; tool_uses?: number; duration_ms?: number };
+            // SDK 0.3.334 — how long a shell task's command ran (shell tasks carry no `usage`).
+            duration_ms?: number;
             ambient?: boolean;
             // SDK 0.3.257 — files an auto-backgrounded MCP tool call returned
             // by reference, joined to this notification via tool_use_id.
             resource_links?: TaskResourceLink[];
-            // SDK 0.3.273 — set only when a worker-process restart orphaned
-            // the task (always alongside status: "stopped").
-            reason?: "worker_restart";
+            // SDK 0.3.273 / 0.3.337 — set only when a resumed process closed
+            // the task (worker-restart orphan, or unfinished at resume).
+            reason?: TaskEndReason;
+            // SDK 0.3.337 — only with reason "unfinished_at_resume" (no
+            // task_started was sent): "local_agent" | "local_workflow".
+            task_type?: string;
           };
           setTasks((prev) => {
             // Authoritative cleanup: a notification can arrive WITHOUT a prior
@@ -4711,6 +4993,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
               description: t.summary ?? "(unknown)",
               status: "completed",
               ambient: t.ambient,
+              taskType: t.task_type,
             };
             return {
               ...cleared,
@@ -4720,7 +5003,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
                 summary: t.summary ?? base.summary,
                 totalTokens: t.usage?.total_tokens ?? base.totalTokens,
                 toolUses: t.usage?.tool_uses ?? base.toolUses,
-                durationMs: t.usage?.duration_ms ?? base.durationMs,
+                durationMs: t.usage?.duration_ms ?? t.duration_ms ?? base.durationMs,
                 // SDK 0.3.247: task_notification carries the authoritative
                 // late/final ambient value — prefer it, but keep whatever
                 // task_started already seeded when this notification omits it.
@@ -4847,6 +5130,9 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
             // SDK 0.3.261: present only when the retry was caused by no
             // response headers arriving within the first-byte timeout.
             no_response?: { waited_ms?: number; retry_wait_ms?: number } | null;
+            // SDK 0.3.348: present only while an unattended retry waits for
+            // the account's usage limit to reset. `resets_at` is unix seconds.
+            usage_limit?: { rate_limit_type?: string; resets_at?: number } | null;
           };
           setApiRetry({
             attempt: typeof rt.attempt === "number" ? rt.attempt : 1,
@@ -4859,6 +5145,13 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
               typeof rt.no_response.waited_ms === "number" &&
               typeof rt.no_response.retry_wait_ms === "number"
                 ? { waitedMs: rt.no_response.waited_ms, retryWaitMs: rt.no_response.retry_wait_ms }
+                : undefined,
+            usageLimit:
+              rt.usage_limit && typeof rt.usage_limit.resets_at === "number"
+                ? {
+                    rateLimitType: rt.usage_limit.rate_limit_type,
+                    resetsAt: rt.usage_limit.resets_at,
+                  }
                 : undefined,
           });
           return;
@@ -4905,16 +5198,22 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
           const { hidden, infoLevel } = classifyInformationalLevel(inf.level, inf.prevent_continuation);
           if (hidden) return;
           if (content) {
-            setSystemEntries((prev) => [
-              ...prev,
-              {
-                ...baseEntry,
-                kind: "info",
-                label: content,
-                detail: inf.prevent_continuation ? "blocked" : undefined,
-                ...(infoLevel ? { infoLevel } : {}),
-              },
-            ]);
+            setSystemEntries((prev) =>
+              // CC 2.1.327 — a stitched reconnect can replay the same message
+              // (e.g. the resume-gap warning); keep one entry per uuid.
+              typeof baseEntry.uuid === "string" && baseEntry.uuid && prev.some((e) => e.uuid === baseEntry.uuid)
+                ? prev
+                : [
+                    ...prev,
+                    {
+                      ...baseEntry,
+                      kind: "info",
+                      label: content,
+                      detail: inf.prevent_continuation ? "blocked" : undefined,
+                      ...(infoLevel ? { infoLevel } : {}),
+                    },
+                  ],
+            );
           }
           return;
         }
@@ -5115,6 +5414,8 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
           timestamp?: string;
         };
         const anchor = lastAssistantUuidRef.current;
+        // CC 2.1.347 — a fresh conversation won't hit the old cached prefix.
+        setPromptCacheTouchedAt(null);
         setSystemEntries((prev) => [
           ...prev,
           {
@@ -5245,7 +5546,11 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       // the committed pathname (via usePathname) which Next.js mutates
       // BEFORE re-rendering — so a navigation away from `/` naturally
       // suppresses the URL write.
-      if (typeof window !== "undefined") {
+      //
+      // A split-view pane skips this: the "foreground session" the
+      // notification layer tracks is the main chat's, and re-pointing it at
+      // the pane would make the main chat's session look backgrounded.
+      if (typeof window !== "undefined" && !isPane) {
         // Next.js's `useSearchParams` doesn't observe `replaceState`, so the
         // workspace-level NotificationsProvider would stall on the previous
         // session id after an in-app tab switch (and notify on / auto-read
@@ -5399,6 +5704,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       resetState,
       armReconnectingBadge,
       clearReconnectingBadge,
+      isPane,
     ],
   );
 
@@ -5516,11 +5822,19 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       setCreateError(null);
       try {
         let res: Response;
+        // A workspace chat names its workspace so the server doesn't fall
+        // back to the shared cookie for the cwd (an explicit cwd still wins,
+        // and a resume still uses the session's own cwd server-side).
+        const ctx = contextRef.current;
+        const payload: CreateSessionRequest =
+          !opts.cwd && !opts.workspaceId && ctx?.kind === "workspace" && ctx.id
+            ? { ...opts, workspaceId: ctx.id }
+            : opts;
         try {
           res = await fetch("/api/sessions", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(opts),
+            body: JSON.stringify(payload),
           });
         } catch {
           // CC 2.1.302 — say "connection lost", not the browser's raw
@@ -5670,12 +5984,18 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     // that window by skipping the call entirely for a cleaned-up instance;
     // `switchGenRef` alone only protects a *later* race, not this one.
     let cancelled = false;
-    const params = new URLSearchParams(window.location.search);
+    // A split-view pane boots from its prop alone — the URL's params all
+    // belong to the main chat, so it reads an empty query instead.
+    const params = new URLSearchParams(paneBoot ? "" : window.location.search);
     // ?new=1 forces creating a fresh session, even if ?session= is present
     // and even if a last-active tab is persisted. Used by /clear and any
     // explicit "new chat" entry point.
     const forceNew = params.get("new") === "1";
-    let resume: string | undefined = forceNew ? undefined : params.get("session") || undefined;
+    let resume: string | undefined = paneBoot
+      ? (paneBoot.sessionId ?? undefined)
+      : forceNew
+        ? undefined
+        : params.get("session") || undefined;
     const at = forceNew ? undefined : params.get("at") || undefined;
     const seed = params.get("prompt") || undefined;
     if (forceNew && typeof window !== "undefined") {
@@ -5690,12 +6010,19 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       }
     }
     (async () => {
+      // A pane has no lookup to await, so yield once: Strict Mode's synthetic
+      // unmount runs before this continuation and `cancelled` stops the
+      // discarded instance from creating a session nobody will bind (for a
+      // fresh split pane that would leak a whole CLI process).
+      if (paneBoot) await Promise.resolve();
       // Fall back to the last-active tab when no explicit session was
       // requested in the URL — otherwise every page load would spawn a
-      // brand-new session on top of the persisted strip.
-      if (!resume && !forceNew) {
+      // brand-new session on top of the persisted strip. Never for a pane
+      // (it's opened on a specific session or a fresh one) or the detached
+      // chat window (the main window's active tab is already live there).
+      if (!resume && !forceNew && !paneBoot && restoreLastActive) {
         try {
-          const r = await fetch("/api/sessions/open-tabs");
+          const r = await fetch(openTabsUrl(contextRef.current));
           if (r.ok) {
             const data = (await r.json()) as { activeId?: unknown };
             if (typeof data.activeId === "string" && data.activeId) {
@@ -5717,7 +6044,10 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       // retries it on purpose.
       let resumeAt = at;
       let skippedId: string | null = null;
-      if (resume) {
+      // The guard's markers and its "open a fresh session instead" fallback
+      // are about the page boot; a pane opening a tab the user just picked
+      // isn't one.
+      if (resume && !paneBoot) {
         const forced = consumeForcedResume(resume, window.sessionStorage);
         if (shouldSkipResume(resume, window.sessionStorage, Date.now(), forced)) {
           // The marker is left in place so a Strict Mode re-run of this
@@ -5991,9 +6321,11 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
   const enqueue = useCallback(
     async (text: string, images?: AttachedImage[]): Promise<SendResult> => {
       const id = sessionIdRef.current;
-      const trimmed = text.trim();
-      if (!trimmed && (!images || images.length === 0)) return { ok: true };
+      if (!text.trim() && (!images || images.length === 0)) return { ok: true };
       if (!id) return { ok: false, error: "no session" };
+      // CC 2.1.347 — a staged message keeps its first line's indentation too
+      // (pasted code), like a direct send; see `outgoingPromptText`.
+      const outgoing = outgoingPromptText(text);
       // Explicit "stage this for later" — bypass the server's idle check
       // with `forceQueue: true` so a fresh send doesn't sneak in front of
       // the already-staged item. The `queue:updated` SSE echo will paint
@@ -6003,7 +6335,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            text: trimmed,
+            text: outgoing,
             ...(images && images.length ? { images } : {}),
             forceQueue: true,
           }),
@@ -6374,18 +6706,23 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     // CC 2.1.314 — a refused switch (409) leaves the session in the mode it
     // was in. Show that mode and say so, unless a newer pick superseded this
     // request or the user moved to another session meanwhile.
-    if (!res || res.status !== 409) return;
+    // SDK 0.3.332 — a 200 with `substituted`: the engine took the switch but
+    // landed in another mode. Same notice slot, its own wording.
+    if (!res || (res.status !== 409 && !res.ok)) return;
     const body = (await res.json().catch(() => null)) as {
       mode?: PermissionMode;
       refused?: { requested?: PermissionMode; reason?: string };
+      substituted?: { requested?: PermissionMode };
     } | null;
     if (!body?.mode || req !== permissionModeReqRef.current || sessionIdRef.current !== id) return;
+    if (res.status !== 409 && !body.substituted) return;
     setPermissionModeState(body.mode);
     setModeChangeRefusedNotice({
       uuid: crypto.randomUUID(),
-      requested: body.refused?.requested ?? mode,
+      requested: body.refused?.requested ?? body.substituted?.requested ?? mode,
       mode: body.mode,
       reason: body.refused?.reason ?? "",
+      ...(res.status !== 409 ? { kind: "substituted" as const } : {}),
     });
   }, []);
 
@@ -6442,11 +6779,14 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
       const data = (await res.json()) as {
         messages: Array<Record<string, unknown>>;
         hasMore: boolean;
+        resumeGap?: { uuid?: unknown; content?: unknown };
       };
       const synth = synthesizeOlder(data.messages);
       // synthesizeOlder drops the compaction summary as plumbing; restore its
       // divider when this page reaches the top of the history (CC 2.1.301).
-      setSystemEntries((prev) => withPagedCompactBoundary(prev, data.messages, data.hasMore));
+      setSystemEntries((prev) =>
+        withPagedResumeGap(withPagedCompactBoundary(prev, data.messages, data.hasMore), data.resumeGap),
+      );
       // Compute fresh prepends against the list up front so we can tell
       // whether this page actually moved the head cursor. The cursor is
       // always the list's oldest bubble; if nothing fresh is prepended the
@@ -6794,6 +7134,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     const id = sessionIdRef.current;
     if (!id) return;
     setFastEnabled(enabled);
+    setFastAwaitingEngine(true);
     if (enabled) {
       const text = opus48FastDeprecationText(model ?? modelRef.current);
       if (text) setFastModeNotice({ uuid: crypto.randomUUID(), kind: "deprecation", text });
@@ -7063,6 +7404,8 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     backgroundTasks,
     turnStartedAt,
     lastTurnCompletedAt,
+    observedPromptCacheTtl,
+    promptCacheTouchedAt,
     readOnly: holderTabId !== null && holderTabId !== myTabId,
     takeOver,
     messages: sortedMessages,
@@ -7073,6 +7416,9 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     queue,
     pendingPermission,
     pendingPermissionCount: pendingPermissions.length,
+    pendingBlockingPermission,
+    pendingBlockingPermissionCount: blockingPermissions.length,
+    pendingNonBlockingPermission,
     pendingAsk,
     pendingAskCount: pendingAsks.length,
     pendingElicitation,
@@ -7084,6 +7430,7 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     authFailedNudge,
     tokenExpiringNudge,
     tips,
+    spinnerVerbs,
     sessionRecap,
     errors,
     processExited,
@@ -7105,12 +7452,15 @@ export function useSession(opts?: { defaultCwd?: string | null }): ChatState & C
     effortChangeWaits,
     effortChangeWouldWait,
     ultracode,
-    fastMode,
+    // CC 2.1.341 — what the badge/toggle show: the engine's state once it
+    // has reported one since the last toggle (see `effectiveFastMode`).
+    fastMode: effectiveFastMode(fastMode, fastModeState, fastAwaitingEngine),
     advisorModel,
     sessions,
     skills,
     cwd,
     agentCwd,
+    cwdMarkers,
     usage,
     planUsage,
     tasks,
@@ -7352,6 +7702,27 @@ export function withPagedCompactBoundary(
 }
 
 /**
+ * CC 2.1.327 — add the "earlier messages couldn't be loaded" warning that the
+ * paged transcript route returns with the page reaching the top of a resumed
+ * session's history. A reattach replays only the last turns, so on a long
+ * session the copy at the top of the server's replay buffer never arrives
+ * over SSE. Anchorless, so it renders above the first message. No-op when
+ * absent or already shown (same uuid from a replay that included it).
+ */
+export function withPagedResumeGap(
+  prev: SystemEntry[],
+  gap: { uuid?: unknown; content?: unknown } | undefined,
+): SystemEntry[] {
+  if (!gap || typeof gap.uuid !== "string" || !gap.uuid) return prev;
+  if (typeof gap.content !== "string" || !gap.content.trim()) return prev;
+  if (prev.some((e) => e.uuid === gap.uuid)) return prev;
+  return [
+    ...prev,
+    { uuid: gap.uuid, afterMessageUuid: "", kind: "info", label: gap.content.trim(), infoLevel: "warning" },
+  ];
+}
+
+/**
  * Merge compaction metadata / summary onto a single `compact_boundary`
  * divider. The SDK delivers the boundary (token deltas, duration, trigger) and
  * the synthesized summary text as two separate records sharing an anchor;
@@ -7489,7 +7860,9 @@ export function synthesizeOlder(raw: Array<Record<string, unknown>>): {
         // scope, so `resetsAt` / `fallbackModel` aren't available here — the
         // panel falls back to the reset time already printed in the message
         // text and omits the "Now using <fallback>" takeover line.
-        const rateLimitHit = isRateLimitHitText(newBlocks)
+        // CC 2.1.332 — gated on the synthetic API-error message
+        // (`message.model: "<synthetic>"` survives this path).
+        const rateLimitHit = isRateLimitHitMessage(r, newBlocks)
           ? rateLimitHitFromBlocks(newBlocks, null, null)
           : undefined;
         // Opus-4 high-demand banner — same prose-only signal on the
@@ -7538,6 +7911,8 @@ export function synthesizeOlder(raw: Array<Record<string, unknown>>): {
             detached: tr.detached,
             notRun: tr.notRun,
             rejected: tr.rejected,
+            fetchStatus: tr.fetchStatus,
+            found: tr.found,
           },
         };
         const blocks = m.blocks.slice();
@@ -7649,6 +8024,7 @@ export function toolProgressInfoFromSdkMessage(tp: {
   tool_name: string;
   elapsed_time_seconds: number;
   parent_tool_use_id: string | null;
+  description?: string;
   subagent_type?: string;
   subagent_retry?: {
     agent_id: string;
@@ -7664,6 +8040,8 @@ export function toolProgressInfoFromSdkMessage(tp: {
     toolName: tp.tool_name,
     elapsedSeconds: tp.elapsed_time_seconds,
     parentToolUseId: tp.parent_tool_use_id,
+    // SDK 0.3.333 — non-empty strings only; an empty description is noise.
+    description: typeof tp.description === "string" && tp.description ? tp.description : undefined,
     subagentType: tp.subagent_type,
     // SDK 0.3.214 — waiting-out-a-retry state for this subagent's tool
     // call. Self-clearing: a later frame without `subagent_retry` naturally

@@ -32,6 +32,7 @@ import {
   type SessionLoopListResponse,
 } from "@/lib/shared/session-loops";
 import { cn } from "@/lib/utils/cn";
+import { useConfirmBackWhenDirty } from "@/lib/client/useConfirmBackWhenDirty";
 
 /**
  * `attached` is server-computed ephemeral state (SSE subscriber count for
@@ -49,7 +50,18 @@ const STATUS_TONES: Record<RunStatus, string> = {
   error: "border-red-500/40 bg-red-500/10 text-red-200",
   cancelled: "border-amber-500/40 bg-amber-500/10 text-amber-200",
   skipped: "border-[var(--border)] bg-[var(--panel-2)] text-[var(--muted)]",
+  // CC 2.1.347 — a run that stopped on a question, not Completed. Blue, so it
+  // reads apart from amber `cancelled` and from sky `running`.
+  needs_input: "border-blue-400/50 bg-blue-500/15 text-blue-200",
 };
+
+/** Pill and detail-pane text for a run status; others show as they are. */
+function runStatusLabel(status: RunStatus): string {
+  if (status === "running") return "Live";
+  // CC 2.1.347 — words, not the raw `needs_input` code.
+  if (status === "needs_input") return "Needs input";
+  return status;
+}
 
 function fmtRel(ms?: number): string {
   if (!ms) return "—";
@@ -81,6 +93,15 @@ export default function SchedulePage() {
     setFormDirty(false);
     setCreating(false);
   }, [formDirty]);
+  // CC 2.1.334 parity — "[Claude Code on the web] Fixed the browser's Back
+  // button dropping unsaved changes in the scheduled task dialog without
+  // asking." Back is a client-side route change, so it bypassed
+  // discardCreate; the hook asks the same question before leaving.
+  const discardOnBack = useCallback(() => {
+    setFormDirty(false);
+    setCreating(false);
+  }, []);
+  useConfirmBackWhenDirty(creating && formDirty, discardOnBack);
   // CC 2.1.286 (H11) — a ticking "now" (read in render, not Date.now(), which
   // the React compiler forbids as impure) so a job's next-run flips to "Due"
   // once its time passes.
@@ -109,7 +130,11 @@ export default function SchedulePage() {
 
     fetch("/api/schedule", { signal: controller.signal })
       .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) {
+          // CC 2.1.328: the route names an unreadable jobs.json.
+          const e = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(e.error ?? `HTTP ${res.status}`);
+        }
         return (await res.json()) as { jobs: Job[] };
       })
       .then((data) => {
@@ -673,6 +698,7 @@ function JobDetail({
                     >
                       <div className="flex w-full items-baseline gap-2">
                         <span
+                          data-testid={`run-status-${r.id}`}
                           className={cn(
                             "flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] uppercase tracking-wide",
                             STATUS_TONES[r.status],
@@ -681,7 +707,7 @@ function JobDetail({
                           {r.status === "running" && (
                             <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
                           )}
-                          {r.status === "running" ? "Live" : r.status}
+                          {runStatusLabel(r.status)}
                         </span>
                         {r.status === "running" && (
                           // CC 2.1.221 parity: "/status" now shows a
@@ -811,7 +837,7 @@ function RunTranscript({
       <div className="flex flex-wrap gap-3 border-b border-[var(--border)] pb-2">
         <Stat label="Started" value={new Date(run.startedAt).toLocaleString()} />
         {run.endedAt && <Stat label="Ended" value={new Date(run.endedAt).toLocaleString()} />}
-        <Stat label="Status" value={run.status} />
+        <Stat label="Status" value={runStatusLabel(run.status)} />
         {run.costUsd != null && <Stat label="Cost" value={fmtUsd(run.costUsd)} />}
         {typeof run.inputTokens === "number" && (
           <Stat label="In tok" value={run.inputTokens.toLocaleString()} />
@@ -936,10 +962,14 @@ function SessionLoopsGroup({
               return loop.humanSchedule ?? loop.cron ?? "scheduled";
             })();
             return (
+              // The whole card opens the owning session: the session link
+              // below stretches over the card (`after:inset-0`), and the
+              // cancel button sits above it (`relative z-10`).
               <li
                 key={key}
+                data-testid="schedule-session-loop"
                 className={cn(
-                  "border-b border-[var(--border)]/60 px-3 py-2 text-xs",
+                  "group relative border-b border-[var(--border)]/60 px-3 py-2 text-xs hover:bg-[var(--panel-2)]/40",
                   muted && "opacity-60",
                 )}
                 title={loop.prompt}
@@ -975,7 +1005,7 @@ function SessionLoopsGroup({
                       type="button"
                       data-testid="scheduled-loop-cancel"
                       onClick={() => void onCancel(loop)}
-                      className="ml-auto rounded p-0.5 text-[var(--muted)] hover:bg-[var(--panel-2)] hover:text-[var(--foreground)]"
+                      className="relative z-10 ml-auto rounded p-0.5 text-[var(--muted)] hover:bg-[var(--panel-2)] hover:text-[var(--foreground)]"
                       aria-label={
                         loop.kind === "wakeup"
                           ? "Ask the agent to stop this self-paced loop"
@@ -1006,9 +1036,13 @@ function SessionLoopsGroup({
                   {loop.kind === "cron" && loop.cron && loop.humanSchedule && (
                     <span className="font-mono">{loop.cron}</span>
                   )}
-                  <span className="truncate">
+                  <Link
+                    href={`/?session=${encodeURIComponent(loop.sessionId)}`}
+                    data-testid="schedule-session-loop-open"
+                    className="truncate after:absolute after:inset-0 group-hover:text-[var(--foreground)] group-hover:underline"
+                  >
                     in {loop.sessionTitle ?? loop.sessionId.slice(0, 8) + "…"}
-                  </span>
+                  </Link>
                 </div>
               </li>
             );

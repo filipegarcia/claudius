@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { makeTempHome, type TmpHome } from "./helpers/tmp-home";
-import { listConfigured, removeServer, upsertServer } from "@/lib/server/mcp";
+import { listConfigured, listConfiguredWithErrors, removeServer, upsertServer } from "@/lib/server/mcp";
 
 /**
  * CC 2.1.299 parity — "Fixed claude mcp list, claude doctor and /status
@@ -48,7 +48,10 @@ describe("empty .mcp.json", () => {
       mcpServers: { fs: { command: "npx", args: ["-y", "fs-mcp"] } },
     });
     const listed = await listConfigured(cwd);
-    expect(listed).toEqual([{ scope: "project", name: "fs", config: { command: "npx", args: ["-y", "fs-mcp"] } }]);
+    // CC 2.1.352 — no settings file approves it, so it's flagged pending.
+    expect(listed).toEqual([
+      { scope: "project", name: "fs", config: { command: "npx", args: ["-y", "fs-mcp"] }, pendingApproval: true },
+    ]);
   });
 
   test("removing from an empty file is a no-op miss, not a throw", async () => {
@@ -56,8 +59,14 @@ describe("empty .mcp.json", () => {
     await expect(removeServer("project", cwd, "fs")).resolves.toBe(false);
   });
 
-  test("malformed (non-empty) JSON still throws", async () => {
+  test("malformed (non-empty) JSON is still an error, not an empty file", async () => {
     await fs.writeFile(join(cwd, ".mcp.json"), "{ nope");
-    await expect(listConfigured(cwd)).rejects.toThrow();
+    // CC 2.1.349 parity: the list reports the broken file by name instead of
+    // failing outright (see cc-parity-2.1.350-mcp-config-errors.test.ts)…
+    const { servers, fileErrors } = await listConfiguredWithErrors(cwd);
+    expect(servers).toEqual([]);
+    expect(fileErrors).toEqual([{ displayPath: ".mcp.json", reason: expect.stringMatching(/^invalid JSON/) }]);
+    // …and writing into it still refuses rather than overwriting it.
+    await expect(upsertServer("project", cwd, "fs", { command: "npx" })).rejects.toThrow();
   });
 });

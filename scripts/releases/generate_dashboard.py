@@ -5,6 +5,8 @@ Run from claudius/scripts/releases/:
     python3 generate_dashboard.py                        # multi-repo dashboard
     FOCUS_REPO="Claude Code" python3 generate_dashboard.py   # focus page
 Reads:  scripts/releases/release_data.json
+        scripts/releases/model_releases.json  (Claude model launch dates —
+            hand-maintained; append a row when Anthropic ships a model)
 Writes: site/releases.html            (default)
         site/releases-claude-code.html (FOCUS_REPO="Claude Code")
 
@@ -147,6 +149,83 @@ def cumulative_daily(idx):
         total += dc.get(d, 0)
         out.append(total)
     return out
+
+# ─── Claude model launches ────────────────────────────────────────────────────
+# Overlaid on the Activity Pulse and the cumulative-releases chart (multi-repo
+# dashboard only): one lane per model family above the plot, each launch a dot +
+# version label, with a faint guide line down through the repo data so you can
+# see what shipped around it. Dates live in model_releases.json (hand-maintained
+# — the release feeds above don't carry model launches).
+#
+# Family colors are the dark categorical steps of the dataviz reference palette,
+# ordered so every adjacent lane clears CVD ΔE ≥ 8 and normal-vision ΔE ≥ 15 on
+# the #131316 card surface (dataviz validate_palette.js, --mode dark). The
+# pre-Claude-3 era is neutral gray on purpose: it's history, not a live family.
+MODEL_FAMILIES = [
+    {"key": "fable",  "label": "Fable",      "color": "#d28e05"},
+    {"key": "mythos", "label": "Mythos",     "color": "#9887ef"},
+    {"key": "opus",   "label": "Opus",       "color": "#e76624"},
+    {"key": "sonnet", "label": "Sonnet",     "color": "#338ced"},
+    {"key": "haiku",  "label": "Haiku",      "color": "#0aac23"},
+    {"key": "legacy", "label": "Claude 1–2", "color": "#9a9aa3"},
+]
+MODELS_FILE = SCRIPT_DIR / "model_releases.json"
+
+model_releases = []
+if not FOCUSED:
+    _fam_keys = {f["key"] for f in MODEL_FAMILIES}
+    with open(MODELS_FILE) as f:
+        _model_rows = json.load(f)["models"]
+    for _m in _model_rows:
+        # Fail the build loudly on a malformed row rather than silently
+        # dropping a launch from the chart.
+        if _m.get("family") not in _fam_keys:
+            raise SystemExit(f"model_releases.json: unknown family {_m.get('family')!r} "
+                             f"for {_m.get('name')!r} (known: {', '.join(sorted(_fam_keys))})")
+        for _k in ("name", "version", "date"):
+            if not _m.get(_k):
+                raise SystemExit(f"model_releases.json: {_m!r} is missing {_k!r}")
+        _d = date_cls.fromisoformat(_m["date"])   # raises on a bad date
+        if _d > TODAY:
+            continue                               # announced, not yet out
+        model_releases.append({
+            "name":    _m["name"],
+            "family":  _m["family"],
+            "version": _m["version"],
+            "date":    _m["date"],
+            "url":     _m.get("url", ""),
+        })
+    model_releases.sort(key=lambda m: (m["date"], m["name"]))
+
+def fmt_day(iso):
+    d = date_cls.fromisoformat(iso)
+    return f"{calendar.month_abbr[d.month]} {d.day}, {d.year}"
+
+# Table view of the same dates (the charts' accessible fallback), one column per
+# family, newest first.
+model_table_html = ""
+if model_releases:
+    _cols = []
+    for fam in MODEL_FAMILIES:
+        rows = [m for m in model_releases if m["family"] == fam["key"]]
+        if not rows:
+            continue
+        items = "".join(
+            f'<li><span class="mt-name">'
+            + (f'<a href="{m["url"]}" target="_blank" rel="noopener">{m["name"]}</a>'
+               if m["url"] else m["name"])
+            + f'</span><span class="mt-date">{fmt_day(m["date"])}</span></li>'
+            for m in reversed(rows)
+        )
+        _cols.append(
+            f'<div class="mt-col"><h4><span class="mt-dot" style="background:{fam["color"]}"></span>'
+            f'{fam["label"]}</h4><ul>{items}</ul></div>'
+        )
+    model_table_html = (
+        f'<details class="model-table">'
+        f'<summary>Claude model launches ({len(model_releases)}) — the dates marked on the charts</summary>'
+        f'<div class="mt-grid">{"".join(_cols)}</div></details>'
+    )
 
 # ─── Labels, colors, URLs ────────────────────────────────────────────────────
 
@@ -603,6 +682,8 @@ js_cum         = json.dumps([cumulative(r) for r in repos])
 js_day_dates   = json.dumps(day_labels)
 js_cum_daily   = json.dumps([cumulative_daily(i) for i in range(len(repos))])
 js_streaks     = json.dumps([r.get("streak", 0) for r in repos])
+js_model_fams  = json.dumps(MODEL_FAMILIES, ensure_ascii=False)
+js_models      = json.dumps(model_releases, ensure_ascii=False)
 
 # ─── Page-scope copy (single-repo focus vs full dashboard) ───────────────────
 
@@ -640,6 +721,14 @@ else:
                    'Claude Code deep dive &rarr;</a>')
     MONTHLY_SUB = "Releases per month — per repo"
     TOTALS_SUB  = "Total releases by repo"
+
+# Model lanes take ~70–100px above each plot; grow those canvases to match.
+if model_releases:
+    PULSE_H, TIMELINE_H = 108, 120
+    MODEL_SUB = " · Claude model launches above"
+else:
+    PULSE_H, TIMELINE_H = 90, 100
+    MODEL_SUB = ""
 
 # ─── Volume & Cadence section (hidden on the Claude Code page) ─────────────────
 # Stable-vs-pre-release totals and lifetime releases/week are low-signal for a
@@ -804,6 +893,175 @@ if HIDE_VOLUME_CADENCE and pred_data:
         "paceWin":      _PACE_WIN,
     })
 
+# ─── Claude model launch lanes (shared by the pulse + cumulative charts) ───────
+# Kept out of the big f-string so the JS uses normal braces. Reads the globals
+# MODEL_FAMILIES / MODEL_RELEASES (empty on focus pages → modelLanes() is null).
+MODEL_LANES_JS = r"""
+// One lane per model family above the plot area. Each launch is a dot plus its
+// version label in its family's lane, with a faint dashed guide line down
+// through the data. Hover a dot for the full name + date; click opens its page.
+// `dates` is the chart's x labels (one ISO day per point); launches outside
+// that window are skipped, and only families with a launch in it get a lane.
+const MODEL_LANE_H = 14, MODEL_LANE_GAP = 12, MODEL_GUTTER = 84;
+const MODEL_FONT = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif";
+
+function hexA(hex, a) {
+  const h = hex.replace('#', '');
+  return `rgba(${parseInt(h.slice(0, 2), 16)},${parseInt(h.slice(2, 4), 16)},${parseInt(h.slice(4, 6), 16)},${a})`;
+}
+
+function modelLanes(dates, surface) {
+  if (!MODEL_RELEASES.length || !dates.length) return null;
+  const dayIdx = new Map(dates.map((d, i) => [d, i]));
+  const famOf  = new Map(MODEL_FAMILIES.map(f => [f.key, f]));
+
+  // Same-day launches in one family (Claude 1 + Instant 1) share one marker.
+  const groups = new Map();
+  MODEL_RELEASES.forEach(m => {
+    if (!dayIdx.has(m.date)) return;
+    const k = m.family + '|' + m.date;
+    if (!groups.has(k)) groups.set(k, { family: m.family, date: m.date, i: dayIdx.get(m.date), models: [] });
+    groups.get(k).models.push(m);
+  });
+  const fams = MODEL_FAMILIES.filter(f => [...groups.values()].some(g => g.family === f.key));
+  if (!fams.length) return null;
+  const laneOf  = new Map(fams.map((f, i) => [f.key, i]));
+  const markers = [...groups.values()].sort((a, b) => a.i - b.i).map(g => ({
+    ...g,
+    lane:  laneOf.get(g.family),
+    color: famOf.get(g.family).color,
+    label: g.models.map(m => m.version).join(' · '),
+    url:   (g.models.find(m => m.url) || {}).url || '',
+  }));
+  const padTop = fams.length * MODEL_LANE_H + MODEL_LANE_GAP;
+  const laneY  = (area, l) => area.top - MODEL_LANE_GAP - (fams.length - l - 0.5) * MODEL_LANE_H;
+
+  let tip = null;
+  function showTip(chart, m) {
+    const host = chart.canvas.parentNode;
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.className = 'model-tip';
+      host.appendChild(tip);
+    }
+    if (!m) { tip.style.display = 'none'; return; }
+    const when = new Date(m.date + 'T00:00:00');
+    const ago  = Math.floor((Date.now() - when.getTime()) / 86400000);
+    tip.innerHTML = m.models.map(x =>
+      `<div class="mt-row"><span class="mt-dot" style="background:${m.color}"></span><strong>${x.name}</strong></div>`
+    ).join('') +
+      `<div class="mt-when">${when.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` +
+      ` · ${ago === 0 ? 'today' : ago === 1 ? '1 day ago' : ago + ' days ago'}</div>` +
+      (m.url ? '<div class="mt-hint">Click for details ↗</div>' : '');
+    tip.style.display = 'block';
+    const x = chart.scales.x.getPixelForValue(m.i);
+    const w = tip.offsetWidth;
+    const left = Math.min(Math.max(chart.canvas.offsetLeft + x - w / 2, 4), host.clientWidth - w - 4);
+    tip.style.left = left + 'px';
+    // Above the dot when it fits; below it for the top lanes, where "above"
+    // would leave the card (the pulse card clips overflow).
+    const dotY = chart.canvas.offsetTop + laneY(chart.chartArea, m.lane);
+    const above = dotY - 10 - tip.offsetHeight >= 4;
+    tip.style.top       = (above ? dotY - 10 : dotY + 10) + 'px';
+    tip.style.transform = above ? 'translateY(-100%)' : 'none';
+  }
+
+  const plugin = {
+    id: 'modelLanes',
+    // Guide lines go under the data so the repo curves stay on top.
+    beforeDatasetsDraw(chart) {
+      const { ctx, chartArea: area, scales } = chart;
+      ctx.save();
+      markers.forEach(m => {
+        const x   = Math.round(scales.x.getPixelForValue(m.i)) + 0.5;
+        const hot = chart.$modelHover === m;
+        ctx.strokeStyle = hexA(m.color, hot ? 0.9 : 0.3);
+        ctx.lineWidth   = hot ? 1.5 : 1;
+        ctx.setLineDash(hot ? [] : [2, 3]);
+        ctx.beginPath(); ctx.moveTo(x, laneY(area, m.lane) + 4); ctx.lineTo(x, area.bottom); ctx.stroke();
+      });
+      ctx.restore();
+    },
+    afterDatasetsDraw(chart) {
+      const { ctx, chartArea: area, scales } = chart;
+      const hits = [];
+      ctx.save();
+      ctx.textBaseline = 'middle';
+      fams.forEach((f, l) => {
+        const y = Math.round(laneY(area, l)) + 0.5;
+        ctx.strokeStyle = 'rgba(255,255,255,0.05)'; ctx.lineWidth = 1; ctx.setLineDash([]);
+        ctx.beginPath(); ctx.moveTo(area.left, y); ctx.lineTo(area.right, y); ctx.stroke();
+        // Family name in the y-axis gutter, its colour carried by the dot.
+        ctx.fillStyle = f.color;
+        ctx.beginPath(); ctx.arc(area.left - 9, y, 3.5, 0, 2 * Math.PI); ctx.fill();
+        ctx.fillStyle = '#9a9aa3';
+        ctx.font = `600 10px ${MODEL_FONT}`;
+        ctx.textAlign = 'right';
+        ctx.fillText(f.label, area.left - 17, y);
+      });
+      ctx.font = `600 9.5px ${MODEL_FONT}`;
+      fams.forEach((f, l) => {
+        const y = laneY(area, l);
+        const row = markers.filter(m => m.lane === l);
+        let lastEnd = -Infinity;
+        row.forEach((m, k) => {
+          const x     = scales.x.getPixelForValue(m.i);
+          const nextX = k + 1 < row.length ? scales.x.getPixelForValue(row[k + 1].i) : Infinity;
+          const w     = ctx.measureText(m.label).width;
+          // Version label to the right of the dot; flip left near a neighbour or
+          // the edge; drop it (dot + hover remain) when neither side has room.
+          let lx = null, align = 'left';
+          if (x + 6 + w <= Math.min(nextX - 6, area.right)) { lx = x + 6; }
+          else if (x - 6 - w >= Math.max(lastEnd + 4, area.left)) { lx = x - 6; align = 'right'; }
+          const hot = chart.$modelHover === m;
+          ctx.fillStyle = m.color; ctx.strokeStyle = surface; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(x, y, hot ? 5 : 3.5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+          let x0 = x - 7, x1 = x + 7;
+          if (lx !== null) {
+            ctx.textAlign = align;
+            ctx.strokeStyle = surface; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+            ctx.strokeText(m.label, lx, y);
+            ctx.fillStyle = hot ? '#e7e7ea' : '#b4b4bc';
+            ctx.fillText(m.label, lx, y);
+            if (align === 'left') { x1 = lx + w; lastEnd = lx + w; }
+            else { x0 = lx - w; lastEnd = x + 4; }
+          } else {
+            lastEnd = x + 4;
+          }
+          hits.push({ x0, x1, y0: y - MODEL_LANE_H / 2, y1: y + MODEL_LANE_H / 2, m });
+        });
+      });
+      ctx.restore();
+      chart.$modelHits = hits;
+    },
+    // Runs after options.onHover, so the cursor set here wins.
+    afterEvent(chart, args) {
+      const e = args.event;
+      if (e.type === 'mouseout') {
+        if (chart.$modelHover) { chart.$modelHover = null; showTip(chart, null); args.changed = true; }
+        return;
+      }
+      const hit = (chart.$modelHits || []).find(h => e.x >= h.x0 && e.x <= h.x1 && e.y >= h.y0 && e.y <= h.y1);
+      if (e.type === 'click') {
+        if (hit && hit.m.url) window.open(hit.m.url, '_blank', 'noopener');
+        return;
+      }
+      const m = hit ? hit.m : null;
+      if (m) chart.canvas.style.cursor = m.url ? 'pointer' : 'default';
+      if (m !== (chart.$modelHover || null)) {
+        if (!m) chart.canvas.style.cursor = 'default';
+        chart.$modelHover = m;
+        showTip(chart, m);
+        args.changed = true;
+      }
+    },
+  };
+  // Widen the y-axis gutter so the lane names fit beside the plot.
+  const fitGutter = axis => { axis.width = Math.max(axis.width, MODEL_GUTTER); };
+  return { plugin, padTop, fitGutter };
+}
+"""
+
 # ─── Cumulative timeline chart JS (pause-band aware; single-brace JS) ──────────
 # Kept out of the big f-string below so the JS uses normal braces. It reads the
 # JS globals defined in that script (dayDates, cumDataDaily, LABELS, COLORS,
@@ -900,6 +1158,9 @@ const pauseOverlay = {
 
 const tlPlugins = [timelineLabels];
 if (PROJ) tlPlugins.push(pauseOverlay);
+// Claude model launch lanes (multi-repo dashboard only; null on focus pages).
+const tlLanes = modelLanes(dayDates, '#131316');
+if (tlLanes) tlPlugins.push(tlLanes.plugin);
 
 const tlDatasets = LABELS.map((lbl, i) => ({
   label: lbl, data: cumDataDaily[i], borderColor: COLORS[i],
@@ -917,7 +1178,8 @@ const tlScales = {
         " '" + String(dt.getFullYear()).slice(2);
     },
   } },
-  y: { grid: GRID, ticks: TICKS, title: { display: true, text: 'Cumulative releases', color: '#6b6b75' } },
+  y: { grid: GRID, ticks: TICKS, title: { display: true, text: 'Cumulative releases', color: '#6b6b75' },
+       afterFit: tlLanes ? tlLanes.fitGutter : undefined },
 };
 
 // Pace-vs-average line: rolling slope minus the average, green above / red below
@@ -942,7 +1204,7 @@ new Chart(document.getElementById('timeline'), {
   data: { labels: dayDates, datasets: tlDatasets },
   options: {
     responsive: true,
-    layout: { padding: { top: 16 } },
+    layout: { padding: { top: tlLanes ? tlLanes.padTop + 4 : 16 } },
     interaction: { mode: 'index', intersect: false },
     // Click a pause band to open the release that ended it; pointer cursor on hover.
     onClick: (e, els, chart) => {
@@ -1205,6 +1467,35 @@ html = f"""<!DOCTYPE html>
   }}
   .hm-legend span {{ width: 20px; height: 15px; border-radius: 3px; display: inline-block; }}
 
+  /* ── Claude model launch lanes (tooltip + table view) ── */
+  .model-tip {{
+    position: absolute; display: none; pointer-events: none; z-index: 5;
+    transform: translateY(-100%);
+    background: rgba(11,11,12,0.96); border: 1px solid var(--border); border-radius: 6px;
+    padding: 7px 10px; font-size: 0.76rem; color: var(--text); white-space: nowrap;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+  }}
+  .model-tip .mt-row {{ display: flex; align-items: center; gap: 6px; }}
+  .model-tip .mt-when {{ color: var(--muted); margin-top: 2px; }}
+  .model-tip .mt-hint {{ color: #6b6b75; font-size: 0.7rem; margin-top: 2px; }}
+  .mt-dot {{ width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }}
+  .model-table {{ margin-top: 12px; font-size: 0.78rem; color: var(--muted); }}
+  .model-table summary {{ cursor: pointer; user-select: none; }}
+  .model-table summary:hover {{ color: var(--text); }}
+  .mt-grid {{
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 6px 18px; margin-top: 12px;
+  }}
+  .mt-col h4 {{
+    display: flex; align-items: center; gap: 6px; font-size: 0.72rem; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.06em; color: var(--text); margin-bottom: 4px;
+  }}
+  .mt-col ul {{ list-style: none; }}
+  .mt-col li {{ display: flex; justify-content: space-between; gap: 10px; padding: 1px 0; }}
+  .mt-col a {{ color: #c0c0c8; text-decoration: none; }}
+  .mt-col a:hover {{ color: var(--text); text-decoration: underline; }}
+  .mt-date {{ color: #6b6b75; font-variant-numeric: tabular-nums; white-space: nowrap; }}
+
   /* ── Footer ── */
   footer {{
     text-align: center; padding: 32px 24px 0;
@@ -1254,10 +1545,10 @@ html = f"""<!DOCTYPE html>
   <div class="section-title" id="activity-pulse">Activity Pulse</div>
   <div class="pulse-card">
     <div class="pulse-header">
-      <h3>Daily release activity — 7-day rolling sum, {SCOPE_LABEL}</h3>
+      <h3>Daily release activity — 7-day rolling sum, {SCOPE_LABEL}{MODEL_SUB}</h3>
       <span class="pulse-stat" id="pulse-peak-label"></span>
     </div>
-    <canvas id="pulse" height="90"></canvas>
+    <canvas id="pulse" height="{PULSE_H}"></canvas>
   </div>
 
   <!-- ── Release Predictor ── -->
@@ -1287,8 +1578,9 @@ html = f"""<!DOCTYPE html>
   <div class="section-title" id="cumulative-releases">Cumulative Releases Over Time</div>
   <div class="chart-grid cols-1">
     <div class="chart-card">
-      <h3>Cumulative releases — {SCOPE_LABEL} (per day)</h3>
-      <canvas id="timeline" height="100"></canvas>
+      <h3>Cumulative releases — {SCOPE_LABEL} (per day){MODEL_SUB}</h3>
+      <canvas id="timeline" height="{TIMELINE_H}"></canvas>
+      {model_table_html}
     </div>
   </div>
 
@@ -1391,6 +1683,8 @@ const SPLINE_DATES  = {js_spline_dates};
 const SPLINE_COUNTS = {js_spline_counts};
 const PRED_DATA     = {js_pred};
 const GENERATED_AT_MS = {GENERATED_AT_MS};
+const MODEL_FAMILIES = {js_model_fams};
+const MODEL_RELEASES = {js_models};
 
 // ── Chart defaults ─────────────────────────────────────────────────────────
 Chart.defaults.color          = '#9a9aa3';
@@ -1401,6 +1695,8 @@ Chart.defaults.plugins.legend.labels.boxWidth = 12;
 Chart.defaults.plugins.legend.labels.padding  = 16;
 const GRID  = {{ color: 'rgba(255,255,255,0.04)' }};
 const TICKS = {{ color: '#6b6b75' }};
+
+{MODEL_LANES_JS}
 
 // ── 0. Activity Pulse spline (terracotta) ──────────────────────────────────
 (function() {{
@@ -1428,8 +1724,10 @@ const TICKS = {{ color: '#6b6b75' }};
   document.getElementById('pulse-peak-label').textContent =
     'Peak: ' + peak + ' releases · week of ' + SPLINE_DATES[peakIdx];
 
+  const lanes = modelLanes(SPLINE_DATES, '#0e0e10');
   const chart = new Chart(ctx, {{
     type: 'line',
+    plugins: lanes ? [lanes.plugin] : [],
     data: {{
       labels: SPLINE_DATES,
       datasets: [{{
@@ -1447,6 +1745,7 @@ const TICKS = {{ color: '#6b6b75' }};
     options: {{
       responsive: true,
       maintainAspectRatio: true,
+      layout: {{ padding: {{ top: lanes ? lanes.padTop : 0 }} }},
       interaction: {{ mode: 'index', intersect: false }},
       plugins: {{
         legend: {{ display: false }},
@@ -1473,6 +1772,7 @@ const TICKS = {{ color: '#6b6b75' }};
           ticks: {{ color: '#4a4a54', maxTicksLimit: 4 }},
           border: {{ color: 'transparent' }},
           min: 0,
+          afterFit: lanes ? lanes.fitGutter : undefined,
         }},
       }}
     }}

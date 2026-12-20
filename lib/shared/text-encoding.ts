@@ -29,7 +29,13 @@ export type TextEncodingKind = EditableTextEncoding | "unsupported";
  * What an `unsupported` buffer most likely is. Only used to word the read-only
  * notice and pick a best-effort preview decode — never to write.
  */
-export type UnsupportedTextGuess = "utf-16be" | "utf-32" | "binary" | "legacy";
+export type UnsupportedTextGuess =
+  | "utf-16be"
+  | "utf-16le-nobom"
+  | "utf-16be-nobom"
+  | "utf-32"
+  | "binary"
+  | "legacy";
 
 export type DetectedTextEncoding =
   | { encoding: EditableTextEncoding; editable: true; label: string }
@@ -75,6 +81,17 @@ function unsupported(guess: UnsupportedTextGuess): DetectedTextEncoding {
         label: "UTF-16BE",
         reason: "Read-only: this file's encoding (UTF-16BE) isn't UTF-8 or UTF-16LE, and saving would convert it.",
       };
+    case "utf-16le-nobom":
+    case "utf-16be-nobom": {
+      const label = guess === "utf-16le-nobom" ? "UTF-16LE (no BOM)" : "UTF-16BE (no BOM)";
+      return {
+        encoding: "unsupported",
+        editable: false,
+        guess,
+        label,
+        reason: `Read-only: this file is ${label}, and saving would add a byte-order mark to it.`,
+      };
+    }
     case "utf-32":
       return {
         encoding: "unsupported",
@@ -108,8 +125,10 @@ function unsupported(guess: UnsupportedTextGuess): DetectedTextEncoding {
  *  1. BOM — EF BB BF (UTF-8), FF FE 00 00 (UTF-32LE), FF FE (UTF-16LE),
  *     FE FF (UTF-16BE), 00 00 FE FF (UTF-32BE). A UTF-16LE file legitimately
  *     contains NULs, so the BOM check must run before the binary probe.
- *  2. NUL probe — no BOM and a NUL in the first 8 KB → binary (BOM-less
- *     UTF-16 lands here too: we can't tell its byte order reliably).
+ *  2. NUL probe — no BOM and a NUL in the first 8 KB → binary, unless the
+ *     NULs fall on one side of each byte pair the way BOM-less UTF-16 text's
+ *     do (CC 2.1.348, see `bomlessUtf16Order`) — then a read-only UTF-16
+ *     preview instead of garbage.
  *  3. Fatal UTF-8 decode — anything that isn't valid UTF-8 is a legacy code
  *     page (Windows-1252, Shift-JIS, GBK, …) we refuse to round-trip.
  */
@@ -128,10 +147,65 @@ export function detectTextEncoding(bytes: Uint8Array): DetectedTextEncoding {
       : unsupported("binary");
   }
   if (startsWith(bytes, [0xfe, 0xff])) return unsupported("utf-16be");
-  if (bytes.subarray(0, BINARY_PROBE_BYTES).includes(0)) return unsupported("binary");
+  if (bytes.subarray(0, BINARY_PROBE_BYTES).includes(0)) {
+    const order = bomlessUtf16Order(bytes);
+    if (order === "le") return unsupported("utf-16le-nobom");
+    if (order === "be") return unsupported("utf-16be-nobom");
+    return unsupported("binary");
+  }
   return decodeStrict("utf-8", bytes) != null
     ? { encoding: "utf-8", editable: true, label: "UTF-8" }
     : unsupported("legacy");
+}
+
+function swapPairs(bytes: Uint8Array): Uint8Array {
+  const out = new Uint8Array(bytes.length & ~1);
+  for (let i = 0; i + 1 < bytes.length; i += 2) {
+    out[i] = bytes[i + 1];
+    out[i + 1] = bytes[i];
+  }
+  return out;
+}
+
+/** Control characters other than tab, LF, VT, FF, CR — never in a text file. */
+const NON_TEXT_CONTROL_RE = /[\u0000-\u0008\u000e-\u001f\u007f]/;
+
+/**
+ * CC 2.1.348 parity — "Fixed the Read tool showing garbled text for many
+ * UTF-16 files that have no byte-order mark". Claudius's own viewers (/files,
+ * /memory, rules) sent those to the NUL-probe's "binary" verdict, which the
+ * /files browser hid and /memory decoded as UTF-8 garbage.
+ *
+ * Mostly-ASCII UTF-16 text has a NUL in the high byte of almost every code
+ * unit — the odd bytes for little-endian, the even bytes for big-endian —
+ * and almost none on the other side. Binary data has NULs scattered on both.
+ * To call it UTF-16 we need: an even length, at least 60% of the probed
+ * pairs NUL on one side and at most 2% on the other, no `00 00` code unit,
+ * a strict UTF-16 decode of the whole buffer, and no control characters
+ * besides whitespace. Anything less stays "binary".
+ */
+export function bomlessUtf16Order(bytes: Uint8Array): "le" | "be" | null {
+  if (bytes.length < 2 || bytes.length % 2 !== 0) return null;
+  const probe = bytes.subarray(0, BINARY_PROBE_BYTES & ~1);
+  const pairs = probe.length / 2;
+  let evenNul = 0;
+  let oddNul = 0;
+  for (let i = 0; i < probe.length; i += 2) {
+    const lo = probe[i] === 0;
+    const hi = probe[i + 1] === 0;
+    if (lo && hi) return null; // U+0000 — not text
+    if (lo) evenNul++;
+    if (hi) oddNul++;
+  }
+  const order = oddNul >= pairs * 0.6 && evenNul <= pairs * 0.02
+    ? "le"
+    : evenNul >= pairs * 0.6 && oddNul <= pairs * 0.02
+      ? "be"
+      : null;
+  if (!order) return null;
+  const text = decodeStrict("utf-16le", order === "le" ? bytes : swapPairs(bytes));
+  if (text == null || NON_TEXT_CONTROL_RE.test(text)) return null;
+  return order;
 }
 
 /**
@@ -173,6 +247,14 @@ export function encodeText(text: string, encoding: EditableTextEncoding): Uint8A
   return out;
 }
 
+/** Windows-1252 code points for bytes 0x80–0x9F (undefined slots map to themselves). */
+const WINDOWS_1252_C1 = [
+  "\u20ac", "\u0081", "\u201a", "\u0192", "\u201e", "\u2026", "\u2020", "\u2021",
+  "\u02c6", "\u2030", "\u0160", "\u2039", "\u0152", "\u008d", "\u017d", "\u008f",
+  "\u0090", "\u2018", "\u2019", "\u201c", "\u201d", "\u2022", "\u2013", "\u2014",
+  "\u02dc", "\u2122", "\u0161", "\u203a", "\u0153", "\u009d", "\u017e", "\u0178",
+];
+
 /**
  * Best-effort, lossy decode for showing an `unsupported` file read-only.
  * UTF-16BE is byte-swapped and decoded properly; a legacy code page is shown
@@ -182,23 +264,22 @@ export function encodeText(text: string, encoding: EditableTextEncoding): Uint8A
 export function decodePreview(bytes: Uint8Array, guess: UnsupportedTextGuess): string {
   if (guess === "utf-16be") {
     const body = bytes.subarray(2, 2 + ((bytes.length - 2) & ~1));
-    const swapped = new Uint8Array(body.length);
-    for (let i = 0; i + 1 < body.length; i += 2) {
-      swapped[i] = body[i + 1];
-      swapped[i + 1] = body[i];
-    }
-    return new TextDecoder("utf-16le", { ignoreBOM: true }).decode(swapped);
+    return new TextDecoder("utf-16le", { ignoreBOM: true }).decode(swapPairs(body));
   }
+  // CC 2.1.348 — BOM-less UTF-16: no BOM to skip.
+  if (guess === "utf-16le-nobom") return new TextDecoder("utf-16le", { ignoreBOM: true }).decode(bytes);
+  if (guess === "utf-16be-nobom") return new TextDecoder("utf-16le", { ignoreBOM: true }).decode(swapPairs(bytes));
   if (guess === "legacy") {
-    try {
-      return new TextDecoder("windows-1252").decode(bytes);
-    } catch {
-      // Small-ICU builds don't ship windows-1252 — fall back to latin1, which
-      // agrees with it everywhere outside 0x80–0x9F.
-      let s = "";
-      for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
-      return s;
+    // Decoded by hand rather than via `TextDecoder("windows-1252")`: some Node
+    // 22.x builds decode that label as plain latin1 (0x80–0x9F come out as C1
+    // control characters, so a "—" at 0x97 vanishes), and small-ICU builds
+    // don't ship it at all. Windows-1252 agrees with latin1 outside 0x80–0x9F.
+    let s = "";
+    for (let i = 0; i < bytes.length; i++) {
+      const b = bytes[i];
+      s += b >= 0x80 && b <= 0x9f ? WINDOWS_1252_C1[b - 0x80] : String.fromCharCode(b);
     }
+    return s;
   }
   return new TextDecoder("utf-8").decode(bytes);
 }

@@ -4,7 +4,8 @@
 
 import type { SDKMessage, PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import type { Tip } from "./tips";
-import type { HookAsk } from "./hook-ask";
+import type { SpinnerVerbs } from "./spinner-verbs";
+import type { HookAsk, WorktreeRemoval } from "./hook-ask";
 
 export type PermissionRequestEvent = {
   type: "permission_request";
@@ -35,6 +36,24 @@ export type PermissionRequestEvent = {
    */
   suppressAlwaysAllowRule?: boolean;
   /**
+   * SDK 0.3.339 — auto mode's safety check did not run for this call (e.g.
+   * behind a gateway that drops it). Only sent because Claudius passes
+   * `askWhenAutoModeCannotCheck: true` — a person answers every parked card.
+   * An allow covers this call only: permission updates sent with it are
+   * dropped by the SDK, so the card hides every "Always" affordance.
+   */
+  autoModeUnchecked?: true;
+  /**
+   * CC 2.1.347 — "a prompt to allow an action that auto mode blocked, shown
+   * when Claude stops without it". Claude is NOT waiting on this answer (the
+   * turn that tried the call has ended), so the card docks above the composer
+   * instead of covering it, and the ask doesn't hold up the next message.
+   * Allowing still lets the engine run the action. Forwarded from
+   * `canUseTool`'s options (`nonBlocking`, sent at runtime but left out of the
+   * SDK's public type).
+   */
+  nonBlocking?: true;
+  /**
    * CC 2.1.235 — the narrow permission rules an "Always allow" click will
    * write, derived from the SDK's `canUseTool` `suggestions` (e.g.
    * `Bash(git status:*)` rather than a blanket `Bash` grant). Shown next to
@@ -62,6 +81,29 @@ export type PermissionRequestEvent = {
    * only. Absent for every other kind of ask.
    */
   hookAsk?: HookAsk;
+  /**
+   * CC 2.1.329 — why one of the engine's safety checks asks (`canUseTool`'s
+   * `decisionReason` when `decisionReasonType` is `"safetyCheck"`, or
+   * `"subcommandResults"` for a compound Bash command), ANSI-stripped and
+   * length-capped by `safetyAskReason`. Display only. Absent for every other
+   * kind of ask.
+   */
+  safetyReason?: string;
+  /**
+   * CC 2.1.336 — this ask is `ExitWorktree` removing a worktree. The card warns
+   * that removing it may discard work; `reason` is the engine's own warning
+   * (`decisionReason` when `decisionReasonType` is `"other"`, e.g. uncommitted
+   * files or commits not on the base branch), cleaned by `worktreeRemovalAsk`.
+   * Display only. Absent for every other ask.
+   */
+  worktreeRemoval?: WorktreeRemoval;
+  /**
+   * CC 2.1.331 — managed settings set `allowManagedPermissionRulesOnly`, so
+   * the engine ignores any allow rule an "Always" button would write (see
+   * `resolveManagedRulesOnly`). The card offers only Allow once and Deny.
+   * Absent when the policy is off or couldn't be read.
+   */
+  managedRulesOnly?: boolean;
   /**
    * CC 2.1.310 — the file this Read/Edit/Write/NotebookEdit ask is about is a
    * symbolic link; `target` is where it leads (resolved server-side by
@@ -468,6 +510,11 @@ export type TokenExpiringNudgeEvent = {
 export type TipsEvent = {
   type: "tips";
   tips: Tip[];
+  /**
+   * CC 2.1.332 — the `spinnerVerbs` setting (user and managed), for the
+   * working row's verb. Absent when unset: the row keeps "Claude is working…".
+   */
+  spinnerVerbs?: SpinnerVerbs;
 };
 
 /**
@@ -486,6 +533,20 @@ export type CwdChangedEvent = {
   type: "cwd_changed";
   /** Absolute new working directory (SDK `new_cwd`). */
   cwd: string;
+  /**
+   * What produced this event. Only `"cd"` — the main thread's own
+   * `CwdChanged` hook, in transcript order — tells the client which folder
+   * Claude's *later* replies are relative to (CC 2.1.337, file links). The
+   * worktree badge reads every source.
+   *   - `"cd"`: main-thread `CwdChanged` hook.
+   *   - `"subagent"`: a subagent's `CwdChanged` (its own folder, not Claude's).
+   *   - `"worktree"`: the edit-path heuristic (a write under
+   *     `.claude/worktrees/<name>/`), live or rebuilt on disk replay.
+   *   - `"resync"`: the current value re-sent to a new subscriber; says
+   *     nothing about where in the transcript the move happened.
+   * Absent on events from older servers — treat as not `"cd"`.
+   */
+  source?: "cd" | "subagent" | "worktree" | "resync";
 };
 
 /**
@@ -640,6 +701,13 @@ export type PlanDecision =
        * rather than what it originally drafted.
        */
       editedPlan?: string;
+      /**
+       * CC 2.1.328 — "Yes, and use auto mode": execute the plan in `auto`
+       * instead of `acceptEdits`. The server falls back to `acceptEdits`
+       * when `disableAutoMode` is set or the model's catalog row says it
+       * can't run auto (see `Session.resolvePlan`).
+       */
+      mode?: "auto";
     }
   | { kind: "reject"; message?: string };
 
@@ -872,6 +940,17 @@ export type TaskResourceLink = {
   size?: number;
 };
 
+/**
+ * `task_notification.reason` — why a resumed process closed a task
+ * (SDK 0.3.273 `worker_restart`, 0.3.337 `unfinished_at_resume`).
+ */
+export type TaskEndReason = "worker_restart" | "unfinished_at_resume";
+
+/** Narrow an untrusted string (e.g. a SQLite column) to a known {@link TaskEndReason}. */
+export function parseTaskEndReason(v: unknown): TaskEndReason | undefined {
+  return v === "worker_restart" || v === "unfinished_at_resume" ? v : undefined;
+}
+
 export type TaskSnapshotEntry = {
   taskId: string;
   /** Parent Task tool_use block id — the client's JOIN key. */
@@ -933,14 +1012,15 @@ export type TaskSnapshotEntry = {
    */
   resourceLinks?: TaskResourceLink[];
   /**
-   * SDK 0.3.273 — machine-readable cause, set only when the task did not
-   * end through an ordinary completion, failure, or stop. Currently the
-   * only value is `'worker_restart'`: the worker process restarted and the
-   * resumed process found the task orphaned (always paired with
-   * `status: 'stopped'`). Absent on any other termination, and on older
+   * SDK 0.3.273 — machine-readable cause, set only when a resumed process
+   * closed the task. `'worker_restart'`: the worker process restarted and the
+   * resumed process found the task orphaned (always `status: 'stopped'`).
+   * SDK 0.3.337 adds `'unfinished_at_resume'`: a resumed process found, in the
+   * transcript, a task with no record of its end and closed it (`status`
+   * 'stopped' or 'failed'). Absent on any other termination, and on older
    * SDKs. Populated from `task_notification.reason`.
    */
-  reason?: "worker_restart";
+  reason?: TaskEndReason;
   /**
    * Raw subagent SDK messages (those tagged with `parent_tool_use_id`),
    * in arrival order. `at` is the server-stamped epoch ms for ordering.
@@ -1067,6 +1147,9 @@ export type QueuedMessageMeta = {
   fromSuggestion?: boolean;
   fromGoal?: boolean;
   hasImages?: boolean;
+  /** CC 2.1.352 — held by a Stop (CC 2.1.316): no drain sends it until the
+   * user's next turn ends in success (or Send now). */
+  heldByStop?: true;
   createdAtMs: number;
 };
 
@@ -1108,6 +1191,12 @@ export type QueueUpdatedEvent = {
  */
 export type PlanUsageWindow = {
   utilization: number | null;
+  /**
+   * SDK 0.3.335 — the same percentage to one decimal, for display only.
+   * Absent/null when the server didn't send it. Reached-limit logic must keep
+   * reading `utilization` (a blocked account can read just under 100 here).
+   */
+  utilizationPrecise?: number | null;
   resetsAt: string | null;
 };
 
@@ -1138,7 +1227,7 @@ export type PlanUsageEvent = {
    * when the server emits them. Each entry carries the server-supplied
    * `displayName` (e.g. "Fable") for labeling the usage bar in CostOverlay.
    */
-  modelScoped?: Array<{ displayName: string; utilization: number | null; resetsAt: string | null }>;
+  modelScoped?: Array<{ displayName: string; utilization: number | null; utilizationPrecise?: number | null; resetsAt: string | null }>;
   /**
    * CC parity 2.1.251: a dollar-denominated cap for sessions running behind
    * a Claude apps gateway with an org-configured spend limit (distinct from
@@ -1273,7 +1362,23 @@ export type ServerEvent =
   | QueueUpdatedEvent
   | PlanUsageEvent
   | PlanUsageUnavailableEvent
-  | HolderChangedEvent;
+  | HolderChangedEvent
+  | LoopWakeupsCancelledEvent;
+
+/**
+ * CC 2.1.346 — "Fixed Stop not ending a /loop that sets its own pace". The
+ * user's Stop cancelled `count` pending self-paced `/loop` wake-ups
+ * (`ScheduleWakeup`) inside the engine. Nothing in the SDK message stream
+ * says so, so the client's loop reducer gets this instead and marks every
+ * wake-up armed at or before `at` as cancelled (crons are untouched).
+ * Buffered: a reload / second tab replays it after the wake-up's tool_use,
+ * and the `at` bound keeps it from ending a newer wake-up.
+ */
+export type LoopWakeupsCancelledEvent = {
+  type: "loop_wakeups_cancelled";
+  at: number;
+  count: number;
+};
 
 /**
  * One-shot notification that the SERVER auto-cleared the to-do snapshot —
@@ -1309,6 +1414,13 @@ export type PermissionDecision =
 
 export type CreateSessionRequest = {
   cwd?: string;
+  /**
+   * Workspace the requesting chat is showing. Gives the session its cwd when
+   * no `cwd` is sent and (for a resume) the session's own cwd can't be found,
+   * ahead of the shared active-workspace cookie. Resolved against the
+   * workspace store; an unknown id is ignored.
+   */
+  workspaceId?: string;
   model?: string;
   /**
    * Main-thread agent name (SDK Options.agent / `--agent`). Applies the named
@@ -1342,6 +1454,17 @@ export type CreateSessionRequest = {
    */
   sandboxNetworkAllowedDomains?: string[];
   sandboxNetworkStrictAllowlist?: boolean;
+  /**
+   * CC 2.1.341 — let sandboxed commands read saved logins (SSH keys, cloud
+   * CLI credentials and similar), forwarded as
+   * `Options.sandbox.credentials.preset: "none"`. Claude Code 2.1.341 stopped
+   * letting sandboxed commands read them by default, which breaks git over
+   * SSH and `aws`/`gcloud`/`az` inside the sandbox. Only meaningful with
+   * `sandboxEnabled`; absent/false ⇒ the engine's default (hidden).
+   */
+  sandboxAllowSavedLogins?: boolean;
+  /** SDK 0.3.346 — `Options.sandbox.allowNewRepositories` (macOS; only with `sandboxEnabled`). */
+  sandboxAllowNewRepositories?: boolean;
   /** Enable the 1M-token context beta — SDK Options.betas (Sonnet 4/4.5). */
   enable1mContext?: boolean;
   /** Persist this session to disk — SDK Options.persistSession (false = ephemeral). */

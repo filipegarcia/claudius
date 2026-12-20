@@ -118,7 +118,7 @@ export async function GET(
 
   // A view over exactly the file's bytes. `content.buffer` alone is the whole
   // ArrayBuffer behind the Buffer: for an empty file, Node's 64 KiB scratch
-  // chunk, so the body was uninitialized process memory (T08b).
+  // chunk, so the body was uninitialized process memory.
   const body = new Uint8Array(content.buffer as ArrayBuffer, content.byteOffset, content.byteLength);
   return new Response(new Blob([body], { type: contentType }), {
     headers: {

@@ -4,10 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Check, CheckSquare, Minus, Pencil, Wrench, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { isTypingInField } from "@/lib/client/typing-focus";
+import { useChatPaneActiveRef } from "@/lib/client/chat-pane";
 import { readBridgeOnClient } from "@/lib/client/useElectron";
 import { resolveDroppedPath } from "@/lib/client/file-paths";
 import { stripInvisibleUnicode } from "@/lib/shared/invisible-unicode";
 import type { AskAnswer, AskUserQuestionEvent } from "@/lib/shared/events";
+import { isImeComposing } from "@/lib/client/key-match";
+import { useBackdropDismiss } from "@/lib/client/backdrop-dismiss";
+import { answerDigitIndex, arrowOutOfOther, enterPickLabel } from "@/lib/client/question-keys";
 
 type Props = {
   request: AskUserQuestionEvent;
@@ -71,6 +75,11 @@ export function AskUserQuestionPrompt({
   // Soft dismissal — Esc / click-outside / minimize button. Falls back to
   // `onCancel` for older call sites that don't pass `onMinimize`.
   const dismiss = onMinimize ?? onCancel;
+  // Click outside hides the modal. We prefer minimize (recoverable) over
+  // cancel (sends empty answers) so an accidental click can't throw away the
+  // question while the agent is still waiting. CC 2.1.330 — a selection
+  // dragged out of the Other field onto the backdrop isn't a click outside.
+  const backdropDismiss = useBackdropDismiss(() => void dismiss());
   const [active, setActive] = useState(0);
   const [working, setWorking] = useState<Working[]>(() =>
     request.questions.map(() => emptyWorking()),
@@ -105,10 +114,13 @@ export function AskUserQuestionPrompt({
   // "Store previous props" pattern — the React 19 way to reset state on
   // prop/state change without a setState-in-effect cascade.
   // https://react.dev/reference/react/useState#storing-information-from-previous-renders
+  // CC 2.1.330 — "answered questions reopen on your pick": going back to a
+  // question highlights its picked option rather than option 0.
   const [lastActive, setLastActive] = useState(active);
   if (lastActive !== active) {
     setLastActive(active);
-    setFocusedOption(0);
+    const picked = working[active]?.selectedLabels ?? [];
+    setFocusedOption(Math.max(0, q.options.findIndex((o) => picked.includes(o.label))));
   }
 
   // Focus the Other input when revealed (or after a paste was routed into
@@ -119,7 +131,11 @@ export function AskUserQuestionPrompt({
     const visible = [otherInputRef.current, otherInlineInputRef.current].find(
       (el) => el && el.offsetParent !== null,
     );
-    (visible ?? otherInputRef.current)?.focus();
+    const el = visible ?? otherInputRef.current;
+    el?.focus();
+    // Caret at the end, so text routed in from an option row (a paste, or
+    // the first typed key, CC 2.1.339) is followed by what comes next.
+    el?.setSelectionRange(el.value.length, el.value.length);
   }, [w.showOther, focusOtherNonce]);
 
   /**
@@ -140,6 +156,38 @@ export function AskUserQuestionPrompt({
     e.preventDefault();
     appendToOther(text);
   }
+
+  /**
+   * CC 2.1.339 parity — "Improved Claude's multiple-choice questions: type on
+   * any option to answer in your own words". A printable key pressed while
+   * an option row (or the Other row) has focus opens Other with that
+   * character, and the rest of the typing follows in the field, as a paste
+   * on a row already does (CC 2.1.314). Space and Enter keep picking the
+   * row. Digits never start an answer: they are the rows' pick shortcuts
+   * (the number badges). Only a row reached with the keyboard counts: a
+   * row focused by a mouse click (`pointerRowRef`), followed by typing meant
+   * for the composer next to the inline card, must not replace the pick.
+   */
+  function onTypeOnOption(e: React.KeyboardEvent<HTMLDivElement>) {
+    const t = e.target;
+    if (!(t instanceof HTMLButtonElement)) return;
+    // Moving with the keyboard makes the focused row a keyboard one again.
+    if (e.key === "Tab" || e.key.startsWith("Arrow")) {
+      pointerRowRef.current = null;
+      return;
+    }
+    if (!optionRefs.current.includes(t) && t !== otherButtonRef.current) return;
+    if (e.key.length !== 1 || e.key === " " || /^[0-9]$/.test(e.key)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || isImeComposing(e.nativeEvent)) return;
+    if (pointerRowRef.current === t) return;
+    e.preventDefault();
+    // Focusing the Other field also clears `resumeOtherRef` (its onFocus).
+    // An existing draft gets a space before the new word, as a paste does.
+    appendToOther(e.key);
+  }
+
+  /** The row a pointer last pressed (see `onTypeOnOption`). */
+  const pointerRowRef = useRef<HTMLElement | null>(null);
 
   function appendToOther(text: string) {
     update(active, (cur) => ({
@@ -173,17 +221,42 @@ export function AskUserQuestionPrompt({
     if (paths.length) appendToOther(paths.join(" "));
   }
 
-  // Modal variant: put focus on the first option once per question, so the
-  // keyboard shortcuts and a paste have an anchor inside the card (focus
+  // Modal variant: put focus on the highlighted option once per question, so
+  // the keyboard shortcuts and a paste have an anchor inside the card (focus
   // otherwise stays on the transcript row that reopened it). Like
   // PermissionPrompt, never steal focus from a field the user is typing in.
-  const firstOptionRef = useRef<HTMLButtonElement>(null);
+  // One ref per option row so the arrow keys can move real focus along with
+  // the highlight (CC 2.1.330, see the keyboard handler). On a question
+  // returned to, the highlighted row is its pick (see `lastActive` above).
+  const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const otherButtonRef = useRef<HTMLButtonElement>(null);
+  // CC 2.1.337 parity — "[VSCode] Fixed Escape doing nothing in a question's
+  // 'Other' field". Inline (the live question under the transcript) has no
+  // window key listener — a global Escape would decline the question
+  // mid-sentence — so Escape in the Other field did nothing at all. It now
+  // leaves the field for the Other row, keeping what was typed. The modal
+  // keeps its own Escape (dismiss), so this only acts inline.
+  // The key stops here: window listeners (the find bar's Escape, a permission
+  // card's) must not act on an Escape that only left the field.
+  // Enter/Space on the focused Other row would normally toggle Other off and
+  // wipe the draft, so the first activation after an Escape goes back into
+  // the field instead (`resumeOtherRef`).
+  const resumeOtherRef = useRef(false);
+  const escapeOtherField = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (!inline || e.key !== "Escape" || isImeComposing(e.nativeEvent)) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    resumeOtherRef.current = true;
+    otherButtonRef.current?.focus();
+    return true;
+  };
   useEffect(() => {
     if (inline || isTypingInField(document.activeElement)) return;
-    firstOptionRef.current?.focus();
-    // Once per request — `requestId` is a stable per-question identity.
+    optionRefs.current[focusedOption]?.focus();
+    // Once per request (`requestId` is a stable per-question identity) and
+    // per question within it — not on every highlight move.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [request.requestId]);
+  }, [request.requestId, active]);
 
   function update(qIdx: number, fn: (cur: Working) => Working) {
     setWorking((prev) => prev.map((w, i) => (i === qIdx ? fn(w) : w)));
@@ -205,6 +278,17 @@ export function AskUserQuestionPrompt({
   }
 
   function pickOther() {
+    // CC 2.1.337 — back into the field after an Escape, not a toggle-off that
+    // would throw the typed answer away.
+    if (resumeOtherRef.current) {
+      resumeOtherRef.current = false;
+      if (working[active]?.showOther) {
+        const wide = otherInputRef.current;
+        const field = wide && wide.offsetParent !== null ? wide : otherInlineInputRef.current;
+        field?.focus();
+        return;
+      }
+    }
     update(active, (cur) => {
       // Re-click on the Other row toggles it off — and we wipe the custom
       // draft at the same time so an unchecked Other doesn't leak into the
@@ -227,8 +311,10 @@ export function AskUserQuestionPrompt({
     update(active, (cur) => ({ ...cur, custom: text }));
   }
 
-  function isReady(idx: number): boolean {
-    const cur = working[idx];
+  // `from` lets the Enter key check and submit the answers it has just
+  // picked, before React re-renders with them (CC 2.1.330).
+  function isReady(idx: number, from: Working[] = working): boolean {
+    const cur = from[idx];
     if (!cur) return false;
     if (cur.showOther && cur.custom.trim()) return true;
     return cur.selectedLabels.length > 0;
@@ -237,9 +323,9 @@ export function AskUserQuestionPrompt({
   const allReady = working.every((_, i) => isReady(i));
   const isLast = active === total - 1;
 
-  async function submit() {
-    if (!allReady) return;
-    const answers: AskAnswer[] = working.map((cur, i) => {
+  async function submit(from: Working[] = working) {
+    if (!from.every((_, i) => isReady(i, from))) return;
+    const answers: AskAnswer[] = from.map((cur, i) => {
       const question = request.questions[i];
       const out: AskAnswer = {};
       if (question.multiSelect) {
@@ -259,9 +345,13 @@ export function AskUserQuestionPrompt({
   // composer, and a global keydown listener would hijack the user's typing —
   // most dangerously Escape, which isn't focus-gated and would decline the
   // question mid-sentence. Native <button> Enter/Space still works inline.
+  // Split view: keys answer the question in the pane the user is working in only.
+  const paneActiveRef = useChatPaneActiveRef();
   useEffect(() => {
     if (inline) return;
     function onKey(e: KeyboardEvent) {
+      if (isImeComposing(e)) return; // CC 2.1.329: the IME owns a composing key
+      if (!paneActiveRef.current) return;
       // Don't intercept while the user is typing into an input.
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
@@ -272,31 +362,70 @@ export function AskUserQuestionPrompt({
         void dismiss();
         return;
       }
-      if (inField) return;
-      if (/^[1-9]$/.test(e.key)) {
-        const idx = Number(e.key) - 1;
-        if (idx < q.options.length) {
-          e.preventDefault();
-          pick(q.options[idx].label);
-          setFocusedOption(idx);
-        }
+      // The highlight follows real focus, so Space/Enter and the arrows all
+      // act on the row the user sees highlighted.
+      const moveHighlight = (idx: number) => {
+        setFocusedOption(idx);
+        optionRefs.current[idx]?.focus();
+      };
+      if (inField) {
+        // CC 2.1.330 — "… arrow keys not working after an 'Other' answer":
+        // from the edge of Other's text, the arrows go back to the options.
+        const otherField =
+          target === otherInputRef.current || target === otherInlineInputRef.current
+            ? (target as HTMLTextAreaElement)
+            : null;
+        const out = otherField ? arrowOutOfOther(e, otherField) : null;
+        if (!out) return;
+        e.preventDefault();
+        moveHighlight(out === "up" ? q.options.length - 1 : 0);
         return;
       }
-      if (e.key === "ArrowDown") {
+      // CC 2.1.331 — "Fixed shortcuts such as Ctrl+1, Alt+1 … answering an
+      // open dialog": only a bare digit picks; a chord is left to the app.
+      const digitIdx = answerDigitIndex(e, q.options.length);
+      if (digitIdx !== null) {
         e.preventDefault();
-        setFocusedOption((cur) => Math.min(q.options.length - 1, cur + 1));
+        pick(q.options[digitIdx].label);
+        moveHighlight(digitIdx);
         return;
       }
-      if (e.key === "ArrowUp") {
+      const optionIdx = optionRefs.current.indexOf(target as HTMLButtonElement);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        setFocusedOption((cur) => Math.max(0, cur - 1));
+        // Step from the highlighted row; from the Other row (just past the
+        // last option), Up goes to the last option.
+        const from = target === otherButtonRef.current ? q.options.length : focusedOption;
+        moveHighlight(
+          e.key === "ArrowDown" ? Math.min(q.options.length - 1, from + 1) : Math.max(0, from - 1),
+        );
         return;
       }
       if (e.key === "Enter") {
         e.preventDefault();
+        // CC 2.1.330 — "Fixed Enter on a question card sending your earlier
+        // answer instead of picking the focused one". Pick the highlighted
+        // option first (single-select), then advance or submit from the
+        // updated answers — `working` in this closure is still the old pick.
+        // Enter on one of the card's other buttons keeps its old meaning.
+        const onOtherControl = target instanceof HTMLButtonElement && optionIdx < 0;
+        const label = onOtherControl
+          ? null
+          : enterPickLabel({
+              multiSelect: !!q.multiSelect,
+              options: q.options,
+              highlighted: focusedOption,
+              selectedLabels: w.selectedLabels,
+              showOther: w.showOther,
+            });
+        let next = working;
+        if (label) {
+          next = working.map((cur, i) => (i === active ? { ...cur, selectedLabels: [label], showOther: false } : cur));
+          setWorking(next);
+        }
         if (isLast) {
-          if (allReady) void submit();
-        } else if (isReady(active)) {
+          void submit(next);
+        } else if (isReady(active, next)) {
           setActive((a) => Math.min(total - 1, a + 1));
         }
         return;
@@ -312,13 +441,17 @@ export function AskUserQuestionPrompt({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, q, allReady, isLast, total, working, inline]);
+  }, [active, q, allReady, isLast, total, working, inline, focusedOption]);
 
   return (
     <div
       data-testid="ask-user-question"
       data-inline={inline ? "true" : "false"}
       onPaste={onPaste}
+      onKeyDown={onTypeOnOption}
+      onPointerDownCapture={(e) => {
+        pointerRowRef.current = (e.target as HTMLElement).closest("button");
+      }}
       onDragOver={(e) => {
         if (!inline && isFilesDrag(e)) e.preventDefault();
       }}
@@ -331,16 +464,7 @@ export function AskUserQuestionPrompt({
             "w-full"
           : "fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4",
       )}
-      onClick={
-        inline
-          ? undefined
-          : (e) => {
-              // Click outside hides the modal. We prefer minimize (recoverable)
-              // over cancel (sends empty answers) so an accidental click can't
-              // throw away the question while the agent is still waiting.
-              if (e.target === e.currentTarget) void dismiss();
-            }
-      }
+      {...(inline ? {} : backdropDismiss)}
     >
       <div
         className={cn(
@@ -456,15 +580,21 @@ export function AskUserQuestionPrompt({
             )}
           >
             <div className="px-5 pb-3 pt-4">
+              {/* CC 2.1.332 — "Fixed … Hebrew and Arabic questions reading out
+                  of order": the model's text takes its direction from its own
+                  first strong character (`dir="auto"`), as Markdown does. */}
               {q.header && (
                 <p
                   data-testid="ask-question-header"
+                  dir="auto"
                   className="mb-1 text-[10px] font-medium uppercase tracking-wide text-[var(--muted)]"
                 >
                   {q.header}
                 </p>
               )}
-              <p className="text-sm font-medium leading-snug">{q.question}</p>
+              <p data-testid="ask-question-text" dir="auto" className="text-sm font-medium leading-snug">
+                {q.question}
+              </p>
               {q.multiSelect && (
                 <p
                   className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-emerald-300"
@@ -487,7 +617,9 @@ export function AskUserQuestionPrompt({
                 return (
                   <li key={opt.label}>
                     <button
-                      ref={i === 0 ? firstOptionRef : undefined}
+                      ref={(el) => {
+                        optionRefs.current[i] = el;
+                      }}
                       onClick={() => {
                         pick(opt.label);
                         setFocusedOption(i);
@@ -520,9 +652,11 @@ export function AskUserQuestionPrompt({
                         {selected && <Check className="h-3 w-3" />}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm">{opt.label}</span>
+                        <span dir="auto" className="block truncate text-start text-sm">
+                          {opt.label}
+                        </span>
                         {opt.description && (
-                          <span className="mt-0.5 block text-[11px] leading-snug text-[var(--muted)]">
+                          <span dir="auto" className="mt-0.5 block text-start text-[11px] leading-snug text-[var(--muted)]">
                             {opt.description}
                           </span>
                         )}
@@ -538,6 +672,7 @@ export function AskUserQuestionPrompt({
                   model NOT to include an Other option, leaving the form to provide it). */}
               <li>
                 <button
+                  ref={otherButtonRef}
                   onClick={pickOther}
                   className={cn(
                     "mb-1 flex w-full items-start gap-3 rounded-lg border px-3 py-2 text-left transition",
@@ -580,9 +715,13 @@ export function AskUserQuestionPrompt({
                     <textarea
                       ref={otherInlineInputRef}
                       data-testid="ask-other-input-inline"
+                      aria-label="Your answer"
+                      dir="auto"
                       value={w.custom}
                       onChange={(e) => setCustom(e.target.value)}
+                      onFocus={() => (resumeOtherRef.current = false)}
                       onKeyDown={(e) => {
+                        if (escapeOtherField(e)) return;
                         // Cmd/Ctrl+Enter advances or submits; plain Enter is a newline.
                         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                           e.preventDefault();
@@ -614,6 +753,8 @@ export function AskUserQuestionPrompt({
               value={w.custom}
               onChange={setCustom}
               textareaRef={otherInputRef}
+              onEscape={escapeOtherField}
+              onFocus={() => (resumeOtherRef.current = false)}
               onSubmitShortcut={() => {
                 if (isLast) {
                   if (allReady) void submit();
@@ -648,7 +789,7 @@ export function AskUserQuestionPrompt({
               ) : isReady(active) ? (
                 "Pick the remaining answers"
               ) : (
-                "Pick an option to answer"
+                "Pick an option, or type your own answer"
               )
             ) : (
               <>
@@ -704,11 +845,16 @@ function OtherPane({
   value,
   onChange,
   textareaRef,
+  onEscape,
+  onFocus,
   onSubmitShortcut,
 }: {
   value: string;
   onChange: (v: string) => void;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  /** Returns true when it handled the key (CC 2.1.337 — Escape leaves the field). */
+  onEscape: (e: React.KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  onFocus: () => void;
   onSubmitShortcut: () => void;
 }) {
   return (
@@ -720,9 +866,13 @@ function OtherPane({
       <textarea
         ref={textareaRef}
         data-testid="ask-other-input"
+        aria-label="Your answer"
+        dir="auto"
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onFocus={onFocus}
         onKeyDown={(e) => {
+          if (onEscape(e)) return;
           // Cmd/Ctrl+Enter is the submit/advance shortcut. Plain Enter inserts
           // a newline so the user can write paragraphs without surprises.
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {

@@ -15,10 +15,15 @@ import type {
   ServerEvent,
   SessionReadyEvent,
   SessionUsageTotals,
+  TaskEndReason,
   TaskResourceLink,
   TokenExpiringNudgeEvent,
 } from "@/lib/shared/events";
 import type { Tip } from "@/lib/shared/tips";
+import type { PromptCacheTtl } from "@/lib/shared/prompt-cache";
+import type { SearchFound } from "@/lib/shared/search-found";
+import type { SpinnerVerbs } from "@/lib/shared/spinner-verbs";
+import type { CwdMarker } from "@/lib/client/link-cwd";
 import type { ApiRetryState } from "@/lib/client/api-retry";
 
 /**
@@ -57,6 +62,10 @@ export type DisplayBlock =
         detached?: boolean;
         notRun?: boolean;
         rejected?: boolean;
+        /** CC 2.1.332 — WebFetch's HTTP status (see `lib/shared/web-fetch-outcome.ts`). */
+        fetchStatus?: { code: number; codeText: string };
+        /** CC 2.1.336 — Grep/Glob's found files and counts (see `lib/shared/search-found.ts`). */
+        found?: SearchFound;
       };
       /**
        * Client-stamped wall-clock start (epoch ms), set the first time this
@@ -169,6 +178,12 @@ export type DisplayMessage = {
      * usage credits instead of naming a tier or reset.
      */
     modelNeedsCredits?: string;
+    /**
+     * CC 2.1.328 — the hit is the engine's "You're out of usage credits…"
+     * stop, not a plan-tier window: the panel says so instead of naming a
+     * tier and a reset countdown, and offers buying more credits.
+     */
+    creditsExhausted?: true;
   };
   /**
    * Present when this assistant message IS the Anthropic backend's
@@ -309,14 +324,13 @@ export type TaskInfo = {
    */
   resourceLinks?: TaskResourceLink[];
   /**
-   * SDK 0.3.273 — machine-readable cause, set only when the task did not
-   * end through an ordinary completion, failure, or stop. Currently the
-   * only value is `'worker_restart'`: the worker process restarted and the
-   * resumed process found the task orphaned (always paired with
-   * `status: 'stopped'`). Drives the "restarted" note in
-   * `BackgroundTasksPanel`.
+   * SDK 0.3.273 — machine-readable cause, set only when a resumed process
+   * closed the task: `'worker_restart'` (orphaned by a worker restart, always
+   * `status: 'stopped'`) or, SDK 0.3.337, `'unfinished_at_resume'` (found in
+   * the transcript with no record of its end). Drives the "restarted" /
+   * "unfinished" notes in `BackgroundTasksPanel`.
    */
-  reason?: "worker_restart";
+  reason?: TaskEndReason;
 };
 
 export type SystemEntry = {
@@ -363,6 +377,12 @@ export type SystemEntry = {
    * transcript-mode-only and never create an entry.
    */
   infoLevel?: "notice" | "suggestion" | "warning";
+  /**
+   * CC 2.1.336 — this `info` line reports a failed compaction ("Could not
+   * compact · try /compact"). Cleared when a later compaction succeeds, so a
+   * failure the engine recovered from on its next try doesn't linger.
+   */
+  compactFailure?: boolean;
   /**
    * CC 2.1.284 — only for `kind === "model_refusal"` (SDK
    * `model_refusal_fallback` / `model_refusal_no_fallback`): the uuid of the
@@ -476,6 +496,13 @@ export type ToolProgressInfo = {
   elapsedSeconds: number;
   parentToolUseId?: string | null;
   /**
+   * SDK 0.3.333 — what the call is doing (the Bash/PowerShell `description`
+   * input, or the Agent/Monitor equivalent), carried on `tool_progress`
+   * heartbeats so a client that connected mid-call can say what is running.
+   * Absent for other tools and on pre-0.3.333 frames.
+   */
+  description?: string;
+  /**
    * SDK 0.3.214 — subagent type for a `tool_progress` frame belonging to a
    * Task-tool subagent. Absent for non-subagent tool progress.
    */
@@ -515,6 +542,8 @@ export type QueuedMessage = {
    * endpoint on demand.
    */
   hasImages?: boolean;
+  /** CC 2.1.352 — held by a Stop: sends after the user's next turn, not now. */
+  heldByStop?: boolean;
   /**
    * When true, this queued entry is an SDK-handled slash command (e.g.
    * `/compact`). The server's drain forwards it with `slash: true` so the
@@ -750,6 +779,17 @@ export type ScheduledLoop = {
    * after the job fires. Absent for wake-ups and older SDKs.
    */
   nextFireAt?: number;
+  /**
+   * CC 2.1.330 — age at which a recurring cron ends, ms from `startedAt`
+   * (SDK 0.3.332 `CronCreateOutput.maxAgeMs`, or "Auto-expires after N
+   * days"). Absent → the engine's 7-day default; see `loopEndsAt`.
+   */
+  maxAgeMs?: number;
+  /**
+   * CC 2.1.330 — armed in the session this one was forked from (the replayed
+   * message carries `forkedFrom`). It runs there, not here.
+   */
+  inherited?: boolean;
   /** True once the agent has been asked to cancel via CronDelete. */
   cancelled?: boolean;
 };
@@ -767,6 +807,8 @@ export type SessionUsage = SessionUsageTotals;
  */
 export type PlanUsageWindow = {
   utilization: number | null;
+  /** SDK 0.3.335 — one-decimal display percentage; see lib/shared/events.ts. */
+  utilizationPrecise?: number | null;
   resetsAt: string | null;
 };
 
@@ -796,7 +838,7 @@ export type PlanRateLimits = {
    * emits them. Each entry carries a server-supplied `displayName` (e.g.
    * "Fable") for labeling the usage bar in CostOverlay.
    */
-  modelScoped?: Array<{ displayName: string; utilization: number | null; resetsAt: string | null }>;
+  modelScoped?: Array<{ displayName: string; utilization: number | null; utilizationPrecise?: number | null; resetsAt: string | null }>;
   /**
    * CC parity 2.1.251: dollar-denominated cap from a Claude apps gateway's
    * org-configured spend limit. A sibling of `rateLimits`/`modelScoped`
@@ -881,6 +923,19 @@ export type ChatState = {
    * "1 of N" (Claude Code 2.1.286 parity).
    */
   pendingPermissionCount: number;
+  /**
+   * CC 2.1.347 — oldest pending request Claude is waiting on (not
+   * `nonBlocking`): the one the modal shows. Null when none.
+   */
+  pendingBlockingPermission: PermissionRequestEvent | null;
+  /** How many blocking requests are queued, for the modal's "1 of N". */
+  pendingBlockingPermissionCount: number;
+  /**
+   * CC 2.1.347 — oldest `nonBlocking` request (an action auto mode blocked,
+   * offered after Claude stopped without it): shown as a card docked above
+   * the composer, not a modal. Null when none.
+   */
+  pendingNonBlockingPermission: PermissionRequestEvent | null;
   errors: string[];
   /**
    * CC 2.1.311 — the SDK process behind this session ended on its own (an
@@ -997,6 +1052,13 @@ export type ChatState = {
    * again (badge self-clears) when the agent returns to the root.
    */
   agentCwd: string | null;
+  /**
+   * CC 2.1.337 — Claude's own folder moves (`cwd_changed`, `source: "cd"`),
+   * each anchored on the latest top-level message when it happened. The chat
+   * resolves a reply's relative file links against the folder in effect for
+   * it (`lib/client/link-cwd.ts`).
+   */
+  cwdMarkers: CwdMarker[];
   usage: SessionUsage | null;
   /**
    * Plan-level rate-limit utilization from
@@ -1104,6 +1166,8 @@ export type ChatState = {
     requested: PermissionMode;
     mode: PermissionMode;
     reason: string;
+    /** SDK 0.3.332: "substituted" when the engine took the switch but landed in `mode` instead. */
+    kind?: "refused" | "substituted";
   } | null;
   /**
    * Transient toast shown when the server automatically disabled the advisor
@@ -1185,6 +1249,18 @@ export type ChatState = {
    * "done H:MM AM/PM" label. Stamped on the `pending` true→false edge.
    */
   lastTurnCompletedAt: number | null;
+  /**
+   * CC 2.1.347 — the TTL bucket ("5m"/"1h") the last main-thread prompt-cache
+   * write used, read from `usage.cache_creation`; null until one is seen.
+   * Feeds `StatusLine`'s "cache Nm" chip via `resolvePromptCacheTtl`.
+   */
+  observedPromptCacheTtl: PromptCacheTtl | null;
+  /**
+   * CC 2.1.347 — epoch ms (stream start) of the last real main-thread API call
+   * that read from or wrote to the prompt cache; null before one, and after a
+   * compaction or conversation reset. The chip's countdown starts here.
+   */
+  promptCacheTouchedAt: number | null;
   /**
    * Scheduled loops the agent has armed in this session (CronCreate +
    * ScheduleWakeup). Keyed by the loop's stable id (cron id for crons,
@@ -1289,6 +1365,11 @@ export type ChatState = {
    * at which point the renderer prefers it over its built-in defaults.
    */
   tips: Tip[];
+  /**
+   * CC 2.1.332 — the `spinnerVerbs` setting (user and managed) from the same
+   * `tips` frame; null when unset, and the working row keeps its default line.
+   */
+  spinnerVerbs: SpinnerVerbs | null;
   /**
    * Active "where were we?" recap banner state. Set when the server
    * broadcasts a `session_recap` event after a long blur or a manual /recap

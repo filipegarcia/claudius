@@ -44,6 +44,13 @@ type WalkOptions = {
 };
 
 /**
+ * CC 2.1.331 — `truncated` is true when the walk stopped before covering the
+ * whole tree (entry cap reached with folders left, or folders past the depth
+ * limit not read), so a file that exists may be missing from the results.
+ */
+type WalkResult = { entries: FsEntry[]; truncated: boolean };
+
+/**
  * Walks a directory tree breadth-first, skipping common large/irrelevant
  * folders (node_modules, .git, etc.) and bailing out at a hard cap. Returns
  * relative paths joined with forward slashes — safe for `@path` tokens.
@@ -71,8 +78,9 @@ type WalkOptions = {
  * the access is already implicit in the cwd choice, and gating it
  * would break @-mentions for projects living under `~/Desktop` etc.
  */
-async function walk(root: string, opts: WalkOptions): Promise<FsEntry[]> {
+async function walk(root: string, opts: WalkOptions): Promise<WalkResult> {
   const out: FsEntry[] = [];
+  let truncated = false;
   const queue: Array<{ abs: string; depth: number }> = [{ abs: root, depth: 0 }];
   while (queue.length > 0 && out.length < opts.max) {
     const { abs, depth } = queue.shift()!;
@@ -92,7 +100,10 @@ async function walk(root: string, opts: WalkOptions): Promise<FsEntry[]> {
       continue;
     }
     for (const ent of entries) {
-      if (out.length >= opts.max) break;
+      if (out.length >= opts.max) {
+        truncated = true;
+        break;
+      }
       if (IGNORE.has(ent.name) || ent.name.startsWith(".")) continue;
       const childAbs = join(abs, ent.name);
 
@@ -128,28 +139,59 @@ async function walk(root: string, opts: WalkOptions): Promise<FsEntry[]> {
           if (!crossingIntoProtected) {
             queue.push({ abs: childAbs, depth: depth + 1 });
           }
+        } else {
+          // Past the depth limit: this folder's contents are never searched.
+          truncated = true;
         }
       } else if (ent.isFile()) {
         out.push({ relPath: rel, absPath: childAbs, type: "file" });
       }
     }
   }
-  return out;
+  // Stopped at the entry cap with folders still queued.
+  if (queue.length > 0) truncated = true;
+  return { entries: out, truncated };
 }
 
 export type ListOptions = {
   cwd: string;
   query?: string;
   limit?: number;
+  /** Walk caps; the defaults (5,000 entries, depth 6) suit the @ menu. Tests lower them. */
+  walkMax?: number;
+  walkMaxDepth?: number;
+};
+
+export type ListResult = {
+  entries: FsEntry[];
+  /** CC 2.1.331 — the walk didn't cover the whole tree; see {@link WalkResult}. */
+  truncated: boolean;
 };
 
 export async function listFs(opts: ListOptions): Promise<FsEntry[]> {
+  return (await searchFs(opts)).entries;
+}
+
+/**
+ * {@link listFs} plus whether the search was partial. CC 2.1.331 — "[VSCode]
+ * Fixed the @ menu showing "No files found" … when it couldn't search all files
+ * of a very large workspace, which it now says": the @ menu used to close as
+ * if a file beyond the walk's cap didn't exist.
+ */
+export async function searchFs(opts: ListOptions): Promise<ListResult> {
   const root = resolve(opts.cwd);
   // We always walk broadly (capped at 5000) so a small `limit` doesn't starve
   // queries that match deep paths. The `limit` only applies after scoring.
-  const all = await walk(root, { max: 5000, maxDepth: 6 });
-  const q = (opts.query ?? "").trim().toLowerCase();
-  if (!q) return all.slice(0, opts.limit ?? 200);
+  const { entries: all, truncated } = await walk(root, {
+    max: opts.walkMax ?? 5000,
+    maxDepth: opts.walkMaxDepth ?? 6,
+  });
+  // CC 2.1.346 — "Fixed the @ list attaching the wrong file, or none, for some
+  // names with non-English letters": macOS may store `café.md` decomposed
+  // (NFD) while typed text is composed (NFC), so they never matched. Compare
+  // both in NFC; the entry keeps its real on-disk name.
+  const q = (opts.query ?? "").trim().normalize("NFC").toLowerCase();
+  if (!q) return { entries: all.slice(0, opts.limit ?? 200), truncated };
   // Score by closest match: prefix > substring > subsequence. On top of
   // that, a match against the entry's own filename outranks one that only
   // exists because a parent folder's name happens to contain the query —
@@ -160,7 +202,7 @@ export async function listFs(opts: ListOptions): Promise<FsEntry[]> {
   type Scored = { e: FsEntry; score: number };
   const scored: Scored[] = [];
   for (const e of all) {
-    const hay = e.relPath.toLowerCase();
+    const hay = e.relPath.normalize("NFC").toLowerCase();
     let score = -1;
     if (hay.startsWith(q)) score = 1000 - hay.length;
     else {
@@ -178,12 +220,24 @@ export async function listFs(opts: ListOptions): Promise<FsEntry[]> {
       }
     }
     if (score > 0) {
-      const slash = hay.lastIndexOf("/");
-      const basename = slash >= 0 ? hay.slice(slash + 1) : hay;
-      if (basename.includes(q)) score += 10000;
+      // CC 2.1.347 — "[VSCode] Fixed @-mention suggestions … ranking an exact
+      // name low". A file named exactly as typed ranked behind longer names
+      // that merely contained it (`session.ts` after `use-session.ts`). The
+      // filename now earns tiered credit: exact name > name without its
+      // extension > name prefix > name contains. The path score above still
+      // orders entries within a tier. A directory's relPath ends in `/`,
+      // which used to leave it no filename at all; strip it (and one from
+      // the query, so `src/` matches the `src` folder by name).
+      const h = hay.endsWith("/") ? hay.slice(0, -1) : hay;
+      const qName = q.endsWith("/") ? q.slice(0, -1) : q;
+      const basename = h.slice(h.lastIndexOf("/") + 1);
+      if (qName && basename === qName) score += 30000;
+      else if (qName && basename.replace(/\.[^.]*$/, "") === qName) score += 20000;
+      else if (qName && basename.startsWith(qName)) score += 15000;
+      else if (qName && basename.includes(qName)) score += 10000;
       scored.push({ e, score });
     }
   }
   scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, opts.limit ?? 200).map((s) => s.e);
+  return { entries: scored.slice(0, opts.limit ?? 200).map((s) => s.e), truncated };
 }

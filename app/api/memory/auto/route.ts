@@ -5,7 +5,7 @@ import {
   deleteMemoryFile,
   listAutoMemory,
   patchMemoryFile,
-  readMemoryFile,
+  readMemoryFileWithStat,
   writeMemoryFile,
   type MemoryType,
 } from "@/lib/server/auto-memory";
@@ -39,9 +39,11 @@ export async function GET(req: Request) {
   if (!cwd) return NextResponse.json({ error: "unknown cwd" }, { status: 400 });
   const file = url.searchParams.get("file");
   if (file) {
-    const content = await readMemoryFile(cwd, file);
-    if (content === null) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json({ name: file, content });
+    // CC 2.1.347 — `modifiedMs` is the editor's concurrency token; it comes
+    // back as PATCH `expectedModifiedMs` so a stale save is refused (409).
+    const read = await readMemoryFileWithStat(cwd, file);
+    if (read === null) return NextResponse.json({ error: "not found" }, { status: 404 });
+    return NextResponse.json({ name: file, content: read.content, modifiedMs: read.modifiedMs });
   }
   const list = await listAutoMemory(cwd);
   return NextResponse.json({ dir: autoMemoryDir(cwd), files: list });
@@ -92,6 +94,8 @@ type PatchBody = {
   description?: string;
   type?: MemoryType;
   body?: string;
+  /** CC 2.1.347 — mtime the editor loaded the file with (GET `modifiedMs`). */
+  expectedModifiedMs?: number;
 };
 
 export async function PATCH(req: Request) {
@@ -119,9 +123,13 @@ export async function PATCH(req: Request) {
     description: body.description,
     type: body.type,
     body: body.body,
+    expectedModifiedMs:
+      typeof body.expectedModifiedMs === "number" && Number.isFinite(body.expectedModifiedMs)
+        ? body.expectedModifiedMs
+        : undefined,
   });
   if (!r.ok) {
-    return NextResponse.json({ error: r.error }, { status: r.status });
+    return NextResponse.json({ error: r.error, code: r.code }, { status: r.status });
   }
   notifyMemoryUpdate(cwd, { op: "updated", path: r.path });
   return NextResponse.json({ path: r.path, parsed: r.parsed });

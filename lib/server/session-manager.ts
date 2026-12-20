@@ -1,4 +1,6 @@
 import { Session } from "./session";
+import { queueReminder } from "./system-reminders";
+import { buildReplayedTurnReminder } from "./thinking-replay-recovery";
 import type { CreateSessionRequest } from "@/lib/shared/events";
 
 /**
@@ -85,6 +87,13 @@ export class SessionManager {
    * session, where each successful turn clears the budget.
    */
   private thinkingRecoveryAttempts = new Map<string, number>();
+  /**
+   * CC 2.1.349 parity — tool calls dropped by every consecutive recovery of a
+   * session (cleared with the attempt counter). Each rewind cuts the previous
+   * attempt — and the reminder that rode its prompt — out of the transcript,
+   * so attempt 3 would otherwise not hear about attempt 1's edits.
+   */
+  private thinkingRecoveryDropped = new Map<string, string[]>();
   /**
    * Per-id count of consecutive dead-process restarts (see `restartIfDead`),
    * cleared by `noteThinkingRecoverySuccess` on any successful turn. Caps a
@@ -250,13 +259,17 @@ export class SessionManager {
    */
   async recoverInPlace(
     id: string,
-    opts: { resumeAt: string; replayPrompt: string },
+    opts: { resumeAt: string; replayPrompt: string; droppedToolUses?: string[] },
   ): Promise<{ ok: true } | { ok: false; reason: "gone" | "max_attempts" }> {
     const existing = this.sessions.get(id);
     if (!existing) return { ok: false, reason: "gone" };
     const attempts = this.thinkingRecoveryAttempts.get(id) ?? 0;
     if (attempts >= 3) return { ok: false, reason: "max_attempts" };
     this.thinkingRecoveryAttempts.set(id, attempts + 1);
+    const dropped = [
+      ...new Set([...(this.thinkingRecoveryDropped.get(id) ?? []), ...(opts.droppedToolUses ?? [])]),
+    ];
+    this.thinkingRecoveryDropped.set(id, dropped);
 
     // Snapshot the create options BEFORE teardown, then end + recreate under
     // the same id resumed at the safe boundary.
@@ -267,6 +280,13 @@ export class SessionManager {
       resume: id,
       resumeSessionAt: opts.resumeAt,
     });
+    // CC 2.1.349 parity: the dropped turn's tool calls already ran, but the
+    // rewind hides them from the transcript. Queue the "may have run already"
+    // note on the NEW instance (the reminder queue is keyed by instance, so
+    // queueing on `existing` would be lost) — sendInput drains it onto the
+    // re-sent prompt's queued content only, never the visible echo.
+    const reminder = buildReplayedTurnReminder(dropped);
+    if (reminder) queueReminder(session, "replayed-turn", reminder);
     // Re-drive the dropped turn. sendInput enqueues the prompt; the rebuilt
     // query consumes it once it finishes replaying the truncated history.
     session.sendInput(opts.replayPrompt);
@@ -335,6 +355,7 @@ export class SessionManager {
    */
   noteThinkingRecoverySuccess(id: string): void {
     this.thinkingRecoveryAttempts.delete(id);
+    this.thinkingRecoveryDropped.delete(id);
     // A turn completed, so the process is healthy again — reset the
     // dead-restart budget too (see `restartIfDead`).
     this.deadRestartAttempts.delete(id);

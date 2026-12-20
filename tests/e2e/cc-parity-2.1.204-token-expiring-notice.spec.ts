@@ -136,7 +136,7 @@ test.describe("CC 2.1.204 — proactive login-expiry warning", () => {
     // session instead of binding a fresh one (observed: broke the
     // alphabetically-following cc-parity-2.1.207-* specs in a full-suite
     // run). Stub the PUT so the fake tab never lands in shared state.
-    await page.route("**/api/sessions/open-tabs", async (route) => {
+    await page.route("**/api/sessions/open-tabs*", async (route) => {
       if (route.request().method() === "PUT") {
         return route.fulfill({
           status: 200,

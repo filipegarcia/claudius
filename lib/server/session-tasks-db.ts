@@ -1,5 +1,5 @@
 import { openDb } from "./db";
-import type { TaskSnapshotEntry } from "@/lib/shared/events";
+import { parseTaskEndReason, type TaskSnapshotEntry } from "@/lib/shared/events";
 
 /**
  * Per-session subagent (Task) record store.
@@ -82,7 +82,7 @@ function rowToEntry(row: RawRow): TaskSnapshotEntry {
     spawnDepth: row.spawn_depth ?? undefined,
     ambient: row.ambient == null ? undefined : row.ambient !== 0,
     resourceLinks: parseResourceLinks(row.resource_links),
-    reason: row.reason === "worker_restart" ? "worker_restart" : undefined,
+    reason: parseTaskEndReason(row.reason),
     outputFile: row.output_file ?? undefined,
     innerMessages: parseInnerMessages(row.inner_messages),
   };

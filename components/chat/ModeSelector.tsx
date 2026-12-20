@@ -18,7 +18,9 @@ export const PERMISSION_MODE_META: Record<PermissionMode, { label: string; descr
   },
   acceptEdits: {
     label: "Accept edits",
-    description: "Auto-approve file edits, prompt for the rest",
+    // CC 2.1.336 — say that it also allows deletes: the engine auto-approves
+    // mkdir/touch/rm/rmdir/mv/cp/sed in the working folders under this mode.
+    description: "Auto-approve file edits, deletes and moves; prompt for the rest",
     icon: ShieldCheck,
     tone: "text-emerald-400",
   },

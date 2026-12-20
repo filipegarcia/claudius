@@ -177,6 +177,18 @@ export function buildElicitationContent(
       if (picked.length > 0) content[f.key] = picked;
       continue;
     }
+    if (f.kind === "enum") {
+      // CC 2.1.334 parity — "Fixed MCP forms blocking Accept after a valid
+      // pick". The pick is compared with the option values exactly as the
+      // server sent them: trimming first made a valid option whose value has
+      // surrounding whitespace fail "Pick an option" forever.
+      const picked = typeof v === "string" ? v : "";
+      if (!picked) {
+        if (f.required) errors[f.key] = "Required";
+      } else if (!f.options.some((o) => o.value === picked)) errors[f.key] = "Pick an option";
+      else content[f.key] = picked;
+      continue;
+    }
     const text = typeof v === "string" ? v.trim() : "";
     if (!text) {
       if (f.required) errors[f.key] = "Required";
@@ -189,11 +201,6 @@ export function buildElicitationContent(
       else if (f.minimum !== undefined && n < f.minimum) errors[f.key] = `Must be at least ${f.minimum}`;
       else if (f.maximum !== undefined && n > f.maximum) errors[f.key] = `Must be at most ${f.maximum}`;
       else content[f.key] = n;
-      continue;
-    }
-    if (f.kind === "enum") {
-      if (!f.options.some((o) => o.value === text)) errors[f.key] = "Pick an option";
-      else content[f.key] = text;
       continue;
     }
     if (f.minLength !== undefined && text.length < f.minLength) errors[f.key] = `At least ${f.minLength} characters`;

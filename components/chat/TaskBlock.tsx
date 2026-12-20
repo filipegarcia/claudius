@@ -13,6 +13,7 @@ import { parseSubagentHandBack } from "@/lib/shared/subagent-handback";
 import { Markdown } from "./Markdown";
 import { ThinkingBlock } from "./ThinkingBlock";
 import { ToolCall } from "./ToolCall";
+import { MessageRowErrorBoundary } from "./MessageRowErrorBoundary";
 
 type Props = {
   toolUseId: string;
@@ -248,8 +249,12 @@ export function TaskBlock({
             </div>
           ) : (
             <div className="space-y-2">
+              {/* CC 2.1.334 parity — one subagent message that can't render
+                  shows a placeholder instead of taking down the card. */}
               {innerMessages.map((m) => (
-                <SubMessage key={m.uuid} message={m} settledReason={settledReason} />
+                <MessageRowErrorBoundary key={m.uuid} message={m}>
+                  <SubMessage message={m} settledReason={settledReason} />
+                </MessageRowErrorBoundary>
               ))}
             </div>
           )}
@@ -350,6 +355,7 @@ const SubMessage = memo(function SubMessage({
                 result={b.result}
                 startedAt={b.startedAt}
                 settledReason={settledReason}
+                showFoundFiles={false}
               />
             );
           return null;

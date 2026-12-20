@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity, AlertTriangle, Bot, Brain, Check, CircleStop, Eraser, Loader2, MinusCircle, Plus, Terminal, WifiOff, Wrench } from "lucide-react";
+import { Activity, AlertTriangle, Bell, Bot, Brain, Check, CircleStop, Eraser, Loader2, MessageSquare, MinusCircle, PanelRightClose, PanelRightOpen, Plus, Terminal, WifiOff, Wrench } from "lucide-react";
 import { useStreamDisconnected } from "@/lib/client/stream-status-context";
+import { useActivityPanelCollapsed } from "@/lib/client/useActivityPanelCollapsed";
+import { useNotificationsContext } from "@/components/notifications/NotificationsProvider";
 import type { PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import type {
   AgentTodo,
@@ -40,7 +42,7 @@ import { BackgroundBashes } from "./widgets/BackgroundBashes";
 import { ScheduledLoops } from "./widgets/ScheduledLoops";
 import { RecentEdits } from "./widgets/RecentEdits";
 import { cn } from "@/lib/utils/cn";
-import { openTaskInTranscript } from "@/lib/client/open-task";
+import { messageTaskMode, messageTaskTitle, openTaskInTranscript } from "@/lib/client/open-task";
 
 type Props = {
   progress: Record<string, ToolProgressInfo>;
@@ -106,7 +108,8 @@ type Props = {
   /**
    * CC 2.1.319 — "Earlier in this session" → Message: put a SendMessage
    * prompt for this finished subagent in the composer (not sent — the user
-   * types the message). Omitting hides the Message button.
+   * types the message). CC 2.1.345 — running subagents get it too (see
+   * `messageTaskMode`). Omitting hides the Message buttons.
    */
   onMessageTask?: (task: TaskInfo) => void;
   /**
@@ -213,14 +216,21 @@ const TASK_TONES: Record<string, string> = {
  * something they (or the agent) did.
  */
 function taskStatusLabel(t: TaskInfo): string {
-  return t.reason === "worker_restart" ? `${t.status} (restarted)` : t.status;
+  if (t.reason === "worker_restart") return `${t.status} (restarted)`;
+  // SDK 0.3.337 — closed on resume because the transcript had no record of its end.
+  if (t.reason === "unfinished_at_resume") return `${t.status} (unfinished)`;
+  return t.status;
 }
 
 /** Tooltip text explaining a `worker_restart` status, undefined otherwise. */
 function taskStatusTitle(t: TaskInfo): string | undefined {
-  return t.reason === "worker_restart"
-    ? "Stopped because the background worker process restarted and found this task orphaned — not a user or agent action."
-    : undefined;
+  if (t.reason === "worker_restart") {
+    return "Stopped because the background worker process restarted and found this task orphaned — not a user or agent action.";
+  }
+  if (t.reason === "unfinished_at_resume") {
+    return "Closed when the session resumed: the transcript had no record of this task ending, so it may have stopped earlier — not a user or agent action.";
+  }
+  return undefined;
 }
 
 /**
@@ -515,6 +525,78 @@ export function BackgroundTasksPanel({
   // CC 2.1.302 — while the session stream is reconnecting nothing about the
   // turn or its background work can arrive; say so instead of spinning.
   const disconnected = useStreamDisconnected();
+  // Collapse to a slim stripe (persisted per browser; also toggled from
+  // Settings → Layout). The stripe keeps the busy / attention / unread cues.
+  const { collapsed, setCollapsed } = useActivityPanelCollapsed();
+  const { totalUnread } = useNotificationsContext();
+
+  if (collapsed) {
+    return (
+      <div
+        data-pane-name="right-rail"
+        data-testid="activity-panel-collapsed"
+        className="flex h-full w-9 shrink-0 flex-col items-center border-l border-[var(--border)] bg-[var(--panel)]"
+      >
+        <button
+          type="button"
+          onClick={() => setCollapsed(false)}
+          title="Show Activity panel"
+          aria-label="Show Activity panel"
+          data-testid="activity-panel-expand"
+          className="flex h-9 w-full shrink-0 items-center justify-center border-b border-[var(--border)] text-[var(--muted)] hover:bg-[var(--panel-2)] hover:text-[var(--foreground)]"
+        >
+          <PanelRightOpen className="h-3.5 w-3.5" />
+        </button>
+        {/* The whole stripe below the toggle is one big expand target, with
+            the cues the full header would have shown stacked vertically. */}
+        <button
+          type="button"
+          onClick={() => setCollapsed(false)}
+          title={
+            busy && disconnected
+              ? "Activity — reconnecting…"
+              : busy
+                ? `Activity — ${!ready ? "starting…" : "working…"}`
+                : "Activity"
+          }
+          aria-label="Show Activity panel"
+          className="flex w-full flex-1 flex-col items-center gap-2 pt-2 text-[10px] text-[var(--muted)] hover:bg-[var(--panel-2)]/60"
+        >
+          <Activity className="h-3.5 w-3.5 text-[var(--accent)]" />
+          {busy &&
+            (disconnected ? (
+              <WifiOff className="h-3 w-3 text-amber-300" aria-label="Reconnecting" />
+            ) : (
+              <Loader2
+                className="h-3 w-3 animate-spin text-[var(--accent)]"
+                aria-label={!ready ? "Starting session" : "Claude is working"}
+              />
+            ))}
+          {attention > 0 && (
+            <span
+              data-testid="activity-panel-collapsed-attention"
+              title={`${attention} item${attention === 1 ? "" : "s"} needing attention`}
+              className="font-mono tabular-nums text-[var(--foreground)]"
+            >
+              {attention}
+            </span>
+          )}
+          {totalUnread > 0 && (
+            <span
+              data-testid="activity-panel-collapsed-unread"
+              title={`${totalUnread} unread notification${totalUnread === 1 ? "" : "s"}`}
+              className="flex flex-col items-center gap-0.5"
+            >
+              <Bell className="h-3 w-3" />
+              <span className="rounded-full bg-[var(--accent)]/85 px-1 py-px text-[9px] font-semibold leading-none tabular-nums text-[var(--background)]">
+                {totalUnread > 99 ? "99+" : totalUnread}
+              </span>
+            </span>
+          )}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div data-pane-name="right-rail" className="flex h-full w-64 shrink-0 flex-col border-l border-[var(--border)] bg-[var(--panel)] lg:w-72">
@@ -572,6 +654,16 @@ export function BackgroundTasksPanel({
         <span className={cn("text-[var(--muted)]", runningBg > 0 ? "ml-1" : "ml-auto")}>
           {attention}
         </span>
+        <button
+          type="button"
+          onClick={() => setCollapsed(true)}
+          title="Hide Activity panel"
+          aria-label="Hide Activity panel"
+          data-testid="activity-panel-collapse"
+          className="-mr-1 shrink-0 rounded p-0.5 text-[var(--muted)] hover:bg-[var(--panel-2)] hover:text-[var(--foreground)]"
+        >
+          <PanelRightClose className="h-3.5 w-3.5" />
+        </button>
       </div>
       {/* Notifications inbox sits OUTSIDE the scroll container — the rail's
           `overflow-y-auto` would otherwise clip the popover horizontally and
@@ -707,6 +799,9 @@ export function BackgroundTasksPanel({
               {subagents.map((t) => {
                 const Icon = taskIcon(t.taskType);
                 const elapsed = taskElapsedSeconds(t, now);
+                const messageMode = messageTaskMode(t);
+                const liveMessageMode =
+                  messageMode === "running" || messageMode === "foreground" ? messageMode : null;
                 return (
                 <li
                   key={t.taskId}
@@ -739,6 +834,26 @@ export function BackgroundTasksPanel({
                     >
                       {taskStatusLabel(t)}
                     </span>
+                    {/* CC 2.1.345 — "Added a message box to a running
+                        subagent's panel": SendMessage reaches a live subagent
+                        too, so a running/pending local_agent row gets the same
+                        Message action as "Earlier in this session" (prefills
+                        the composer). A backgrounded agent gets it at its next
+                        step; a foreground one blocks Claude's turn, so the
+                        tooltip points at Send now. Workflows / shells aren't
+                        SendMessage targets. */}
+                    {onMessageTask && liveMessageMode && (
+                      <button
+                        type="button"
+                        data-testid="task-message"
+                        onClick={() => onMessageTask(t)}
+                        title={messageTaskTitle(liveMessageMode)}
+                        aria-label="Message this subagent"
+                        className="shrink-0 rounded p-0.5 text-[var(--muted)] hover:bg-[var(--panel)] hover:text-[var(--foreground)]"
+                      >
+                        <MessageSquare className="h-3 w-3" />
+                      </button>
+                    )}
                     {sessionId && (
                       <button
                         onClick={() => stopTask(t.taskId)}
@@ -891,6 +1006,8 @@ export function BackgroundTasksPanel({
                         ? undefined
                         : notRun
                           ? `${e.rejected ? "Not run · rejected" : "Not run — auto mode's check had no usable answer"}${e.primaryArg ? ` · ${e.primaryArg}` : ""}`
+                          : live?.description && !e.done
+                          ? `${live.description}${e.primaryArg ? ` · ${e.primaryArg}` : ""}`
                           : e.primaryArg
                     }
                     data-not-run={notRun ? "1" : undefined}
@@ -1044,13 +1161,13 @@ export function BackgroundTasksPanel({
                         Open
                       </button>
                     )}
-                    {onMessageTask && (
+                    {onMessageTask && messageTaskMode(t) === "finished" && (
                       <button
                         type="button"
                         data-testid="earlier-subagent-message"
                         onClick={() => onMessageTask(t)}
                         className="rounded border border-[var(--border)] bg-[var(--panel)] px-1.5 py-0.5 text-[10px] text-[var(--muted)] hover:text-[var(--foreground)]"
-                        title="Ask Claude to send this subagent a message — it continues from where it stopped"
+                        title={messageTaskTitle("finished")}
                       >
                         Message
                       </button>

@@ -170,9 +170,12 @@ describe("Session derived snapshot state", () => {
 
     // The badge is rescued by the in-memory `lastCwdBroadcast` re-emit, not
     // the (now-trimmed) buffered event.
+    // CC 2.1.337: tagged `resync` so the client doesn't read it as a `cd` at
+    // this point of the transcript (file-link bases).
     expect(events).toContainEqual({
       type: "cwd_changed",
       cwd: "/proj/.claude/worktrees/feature-x",
+      source: "resync",
     });
   });
 });

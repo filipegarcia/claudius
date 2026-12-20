@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Editor from "react-simple-code-editor";
 import { ensureHighlighter, highlightSync, languageForPath } from "@/lib/client/shiki";
 import { isLetterKey } from "@/lib/client/key-match";
@@ -20,6 +20,11 @@ type Props = {
    * the editor itself has focus.
    */
   onKeyDown?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  /**
+   * CC 2.1.335 parity — a 1-based line to scroll to (centered) and highlight,
+   * from a chat link like `src/a.ts:42`. Undefined = no highlight.
+   */
+  highlightLine?: number;
 };
 
 /**
@@ -38,9 +43,54 @@ type Props = {
  * per-token <span style="color: …"> spans are what actually colors the
  * code, and those are preserved.
  */
-export function HighlightedEditor({ path, value, onChange, readOnly, onKeyDown }: Props) {
+export function HighlightedEditor({ path, value, onChange, readOnly, onKeyDown, highlightLine }: Props) {
   const [ready, setReady] = useState(false);
   const lang = languageForPath(path);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const bandRef = useRef<HTMLDivElement>(null);
+  // `path:line` we last scrolled to — scroll once per link, not on every
+  // keystroke (which re-runs the placement below).
+  const scrolledFor = useRef<string | null>(null);
+
+  // CC 2.1.335 parity — place the full-width band behind the highlighted
+  // line and center it in view. The line is measured in the DOM rather than
+  // computed as `(N-1) * 20px` because the editor wraps long lines.
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    const band = bandRef.current;
+    if (!highlightLine) {
+      scrolledFor.current = null;
+      return;
+    }
+    if (!ready || !host || !band) return;
+    const place = () => {
+      const el = host.querySelector<HTMLElement>("[data-highlighted-line]");
+      const rects = el?.getClientRects();
+      if (!rects || rects.length === 0) {
+        band.style.display = "none"; // line past the end of the file
+        return;
+      }
+      const hostTop = host.getBoundingClientRect().top - host.scrollTop;
+      const first = rects[0];
+      const last = rects[rects.length - 1];
+      // An inline span's box is the font's height; widen it to the 20px line box.
+      const top = first.top - hostTop - Math.max(0, LINE_HEIGHT_PX - first.height) / 2;
+      const bottom = last.bottom - hostTop + Math.max(0, LINE_HEIGHT_PX - last.height) / 2;
+      band.style.top = `${top}px`;
+      band.style.height = `${bottom - top}px`;
+      band.style.display = "block";
+      const key = `${path}:${highlightLine}`;
+      if (scrolledFor.current !== key) {
+        scrolledFor.current = key;
+        host.scrollTop = Math.max(0, top - (host.clientHeight - (bottom - top)) / 2);
+      }
+    };
+    place();
+    // Re-place when the width changes (wrapping moves the line).
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    ro?.observe(host);
+    return () => ro?.disconnect();
+  }, [ready, highlightLine, value, path]);
 
   // Boot the highlighter once (singleton — second mount is instant).
   useEffect(() => {
@@ -68,14 +118,25 @@ export function HighlightedEditor({ path, value, onChange, readOnly, onKeyDown }
 
   return (
     <div
-      className="shiki-host h-full w-full overflow-auto bg-[var(--background)] scroll-thin"
+      ref={hostRef}
+      className="shiki-host relative h-full w-full overflow-auto bg-[var(--background)] scroll-thin"
       data-testid="files-highlighted-editor"
       data-lang={lang ?? "text"}
     >
+      {highlightLine ? (
+        // Painted before the editor so the code (a later positioned sibling)
+        // draws on top; placed by the layout effect above.
+        <div
+          ref={bandRef}
+          aria-hidden
+          data-testid="files-highlighted-line-band"
+          className="pointer-events-none absolute inset-x-0 hidden border-l-2 border-[var(--accent)] bg-[var(--accent)]/15"
+        />
+      ) : null}
       <Editor
         value={value}
         onValueChange={readOnly ? noop : onChange}
-        highlight={(code) => stripShikiWrapper(highlightSync(code, lang))}
+        highlight={(code) => markLine(stripShikiWrapper(highlightSync(code, lang)), highlightLine)}
         padding={16}
         tabSize={2}
         insertSpaces
@@ -106,6 +167,32 @@ export function HighlightedEditor({ path, value, onChange, readOnly, onKeyDown }
 }
 
 function noop() {}
+
+/** Matches the editor's `lineHeight` style below. */
+const LINE_HEIGHT_PX = 20;
+
+const LINE_OPEN = '<span class="line">';
+
+/**
+ * CC 2.1.335 parity — tag shiki's `<span class="line">` for line `line`
+ * (1-based) so the Files view can find, measure and test it. Attributes only:
+ * any change to the span's box would shift the text out of line with the
+ * transparent textarea that carries the caret. Unchanged when the line is
+ * past the end or the output has no line spans (the plain-text fallback).
+ */
+export function markLine(html: string, line: number | undefined): string {
+  if (!line || line < 1) return html;
+  let idx = -1;
+  for (let i = 0; i < line; i++) {
+    idx = html.indexOf(LINE_OPEN, idx + 1);
+    if (idx < 0) return html;
+  }
+  return (
+    html.slice(0, idx) +
+    `<span class="line" data-highlighted-line="${line}" data-testid="files-highlighted-line">` +
+    html.slice(idx + LINE_OPEN.length)
+  );
+}
 
 /**
  * The textarea's native `readonly` only blocks typed characters —

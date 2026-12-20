@@ -239,6 +239,8 @@ export function GitFileView({
         />
       ) : (
         <DiffViewer
+          // Per file: a raised page limit survives a refresh of the same file.
+          key={`${path}|${mode}`}
           diff={diff?.diff ?? ""}
           binary={diff?.binary ?? false}
           loading={diffLoading}

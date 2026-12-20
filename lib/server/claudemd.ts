@@ -1,7 +1,17 @@
 import { constants as fsConstants, promises as fs } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { assertWithin } from "./safe-path";
+import { userClaudeDir } from "./claude-config-dir";
+import {
+  decodePreview,
+  decodeText,
+  detectTextEncoding,
+  encodeText,
+  type DetectedTextEncoding,
+  type EditableTextEncoding,
+  type TextEncodingKind,
+} from "@/lib/shared/text-encoding";
 
 export type ClaudeMdScope = "user" | "project" | "project-claude" | "local";
 
@@ -27,7 +37,100 @@ export type ScopeFile = {
    * for every other scope and for "project" when CLAUDE.md exists.
    */
   usingAgentsFallback?: boolean;
+  /**
+   * `path` abbreviated with `~` when under the home dir — set on the "user"
+   * scope only, so the Memory page can name the real user CLAUDE.md (which
+   * follows CLAUDE_CONFIG_DIR) without knowing the server's home dir. CC
+   * 2.1.334 parity — "Fixed /memory naming ~/.claude/CLAUDE.md when
+   * CLAUDE_CONFIG_DIR points elsewhere".
+   */
+  displayPath?: string;
+  /**
+   * CC 2.1.349 parity, "user" scope only — instruction files left in
+   * `~/.claude` that the engine no longer loads because `CLAUDE_CONFIG_DIR`
+   * points elsewhere (`~/.claude/CLAUDE.md`, `~/.claude/rules/`). Omitted when
+   * there are none.
+   */
+  strandedDefaults?: string[];
+  /** With `strandedDefaults`: the `~`-relative config folder the engine reads
+   * instead (the notice's copy and its per-folder dismissal key). */
+  configDirDisplay?: string;
+  /**
+   * CC 2.1.352 parity, "user" scope only — `CLAUDE_CONFIG_DIR` starts with
+   * `~`, which nothing expands, so Claude Code reads a `~` folder inside each
+   * project. `value` is the variable as set; `suggested` the absolute path it
+   * most likely meant. Omitted when it doesn't start with `~`.
+   */
+  configDirTilde?: { value: string; suggested?: string };
+  /**
+   * CC 2.1.335 parity — "Fixed `/import` destroying an existing `CLAUDE.md`
+   * that isn't saved as UTF-8". The file's sniffed encoding (`utf-8` for a
+   * file that doesn't exist yet). UTF-8, UTF-8 with BOM and UTF-16LE are
+   * decoded properly and saved back in the same encoding; anything else is
+   * `unsupported`, shown as a lossy preview, and refused on save.
+   */
+  encoding: TextEncodingKind;
+  /** Human label for `encoding`, e.g. "UTF-16LE". */
+  encodingLabel: string;
+  /** False when the encoding can't be round-tripped — the editor must open read-only. */
+  editable: boolean;
+  /** Why `editable` is false, ready to show above the editor. */
+  readOnlyReason?: string;
 };
+
+/**
+ * Thrown by `writeScope` when the target file exists in an encoding Claudius
+ * can't write back without converting it (Windows-1252, Shift-JIS, UTF-16BE,
+ * …). The route maps it to a 409; the file is left untouched.
+ */
+export class ClaudeMdEncodingError extends Error {
+  readonly path: string;
+  constructor(path: string, reason: string) {
+    super(reason);
+    this.name = "ClaudeMdEncodingError";
+    this.path = path;
+  }
+}
+
+/** The read-only notice for a memory file whose encoding can't be round-tripped. */
+export function encodingReadOnlyReason(
+  fileName: string,
+  detected: Extract<DetectedTextEncoding, { editable: false }>,
+): string {
+  const what =
+    detected.guess === "legacy"
+      ? `isn't saved as UTF-8 (likely Windows-1252, Shift-JIS or GBK)`
+      : detected.guess === "binary"
+        ? "contains NUL bytes (binary, or UTF-16 Claudius couldn't identify)"
+        : `is saved as ${detected.label}`;
+  return `This ${fileName} ${what}. Claudius opens it read-only so saving can't corrupt it.`;
+}
+
+/** Decode a memory file's bytes, keeping the encoding so a save can write it back the same way. */
+function decodeScopeBytes(
+  path: string,
+  bytes: Uint8Array,
+): Pick<ScopeFile, "content" | "encoding" | "encodingLabel" | "editable" | "readOnlyReason"> {
+  const detected = detectTextEncoding(bytes);
+  if (detected.editable) {
+    return {
+      content: decodeText(bytes, detected.encoding),
+      encoding: detected.encoding,
+      encodingLabel: detected.label,
+      editable: true,
+    };
+  }
+  return {
+    content: decodePreview(bytes, detected.guess),
+    encoding: detected.encoding,
+    encodingLabel: detected.label,
+    editable: false,
+    readOnlyReason: encodingReadOnlyReason(basename(path), detected),
+  };
+}
+
+/** Fields for a scope whose file doesn't exist yet — a save creates it as UTF-8. */
+const NEW_FILE_ENCODING = { encoding: "utf-8", encodingLabel: "UTF-8", editable: true } as const;
 
 export type ResolvedSegment = {
   scope: ClaudeMdScope | "import";
@@ -43,7 +146,10 @@ export function pathFor(scope: ClaudeMdScope, projectCwd: string): string {
   // assertWithin acts as the path-injection barrier on the projectCwd →
   // fs.* flow. The relative segment is always a constant string, so the
   // check is effectively a "this is inside the workspace" guard.
-  if (scope === "user") return assertWithin(join(homedir(), ".claude"), "CLAUDE.md");
+  // CC 2.1.334 parity — "Fixed /memory naming ~/.claude/CLAUDE.md when
+  // CLAUDE_CONFIG_DIR points elsewhere": the user scope follows the same
+  // config dir the engine loads it from.
+  if (scope === "user") return assertWithin(userClaudeDir(), "CLAUDE.md");
   if (scope === "project") return assertWithin(projectCwd, "CLAUDE.md");
   if (scope === "project-claude") return assertWithin(projectCwd, join(".claude", "CLAUDE.md"));
   return assertWithin(projectCwd, "CLAUDE.local.md");
@@ -77,35 +183,42 @@ async function isWritable(path: string, exists: boolean): Promise<boolean> {
 }
 
 export async function readScope(scope: ClaudeMdScope, projectCwd: string): Promise<ScopeFile> {
+  const file = await readScopeFile(scope, projectCwd);
+  // CC 2.1.334 parity — the user scope can live outside ~/.claude now
+  // (CLAUDE_CONFIG_DIR), so hand the Memory page a ready-to-show label.
+  return scope === "user" ? { ...file, displayPath: relativeFromHome(file.path) } : file;
+}
+
+async function readScopeFile(scope: ClaudeMdScope, projectCwd: string): Promise<ScopeFile> {
   const path = pathFor(scope, projectCwd);
   try {
-    const content = await fs.readFile(path, "utf8");
-    return { scope, path, exists: true, content, writable: await isWritable(path, true) };
+    const bytes = await fs.readFile(path);
+    return { scope, path, exists: true, ...decodeScopeBytes(path, bytes), writable: await isWritable(path, true) };
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     if (e.code !== "ENOENT") throw err;
   }
   if (scope !== "project") {
-    return { scope, path, exists: false, content: "", writable: await isWritable(path, false) };
+    return { scope, path, exists: false, content: "", ...NEW_FILE_ENCODING, writable: await isWritable(path, false) };
   }
   // No CLAUDE.md — Claude Code 2.1.277's AGENTS.md fallback. Only the
   // "project" scope is ambiguous this way (user/project-claude/local all
   // have one canonical file); see the ScopeFile.usingAgentsFallback doc.
   const agentsPath = agentsPathFor(projectCwd);
   try {
-    const content = await fs.readFile(agentsPath, "utf8");
+    const bytes = await fs.readFile(agentsPath);
     return {
       scope,
       path: agentsPath,
       exists: true,
-      content,
+      ...decodeScopeBytes(agentsPath, bytes),
       writable: await isWritable(agentsPath, true),
       usingAgentsFallback: true,
     };
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     if (e.code === "ENOENT") {
-      return { scope, path, exists: false, content: "", writable: await isWritable(path, false) };
+      return { scope, path, exists: false, content: "", ...NEW_FILE_ENCODING, writable: await isWritable(path, false) };
     }
     throw err;
   }
@@ -143,9 +256,63 @@ export async function writeScope(
 ): Promise<{ path: string }> {
   const path =
     scope === "project" ? await resolveProjectWritePath(projectCwd) : pathFor(scope, projectCwd);
+  // CC 2.1.335 parity — "Fixed `/import` destroying an existing `CLAUDE.md`
+  // that isn't saved as UTF-8". Write back in the file's existing encoding
+  // (BOM included); refuse one we'd have to convert. A missing file is new
+  // and written as UTF-8.
+  let encoding: EditableTextEncoding = "utf-8";
+  let existing: Buffer | null = null;
+  try {
+    existing = await fs.readFile(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
+  if (existing) {
+    const detected = detectTextEncoding(existing);
+    if (!detected.editable) {
+      throw new ClaudeMdEncodingError(path, encodingReadOnlyReason(basename(path), detected));
+    }
+    encoding = detected.encoding;
+  }
   await fs.mkdir(dirname(path), { recursive: true });
-  await fs.writeFile(path, content, "utf8");
+  await fs.writeFile(path, encodeText(content, encoding));
   return { path };
+}
+
+/**
+ * CC 2.1.349 parity — attach the Memory page's `CLAUDE_CONFIG_DIR` notice
+ * data to the user scope. Pure; the GET route computes `stranded` (only for
+ * the page's scope list, not every `readScope` caller) and passes `[]` when
+ * an account profile is active, since a profile's config dir mirrors
+ * `~/.claude` and the engine does load those files then.
+ */
+/** CC 2.1.352 — why the user CLAUDE.md is read-only under a `~` CLAUDE_CONFIG_DIR. */
+export const TILDE_READ_ONLY_REASON =
+  "Read-only: CLAUDE_CONFIG_DIR starts with ~, so this isn't the file Claude Code loads. Set it to a full path and restart Claudius to edit it here.";
+
+export function withConfigDirNotice(
+  scopes: ScopeFile[],
+  stranded: string[],
+  tilde?: { value: string; suggested?: string } | null,
+): ScopeFile[] {
+  // CC 2.1.352 — a `~` CLAUDE_CONFIG_DIR gets its own warning instead: the
+  // stranded-files notice would name a folder the engine doesn't read.
+  // The user file then resolves against the server's cwd — not a file the
+  // engine loads — so it opens read-only: saving would create a literal `~`
+  // folder there.
+  if (tilde) {
+    return scopes.map((f) =>
+      f.scope === "user"
+        ? { ...f, configDirTilde: tilde, editable: false, readOnlyReason: TILDE_READ_ONLY_REASON }
+        : f,
+    );
+  }
+  if (stranded.length === 0) return scopes;
+  return scopes.map((f) =>
+    f.scope === "user"
+      ? { ...f, strandedDefaults: stranded, configDirDisplay: relativeFromHome(userClaudeDir()) }
+      : f,
+  );
 }
 
 export async function readAllScopes(projectCwd: string): Promise<ScopeFile[]> {
@@ -154,6 +321,21 @@ export async function readAllScopes(projectCwd: string): Promise<ScopeFile[]> {
       readScope(s, projectCwd),
     ),
   );
+}
+
+/**
+ * The import path of a whole-line `@path` directive, or null.
+ *
+ * CC 2.1.339 parity — "Fixed CLAUDE.md imports of Markdown files not loading
+ * when a comma or period follows". The engine now loads `@notes.md.` and
+ * `@notes.md,` as `notes.md`. Strip that trailing punctuation too, so the
+ * memory viewer and `/doctor` don't report "(missing)". It is only stripped
+ * after a `.md` extension, so a real dotted file name is untouched.
+ */
+export function importPathFromLine(line: string): string | null {
+  const m = /^@(\S+)\s*$/.exec(line.trim());
+  if (!m) return null;
+  return m[1].replace(/(\.md)[.,]+$/i, "$1");
 }
 
 /**
@@ -192,10 +374,9 @@ export async function resolveContent(
   };
 
   for (const line of lines) {
-    const m = /^@(\S+)\s*$/.exec(line.trim());
-    if (m) {
+    const importPath = importPathFromLine(line);
+    if (importPath) {
       flush("(inline)");
-      const importPath = m[1];
       const abs = isAbsolute(importPath) ? importPath : resolve(baseDir, importPath);
       if (visited.has(abs)) {
         segments.push({ scope: "import", source: `${importPath} (cycle)`, content: "", depth });

@@ -24,7 +24,7 @@
  * unit-testable.
  */
 
-import { lintMarketplaceName } from "./plugin-ref-lint";
+import { lintMarketplaceName, lintMarketplaceUrl } from "./plugin-ref-lint";
 
 /** A source object; kept loose because the SDK union is wide and extensible. */
 export type MarketplaceSource = Record<string, unknown> & { source?: unknown };
@@ -179,6 +179,11 @@ export function validateAddSource(source: unknown): { ok: true } | { ok: false; 
     if (typeof url !== "string" || !/^https?:\/\//.test(url)) {
       return { ok: false, error: "URL source needs an http(s) marketplace.json URL." };
     }
+    // CC 2.1.346 — an Anthropic website (claude.com/plugins, …) is never a
+    // marketplace catalog; refuse it and name the official marketplace's
+    // GitHub source instead of writing a source that can only fail to fetch.
+    const webLint = lintMarketplaceUrl(url);
+    if (webLint) return { ok: false, error: webLint.message };
     return { ok: true };
   }
   return { ok: false, error: "Unsupported source kind for add; edit settings.json directly." };
@@ -244,4 +249,24 @@ export function removePolicyMarketplace(raw: unknown, index: number): unknown[] 
   if (!Array.isArray(raw)) return undefined;
   const next = raw.filter((_, i) => i !== index);
   return next.length ? next : undefined;
+}
+
+/** What the browser saw for a policy entry when Remove was pressed. */
+export type PolicyEntryExpectation = Pick<MarketplaceSourceView, "kind" | "label"> &
+  Partial<Pick<MarketplaceSourceView, "headerKeys" | "hasHeadersHelper">>;
+
+/**
+ * CC 2.1.330 — "Fixed … a double click on Remove or Delete removing a memory,
+ * MCP server or plugin marketplace, without confirmation". Policy entries are
+ * removed by index, so a repeated request (or one sent from a list that has
+ * since changed) would remove whichever entry shifted into that index. True
+ * only when the entry at `index` still has the redacted view the user
+ * clicked on, so the caller can make a stale removal a no-op.
+ */
+export function policyEntryMatches(raw: unknown, index: number, expected: PolicyEntryExpectation): boolean {
+  const view = readPolicyMarketplaces(raw)[index];
+  if (!view || view.kind !== expected.kind || view.label !== expected.label) return false;
+  if (expected.headerKeys && expected.headerKeys.join("\n") !== view.headerKeys.join("\n")) return false;
+  if (expected.hasHeadersHelper !== undefined && expected.hasHeadersHelper !== view.hasHeadersHelper) return false;
+  return true;
 }

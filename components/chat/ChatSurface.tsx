@@ -44,17 +44,23 @@ import { useEmojiCompletionEnabled } from "@/lib/client/useEmojiCompletionEnable
 import { useSpellcheckEnabled } from "@/lib/client/useSpellcheckEnabled";
 import { useProseMaxWidth } from "@/lib/client/useProseMaxWidth";
 import { useClockOptions } from "@/lib/client/useClockOptions";
+import { usePromptCacheTtl } from "@/lib/client/usePromptCacheTtl";
+import { PROMPT_CACHE_TTL_MS, resolvePromptCacheTtl } from "@/lib/shared/prompt-cache";
 import { useShowMessageTimestamps } from "@/lib/client/useShowMessageTimestamps";
 import { MessageTimestampsProvider } from "@/lib/client/message-timestamps-context";
 import { ClockOptionsProvider } from "@/lib/client/clock-options-context";
 import { StreamDisconnectedProvider } from "@/lib/client/stream-status-context";
+import { ComposerDraftProvider } from "@/lib/client/composer-draft-context";
+import { TranscriptFindProvider } from "@/lib/client/transcript-find-context";
 import { useReducedMotionSetting } from "@/lib/client/useReducedMotionSetting";
 import { HelpOverlay } from "@/components/overlays/HelpOverlay";
 import { helpTopic, isGoalClear, isHelpRequest } from "@/lib/shared/slash-help";
+import { normalizePathArg } from "@/lib/shared/slash-path-arg";
 import { SkillsOverlay } from "@/components/overlays/SkillsOverlay";
 import { CostOverlay } from "@/components/overlays/CostOverlay";
 import { DiffOverlay } from "@/components/overlays/DiffOverlay";
 import { diffRefreshToken } from "@/lib/shared/diff-overlay";
+import { waitingPromptAnnouncement } from "@/lib/shared/waiting-prompt-announcement";
 import { MobileQrOverlay } from "@/components/overlays/MobileQrOverlay";
 import { forkConfirmation, type ForkWorktreeInfo } from "@/lib/shared/fork-worktree";
 import { forkFailedMessage } from "@/lib/shared/forkable-uuid";
@@ -67,8 +73,19 @@ import { PlanOverlay } from "@/components/overlays/PlanOverlay";
 import { WorktreesOverlay } from "@/components/overlays/WorktreesOverlay";
 import type { AttachedImage, SendResult, SessionInfo } from "@/lib/client/types";
 import { useSession } from "@/lib/client/use-session";
-import { matchBinding, useShortcut } from "@/lib/client/shortcuts";
-import { useClaudius, useElectronSubscription } from "@/lib/client/useElectron";
+import { openTabsUrl } from "@/lib/client/open-tabs-scope";
+import { isTypingTarget, matchBinding, useBindingPlatform, useShortcut } from "@/lib/client/shortcuts";
+import { useClaudius, useElectronAction, useElectronSubscription } from "@/lib/client/useElectron";
+import { ChatPaneContext, type ChatPane, type ChatPaneVariant } from "@/lib/client/chat-pane";
+import {
+  pickSplitCandidate,
+  resolveTabSelect,
+  useSplitView,
+  type SplitPaneId,
+} from "@/lib/client/split-view";
+import { dockChatWindow, openChatWindow, useDockTarget } from "@/lib/client/chat-window";
+import { ChatPaneHeader } from "@/components/chat/ChatPaneHeader";
+import { SplitDivider } from "@/components/chat/SplitDivider";
 import { parseAskQuestions, type AskAnswer, type AskQuestion } from "@/lib/shared/events";
 import { useLimits } from "@/lib/client/useLimits";
 import { CapBreachBanner } from "@/components/chat/CapBreachBanner";
@@ -86,7 +103,7 @@ import { TabClaimBanner } from "@/components/chat/TabClaimBanner";
 import { BashViewer } from "@/components/panels/BashViewer";
 import { ClaudiusMark } from "@/components/brand/ClaudiusMark";
 import type { BackgroundBash } from "@/lib/client/types";
-import { isLetterKey } from "@/lib/client/key-match";
+import { isFindChord } from "@/lib/client/composer-keys";
 
 function todayKey(): string {
   const d = new Date();
@@ -123,11 +140,12 @@ import {
   useContextWarningPct,
 } from "@/lib/client/useContextWarning";
 import { ContextWarningBanner } from "@/components/chat/ContextWarningBanner";
+import { contextWarningReading } from "@/lib/shared/context-warning-reading";
 import { ResumeFromSummaryPanel } from "@/components/chat/ResumeFromSummaryPanel";
 import { useResumeFromSummaryEnabled } from "@/lib/client/useResumeFromSummary";
 import { lastActivityAt, staleResumeOffer } from "@/lib/shared/resume-from-summary";
 import { useNotificationsContext } from "@/components/notifications/NotificationsProvider";
-import { findSlashCommand, isSlashCommandHead, resolveFastCommandArgs, userCommandShadowsBuiltin } from "@/lib/shared/slash-commands";
+import { findListedSlashCommand, findSlashCommand, isMcpPromptHead, isSlashCommandHead, resolveFastCommandArgs, userCommandOwnsAlias, userCommandShadowsBuiltin } from "@/lib/shared/slash-commands";
 import { renameToastText } from "@/lib/shared/rename-warning";
 import { messageSubagentDraft } from "@/lib/client/open-task";
 
@@ -149,13 +167,14 @@ import { badgeAdvisorLabel, resolveAdvisorCommandArg } from "@/lib/shared/adviso
 import { describeReloadPluginsResult } from "@/lib/shared/reload-plugins";
 import { scheduledLoopCancelPrompt } from "@/lib/shared/stop-self-paced-loop";
 import {
-  buildPromptHistory,
+  buildPromptHistoryEntries,
   type LiftedPromptEntry,
   type SentPromptEntry,
 } from "@/lib/shared/prompt-history";
 import { useWorkspaces } from "@/lib/client/useWorkspaces";
 import { useVerbose } from "@/lib/client/useVerbose";
 import { useFocusMode } from "@/lib/client/useFocusMode";
+import { useTabPlacement } from "@/lib/client/useTabPlacement";
 import { useStartupCount } from "@/lib/client/useStartupCount";
 import { useTipLastShown } from "@/lib/client/useTipLastShown";
 
@@ -242,11 +261,87 @@ export type ChatSurfaceContext = {
   cwd: string | null;
 };
 
-export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: ChatSurfaceContext) {
+/**
+ * Wiring between the main chat and the split-view pane it hosts. Only the
+ * main ChatSurface renders a `variant="split"` ChatSurface, and passes this.
+ */
+export type SplitPaneBinding = {
+  /**
+   * Session the main chat wants this pane to show. Null only for a split
+   * opened on a brand-new session (nothing else was open to show), which the
+   * pane creates on mount. Changing it switches the pane in place.
+   */
+  sessionId: string | null;
+  /** Whether this pane receives window-level keys / composer focus. */
+  active: boolean;
+  /**
+   * Take the session's write lock if another subscriber still holds it right
+   * after opening. True when the user explicitly put the session here; false
+   * when the split is restored on reload (it must not steal from another tab).
+   */
+  claimOnOpen: boolean;
+  /** The pane bound a session the main chat didn't ask for (/clear, fork, …). */
+  onSessionChange: (id: string) => void;
+  /** Live status / title for the pane's tab in the main strip. */
+  onInfo: (info: { id: string; status: TabStatus; title: string | null }) => void;
+  onClose: () => void;
+  onPopOut: (id: string) => void;
+};
+
+type ChatSurfaceProps = ChatSurfaceContext & {
+  /**
+   * `"main"` (default) — the window's chat with tab strip and rails.
+   * `"split"` — the second pane of the split view (rendered by the main chat).
+   * `"window"` — a detached single-chat window (`/<wks>/chat?session=…`).
+   */
+  variant?: ChatPaneVariant;
+  split?: SplitPaneBinding;
+};
+
+/** Window a claimed write lock may still be taken over after opening a session. */
+const CLAIM_WINDOW_MS = 10_000;
+
+export default function ChatSurface({
+  kind,
+  id: contextId,
+  cwd: contextCwd,
+  variant = "main",
+  split,
+}: ChatSurfaceProps) {
+  const isMain = variant === "main";
+  const isSplitPane = variant === "split";
+  const isWindow = variant === "window";
   // For a customization, pass the mirror src dir so fresh sessions land there
   // without depending on the active-customization cookie. Workspaces pass null
   // and let the server resolve cwd from the active-workspace cookie.
-  const session = useSession({ defaultCwd: kind === "customization" ? contextCwd : null });
+  const session = useSession({
+    defaultCwd: kind === "customization" ? contextCwd : null,
+    // The split pane runs its own session, fully off the URL (see useSession).
+    pane: isSplitPane ? { sessionId: split?.sessionId ?? null } : null,
+    // A detached window opened without ?session= must not resume the main
+    // window's active tab (that session is already live there).
+    restoreLastActive: !isWindow,
+    // Scope the last-active lookup and fresh-session cwd to this page's own
+    // workspace / customization, not the shared active-context cookie.
+    context: { kind, id: contextId },
+  });
+  // ── Split view (main chat only) ───────────────────────────────────────
+  // The remembered split session + pane ratio (see lib/client/split-view.ts).
+  // Which session is *actually* shown in the split pane is derived further
+  // down, once the tab strip has hydrated (`splitId`).
+  const splitView = useSplitView(isMain ? contextId : "");
+  // The pane keyboard shortcuts / composer focus go to while split is open.
+  const [focusedPane, setFocusedPane] = useState<SplitPaneId>("primary");
+  // Live mirror of the derived `splitId` for event handlers declared above it.
+  const splitIdRef = useRef<string | null>(null);
+  // The tab the main pane was last asked to switch to from the strip. While
+  // that switch is in flight `session.sessionId` is null, so this is the only
+  // record of where the main pane is heading (see `popOutSession`).
+  const primaryTargetRef = useRef<string | null>(null);
+  // Live mirror of `paneActive` (derived below) for the window-level key
+  // handlers: with the split open, only the pane the user is working in acts
+  // on Cmd+F, Shift+Tab, etc.
+  const paneActiveRef = useRef(true);
   // Pushes record a navigation intent so use-session's `?session=` writer
   // doesn't clobber them (native slash commands push right after a bind).
   const router = useNavIntentRouter();
@@ -417,6 +512,9 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   // stored per-workspace level (see `effectiveVerbose`) so exiting restores the
   // user's saved verbosity.
   const { focusLevel, isFocus, isZen, cycleFocus, setFocusLevel } = useFocusMode();
+  // IntelliJ-style "Tab placement" for the session strip (top / left / right).
+  // Per-browser; switchable from the strip's right-click menu or Settings.
+  const { placement: tabPlacement, setPlacement: setTabPlacement } = useTabPlacement();
   const effectiveVerbose = isFocus ? "ultra-compact" : verbose.verbose;
   // Per-browser launch counter for first-run tip gating. `< 10` mirrors the
   // Claude Code TUI's `numStartups < 10` first-run gate on the `/powerup`
@@ -431,9 +529,17 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
       images?: AttachedImage[];
       mode?: "replace" | "append";
       recalled?: boolean;
+      // CC 2.1.334 — keep a non-empty draft and append (Edit & retry).
+      keepDraft?: boolean;
     } | undefined
   >(undefined);
   const draftTokenRef = useRef(0);
+  // CC 2.1.345 — transcript cards (the Workflow card's Resume) prefill this
+  // pane's composer through ComposerDraftProvider; PromptInput focuses it.
+  const injectComposerDraft = useCallback((text: string) => {
+    draftTokenRef.current += 1;
+    setDraftInjection({ token: draftTokenRef.current, text });
+  }, []);
   const limits = useLimits(session.cwd);
   // Auto mode escape hatch (Claude Code TUI parity, 2.1.207's
   // `disableAutoMode` setting). Hides "Auto" from the ModeSelector dropdown
@@ -459,6 +565,9 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   // context so every message-bubble timestamp and the StatusLine turn-end
   // clock honor the user's clock settings.
   const clockOptions = useClockOptions(session.cwd);
+  // CC 2.1.347 — explicit user-scope `promptCacheTtl` (null = auto) for the
+  // StatusLine's "cache Nm" chip.
+  const promptCacheTtlSetting = usePromptCacheTtl(session.cwd);
   // CC 2.1.290 — user-scope `showMessageTimestamps` (default on).
   const showMessageTimestamps = useShowMessageTimestamps(session.cwd);
   // CC 2.1.287 (F9) — force reduced motion when the setting is on (the OS
@@ -494,7 +603,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
 
   const onOverride = useCallback(async () => {
     if (!session.sessionId) return;
-    await limits.setOverride(session.sessionId, true);
+    if (!(await limits.setOverride(session.sessionId, true))) return;
     void limits.audit({
       ts: new Date().toISOString(),
       kind: "override",
@@ -516,8 +625,10 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   // See `electron/ipc/context-menu.ts`.
   const claudiusBridge = useClaudius();
   const createNewSessionWithDraftAction = session.createNewSessionWithDraft;
+  // Main chat only: a detached window or split pane starting a new chat would
+  // replace the chat it exists to show.
   useElectronSubscription<string>(
-    claudiusBridge?.chat.onNewWithText,
+    isMain ? claudiusBridge?.chat.onNewWithText : null,
     useCallback(
       (text: string) => {
         if (typeof text !== "string" || text.length === 0) return;
@@ -532,8 +643,10 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   // No session creation — stays on the active tab. PromptInput honours
   // `mode: "append"` to join onto whatever the user already typed instead
   // of clobbering it.
+  // Not in a split pane — both panes share the window's webContents, so the
+  // main chat's composer takes it (a detached window has its own).
   useElectronSubscription<string>(
-    claudiusBridge?.chat.onAppendToComposer,
+    isSplitPane ? null : claudiusBridge?.chat.onAppendToComposer,
     useCallback((text: string) => {
       if (typeof text !== "string" || text.length === 0) return;
       draftTokenRef.current += 1;
@@ -550,7 +663,9 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   // from the chat page to itself is a same-route navigation and won't remount,
   // so we also watch the URL reactively here.
   const searchParams = useSearchParams();
-  const newParam = searchParams?.get("new");
+  // URL params belong to the window's main chat (or the detached window's
+  // only chat) — a split pane never reads them.
+  const newParam = isMain ? searchParams?.get("new") : null;
   const consumedNewRef = useRef(false);
   const createNewSessionAction = session.createNewSession;
   useEffect(() => {
@@ -588,7 +703,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   // — i.e. silently revert the user's tab click. Reacting only to URL
   // changes preserves the original "URL push from notifications" use case
   // without fighting the in-app tab switcher.
-  const sessionParam = searchParams?.get("session");
+  const sessionParam = isSplitPane ? null : searchParams?.get("session");
   const switchSessionAction = session.switchSession;
   const activeSessionIdRef = useRef<string | null>(null);
   // Keep the ref in lock-step with the active session id, in an effect so React
@@ -614,23 +729,31 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   // `replaceState` keeps the URL in sync so a refresh still resumes the
   // right session.
   useEffect(() => {
+    // The main chat owns jumps; a split pane or detached window switching
+    // itself on a notification click would yank the chat it exists to show.
+    if (!isMain) return;
     function onJump(e: Event) {
       const detail = (e as CustomEvent<{ sessionId?: string }>).detail;
       const id = detail?.sessionId;
       if (!id) return;
       if (id === activeSessionIdRef.current) return;
+      // Already on screen in the split pane — just move focus there.
+      if (id === splitIdRef.current) {
+        setFocusedPane("split");
+        return;
+      }
       switchSessionAction(id);
     }
     window.addEventListener("claudius:jump-to-session", onJump);
     return () => window.removeEventListener("claudius:jump-to-session", onJump);
-  }, [switchSessionAction]);
+  }, [switchSessionAction, isMain]);
 
   // ?prefill=<text> | ?prefill=1 → drop a draft into the prompt input on
   // mount. Used by Customize → "Auto-fix conflicts" so the user lands in
   // chat with the composed prompt ready to send. `=1` means "look in
   // sessionStorage under claudius.autofix-draft" (avoids ballooning the
   // URL for long prompts). Anything else is the literal prefill text.
-  const prefillParam = searchParams?.get("prefill");
+  const prefillParam = isMain ? searchParams?.get("prefill") : null;
   const consumedPrefillRef = useRef(false);
   useEffect(() => {
     if (!prefillParam) {
@@ -694,12 +817,22 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   //      falls out of the merge and would otherwise show its id prefix
   //      until the user clicks it (and SSE delivers `session_title`).
   const [openTabTitles, setOpenTabTitles] = useState<Record<string, string>>({});
-  // Hydrate once on mount.
+  // Every open-tabs read and write names this page's context. The server used
+  // to pick the DB from the active-context cookie, which all windows share and
+  // which a workspace switch, another window or a prefetched link into another
+  // workspace can move — this window then loaded another workspace's strip and
+  // saved its own tabs over that workspace's (see the open-tabs route).
+  const tabsUrl = useMemo(() => openTabsUrl({ kind, id: contextId }), [kind, contextId]);
+  // Hydrate once on mount. Main chat only: the strip (and its persisted
+  // open-tab list) belongs to the main window — a split pane or detached
+  // window never hydrates, so `tabsHydrated` stays false and the persist
+  // effect below never PUTs from them.
   useEffect(() => {
+    if (!isMain) return;
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/sessions/open-tabs");
+        const res = await fetch(tabsUrl);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as {
           tabs?: unknown;
@@ -744,18 +877,27 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isMain, tabsUrl]);
 
-  const onTabLabelWidthChange = useCallback((width: number) => {
-    setTabLabelMaxWidth(width);
-    void fetch("/api/sessions/open-tabs", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ labelMaxWidth: width }),
-    }).catch(() => {
-      // Best-effort — next reload falls back to default if the save failed.
-    });
-  }, []);
+  const onTabLabelWidthChange = useCallback(
+    (width: number) => {
+      setTabLabelMaxWidth(width);
+      void fetch(tabsUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ labelMaxWidth: width }),
+      }).catch(() => {
+        // Best-effort — next reload falls back to default if the save failed.
+      });
+    },
+    [tabsUrl],
+  );
+  // The last strip this window saved (URL + body). The persist effect below
+  // re-runs on every `session.sessions` refresh — the 30 s poll, every
+  // visibilitychange, every turn end — and used to PUT the whole strip each
+  // time even when nothing changed. Skipping identical saves keeps a window
+  // from re-asserting a stale strip over and over.
+  const lastSavedTabsRef = useRef<string | null>(null);
   // Persist on change. Skip until hydrated so the boot-time empty state
   // can't clobber the saved list before we've read it.
   //
@@ -794,14 +936,27 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
     // foreign-session filter, so a pin can never reference a tab that isn't
     // in the saved strip.
     const persistPinned = pinnedTabs.filter((id) => persistTabs.includes(id));
-    void fetch("/api/sessions/open-tabs", {
+    const body = JSON.stringify({ tabs: persistTabs, activeId, pinned: persistPinned });
+    const key = `${tabsUrl}\n${body}`;
+    if (lastSavedTabsRef.current === key) return;
+    lastSavedTabsRef.current = key;
+    const forget = () => {
+      // Let the next change retry instead of treating this one as saved.
+      if (lastSavedTabsRef.current === key) lastSavedTabsRef.current = null;
+    };
+    void fetch(tabsUrl, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tabs: persistTabs, activeId, pinned: persistPinned }),
-    }).catch(() => {
-      // Best-effort — a failed save just means the next reload sees the
-      // last successfully persisted strip.
-    });
+      body,
+    })
+      .then((res) => {
+        if (!res.ok) forget();
+      })
+      .catch(() => {
+        // Best-effort — a failed save just means the next reload sees the
+        // last successfully persisted strip.
+        forget();
+      });
   }, [
     openTabs,
     pinnedTabs,
@@ -809,6 +964,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
     session.sessionId,
     session.sessions,
     contextRoot,
+    tabsUrl,
   ]);
   // Auto-add the active session id to the strip the moment it changes.
   // No cwd check here on purpose — the foreign-leak protection moved
@@ -862,8 +1018,17 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
         if (closedTabsRef.current.length > 64) closedTabsRef.current.shift();
         // If we just closed the active tab, switch to a neighbor — pick the
         // tab to the left of the closed one, falling back to the first tab.
+        // The split pane's session is skipped: it's already live over there,
+        // and pulling it into the main pane would collapse the split.
         if (id === session.sessionId) {
-          const target = next[Math.max(0, idx - 1)] ?? next[0] ?? null;
+          const splitSession = splitIdRef.current;
+          const left = next.slice(0, idx).reverse().find((x) => x !== splitSession);
+          const right = next.slice(idx).find((x) => x !== splitSession);
+          // Only the split's session left: it moves over to the main pane
+          // (binding it there collapses the split — see the effect on
+          // `session.sessionId` near `splitId`).
+          const target =
+            left ?? right ?? (splitSession && next.includes(splitSession) ? splitSession : null);
           if (target) {
             session.switchSession(target);
           }
@@ -976,9 +1141,14 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   // Bumped on every Cmd/Ctrl+F so an already-open find bar re-focuses and
   // selects its text, like the browser's own bar.
   const [findNonce, setFindNonce] = useState(0);
+  const bindingPlatform = useBindingPlatform();
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && isLetterKey(e, "f")) {
+      // Split view: find in the pane the user is working in, not both.
+      if (!paneActiveRef.current) return;
+      // CC 2.1.330 — on macOS Ctrl+F in the message box (or any text field)
+      // moves the caret forward; only Cmd+F opens the find bar there.
+      if (isFindChord(e, { mac: bindingPlatform === "mac", typing: isTypingTarget(e.target) })) {
         e.preventDefault();
         setSearchOpen(true);
         setFindNonce((n) => n + 1);
@@ -989,7 +1159,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [searchOpen]);
+  }, [searchOpen, bindingPlatform]);
 
   // Focus session title ────────────────────────────────────────────────────
   // The `session.focusTitle` binding (Cmd+Option+T by default) opens the
@@ -999,6 +1169,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   const focusTitleBinding = useShortcut("session.focusTitle");
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (!paneActiveRef.current) return;
       if (!matchBinding(focusTitleBinding, e)) return;
       if (!session.sessionId) return;
       e.preventDefault();
@@ -1015,6 +1186,9 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   // but Cmd/Ctrl is held, so it won't collide with typing a literal ".".
   const focusModeBinding = useShortcut("view.focusMode");
   useEffect(() => {
+    // Focus mode is a window-wide layout toggle; the split pane leaves it to
+    // the main chat so one press doesn't cycle it twice.
+    if (isSplitPane) return;
     function onKey(e: KeyboardEvent) {
       if (!matchBinding(focusModeBinding, e)) return;
       e.preventDefault();
@@ -1022,7 +1196,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [focusModeBinding, cycleFocus]);
+  }, [focusModeBinding, cycleFocus, isSplitPane]);
 
   // The find bar scans the rendered DOM, but the transcript is paginated.
   // Ask the server search for the OLDEST message matching `q` (hits come
@@ -1165,6 +1339,304 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   }, []);
 
 
+  // ── Split view + detached windows ──────────────────────────────────────
+  // Take the write lock for a session the user explicitly put in this pane /
+  // window if another subscriber still holds it for a moment — typically the
+  // pane or window it just moved out of, whose stream hasn't closed yet. Only
+  // within a short window after the request, so a later legitimate holder
+  // (another browser tab the user opens it in) is never fought.
+  const claimRef = useRef<{ id: string; until: number } | null>(null);
+  const requestClaim = useCallback((id: string) => {
+    claimRef.current = { id, until: Date.now() + CLAIM_WINDOW_MS };
+  }, []);
+  const takeOverAction = session.takeOver;
+  useEffect(() => {
+    const c = claimRef.current;
+    if (!c || session.sessionId !== c.id || !session.readOnly) return;
+    claimRef.current = null;
+    if (Date.now() > c.until) return;
+    void takeOverAction();
+  }, [session.sessionId, session.readOnly, takeOverAction]);
+
+  // A detached window was opened (or reloaded) on purpose to work in this
+  // session — claim it.
+  useEffect(() => {
+    if (isWindow && sessionParam) requestClaim(sessionParam);
+    // Mount-only: later URL rewrites are this window's own session switches.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A pending "new session in the split" (the split was opened with nothing
+  // else in the strip to show). Cleared once the pane reports its session.
+  const [splitNewPending, setSplitNewPending] = useState(false);
+  // Whether the split pane being mounted should claim its session's lock.
+  // True for explicit opens, false for a split restored on page load (it must
+  // not steal a session another browser tab is working in).
+  const [splitClaimOnOpen, setSplitClaimOnOpen] = useState(false);
+  // Live status/title the split pane reports for its tab in the strip.
+  const [splitInfo, setSplitInfo] = useState<{
+    id: string;
+    status: TabStatus;
+    title: string | null;
+  } | null>(null);
+  // Pane ratio while the divider is being dragged (storage is only written
+  // on release).
+  const [dragRatio, setDragRatio] = useState<number | null>(null);
+  const splitAreaRef = useRef<HTMLDivElement | null>(null);
+  // The left (main) pane's chat column.
+  const mainRef = useRef<HTMLElement | null>(null);
+
+  // The session actually shown in the split pane. The remembered id only
+  // counts once the strip has hydrated and still lists it, and never while
+  // the main pane is bound to that same session: a session is live in one
+  // pane at a time (its write lock goes to a single subscriber).
+  const storedSplitId = splitView.splitId;
+  const splitId =
+    isMain &&
+    tabsHydrated &&
+    storedSplitId !== null &&
+    storedSplitId !== session.sessionId &&
+    openTabs.includes(storedSplitId)
+      ? storedSplitId
+      : null;
+  const splitOpen = isMain && (splitId !== null || splitNewPending);
+  const paneActive = isSplitPane
+    ? (split?.active ?? true)
+    : !splitOpen || focusedPane === "primary";
+  const splitRatio = dragRatio ?? splitView.ratio;
+  useEffect(() => {
+    splitIdRef.current = splitId;
+  }, [splitId]);
+  useEffect(() => {
+    paneActiveRef.current = paneActive;
+  }, [paneActive]);
+
+  // Forget a remembered split session that's no longer in the strip (its
+  // tab was closed or popped out, or it didn't survive a reload).
+  const setSplitSession = splitView.setSplitId;
+  useEffect(() => {
+    if (!isMain || !tabsHydrated) return;
+    if (storedSplitId && !openTabs.includes(storedSplitId)) setSplitSession(null);
+  }, [isMain, tabsHydrated, storedSplitId, openTabs, setSplitSession]);
+
+  // The main pane just bound the split pane's session (picked it from the
+  // session picker, resumed it from the URL, took it over as the last tab…):
+  // it now lives on the left, so the split closes. Keyed on the main pane's
+  // bind only — opening the main pane's *current* session in the split sets
+  // the split id while the main pane is still on it, and must not undo itself.
+  const storedSplitIdRef = useRef(storedSplitId);
+  useEffect(() => {
+    storedSplitIdRef.current = storedSplitId;
+  }, [storedSplitId]);
+  useEffect(() => {
+    if (!isMain) return;
+    const id = session.sessionId;
+    if (id && id === storedSplitIdRef.current) setSplitSession(null);
+  }, [isMain, session.sessionId, setSplitSession]);
+
+  /** Move keyboard focus (and the active-pane accent) to a split pane. */
+  const focusPane = useCallback((pane: SplitPaneId) => {
+    setFocusedPane(pane);
+    requestAnimationFrame(() => {
+      // After closing the split the area is gone; the left pane is `mainRef`.
+      const root =
+        splitAreaRef.current?.querySelector<HTMLElement>(`[data-chat-pane="${pane}"]`) ??
+        (pane === "primary" ? mainRef.current : null);
+      root?.querySelector<HTMLTextAreaElement>('[data-testid="prompt-input"]')?.focus();
+    });
+  }, []);
+
+  /** Show `id` in the split pane (opening the split if needed). */
+  const openInSplit = useCallback(
+    (id: string) => {
+      if (!isMain) return;
+      if (id === session.sessionId) {
+        // Moving the main pane's own session over to the right: the main pane
+        // takes what the split was showing (a swap), else the neighboring
+        // tab, else a fresh session.
+        const current = splitIdRef.current;
+        const next = current ?? pickSplitCandidate(openTabs, id);
+        if (next) {
+          requestClaim(next);
+          void switchSessionAction(next);
+        } else {
+          void session.createNewSession();
+        }
+      }
+      setSplitNewPending(false);
+      setSplitClaimOnOpen(true);
+      setSplitSession(id);
+      setFocusedPane("split");
+    },
+    [isMain, session, openTabs, requestClaim, switchSessionAction, setSplitSession],
+  );
+
+  const closeSplit = useCallback(() => {
+    setSplitSession(null);
+    setSplitNewPending(false);
+    focusPane("primary");
+  }, [setSplitSession, focusPane]);
+
+  /** Toolbar button / Cmd+\: open the next tab beside this one, or close the split. */
+  const toggleSplit = useCallback(() => {
+    if (!isMain) return;
+    if (splitOpen) {
+      closeSplit();
+      return;
+    }
+    const candidate = pickSplitCandidate(openTabs, session.sessionId);
+    if (candidate) {
+      openInSplit(candidate);
+    } else {
+      // Nothing else open — the split pane starts a new session.
+      setSplitClaimOnOpen(false);
+      setSplitNewPending(true);
+      setFocusedPane("split");
+    }
+  }, [isMain, splitOpen, closeSplit, openTabs, session.sessionId, openInSplit]);
+
+  // The split pane bound a session the main chat didn't ask for (/clear, a
+  // fork, "open new" from the read-only banner, or the fresh session of a
+  // new split): it joins the strip and becomes the remembered split session.
+  const onSplitSessionChange = useCallback(
+    (id: string) => {
+      setSplitNewPending(false);
+      setOpenTabs((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      setSplitSession(id);
+    },
+    [setSplitSession],
+  );
+
+  /**
+   * Move a session into its own window. "Move", not "copy": it leaves this
+   * window's strip (Cmd+Shift+T reopens it here), which also closes its
+   * stream here so the new window gets the session's write lock.
+   */
+  const popOutSession = useCallback(
+    (id: string) => {
+      if (!openChatWindow(kind, contextId, id)) {
+        showToast("Couldn't open a new window — allow pop-ups for this site and try again", 4000);
+        return;
+      }
+      // A double-click's first click already started switching the main pane
+      // to this tab. If that switch is still in flight (`sessionId` stays null
+      // until it binds), `closeTab` can't tell the main pane is heading here —
+      // it would land on the session that just moved to its own window (and
+      // re-add its tab). Redirect it to a neighbor now; the newer switch
+      // supersedes the in-flight one before it binds.
+      if (session.sessionId === null && primaryTargetRef.current === id) {
+        const split = splitIdRef.current;
+        const idx = openTabs.indexOf(id);
+        const left = openTabs
+          .slice(0, Math.max(0, idx))
+          .reverse()
+          .find((t) => t !== split);
+        const target = left ?? openTabs.find((t) => t !== id && t !== split) ?? null;
+        if (target) {
+          primaryTargetRef.current = target;
+          void switchSessionAction(target);
+        }
+      }
+      closeTab(id);
+    },
+    [kind, contextId, showToast, closeTab, session.sessionId, openTabs, switchSessionAction],
+  );
+
+  // Split view toggle chord (Cmd+\ by default) — main chat only.
+  const splitBinding = useShortcut("view.splitChat");
+  useEffect(() => {
+    if (!isMain) return;
+    function onKey(e: KeyboardEvent) {
+      if (!matchBinding(splitBinding, e)) return;
+      e.preventDefault();
+      toggleSplit();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isMain, splitBinding, toggleSplit]);
+
+  // "Move to main window" from a detached window lands here: the session
+  // rejoins the strip and opens in the main pane.
+  useDockTarget(kind, contextId, isMain, (id) => {
+    setOpenTabs((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    if (id === splitIdRef.current) {
+      focusPane("split");
+    } else {
+      requestClaim(id);
+      void switchSessionAction(id);
+      focusPane("primary");
+    }
+    window.focus();
+  });
+
+  // ── Split pane side (variant="split") ─────────────────────────────────
+  // The session the main chat last asked this pane to show, or the one this
+  // pane last reported binding on its own.
+  const splitPropRef = useRef<string | null>(split?.sessionId ?? null);
+  useEffect(() => {
+    if (isSplitPane && split?.claimOnOpen && split.sessionId) requestClaim(split.sessionId);
+    // Mount-only: later switches claim in the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The main chat pointed this pane at another tab → switch in place.
+  const wantSplitSession = isSplitPane ? (split?.sessionId ?? null) : null;
+  useEffect(() => {
+    if (!isSplitPane) return;
+    if (wantSplitSession === splitPropRef.current) return;
+    splitPropRef.current = wantSplitSession;
+    if (wantSplitSession && wantSplitSession !== activeSessionIdRef.current) {
+      requestClaim(wantSplitSession);
+      void switchSessionAction(wantSplitSession);
+    }
+  }, [isSplitPane, wantSplitSession, switchSessionAction, requestClaim]);
+  // This pane bound something the main chat didn't ask for → report it.
+  const reportSplitSession = split?.onSessionChange;
+  useEffect(() => {
+    if (!isSplitPane) return;
+    const id = session.sessionId;
+    if (!id || id === splitPropRef.current) return;
+    splitPropRef.current = id;
+    reportSplitSession?.(id);
+  }, [isSplitPane, session.sessionId, reportSplitSession]);
+  // Feed the strip's tab dot + label for this pane's session.
+  const paneStatus: TabStatus = activeTabStatus({
+    ready: session.ready,
+    pending: session.pending,
+    hasError: session.errors.length > 0,
+    needsInput: session.needsInput,
+  });
+  const reportSplitInfo = split?.onInfo;
+  useEffect(() => {
+    if (!isSplitPane || !session.sessionId) return;
+    reportSplitInfo?.({ id: session.sessionId, status: paneStatus, title: session.sessionTitle });
+  }, [isSplitPane, session.sessionId, paneStatus, session.sessionTitle, reportSplitInfo]);
+
+  // ── Detached window side (variant="window") ───────────────────────────
+  // Cmd+W in Electron arrives as the menu's "tab.close"; a detached window has
+  // no tabs, so it closes the window. (In a browser popup Cmd+W is native.)
+  useElectronAction("tab.close", () => {
+    if (isWindow) window.close();
+  });
+
+  // Show another session in THIS chat. The main chat navigates, as it always
+  // has (`?session=` drives its boot). A split pane or detached window
+  // switches in place — navigating would drag the whole window to the main
+  // chat and drop the session it was showing.
+  const openSessionHere = useCallback(
+    (id: string) => {
+      if (isMain) router.push(`/?session=${encodeURIComponent(id)}`);
+      else void switchSessionAction(id);
+    },
+    [isMain, router, switchSessionAction],
+  );
+  // The activity rail's ModelPicker (and advisor picker) is bound to the main
+  // chat's session. From the split pane there's no rail picker for THIS
+  // session, so take the same fallback as when the rail is hidden.
+  const openRailModelPicker = useCallback(
+    (detail?: { focus?: "fast" }) => !isSplitPane && requestOpenModelPicker(detail),
+    [isSplitPane],
+  );
+
   const onRewind = useCallback(
     async (messageUuid: string) => {
       const id = session.sessionId;
@@ -1185,7 +1657,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
           return;
         }
         const data = (await res.json()) as { sessionId?: string };
-        if (data.sessionId) router.push(`/?session=${data.sessionId}`);
+        if (data.sessionId) openSessionHere(data.sessionId);
       } catch (err) {
         console.error("rewind failed", err);
         showToast(forkFailedMessage(err instanceof Error ? err.message : String(err)));
@@ -1193,12 +1665,14 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
         setRewindingUuid(null);
       }
     },
-    [session.sessionId, router, showToast],
+    [session.sessionId, openSessionHere, showToast],
   );
 
   // Shift+Tab cycles permission mode (mirrors Claude Code).
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      // Split view: cycle the mode of the session the user is working in.
+      if (!paneActiveRef.current) return;
       if (e.key === "Tab" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const target = e.target as HTMLElement | null;
         if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
@@ -1258,7 +1732,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
           return true;
         }
         case "resume": {
-          if (args) router.push(`/?session=${args.trim()}`);
+          if (args) openSessionHere(args.trim());
           else router.push("/sessions");
           return true;
         }
@@ -1382,6 +1856,11 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
           // makes — so typing is a first-class equivalent to clicking.
           const parsed = resolveAdvisorCommandArg(args);
           if (parsed.action === "open-picker") {
+            if (isSplitPane) {
+              // The rail's advisor picker edits the main chat's session.
+              showToast("In the split pane, use /advisor <model> or /advisor off");
+              return true;
+            }
             if (typeof window !== "undefined") {
               try {
                 window.dispatchEvent(new CustomEvent(OPEN_ADVISOR_PICKER_EVENT));
@@ -1564,7 +2043,9 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
           router.push("/files");
           return true;
         case "add-dir": {
-          const dir = args.trim();
+          // CC 2.1.339 parity: accept a quoted, shell-escaped, dropped
+          // (`@<path>`) or `file://` path.
+          const dir = normalizePathArg(args);
           if (!dir) {
             showToast("Usage: /add-dir <absolute path>");
             return true;
@@ -1630,7 +2111,11 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
           router.push("/usage");
           return true;
         case "logout":
-          showToast("Sign out from the Usage page");
+          // CC 2.1.347 — `claude auth logout` doesn't sign out a Claudius
+          // account profile; that's deleted/switched in Usage → Accounts.
+          showToast(
+            "Sign out with claude auth logout in a terminal; delete or switch a Claudius account profile in Usage → Accounts",
+          );
           router.push("/usage");
           return true;
         case "setup-bedrock":
@@ -1666,7 +2151,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
             // opens a picker": open the SessionCard's ModelPicker (its effort
             // row). Only when no card is mounted to claim the request (e.g.
             // focus mode hides the rail) fall back to toasting the level.
-            if (requestOpenModelPicker()) return true;
+            if (openRailModelPicker()) return true;
             // Prefer the level the SDK actually applies: "auto" alone doesn't
             // say which level is running.
             const shownEffort = session.appliedEffort ?? session.effort ?? "auto";
@@ -1837,7 +2322,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
         case "powerup":
           // No animated tour in Claudius. The Release notes page is the
           // closest analog — it's where "what's new in this version" lives.
-          showToast("Feature tour lives on the Release notes page");
+          showToast("Feature tour lives on the Changelog page");
           router.push("/release-notes");
           return true;
 
@@ -1850,7 +2335,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
             // ModelSwitchNoticePanel follows with the reason and this line
             // no longer contradicts it.
             showToast(`Switching model → ${args.trim()}`);
-          } else if (!requestOpenModelPicker()) {
+          } else if (!openRailModelPicker()) {
             // CC 2.1.299 parity — a bare `/model` opens the SessionCard's
             // ModelPicker (the `requestOpenModelPicker()` above). Only when no
             // card claimed the request (rail hidden) keep the old hint.
@@ -1897,7 +2382,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
             if (session.sessionId) {
               window.sessionStorage.removeItem(`cleared:${session.sessionId}`);
             }
-            router.push(`/?session=${encodeURIComponent(target)}`);
+            openSessionHere(target);
             showToast("Resuming previous session…");
           } else {
             showToast("Hover any user message and click ↺ Rewind here");
@@ -1912,7 +2397,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
     // (see lib/client/useElectron.ts), so listing it doesn't churn the
     // callback — but eslint-rule-of-hooks wants it spelled out so a future
     // bridge-identity change doesn't silently break the /desktop branch.
-    [router, session, showToast, claudiusBridge, activePromptColor, cycleFocus, setFocusLevel, isZen, clearedFromSessionId, activeWorkspaceId],
+    [router, session, showToast, claudiusBridge, activePromptColor, cycleFocus, setFocusLevel, isZen, clearedFromSessionId, activeWorkspaceId, openSessionHere, openRailModelPicker, isSplitPane],
   );
 
   // CC 2.1.290 parity ("[VSCode] Added a screen reader announcement, "Message
@@ -1923,11 +2408,16 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   const announceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const announce = useCallback((message: string) => {
     if (announceTimer.current) clearTimeout(announceTimer.current);
-    setLiveAnnouncement("");
+    // Clear on a timer, not synchronously: `announce` also runs from effects
+    // (CC 2.1.337 waiting-prompt announcement), where a sync setState would
+    // cascade a render.
     announceTimer.current = setTimeout(() => {
-      setLiveAnnouncement(message);
-      announceTimer.current = setTimeout(() => setLiveAnnouncement(""), 5000);
-    }, 100);
+      setLiveAnnouncement("");
+      announceTimer.current = setTimeout(() => {
+        setLiveAnnouncement(message);
+        announceTimer.current = setTimeout(() => setLiveAnnouncement(""), 5000);
+      }, 100);
+    }, 0);
   }, []);
   useEffect(
     () => () => {
@@ -1935,6 +2425,55 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
     },
     [],
   );
+
+  // CC 2.1.337 parity — "[VSCode] Fixed screen readers missing a waiting
+  // prompt when you return to its session". The prompt cards don't take
+  // focus (a stray Enter must not answer them), so say which prompt this
+  // session is waiting on: when you switch (back) to it, when you come back
+  // to the browser tab or window, and when one arrives. Each prompt is read
+  // once per visit.
+  const waiting = waitingPromptAnnouncement({
+    // CC 2.1.347 — the modal's ask (the one stalling the turn) first; a
+    // docked non-blocking ask is announced as such, after the others.
+    permission: session.pendingBlockingPermission ?? session.pendingNonBlockingPermission,
+    ask: session.pendingAsk,
+    elicitation: session.pendingElicitation,
+    plan: session.pendingPlan,
+  });
+  const waitingKey = waiting?.key ?? null;
+  const waitingMessage = waiting?.message ?? null;
+  const announcedWaitingRef = useRef<{ sessionId: string | null; key: string | null }>({
+    sessionId: null,
+    key: null,
+  });
+  useEffect(() => {
+    const sid = session.sessionId ?? null;
+    if (announcedWaitingRef.current.sessionId !== sid) {
+      announcedWaitingRef.current = { sessionId: sid, key: null };
+    }
+    if (!waitingKey || !waitingMessage || announcedWaitingRef.current.key === waitingKey) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    announcedWaitingRef.current = { sessionId: sid, key: waitingKey };
+    announce(waitingMessage);
+  }, [session.sessionId, waitingKey, waitingMessage, announce]);
+  // Coming back to the browser tab/window re-reads the waiting prompt: one
+  // that arrived while the tab was hidden went into a live region nobody was
+  // reading (and the effect above skips announcing while hidden).
+  const currentWaitingRef = useRef<{ key: string | null; message: string | null }>({ key: null, message: null });
+  useEffect(() => {
+    currentWaitingRef.current = { key: waitingKey, message: waitingMessage };
+  }, [waitingKey, waitingMessage]);
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      const { key, message } = currentWaitingRef.current;
+      if (!key || !message) return;
+      announcedWaitingRef.current = { ...announcedWaitingRef.current, key };
+      announce(message);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [announce]);
 
   const handleSend = useCallback(
     (
@@ -1976,7 +2515,10 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
         // built-in (/usage, /context, /cost, /stats, …) must run the user's
         // command, not Claudius's native dialog. When the SDK reports a
         // non-builtin command of this name, forward to the SDK first.
-        if (userCommandShadowsBuiltin(head, sdkCommands)) {
+        // CC 2.1.346 — likewise a user command named like a built-in's ALIAS
+        // (`/new` → `/clear`): a typed alias runs the command that has it as
+        // its name, so the user's `/new` goes to the SDK, not native clear.
+        if (userCommandShadowsBuiltin(head, sdkCommands) || userCommandOwnsAlias(head, sdkCommands)) {
           return delivered(session.send(text, undefined, { asSlashCommand: true, reportsFailureInline: true }));
         }
         const cmd = findSlashCommand(head);
@@ -1999,7 +2541,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
           // undelivered `/fast on` goes back in the box like any other send.
           if (
             resolveFastCommandArgs(args).action === "open-picker" &&
-            requestOpenModelPicker({ focus: "fast" })
+            openRailModelPicker({ focus: "fast" })
           ) {
             return;
           }
@@ -2055,8 +2597,19 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
         //  2. It's a typo or a command that doesn't exist anywhere — silently
         //     sending `/lkjasdf` to the model is the wrong default (it
         //     confuses the model AND eats the user's input). Toast and stop.
-        if (session.slashCommands.includes(head)) {
+        //  3. CC 2.1.336 — an MCP prompt (`/mcp__srv__prompt`) whose server is
+        //     still connecting isn't in that list yet. Forward it anyway: the
+        //     engine waits for the server, or reports an unknown prompt inline.
+        if (session.slashCommands.includes(head) || isMcpPromptHead(head)) {
           return delivered(session.send(text, undefined, { asSlashCommand: true, reportsFailureInline: true }));
+        }
+        // CC 2.1.352 — a name the SDK lists in another Unicode form (NFD
+        // `café` read off APFS, typed as NFC). Send the SDK's own spelling,
+        // keeping the arguments; still case-sensitive, like the check above.
+        const listed = findListedSlashCommand(session.slashCommands, head);
+        if (listed) {
+          const respelled = `/${listed}${trimmed.slice(1 + head.length)}`;
+          return delivered(session.send(respelled, undefined, { asSlashCommand: true, reportsFailureInline: true }));
         }
         showToast(`Unknown command: /${head} — type / to see what's available`);
         return;
@@ -2078,7 +2631,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
         ),
       );
     },
-    [runNative, session, showToast, sdkCommands, announce],
+    [runNative, session, showToast, sdkCommands, announce, openRailModelPicker],
   );
 
   // Goal submit — set the tracked objective AND kick off Claude with the same
@@ -2100,19 +2653,22 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   // ── Prompt history (shell-style recall) ─────────────────────────────────
   // The previously sent user prompts, oldest → newest, for the composer's
   // Cmd/Ctrl+↑/↓ recall. We flatten each user message's text blocks and hand
-  // them to `buildPromptHistory`, which strips the `[Image #N]` attachment
-  // tokens, drops empties, and collapses consecutive duplicates so repeated
+  // them to `buildPromptHistoryEntries`, which strips the `[Image #N]`
+  // attachment tokens that have no image to re-attach (CC 2.1.348 keeps the
+  // rest), drops empties, and collapses consecutive duplicates so repeated
   // re-runs don't pad the history. CC 2.1.295 parity — queued messages lifted
   // back into the composer this session are merged in chronologically too.
   const liftedForSession = session.sessionId ? liftedHistory[session.sessionId] : undefined;
+  // CC 2.1.348 — entries keep the images they were sent with, so recalling a
+  // (stopped) prompt brings its screenshot back too.
   const promptHistory = useMemo(() => {
-    const sent: SentPromptEntry[] = [];
+    const sent: SentPromptEntry<AttachedImage>[] = [];
     for (const m of session.messages) {
       if (m.role !== "user") continue;
       const text = m.blocks.map((b) => (b.kind === "text" ? b.text : "")).join("");
-      sent.push({ text, at: m.createdAt });
+      sent.push({ text, at: m.createdAt, images: m.images });
     }
-    return buildPromptHistory(sent, liftedForSession);
+    return buildPromptHistoryEntries(sent, liftedForSession);
   }, [session.messages, liftedForSession]);
 
   // ── Context-warning Compact action ──────────────────────────────────────
@@ -2203,6 +2759,14 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   const { enabled: resumeSummaryEnabled, setEnabled: setResumeSummaryEnabled } =
     useResumeFromSummaryEnabled();
   const lastActivity = useMemo(() => lastActivityAt(session.messages), [session.messages]);
+  // CC 2.1.347 — TTL for the StatusLine's prompt-cache countdown: the bucket
+  // the last main-thread cache write used (it reflects every settings source
+  // and the env override), else the explicit user-scope setting, else null
+  // (chip hidden — never guessed from the subscription type).
+  const promptCacheTtl = resolvePromptCacheTtl({
+    setting: promptCacheTtlSetting,
+    observed: session.observedPromptCacheTtl,
+  });
   // `${sessionId}:${lastActivityAt}` of the offer the user last answered. A
   // new message moves lastActivityAt, so the offer can return the next time
   // this session goes stale — but never re-pops for the same idle stretch.
@@ -2228,11 +2792,15 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
   const resumeOffer =
     resumeOfferCandidate && resumeOfferKey !== resumeOfferAnswered ? resumeOfferCandidate : null;
 
+  // CC 2.1.334 — the nudge measures toward the auto-compact threshold when
+  // auto-compact is on (auto now compacts near 400K on 1M models), not the
+  // full window.
+  const ctxWarningReading = useMemo(() => contextWarningReading(ctxSummary), [ctxSummary]);
   const showContextWarning =
     !ctxSettling &&
     // The offer already carries a Compact action; don't stack two.
     !resumeOffer &&
-    shouldShowContextWarning(ctxSummary?.percentage, contextWarningPct);
+    shouldShowContextWarning(ctxWarningReading, contextWarningPct);
 
   const onRenameSubmit = useCallback(
     async (title: string) => {
@@ -2310,92 +2878,380 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
     return extras.length === 0 ? session.sessions : [...session.sessions, ...extras];
   }, [session.sessions, openTabs, openTabTitles]);
 
-  return (
-    <ClockOptionsProvider value={clockOptions}>
-    <MessageTimestampsProvider value={showMessageTimestamps}>
-    <StreamDisconnectedProvider value={session.streamStatus === "reconnecting"}>
-    <div className="flex h-full">
-      <div role="status" aria-live="polite" className="sr-only" data-testid="chat-live-announcer">
-        {liveAnnouncement}
-      </div>
-      {/* Focus hides the nav-icon rail (and the right activity panel below)
-          but keeps the workspace rail; zen hides the workspace rail too.
-          SideNav handles the split internally. */}
-      <SideNav running={session.pending} focusLevel={focusLevel} />
-      <main
-        data-pane-name="chat-area"
-        className="relative flex h-full min-w-0 flex-1 flex-col"
-        style={proseMaxWidth ? ({ "--prose-max-width": proseMaxWidth } as CSSProperties) : undefined}
-      >
-        <SessionTabs
-          tabs={openTabs.map((id) => {
-            // Status resolution for the dot on each tab:
-            //   - active tab → derive from local useSession state (freshest;
-            //     pending flips before the next server poll lands).
-            //   - non-active but in `session.sessions` → use the server's
-            //     in-memory status. Refreshed on the active session's
-            //     `result` event and on visibilitychange, so the dots track
-            //     real state without a dedicated SSE per tab.
-            //   - reaped (id missing from the live list) → "background". The
-            //     SDK process is gone; clicking the tab will resume from
-            //     disk via /api/sessions/:id/stream.
-            let status: TabStatus;
-            if (id === session.sessionId) {
-              status = activeTabStatus({
-                ready: session.ready,
-                pending: session.pending,
-                hasError: session.errors.length > 0,
-                needsInput: session.needsInput,
-              });
-            } else {
-              const live = session.sessions.find((s) => s.id === id);
-              status = live?.status ?? "background";
-            }
-            return {
-              id,
-              label:
-                id === session.sessionId
-                  ? tabLabelFor(id, sessionsForTabs, session.sessionTitle)
-                  : tabLabelFor(id, sessionsForTabs),
-              status,
-              unread: notifications.unreadBySession[id],
-              pinned: pinnedSet.has(id),
-            };
-          })}
-          activeId={session.sessionId}
-          onSelect={(id) => {
-            if (id !== session.sessionId) session.switchSession(id);
-            // "Selecting" a tab implies "I'm looking at this session now" —
-            // clear its unread badge AND its contribution to the bell-tile
-            // total. Re-selecting the current tab is harmless: the action
-            // exits early when the per-session count is already 0.
-            void notifications.markSessionRead(id);
-          }}
-          onClose={(id) => {
-            // Closing a tab implies "I'm done with this session". Clear the
-            // session's unread notifications so they don't linger as ghosts
-            // on the workspace badge — orphaned counts were the symptom that
-            // surfaced this code path. markSessionRead exits cheaply when the
-            // per-session count is already 0, so the order doesn't matter.
-            void notifications.markSessionRead(id);
-            closeTab(id);
-          }}
-          onCloseAll={() => {
-            // Same contract as onClose, but across every currently-open tab.
-            // closeAllTabs returns the ids it actually closed (empty when the
-            // user cancels its confirm), so we only mark notifications read
-            // for tabs that really went away.
-            const closed = closeAllTabs();
-            for (const id of closed) void notifications.markSessionRead(id);
-          }}
-          onNew={() => void session.createNewSession()}
-          onReopen={reopenClosedTab}
-          onReorder={reorderTab}
-          onTogglePin={togglePin}
-          labelMaxWidth={tabLabelMaxWidth ?? undefined}
-          onLabelWidthChange={onTabLabelWidthChange}
+  // The session tab strip, built once and mounted in one of three spots
+  // depending on the IntelliJ-style "Tab placement" pref: above the chat
+  // column ("top", inside <main>), or as a vertical column beside it
+  // ("left" — between the side nav and the chat; "right" — between the chat
+  // and the activity panel). Switching placement remounts the strip, which
+  // only resets its transient UI (scroll offset, open menus).
+  const sessionTabs = (
+    <SessionTabs
+      tabs={openTabs.map((id) => {
+        // Status resolution for the dot on each tab:
+        //   - active tab → derive from local useSession state (freshest;
+        //     pending flips before the next server poll lands).
+        //   - non-active but in `session.sessions` → use the server's
+        //     in-memory status. Refreshed on the active session's
+        //     `result` event and on visibilitychange, so the dots track
+        //     real state without a dedicated SSE per tab.
+        //   - reaped (id missing from the live list) → "background". The
+        //     SDK process is gone; clicking the tab will resume from
+        //     disk via /api/sessions/:id/stream.
+        //   - the split pane's tab → the live status that pane reports
+        //     (same freshness as the active tab, from its own stream).
+        const splitLive = id === splitId && splitInfo?.id === id ? splitInfo : null;
+        let status: TabStatus;
+        if (id === session.sessionId) {
+          status = paneStatus;
+        } else if (splitLive) {
+          status = splitLive.status;
+        } else {
+          const live = session.sessions.find((s) => s.id === id);
+          status = live?.status ?? "background";
+        }
+        return {
+          id,
+          label:
+            id === session.sessionId
+              ? tabLabelFor(id, sessionsForTabs, session.sessionTitle)
+              : tabLabelFor(id, sessionsForTabs, splitLive?.title),
+          status,
+          unread: notifications.unreadBySession[id],
+          pinned: pinnedSet.has(id),
+          split: id === splitId,
+        };
+      })}
+      activeId={session.sessionId}
+      onSelect={(id) => {
+        // With the split open a tab click targets the focused pane, and a tab
+        // already on screen just moves focus to its pane (see resolveTabSelect).
+        const action = resolveTabSelect({
+          id,
+          primaryId: session.sessionId,
+          splitId,
+          focused: focusedPane,
+        });
+        if (action.kind === "focus") {
+          focusPane(action.pane);
+        } else if (action.pane === "split") {
+          setSplitClaimOnOpen(true);
+          setSplitSession(id);
+        } else if (id !== session.sessionId) {
+          primaryTargetRef.current = id;
+          session.switchSession(id);
+        }
+        // "Selecting" a tab implies "I'm looking at this session now" —
+        // clear its unread badge AND its contribution to the bell-tile
+        // total. Re-selecting the current tab is harmless: the action
+        // exits early when the per-session count is already 0.
+        void notifications.markSessionRead(id);
+      }}
+      onClose={(id) => {
+        // Closing a tab implies "I'm done with this session". Clear the
+        // session's unread notifications so they don't linger as ghosts
+        // on the workspace badge — orphaned counts were the symptom that
+        // surfaced this code path. markSessionRead exits cheaply when the
+        // per-session count is already 0, so the order doesn't matter.
+        void notifications.markSessionRead(id);
+        closeTab(id);
+      }}
+      onCloseAll={() => {
+        // Same contract as onClose, but across every currently-open tab.
+        // closeAllTabs returns the ids it actually closed (empty when the
+        // user cancels its confirm), so we only mark notifications read
+        // for tabs that really went away.
+        const closed = closeAllTabs();
+        for (const id of closed) void notifications.markSessionRead(id);
+      }}
+      onNew={() => void session.createNewSession()}
+      onReopen={reopenClosedTab}
+      onReorder={reorderTab}
+      onTogglePin={togglePin}
+      labelMaxWidth={tabLabelMaxWidth ?? undefined}
+      onLabelWidthChange={onTabLabelWidthChange}
+      placement={tabPlacement}
+      onPlacementChange={setTabPlacement}
+      splitOpen={splitOpen}
+      focusedId={splitOpen && focusedPane === "split" ? splitId : null}
+      onToggleSplit={toggleSplit}
+      onOpenInSplit={openInSplit}
+      onOpenInWindow={popOutSession}
+    />
+  );
+
+  // Title shown in the pane header (split view) / detached window.
+  const paneTitle = session.sessionId
+    ? tabLabelFor(session.sessionId, isMain ? sessionsForTabs : session.sessions, session.sessionTitle)
+    : "Starting…";
+  // A detached window's OS title follows its chat, so Cmd+` / the Window
+  // menu can tell several apart.
+  useEffect(() => {
+    if (!isWindow) return;
+    document.title = `${paneTitle} · Claudius`;
+  }, [isWindow, paneTitle]);
+
+  const paneContext = useMemo<ChatPane>(
+    () => ({ variant, active: paneActive, sessionId: session.sessionId }),
+    [variant, paneActive, session.sessionId],
+  );
+
+  const proseStyle = proseMaxWidth
+    ? ({ "--prose-max-width": proseMaxWidth } as CSSProperties)
+    : undefined;
+  // Split view sizes the left pane by the divider ratio, and makes it a
+  // containing block (`contain: layout`) so `position: fixed` modals, toasts
+  // and lightboxes rendered inside it cover this pane rather than the window.
+  const mainStyle: CSSProperties | undefined = splitOpen
+    ? { ...proseStyle, flex: `${splitRatio} 1 0px`, contain: "layout" }
+    : proseStyle;
+
+  // Modals, overlays and the toast. Rendered at the root normally (they cover
+  // the window, as always); with the split open they move inside the left
+  // pane so each pane's prompts stay with their own chat.
+  const paneOverlays = (
+    <>
+      {liveOpenBash && (
+        <BashViewer
+          bash={liveOpenBash}
+          messages={session.messages}
+          onClose={() => setOpenBash(null)}
         />
-        {openTabs.length === 0 ? (
+      )}
+
+      {overlay === "help" && (
+        <HelpOverlay
+          sdkSlashCommands={session.slashCommands}
+          sdkSkills={session.skills}
+          sessionId={session.sessionId}
+          topic={helpTopicName}
+          onClose={() => {
+            setOverlay(null);
+            setHelpTopicName(null);
+          }}
+        />
+      )}
+      {overlay === "skills" && (
+        <SkillsOverlay
+          agents={session.agents}
+          skills={session.skills}
+          slashCommands={session.slashCommands}
+          sessionId={session.sessionId}
+          cwd={session.cwd}
+          onClose={() => setOverlay(null)}
+        />
+      )}
+      {overlay === "cost" && (
+        <CostOverlay
+          usage={session.usage}
+          model={session.model}
+          planUsage={session.planUsage}
+          account={costAccount}
+          accountsConfigured={session.accountsConfigured}
+          sessionId={session.sessionId}
+          onClose={() => setOverlay(null)}
+        />
+      )}
+      {overlay === "diff" && (
+        <DiffOverlay
+          workspaceId={activeWorkspaceId}
+          onClose={() => setOverlay(null)}
+          // CC 2.1.260 (H5) — refresh the diff live as Claude edits files.
+          refreshToken={diffRefreshToken(session.recentEdits)}
+        />
+      )}
+      {overlay === "mobile" && (
+        <MobileQrOverlay url={SLASH_LINKS.mobileApp} onClose={() => setOverlay(null)} />
+      )}
+      {overlay === "output-style" && session.sessionId && (
+        <OutputStyleOverlay
+          sessionId={session.sessionId}
+          onClose={() => setOverlay(null)}
+          onNotice={showToast}
+        />
+      )}
+      {overlay === "status" && (
+        <StatusOverlay
+          sessionId={session.sessionId}
+          cwd={session.cwd}
+          model={session.model}
+          permissionMode={session.permissionMode}
+          ready={session.ready}
+          pending={session.pending}
+          toolCount={0}
+          agentCount={session.agents.length}
+          skillCount={session.skills.length}
+          slashCount={session.slashCommands.length}
+          mainAgent={session.mainAgent}
+          agentCwd={session.agentCwd}
+          account={session.account ?? null}
+          onClose={() => setOverlay(null)}
+        />
+      )}
+      {overlay === "rename" && (
+        <RenameOverlay onSubmit={onRenameSubmit} onClose={() => setOverlay(null)} />
+      )}
+      {overlay === "context" && (
+        <ContextOverlay sessionId={session.sessionId} onClose={() => setOverlay(null)} />
+      )}
+      {overlay === "worktrees" && (
+        <WorktreesOverlay
+          cwd={session.cwd}
+          onClose={() => setOverlay(null)}
+          onOpen={(path) => {
+            setOverlay(null);
+            void session.createSessionAt(path);
+            showToast(`New session in ${path}`);
+          }}
+        />
+      )}
+
+      {session.pendingPlan && (
+        <PlanOverlay
+          plan={session.pendingPlan}
+          onClose={(feedback) => {
+            // Closing without an explicit accept/reject is a soft reject —
+            // we still have to resolve the SDK's canUseTool promise or the
+            // agent hangs. Send a generic "user dismissed" deny, or the
+            // feedback the user had typed (CC 2.1.341), so closing keeps it.
+            void session.resolvePlan({ kind: "reject", message: feedback ?? "User dismissed the plan." });
+            showToast(feedback ? "Plan closed — feedback sent, still in plan mode" : "Plan dismissed — still in plan mode");
+          }}
+          // CC 2.1.328 — "Accept & use auto mode" unless `disableAutoMode`.
+          autoModeAvailable={!autoModeDisabled}
+          onAccept={(editedPlan, mode) => {
+            void session.resolvePlan({ kind: "accept", editedPlan, ...(mode ? { mode } : {}) });
+            // The server can still refuse auto (a model that can't run it, or
+            // a `disableAutoMode` this tab hadn't loaded yet) and use
+            // acceptEdits, so the auto toast doesn't claim a mode: the mode
+            // badge, driven by the server's `mode_changed`, shows which.
+            const accepted = editedPlan ? "Edited plan accepted" : "Plan accepted";
+            showToast(mode === "auto" ? `${accepted} — auto mode requested` : `${accepted} — switched to acceptEdits`);
+          }}
+          onReject={(feedback) => {
+            // CC 2.1.341 — the feedback reaches Claude as the deny message.
+            void session.resolvePlan(feedback ? { kind: "reject", message: feedback } : { kind: "reject" });
+            showToast(feedback ? "Feedback sent — Claude keeps planning" : "Plan rejected — keep iterating");
+          }}
+        />
+      )}
+
+      {/* CC 2.1.347 — only asks Claude is waiting on get the modal; a
+          `nonBlocking` one docks above the composer (see below). */}
+      {session.pendingBlockingPermission && (
+        <PermissionPrompt
+          // Keyed per request so the deny panel / feedback text of an
+          // answered prompt don't carry over to the next one in the queue.
+          key={session.pendingBlockingPermission.requestId}
+          request={session.pendingBlockingPermission}
+          queueTotal={session.pendingBlockingPermissionCount}
+          onResolve={(d) => session.resolvePermission(session.pendingBlockingPermission!.requestId, d)}
+          autoModeAvailable={!autoModeDisabled && session.permissionMode !== "auto"}
+          onSwitchToAutoMode={() => void session.setPermissionMode("auto")}
+        />
+      )}
+
+      {/* MCP elicitation — form input or a URL to open (sign-in). Shown only
+          when no permission prompt is up so two modals never stack; a
+          pending permission is the agent's own tool call and goes first.
+          (CC 2.1.347 — a docked non-blocking ask isn't a modal, so it
+          doesn't hold the elicitation back.) */}
+      {!session.pendingBlockingPermission && session.pendingElicitation && (
+        <McpElicitationPrompt
+          key={session.pendingElicitation.requestId}
+          request={session.pendingElicitation}
+          queueTotal={session.pendingElicitationCount}
+          onResolve={(d) => session.resolveElicitation(session.pendingElicitation!.requestId, d)}
+        />
+      )}
+
+      {/* The live ask now renders inline inside the transcript (see
+          MessageList's `pendingAsk` prop) so the user can read the model's
+          preceding message before answering. Only the resurrected/historic
+          ask below still uses the fixed modal. */}
+
+      {/* Resurrected modal — only renders when there's NO live ask in flight
+          so the two can never stack. Submitting feeds the answers as a fresh
+          user prompt instead of through `submitAskAnswer` (the SDK has no
+          matching pending requestId on the server side anymore). */}
+      {!session.pendingAsk && resurrectedAsk && (
+        <AskUserQuestionPrompt
+          request={{
+            type: "ask_user_question",
+            requestId: resurrectedAsk.requestId,
+            toolUseId: resurrectedAsk.toolUseId,
+            questions: resurrectedAsk.questions,
+          }}
+          sessionLabel={
+            session.sessionId
+              ? tabLabelFor(session.sessionId, session.sessions, session.sessionTitle)
+              : null
+          }
+          onSubmit={(answers) => {
+            const text = formatAskAsPrompt(resurrectedAsk.questions, answers);
+            setResurrectedAsk(null);
+            handleSend(text);
+          }}
+          onCancel={() => setResurrectedAsk(null)}
+          onMinimize={() => setResurrectedAsk(null)}
+        />
+      )}
+
+      {toast && (
+        <div
+          data-testid="chat-toast"
+          className="pointer-events-none fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-md border border-[var(--border)] bg-[var(--panel)] px-3 py-1.5 text-xs shadow-2xl"
+        >
+          {toast}
+        </div>
+      )}
+    </>
+  );
+
+  // The chat column (status line, transcript, composer) for this pane.
+  const chatMain = (
+      <main
+        ref={mainRef}
+        data-pane-name="chat-area"
+        // Split view: this is the left pane. The attribute scopes pane-local
+        // DOM lookups (composer focus, find bar) and the containment below
+        // keeps this pane's modals and toasts inside it.
+        data-chat-pane={splitOpen ? "primary" : undefined}
+        className="relative flex h-full min-w-0 flex-1 flex-col"
+        style={mainStyle}
+        onPointerDownCapture={splitOpen ? () => setFocusedPane("primary") : undefined}
+        onFocusCapture={splitOpen ? () => setFocusedPane("primary") : undefined}
+      >
+        {isMain && tabPlacement === "top" && !splitOpen && sessionTabs}
+        {splitOpen && (
+          <ChatPaneHeader
+            pane="primary"
+            title={paneTitle}
+            active={paneActive}
+            onPopOut={session.sessionId ? () => popOutSession(session.sessionId!) : undefined}
+          />
+        )}
+        {isSplitPane && (
+          <ChatPaneHeader
+            pane="split"
+            title={paneTitle}
+            active={paneActive}
+            onPopOut={session.sessionId && split ? () => split.onPopOut(session.sessionId!) : undefined}
+            onClose={split?.onClose}
+          />
+        )}
+        {isWindow && (
+          <ChatPaneHeader
+            pane="window"
+            title={paneTitle}
+            active
+            onDock={
+              session.sessionId
+                ? () => dockChatWindow(kind, contextId, session.sessionId!)
+                : undefined
+            }
+          />
+        )}
+        {isMain && openTabs.length === 0 ? (
           <div className="flex flex-1 items-center justify-center text-center">
             <div className="flex max-w-sm flex-col items-center px-6 py-12">
               <ClaudiusMark color="var(--foreground)" size={120} className="mb-5 opacity-90" />
@@ -2434,6 +3290,11 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
           backgroundTasks={session.backgroundTasks}
           turnStartedAt={session.turnStartedAt}
           lastTurnCompletedAt={session.lastTurnCompletedAt}
+          // CC 2.1.347 — when a real API call last touched the cache, not the
+          // newest message (a turn that never reached the model adds bubbles
+          // without refreshing the cache).
+          promptCacheLastActivityAt={session.promptCacheTouchedAt}
+          promptCacheTtlMs={promptCacheTtl ? PROMPT_CACHE_TTL_MS[promptCacheTtl] : null}
           runningHook={session.runningHook}
           // CC 2.1.271 — a real tool (not a thinking row) is executing; and the
           // turn is resuming after the output-token limit.
@@ -2677,7 +3538,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
             if (session.sessionId) {
               window.sessionStorage.removeItem(`cleared:${session.sessionId}`);
             }
-            router.push(`/?session=${encodeURIComponent(target)}`);
+            openSessionHere(target);
             showToast("Resuming previous session…");
           }}
           onDismiss={() => {
@@ -2688,6 +3549,9 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
           }}
         />
         <div data-pane-name="message-list" className="flex flex-1 flex-col overflow-hidden">
+          {/* CC 2.1.327 — the find bar shares its query with the transcript so
+              matching Edit / Write cards open themselves. */}
+          <TranscriptFindProvider>
           {searchOpen && (
             <TranscriptSearch
               sessionId={session.sessionId}
@@ -2699,6 +3563,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
           )}
           <MessageList
             messages={session.messages}
+            cwdMarkers={session.cwdMarkers}
             systemEntries={session.systemEntries}
             pending={session.pending}
             onRewind={onRewind}
@@ -2733,6 +3598,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
                 lastShownAt: tipLastShownAt,
               },
             )}
+            spinnerVerbs={session.spinnerVerbs}
             apiRetry={session.apiRetry}
             suggestedUuids={session.suggestedUuids}
             goalUuids={session.goalUuids}
@@ -2814,10 +3680,16 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
                   text,
                   mode: "replace",
                   recalled: true,
+                  // CC 2.1.334 parity — "[VSCode] Fixed 'Edit prompt and
+                  // retry' on a paused response replacing the text in the
+                  // message box." A draft already in the composer stays;
+                  // the refused prompt is appended below it.
+                  keepDraft: true,
                 });
               },
             }}
           />
+          </TranscriptFindProvider>
           {session.errors.length > 0 && (
             <div className="mx-auto w-full max-w-[var(--chat-col)] px-4 pb-2">
               {session.errors.map((e, i) => (
@@ -2895,6 +3767,7 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
           {(showContextWarning || compacting) && (
             <ContextWarningBanner
               percentage={ctxSummary?.percentage ?? 0}
+              reading={ctxWarningReading}
               compacting={compacting}
               pending={session.pending}
               onCompact={startCompaction}
@@ -2904,6 +3777,16 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
             recap={session.sessionRecap}
             onDismiss={session.dismissRecap}
           />
+          {/* CC 2.1.347 — "a prompt to allow an action that auto mode
+              blocked, shown when Claude stops without it". Claude isn't
+              waiting on it, so it docks here and the composer stays usable. */}
+          {session.pendingNonBlockingPermission && (
+            <PermissionPrompt
+              key={session.pendingNonBlockingPermission.requestId}
+              request={session.pendingNonBlockingPermission}
+              onResolve={(d) => session.resolvePermission(session.pendingNonBlockingPermission!.requestId, d)}
+            />
+          )}
           <div data-pane-name="composer">
             <PromptInput
               ready={session.ready}
@@ -2926,6 +3809,12 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
               queuedCount={session.queue.length}
               onSendQueuedNow={session.queue.length > 0 ? () => session.sendQueuedNow(session.queue[0].id) : undefined}
               onSendAllQueuedNow={session.sendAllQueuedNow}
+              // CC 2.1.335 — the `/effort` argument menu offers this model's levels.
+              currentModel={session.model}
+              // …and checks the current effort / advisor / colour in theirs.
+              currentEffort={session.effort}
+              currentAdvisor={session.advisorModel}
+              currentColor={activePromptColor}
               // Capture file drops across the whole chat-area pane (message
               // list, banners, tabs, gutters) — not just the composer row.
               // GoalBanner's PromptInput intentionally leaves this off so the
@@ -2936,8 +3825,73 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
         </div>
         </>
         )}
+        {splitOpen && paneOverlays}
       </main>
-      {!isFocus && (
+  );
+
+  return (
+    <ChatPaneContext.Provider value={paneContext}>
+    <ClockOptionsProvider value={clockOptions}>
+    <MessageTimestampsProvider value={showMessageTimestamps}>
+    <StreamDisconnectedProvider value={session.streamStatus === "reconnecting"}>
+    <ComposerDraftProvider value={injectComposerDraft}>
+    <div className={isSplitPane ? "flex h-full w-full min-w-0" : "flex h-full"}>
+      <div role="status" aria-live="polite" className="sr-only" data-testid="chat-live-announcer">
+        {liveAnnouncement}
+      </div>
+      {/* Focus hides the nav-icon rail (and the right activity panel below)
+          but keeps the workspace rail; zen hides the workspace rail too.
+          SideNav handles the split internally. Only the main chat has the
+          rails and the tab strip: a split pane sits inside the main chat's
+          layout, and a detached window is just the one chat. */}
+      {isMain && <SideNav running={session.pending} focusLevel={focusLevel} />}
+      {isMain && tabPlacement === "left" && sessionTabs}
+      {splitOpen ? (
+        <div data-testid="split-view" className="flex min-w-0 flex-1 flex-col">
+          {tabPlacement === "top" && sessionTabs}
+          <div ref={splitAreaRef} className="flex min-h-0 flex-1">
+            {chatMain}
+            <SplitDivider
+              areaRef={splitAreaRef}
+              ratio={splitRatio}
+              onDrag={setDragRatio}
+              onCommit={(r) => {
+                setDragRatio(null);
+                splitView.setRatio(r);
+              }}
+            />
+            <div
+              data-chat-pane="split"
+              data-testid="split-pane"
+              className="relative flex min-w-0"
+              style={{ flex: `${1 - splitRatio} 1 0px`, contain: "layout" }}
+              onPointerDownCapture={() => setFocusedPane("split")}
+              onFocusCapture={() => setFocusedPane("split")}
+            >
+              <ChatSurface
+                key="split-pane"
+                kind={kind}
+                id={contextId}
+                cwd={contextCwd}
+                variant="split"
+                split={{
+                  sessionId: splitId,
+                  active: focusedPane === "split",
+                  claimOnOpen: splitClaimOnOpen,
+                  onSessionChange: onSplitSessionChange,
+                  onInfo: setSplitInfo,
+                  onClose: closeSplit,
+                  onPopOut: popOutSession,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      ) : (
+        chatMain
+      )}
+      {isMain && tabPlacement === "right" && sessionTabs}
+      {!isFocus && !isSplitPane && (
       <BackgroundTasksPanel
         account={costAccount}
         accountsConfigured={session.accountsConfigured}
@@ -2958,7 +3912,9 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
         ready={session.ready}
         pending={session.pending}
         ctxSummary={ctxSummary}
-        pendingPermission={session.pendingPermission}
+        // CC 2.1.347 — the prompt Claude is waiting on comes first; a docked
+        // non-blocking ask only when no blocking one is up.
+        pendingPermission={session.pendingBlockingPermission ?? session.pendingNonBlockingPermission}
         latestTodos={session.latestTodos}
         recentEdits={session.recentEdits}
         backgroundBashes={session.backgroundBashes}
@@ -2967,7 +3923,8 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
         onOpenBash={setOpenBash}
         onMessageTask={(t) => {
           // CC 2.1.319 — "Earlier in this session" → Message: prefill, don't
-          // send; the model's SendMessage resumes the finished subagent.
+          // send; the model's SendMessage resumes the finished subagent (or,
+          // CC 2.1.345, reaches a running one at its next step).
           draftTokenRef.current += 1;
           setDraftInjection({ token: draftTokenRef.current, text: messageSubagentDraft(t.taskId) });
         }}
@@ -2993,194 +3950,12 @@ export default function ChatSurface({ kind, id: contextId, cwd: contextCwd }: Ch
       />
       )}
 
-      {liveOpenBash && (
-        <BashViewer
-          bash={liveOpenBash}
-          messages={session.messages}
-          onClose={() => setOpenBash(null)}
-        />
-      )}
-
-      {overlay === "help" && (
-        <HelpOverlay
-          sdkSlashCommands={session.slashCommands}
-          sdkSkills={session.skills}
-          sessionId={session.sessionId}
-          topic={helpTopicName}
-          onClose={() => {
-            setOverlay(null);
-            setHelpTopicName(null);
-          }}
-        />
-      )}
-      {overlay === "skills" && (
-        <SkillsOverlay
-          agents={session.agents}
-          skills={session.skills}
-          slashCommands={session.slashCommands}
-          sessionId={session.sessionId}
-          cwd={session.cwd}
-          onClose={() => setOverlay(null)}
-        />
-      )}
-      {overlay === "cost" && (
-        <CostOverlay
-          usage={session.usage}
-          model={session.model}
-          planUsage={session.planUsage}
-          account={costAccount}
-          accountsConfigured={session.accountsConfigured}
-          sessionId={session.sessionId}
-          onClose={() => setOverlay(null)}
-        />
-      )}
-      {overlay === "diff" && (
-        <DiffOverlay
-          workspaceId={activeWorkspaceId}
-          onClose={() => setOverlay(null)}
-          // CC 2.1.260 (H5) — refresh the diff live as Claude edits files.
-          refreshToken={diffRefreshToken(session.recentEdits)}
-        />
-      )}
-      {overlay === "mobile" && (
-        <MobileQrOverlay url={SLASH_LINKS.mobileApp} onClose={() => setOverlay(null)} />
-      )}
-      {overlay === "output-style" && session.sessionId && (
-        <OutputStyleOverlay
-          sessionId={session.sessionId}
-          onClose={() => setOverlay(null)}
-          onNotice={showToast}
-        />
-      )}
-      {overlay === "status" && (
-        <StatusOverlay
-          sessionId={session.sessionId}
-          cwd={session.cwd}
-          model={session.model}
-          permissionMode={session.permissionMode}
-          ready={session.ready}
-          pending={session.pending}
-          toolCount={0}
-          agentCount={session.agents.length}
-          skillCount={session.skills.length}
-          slashCount={session.slashCommands.length}
-          mainAgent={session.mainAgent}
-          agentCwd={session.agentCwd}
-          account={session.account ?? null}
-          onClose={() => setOverlay(null)}
-        />
-      )}
-      {overlay === "rename" && (
-        <RenameOverlay onSubmit={onRenameSubmit} onClose={() => setOverlay(null)} />
-      )}
-      {overlay === "context" && (
-        <ContextOverlay sessionId={session.sessionId} onClose={() => setOverlay(null)} />
-      )}
-      {overlay === "worktrees" && (
-        <WorktreesOverlay
-          cwd={session.cwd}
-          onClose={() => setOverlay(null)}
-          onOpen={(path) => {
-            setOverlay(null);
-            void session.createSessionAt(path);
-            showToast(`New session in ${path}`);
-          }}
-        />
-      )}
-
-      {session.pendingPlan && (
-        <PlanOverlay
-          plan={session.pendingPlan}
-          onClose={() => {
-            // Closing without an explicit accept/reject is a soft reject —
-            // we still have to resolve the SDK's canUseTool promise or the
-            // agent hangs. Send a generic "user dismissed" deny.
-            void session.resolvePlan({ kind: "reject", message: "User dismissed the plan." });
-            showToast("Plan dismissed — still in plan mode");
-          }}
-          onAccept={(editedPlan) => {
-            void session.resolvePlan({ kind: "accept", editedPlan });
-            showToast(
-              editedPlan
-                ? "Edited plan accepted — switched to acceptEdits"
-                : "Plan accepted — switched to acceptEdits",
-            );
-          }}
-          onReject={() => {
-            void session.resolvePlan({ kind: "reject" });
-            showToast("Plan rejected — keep iterating");
-          }}
-        />
-      )}
-
-      {session.pendingPermission && (
-        <PermissionPrompt
-          // Keyed per request so the deny panel / feedback text of an
-          // answered prompt don't carry over to the next one in the queue.
-          key={session.pendingPermission.requestId}
-          request={session.pendingPermission}
-          queueTotal={session.pendingPermissionCount}
-          onResolve={(d) => session.resolvePermission(session.pendingPermission!.requestId, d)}
-          autoModeAvailable={!autoModeDisabled && session.permissionMode !== "auto"}
-          onSwitchToAutoMode={() => void session.setPermissionMode("auto")}
-        />
-      )}
-
-      {/* MCP elicitation — form input or a URL to open (sign-in). Shown only
-          when no permission prompt is up so two modals never stack; a
-          pending permission is the agent's own tool call and goes first. */}
-      {!session.pendingPermission && session.pendingElicitation && (
-        <McpElicitationPrompt
-          key={session.pendingElicitation.requestId}
-          request={session.pendingElicitation}
-          queueTotal={session.pendingElicitationCount}
-          onResolve={(d) => session.resolveElicitation(session.pendingElicitation!.requestId, d)}
-        />
-      )}
-
-      {/* The live ask now renders inline inside the transcript (see
-          MessageList's `pendingAsk` prop) so the user can read the model's
-          preceding message before answering. Only the resurrected/historic
-          ask below still uses the fixed modal. */}
-
-      {/* Resurrected modal — only renders when there's NO live ask in flight
-          so the two can never stack. Submitting feeds the answers as a fresh
-          user prompt instead of through `submitAskAnswer` (the SDK has no
-          matching pending requestId on the server side anymore). */}
-      {!session.pendingAsk && resurrectedAsk && (
-        <AskUserQuestionPrompt
-          request={{
-            type: "ask_user_question",
-            requestId: resurrectedAsk.requestId,
-            toolUseId: resurrectedAsk.toolUseId,
-            questions: resurrectedAsk.questions,
-          }}
-          sessionLabel={
-            session.sessionId
-              ? tabLabelFor(session.sessionId, session.sessions, session.sessionTitle)
-              : null
-          }
-          onSubmit={(answers) => {
-            const text = formatAskAsPrompt(resurrectedAsk.questions, answers);
-            setResurrectedAsk(null);
-            handleSend(text);
-          }}
-          onCancel={() => setResurrectedAsk(null)}
-          onMinimize={() => setResurrectedAsk(null)}
-        />
-      )}
-
-      {toast && (
-        <div
-          data-testid="chat-toast"
-          className="pointer-events-none fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-md border border-[var(--border)] bg-[var(--panel)] px-3 py-1.5 text-xs shadow-2xl"
-        >
-          {toast}
-        </div>
-      )}
+      {!splitOpen && paneOverlays}
     </div>
+    </ComposerDraftProvider>
     </StreamDisconnectedProvider>
     </MessageTimestampsProvider>
     </ClockOptionsProvider>
+    </ChatPaneContext.Provider>
   );
 }

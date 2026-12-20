@@ -62,6 +62,31 @@ function bundleRelocatableNode(runtimeDir, targetArch) {
 exports.default = async function afterPack(context) {
   const { electronPlatformName, appOutDir, packager } = context;
 
+  // ── The HTTP/2 proxy's loopback cert must be in the bundle ───────────
+  //
+  // electron-builder.yml copies build/cert to Resources/cert and skips it
+  // without a word when the folder is missing. electron/main.ts then has no
+  // cert, runs no proxy and serves plain http on a random port: a new origin
+  // every launch, so every localStorage preference (tab placement, focus
+  // mode, theme…) reset on each restart. The macOS release jobs shipped like
+  // that because they never ran scripts/electron-gen-cert.mjs. Fail the
+  // build instead.
+  {
+    const resourcesDir =
+      electronPlatformName === "darwin"
+        ? path.join(appOutDir, `${packager.appInfo.productFilename}.app`, "Contents", "Resources")
+        : path.join(appOutDir, "resources");
+    const missing = ["cert.pem", "key.pem"].filter(
+      (f) => !fs.existsSync(path.join(resourcesDir, "cert", f)),
+    );
+    if (missing.length > 0) {
+      throw new Error(
+        `[after-pack] ${path.join(resourcesDir, "cert")} lacks ${missing.join(", ")}. ` +
+          "Run `node scripts/electron-gen-cert.mjs` before electron-builder (`bun run electron:build` does).",
+      );
+    }
+  }
+
   // ── Linux: AppImage --no-sandbox launch wrapper ──────────────────────
   //
   // A double-clicked / directly-run AppImage executes its internal AppRun

@@ -321,6 +321,87 @@ describe("release-manifest 404 vs. benign no-feed classification", () => {
   });
 });
 
+describe("classifyCheckFailure (GitHub 5xx / embedded feed / ordering)", () => {
+  // Trimmed from the real error seen in v0.3.318.2: GitHub's edge 504'd on
+  // /releases/latest. electron-updater wrapped it twice and appended the whole
+  // releases.atom dump; the app painted it as a red error.
+  const FEED_XML =
+    '<?xml version="1.0" encoding="UTF-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom">' +
+    "<entry><title>v0.3.318.2</title><content>fix(release): stop the DMG fallback " +
+    "clobbering latest-mac.yml</content></entry></feed>";
+  const REAL_WORLD_GITHUB_504 =
+    "Cannot parse releases feed: Error: Unable to find latest version on GitHub " +
+    "(https://github.com/filipegarcia/claudius/releases/latest), please ensure a " +
+    'production release exists: HttpError: 504 "method: GET url: ' +
+    "https://github.com/filipegarcia/claudius/releases/latest\\n\\n Data:\\n " +
+    "<html><body><h1>504 Gateway Time-out</h1>\\nThe server didn't respond in time.\\n" +
+    '</body></html>\\n\\n "\nHeaders: { "x-github-edge-region": "fra" }\n' +
+    "    at createHttpError (/Applications/Claudius.app/Contents/Resources/app.asar/" +
+    "node_modules/electron-updater/node_modules/builder-util-runtime/out/httpExecutor.js:21:12)" +
+    ",\nXML:\n" +
+    FEED_XML;
+
+  test("real-world GitHub 504 on /releases/latest → offline, not a red error", async () => {
+    const { classifyCheckFailure } = await import("@/electron/ipc/updater");
+    const status = classifyCheckFailure(REAL_WORLD_GITHUB_504);
+    expect(status.kind).toBe("offline");
+    // The ~5 KB feed dump is dropped from the diagnostic message.
+    expect(status).toEqual({ kind: "offline", message: expect.not.stringContaining("<feed") });
+  });
+
+  test.each(["HttpError: 500 ", "HttpError: 502 ", "HttpError: 503 ", "HttpError: 429 "])(
+    "GitHub %s → offline",
+    async (code) => {
+      const { classifyCheckFailure } = await import("@/electron/ipc/updater");
+      expect(classifyCheckFailure(`Unable to find latest version on GitHub: ${code}"x"`).kind).toBe(
+        "offline",
+      );
+    },
+  );
+
+  test("5xx on the manifest fetch → offline, not feed-unavailable", async () => {
+    // electron-updater only wraps a manifest 404; any other status is rethrown
+    // raw with the manifest URL in its text. Checked after the manifest regex,
+    // the `latest-mac.yml` in that URL would blame the release pipeline.
+    const { classifyCheckFailure } = await import("@/electron/ipc/updater");
+    const msg =
+      'HttpError: 503 "method: GET url: https://github.com/filipegarcia/claudius/' +
+      'releases/download/v0.3.318.2/latest-mac.yml"';
+    expect(classifyCheckFailure(msg).kind).toBe("offline");
+  });
+
+  test("release titles in the embedded feed don't steer classification", async () => {
+    // Not transient, not a manifest problem — the only `latest-mac.yml` in the
+    // message is inside a release title in the appended feed.
+    const { classifyCheckFailure } = await import("@/electron/ipc/updater");
+    const msg =
+      "Cannot parse releases feed: SyntaxError: Unexpected token < in JSON,\nXML:\n" + FEED_XML;
+    expect(classifyCheckFailure(msg).kind).toBe("error");
+  });
+
+  test("a real missing manifest (404) is still feed-unavailable", async () => {
+    const { classifyCheckFailure } = await import("@/electron/ipc/updater");
+    const msg =
+      "Cannot find latest-mac.yml in the latest release artifacts " +
+      "(https://github.com/filipegarcia/claudius/releases/download/v0.3.268.2/latest-mac.yml): " +
+      "HttpError: 404 ";
+    expect(classifyCheckFailure(msg).kind).toBe("feed-unavailable");
+  });
+
+  test("absent local app-update.yml is still idle", async () => {
+    const { classifyCheckFailure } = await import("@/electron/ipc/updater");
+    expect(
+      classifyCheckFailure("ENOENT: no such file or directory, open '/x/app-update.yml'").kind,
+    ).toBe("idle");
+  });
+
+  test("4xx other than 429 is not transient", async () => {
+    const { isTransientNetworkError } = await import("@/electron/ipc/updater");
+    expect(isTransientNetworkError("HttpError: 403 Forbidden")).toBe(false);
+    expect(isTransientNetworkError("HttpError: 404 Not Found")).toBe(false);
+  });
+});
+
 describe("isDeveloperIdSigned (auto-update safety gate)", () => {
   // The codesign dump is the only signal distinguishing a self-updatable
   // Developer ID build from an ad-hoc one that Squirrel.Mac can't swap. The

@@ -32,7 +32,7 @@ test.beforeEach(async ({ page }) => {
   // changes. Serve an empty strip (and swallow the PUT) so this spec neither
   // depends on nor adds to that shared state — same stub the elicitation
   // specs use.
-  await page.route("**/api/sessions/open-tabs", async (route) => {
+  await page.route("**/api/sessions/open-tabs*", async (route) => {
     if (route.request().method() === "PUT") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
     }

@@ -46,7 +46,7 @@ test.beforeEach(async ({ page }) => {
   await activateClaudiusWorkspace(page);
   // Same open-tabs stub as the 2.1.207/2.1.217 specs — avoids persisting an
   // extra tab into the shared per-cwd store on every `goto("/")`.
-  await page.route("**/api/sessions/open-tabs", async (route) => {
+  await page.route("**/api/sessions/open-tabs*", async (route) => {
     if (route.request().method() === "PUT") {
       return route.fulfill({
         status: 200,

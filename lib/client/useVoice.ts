@@ -5,8 +5,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   describeVoiceSelfStop,
   parseVoiceCloseFrame,
+  VOICE_HIDDEN_STOP_MS,
   type VoiceSelfStop,
 } from "@/lib/shared/voice-stop-notice";
+import { createUploadTracker, VOICE_CLOSE_DRAIN_TIMEOUT_MS } from "./voice-send-tail";
 
 /**
  * Voice dictation client.
@@ -41,6 +43,16 @@ export interface UseVoiceResult {
   supported: boolean;
   /** True from the moment `start()` is called until upstream confirms close. */
   listening: boolean;
+  /**
+   * CC 2.1.347 parity — "[VSCode] Fixed the microphone button looking ready
+   * before it was recording, so that your first words were lost". True from
+   * when mic audio starts flowing into the recorder worklet until dictation
+   * ends (same end as `listening`); `listening` turns
+   * true on `start()`, before the permission prompt, `getUserMedia` and the
+   * worklet load, and nothing said in that gap is captured. The mic button
+   * shows "recording" from this; every other caller keeps using `listening`.
+   */
+  recording: boolean;
   /** Latest error message, or null. Cleared by the next successful `start()`. */
   error: string | null;
   /**
@@ -58,9 +70,14 @@ export interface UseVoiceResult {
    * `{ discardTranscript: true }` when the composer has just sent the
    * dictated text (CC 2.1.311 [VSCode] "sending now stops dictation first"):
    * the final transcript that follows would otherwise be written back into
-   * the composer the send just cleared.
+   * the composer the send just cleared. CC 2.1.332 — pass `notice` to say
+   * why dictation stopped (e.g. `{ kind: "edited" }` when the user typed).
+   * CC 2.1.335 — without `discardTranscript`, `listening` stays true until
+   * the upstream's final transcript has been delivered and it closed, so a
+   * caller that waits for `listening` to turn false sees the whole dictation
+   * (the composer holds a Send until then — see `voice-send-tail.ts`).
    */
-  stop: (opts?: { discardTranscript?: boolean }) => void;
+  stop: (opts?: { discardTranscript?: boolean; notice?: VoiceSelfStop }) => void;
 }
 
 // Feature-detect on every render — `navigator` is undefined during SSR
@@ -108,6 +125,7 @@ export function useVoice(
   onTranscript: (text: string, isFinal: boolean) => void,
 ): UseVoiceResult {
   const [listening, setListening] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Lazy initializer runs once per component instance. On the server
@@ -192,6 +210,7 @@ export function useVoice(
     s.upstreamReady = false;
     s.pendingChunks = [];
     setListening(false);
+    setRecording(false);
   }, []);
 
   // The session ended without the user pressing stop. Surface why (CC
@@ -208,28 +227,36 @@ export function useVoice(
 
   const dismissNotice = useCallback(() => setNotice(null), []);
 
-  const flushUpload = useCallback(async (sessionId: string, bytes: Uint8Array) => {
-    if (bytes.byteLength === 0) return;
-    try {
-      const res = await fetch(`/api/voice/chunk?id=${sessionId}`, {
-        method: "POST",
-        body: new Blob([new Uint8Array(bytes)], { type: "application/octet-stream" }),
-        headers: {
-          "Content-Type": "application/octet-stream",
-        },
-      });
-      // Only act on a 410 for the *current* session — a straggler chunk
-      // from a previous one mustn't tear down (or notice-flag) a new start.
-      if (res.status === 410 && stateRef.current.sessionId === sessionId) {
-        // Upstream is gone (timeout / network drop). The SSE handler
-        // will also notice; tearing down here saves one round-trip.
-        endOnItsOwn({ kind: "gone" });
-      }
-    } catch {
-      // Network failure on a single chunk is recoverable — the next
-      // one may succeed. Don't tear down here.
-    }
-  }, [endOnItsOwn]);
+  // CC 2.1.335 — every chunk upload in flight, so a keeping `stop()` posts
+  // the close only after all of them (see `createUploadTracker`).
+  const [uploads] = useState(createUploadTracker);
+
+  const flushUpload = useCallback((sessionId: string, bytes: Uint8Array): Promise<void> => {
+    if (bytes.byteLength === 0) return Promise.resolve();
+    return uploads.track(
+      (async () => {
+        try {
+          const res = await fetch(`/api/voice/chunk?id=${sessionId}`, {
+            method: "POST",
+            body: new Blob([new Uint8Array(bytes)], { type: "application/octet-stream" }),
+            headers: {
+              "Content-Type": "application/octet-stream",
+            },
+          });
+          // Only act on a 410 for the *current* session — a straggler chunk
+          // from a previous one mustn't tear down (or notice-flag) a new start.
+          if (res.status === 410 && stateRef.current.sessionId === sessionId) {
+            // Upstream is gone (timeout / network drop). The SSE handler
+            // will also notice; tearing down here saves one round-trip.
+            endOnItsOwn({ kind: "gone" });
+          }
+        } catch {
+          // Network failure on a single chunk is recoverable — the next
+          // one may succeed. Don't tear down here.
+        }
+      })(),
+    );
+  }, [endOnItsOwn, uploads]);
 
   const start = useCallback(() => {
     if (stateRef.current.sessionId) return; // already running
@@ -373,13 +400,29 @@ export function useVoice(
         });
         // The session may have ended (self-stop / user stop) while the
         // permission prompt was up — don't attach a live mic to nothing.
-        if (stateRef.current.sessionId !== sessionId) {
+        // CC 2.1.347 — a stop the user pressed counts too, even while its
+        // session id is still set (a keeping `stop()` only clears it once the
+        // upstream's close lands): `stop()` already ran its track cleanup, so
+        // a stream assigned now would stay live and turn the button red.
+        if (stateRef.current.sessionId !== sessionId || stateRef.current.userStopped) {
           for (const track of stream.getTracks()) {
             try { track.stop(); } catch { /* ignore */ }
           }
           return;
         }
         stateRef.current.mediaStream = stream;
+        // CC 2.1.332 — "stop, and say why, when the microphone stops sending
+        // audio". A track ends on its own when the device is unplugged, the
+        // permission is revoked or another program takes the mic (our own
+        // `track.stop()` doesn't fire `ended`). Without this the mic stayed
+        // red until the server's 30-second idle reaper closed the stream.
+        for (const track of stream.getAudioTracks()) {
+          track.addEventListener("ended", () => {
+            if (stateRef.current.sessionId !== sessionId) return;
+            void fetch(`/api/voice/close?id=${sessionId}`, { method: "POST" }).catch(() => {});
+            endOnItsOwn({ kind: "mic-ended" });
+          });
+        }
 
         const Ctx =
           window.AudioContext ??
@@ -392,6 +435,14 @@ export function useVoice(
         // Same race: `cleanup()` already closed ctx + tracks — wiring a
         // source onto the closed context would throw into the error path.
         if (stateRef.current.sessionId !== sessionId) return;
+        // CC 2.1.347 — the user stopped while the recorder module loaded:
+        // release the mic now rather than wiring it into a stopped session.
+        if (stateRef.current.userStopped) {
+          for (const track of stream.getTracks()) {
+            try { track.stop(); } catch { /* ignore */ }
+          }
+          return;
+        }
         const source = ctx.createMediaStreamSource(stream);
         const worklet = new AudioWorkletNode(ctx, "voice-recorder");
         stateRef.current.workletNode = worklet;
@@ -425,6 +476,10 @@ export function useVoice(
         };
 
         source.connect(worklet);
+        // CC 2.1.347 — audio is captured from here on: only now does the mic
+        // button turn red. (A cleanup or user stop during setup already
+        // returned above.)
+        if (stateRef.current.sessionId === sessionId && !stateRef.current.userStopped) setRecording(true);
         // The worklet has no audio output (transcription only), so
         // we don't connect it to ctx.destination. This also avoids
         // a brief feedback loop on some setups.
@@ -451,10 +506,11 @@ export function useVoice(
     })();
   }, [cleanup, endOnItsOwn, flushUpload]);
 
-  const stop = useCallback((opts?: { discardTranscript?: boolean }) => {
+  const stop = useCallback((opts?: { discardTranscript?: boolean; notice?: VoiceSelfStop }) => {
     const sid = stateRef.current.sessionId;
     if (!sid) return;
     stateRef.current.userStopped = true;
+    if (opts?.notice) setNotice(describeVoiceSelfStop(opts.notice));
     if (opts?.discardTranscript) {
       // The dictated text already left with a send: nothing that arrives
       // from here on is wanted, so there's no final transcript to wait for.
@@ -466,13 +522,23 @@ export function useVoice(
       return;
     }
     // Flush any tail audio before asking the upstream to finalize —
-    // otherwise the last word might be missing.
+    // otherwise the last word might be missing. CC 2.1.335 — the close is
+    // sent only once every chunk POST still in flight (the earlier ~200 ms
+    // batches as well as this tail) has settled: fired side by side, the
+    // close could reach the proxy first and the upstream finalized without
+    // that speech. A stalled upload can't hold the close back for more than
+    // VOICE_CLOSE_DRAIN_TIMEOUT_MS (otherwise dictation would stay "on" until
+    // the server's idle reaper); a held Send has its own longer fallback.
     if (stateRef.current.uploadFill > 0) {
       const out = new Uint8Array(stateRef.current.uploadFill);
       out.set(stateRef.current.uploadBuffer.subarray(0, stateRef.current.uploadFill));
       stateRef.current.uploadFill = 0;
       void flushUpload(sid, out);
     }
+    const uploaded = Promise.race([
+      uploads.drain(),
+      new Promise<void>((resolve) => setTimeout(resolve, VOICE_CLOSE_DRAIN_TIMEOUT_MS)),
+    ]);
     // Stop microphone capture immediately so the OS indicator clears
     // even if the upstream finalize takes a moment. We keep the SSE
     // open until the server pushes the final TranscriptText + close.
@@ -484,12 +550,44 @@ export function useVoice(
         try { track.stop(); } catch { /* ignore */ }
       }
     }
-    void fetch(`/api/voice/close?id=${sid}`, { method: "POST" }).catch(() => {
-      // The session may have already been torn down server-side
-      // (upstream close raced). Either way, the SSE will fire its
-      // own close and `cleanup()` will run.
-    });
-  }, [cleanup, flushUpload]);
+    void uploaded.then(() =>
+      fetch(`/api/voice/close?id=${sid}`, { method: "POST" }).catch(() => {
+        // The session may have already been torn down server-side
+        // (upstream close raced). Either way, the SSE will fire its
+        // own close and `cleanup()` will run.
+      }),
+    );
+  }, [cleanup, flushUpload, uploads]);
+
+  // CC 2.1.332 — "[VSCode] … stop, and say why, when … the panel stays
+  // hidden". Dictating into a page the user can't see (background tab,
+  // minimized or covered window) stops after VOICE_HIDDEN_STOP_MS; coming back
+  // sooner cancels it.
+  useEffect(() => {
+    if (!listening || typeof document === "undefined") return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onVisibility = () => {
+      if (document.visibilityState !== "hidden") {
+        if (timer != null) clearTimeout(timer);
+        timer = null;
+        return;
+      }
+      if (timer != null) return;
+      timer = setTimeout(() => {
+        timer = null;
+        const sid = stateRef.current.sessionId;
+        if (!sid) return;
+        void fetch(`/api/voice/close?id=${sid}`, { method: "POST" }).catch(() => {});
+        endOnItsOwn({ kind: "hidden" });
+      }, VOICE_HIDDEN_STOP_MS);
+    };
+    onVisibility();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (timer != null) clearTimeout(timer);
+    };
+  }, [listening, endOnItsOwn]);
 
   // Belt-and-braces cleanup if the component unmounts mid-recording.
   // Without this an unmount during dictation leaks the AudioContext
@@ -498,5 +596,5 @@ export function useVoice(
     return () => cleanup();
   }, [cleanup]);
 
-  return { supported, listening, error, notice, dismissNotice, start, stop };
+  return { supported, listening, recording, error, notice, dismissNotice, start, stop };
 }

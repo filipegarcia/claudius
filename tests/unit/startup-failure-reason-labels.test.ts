@@ -36,6 +36,11 @@ describe("STARTUP_FAILURE_REASON_LABELS", () => {
     "config_file_invalid",
     "managed_settings_not_delivered",
     "initialize_fields_not_delivered",
+    "sideload_flags_disabled",
+    "resume_target_not_found",
+    "consumer_terms_review_in_terminal",
+    "consumer_terms_accept_on_web",
+    "org_signin_ended",
   ];
 
   test("covers every reason value the SDK documents", () => {

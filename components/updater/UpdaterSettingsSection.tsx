@@ -386,7 +386,7 @@ function ElectronStatusText({ status }: { status: ElectronUpdaterState["status"]
         <span>
           <span className="font-medium">Couldn&apos;t reach GitHub.</span>{" "}
           <span className="text-[var(--muted)]" title={status.message}>
-            The update check failed to connect — check your network and try again.
+            The update check didn&apos;t go through — usually a network blip or GitHub having a moment. Try again shortly.
           </span>
         </span>
       );

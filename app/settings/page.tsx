@@ -2,19 +2,25 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Plus, RefreshCw, Save, Search, Settings as SettingsIcon, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Plus, RefreshCw, Save, Search, Settings as SettingsIcon, Trash2, X } from "lucide-react";
 import { SideNav } from "@/components/nav/SideNav";
 import { useActiveCwd } from "@/lib/client/useActiveCwd";
 import { useSettings } from "@/lib/client/useSettings";
 import type {
   ClaudeSettings,
-  ModelPickerSettings,
   ModelPricingSettings,
   SettingsScope,
 } from "@/lib/server/settings";
+import {
+  curatedPickerOptions,
+  normalizeModelPicker,
+  type ModelPickerOption,
+  type ModelPickerSettings,
+} from "@/lib/shared/model-picker-settings";
 import { useTheme, THEMES, type ThemeId } from "@/lib/client/theme";
 import { useLinkTarget } from "@/lib/client/link-target";
 import { LINK_TARGETS } from "@/lib/shared/link-target";
+import { autoMemoryValueFor, effectiveAutoMemory } from "@/lib/shared/auto-memory-setting";
 import { useIsElectron } from "@/lib/client/useElectron";
 import { EDITORS, useEditor, type EditorId } from "@/lib/client/ide";
 import { UpdaterSettingsSection } from "@/components/updater/UpdaterSettingsSection";
@@ -23,6 +29,7 @@ import { RateLimitWarningSection } from "@/components/settings/RateLimitWarningS
 import { ContextWarningSection } from "@/components/settings/ContextWarningSection";
 import { ResumeFromSummarySection } from "@/components/settings/ResumeFromSummarySection";
 import { GoalBannerSection } from "@/components/settings/GoalBannerSection";
+import { LayoutSection } from "@/components/settings/LayoutSection";
 import { BackupSection } from "@/components/settings/BackupSection";
 import { ChatSizeSection } from "@/components/settings/ChatSizeSection";
 import { FilePermissionsSection } from "@/components/settings/FilePermissionsSection";
@@ -37,6 +44,7 @@ import {
 import { useMediaPreferences } from "@/lib/client/useMediaPreferences";
 import { attributionFieldState } from "@/lib/shared/attribution-setting";
 import { stringListSettingValue } from "@/lib/shared/string-list-setting";
+import { settingOverriddenBy, settingOverrideNote } from "@/lib/shared/setting-override";
 import {
   AUTO_COMPACT_WINDOW_MAX,
   AUTO_COMPACT_WINDOW_MIN,
@@ -90,6 +98,12 @@ export default function SettingsPage() {
   const mediaPref = useMediaPreferences();
 
   const active = settings.scopes.find((s) => s.scope === scope);
+  // CC 2.1.327 — the note a row shows when a higher-precedence file also sets
+  // its (single-value) key, so the value on this tab doesn't take effect.
+  const overrideNote = (key: string) => {
+    const o = settingOverriddenBy(key, scope, settings.scopes);
+    return o ? <OverrideNote settingKey={key} text={settingOverrideNote(o)} /> : null;
+  };
 
   // Re-seed draft whenever the active scope's settings load. Done during
   // render via the "store previous props" pattern so the reset isn't a
@@ -147,6 +161,8 @@ export default function SettingsPage() {
           return;
         }
         toWrite = parsed as ClaudeSettings;
+      } else {
+        toWrite = dropBlankModelPickerRows(draft);
       }
       // Clearing `dirty` here (rather than letting the post-save refetch
       // do it) is what lets the re-seed guard above protect unsaved edits.
@@ -206,6 +222,7 @@ export default function SettingsPage() {
   const sContext = show("context window warning compact banner threshold nudge chat");
   const sResumeSummary = show("resume from summary idle stale session compact tokens prompt cache don't ask again");
   const sGoalBanner = show("session goal prompt banner hide show header objective chat");
+  const sLayout = show("layout tab placement session tabs strip bar vertical horizontal left right top dock sidebar activity panel right rail collapse hide show");
   const sBackup = show("backup restore export import config bundle json snapshot");
   // macOS file-permission priming — desktop-app only (the bridge doesn't
   // exist in the browser build), so fold the platform gate into visibility
@@ -253,7 +270,7 @@ export default function SettingsPage() {
     .filter(([, visible]) => visible.length > 0);
 
   const anyMatch =
-    sEditor || sTheme || sPreviews || sChatSize || sLinkTarget || sUpdater || sShortcuts || sRateLimit || sContext || sResumeSummary || sGoalBanner ||
+    sEditor || sTheme || sPreviews || sChatSize || sLinkTarget || sUpdater || sShortcuts || sRateLimit || sContext || sResumeSummary || sGoalBanner || sLayout ||
     sBackup || sFilePerms || sWorktree || sModelUi || sMemory || sChat || sEnv || sPlugins || sOther ||
     catalogEntries.length > 0;
   const noMatches = !!q && !anyMatch;
@@ -324,6 +341,20 @@ export default function SettingsPage() {
             {saving ? "Saving…" : "Save"}
           </button>
         </header>
+
+        {/* CC 2.1.327 — a save that didn't reach disk says so and names the
+            file; the draft stays dirty so Save can be retried. Same strip as
+            /permissions (CC 2.1.326). */}
+        {settings.saveError && (
+          <div
+            role="alert"
+            data-testid="settings-save-error"
+            className="flex shrink-0 items-start gap-2 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-xs text-red-300"
+          >
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{settings.saveError}</span>
+          </div>
+        )}
 
         <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--panel)]/40 px-4 py-2">
           {(["user", "project", "local"] as SettingsScope[]).map((s) => (
@@ -536,6 +567,12 @@ export default function SettingsPage() {
                 from the goal data itself (which lives per-project). */}
             {sGoalBanner && <GoalBannerSection />}
 
+            {/* Browser-local chat layout: dock position for the session tab
+                strip (IntelliJ's Top / Left / Right, also on the strip's
+                right-click menu) and whether the Activity panel is expanded
+                or collapsed (also on the panel's header). */}
+            {sLayout && <LayoutSection />}
+
             {/* Backup / restore the full Claudius config as one JSON bundle.
                 Outside the scope tabs because it spans every scope and
                 every workspace, not a single settings.json file. */}
@@ -572,7 +609,7 @@ export default function SettingsPage() {
                 {sModelUi && (
                 <Section title="Model & UI" subtitle="Defaults Claude Code reads on startup.">
                   {rModel && (
-                  <Field label="Model">
+                  <Field label="Model" note={overrideNote("model")}>
                     <input
                       value={(draft.model as string | undefined) ?? ""}
                       onChange={(e) => update({ model: e.target.value || undefined })}
@@ -582,7 +619,7 @@ export default function SettingsPage() {
                   </Field>
                   )}
                   {rCliTheme && (
-                  <Field label="Theme (CLI rendering)">
+                  <Field label="Theme (CLI rendering)" note={overrideNote("theme")}>
                     <select
                       value={(draft.theme as string | undefined) ?? ""}
                       onChange={(e) => update({ theme: e.target.value || undefined })}
@@ -598,7 +635,7 @@ export default function SettingsPage() {
                   </Field>
                   )}
                   {rOutputStyle && (
-                  <Field label="Output style">
+                  <Field label="Output style" note={overrideNote("outputStyle")}>
                     <select
                       value={(draft.outputStyle as string | undefined) ?? ""}
                       onChange={(e) => update({ outputStyle: e.target.value || undefined })}
@@ -658,21 +695,34 @@ export default function SettingsPage() {
                   {rAutoMemory && (
                   <ToggleRow
                     label="autoMemoryEnabled"
-                    checked={Boolean(draft.autoMemoryEnabled)}
-                    onChange={(b) => update({ autoMemoryEnabled: b ? true : undefined })}
+                    note={overrideNote("autoMemoryEnabled")}
+                    testId="settings-auto-memory-enabled"
+                    // CC 2.1.345 — absent means inherited (default on);
+                    // unchecking writes `false`, checking removes the key
+                    // (or writes `true` only to override an inherited `false`).
+                    checked={effectiveAutoMemory(scope, settings.scopes, draft.autoMemoryEnabled)}
+                    onChange={(b) =>
+                      update({
+                        autoMemoryEnabled: autoMemoryValueFor(
+                          b,
+                          effectiveAutoMemory(scope, settings.scopes, undefined),
+                        ),
+                      })
+                    }
                     description="Enable auto-memory for this project. When false, Claude will not read from or write to the auto-memory directory."
                   />
                   )}
                   {rAutoDream && (
                   <ToggleRow
                     label="autoDreamEnabled"
+                    note={overrideNote("autoDreamEnabled")}
                     checked={Boolean(draft.autoDreamEnabled)}
                     onChange={(b) => update({ autoDreamEnabled: b ? true : undefined })}
                     description="Enable background memory consolidation (auto-dream). When set, overrides the server-side default."
                   />
                   )}
                   {rAutoMemDir && (
-                  <Field label="autoMemoryDirectory">
+                  <Field label="autoMemoryDirectory" note={overrideNote("autoMemoryDirectory")}>
                     <input
                       value={(draft.autoMemoryDirectory as string | undefined) ?? ""}
                       onChange={(e) => update({ autoMemoryDirectory: e.target.value || undefined })}
@@ -745,9 +795,10 @@ export default function SettingsPage() {
                 <Section title="Chat">
                   <ToggleRow
                     label="promptSuggestionEnabled"
+                    testId="settings-prompt-suggestion-enabled"
                     checked={draft.promptSuggestionEnabled !== false}
                     onChange={(b) => update({ promptSuggestionEnabled: b ? undefined : false })}
-                    description="Show AI-predicted follow-up prompts as clickable chips under the composer after each turn. On by default."
+                    description="Show AI-predicted follow-up prompts as clickable chips under the composer after each turn. On by default. After 8 turns in a row with no action by you (such as turns for finished background tasks), suggestions thin out; set CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true to get one after every turn."
                   />
                   <ToggleRow
                     label="emojiCompletionEnabled"
@@ -787,6 +838,9 @@ export default function SettingsPage() {
                 {catalogEntries.map(([section, metas]) => (
                   <Section
                     key={section}
+                    // CC 2.1.327 — /mcp links rejected / unapproved project
+                    // servers here (`enabledMcpjsonServers`, `disabledMcpjsonServers`).
+                    id={section === "MCP" ? "mcp" : undefined}
                     title={section}
                     subtitle="Claude Code settings from the SDK. Blank / “Default” means the key is absent and Claude Code's built-in default applies."
                   >
@@ -799,6 +853,7 @@ export default function SettingsPage() {
                         meta={m}
                         draft={draft}
                         update={update}
+                        note={overrideNote(m.key)}
                       />
                     ))}
                   </Section>
@@ -859,16 +914,19 @@ export default function SettingsPage() {
 }
 
 function Section({
+  id,
   title,
   subtitle,
   children,
 }: {
+  /** Anchor for deep links (e.g. /mcp's `/settings#mcp`). */
+  id?: string;
   title: string;
   subtitle?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-[var(--border)] bg-[var(--panel)]/40 p-4">
+    <section id={id} className="rounded-lg border border-[var(--border)] bg-[var(--panel)]/40 p-4">
       <h2 className="text-sm font-medium">{title}</h2>
       {subtitle && <p className="mt-0.5 text-[11px] text-[var(--muted)]">{subtitle}</p>}
       <div className="mt-3 space-y-3">{children}</div>
@@ -876,12 +934,33 @@ function Section({
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
+function Field({ label, note, children }: { label: string; note?: React.ReactNode; children: React.ReactNode }) {
+  const field = (
     <label className="block">
       <div className="mb-1 text-[10px] uppercase tracking-wide text-[var(--muted)]">{label}</div>
       {children}
     </label>
+  );
+  // The note sits outside the <label> so it doesn't become part of the
+  // control's accessible name.
+  if (!note) return field;
+  return (
+    <div>
+      {field}
+      {note}
+    </div>
+  );
+}
+
+/**
+ * CC 2.1.327 — "<Scope> (<file>) takes precedence" under a row whose key a
+ * higher-precedence settings file also sets. See `settingOverriddenBy`.
+ */
+function OverrideNote({ settingKey, text }: { settingKey: string; text: string }) {
+  return (
+    <p data-testid={`setting-override-${settingKey}`} className="mt-1 text-[11px] text-[var(--muted)]">
+      {text}
+    </p>
   );
 }
 
@@ -890,16 +969,21 @@ function ToggleRow({
   description,
   checked,
   onChange,
+  note,
+  testId,
 }: {
   label: string;
   description: string;
   checked: boolean;
   onChange: (b: boolean) => void;
+  note?: React.ReactNode;
+  testId?: string;
 }) {
-  return (
+  const row = (
     <label className="flex cursor-pointer items-start gap-3 rounded-md border border-[var(--border)] bg-[var(--panel-2)]/40 p-2">
       <input
         type="checkbox"
+        data-testid={testId}
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
         className="mt-0.5 h-3.5 w-3.5"
@@ -909,6 +993,15 @@ function ToggleRow({
         <div className="text-[11px] text-[var(--muted)]">{description}</div>
       </div>
     </label>
+  );
+  // Same as `Field`: the note sits outside the <label> so it doesn't become
+  // part of the checkbox's accessible name (or toggle it when clicked).
+  if (!note) return row;
+  return (
+    <div>
+      {row}
+      <div className="pl-[34px]">{note}</div>
+    </div>
   );
 }
 
@@ -1038,7 +1131,7 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     key: "fastMode",
     type: "boolean",
     section: "Model & behavior",
-    desc: "When true, fast mode is enabled. When absent or false, fast mode is off. On Vertex a saved value is ignored: use /fast each session.",
+    desc: "When true, fast mode is enabled. When absent or false, fast mode is off. On Google Cloud a saved value is ignored: use /fast each session.",
   },
   {
     // CC 2.1.234 — resume automatically once the claude.ai usage limit resets.
@@ -1058,7 +1151,8 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     // Claude Code 2.1.243 — curate the /model picker with an ordered,
     // labeled list of models. Rendered with a custom list editor —
     // `ModelPickerCatalogField` below — since the value is a structured
-    // {mode, entries[]} object, not a scalar. `type` is a formality here
+    // {options[], replaceBuiltInOptions} object (the SDK shape; CC 2.1.345),
+    // not a scalar. `type` is a formality here
     // (the custom-field early-return in `CatalogField` short-circuits
     // before it's read).
     key: "modelPicker",
@@ -1112,6 +1206,16 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     desc: "Maximum effort level. Anything above it is clamped to it, on every provider including Bedrock, Vertex and Foundry.",
   },
   {
+    // SDK 0.3.340 — managed-settings effort pin. Options exclude "max" (the
+    // SDK type is low | medium | high | xhigh). The engine enforces it over
+    // /effort, --effort, CLAUDE_CODE_EFFORT_LEVEL and effortLevel.
+    key: "lockedEffortLevel",
+    type: "enum",
+    section: "Thinking & effort",
+    options: ["low", "medium", "high", "xhigh"],
+    desc: "Effort level that people cannot change: it applies instead of /effort, --effort, CLAUDE_CODE_EFFORT_LEVEL, effortLevel, and the effort of skills and agents. A lower maxEffortLevel in managed settings still applies, and a model without the level runs at the nearest one it has. Intended for managed settings; use effortLevel for a starting value people can change.",
+  },
+  {
     key: "autoCompactEnabled",
     type: "boolean",
     section: "Context & compaction",
@@ -1132,7 +1236,7 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     key: "idleCompaction",
     type: "boolean",
     section: "Context & compaction",
-    desc: "Set to false to stop Claude Code from compacting a long conversation while the session is idle. Defaults to true.",
+    desc: "Set to false to stop Claude Code from compacting a long conversation while the session is idle, or before your first message when you resume one whose prompt cache has expired. Defaults to true.",
   },
   {
     key: "promptCacheTtl",
@@ -1180,7 +1284,7 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     type: "enum",
     section: "Storage & sessions",
     options: ["notify", "quiet", "off"],
-    desc: 'How loudly Claude\'s model-drafted feedback reports (the SendFeedback tool) are surfaced: "notify" (default/absent) shows a one-line notice when a draft is queued for review at /feedback, "quiet" shows only the footer counter, "off" disables the tool entirely so drafts are never queued.',
+    desc: "Deprecated (SDK 0.3.347): Claude no longer drafts feedback, so this has no effect. Settings files that still hold it keep loading.",
   },
   {
     key: "respectGitignore",
@@ -1199,12 +1303,14 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
   },
   {
     // SDK 0.3.305 — names the claude.ai Project this session is attributed to
-    // in the organization's usage reports (ID or UUID).
+    // in the organization's usage reports (ID or UUID). CC 2.1.327: behind a
+    // Claude apps gateway that sets admin.billing_group_tag, it names the
+    // session's billing group.
     key: "attributionProject",
     type: "string",
     section: "Git",
     placeholder: "claude_proj_…",
-    desc: "The claude.ai Project this session names for your organization's usage reports: the Project's ID, starting with \"claude_proj_\" or \"chan_\", or the UUID of a \"claude_proj_\" Project. An empty string names none and stops lower-precedence files from naming one. Only sent when Claude Code uses your claude.ai login and connects directly to the Anthropic API. CLAUDE_CODE_ATTRIBUTION_PROJECT takes precedence.",
+    desc: "The claude.ai Project this session names for your organization's usage reports: the Project's ID, starting with \"claude_proj_\" or \"chan_\", or the UUID of a \"claude_proj_\" Project. An empty string names none and stops lower-precedence files from naming one. Only sent when Claude Code uses your claude.ai login and connects directly to the Anthropic API — except through a Claude apps gateway that sets admin.billing_group_tag, where the value names the session's billing group instead. CLAUDE_CODE_ATTRIBUTION_PROJECT takes precedence.",
   },
   {
     key: "includeCoAuthoredBy",
@@ -1317,14 +1423,14 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     type: "enum",
     section: "Collaboration",
     options: ["accept", "hold", "refuse"],
-    desc: "How inbound cross-session SendMessage peer turns (a SendMessage fired from another of your sessions, for agent-to-agent communication) are handled here: 'accept' delivers them so Claude may act, 'hold' parks them for your review without letting Claude act, 'refuse' opts this session out. Default/absent uses the SDK's permission-mode parity (auto-deliver only when the sender's mode class matches yours).",
+    desc: "How inbound cross-session SendMessage peer turns (a SendMessage fired from another of your sessions, for agent-to-agent communication) are handled here: 'accept' delivers them so Claude may act, 'hold' parks them for your review without letting Claude act, 'refuse' opts this session out. Default/absent uses the SDK's permission-mode parity (auto-deliver only when the sender's mode class matches yours). An SDK session with CLAUDE_CONFIG_DIR set that loads no user settings refuses messages from sessions of another config directory unless this is 'accept'.",
   },
   {
     key: "dialogExpiry",
     type: "enum",
     section: "Dialogs & messaging",
     options: ["60s", "5m", "10m", "never"],
-    desc: "Max time a permission/user dialog forwarded to a remote client stays parked awaiting an answer, and how long a HELD cross-session message awaits approval, before either resolves to its safe no-action default (cancelled / dropped-with-denial). Default/absent is 5m; \"never\" disables the deadline. Local-only permission prompts are unaffected.",
+    desc: "Max time a permission/user dialog forwarded to a remote client stays parked awaiting an answer, and how long a HELD cross-session message awaits approval, before either resolves to its safe no-action default (cancelled / dropped-with-denial). Most dialogs default to 5m (default/absent); \"never\" disables the deadline. Local-only permission prompts are unaffected.",
   },
   {
     key: "defaultShell",
@@ -1334,11 +1440,12 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     desc: "Default shell for input-box ! commands. Defaults to 'bash' on all platforms (no Windows auto-flip).",
   },
   {
-    // SDK 0.3.319
+    // SDK 0.3.319. CC 2.1.335 — managed-only (sdk.d.ts), so the row says so
+    // and `MANAGED_ONLY_SETTING_KEYS` skips the override note.
     key: "disableWindowsBashCommandSplit",
     type: "boolean",
     section: "Shell",
-    desc: "Windows only. Keep every Bash command in a single argument to bash so endpoint security tools that match text in process command lines see it whole. Otherwise Claude Code may split a long command over several arguments. With true, a command of about 7,000 characters or more (fewer if full of quotes) may reach bash cut short and usually fails with a syntax error.",
+    desc: "Windows only. Keep every Bash command in a single argument to bash so endpoint security tools that match text in process command lines see it whole. Otherwise Claude Code may split a long command over several arguments. With true, a command of about 7,000 characters or more (fewer if full of quotes) may reach bash cut short and usually fails with a syntax error. Only honored from managed settings; ignored in user, project, local and --settings sources.",
   },
   {
     // SDK 0.3.319
@@ -1465,6 +1572,14 @@ const SDK_SETTINGS_CATALOG: SettingMeta[] = [
     section: "Authentication",
     placeholder: "/path/to/key-helper.sh",
     desc: "Path to a script that outputs authentication values",
+  },
+  {
+    // SDK 0.3.341 — runs a command whose stdout is a JSON object of headers.
+    key: "customHeadersHelper",
+    type: "string",
+    section: "Authentication",
+    placeholder: "/path/to/headers-helper.sh",
+    desc: "Command that outputs a JSON object of HTTP headers to add to model requests. Set in managed settings (or MDM), it also adds them to sign-in, token refresh and settings requests to a Claude apps gateway; requests that carry them follow no redirect. Re-runs in the background after 5 minutes (CLAUDE_CODE_CUSTOM_HEADERS_HELPER_TTL_MS).",
   },
   {
     key: "proxyAuthHelper",
@@ -1716,10 +1831,13 @@ function CatalogField({
   meta,
   draft,
   update,
+  note,
 }: {
   meta: SettingMeta;
   draft: ClaudeSettings;
   update: (patch: Patch) => void;
+  /** CC 2.1.327 — "<Scope> (<file>) takes precedence", when another file wins. */
+  note?: React.ReactNode;
 }) {
   const value = (draft as Record<string, unknown>)[meta.key];
   const set = (v: unknown) => update({ [meta.key]: v } as Patch);
@@ -1739,10 +1857,10 @@ function CatalogField({
     return <ModelPricingCatalogField value={value} set={set} />;
   }
   if (meta.key === "attribution") {
-    return <AttributionCatalogField value={value} set={set} />;
+    return <AttributionCatalogField value={value} set={set} note={note} />;
   }
   if (meta.key === "autoCompactWindow") {
-    return <AutoCompactWindowCatalogField draft={draft} update={update} />;
+    return <AutoCompactWindowCatalogField draft={draft} update={update} note={note} />;
   }
   const inputCls =
     "w-full rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1.5 font-mono text-xs focus:outline-none";
@@ -1844,6 +1962,7 @@ function CatalogField({
       </div>
       <p className="mb-2 text-[11px] leading-4 text-[var(--muted)]">{meta.desc}</p>
       {control}
+      {note}
     </div>
   );
 }
@@ -1851,13 +1970,48 @@ function CatalogField({
 /**
  * Custom catalog row for `modelPicker` (Claude Code 2.1.243) — curate the
  * `/model` picker with an ordered, labeled list of models. The value is a
- * structured `{mode, entries[]}` object, so it gets a small list editor
- * (add/remove/reorder rows of id + label) instead of the generic scalar
- * inputs, and a mode toggle for "append after the built-in lineup" vs
- * "replace it entirely". Applied server-side by
+ * structured `{options[], replaceBuiltInOptions}` object, so it gets a small
+ * list editor (add/remove rows of model + label) instead of the generic
+ * scalar inputs, and a toggle for "append after the built-in lineup" vs
+ * "replace it" (Default row + these options). Applied server-side by
  * `lib/server/model-picker-curation.ts` to whatever `/api/models` and
  * `/api/sessions/[id]/model` already return.
+ *
+ * CC 2.1.345 — this editor used to write Claudius's own `{mode, entries}`
+ * shape, which the SDK doesn't read (and which hid an `opusplan` row set the
+ * SDK way). It now reads either shape via `normalizeModelPicker` and always
+ * writes the SDK's `{options, replaceBuiltInOptions}` — so the first edit of
+ * a legacy value migrates it. Unedited per-row fields (`description`,
+ * `behavesAs`) are preserved.
  */
+/**
+ * Save-time cleanup for the `modelPicker` editor: drop blank rows
+ * (`{model: ""}` from "Add model" never filled in) so the engine never sees
+ * an empty model id. Done at save, not in the editor's `commit`, because
+ * the editor renders from the draft — filtering there would make a freshly
+ * added row vanish before the user can type. Only touches an SDK-shape
+ * `options` array that actually has a blank row; a legacy `{mode, entries}`
+ * value is left as-is (it migrates on its first real edit).
+ */
+function dropBlankModelPickerRows(settings: ClaudeSettings): ClaudeSettings {
+  const raw = (settings as Record<string, unknown>).modelPicker;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return settings;
+  const picker = raw as ModelPickerSettings;
+  if (!Array.isArray(picker.options)) return settings;
+  const isBlank = (o: unknown) =>
+    Boolean(o) && typeof o === "object" && typeof (o as ModelPickerOption).model === "string" &&
+    (o as ModelPickerOption).model.trim().length === 0;
+  if (!picker.options.some(isBlank)) return settings;
+  const options = picker.options.filter((o) => !isBlank(o));
+  const next = { ...settings } as Record<string, unknown>;
+  if (options.length === 0 && picker.replaceBuiltInOptions !== true) {
+    delete next.modelPicker;
+  } else {
+    next.modelPicker = { ...picker, options };
+  }
+  return next as ClaudeSettings;
+}
+
 function ModelPickerCatalogField({
   value,
   set,
@@ -1865,21 +2019,32 @@ function ModelPickerCatalogField({
   value: unknown;
   set: (v: unknown) => void;
 }) {
-  const current: ModelPickerSettings =
-    value && typeof value === "object" ? (value as ModelPickerSettings) : {};
-  const entries = current.entries ?? [];
-  const mode = current.mode ?? "append";
-  const isSet = entries.length > 0;
+  const picker = normalizeModelPicker(value);
+  const { options, replaceBuiltInOptions } = picker;
+  const isSet = options.length > 0 || replaceBuiltInOptions;
+  // Replace with nothing to replace with collapses /model to the Default row.
+  const replaceIsEmpty = replaceBuiltInOptions && curatedPickerOptions(picker).length === 0;
 
-  const commit = (next: ModelPickerSettings) => {
-    // Persist whenever there's an entry to curate OR the mode was
-    // explicitly flipped to "replace" — a bare `entries.length > 0` check
-    // would silently discard a "replace" pick made before the first row is
-    // added (the next `set(undefined)` would forget it, and the following
-    // "add entry" commit would start from an empty `current` again).
-    const hasEntries = Boolean(next.entries && next.entries.length > 0);
-    const hasNonDefaultMode = next.mode === "replace";
-    set(hasEntries || hasNonDefaultMode ? next : undefined);
+  const commit = (nextOptions: ModelPickerOption[], nextReplace: boolean) => {
+    // Persist whenever there's an option to curate OR replace was
+    // explicitly turned on — a bare `options.length > 0` check would
+    // silently discard a "replace" pick made before the first row is added
+    // (the next `set(undefined)` would forget it).
+    if (nextOptions.length === 0 && !nextReplace) {
+      set(undefined);
+      return;
+    }
+    const next: ModelPickerSettings = { options: nextOptions };
+    if (nextReplace) next.replaceBuiltInOptions = true;
+    set(next);
+  };
+
+  const updateOption = (i: number, patch: Partial<ModelPickerOption>) => {
+    const next = options.slice();
+    const merged: ModelPickerOption = { ...next[i], ...patch };
+    if (!merged.label) delete merged.label;
+    next[i] = merged;
+    commit(next, replaceBuiltInOptions);
   };
 
   return (
@@ -1900,51 +2065,54 @@ function ModelPickerCatalogField({
       </div>
       <p className="mb-2 text-[11px] leading-4 text-[var(--muted)]">
         Curate the /model picker with an ordered, labeled list of models (any id spelling,
-        including Vertex/Bedrock ids).
+        including Vertex/Bedrock ids, or an alias such as opusplan).
       </p>
       <div className="mb-2 flex items-center gap-2 text-[11px]">
         <span className="text-[var(--muted)]">Mode:</span>
         <select
           data-testid="model-picker-mode"
-          value={mode}
-          onChange={(e) =>
-            commit({ ...current, mode: e.target.value as "append" | "replace" })
-          }
+          value={replaceBuiltInOptions ? "replace" : "append"}
+          onChange={(e) => commit(options, e.target.value === "replace")}
           className="rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-1.5 py-1 text-[11px] focus:outline-none"
         >
           <option value="append">Append after built-in lineup</option>
-          <option value="replace">Replace built-in lineup</option>
+          <option value="replace">Replace built-in lineup (keeps Default)</option>
         </select>
       </div>
+      {replaceIsEmpty && (
+        <div
+          data-testid="model-picker-replace-empty-warning"
+          className="mb-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-300"
+        >
+          Replace with no models leaves only Default in /model — add a model or switch to Append.
+        </div>
+      )}
       <ul className="space-y-1.5">
-        {entries.map((entry, i) => (
+        {options.map((option, i) => (
           <li key={i} className="flex items-center gap-1.5">
             <input
               data-testid="model-picker-entry-id"
-              value={entry.id}
-              placeholder="claude-opus-4-8@20260115 / bedrock:anthropic.claude-…"
-              onChange={(e) => {
-                const next = entries.slice();
-                next[i] = { ...next[i], id: e.target.value };
-                commit({ ...current, entries: next });
-              }}
+              value={option.model}
+              placeholder="opusplan / claude-opus-4-8@20260115 / bedrock:anthropic.claude-…"
+              onChange={(e) => updateOption(i, { model: e.target.value })}
               className="min-w-0 flex-[2] rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 font-mono text-[11px] focus:outline-none"
             />
             <input
               data-testid="model-picker-entry-label"
-              value={entry.label ?? ""}
+              value={option.label ?? ""}
               placeholder="Label (optional)"
-              onChange={(e) => {
-                const next = entries.slice();
-                next[i] = { ...next[i], label: e.target.value || undefined };
-                commit({ ...current, entries: next });
-              }}
+              onChange={(e) => updateOption(i, { label: e.target.value || undefined })}
               className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 text-[11px] focus:outline-none"
             />
             <button
               type="button"
               data-testid="model-picker-entry-remove"
-              onClick={() => commit({ ...current, entries: entries.filter((_, j) => j !== i) })}
+              onClick={() =>
+                commit(
+                  options.filter((_, j) => j !== i),
+                  replaceBuiltInOptions,
+                )
+              }
               className="shrink-0 rounded-md border border-[var(--border)] bg-[var(--panel-2)] p-1 text-[var(--muted)] hover:text-red-400"
               title="Remove"
             >
@@ -1956,7 +2124,7 @@ function ModelPickerCatalogField({
       <button
         type="button"
         data-testid="model-picker-add-entry"
-        onClick={() => commit({ ...current, entries: [...entries, { id: "" }] })}
+        onClick={() => commit([...options, { model: "" }], replaceBuiltInOptions)}
         className="mt-2 flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 text-[11px] hover:bg-[var(--panel)]"
       >
         <Plus className="h-3 w-3" /> Add model
@@ -2210,9 +2378,11 @@ function ModelPricingCatalogField({
 function AutoCompactWindowCatalogField({
   draft,
   update,
+  note,
 }: {
   draft: ClaudeSettings;
   update: (patch: Patch) => void;
+  note?: React.ReactNode;
 }) {
   const topLevel = (draft as Record<string, unknown>).autoCompactWindow;
   const modelSettings = (draft as Record<string, unknown>).modelSettings;
@@ -2307,6 +2477,8 @@ function AutoCompactWindowCatalogField({
           <AutoCompactWindowWarning testId="auto-compact-window-top-warning" kind="out-of-range" />
         )
       )}
+      {/* After the top-level control it describes, like every other row. */}
+      {note}
 
       {overrides.length > 0 && (
         <p
@@ -2516,9 +2688,11 @@ function AutoCompactWindowWarning({
 function AttributionCatalogField({
   value,
   set,
+  note,
 }: {
   value: unknown;
   set: (v: unknown) => void;
+  note?: React.ReactNode;
 }) {
   const state = attributionFieldState(value);
   const isSet = value !== undefined;
@@ -2560,6 +2734,7 @@ function AttributionCatalogField({
           <option value="hidden">Hidden (attribution: false)</option>
         </select>
       )}
+      {note}
     </div>
   );
 }

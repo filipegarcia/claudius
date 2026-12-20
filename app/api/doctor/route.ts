@@ -16,6 +16,10 @@ import {
   type PromptAuditStaleCommand,
   type PromptAuditContradiction,
 } from "@/lib/server/prompt-audit";
+import { configFileChecks, listConfigFileProblems, telemetryEnv } from "@/lib/server/config-file-problems";
+import { macosDoctorChecks } from "@/lib/server/doctor-macos";
+import { configDirTilde } from "@/lib/server/claude-config-dir";
+import { getActiveProfile } from "@/lib/server/accounts-store";
 
 const execFileP = promisify(execFile);
 
@@ -49,8 +53,12 @@ type Check = {
    * `/doctor prompt-audit` slash-command deep link (`?section=prompt-audit`)
    * has something stable to scroll to, independent of the general
    * environment checks above.
+   *
+   * CC 2.1.327 parity — `config-files` tags the broken agent/skill file and
+   * keybindings.json checks (see `lib/server/config-file-problems.ts`), shown
+   * in their own "Config files" section that /status links to.
    */
-  category?: "prompt-audit";
+  category?: "prompt-audit" | "config-files";
 };
 
 /**
@@ -110,7 +118,15 @@ async function claudeMdSizeChecks(): Promise<Check[]> {
         continue;
       }
       for (const rf of ruleFiles) {
-        const c = await readRule(scope, rf.name, ws.rootPath);
+        // CC 2.1.345 — one unreadable rule (e.g. a link to a chmod-000 file →
+        // EACCES) must not reject the whole GET /api/doctor nor drop the
+        // other rules from the size count: skip just that file.
+        let c: string | null;
+        try {
+          c = await readRule(scope, rf.name, ws.rootPath);
+        } catch {
+          continue;
+        }
         if (c != null) {
           contents.push(c);
           sourceCount += 1;
@@ -318,6 +334,22 @@ async function ignoredProjectEnvChecks(): Promise<Check[]> {
   return checks;
 }
 
+/**
+ * CC 2.1.327 parity — broken agent/skill frontmatter and keybindings.json
+ * errors, across every workspace. Unlike the checks above this doesn't skip
+ * customization workspaces: the engine loads their agents and skills too.
+ */
+async function configFilesChecks(): Promise<Check[]> {
+  let workspaces: Awaited<ReturnType<typeof listWorkspaces>>;
+  try {
+    workspaces = await listWorkspaces();
+  } catch {
+    workspaces = [];
+  }
+  // CC 2.1.328 — plus the OpenTelemetry no-endpoint notice.
+  return configFileChecks(await listConfigFileProblems(workspaces, { env: await telemetryEnv() }));
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     await fs.access(path);
@@ -347,6 +379,11 @@ async function gitVersion(): Promise<string | null> {
 
 export async function GET() {
   const checks: Check[] = [];
+
+  // CC 2.1.352 parity — fseventsd memory + shell start time (darwin only;
+  // [] elsewhere). Started first so `top -l 1` (~1 s) and the shell timings
+  // overlap the checks below instead of adding to them. Never breaks /doctor.
+  const macosP = macosDoctorChecks().catch(() => []);
 
   // Node version
   const node = process.versions.node;
@@ -452,6 +489,25 @@ export async function GET() {
     });
   }
 
+  // CC 2.1.352 parity — "Added a warning at startup when CLAUDE_CONFIG_DIR
+  // starts with ~: it isn't expanded, so each project gets its own config
+  // folder". Claudius passes the variable to the engine unchanged. Not while
+  // an account profile is active: its sessions get their own absolute dir.
+  const tilde = configDirTilde();
+  if (tilde && !(await getActiveProfile().catch(() => null))) {
+    checks.push({
+      id: "config-dir-tilde",
+      label: "CLAUDE_CONFIG_DIR",
+      status: "warn",
+      detail:
+        `${tilde.value} starts with ~, which isn't expanded, so each project gets its own config folder. ` +
+        `Set it to a full path${tilde.suggested ? ` (e.g. ${tilde.suggested})` : ""} and restart Claudius.`,
+    });
+  }
+
+  // CC 2.1.352 parity — see `lib/server/doctor-macos.ts`.
+  checks.push(...(await macosP));
+
   // Checked-in CLAUDE.md files that have grown large enough to be worth
   // trimming (CC 2.1.206 parity — see `claudeMdSizeChecks` above).
   checks.push(...(await claudeMdSizeChecks()));
@@ -461,6 +517,9 @@ export async function GET() {
 
   // CC 2.1.282 + 2.1.290 parity — see `ignoredProjectEnvChecks` above.
   checks.push(...(await ignoredProjectEnvChecks()));
+
+  // CC 2.1.327 parity — broken agent/skill files and keybindings.json.
+  checks.push(...(await configFilesChecks()));
 
   return NextResponse.json({
     runtime: { node, platform: process.platform, arch: process.arch },

@@ -12,18 +12,20 @@ import {
   type KeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, Hourglass, Image as ImageIcon, Mic, MicOff, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, Hourglass, Image as ImageIcon, Loader2, Mic, MicOff, Paperclip, Square, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
-import { SlashCommandPicker } from "./SlashCommandPicker";
+import { SlashArgPicker, SlashCommandPicker } from "./SlashCommandPicker";
 import { AtMentionPicker } from "./AtMentionPicker";
 import { EmojiShortcodePicker } from "./EmojiShortcodePicker";
-import { lookupEmojiShortcode, parseEmojiTrigger } from "@/lib/shared/emoji-shortcodes";
+import { filterEmojiShortcodes, lookupEmojiShortcode, parseEmojiTrigger } from "@/lib/shared/emoji-shortcodes";
+import { atMentionToken, atTokenBlocksEnter, caretToken, followCaretToken, spliceCaretToken } from "./at-mention";
 import { ImageLightbox } from "./ImageLightbox";
 import { useVoice } from "@/lib/client/useVoice";
 import { useSdkCommands } from "@/lib/client/useSdkCommands";
 import { commandNeedsSudo, sendBash } from "@/lib/client/sendBash";
 import { readBridgeOnClient } from "@/lib/client/useElectron";
 import { resolveDroppedPath } from "@/lib/client/file-paths";
+import { bashModeFileInsert } from "@/lib/shared/bash-mode-paths";
 import type { AttachedImage, SendResult } from "@/lib/client/types";
 import {
   BULLET_GLYPH,
@@ -36,10 +38,29 @@ import {
   rebaseRangesThroughStrip,
   stripInvisibleUnicode,
 } from "@/lib/shared/invisible-unicode";
-import { slashTokenBeforeCaret } from "@/lib/shared/slash-commands";
+import { isMcpPromptHead, slashTokenBeforeCaret } from "@/lib/shared/slash-commands";
+import { outgoingPromptText } from "@/lib/shared/outgoing-prompt-text";
+import { micToggleAction } from "@/lib/shared/voice-stop-notice";
 import {
+  applySlashArg,
+  slashArgNeedsModels,
+  slashArgOptions,
+  slashArgTokenBeforeCaret,
+  type SlashArgToken,
+} from "@/lib/shared/slash-args";
+import { useSessionModelCatalog } from "@/lib/client/use-session-model-catalog";
+import { useMaxEffortLevel } from "@/lib/client/useMaxEffortLevel";
+import {
+  heldVoiceSendStep,
+  voiceSendAction,
+  VOICE_SEND_TAIL_TIMEOUT_MS,
+  type PendingVoiceSend,
+} from "@/lib/client/voice-send-tail";
+import {
+  appendToDraft,
   canRestoreClearedDraft,
   ordinalFloorAfterRestore,
+  resolveInjectionMerge,
   shouldStashClearedDraft,
   stashClearedDraft,
   type ClearedDraft,
@@ -51,7 +72,13 @@ import {
   sendFailedNotice as sendFailedCopy,
   sendOutcome,
 } from "@/lib/client/send-outcome";
-import { historyEntryIndex } from "@/lib/shared/prompt-history";
+import {
+  IDLE_HISTORY_CURSOR,
+  isHistoryRecallKey,
+  stepPromptHistory,
+  type HistoryCursor,
+  type PromptHistoryEntry,
+} from "@/lib/shared/prompt-history";
 import {
   applyEditToRanges,
   diffEdit,
@@ -62,6 +89,8 @@ import {
 } from "@/lib/shared/large-paste";
 import { describeOversizedImages } from "@/lib/client/image-intake";
 import { isLetterKey } from "@/lib/client/key-match";
+import { isHeldRepeat } from "@/lib/client/composer-keys";
+import { useChatPaneActiveRef } from "@/lib/client/chat-pane";
 
 type Props = {
   pending: boolean;
@@ -122,13 +151,23 @@ type Props = {
      * highlighted menu item. Replace mode only.
      */
     recalled?: boolean;
+    /**
+     * CC 2.1.334 parity — "[VSCode] Fixed 'Edit prompt and retry' on a
+     * paused response replacing the text in the message box." A replace
+     * injection flagged `keepDraft` (Edit & retry on a refusal pill) keeps a
+     * non-empty draft — text and images — and appends the recalled text
+     * below it instead of overwriting it. An empty composer is filled as
+     * before. See `resolveInjectionMerge`.
+     */
+    keepDraft?: boolean;
   };
   /**
    * Previously sent user prompts for the current session, oldest → newest.
    * Drives shell-style history recall: Cmd/Ctrl+↑ walks back through these,
    * Cmd/Ctrl+↓ walks forward and finally restores the in-progress draft.
+   * CC 2.1.348 — each entry carries the images it was sent with.
    */
-  promptHistory?: string[];
+  promptHistory?: PromptHistoryEntry<AttachedImage>[];
   /** When true, Send is force-disabled (e.g. session spending cap reached). */
   sendDisabled?: boolean;
   /**
@@ -200,6 +239,21 @@ type Props = {
    * holds the send, it just has no surface to announce why.
    */
   onNotice?: (message: string) => void;
+  /**
+   * CC 2.1.335 — the session's current model, so the `/effort` argument menu
+   * offers the levels that model supports. Optional: without it the menu
+   * offers the standard tiers.
+   */
+  currentModel?: string | null;
+  /**
+   * CC 2.1.335 — the session's current effort pick, advisor model and prompt
+   * colour, checked in the `/effort`, `/advisor` and `/color` argument menus.
+   * Omitted (undefined) → nothing is checked; null → the "none" row
+   * (`off` advisor, `default` colour).
+   */
+  currentEffort?: string | null;
+  currentAdvisor?: string | null;
+  currentColor?: string | null;
 };
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024; // 20MB
@@ -277,6 +331,10 @@ export function PromptInput({
   onSendAllQueuedNow,
   wideDropTarget = false,
   onNotice,
+  currentModel = null,
+  currentEffort,
+  currentAdvisor,
+  currentColor,
 }: Props) {
   const [value, setValue] = useState("");
   // Keyword hints (see KEYWORD_HINTS) the user has dismissed for the current
@@ -310,8 +368,44 @@ export function PromptInput({
    */
   const [slashAtStart, setSlashAtStart] = useState(false);
   const [atQuery, setAtQuery] = useState<string | null>(null);
+  /**
+   * CC 2.1.347 — where the `@` / `/` token the open menu was opened for
+   * starts (its sigil's index), so a caret move only carries the menu along
+   * within that token. See `followCaretToken`.
+   */
+  const atTokenStartRef = useRef<number | null>(null);
+  const slashTokenStartRef = useRef<number | null>(null);
+  /**
+   * CC 2.1.331 — the `@` token the file menu last reported as having no rows
+   * (null: it has rows, or is still searching). See `atTokenBlocksEnter`.
+   */
+  const [atNoRowsFor, setAtNoRowsFor] = useState<string | null>(null);
   /** Active `:shortcode` token (leading `:` stripped), or null. Same update-site model as atQuery above. */
   const [emojiQuery, setEmojiQuery] = useState<string | null>(null);
+  /**
+   * CC 2.1.335 — the argument of `/model`, `/effort`, `/advisor` or `/color`
+   * under the caret (the argument menu's token), or null. Same update-site
+   * model as the queries above; Escape and a pick set it null until the next
+   * edit recomputes it.
+   */
+  const [slashArg, setSlashArg] = useState<SlashArgToken | null>(null);
+  const modelCatalog = useSessionModelCatalog(
+    sessionId,
+    slashArg != null && slashArgNeedsModels(slashArg.command),
+  );
+  // CC 2.1.267 — `/effort` hides tiers above the `maxEffortLevel` cap, like
+  // the ModelPicker's effort row.
+  const maxEffortLevel = useMaxEffortLevel(cwd);
+  const slashArgOpts = slashArg
+    ? slashArgOptions(slashArg.command, slashArg.partial, {
+        models: modelCatalog,
+        currentModel,
+        maxEffortLevel,
+        currentEffort,
+        currentAdvisor,
+        currentColor,
+      })
+    : [];
   // Hydration marker — `mounted` reads true on the client, false during SSR
   // (or the very first paint). Sourced from `useSyncExternalStore` rather
   // than a `useEffect(setMounted(true))` so we don't trip the
@@ -356,20 +450,33 @@ export function PromptInput({
   const sendFailedNotice = sendFailed && sendFailed.sessionId === sessionId ? sendFailed.text : null;
   const invisibleNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  // Split view: whether this composer's pane is the one the user is working
+  // in. Read live by the auto-focus effects below so only that pane grabs
+  // the caret.
+  const paneActiveRef = useChatPaneActiveRef();
   /** Per-prompt monotonic counter — increments on each insert, never decrements. */
   const ordinalCounterRef = useRef(0);
   /** True while IME composition is active — diff-based deletion is suppressed. */
   const composingRef = useRef(false);
 
   // ── Shell-style prompt history recall (Cmd/Ctrl + ↑/↓) ───────────────────
-  // `histIdxRef` is the cursor into `promptHistory` (null = editing the live
-  // draft, not browsing). Kept in a ref rather than state because every move
-  // already drives a `setValue`, so the cursor never needs to trigger its own
-  // render — and a ref sidesteps the set-state-in-effect rule when we reset on
-  // session change below. `stashedDraftRef` holds whatever was in the composer
-  // when browsing began so Cmd/Ctrl+↓ past the newest entry restores it.
-  const histIdxRef = useRef<number | null>(null);
-  const stashedDraftRef = useRef("");
+  // `histRef` is the cursor into `promptHistory` (`idx` null = editing the
+  // live draft, not browsing), the draft stashed when browsing began (so
+  // Cmd/Ctrl+↓ past the newest entry restores it) and the user's edits to
+  // recalled entries — see `stepPromptHistory`. Kept in a ref rather than
+  // state because every move already drives a `setValue`, so the cursor never
+  // needs to trigger its own render — and a ref sidesteps the
+  // set-state-in-effect rule when we reset on session change below.
+  const histRef = useRef<HistoryCursor>(IDLE_HISTORY_CURSOR);
+  // CC 2.1.348 — the draft's images, stashed alongside `histRef.current.stash`
+  // when browsing begins: a recalled entry now brings its own images, so the
+  // draft's have to wait somewhere for Cmd/Ctrl+↓ to put them back.
+  const histImagesStashRef = useRef<AttachedImage[]>([]);
+  // The history entry text last put in the box by Cmd/Ctrl+↑/↓, or null. While
+  // the box still shows exactly that (unedited), the draft save persists the
+  // stashed draft instead; once the user edits the recalled prompt, the edit
+  // is what they're working on and is saved as-is (CC 2.1.348).
+  const histShownRef = useRef<string | null>(null);
   // CC 2.1.288 — the draft (text + pasted images) that Ctrl+C / double-Esc last
   // wiped, so a plain ↑ on the empty composer can restore it. Null when nothing
   // is stashed (a fresh session, or already restored). CC 2.1.326 — paste
@@ -484,6 +591,9 @@ export function PromptInput({
   useEffect(() => {
     if (!ready) return;
     if (!sessionId) return;
+    // Split view: only the pane the user is working in may take the caret —
+    // the other pane's session binding / becoming ready must not yank it.
+    if (!paneActiveRef.current) return;
     const inOtherEditor = () => {
       const ae = document.activeElement as HTMLElement | null;
       return Boolean(
@@ -501,7 +611,11 @@ export function PromptInput({
       // is a plain `<button>`, not INPUT/TEXTAREA/contentEditable, so the
       // `inOtherEditor` check above wouldn't have caught it — recheck for the
       // modal itself right before actually moving focus.
-      if (document.querySelector("[data-permission-modal]")) return;
+      // Scoped to this chat pane in split view: the other pane's prompt is
+      // that pane's business.
+      const modalScope = taRef.current?.closest("[data-chat-pane]") ?? document;
+      if (modalScope.querySelector("[data-permission-modal]")) return;
+      if (!paneActiveRef.current) return;
       // Likewise an editor (e.g. the session-title rename input, which
       // commits and closes on blur) may have opened during that frame —
       // stealing focus from it would close it straight away.
@@ -509,7 +623,7 @@ export function PromptInput({
       taRef.current?.focus();
     });
     return () => cancelAnimationFrame(handle);
-  }, [sessionId, ready]);
+  }, [sessionId, ready, paneActiveRef]);
 
   // ── Electron: re-focus the composer when the window regains focus ───────
   // After the user Cmd-Tabs back into Claudius we want the caret already
@@ -533,6 +647,9 @@ export function PromptInput({
       handle = requestAnimationFrame(() => {
         handle = null;
         if (!taRef.current) return;
+        // Split view: the window regaining focus returns the caret to the
+        // pane the user was in, not to whichever composer registered last.
+        if (!paneActiveRef.current) return;
         const ae = document.activeElement as HTMLElement | null;
         const inOtherEditor =
           ae &&
@@ -550,7 +667,7 @@ export function PromptInput({
       window.removeEventListener("focus", onWindowFocus);
       if (handle != null) cancelAnimationFrame(handle);
     };
-  }, []);
+  }, [paneActiveRef]);
 
   // Apply each fresh injection token exactly once. Uses the React 19
   // "store previous prop" pattern: when the incoming token differs from
@@ -569,13 +686,23 @@ export function PromptInput({
     // chain of right-clicks accumulates context into one prompt. The
     // existing image-attachment fields stay replace-only — appending images
     // would require ordinal reconciliation we don't need yet.
-    if (draftInjection.mode === "append") {
-      const next =
-        value.length > 0
-          ? `${value}${value.endsWith("\n") ? "" : "\n"}${draftInjection.text}`
-          : draftInjection.text;
+    //
+    // CC 2.1.334 parity — "[VSCode] Fixed 'Edit prompt and retry' on a paused
+    // response replacing the text in the message box." A `keepDraft` replace
+    // (Edit & retry) that lands on a non-empty draft takes this same append
+    // path, so the draft stays put — nothing is overwritten, so nothing is
+    // stashed for ↑. When the draft already is the recalled text it's left
+    // as-is ("keep") rather than duplicated.
+    const merge = resolveInjectionMerge(draftInjection, value, images.length);
+    if (merge === "keep") {
+      if (draftInjection.recalled) closePickers();
+    } else if (merge === "append") {
+      const next = appendToDraft(value, draftInjection.text);
       setValue(next);
-      refreshPickerState(next, next.length);
+      // A recalled prompt opens no menu over it (CC 2.1.300) — even when it
+      // was appended after a draft.
+      if (draftInjection.recalled) closePickers();
+      else refreshPickerState(next, next.length);
       // Append doesn't touch images/ordinals — the existing attachments
       // belong to the user's in-progress prompt and stay as-is. The
       // per-session draft GET that fires on sessionId change can't
@@ -587,12 +714,21 @@ export function PromptInput({
       // message via QueueIndicator Edit) would otherwise silently discard the
       // draft it overwrites. Stash it in the cleared-draft slot so a plain ↑
       // on the emptied composer brings it back, text + images.
+      // CC 2.1.348 — mid Cmd/Ctrl+↑ browse, the user's own draft is the
+      // history stash (the box shows an old prompt): stash that, and end the
+      // browse so the injected text isn't treated as a recalled entry.
+      const browsing = histRef.current.idx !== null && histShownRef.current === value;
+      const ownText = browsing ? histRef.current.stash : value;
+      const ownImages = browsing ? histImagesStashRef.current : images;
       if (
-        shouldStashClearedDraft(value, images.length) &&
-        value !== draftInjection.text
+        shouldStashClearedDraft(ownText, ownImages.length) &&
+        ownText !== draftInjection.text
       ) {
-        clearedDraftRef.current = stashClearedDraft(value, images, pasteRangesRef.current);
+        clearedDraftRef.current = stashClearedDraft(ownText, ownImages, browsing ? [] : pasteRangesRef.current);
       }
+      histRef.current = IDLE_HISTORY_CURSOR;
+      histImagesStashRef.current = [];
+      histShownRef.current = null;
       setValue(draftInjection.text);
       if (draftInjection.recalled) closePickers();
       else refreshPickerState(draftInjection.text, draftInjection.text.length);
@@ -637,6 +773,13 @@ export function PromptInput({
   //      runs after this one in render order and overwrites.
   const userTypedRef = useRef(false);
   const seededForSessionRef = useRef<string | null>(null);
+  // CC 2.1.348 parity — "[VSCode] Fixed an unsent prompt … sometimes being
+  // lost when VS Code is closed and reopened". Text typed before the seed GET
+  // resolved was never saved: the save effect bailed on the seed guard, and
+  // the seed's typed-guard return changed no state, so nothing re-ran it until
+  // the next keystroke — closing the tab lost a quickly typed prompt. Bumped
+  // when the seed lands after the user typed, to re-arm the save.
+  const [seedTick, setSeedTick] = useState(0);
   // The newest edit the debounced save hasn't written yet (see race note 2).
   const pendingDraftRef = useRef<PendingDraft | null>(null);
   // Live composer state for async continuations (a failed send resolves
@@ -671,7 +814,9 @@ export function PromptInput({
     userTypedRef.current = false;
     // Switching sessions means a different history — abandon any in-progress
     // recall so the next Cmd/Ctrl+↑ starts fresh from the new session's tail.
-    histIdxRef.current = null;
+    histRef.current = IDLE_HISTORY_CURSOR;
+    histImagesStashRef.current = [];
+    histShownRef.current = null;
     // A cleared/replaced draft stashed for ↑-restore belongs to the old
     // session's composer — don't let it surface in this session's tab.
     clearedDraftRef.current = null;
@@ -704,7 +849,11 @@ export function PromptInput({
         // save-effect's seededForSessionRef guard never opens, and every
         // subsequent keystroke aborts. Order matters here.
         seededForSessionRef.current = seedingFor;
-        if (userTypedRef.current) return; // user beat the fetch — don't clobber
+        if (userTypedRef.current) {
+          // User beat the fetch — don't clobber, but do save what they typed.
+          setSeedTick((t) => t + 1);
+          return;
+        }
         const text = data?.text ?? "";
         const imgs = Array.isArray(data?.images) ? data!.images! : [];
         setValue(text);
@@ -723,7 +872,10 @@ export function PromptInput({
         // Mark the session as "seeded" even on failure so subsequent edits
         // start saving — falling back to an empty composer is fine, and
         // missing the seed shouldn't disable persistence for the session.
-        if (!cancelled) seededForSessionRef.current = seedingFor;
+        if (!cancelled) {
+          seededForSessionRef.current = seedingFor;
+          if (userTypedRef.current) setSeedTick((t) => t + 1);
+        }
       });
     return () => {
       cancelled = true;
@@ -747,18 +899,30 @@ export function PromptInput({
     if (seededForSessionRef.current !== sessionId) return;
     if (!userTypedRef.current && value === "" && images.length === 0) return;
     const id = sessionId;
+    // CC 2.1.348 parity — "Fixed a half-written prompt being lost when you
+    // pressed ↑ and then opened a dialog". While Cmd/Ctrl+↑ is browsing, the
+    // box shows an old prompt and the half-written draft lives only in the
+    // history stash; saving `value` here overwrote the stored draft with the
+    // recalled prompt, and a tab switch (which resets the cursor) or reload
+    // lost the draft for good. Persist the stashed draft instead — but only
+    // while the recalled prompt is untouched: once the user edits it (and
+    // browsing survives edits since CC 2.1.332), the edit is their work.
+    const browsing = histRef.current.idx !== null && histShownRef.current === value;
+    const draft = browsing
+      ? { text: histRef.current.stash, images: histImagesStashRef.current }
+      : { text: value, images };
     // CC 2.1.299 parity — remember what this timer would have written, so a
     // session switch / unmount inside the 500ms window can flush it instead
     // of losing it. Recorded only past the guards above: on the switch
     // render `value` still holds the OLD session's text while `sessionId` is
     // already the new one, and the seed guard is what keeps the two apart.
-    pendingDraftRef.current = { sessionId: id, text: value, images };
+    pendingDraftRef.current = { sessionId: id, ...draft };
     const t = setTimeout(() => {
       pendingDraftRef.current = null;
       fetch(`/api/sessions/${id}/prompt-draft`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: value, images }),
+        body: JSON.stringify(draft),
       }).catch(() => {
         // Persistence is best-effort — if the network is down the user
         // still has the in-memory textarea; we'll save again on the next
@@ -766,7 +930,8 @@ export function PromptInput({
       });
     }, 500);
     return () => clearTimeout(t);
-  }, [sessionId, value, images]);
+    // `seedTick` re-runs the save once a late seed lands (see above).
+  }, [sessionId, value, images, seedTick]);
 
   // CC 2.1.299 parity — "[VSCode] Fixed an unsent prompt and its attachments
   // being lost when switching to another session and back". The debounce
@@ -809,10 +974,92 @@ export function PromptInput({
   });
 
   function toggleVoice() {
-    if (voice.listening) return voice.stop();
+    // CC 2.1.347 — a click while the mic is still starting cancels outright
+    // (nothing was captured yet, so no transcript to wait for).
+    const action = micToggleAction(voice);
+    if (action === "stop") return voice.stop();
+    if (action === "cancel") return voice.stop({ discardTranscript: true });
     baseRef.current = value;
     interimRef.current = "";
     voice.start();
+  }
+
+  /**
+   * CC 2.1.335 parity — "[VSCode] Fixed voice dictation dropping the last
+   * words spoken just before you … pressed Send". A Send while dictating is
+   * held here instead of leaving with a half-transcribed box: dictation is
+   * stopped the keeping way (`stop()` flushes the tail audio and waits for
+   * the upstream's final transcript), and the effect below sends once
+   * `voice.listening` turns false — the final transcript is in `value` by that
+   * render. If the upstream stalls, the timeout drops the tail
+   * (`discardTranscript`), which ends dictation and sends what's in the box,
+   * so Send never hangs. The held send is pinned to its session.
+   */
+  const heldVoiceSendRef = useRef<PendingVoiceSend | null>(null);
+  const heldVoiceSendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [voiceSendHeld, setVoiceSendHeld] = useState(false);
+  const submitRef = useRef<() => void>(() => {});
+  const { listening: voiceListening, stop: stopVoice } = voice;
+  // Declared before the dispatch effect so it has this commit's `submit`.
+  useEffect(() => {
+    submitRef.current = () => submit();
+  });
+
+  function holdSendForDictation() {
+    heldVoiceSendRef.current = { sessionId };
+    setVoiceSendHeld(true);
+    stopVoice();
+    if (heldVoiceSendTimerRef.current != null) clearTimeout(heldVoiceSendTimerRef.current);
+    heldVoiceSendTimerRef.current = setTimeout(() => {
+      heldVoiceSendTimerRef.current = null;
+      if (heldVoiceSendRef.current) stopVoice({ discardTranscript: true });
+    }, VOICE_SEND_TAIL_TIMEOUT_MS);
+  }
+
+  useEffect(() => {
+    const step = heldVoiceSendStep({
+      pending: heldVoiceSendRef.current,
+      listening: voiceListening,
+      sessionId,
+    });
+    if (step === "wait") return;
+    // Clear the hold before sending, so the double-send guard in `submit`
+    // doesn't swallow the real dispatch.
+    heldVoiceSendRef.current = null;
+    if (heldVoiceSendTimerRef.current != null) {
+      clearTimeout(heldVoiceSendTimerRef.current);
+      heldVoiceSendTimerRef.current = null;
+    }
+    // Switched sessions mid-hold: the held message stays the other session's
+    // draft, and the rest of the dictation must not land in this box.
+    if (step === "drop" && voiceListening) stopVoice({ discardTranscript: true });
+    // This commit's `submit` — it closes over the `value` that already holds
+    // the final transcript.
+    const dispatch = submitRef.current;
+    queueMicrotask(() => {
+      setVoiceSendHeld(false);
+      if (step === "dispatch") dispatch();
+    });
+  }, [voiceListening, stopVoice, sessionId, voiceSendHeld]);
+
+  useEffect(() => {
+    return () => {
+      if (heldVoiceSendTimerRef.current != null) clearTimeout(heldVoiceSendTimerRef.current);
+    };
+  }, []);
+
+  /**
+   * Abandon a held Send (an edit, Ctrl+C or double-Esc while dictation is
+   * finishing): the message must not go out. Clears the hold before the
+   * caller stops dictation, so `listening` turning false can't dispatch it.
+   */
+  function cancelHeldVoiceSend() {
+    heldVoiceSendRef.current = null;
+    if (heldVoiceSendTimerRef.current != null) {
+      clearTimeout(heldVoiceSendTimerRef.current);
+      heldVoiceSendTimerRef.current = null;
+    }
+    setVoiceSendHeld(false);
   }
 
   /**
@@ -950,10 +1197,13 @@ export function PromptInput({
     setPickerOpen(false);
     setSlashQuery(null);
     setSlashAtStart(false);
+    setSlashArg(null);
     setAtQuery(null);
     setEmojiQuery(null);
     ordinalCounterRef.current = 0;
-    histIdxRef.current = null;
+    histRef.current = IDLE_HISTORY_CURSOR;
+    histImagesStashRef.current = [];
+    histShownRef.current = null;
     userTypedRef.current = false;
     // The command is consumed — a session switch must not flush it back.
     pendingDraftRef.current = null;
@@ -989,6 +1239,13 @@ export function PromptInput({
 
   /** Wipe the composer: text, attached images, picker state. */
   function clearInput() {
+    // CC 2.1.335 — a clear abandons a Send held for dictation, and ends the
+    // dictation with its transcript dropped: otherwise the final transcript
+    // refilled the box (`baseRef + text`) and the held Send went out anyway.
+    cancelHeldVoiceSend();
+    baseRef.current = "";
+    interimRef.current = "";
+    if (voice.listening) voice.stop({ discardTranscript: true });
     // CC 2.1.288 — stash a non-empty draft so plain ↑ can bring it back.
     if (shouldStashClearedDraft(value, images.length)) {
       clearedDraftRef.current = stashClearedDraft(value, images, pasteRangesRef.current);
@@ -1020,14 +1277,77 @@ export function PromptInput({
     setPickerOpen(false);
     setSlashQuery(null);
     setSlashAtStart(false);
+    setSlashArg(null);
     setAtQuery(null);
     setEmojiQuery(null);
     ordinalCounterRef.current = 0;
-    histIdxRef.current = null;
+    histRef.current = IDLE_HISTORY_CURSOR;
+    histImagesStashRef.current = [];
+    histShownRef.current = null;
   }
 
-  function submit() {
+  /**
+   * What Enter does once no picker claims it, at caret `caret`. Returns true
+   * when it handled the key (the caller prevents the default newline).
+   * Shared by the textarea's own Enter and an Enter the @ menu hands back
+   * (CC 2.1.331, `onUnmatchedEnter`), so both continue a list or send alike.
+   */
+  function applyEnter(caret: number, key: { shiftKey: boolean; repeat: boolean }): boolean {
+    const lineStart = value.lastIndexOf("\n", caret - 1) + 1;
+    const nlIdx = value.indexOf("\n", caret);
+    const lineEnd = nlIdx === -1 ? value.length : nlIdx;
+    const line = value.slice(lineStart, lineEnd);
+
+    const cont = computeListContinuation(line);
+    // List-aware Enter runs for *both* Enter and Shift+Enter: plain Enter
+    // submits, so Shift+Enter is the user's only way to add a newline, and
+    // it must continue the list just like Enter would in any other editor.
+    if (cont) {
+      if (cont.kind === "empty") {
+        // Empty list item → exit the list by clearing this line's marker.
+        // Caret lands at the (now-blank) line start so the next Enter
+        // produces a normal newline. Mirrors VS Code / Slack behaviour.
+        applyEdit(lineStart, lineEnd, "", 0);
+      } else {
+        // Non-empty list item → split at caret and seed the new line
+        // with the continuation marker.
+        applyEdit(caret, caret, "\n" + cont.next, 1 + cont.next.length);
+      }
+      return true;
+    }
+
+    // Outside a list, fall back to original semantics: Enter submits,
+    // Shift+Enter inserts a plain newline (browser default).
+    if (key.shiftKey) return false;
+    // CC 2.1.330 — "Fixed a held-down Enter key sending a half-written
+    // message or running a typed slash command". The first keydown of a
+    // held Enter picks the `@` file or `/` command; its auto-repeats land
+    // here with the picker closed and used to send the half-written message
+    // (or run the just-completed `/compact`). Only a fresh press sends.
+    if (key.repeat) return true;
+    // If the input is empty and there's a queued message, pressing Enter
+    // sends the first queued message immediately (before the current turn
+    // finishes) instead of submitting a no-op.
+    if (!value.trim() && images.length === 0 && onSendQueuedNow) {
+      onSendQueuedNow();
+      return true;
+    }
+    submit();
+    return true;
+  }
+
+  /**
+   * `override` sends that text instead of `value` — the argument menu's
+   * arrowed Enter (CC 2.1.335), which inserts a row and runs it on the same
+   * keystroke, before `value` has re-rendered.
+   */
+  function submit(override?: string) {
     if (sendDisabled) return;
+    const current = override ?? value;
+    // CC 2.1.335 — a Send while dictating is held until dictation ends (see
+    // `holdSendForDictation`); a second Send while held does nothing.
+    const voiceAction = voiceSendAction({ listening: voice.listening, pending: heldVoiceSendRef.current });
+    if (voiceAction === "ignore") return;
     // The dictation self-stop notice is about the draft being sent now —
     // once it's gone, so is the notice's point.
     voice.dismissNotice();
@@ -1035,8 +1355,9 @@ export function PromptInput({
     // time (rather than during onKeyDown) so any code path that calls
     // submit() — Enter, Send button click, IME flush — routes to bash
     // when appropriate.
-    if (value.startsWith("!")) {
-      submitBash();
+    if (current.startsWith("!")) {
+      if (voiceAction === "defer") holdSendForDictation();
+      else submitBash();
       return;
     }
     // Strip invisible Unicode formatting/tag characters before anything is
@@ -1064,7 +1385,7 @@ export function PromptInput({
     // raw value — after leading whitespace (` !ls`) or a leading invisible
     // character (`​!ls`, which cleans to `!ls`, so the next Send routes
     // it to bash) — holding it lets the user see what it really is first.
-    const { cleaned: strippedValue, removedCount, bidiCount } = stripInvisibleUnicode(value);
+    const { cleaned: strippedValue, removedCount, bidiCount } = stripInvisibleUnicode(current);
     if (
       removedCount > 0 &&
       invisibleStripNeedsReview(strippedValue, bidiCount, { hasAttachments: images.length > 0 })
@@ -1078,8 +1399,25 @@ export function PromptInput({
       });
       return;
     }
-    const text = strippedValue.trim();
-    if (!text && images.length === 0) return;
+    if (!strippedValue.trim() && images.length === 0) return;
+    // CC 2.1.347 — "[VSCode] Fixed code pasted at the start of a line losing
+    // its first line's indentation when you send it". Only the blank lines
+    // before the text and the whitespace after it are dropped; a `/` or `!`
+    // head is still fully trimmed (see `outgoingPromptText`).
+    const text = outgoingPromptText(strippedValue);
+    // Checked after the bounces above, so a send that bounces keeps dictating.
+    // The held send re-runs every check on the box as it is at dispatch time.
+    if (voiceAction === "defer") {
+      if (override !== undefined) {
+        setValue(override);
+        // The final transcript is appended to `baseRef`, not to `value` — an
+        // arrowed argument pick has to be the base, or it would be overwritten.
+        baseRef.current = override;
+        interimRef.current = "";
+      }
+      holdSendForDictation();
+      return;
+    }
     // The composer renders bullets as `•` so the textarea has something
     // nicer to look at than `*`, but the wire format / Claude rendering
     // expect standard markdown — convert back here so what Claude sees is
@@ -1093,7 +1431,7 @@ export function PromptInput({
     // against the raw `value`) are carried over to the cleaned text that is
     // actually sent, so spans and a failed-send restore line up with it.
     const rawRanges = [...pasteRangesRef.current];
-    const sentRanges = removedCount > 0 ? rebaseRangesThroughStrip(rawRanges, value) : rawRanges;
+    const sentRanges = removedCount > 0 ? rebaseRangesThroughStrip(rawRanges, current) : rawRanges;
     const inlinePastes = inlinePastesInText(
       pastedSpans(sentRanges, strippedValue).map((span) => {
         const md = bulletsToMarkdown(span);
@@ -1140,12 +1478,15 @@ export function PromptInput({
     setPickerOpen(false);
     setSlashQuery(null);
     setSlashAtStart(false);
+    setSlashArg(null);
     setAtQuery(null);
     setEmojiQuery(null);
     // Each prompt is its own ordinal namespace.
     ordinalCounterRef.current = 0;
     // Sending ends any history browse; the just-sent prompt becomes the new tail.
-    histIdxRef.current = null;
+    histRef.current = IDLE_HISTORY_CURSOR;
+    histImagesStashRef.current = [];
+    histShownRef.current = null;
     // Submitting consumes the draft. Reset the "typed" flag so subsequent
     // session-switches still seed cleanly, and tell the server to clear.
     userTypedRef.current = false;
@@ -1261,15 +1602,20 @@ export function PromptInput({
     // one `/word`. The boundary requirement means `https://x` and `a/b` don't
     // trigger it. Skipped when slash is disabled.
     const slashTok = disableSlash ? null : slashTokenBeforeCaret(before);
+    slashTokenStartRef.current = slashTok == null ? null : caret - slashTok.length - 1;
     setSlashQuery(slashTok);
     setPickerOpen(slashTok != null);
     // Leading slash = the whole input is a single `/word` (what used to be the
     // only trigger). Only then does Enter run the command; mid-prompt Enter
     // submits the message.
     setSlashAtStart(slashTok != null && /^\s*\/\S*$/.test(nextValue));
+    // CC 2.1.335 — once the command name is followed by a space, the argument
+    // menu takes over for `/model`, `/effort`, `/advisor` and `/color`.
+    setSlashArg(disableSlash ? null : slashArgTokenBeforeCaret(nextValue, caret));
     // @-mention: capture the active token if it starts with @
-    const atMatch = /(^|\s)@([^\s@]*)$/.exec(before);
-    setAtQuery(atMatch ? atMatch[2] : null);
+    const atTok = caretToken(nextValue, caret, "@");
+    atTokenStartRef.current = atTok?.start ?? null;
+    setAtQuery(atTok?.query ?? null);
     // :shortcode: emoji autocomplete — same trailing-token shape as @-mention,
     // gated by the emojiCompletionEnabled setting.
     setEmojiQuery(emojiCompletionEnabled ? parseEmojiTrigger(before) : null);
@@ -1292,6 +1638,7 @@ export function PromptInput({
     setSlashQuery(null);
     setPickerOpen(false);
     setSlashAtStart(false);
+    setSlashArg(null);
     setAtQuery(null);
     setEmojiQuery(null);
   }
@@ -1367,39 +1714,43 @@ export function PromptInput({
    * (and let the caret fall through to its default home/end jump otherwise).
    */
   function recallHistory(dir: -1 | 1): boolean {
-    const history = promptHistory ?? [];
-    if (history.length === 0) return false;
-    let idx = histIdxRef.current;
-    // History can shrink while browsing (e.g. /clear) — clamp a now-stale
-    // cursor back into range so we never index past the end.
-    if (idx !== null && idx > history.length - 1) idx = history.length - 1;
-    if (dir === -1) {
-      if (idx === null) {
-        // Entering history — stash the live draft so ↓ can bring it back.
-        // CC 2.1.295 parity — skip the newest entry when the composer already
-        // holds it (a just-lifted queued message), so the first press recalls
-        // the message that lift displaced.
-        stashedDraftRef.current = value;
-        idx = historyEntryIndex(history, value) ?? history.length - 1;
-      } else if (idx > 0) {
-        idx -= 1;
-      } else {
-        // Already at the oldest entry — swallow so the caret doesn't jump.
-        return true;
-      }
-    } else {
-      if (idx === null) return false; // not browsing — let ↓ move the caret
-      if (idx < history.length - 1) {
-        idx += 1;
-      } else {
-        // Past the newest entry → back to the stashed draft.
-        histIdxRef.current = null;
-        applyRecalledText(stashedDraftRef.current, false);
-        return true;
-      }
-    }
-    histIdxRef.current = idx;
-    applyRecalledText(history[idx]);
+    // CC 2.1.332 — edits to a recalled prompt no longer end the browse (see
+    // `stepPromptHistory`): ↓ still walks back to the stashed draft, and an
+    // edited entry keeps its edit.
+    const entries = promptHistory ?? [];
+    const wasBrowsing = histRef.current.idx !== null;
+    const step = stepPromptHistory(
+      entries.map((e) => e.text),
+      histRef.current,
+      value,
+      dir,
+    );
+    // Not browsing (or nothing to recall) — let the caret move.
+    if (step.kind === "pass") return false;
+    // Entering history: the draft's images wait with its text.
+    if (!wasBrowsing) histImagesStashRef.current = images;
+    histRef.current = step.cursor;
+    // At the oldest entry — swallow so the caret doesn't jump.
+    if (step.kind === "stay") return true;
+    // CC 2.1.348 parity — "Fixed `↑` bringing back a stopped prompt without
+    // its image". A recalled entry re-attaches the images it was sent with
+    // (only those whose token the shown text still carries — an edit may
+    // have removed one); ↓ back to the draft restores the draft's images.
+    const shown = step.draft
+      ? histImagesStashRef.current
+      : (entries[step.cursor.idx ?? -1]?.images ?? []).filter((im) =>
+          step.text.includes(`[Image #${im.ordinal}]`),
+        );
+    if (step.draft) histImagesStashRef.current = [];
+    // Only an unedited entry counts as "just browsing" (see the draft save);
+    // walking back onto an entry the user edited shows their edit, which is
+    // their work and gets saved as such.
+    histShownRef.current =
+      !step.draft && step.text === entries[step.cursor.idx ?? -1]?.text ? step.text : null;
+    ordinalCounterRef.current = ordinalFloorAfterRestore(ordinalCounterRef.current, shown);
+    setImages(shown);
+    // A history entry keeps the menus closed; the restored draft resyncs them.
+    applyRecalledText(step.text, !step.draft);
     return true;
   }
 
@@ -1436,7 +1787,8 @@ export function PromptInput({
     // queue length, and works even mid-turn.
     if (e.ctrlKey && e.key === "Enter" && onSendAllQueuedNow) {
       e.preventDefault();
-      onSendAllQueuedNow();
+      // CC 2.1.330 — a held key's auto-repeats never send (see below).
+      if (!isHeldRepeat(e)) onSendAllQueuedNow();
       return;
     }
 
@@ -1462,7 +1814,13 @@ export function PromptInput({
     // pickers ignore Arrow keys while meta/ctrl is held (see
     // SlashCommandPicker / AtMentionPicker), so there's no conflict.
     if ((e.metaKey || e.ctrlKey) && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-      if (recallHistory(e.key === "ArrowUp" ? -1 : 1)) e.preventDefault();
+      // CC 2.1.331 — "Fixed the arrow keys replacing typed text with an old
+      // prompt while selecting": ⌘⇧↑/↓ (Ctrl+Shift elsewhere) selects to the
+      // top or bottom, and a selection in progress keeps its keys. Only a
+      // plain Cmd/Ctrl+↑/↓ walks history.
+      const ta = e.currentTarget;
+      const selecting = ta.selectionStart !== ta.selectionEnd;
+      if (isHistoryRecallKey(e, selecting) && recallHistory(e.key === "ArrowUp" ? -1 : 1)) e.preventDefault();
       return;
     }
 
@@ -1481,7 +1839,7 @@ export function PromptInput({
         pickerOpen,
         atActive: atQuery != null,
         emojiActive: emojiQuery != null,
-        browsingHistory: histIdxRef.current !== null,
+        browsingHistory: histRef.current.idx !== null,
         hasStash: failedSendForThisSession() != null || clearedDraftRef.current != null,
       })
     ) {
@@ -1525,44 +1883,23 @@ export function PromptInput({
     // Mid-prompt slash picker (CC 2.1.265): the picker is open but Enter still
     // submits — only a leading slash (`slashAtStart`) captures Enter to run the
     // command, handled in SlashCommandPicker.
-    if (e.key === "Enter" && (!pickerOpen || !slashAtStart) && atQuery == null && emojiQuery == null) {
-      const caret = e.currentTarget.selectionStart ?? 0;
-      const lineStart = value.lastIndexOf("\n", caret - 1) + 1;
-      const nlIdx = value.indexOf("\n", caret);
-      const lineEnd = nlIdx === -1 ? value.length : nlIdx;
-      const line = value.slice(lineStart, lineEnd);
-
-      const cont = computeListContinuation(line);
-      // List-aware Enter runs for *both* Enter and Shift+Enter: plain Enter
-      // submits, so Shift+Enter is the user's only way to add a newline, and
-      // it must continue the list just like Enter would in any other editor.
-      if (cont) {
-        e.preventDefault();
-        if (cont.kind === "empty") {
-          // Empty list item → exit the list by clearing this line's marker.
-          // Caret lands at the (now-blank) line start so the next Enter
-          // produces a normal newline. Mirrors VS Code / Slack behaviour.
-          applyEdit(lineStart, lineEnd, "", 0);
-        } else {
-          // Non-empty list item → split at caret and seed the new line
-          // with the continuation marker.
-          applyEdit(caret, caret, "\n" + cont.next, 1 + cont.next.length);
-        }
-        return;
-      }
-
-      // Outside a list, fall back to original semantics: Enter submits,
-      // Shift+Enter inserts a plain newline (browser default).
-      if (e.shiftKey) return;
-      e.preventDefault();
-      // If the input is empty and there's a queued message, pressing Enter
-      // sends the first queued message immediately (before the current turn
-      // finishes) instead of submitting a no-op.
-      if (!value.trim() && images.length === 0 && onSendQueuedNow) {
-        onSendQueuedNow();
-        return;
-      }
-      submit();
+    // CC 2.1.331 — "Enter not sending a prompt that ends in an @word with no
+    // matching file": an open `@token` (or `:token`) only holds Enter back
+    // while its menu has something to pick.
+    // CC 2.1.336 — a leading `/mcp__server__prompt` the picker has no
+    // confident row for submits too (the picker leaves Enter alone for it):
+    // its server may still be connecting, and the engine waits for it.
+    if (
+      e.key === "Enter" &&
+      (!pickerOpen || !slashAtStart || isMcpPromptHead(slashQuery ?? "")) &&
+      !atTokenBlocksEnter(atQuery, atNoRowsFor) &&
+      (emojiQuery == null || filterEmojiShortcodes(emojiQuery).length === 0)
+    ) {
+      const handled = applyEnter(e.currentTarget.selectionStart ?? 0, {
+        shiftKey: e.shiftKey,
+        repeat: isHeldRepeat(e),
+      });
+      if (handled) e.preventDefault();
       return;
     }
 
@@ -1590,19 +1927,23 @@ export function PromptInput({
     }
   }
 
+  /**
+   * `rel` is the picker's token body (`itemToken`): a file path already quoted
+   * when it needs it (CC 2.1.346 — `@"my file.ts" `), or `agent-<name>`.
+   */
   function insertAtMention(rel: string) {
     const el = taRef.current;
     const caret = el?.selectionStart ?? value.length;
-    const before = value.slice(0, caret);
-    const after = value.slice(caret);
-    const replaced = before.replace(/(^|\s)@([^\s@]*)$/, (_m, pre) => `${pre}@${rel} `);
-    const next = replaced + after;
-    setValue(next);
+    // CC 2.1.347 — only the token the menu is showing is replaced, all of it
+    // (including any part after the caret). If the caret has moved onto
+    // another word since, close the menu and leave the text alone.
+    const spliced = atQuery == null ? null : spliceCaretToken(value, caret, "@", atQuery, rel);
     setAtQuery(null);
+    if (!spliced) return;
+    setValue(spliced.next);
     requestAnimationFrame(() => {
       el?.focus();
-      const pos = replaced.length;
-      el?.setSelectionRange(pos, pos);
+      el?.setSelectionRange(spliced.caret, spliced.caret);
       autosize();
     });
   }
@@ -1617,18 +1958,43 @@ export function PromptInput({
   function insertSlashCommand(cmd: string) {
     const el = taRef.current;
     const caret = el?.selectionStart ?? value.length;
-    const before = value.slice(0, caret);
-    const after = value.slice(caret);
-    const replaced = before.replace(/(^|\s)\/(\S*)$/, (_m, pre) => `${pre}/${cmd} `);
-    const next = replaced + after;
-    setValue(next);
+    // CC 2.1.347 — same guard as insertAtMention: only the `/token` the menu
+    // is showing is replaced (all of it), never a word the caret moved to.
+    const spliced = slashQuery == null ? null : spliceCaretToken(value, caret, "/", slashQuery, cmd);
     setSlashQuery(null);
     setSlashAtStart(false);
     setPickerOpen(false);
+    if (!spliced) return;
+    const { next, caret: pos } = spliced;
+    setValue(next);
+    // CC 2.1.335 — completing `/mo` to `/model ` opens its argument menu.
+    setSlashArg(disableSlash ? null : slashArgTokenBeforeCaret(next, pos));
     requestAnimationFrame(() => {
       el?.focus();
-      const pos = replaced.length;
       el?.setSelectionRange(pos, pos);
+      autosize();
+    });
+  }
+
+  /**
+   * CC 2.1.335 — argument-menu pick: replace the typed argument with `arg`.
+   * Tab/click only insert; an arrowed Enter (`submit`) runs the command with
+   * that row on the same keystroke.
+   */
+  function insertSlashArg(arg: string, opts: { submit: boolean }) {
+    if (!slashArg) return;
+    const next = applySlashArg(value, slashArg, arg);
+    setValue(next);
+    setSlashArg(null);
+    userTypedRef.current = true;
+    if (opts.submit) {
+      submit(next);
+      return;
+    }
+    const el = taRef.current;
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(next.length, next.length);
       autosize();
     });
   }
@@ -1678,6 +2044,32 @@ export function PromptInput({
     // In a regular browser tab the bridge is `null` and we fall back to the
     // basename, which is the most we can recover from the HTML5 File API.
     const bridge = readBridgeOnClient();
+    // CC 2.1.328 — "Fixed an image path pasted into a `!` command becoming an
+    // attachment". In `!` mode every file, image or not, goes into the command
+    // as its shell-quoted path at the caret: no attachment (the bash route
+    // never sends one, so the image was dropped and `[Image #N]` ran as text)
+    // and no `@` (the shell would see it).
+    if (value.startsWith("!")) {
+      const insert = bashModeFileInsert(
+        files.map((f) => resolveDroppedPath(bridge?.files?.getPath(f) || null, f.name, cwd)),
+      );
+      if (!insert) return;
+      const el = taRef.current;
+      const caret = el?.selectionStart ?? value.length;
+      const before = value.slice(0, caret);
+      const after = value.slice(caret);
+      const lead = before && !/\s$/.test(before) ? " " : "";
+      const trail = after && /^\s/.test(after) ? "" : " ";
+      const next = before + lead + insert + trail + after;
+      const pos = before.length + lead.length + insert.length + trail.length;
+      setValue(next);
+      requestAnimationFrame(() => {
+        el?.focus();
+        el?.setSelectionRange(pos, pos);
+        autosize();
+      });
+      return;
+    }
     const droppedPaths: string[] = [];
     type Pending = { data: string; mediaType: string };
     const newImageBlobs: Pending[] = [];
@@ -1713,16 +2105,28 @@ export function PromptInput({
       });
       setImages((prev) => [...prev, ...created]);
       // Insert `[Image #N] ` tokens at the textarea caret in order.
+      // CC 2.1.340 parity — "Fixed pasted text being lost when you paste
+      // twice in quick succession". Reading the images is async, so this
+      // runs after text pasted or typed meanwhile, or after a second quick
+      // image paste already added its token. Building the draft from the
+      // render-time `value` overwrote all of that. Insert into the latest
+      // draft (functional update) at the live caret instead.
       const el = taRef.current;
-      const caret = el?.selectionStart ?? value.length;
-      const before = value.slice(0, caret);
-      const after = value.slice(caret);
+      const live = el?.value ?? value;
+      const caret = Math.min(el?.selectionStart ?? live.length, live.length);
       const tokens = created.map((img) => `[Image #${img.ordinal}] `).join("");
-      const next = before + tokens + after;
-      setValue(next);
+      setValue((prev) => {
+        const at = Math.min(caret, prev.length);
+        return prev.slice(0, at) + tokens + prev.slice(at);
+      });
+      // Dictation rewrites the box as `baseRef + transcript`; without this
+      // the next transcript wiped the token while the image chip stayed.
+      if (voice.listening) {
+        baseRef.current = (baseRef.current ? baseRef.current + " " : "") + tokens.trimEnd();
+      }
       requestAnimationFrame(() => {
         el?.focus();
-        const pos = before.length + tokens.length;
+        const pos = caret + tokens.length;
         el?.setSelectionRange(pos, pos);
         autosize();
       });
@@ -1730,7 +2134,8 @@ export function PromptInput({
 
     if (droppedPaths.length) {
       setValue((prev) => {
-        const tokens = droppedPaths.map((p) => `@${p}`).join(" ");
+        // CC 2.1.346 — quote names with spaces / non-ASCII (`@"my file.ts"`).
+        const tokens = droppedPaths.map(atMentionToken).join(" ");
         const sep = prev && !prev.endsWith(" ") ? " " : "";
         return prev + sep + tokens + " ";
       });
@@ -1970,7 +2375,10 @@ export function PromptInput({
         : null}
       <div className="relative mx-auto max-w-[var(--chat-col)]">
         {images.length > 0 && (
-          <div className="mb-2 flex flex-wrap gap-2 rounded-md border border-[var(--border)] bg-[var(--panel-2)]/40 p-2">
+          <div
+            data-testid={`${testIdPrefix}-attachments`}
+            className="mb-2 flex flex-wrap gap-2 rounded-md border border-[var(--border)] bg-[var(--panel-2)]/40 p-2"
+          >
             {images.map((img, i) => (
               <div key={i} className="relative">
                 <button
@@ -2135,9 +2543,21 @@ export function PromptInput({
               userTypedRef.current = true;
               // The user is acting on the restored message — the hint did its job.
               if (sendFailed) setSendFailed(null);
-              // Editing the text exits history-browse mode: the next Cmd/Ctrl+↑
-              // should re-stash this edited draft and start again from the tail.
-              histIdxRef.current = null;
+              // CC 2.1.332 — "stop and say why when you edit it". Each
+              // transcript rewrote the box as `baseRef + text`, so a word typed
+              // or deleted while dictating was lost on the next one. An edit
+              // now stops dictation, drops the transcript still in flight, and
+              // keeps the text as it is (the footer notice says so).
+              // CC 2.1.335 — an edit while a Send is held for dictation to
+              // finish cancels that Send: the hold is cleared first (so
+              // dictation ending can't dispatch the half-edited text), and the
+              // box stays as a draft.
+              if (heldVoiceSendRef.current) cancelHeldVoiceSend();
+              if (voice.listening) voice.stop({ discardTranscript: true, notice: { kind: "edited" } });
+              // CC 2.1.332 — editing a recalled prompt no longer exits history
+              // browsing: re-stashing the edit on the next Cmd/Ctrl+↑ lost the
+              // unsent draft, and Cmd/Ctrl+↓ couldn't bring it back. The next
+              // step picks the edit up from `value` (`stepPromptHistory`).
               // Atomic-token cleanup: any token present in the prior value but
               // gone (or partially mangled) in the new value drops its image.
               if (!composingRef.current) {
@@ -2217,6 +2637,29 @@ export function PromptInput({
               autosize();
             }}
             onKeyDown={onKeyDown}
+            // CC 2.1.347 — the open @ and / menus follow the caret only
+            // within the token being typed (re-searching with the part before
+            // the caret). Moving onto any other token, a completed mention
+            // included, or off every token closes them, so their rows never
+            // belong to a word the caret left and Enter/Tab can't rewrite it.
+            // Only an open menu follows; a closed one (e.g. over a recalled
+            // prompt, CC 2.1.300) stays closed until the next edit.
+            onSelect={(e) => {
+              if (composingRef.current) return;
+              const el = e.currentTarget;
+              const collapsed = el.selectionStart === el.selectionEnd;
+              const caret = el.selectionStart ?? el.value.length;
+              const atTok = collapsed ? followCaretToken(el.value, caret, "@", atTokenStartRef.current) : null;
+              setAtQuery((prev) => (prev == null ? prev : atTok));
+              const slashTok = collapsed ? followCaretToken(el.value, caret, "/", slashTokenStartRef.current) : null;
+              if (slashTok == null) {
+                setPickerOpen(false);
+                setSlashQuery(null);
+                setSlashAtStart(false);
+              } else {
+                setSlashQuery((prev) => (prev == null ? prev : slashTok));
+              }
+            }}
             onPaste={onPaste}
             rows={1}
             disabled={inputDisabled || bashRunning}
@@ -2250,7 +2693,16 @@ export function PromptInput({
             <button
               type="button"
               data-testid={`${testIdPrefix}-mic`}
+              // CC 2.1.347 — "[VSCode] Fixed the microphone button looking
+              // ready before it was recording, so that your first words were
+              // lost". `listening` turns true on click, but audio only flows
+              // once the mic is granted and wired to the recorder
+              // (`recording`). Until then the button shows a neutral
+              // "starting" spinner instead of the red recording look.
+              data-state={voice.recording ? "recording" : voice.listening ? "starting" : "idle"}
               onClick={toggleVoice}
+              // CC 2.1.347 — busy while the mic is still being acquired.
+              aria-busy={voice.listening && !voice.recording}
               // Hover title surfaces the last voice error so silent
               // failures (denied permission, no Claude.ai account,
               // upstream drop) don't look like a broken button. The
@@ -2258,9 +2710,11 @@ export function PromptInput({
               title={
                 voice.error
                   ? `Voice: ${voice.error}`
-                  : voice.listening
+                  : voice.recording
                     ? "Stop dictation"
-                    : voice.notice
+                    : voice.listening
+                      ? "Starting microphone… Click to cancel."
+                      : voice.notice
                       ? `${voice.notice} Click to dictate again.`
                       : "Voice dictation"
               }
@@ -2271,21 +2725,29 @@ export function PromptInput({
               }
               className={cn(
                 "flex h-7 w-7 shrink-0 items-center justify-center rounded-md",
-                voice.listening
+                voice.recording
                   ? "bg-red-500/90 text-white animate-pulse"
-                  : voice.error || voice.notice
-                    ? "text-amber-500 hover:bg-[var(--panel)]"
-                    : "text-[var(--muted)] hover:bg-[var(--panel)]",
+                  : voice.listening
+                    ? "text-[var(--foreground)] bg-[var(--panel)]"
+                    : voice.error || voice.notice
+                      ? "text-amber-500 hover:bg-[var(--panel)]"
+                      : "text-[var(--muted)] hover:bg-[var(--panel)]",
               )}
             >
-              {voice.listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+              {voice.recording ? (
+                <MicOff className="h-3.5 w-3.5" />
+              ) : voice.listening ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Mic className="h-3.5 w-3.5" />
+              )}
             </button>
           )}
           {pending && (
             <button
               type="button"
-              onClick={submit}
-              disabled={!ready || sendDisabled || (!value.trim() && images.length === 0)}
+              onClick={() => submit()}
+              disabled={!ready || sendDisabled || voiceSendHeld || (!value.trim() && images.length === 0)}
               className={cn(
                 "flex h-8 shrink-0 items-center gap-1 rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/15 px-3 text-xs text-[var(--accent)]",
                 "hover:bg-[var(--accent)]/25 active:scale-95 transition",
@@ -2312,14 +2774,14 @@ export function PromptInput({
           ) : (
             <button
               data-testid={`${testIdPrefix}-send`}
-              onClick={submit}
-              disabled={!ready || sendDisabled || (!value.trim() && images.length === 0)}
+              onClick={() => submit()}
+              disabled={!ready || sendDisabled || voiceSendHeld || (!value.trim() && images.length === 0)}
               className={cn(
                 "flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white",
                 "hover:opacity-90 active:scale-95 transition",
                 "disabled:opacity-40 disabled:cursor-not-allowed",
               )}
-              title="Send"
+              title={voiceSendHeld ? "Sending once dictation finishes…" : "Send"}
             >
               <ArrowUp className="h-4 w-4" />
             </button>
@@ -2342,6 +2804,16 @@ export function PromptInput({
           />
         )}
 
+        {!disableSlash && slashArg != null && !pickerOpen && atQuery == null && emojiQuery == null && (
+          <SlashArgPicker
+            command={slashArg.command}
+            partial={slashArg.partial}
+            options={slashArgOpts}
+            onPick={insertSlashArg}
+            onClose={() => setSlashArg(null)}
+          />
+        )}
+
         {atQuery != null && (
           <AtMentionPicker
             query={atQuery}
@@ -2349,6 +2821,10 @@ export function PromptInput({
             sessionId={sessionId}
             onSelect={(rel) => insertAtMention(rel)}
             onClose={() => setAtQuery(null)}
+            onNoRows={setAtNoRowsFor}
+            onUnmatchedEnter={() =>
+              applyEnter(taRef.current?.selectionStart ?? value.length, { shiftKey: false, repeat: false })
+            }
           />
         )}
 
@@ -2370,7 +2846,18 @@ export function PromptInput({
           className="mt-1.5 flex items-center justify-between px-1 text-[var(--muted)]/70"
           style={{ fontSize: "calc(var(--chat-text) * 0.79)" }}
         >
-          {sendFailedNotice ? (
+          {voiceSendHeld ? (
+            // CC 2.1.335 — a Send held until dictation's final transcript
+            // lands (see `holdSendForDictation`); says why nothing left yet.
+            <span
+              role="status"
+              data-testid={`${testIdPrefix}-voice-send-held`}
+              className="flex items-center gap-1.5 text-[var(--accent)]"
+            >
+              <Mic className="h-[1.1em] w-[1.1em] shrink-0" aria-hidden />
+              <span>Finishing dictation…</span>
+            </span>
+          ) : sendFailedNotice ? (
             <span
               role="status"
               data-testid={`${testIdPrefix}-send-failed-notice`}

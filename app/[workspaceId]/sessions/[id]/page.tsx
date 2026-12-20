@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Download, Edit2, FileJson, GitBranch, Play, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Copy, Download, Edit2, FileJson, GitBranch, Play, Trash2 } from "lucide-react";
 import type { SDKSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { SideNav } from "@/components/nav/SideNav";
 import { TranscriptViewer } from "@/components/sessions/TranscriptViewer";
@@ -34,6 +34,14 @@ export default function SessionDetailPage() {
   const [titleDraft, setTitleDraft] = useState("");
   const [rewinding, setRewinding] = useState<string | null>(null);
   const [showRaw, setShowRaw] = useState(false);
+  // CC 2.1.348 parity — "[Claude Code on the web] Added a Copy conversation
+  // button". Export only downloads a file; Copy puts the same plain-text
+  // transcript on the clipboard. "idle" | "copying" | "copied" | "failed".
+  const [copyState, setCopyState] = useState<"idle" | "copying" | "copied" | "failed">("idle");
+  const copyResetRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (copyResetRef.current != null) window.clearTimeout(copyResetRef.current);
+  }, []);
 
   const [reloadTrigger, setReloadTrigger] = useState(0);
 
@@ -115,6 +123,39 @@ export default function SessionDetailPage() {
 
   const onResume = () => {
     router.push(`/?session=${id}`);
+  };
+
+  const exportUrl = `/api/sessions/export/${id}${dir ? `?dir=${encodeURIComponent(dir)}` : ""}`;
+
+  const onCopyConversation = async () => {
+    if (copyResetRef.current != null) window.clearTimeout(copyResetRef.current);
+    setCopyState("copying");
+    const fetchText = async () => {
+      const r = await fetch(exportUrl);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.text();
+    };
+    // `ClipboardItem` with a promise keeps the click's user activation
+    // while the transcript loads (Safari drops it across an `await` before
+    // `writeText`); fall back to `writeText` where it's missing or the
+    // browser refuses a promised value.
+    const viaItem = async () => {
+      const blob = fetchText().then((t) => new Blob([t], { type: "text/plain" }));
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+    };
+    const viaText = async () => navigator.clipboard.writeText(await fetchText());
+    try {
+      if (!navigator.clipboard) throw new Error("clipboard unavailable");
+      if (typeof ClipboardItem !== "undefined" && typeof navigator.clipboard.write === "function") {
+        await viaItem().catch(viaText);
+      } else {
+        await viaText();
+      }
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+    copyResetRef.current = window.setTimeout(() => setCopyState("idle"), 1500);
   };
 
   const onForkFull = async () => {
@@ -207,8 +248,34 @@ export default function SessionDetailPage() {
             >
               <GitBranch className="h-3 w-3" /> Fork
             </button>
+            <button
+              type="button"
+              onClick={onCopyConversation}
+              disabled={copyState === "copying"}
+              data-testid="session-copy-conversation"
+              title={
+                copyState === "failed"
+                  ? "Couldn't copy — the clipboard may be unavailable here (it needs https or localhost). Use Export to download it instead."
+                  : "Copy the whole conversation as plain text (the same text Export downloads)"
+              }
+              className={cn(
+                "flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-0.5 hover:bg-[var(--panel)]",
+                copyState === "failed" && "border-red-500/30 text-red-300",
+              )}
+            >
+              {copyState === "copied" ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+              <span aria-live="polite">
+                {copyState === "copied"
+                  ? "Copied"
+                  : copyState === "failed"
+                    ? "Couldn't copy"
+                    : copyState === "copying"
+                      ? "Copying…"
+                      : "Copy"}
+              </span>
+            </button>
             <a
-              href={`/api/sessions/export/${id}${dir ? `?dir=${encodeURIComponent(dir)}` : ""}`}
+              href={exportUrl}
               className="flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-0.5 hover:bg-[var(--panel)]"
             >
               <Download className="h-3 w-3" /> Export

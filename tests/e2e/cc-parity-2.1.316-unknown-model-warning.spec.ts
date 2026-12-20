@@ -103,7 +103,7 @@ async function mockChatBackend(page: Page) {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ asks: [], permissions: [] }) });
     });
   }
-  await page.route("**/api/sessions/open-tabs", async (route: Route) => {
+  await page.route("**/api/sessions/open-tabs*", async (route: Route) => {
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ activeId: null, tabs: [] }) });
   });
   await page.route("**/api/limits*", async (route: Route) => {

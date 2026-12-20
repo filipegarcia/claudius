@@ -20,9 +20,24 @@ describe("toolProgressInfoFromSdkMessage", () => {
       toolName: "Bash",
       elapsedSeconds: 4.2,
       parentToolUseId: null,
+      description: undefined,
       subagentType: undefined,
       subagentRetry: undefined,
     });
+  });
+
+  test("maps the SDK 0.3.333 heartbeat description, dropping empty strings", () => {
+    const base = {
+      tool_use_id: "toolu_d",
+      tool_name: "Bash",
+      elapsed_time_seconds: 30,
+      parent_tool_use_id: null,
+    };
+    expect(toolProgressInfoFromSdkMessage({ ...base, description: "Run the test suite" }).description).toBe(
+      "Run the test suite",
+    );
+    expect(toolProgressInfoFromSdkMessage({ ...base, description: "" }).description).toBeUndefined();
+    expect(toolProgressInfoFromSdkMessage(base).description).toBeUndefined();
   });
 
   test("maps subagent_type through untouched", () => {

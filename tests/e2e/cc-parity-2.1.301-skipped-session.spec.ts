@@ -63,7 +63,7 @@ async function mockBackend(page: Page, opts: { stuckFinishes: () => boolean }) {
       ]),
     }),
   );
-  await page.route("**/api/sessions/open-tabs", async (route: Route) => {
+  await page.route("**/api/sessions/open-tabs*", async (route: Route) => {
     if (route.request().method() !== "GET") return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
     return route.fulfill({
       status: 200,

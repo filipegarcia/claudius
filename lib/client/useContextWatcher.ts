@@ -7,6 +7,15 @@ export type ContextSummary = {
   maxTokens: number;
   percentage: number;
   /**
+   * CC 2.1.334 — the token count at which auto-compact fires (the auto-compact
+   * window minus its buffer), and whether auto-compact is on. The context
+   * warning measures toward this threshold rather than the full window. On
+   * 1M models auto now compacts near 400K. `null` when the engine didn't
+   * report it (auto-compact off, or an older engine).
+   */
+  autoCompactThreshold: number | null;
+  isAutoCompactEnabled: boolean | null;
+  /**
    * Epoch ms the reading landed. Lets consumers judge "how long since the
    * last message" against a real clock without reading `Date.now()` during
    * render (the stale-resume offer does this).
@@ -44,8 +53,8 @@ export function useContextWatcher(
     async function poll() {
       try {
         // SDK 0.3.257 — 'summary' skips the per-category token-count API
-        // calls; this poll only reads totalTokens/maxTokens/percentage, so
-        // the cheaper detail level is enough (the /context overlay requests
+        // calls; this poll only reads the headline numbers (totals, percentage
+        // and the auto-compact threshold), so the cheaper detail level is enough (the /context overlay requests
         // the default 'full' for its category breakdown separately).
         const res = await fetch(`/api/sessions/${sessionId}/context?detail=summary`);
         if (!res.ok) return;
@@ -57,6 +66,10 @@ export function useContextWatcher(
               totalTokens: d.totalTokens ?? 0,
               maxTokens: d.maxTokens ?? 0,
               percentage: d.percentage ?? 0,
+              autoCompactThreshold:
+                typeof d.autoCompactThreshold === "number" ? d.autoCompactThreshold : null,
+              isAutoCompactEnabled:
+                typeof d.isAutoCompactEnabled === "boolean" ? d.isAutoCompactEnabled : null,
               readAt: Date.now(),
             },
           });

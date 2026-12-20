@@ -7,6 +7,39 @@ async function currentSessionId(page: Page): Promise<string | null> {
   return m ? m[1] : null;
 }
 
+/**
+ * Wait until the page has finished booting its session: the crash-loop guard's
+ * `sessionStorage` marker is gone (the session replayed and rendered) AND the
+ * server has persisted `id` as the last-active tab.
+ *
+ * Reloading or navigating away before then is not a user flow this spec means
+ * to cover, and it is racy on a slow runner: a reload while the boot marker is
+ * still set is (by design) read as "the last boot crashed", so the app opens a
+ * fresh session instead; and leaving before the debounced tab-strip save lands
+ * makes "Chat" resume a stale last-active tab. A fixed sleep can't tell these
+ * apart from "slow" — poll the real signals.
+ */
+async function waitForSessionSettled(page: Page, id: string): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => window.sessionStorage.getItem("claudius:boot-pending")), {
+      message: "boot marker should clear once the session has rendered",
+      timeout: 30_000,
+    })
+    .toBeNull();
+  await expect
+    .poll(
+      async () => {
+        // `page.request` shares the page's cookie jar, so this resolves the
+        // same workspace-scoped strip the chat saves into.
+        const res = await page.request.get("/api/sessions/open-tabs");
+        const body = (await res.json()) as { activeId?: string | null };
+        return body.activeId ?? null;
+      },
+      { message: "server should have persisted the session as the active tab", timeout: 30_000 },
+    )
+    .toBe(id);
+}
+
 async function waitForBoundSession(page: Page, opts: { not?: string } = {}): Promise<string> {
   // Wait until the URL carries ?session=<some-uuid>, optionally NOT equal to
   // a previously-captured id (used after clicking Chat to ensure we got a
@@ -33,9 +66,8 @@ test.describe("Session management workflow", () => {
     const idA = await waitForBoundSession(page);
     test.info().annotations.push({ type: "first-session", description: idA });
 
-    // Give the SSE stream a beat so the bind is fully settled before we
-    // navigate away.
-    await page.waitForTimeout(500);
+    // Let the bind fully settle before we open another tab.
+    await waitForSessionSettled(page, idA);
 
     // ── 2. Open a new tab via the "+" button → fresh session id ──────────
     // This is the explicit "give me a new conversation" affordance now —
@@ -47,7 +79,7 @@ test.describe("Session management workflow", () => {
 
     // ── 3. Navigate away, then click Chat → expect to land back on idB ───
     // Chat is no longer "new session" — it resumes the last-active tab.
-    await page.waitForTimeout(500);
+    await waitForSessionSettled(page, idB);
     await page.goto("/sessions");
     await page.getByTitle("Chat").first().click();
     const idAfterChat = await waitForBoundSession(page);
@@ -57,7 +89,7 @@ test.describe("Session management workflow", () => {
     ).toBe(idB);
 
     // ── 4. Reload — URL must keep the same session id ────────────────────
-    await page.waitForTimeout(500);
+    await waitForSessionSettled(page, idB);
     await page.reload();
     const idAfterReload = await waitForBoundSession(page);
     expect(
@@ -104,7 +136,7 @@ test.describe("Session management workflow", () => {
     // ── 6. Reload — the title must persist (this is the "internal db"
     //       persistence requirement: the SDK writes the customTitle into
     //       the JSONL header, so a fresh resume picks it back up) ────────
-    await page.waitForTimeout(500);
+    await waitForSessionSettled(page, idB);
     await page.reload();
     const idAfterRenameReload = await waitForBoundSession(page);
     expect(idAfterRenameReload).toBe(idB);

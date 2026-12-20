@@ -3,16 +3,21 @@ import { promises as fs } from "node:fs";
 import { query, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { nextFireAfter } from "@/lib/shared/cron";
 import {
+  NO_TOOL_CALLS,
+  questionRunNote,
   RUN_ENDED_WITHOUT_RESULT,
   RUN_INTERRUPTED,
+  resultRunNote,
   runNoteText,
   SKIP_FOLDER_MISSING,
   SKIP_PREVIOUS_RUN,
+  trackLastToolCalls,
 } from "@/lib/shared/schedule-skip";
 import type { ServerEvent } from "@/lib/shared/events";
 import { notificationBus } from "./notification-bus";
 import {
   appendRun,
+  claimSlot,
   getJob,
   listJobs,
   listRuns,
@@ -114,7 +119,13 @@ class Scheduler {
       for (const job of jobs) {
         if (job.enabled) this.arm(job);
       }
-    })();
+    })().catch((err: unknown) => {
+      // CC 2.1.328: a jobs.json that can't be read must not leave every job
+      // unarmed until the process restarts. Forget the failed boot so the
+      // next caller (the Schedule page, a route) retries once it's fixed.
+      this.bootPromise = null;
+      throw err;
+    });
     return this.bootPromise;
   }
 
@@ -208,6 +219,10 @@ class Scheduler {
   async arm(job: Job): Promise<void> {
     this.disarm(job.id);
     if (!job.enabled || rustOwnsScheduler()) return;
+    // A process that must never run the user's jobs on a timer: a
+    // customization preview's `next dev` (lib/server/preview-server.ts)
+    // shares HOME, so it would otherwise fire every job a second time.
+    if (process.env.CLAUDIUS_SCHEDULER_DISABLED === "1") return;
     // CC 2.1.299 parity — "Fixed scheduled tasks and loops firing again after
     // every turn, or firing early, during the repeated hour when daylight
     // saving time ends". Every arm path (boot, edit, post-run re-arm, the 24h
@@ -233,7 +248,7 @@ class Scheduler {
       }
       // Fire the job as stored now, not the snapshot taken at arm time.
       void getJob(job.id)
-        .then((current) => (current?.enabled ? this.fire(current) : undefined))
+        .then((current) => (current?.enabled ? this.fire(current, true, fireAt) : undefined))
         .catch((err) => console.error("[scheduler] fire failed", job.id, err));
     }, delay);
     this.timers.set(job.id, t);
@@ -261,9 +276,24 @@ class Scheduler {
     this.disarm(jobId);
   }
 
-  /** Internal: dispatch a one-shot SDK session for the job. */
-  private async fire(job: Job, reArm = true): Promise<{ runId: string }> {
+  /**
+   * Internal: dispatch a one-shot SDK session for the job. `slotMs` is the
+   * cron slot a timer fired for (absent for Run now).
+   */
+  private async fire(job: Job, reArm = true, slotMs?: number): Promise<{ runId: string }> {
     const runId = randomUUID();
+
+    // CC 2.1.341 parity — one run per slot across every Claudius process
+    // sharing ~/.claude/claudius/schedule (see `claimSlot`). A process that
+    // loses the claim records nothing and re-arms for the slot after this
+    // one, anchored on the slot itself: the winner may not have written
+    // `lastRunAt` yet, and re-arming from the stale anchor would land on
+    // this same slot again. Run now never claims: it is an explicit extra run.
+    if (slotMs != null && !(await claimSlot(job.id, slotMs))) {
+      const current = await getJob(job.id);
+      if (current?.enabled) await this.arm({ ...current, lastRunAt: Math.max(current.lastRunAt ?? 0, slotMs) });
+      return { runId };
+    }
 
     if (this.inFlight.has(job.id)) {
       await this.recordSkip(job, runId, SKIP_PREVIOUS_RUN);
@@ -315,6 +345,10 @@ class Scheduler {
     let finalStatus: RunStatus = "success";
     let note: string | undefined;
     let sawResult = false;
+    // CC 2.1.347 — the tool calls in the latest main-thread (not subagent)
+    // assistant message that made any: a denied AskUserQuestion among them
+    // means the run ended on that question rather than moving past it.
+    let lastToolCalls = NO_TOOL_CALLS;
 
     try {
       const options: Options = {
@@ -338,19 +372,31 @@ class Scheduler {
         const env: ServerEvent = { type: "sdk", message: msg };
         transcript.push(env);
         this.broadcastRun(runId, env);
+        if (msg.type === "assistant") {
+          lastToolCalls = trackLastToolCalls(lastToolCalls, msg);
+        }
         if (msg.type === "result") {
           sawResult = true;
-          const r = msg as {
-            subtype?: string;
+          const r = msg as Parameters<typeof resultRunNote>[0] & {
             total_cost_usd?: number;
             usage?: { input_tokens?: number; output_tokens?: number };
           };
           costUsd += r.total_cost_usd ?? 0;
           inputTokens += r.usage?.input_tokens ?? 0;
           outputTokens += r.usage?.output_tokens ?? 0;
-          if (r.subtype && r.subtype !== "success") {
+          // CC 2.1.347 — a run that ended on a question from Claude stopped
+          // there; it isn't Completed (and isn't failed, even when the denied
+          // question made the result `is_error`).
+          // CC 2.1.337 — otherwise `success` + `is_error: true` (an API error,
+          // or an action auto mode couldn't check) is a failed run.
+          const question = questionRunNote(r, lastToolCalls);
+          const failure = resultRunNote(r);
+          if (question) {
+            finalStatus = "needs_input";
+            note = question;
+          } else if (failure) {
             finalStatus = "error";
-            note = r.subtype;
+            note = failure;
           }
         }
       }
@@ -361,9 +407,16 @@ class Scheduler {
         note = RUN_ENDED_WITHOUT_RESULT;
       }
     } catch (err) {
-      finalStatus = "error";
-      note = err instanceof Error ? err.message : String(err);
-      const errEv: ServerEvent = { type: "error", message: note };
+      const message = err instanceof Error ? err.message : String(err);
+      // CC 2.1.337 — after an `is_error` result the SDK also throws (the CLI
+      // exits 1). Keep the result's reason; the exit message says less.
+      // CC 2.1.347 — likewise a run that already ended on a question stays
+      // "needs input": the throw is the exit after that result.
+      if (finalStatus !== "needs_input") {
+        if (finalStatus !== "error" || !note) note = message;
+        finalStatus = "error";
+      }
+      const errEv: ServerEvent = { type: "error", message };
       transcript.push(errEv);
       this.broadcastRun(runId, errEv);
     } finally {
@@ -453,6 +506,15 @@ function pickScheduler(): Scheduler {
     typeof (cached as unknown as { recordSkip?: unknown }).recordSkip === "function"
   )
     return cached;
+  // CC 2.1.341 — the stale instance's armed timers would keep firing next
+  // to the fresh instance's: two runs per slot until the process restarts.
+  if (cached) {
+    const stale = (cached as unknown as { timers?: Map<string, ReturnType<typeof setTimeout>> }).timers;
+    if (stale instanceof Map) {
+      for (const t of stale.values()) clearTimeout(t);
+      stale.clear();
+    }
+  }
   const fresh = new Scheduler();
   globalThis.__claudiusScheduler = fresh;
   return fresh;

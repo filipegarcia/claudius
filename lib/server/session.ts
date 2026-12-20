@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { stampUserRejectedToolResults } from "@/lib/shared/user-rejected-stamp";
+import { isEngineResumeGapNotice } from "@/lib/shared/resume-gap-notice";
+import { savedModelAfterPick } from "@/lib/shared/default-model-pick";
 import { withGoalMcpServer, withoutGoalMcpServer } from "./mcp-in-process";
+import { bridgedMcpServers } from "./mcp";
 import { watch as watchFs, readFileSync, type FSWatcher, promises as fsp } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join as pathJoin, resolve as pathResolve, sep as pathSep } from "node:path";
@@ -10,6 +13,7 @@ import {
   getSessionMessages,
   query,
   renameSession,
+  resolveSettings,
   tool,
   type CanUseTool,
   type CwdChangedHookInput,
@@ -28,6 +32,7 @@ import {
   type PreToolUseHookInput,
   type Query,
   type SDKControlGetUsageResponse,
+  type SDKControlInterruptResponse,
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -48,6 +53,7 @@ import {
   takePendingBashBlocks,
 } from "./pending-bash-output";
 import { dropBashSession, getOrCreateBashSession } from "./bash-mode";
+import { scrubHostEnv } from "./host-env";
 import { validateWorkspaceCwd } from "./workspace-cwd-preflight";
 import { projectConfigRootFor } from "./trusted-cwd";
 import {
@@ -96,11 +102,13 @@ import {
   type TaskResourceLink,
   type TaskSnapshotEntry,
 } from "@/lib/shared/events";
-import { hookAsk } from "@/lib/shared/hook-ask";
+import { hookAsk, safetyAskReason, stripAnsi, worktreeRemovalAsk } from "@/lib/shared/hook-ask";
+import { resolveManagedRulesOnly } from "@/lib/server/managed-permission-policy";
 import { interpretFeedbackResponse } from "@/lib/shared/feedback-refusal";
 import { isMissingTranscriptError, RENAME_MAY_NOT_LAST_WARNING } from "@/lib/shared/rename-warning";
 import { hasLiveBackgroundAgent } from "./background-agent-keepalive";
 import { bypassDangerousRmDenial } from "@/lib/shared/dangerous-rm-deny";
+import { hostDecided } from "@/lib/shared/host-permission-decision";
 import { getSessionUsage, saveSessionUsage } from "./session-usage-db";
 import { lastRecordedCostState, type SdkCumulativeUsage } from "./sdk-cost-state";
 import { estimateSessionUsageFromTranscripts } from "./cost-aggregate";
@@ -110,6 +118,8 @@ import { parseInitSystemMessage, type PluginLoadError } from "@/lib/shared/parse
 import { commandNamesFromChanged } from "@/lib/shared/slash-commands";
 import { listSessionTasks, saveSessionTask } from "./session-tasks-db";
 import { hasArmedLoop } from "./loop-keepalive";
+import { readForkedFromByUuid, withForkedFrom, type ForkedFrom } from "./fork-lineage";
+import { normalizeSpinnerVerbs, type SpinnerVerbs } from "@/lib/shared/spinner-verbs";
 import { attachLoopTickTokens, recordLoopTick } from "./loop-ticks-db";
 import { syncNeedsAuthNotifications } from "./mcp-needs-auth-db";
 import { syncDisconnectedNotifications } from "./mcp-disconnected-db";
@@ -125,8 +135,9 @@ import {
   releaseHolds as releaseQueuedHolds,
   type QueuedMessageRow,
 } from "./queued-messages-db";
-import type { QueuedMessageMeta } from "@/lib/shared/events";
+import type { QueuedMessageMeta, TaskEndReason } from "@/lib/shared/events";
 import { extractUserPromptText, isAnchorableUserPrompt } from "@/lib/shared/user-prompt";
+import { stripPastedContentTags } from "@/lib/shared/large-paste";
 import {
   planThinkingReplayRecovery,
   thinkingReplayErrorFrom,
@@ -143,10 +154,21 @@ import { selectTips, type SpinnerTipOverrideEntry } from "@/lib/shared/tips";
 import { extractWeeklyUsedSkills } from "@/lib/shared/skill-usage";
 import { extractUsageBehaviors, type UsageBehaviors } from "@/lib/shared/usage-behaviors";
 import { buildEffortFlagSettings, parseAppliedEffort, type EffortTier } from "@/lib/shared/effort-flags";
-import { normalizeExtraUsage, type ExtraUsage } from "@/lib/shared/plan-usage";
-import { readCronNextFireAt, readEndedLoopWakeup, type SessionLoop } from "@/lib/shared/session-loops";
-import { isScheduleWakeupStop } from "@/lib/shared/stop-self-paced-loop";
-import { matchesUsageLimitPrefix } from "@/lib/shared/rate-limit-prefixes";
+import { normalizeExtraUsage, preciseField, type ExtraUsage } from "@/lib/shared/plan-usage";
+import {
+  isForkedCopy,
+  readCronMaxAgeMs,
+  readCronNextFireAt,
+  readCronRecurring,
+  readEndedLoopWakeup,
+  type SessionLoop,
+} from "@/lib/shared/session-loops";
+import {
+  cancelLiveWakeups,
+  isScheduleWakeupStop,
+  readCancelledLoopWakeups,
+} from "@/lib/shared/stop-self-paced-loop";
+import { isSyntheticApiMessage, matchesUsageLimitPrefix } from "@/lib/shared/rate-limit-prefixes";
 import {
   findModelInfo,
   shouldLeaveAutoForModel,
@@ -155,6 +177,7 @@ import {
 import { unknownModelWarning } from "@/lib/shared/model-recognition";
 import {
   readSettings,
+  withSettingsLock,
   writeSettings,
   type ClaudeSettings,
   isWorkflowSizeGuideline,
@@ -162,8 +185,10 @@ import {
 } from "./settings";
 import { readLimits, type Limits } from "./limits-store";
 import { checkToolBudget, resolveCap, toolBudgetKindFor } from "@/lib/shared/tool-budget";
+import { objectTodoItems } from "@/lib/shared/todo-snapshot";
 import { hasUltrathinkKeyword, resolveUltrathinkDisabled } from "@/lib/shared/ultrathink-keyword";
 import { permissionModeRecord } from "@/lib/shared/permission-mode-record";
+import { buildUserImageContent } from "@/lib/shared/user-image-content";
 import {
   extractTranscriptTail,
   generateRecap,
@@ -271,6 +296,9 @@ export function isRateLimitHitSdkMessage(message: unknown): boolean {
   // Subagent text shouldn't trigger account rotation — that's an
   // inner conversation, not the main thread the user is watching.
   if (m.parent_tool_use_id) return false;
+  // CC 2.1.332 — only the engine's synthetic API-error message is a limit
+  // stop; a model reply that opens "You've hit your…" must not rotate accounts.
+  if (!isSyntheticApiMessage(message)) return false;
   const content = m.message?.content;
   if (!Array.isArray(content) || content.length === 0) return false;
   // Match the client rule: every block must be a text block AND the
@@ -865,7 +893,8 @@ export function buildQueryEnv(
   restrictedMode?: boolean,
 ): Record<string, string | undefined> {
   return {
-    ...(envOverride ?? process.env),
+    // CC 2.1.331: drop the desktop host's ELECTRON_RUN_AS_NODE (see host-env.ts).
+    ...scrubHostEnv(envOverride ?? process.env),
     CLAUDE_CODE_ENABLE_TODO_TOOLS: "1",
     CLAUDE_CODE_STARTUP_FAILURE_RESULTS: "1",
     // CC 2.1.248 — tell the engine itself this is a restricted session, so
@@ -955,6 +984,24 @@ export function normalizeSpinnerTipsOverride(
 
 /** Max `tipsFile` size read into memory — a spinner-tips list is tiny. */
 const SPINNER_TIPS_FILE_MAX_BYTES = 256 * 1024;
+
+/**
+ * CC 2.1.332 — `spinnerVerbs` as the engine reads it: from the merged settings
+ * (user, project, local and managed; `resolveSettings`, alpha). Falls back to
+ * the user-scope value when resolution fails. `resolve` is injectable for tests.
+ */
+export async function resolveSpinnerVerbsSetting(
+  cwd: string,
+  userValue: unknown,
+  resolve: typeof resolveSettings = resolveSettings,
+): Promise<unknown> {
+  try {
+    const resolved = await resolve({ cwd });
+    return resolved.effective?.spinnerVerbs ?? userValue;
+  } catch {
+    return userValue;
+  }
+}
 
 /**
  * CC 2.1.247 (G6) — load a `spinnerTipsOverride.tipsFile` (an absolute or `~/`
@@ -1850,6 +1897,8 @@ export class Session {
    * mirroring `maxBudgetUsd`'s creation-time-only semantics.
    */
   private toolBudgetLimits: Limits = {};
+  /** CC 2.1.331 — managed `allowManagedPermissionRulesOnly`, read at start(). */
+  private managedRulesOnly = false;
   /** Running per-session counts checked against `toolBudgetLimits`. Reset is
    * implicit: `/clear` starts a brand-new Session instance. */
   private toolBudgetUsed = { webSearches: 0, subagents: 0 };
@@ -1889,6 +1938,10 @@ export class Session {
    */
   readonly sandboxNetworkAllowedDomains?: string[];
   readonly sandboxNetworkStrictAllowlist?: boolean;
+  /** CC 2.1.341 — forwarded as `Options.sandbox.credentials.preset: "none"` under an enabled sandbox. */
+  readonly sandboxAllowSavedLogins?: boolean;
+  /** SDK 0.3.346 — forwarded as `Options.sandbox.allowNewRepositories` (macOS: git clone/init under the cwd). */
+  readonly sandboxAllowNewRepositories?: boolean;
   /**
    * Enable the 1M-token context window beta — when true the Options.betas
    * array carries `context-1m-2025-08-07`. Only meaningful for Sonnet 4/4.5;
@@ -1952,6 +2005,14 @@ export class Session {
    * sessions see the user's name instead of a generated one.
    */
   private pendingTitleMirror: string | null = null;
+  /**
+   * CC 2.1.348 parity — "Fixed a session rename … sometimes reverting to the
+   * old name". Bumped when a rename starts and again when it lands, so an
+   * async title lookup (`sendFreshTitle` on every subscribe, the start-up
+   * load) that began before the rename finished can tell its result is stale
+   * and doesn't overwrite — and re-broadcast — the old name.
+   */
+  private titleSeq = 0;
 
   private inputQueue = new AsyncQueue<SDKUserMessage>();
   private query: Query | null = null;
@@ -1965,6 +2026,12 @@ export class Session {
    * sessions and when no candidate file exists. See `resumedTranscriptPath`.
    */
   private resumedTranscriptFile: string | undefined;
+  /**
+   * CC 2.1.327 — the "earlier messages couldn't be loaded" line `start()`
+   * placed above the replayed history, when the resumed JSONL is cut. See
+   * `resumeGapNotice`.
+   */
+  private resumeGap: { uuid: string; content: string } | undefined;
   private subscribers = new Set<Subscriber>();
   /** Set by `end()` when the SDK process had already died on its own — see `isDead`. */
   private diedOnItsOwn = false;
@@ -2109,6 +2176,12 @@ export class Session {
   private appliedWakeupStops = new Set<string>();
   /** `CronDelete` tool_use ids awaiting their result (SDK 0.3.321 `endedLoopWakeup`). */
   private pendingCronDeletes = new Set<string>();
+  /**
+   * CC 2.1.330 — per transcript id, the `forkedFrom` of each line copied from
+   * a fork's source session (`getSessionMessages` drops it). Read once: the
+   * SDK's `forkSession` writes those lines only when it creates the file.
+   */
+  private forkLineage = new Map<string, Promise<Map<string, ForkedFrom>>>();
   /**
    * `tool_use_id`s of `ScheduleWakeup` ticks recorded into the `loop_ticks`
    * table this turn, awaiting the turn's `result` message so their token
@@ -2503,6 +2576,12 @@ export class Session {
   } = {};
 
   /**
+   * CC 2.1.332 — the `spinnerVerbs` setting, cached at `start()` beside
+   * `spinnerTipsConfig` and sent on the same per-subscriber `tips` frame.
+   */
+  private spinnerVerbs: SpinnerVerbs | undefined;
+
+  /**
    * Default dispatch mode for new user messages — mirrors the user-scope
    * `queueDispatchMode` setting. Cached at `start()` so the per-send hot
    * path (`/api/sessions/[id]/input`) reads it from memory instead of
@@ -2551,6 +2630,8 @@ export class Session {
     sandboxFilesystemDisabled?: boolean;
     sandboxNetworkAllowedDomains?: string[];
     sandboxNetworkStrictAllowlist?: boolean;
+    sandboxAllowSavedLogins?: boolean;
+    sandboxAllowNewRepositories?: boolean;
     enable1mContext?: boolean;
     persistSession?: boolean;
     additionalDirectories?: string[];
@@ -2585,6 +2666,8 @@ export class Session {
     this.sandboxFilesystemDisabled = opts.sandboxFilesystemDisabled;
     this.sandboxNetworkAllowedDomains = opts.sandboxNetworkAllowedDomains;
     this.sandboxNetworkStrictAllowlist = opts.sandboxNetworkStrictAllowlist;
+    this.sandboxAllowSavedLogins = opts.sandboxAllowSavedLogins;
+    this.sandboxAllowNewRepositories = opts.sandboxAllowNewRepositories;
     this.enable1mContext = opts.enable1mContext;
     this.persistSession = opts.persistSession;
     this.additionalDirectories = opts.additionalDirectories;
@@ -2618,6 +2701,15 @@ export class Session {
     const home = homedir();
     return file.startsWith(home + pathSep) ? `~${file.slice(home.length)}` : file;
   }
+  /**
+   * CC 2.1.327 — the cut-history notice for this resume, if any. The replay
+   * buffer carries it at the top, but a reattach only replays the last turns,
+   * so the paged transcript route hands it out again with the page that
+   * reaches the top of the history.
+   */
+  resumeGapNotice(): { uuid: string; content: string } | undefined {
+    return this.resumeGap;
+  }
   async start(): Promise<void> {
     if (this.query) return;
 
@@ -2646,6 +2738,8 @@ export class Session {
     } catch {
       // leave toolBudgetLimits at {} (all caps disabled)
     }
+    // CC 2.1.331 — hide the card's "Always" buttons under managed-only rules.
+    void resolveManagedRulesOnly(this.cwd).then((v) => (this.managedRulesOnly = v));
 
     // Sweep orphaned actionable notification rows for this session. The
     // in-memory `pendingAskQuestions` / `pendingPermissions` / `pendingPlans`
@@ -2722,6 +2816,18 @@ export class Session {
     // "model engaged with this id post-click, take over" semantic.
     this.isReplayingTranscript = true;
     if (this.resumeFrom) {
+      // CC 2.1.327 — read the JSONL's parent links alongside the SDK load, to
+      // tell whether the history it returns starts at a cut (see the notice
+      // below). Never fails the resume: any error just means no notice.
+      const resumeFrom = this.resumeFrom;
+      // CC 2.1.330 — which replayed lines a fork copied from its source.
+      const forkLineage = this.readForkLineage(resumeFrom);
+      const gapLinks = (async () => {
+        const file = await findResumedTranscriptPath(resumeFrom, this.cwd);
+        if (!file) return null;
+        const { readTranscriptLinks } = await import("./session-resume");
+        return readTranscriptLinks(file);
+      })().catch(() => null);
       try {
         const loaded = await getSessionMessages(this.resumeFrom, {
           dir: this.cwd,
@@ -2770,9 +2876,64 @@ export class Session {
         // frozen on the running spinner (their `tool_result` was in the
         // dropped tail). Losing one malformed record is survivable; losing
         // the rest of the conversation is not.
+        // CC 2.1.327 — "Added a line when a resumed session's earlier
+        // messages can't be loaded". The SDK's chain walk stops silently at
+        // a parent missing from the file, so a damaged middle replayed as a
+        // shorter history. When the first loaded message's chain root is such
+        // an orphan (the CLI's rule — see `hasMissingParentAbove`), put the
+        // CLI's warning above it, stamped with the earliest replayed time so
+        // the chronological replay order keeps it on top. Not persisted.
+        try {
+          const links = await gapLinks;
+          const firstUuid = historical.find(
+            (m) => typeof (m as { uuid?: unknown }).uuid === "string",
+          )?.uuid;
+          if (links && firstUuid) {
+            const { hasMissingParentAbove, RESUME_GAP_NOTICE } = await import("./session-resume");
+            if (hasMissingParentAbove(links, firstUuid)) {
+              let earliest: number | undefined;
+              let leadingUndated = 0;
+              for (const m of historical) {
+                const ts = (m as { timestamp?: string }).timestamp;
+                const t = typeof ts === "string" ? Date.parse(ts) : NaN;
+                if (Number.isFinite(t)) {
+                  if (earliest === undefined || t < earliest) earliest = t;
+                } else if (earliest === undefined) {
+                  leadingUndated++;
+                }
+              }
+              // Undated leading rows (older emitters) would otherwise fall to
+              // `Date.now()`, below everything; carry them forward from just
+              // under the notice instead.
+              if (earliest !== undefined && leadingUndated > 0) {
+                earliest -= leadingUndated + 1;
+                carriedAt = earliest;
+              }
+              this.resumeGap = { uuid: `resume-gap-${resumeFrom}`, content: RESUME_GAP_NOTICE };
+              this.broadcast({
+                type: "sdk",
+                message: {
+                  type: "system",
+                  subtype: "informational",
+                  level: "warning",
+                  content: RESUME_GAP_NOTICE,
+                  uuid: this.resumeGap.uuid,
+                  session_id: this.id,
+                } as unknown as SDKMessage,
+                at: earliest,
+              });
+            }
+          }
+        } catch {
+          // best-effort: no notice rather than a broken resume
+        }
         let replayFailures = 0;
         let firstReplayError: string | undefined;
+        const forked = await forkLineage;
         for (const m of historical) {
+          // CC 2.1.332 — an engine copy of the line saved by an earlier
+          // resume; this one already put its own above the history.
+          if (this.resumeGap && isEngineResumeGapNotice(m)) continue;
           const ts = (m as { timestamp?: string }).timestamp;
           const parsed = typeof ts === "string" ? Date.parse(ts) : NaN;
           let at: number | undefined;
@@ -2783,7 +2944,9 @@ export class Session {
             carriedAt = carriedAt + 1;
             at = carriedAt;
           }
-          const sdk = m as unknown as SDKMessage;
+          // CC 2.1.330 — put back the `forkedFrom` getSessionMessages drops, so
+          // both loop trackers see a fork's copied history as inherited.
+          const sdk = withForkedFrom(m, forked) as unknown as SDKMessage;
           try {
             this.broadcast({ type: "sdk", message: sdk, at });
             // Replay disk-resident tool_use / tool_result blocks through the
@@ -2827,10 +2990,12 @@ export class Session {
       // `resolveSessionTitle` for the precedence — we never derive a title
       // from prompt text.
       try {
+        const seq = this.titleSeq;
         const local = await getSessionTitle(this.cwd, this.resumeFrom);
         const info = local ? null : await getSessionInfo(this.resumeFrom, { dir: this.cwd });
         const next = resolveSessionTitle({ local, info });
-        if (next) this.title = next;
+        // CC 2.1.348 — a rename made while this was loading wins.
+        if (next && seq === this.titleSeq) this.title = next;
       } catch {
         // non-fatal — header just shows the prefix fallback
       }
@@ -2838,8 +3003,10 @@ export class Session {
       // Even for fresh (non-resume) sessions, check our index in case
       // the user renamed this session id in a previous boot of Claudius.
       try {
+        const seq = this.titleSeq;
         const local = await getSessionTitle(this.cwd, this.id);
-        if (local) {
+        // CC 2.1.348 — a rename made while this was loading wins.
+        if (local && seq === this.titleSeq) {
           this.title = local;
           // CC 2.1.309 — a rename made before the first turn of an earlier
           // boot may never have reached the JSONL (the in-memory pending
@@ -2959,6 +3126,11 @@ export class Session {
         normalizeSpinnerTipsOverride(userSettings.spinnerTipsOverride),
       ),
     };
+    // CC 2.1.332 — "[VSCode] Fixed `spinnerVerbs` from Claude Code user and
+    // managed settings being ignored".
+    this.spinnerVerbs = normalizeSpinnerVerbs(
+      await resolveSpinnerVerbsSetting(this.cwd, userSettings.spinnerVerbs),
+    );
     // Resolve the queue-dispatch mode from user settings (default "wait").
     // Cached for the lifetime of this Session; a settings change after
     // start() won't retroactively apply — the user already accepted that
@@ -3068,12 +3240,13 @@ export class Session {
       // writing it back could undo a hand edit to settings.json made
       // meanwhile, or recreate a file deleted meanwhile. Only the
       // `advisorModel` key is removed, and only if the file still has it.
-      void (async () => {
+      // CC 2.1.330 — under the file's lock, like every settings writer.
+      void withSettingsLock("user", this.cwd, async () => {
         const fresh = await readSettings("user", this.cwd);
         if (!Object.hasOwn(fresh, "advisorModel")) return;
         delete fresh.advisorModel;
         await writeSettings("user", this.cwd, fresh);
-      })().catch((err) => {
+      }).catch((err) => {
         console.error("[session.start] advisor-fable-incompatible clear failed", err);
       });
       // We don't broadcast here synchronously; the SSE client subscribes
@@ -3086,6 +3259,23 @@ export class Session {
           newModel: this.model,
         });
       });
+    }
+
+    // MCP servers the engine would not load by itself: Claudius's user/local
+    // scopes (settings files, which the engine never reads `mcpServers` from)
+    // and, under an account profile, the terminal CLI's `~/.claude.json`
+    // (the profile's CLAUDE_CONFIG_DIR has its own). See `bridgedMcpServers`.
+    // A restricted session ignores settings files, so it gets none.
+    let bridgedMcp: Record<string, McpServerConfig> = {};
+    if (!this.restrictedMode) {
+      try {
+        bridgedMcp = (await bridgedMcpServers(
+          this.cwd,
+          buildQueryEnv(envOverride, this.restrictedMode).CLAUDE_CONFIG_DIR,
+        )) as Record<string, McpServerConfig>;
+      } catch (err) {
+        console.error("[session.start] reading MCP server config failed", err);
+      }
     }
 
     const options: Options = {
@@ -3109,7 +3299,13 @@ export class Session {
       // tool runs in this process, so its handler can broadcast straight to
       // SSE subscribers. Registered unconditionally — harmless when no goal is
       // set (the agent is only told to use it when a goal exists).
-      mcpServers: { claudius_goal: this.buildGoalMcpServer() },
+      mcpServers: { ...bridgedMcp, claudius_goal: this.buildGoalMcpServer() },
+      // Bridged servers carry `headers` / `env` secrets: send them over stdin
+      // rather than on the `--mcp-config` command line, which any user of the
+      // machine can read. Claudius runs the bundled Claude Code, which
+      // supports this. Omitted with nothing to bridge, so that path is as
+      // before.
+      ...(Object.keys(bridgedMcp).length > 0 ? { mcpServersDelivery: "initialize" as const } : {}),
       // Single system-prompt spread combining the session goal + workspace
       // systemPromptAppend (see `combinedSystemPromptAppend` above and
       // `buildSystemPromptOption`'s doc comment for the SDK 0.3.265
@@ -3147,7 +3343,8 @@ export class Session {
       ...(this.fallbackModel ? { fallbackModel: this.fallbackModel } : {}),
       // Sandbox shell commands. autoAllowBashIfSandboxed avoids permission
       // hammering once the sandbox is on; failIfUnavailable:false lets it
-      // degrade gracefully on macOS (no bubblewrap) rather than failing the
+      // degrade gracefully where the sandbox is unavailable (e.g. Linux without
+      // bubblewrap) rather than failing the
       // whole query. The SDK leaves the actual access policy to the existing
       // Bash/WebFetch permission rules.
       // sandboxFilesystemDisabled (CC 2.1.216) only has an effect nested under
@@ -3162,6 +3359,18 @@ export class Session {
               failIfUnavailable: false,
               ...(this.sandboxFilesystemDisabled
                 ? { filesystem: { disabled: true } }
+                : {}),
+              // CC 2.1.341 — sandboxed commands no longer read saved logins
+              // (~/.ssh keys, ~/.aws, gcloud, …) by default. The workspace's
+              // "Let sandboxed commands read saved logins" turns that off.
+              ...(this.sandboxAllowSavedLogins
+                ? { credentials: { preset: "none" as const } }
+                : {}),
+              // SDK 0.3.346 — macOS: let sandboxed commands `git clone` /
+              // `git init` in the working directory (the sandbox otherwise
+              // keeps git hooks/config read-only there). Linux/WSL ignore it.
+              ...(this.sandboxAllowNewRepositories
+                ? { allowNewRepositories: true }
                 : {}),
               // CC 2.1.219 — network egress allow-list. `allowedDomains`
               // names the hosts the sandboxed process may reach;
@@ -3221,6 +3430,13 @@ export class Session {
         : {}),
       abortController: this.abortController,
       canUseTool: this.canUseTool,
+      // SDK 0.3.339 — where auto mode's safety check can't run (e.g. behind a
+      // gateway that drops it), route the call to `canUseTool` (marked
+      // `autoModeUnchecked`) instead of refusing it. Safe here: every call
+      // that reaches `canUseTool` parks a card for a person (no host-side
+      // auto-allow besides the internal goal tool, which isn't an auto-mode
+      // call), and drains resolve as deny.
+      askWhenAutoModeCannotCheck: true,
       // MCP elicitation (form input / URL sign-in). Without a handler the SDK
       // declines every elicitation, so a server that asks the user to sign in
       // just fails. See `onElicitation`.
@@ -3289,6 +3505,10 @@ export class Session {
       // the value at the flag layer, which sits above all filesystem layers
       // in precedence — so the choice surfaced in the global Settings page
       // takes effect even when the SDK's disk path has diverged from ours.
+      //
+      // Adding or removing a key here? Update USER_SCOPE_WINS_SETTING_KEYS
+      // in lib/shared/setting-override.ts too: /settings uses it to avoid
+      // saying a project/local value overrides one these keys pin (CC 2.1.327).
       //
       // Both forwarded values share the same `settings` key, so we build
       // ONE object: an earlier `settings: {...}` spread would be clobbered
@@ -3409,7 +3629,7 @@ export class Session {
                   )
                 ) {
                   const wt = worktreeRootFromPath(target);
-                  if (wt) this.broadcastCwd(wt);
+                  if (wt) this.broadcastCwd(wt, "worktree");
                 }
                 // Mid-turn reminder drain (parity features 29, 35, 40). Any
                 // queueMidTurnReminder() since the previous tool call gets
@@ -3483,9 +3703,10 @@ export class Session {
           {
             hooks: [
               async (input) => {
-                const cwd = (input as CwdChangedHookInput).new_cwd;
+                const hook = input as CwdChangedHookInput;
+                const cwd = hook.new_cwd;
                 if (typeof cwd === "string" && cwd.length > 0) {
-                  this.broadcastCwd(cwd);
+                  this.broadcastCwd(cwd, hook.agent_id ? "subagent" : "cd");
                 }
                 return { continue: true };
               },
@@ -3716,6 +3937,9 @@ export class Session {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
+    // CC 2.1.348 — the stored name changed: any title lookup already in
+    // flight read the old one and must not apply it (see `titleSeq`).
+    this.titleSeq += 1;
     // CC 2.1.309 parity — tell the running engine too, the way an IDE host
     // does (`rename_session` with source "host", which the CLI counts as a
     // user rename). Without it the live process keeps its generated name,
@@ -3742,6 +3966,7 @@ export class Session {
       this.pendingTitleMirror = toldEngine ? null : trimmed;
     }
     this.title = trimmed;
+    this.titleSeq += 1;
     this.broadcast({ type: "session_title", title: trimmed });
     return warning ? { ok: true, warning } : { ok: true };
   }
@@ -3807,7 +4032,7 @@ export class Session {
       // (and confuse the user with a tool they never installed). Resolve
       // straight to allow with the input untouched.
       if (toolName.startsWith("mcp__claudius_goal__")) {
-        resolve({ behavior: "allow", updatedInput: input as Record<string, unknown> });
+        resolve(hostDecided({ behavior: "allow", updatedInput: input as Record<string, unknown> }));
         return;
       }
 
@@ -3829,7 +4054,7 @@ export class Session {
             : resolveCap(this.toolBudgetLimits.maxSubagents, process.env.CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION);
         const decision = checkToolBudget(budgetKind, cap, this.toolBudgetUsed[budgetKind]);
         if (!decision.allowed) {
-          resolve({ behavior: "deny", message: decision.message });
+          resolve(hostDecided({ behavior: "deny", message: decision.message }));
           return;
         }
         this.toolBudgetUsed[budgetKind] += 1;
@@ -3853,7 +4078,7 @@ export class Session {
         matchedAskRule: ctx.matchedAskRule,
       });
       if (rmDenial) {
-        resolve({ behavior: "deny", message: rmDenial });
+        resolve(hostDecided({ behavior: "deny", message: rmDenial }));
         return;
       }
 
@@ -3958,6 +4183,15 @@ export class Session {
         // wider than this one action (suppressAlwaysAllowRule).
         defaultToNo: ctx.defaultToNo,
         suppressAlwaysAllowRule: ctx.suppressAlwaysAllowRule,
+        // SDK 0.3.339 — auto mode's check didn't run; the card says so and
+        // offers a one-shot allow only.
+        autoModeUnchecked: ctx.autoModeUnchecked,
+        // CC 2.1.347 — an action auto mode blocked, offered after the turn
+        // that tried it ended: Claude isn't waiting on the answer. The SDK
+        // sends `nonBlocking` at runtime but leaves it out of the `.d.ts`,
+        // hence the cast. Kept in `meta`, so the reconnect re-emit and
+        // /pending-prompts carry it too (a reload shows the docked card).
+        nonBlocking: (ctx as { nonBlocking?: unknown }).nonBlocking === true ? true : undefined,
         // SDK 0.3.274 — which MCP server is serving this tool and where its
         // definition came from (source: "sdk" | "plugin" | a config scope).
         // Forwarded as-is so the UI can show it; never used here to bypass
@@ -3972,6 +4206,19 @@ export class Session {
           ctx.decisionReason,
           (ctx as { decisionReasonType?: unknown }).decisionReasonType,
         ),
+        // CC 2.1.329 — "… not showing why a safety check asks".
+        safetyReason: safetyAskReason(
+          ctx.decisionReason,
+          (ctx as { decisionReasonType?: unknown }).decisionReasonType,
+        ),
+        // CC 2.1.336 — "warn before a worktree removal discards work".
+        worktreeRemoval: worktreeRemovalAsk(
+          toolName,
+          input,
+          ctx.decisionReason,
+          (ctx as { decisionReasonType?: unknown }).decisionReasonType,
+        ),
+        managedRulesOnly: this.managedRulesOnly || undefined,
         // CC 2.1.235 — show the narrow rule(s) an "Always allow" will write.
         suggestedRules: allowRuleSuggestions(ctx.suggestions).flatMap((u) =>
           u.rules.map((r) => ({
@@ -4116,6 +4363,18 @@ export class Session {
     this.broadcastPromptSettled("permission", requestId);
 
     if (decision.kind === "deny") {
+      if (pending.meta.nonBlocking) {
+        // CC 2.1.347 — Dismiss on the docked "auto mode blocked this" card.
+        // The call already ended as blocked by auto mode, in a turn that's
+        // over; don't arm the "Not run · rejected" re-stamp for its id (the
+        // user didn't reject it mid-turn). The deny still answers the engine.
+        // Nothing is running, so the status can drop to idle: say so, and
+        // drain a queued message.
+        pending.resolve({ behavior: "deny", message: decision.message ?? "User denied" });
+        this.broadcastTurnStatusIfChanged();
+        void this.flushQueueIfIdle().catch(() => {});
+        return true;
+      }
       this.markUserRejected(pending.meta.toolUseId);
       pending.resolve({ behavior: "deny", message: decision.message ?? "User denied" });
       return true;
@@ -4132,7 +4391,13 @@ export class Session {
         ? (pending.meta.input as Record<string, unknown>)
         : {};
     const result: PermissionResult = { behavior: "allow", updatedInput: inputRecord };
-    if (decision.kind === "allow_always_session" || decision.kind === "allow_always_save") {
+    // SDK 0.3.339 — an allow on an auto-mode-unchecked call covers that call
+    // only (the SDK drops `updatedPermissions` anyway); never send a standing
+    // grant, even if a stale client posts one.
+    if (
+      !pending.meta.autoModeUnchecked &&
+      (decision.kind === "allow_always_session" || decision.kind === "allow_always_save")
+    ) {
       const destination =
         decision.kind === "allow_always_session" ? "session" : decision.destination;
       // CC 2.1.235 — prefer the SDK's narrow rule suggestions (e.g.
@@ -4270,7 +4535,17 @@ export class Session {
     // red ⚠ icon on the activity rail even though the user had accepted
     // the plan. Returning the setMode as part of the allow lets the SDK
     // perform the transition atomically and the tool returns success.
-    this.permissionMode = "acceptEdits";
+    //
+    // CC 2.1.328 — "Changed plan mode … to use and offer auto mode …;
+    // `disableAutoMode` turns both off". "Accept & use auto mode" executes in
+    // `auto`, behind the same two gates `applyPermissionMode` applies.
+    let mode: "acceptEdits" | "auto" = "acceptEdits";
+    if (decision.mode === "auto") {
+      const gate = await readSettings("user", this.cwd).catch(() => ({}) as ClaudeSettings);
+      const info = isAutoModeDisabled(gate) ? undefined : await this.modelCatalogInfo(this.model ?? this.sdkModel);
+      if (!isAutoModeDisabled(gate) && !shouldLeaveAutoForModel("auto", info)) mode = "auto";
+    }
+    this.permissionMode = mode;
     this.permissionModeSeq++;
     // `updatedInput` is REQUIRED on the allow branch even though sdk.d.ts
     // marks it optional — the SDK's runtime Zod validator rejects
@@ -4288,7 +4563,7 @@ export class Session {
       behavior: "allow",
       updatedInput: rawInput,
       updatedPermissions: [
-        { type: "setMode", mode: "acceptEdits", destination: "session" },
+        { type: "setMode", mode, destination: "session" },
       ],
     };
     // If the user hand-edited the plan in the overlay, ship their version
@@ -4311,7 +4586,7 @@ export class Session {
     // doesn't revive the session in plan from the transcript's last stamp.
     void mergeSessionState(this.cwd, this.id, {
       priorPlan: editedPlan && editedPlan.length > 0 ? editedPlan : pending.plan,
-      ...permissionModeRecord("acceptEdits"),
+      ...permissionModeRecord(mode),
     });
     // Feature 39 parity: arm the post-execution verify nudge. The flag is
     // drained at the next `result` boundary in `consume()` (NOT here, NOT
@@ -4322,7 +4597,7 @@ export class Session {
     // The SDK doesn't echo `setMode` permission updates back through its
     // message iterator — broadcast manually so the client UI's mode badge
     // (plan → acceptEdits) follows along immediately.
-    this.broadcast({ type: "mode_changed", mode: "acceptEdits" });
+    this.broadcast({ type: "mode_changed", mode });
     this.broadcastTurnStatusIfChanged();
     void this.flushQueueIfIdle().catch(() => {});
     return true;
@@ -4580,46 +4855,9 @@ export class Session {
       return;
     }
 
-    const byOrdinal = new Map<number, { data: string; mediaType: string }>();
-    for (const img of images) {
-      if (typeof img.ordinal === "number") {
-        byOrdinal.set(img.ordinal, { data: img.data, mediaType: img.mediaType });
-      }
-    }
-
-    const content: ContentBlock[] = [];
-    const tokenRe = /\[Image #(\d+)\]/g;
-    let cursor = 0;
-    let m: RegExpExecArray | null;
-    while ((m = tokenRe.exec(text))) {
-      const ord = Number(m[1]);
-      const img = byOrdinal.get(ord);
-      if (!img) continue; // leave unknown tokens as literal text — fall through
-      const before = text.slice(cursor, m.index);
-      if (before) content.push({ type: "text", text: before });
-      content.push({
-        type: "image",
-        source: { type: "base64", media_type: img.mediaType, data: img.data },
-      });
-      // Mark this ordinal consumed so a duplicate token in the text doesn't
-      // try to inline the same image twice.
-      byOrdinal.delete(ord);
-      cursor = m.index + m[0].length;
-    }
-    const tail = text.slice(cursor);
-    if (tail) content.push({ type: "text", text: tail });
-
-    // Any images that didn't have a token in the text — append at the end so
-    // they aren't silently dropped (mirrors current behavior for ordinal-less
-    // legacy callers).
-    for (const img of images) {
-      if (typeof img.ordinal !== "number") {
-        content.push({
-          type: "image",
-          source: { type: "base64", media_type: img.mediaType, data: img.data },
-        });
-      }
-    }
+    // Inline each `[Image #N]` token's image; images whose token is gone are
+    // appended, never dropped (CC 2.1.341 parity, `user-image-content.ts`).
+    const content: ContentBlock[] = buildUserImageContent(text, images);
 
     const message = { role: "user" as const, content: content as unknown as string };
     this.broadcast({
@@ -4783,8 +5021,10 @@ export class Session {
 
     return {
       uuid,
-      stdout: result.stdout,
-      stderr: result.stderr,
+      // Same text as the chat echo and the model's copy (CC 2.1.337): the
+      // code block's Run button shows this response inline.
+      stdout: stripAnsi(result.stdout),
+      stderr: stripAnsi(result.stderr),
       exitCode: result.exitCode,
       truncated: result.truncated,
       timedOut: result.timedOut,
@@ -5383,9 +5623,21 @@ export class Session {
    * queue — most relevant to the `sendInput` "mid-turn user inject" path
    * (`wasMidTurn`), which pushes a second message onto the SDK's own
    * input queue while a turn is in flight.
+   *
+   * CC 2.1.346 — "Fixed Stop not ending a /loop that sets its own pace".
+   * `opts.userStop` is set ONLY by the Stop button's route: that interrupt
+   * also cancels pending self-paced `/loop` wake-ups (`ScheduleWakeup`), so
+   * the loop doesn't re-arm itself after the user stopped it. Any internal
+   * interrupt must leave it unset — it would otherwise end the user's loop.
+   * Cron loops are untouched either way. `cancelledLoopWakeups` is the
+   * count the CLI reports (0 on older CLIs and internal interrupts).
    */
-  async interrupt(): Promise<{ stillQueued: string[] }> {
-    if (!this.query) return { stillQueued: [] };
+  async interrupt(
+    opts: { userStop?: boolean } = {},
+  ): Promise<{ stillQueued: string[]; cancelledLoopWakeups: number }> {
+    if (!this.query) return { stillQueued: [], cancelledLoopWakeups: 0 };
+    // Taken before any await: only wake-ups armed up to the Stop are ended.
+    const stopAt = Date.now();
     // CC 2.1.316 parity — "Self-hosted runner: Fixed a message sent while
     // Claude was working being answered after a Stop, once the session's
     // process had been replaced". Stop leaves queued messages in place and
@@ -5402,12 +5654,33 @@ export class Session {
       try {
         await holdAllQueued(this.cwd, this.id);
         this.queueCache = this.queueCache.map((r) => ({ ...r, heldByStop: true }));
+        // CC 2.1.352 — let the queue strip say the rows are held.
+        if (this.queueCache.length > 0) this.broadcastQueue();
       } catch {
         // best-effort — worst case is the pre-2.1.316 behaviour
       }
     }
-    const receipt = await this.query.interrupt().catch(() => undefined);
-    return { stillQueued: receipt?.still_queued ?? [] };
+    // `cancelLoopWakeups` is an `@internal` field of the SDK's interrupt
+    // options (sent as `cancel_loop_wakeups`; the receipt then carries a
+    // numeric `cancelled_loop_wakeups`) — the public d.ts declares
+    // `interrupt()` with no params. Cast the object, not a detached method:
+    // `interrupt` needs its `this`.
+    const query = this.query as unknown as {
+      interrupt(o?: { cancelLoopWakeups?: boolean }): Promise<
+        (SDKControlInterruptResponse & { cancelled_loop_wakeups?: number }) | undefined
+      >;
+    };
+    const receipt = await (opts.userStop ? query.interrupt({ cancelLoopWakeups: true }) : query.interrupt()).catch(
+      () => undefined,
+    );
+    const cancelledLoopWakeups = opts.userStop ? readCancelledLoopWakeups(receipt) : 0;
+    if (cancelledLoopWakeups > 0) {
+      // Same marking as a `ScheduleWakeup { stop: true }`; the event lets every
+      // tab's rail (which only reduces SDK frames) flip its chip too.
+      cancelLiveWakeups(this.scheduledLoops.values(), stopAt);
+      this.broadcast({ type: "loop_wakeups_cancelled", at: stopAt, count: cancelledLoopWakeups });
+    }
+    return { stillQueued: receipt?.still_queued ?? [], cancelledLoopWakeups };
   }
 
   /**
@@ -5430,7 +5703,7 @@ export class Session {
    */
   setPermissionMode(
     mode: PermissionMode,
-    opts: { skipAutoExitReminder?: boolean } = {},
+    opts: { skipAutoExitReminder?: boolean; userPicked?: boolean } = {},
   ): Promise<SetPermissionModeResult> {
     // CC 2.1.314: run switches one at a time, so each one's rollback target
     // (`prev`) is a mode the engine already answered for. Two quick refused
@@ -5442,7 +5715,7 @@ export class Session {
 
   private async applyPermissionMode(
     mode: PermissionMode,
-    opts: { skipAutoExitReminder?: boolean },
+    opts: { skipAutoExitReminder?: boolean; userPicked?: boolean },
   ): Promise<SetPermissionModeResult> {
     // Restricted mode refuses bypassPermissions — coerce before anything else
     // so the lockdown holds regardless of what the client requested.
@@ -5502,9 +5775,23 @@ export class Session {
     // `Query.setPermissionMode` rejects. That rejection used to be dropped,
     // so `mode_changed` broadcast the requested mode to every tab while the
     // engine kept the old one. Now roll back and report the refusal.
+    let substitutedFrom: PermissionMode | undefined;
     if (this.query) {
       try {
-        await this.query.setPermissionMode(mode);
+        // SDK 0.3.332: resolves with the mode now in effect, "which is not
+        // always the mode asked for: record `mode`, not the argument"
+        // (undefined on an older engine or an answer that names none, where
+        // the argument stays the best guess). Everything below (reminders,
+        // the `mode_changed` broadcast, the revive record, the return value)
+        // then uses what the engine is really in. Skipped when plan acceptance
+        // wrote the mode during the await, as with the rollback below.
+        const answer = await this.query.setPermissionMode(mode);
+        const effective = answer?.mode;
+        if (effective && effective !== mode && seq === this.permissionModeSeq) {
+          substitutedFrom = mode;
+          mode = effective;
+          this.permissionMode = effective;
+        }
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
         // A dead or closing session can't answer at all ("Query closed
@@ -5545,7 +5832,11 @@ export class Session {
     // plan acceptance wrote the mode during the await — `resolvePlan`
     // recorded its own `acceptEdits`, which is the mode in use.
     if (seq === this.permissionModeSeq) {
-      void mergeSessionState(this.cwd, this.id, permissionModeRecord(mode)).catch(() => {});
+      // CC 2.1.352 — note whether the user picked it (`resumePermissionMode`
+      // carries a user-picked Manual over a resume).
+      void mergeSessionState(this.cwd, this.id, permissionModeRecord(mode, Date.now(), !!opts.userPicked)).catch(
+        () => {},
+      );
     }
     // A `setModel` that landed during the awaits above ran its auto check
     // while the mode wasn't `auto` yet, so nothing re-checked the new model
@@ -5554,7 +5845,9 @@ export class Session {
     if (mode === "auto" && (this.model ?? this.sdkModel) !== autoCheckedModel) {
       await this.leaveAutoIfModelUnsupported(this.model ?? this.sdkModel, undefined, { insideModeSwitch: true });
     }
-    return { mode: this.permissionMode };
+    return substitutedFrom
+      ? { mode: this.permissionMode, substituted: { requested: substitutedFrom } }
+      : { mode: this.permissionMode };
   }
 
   getPermissionMode(): PermissionMode {
@@ -5636,6 +5929,19 @@ export class Session {
    */
   getScheduledLoops(): SessionLoop[] {
     return [...this.scheduledLoops.values()];
+  }
+
+  /** See `forkLineage`. Empty for a session that isn't a fork, or on any error. */
+  private readForkLineage(id: string): Promise<Map<string, ForkedFrom>> {
+    let lineage = this.forkLineage.get(id);
+    if (!lineage) {
+      lineage = (async () => {
+        const file = await findResumedTranscriptPath(id, this.cwd);
+        return file ? readForkedFromByUuid(file) : new Map<string, ForkedFrom>();
+      })().catch(() => new Map<string, ForkedFrom>());
+      this.forkLineage.set(id, lineage);
+    }
+    return lineage;
   }
 
   /**
@@ -5796,6 +6102,11 @@ export class Session {
     if (!Array.isArray(content)) return;
 
     if (m.type === "assistant") {
+      // CC 2.1.330 — "[VSCode] Fixed a forked conversation running the
+      // original conversation's `/loop` schedules a second time". A call
+      // copied from a fork's source session armed a loop THERE; track it as
+      // inherited (muted, never armed) rather than as this session's own.
+      const inherited = isForkedCopy(message);
       for (const raw of content) {
         const b = raw as { type?: string };
         if (b.type !== "tool_use") continue;
@@ -5824,10 +6135,12 @@ export class Session {
             humanSchedule: null,
             delaySeconds: null,
             prompt,
-            recurring: inp.recurring === true,
+            // CronCreateInput.recurring: "true (default)" — omitted means recurring.
+            recurring: inp.recurring !== false,
             durable: false,
             startedAt: observedAt,
             cancelled: false,
+            ...(inherited ? { inherited: true } : {}),
           });
           continue;
         }
@@ -5856,9 +6169,7 @@ export class Session {
           if (isScheduleWakeupStop(tu.input)) {
             if (this.appliedWakeupStops.has(tu.id)) continue;
             this.appliedWakeupStops.add(tu.id);
-            for (const v of this.scheduledLoops.values()) {
-              if (v.kind === "wakeup" && !v.cancelled && v.startedAt <= observedAt) v.cancelled = true;
-            }
+            cancelLiveWakeups(this.scheduledLoops.values(), observedAt);
             continue;
           }
           const inp = tu.input as {
@@ -5905,6 +6216,7 @@ export class Session {
             startedAt: observedAt,
             cancelled: false,
             ...(noop ? { noop: true, noopStreak } : {}),
+            ...(inherited ? { inherited: true } : {}),
           });
           // Loops breakdown persistence (CC 2.1.243 parity) — record this
           // tick and remember its tool_use_id so the turn's `result`
@@ -5939,9 +6251,7 @@ export class Session {
             !this.appliedWakeupStops.has(tr.tool_use_id)
           ) {
             this.appliedWakeupStops.add(tr.tool_use_id);
-            for (const v of this.scheduledLoops.values()) {
-              if (v.kind === "wakeup" && !v.cancelled && v.startedAt <= observedAt) v.cancelled = true;
-            }
+            cancelLiveWakeups(this.scheduledLoops.values(), observedAt);
           }
           continue;
         }
@@ -5969,14 +6279,22 @@ export class Session {
         const humanSchedule = idMatch?.[2] ?? null;
         const durable = !/session[- ]only/i.test(text);
         // SDK 0.3.299 — structured CronCreate output carries `nextFireAt`.
-        const nextFireAt = readCronNextFireAt((message as { tool_use_result?: unknown }).tool_use_result);
+        const toolUseResult = (message as { tool_use_result?: unknown }).tool_use_result;
+        const nextFireAt = readCronNextFireAt(toolUseResult);
+        // CC 2.1.330 / SDK 0.3.332 — the result says whether the job repeats
+        // and when a recurring one ends (`maxAgeMs`, else "Auto-expires after
+        // N days"). Same reads as the client reducer — keep in sync.
+        const recurring = readCronRecurring(toolUseResult, text) ?? pending.recurring;
+        const maxAgeMs = recurring ? readCronMaxAgeMs(toolUseResult, text) : undefined;
 
         this.scheduledLoops.set(cronId, {
           ...pending,
           id: cronId,
           humanSchedule,
           durable,
+          recurring,
           ...(nextFireAt !== undefined ? { nextFireAt } : {}),
+          ...(maxAgeMs !== undefined ? { maxAgeMs } : {}),
         });
       }
     }
@@ -6000,18 +6318,26 @@ export class Session {
    */
   private async persistModelToUserSettings(model: string | undefined): Promise<void> {
     try {
-      const current = await readSettings("user", this.cwd);
-      // No-op if the file already matches — avoids touching mtime and
-      // triggering external watchers (Claude Code TUI, MDM tooling).
-      const desired = model || undefined;
-      if (current.model === desired) return;
-      const next: ClaudeSettings = { ...current };
-      if (desired) {
-        next.model = desired;
-      } else {
-        delete next.model;
-      }
-      await writeSettings("user", this.cwd, next);
+      // CC 2.1.329 — the Default row keeps the saved model when it showed it,
+      // else deletes the key; never writes the literal "default". The catalog
+      // is fetched before taking the settings lock (CC 2.1.330) so a slow
+      // engine never holds up other saves to settings.json.
+      const catalog = model === "default" ? await this.query?.supportedModels().catch(() => undefined) : undefined;
+      await withSettingsLock("user", this.cwd, async () => {
+        const current = await readSettings("user", this.cwd);
+        const after = savedModelAfterPick(model, current.model, catalog);
+        // No-op if the file already matches — avoids touching mtime and
+        // triggering external watchers (Claude Code TUI, MDM tooling).
+        if (!after) return;
+        const desired = after.model;
+        const next: ClaudeSettings = { ...current };
+        if (desired) {
+          next.model = desired;
+        } else {
+          delete next.model;
+        }
+        await writeSettings("user", this.cwd, next);
+      });
     } catch (err) {
       console.error("[session.persistModelToUserSettings] write failed", err);
     }
@@ -6035,15 +6361,21 @@ export class Session {
     // No remote/teleport concept exists in Claudius; this is the local
     // analogue of the TUI's host-rejected model switch.
     const previousModel = this.model;
+    let transportGone = false;
     if (this.query) {
       try {
         await this.query.setModel(model);
       } catch (err) {
-        return {
-          ok: false,
-          error: err instanceof Error ? err.message : String(err),
-          model: this.model,
-        };
+        const error = err instanceof Error ? err.message : String(err);
+        // CC 2.1.331 — "Fixed a model pick being ignored for the next message
+        // when Claude's process had ended". A dead or closing process can't
+        // answer, which isn't a refusal: keep the pick (as `setPermissionMode`
+        // does) so the restart the next send triggers (`getRebuildOpts`)
+        // starts on it, and skip the catalog fetch below that it can't answer.
+        if (!this.isDead() && !this.done && !isTransportClosedError(error)) {
+          return { ok: false, error, model: this.model };
+        }
+        transportGone = true;
       }
     }
     this.model = model;
@@ -6086,7 +6418,7 @@ export class Session {
     // entered auto after an earlier switch to this model, and a reset to the
     // default (`model` undefined) is checked against the SDK-resolved model.
     let models: ModelInfo[] | undefined;
-    if (this.query) {
+    if (this.query && !transportGone) {
       try {
         models = await this.query.supportedModels();
       } catch {
@@ -6148,12 +6480,15 @@ export class Session {
     if (this.advisorModel) {
       const previousAdvisor = this.advisorModel;
       try {
-        const current = await readSettings("user", this.cwd);
-        if (current.advisorModel) {
-          const next: ClaudeSettings = { ...current };
-          delete next.advisorModel;
-          await writeSettings("user", this.cwd, next);
-        }
+        // CC 2.1.330 — under the file's lock, like every settings writer.
+        await withSettingsLock("user", this.cwd, async () => {
+          const current = await readSettings("user", this.cwd);
+          if (current.advisorModel) {
+            const next: ClaudeSettings = { ...current };
+            delete next.advisorModel;
+            await writeSettings("user", this.cwd, next);
+          }
+        });
       } catch (err) {
         // Non-fatal: the flag-settings clear below still applies for this
         // session's remaining turns. The file write is best-effort.
@@ -6240,8 +6575,11 @@ export class Session {
       }
     }
     try {
-      const current = await readSettings("local", this.cwd);
-      await writeSettings("local", this.cwd, { ...current, outputStyle: name });
+      // CC 2.1.330 — under the file's lock, like every settings writer.
+      await withSettingsLock("local", this.cwd, async () => {
+        const current = await readSettings("local", this.cwd);
+        await writeSettings("local", this.cwd, { ...current, outputStyle: name });
+      });
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
@@ -6440,6 +6778,13 @@ export class Session {
     await this.query.applyFlagSettings({ agent: name as string | null }).catch(() => {});
     this.agent = name ?? undefined;
     this.broadcast({ type: "agent_changed", agent: name });
+    // CC 2.1.334 parity — keep the agent record current so a resume (or a
+    // `/fork` of this session) gets the agent the user switched to or
+    // cleared, not the one it started with. Dynamic import: session-resume
+    // depends on the session manager, which depends on this module.
+    void import("./session-resume")
+      .then((m) => m.recordSessionAgent(this.id, name))
+      .catch(() => {});
   }
 
   /**
@@ -7081,6 +7426,8 @@ export class Session {
     sandboxFilesystemDisabled?: boolean;
     sandboxNetworkAllowedDomains?: string[];
     sandboxNetworkStrictAllowlist?: boolean;
+    sandboxAllowSavedLogins?: boolean;
+    sandboxAllowNewRepositories?: boolean;
     enable1mContext?: boolean;
     persistSession?: boolean;
     additionalDirectories?: string[];
@@ -7104,6 +7451,8 @@ export class Session {
       sandboxFilesystemDisabled: this.sandboxFilesystemDisabled,
       sandboxNetworkAllowedDomains: this.sandboxNetworkAllowedDomains,
       sandboxNetworkStrictAllowlist: this.sandboxNetworkStrictAllowlist,
+      sandboxAllowSavedLogins: this.sandboxAllowSavedLogins,
+      sandboxAllowNewRepositories: this.sandboxAllowNewRepositories,
       enable1mContext: this.enable1mContext,
       persistSession: this.persistSession,
       additionalDirectories: this.additionalDirectories,
@@ -7387,12 +7736,15 @@ export class Session {
     // falls back to the file when null, so clearing only the flag layer
     // would leave the incompatible value still in effect.
     try {
-      const current = await readSettings("user", this.cwd);
-      if (current.advisorModel) {
-        const next: ClaudeSettings = { ...current };
-        delete next.advisorModel;
-        await writeSettings("user", this.cwd, next);
-      }
+      // CC 2.1.330 — under the file's lock, like every settings writer.
+      await withSettingsLock("user", this.cwd, async () => {
+        const current = await readSettings("user", this.cwd);
+        if (current.advisorModel) {
+          const next: ClaudeSettings = { ...current };
+          delete next.advisorModel;
+          await writeSettings("user", this.cwd, next);
+        }
+      });
     } catch (err) {
       console.error("[session.advisor-compat] settings write failed", err);
     }
@@ -7675,6 +8027,7 @@ export class Session {
       const res = await sessionManager.recoverInPlace(this.id, {
         resumeAt: plan.resumeAt,
         replayPrompt: plan.replayPrompt,
+        droppedToolUses: plan.droppedToolUses,
       });
       if (!res.ok) {
         this.broadcast({
@@ -7832,6 +8185,10 @@ export class Session {
         }
         return { added: 0 };
       }
+      // CC 2.1.330 — lines a fork copied from its source (see resume). Read
+      // before the seen-set and the loop, so the broadcasts below run without
+      // yielding and live events can't interleave with replayed history.
+      const forked = await this.readForkLineage(this.id);
       const seen = new Set<string>();
       for (const ev of this.buffer) {
         if (ev.type !== "sdk") continue;
@@ -7863,7 +8220,7 @@ export class Session {
         // ride on the carry-forward so they inherit their turn time
         // instead of falling through to Date.now() in `broadcast()`.
         const at = Number.isFinite(parsed) ? parsed : carriedAt;
-        const sdk = m as unknown as SDKMessage;
+        const sdk = withForkedFrom(m, forked) as unknown as SDKMessage;
         this.broadcast({ type: "sdk", message: sdk, at });
         // External writers (terminal `claude --resume`, another SDK client)
         // can arm or cancel loops on disk; replay them through the tracker
@@ -8078,6 +8435,7 @@ export class Session {
         spinnerTipsEnabled: this.spinnerTipsConfig.enabled,
         spinnerTipsOverride: this.spinnerTipsConfig.override,
       }),
+      ...(this.spinnerVerbs ? { spinnerVerbs: this.spinnerVerbs } : {}),
     });
     // Re-emit the agent's effective working directory for the same
     // tail-truncation reason as `mode_changed`/`turn_status` above. The
@@ -8092,7 +8450,7 @@ export class Session {
     // has since returned to the root, `lastCwdBroadcast` equals the root and
     // the client's `worktreeBadge` renders nothing.
     if (this.lastCwdBroadcast) {
-      fn({ type: "cwd_changed", cwd: this.lastCwdBroadcast });
+      fn({ type: "cwd_changed", cwd: this.lastCwdBroadcast, source: "resync" });
     }
     // Re-emit the current goal state for the same tail-truncation reason as
     // `mode_changed`/`cwd_changed` above: the `goal_changed` event broadcast
@@ -8280,6 +8638,36 @@ export class Session {
     );
   }
 
+  /**
+   * CC 2.1.347 — like `hasPendingUserPrompts()`, but leaves out permission
+   * asks Claude isn't waiting on (`meta.nonBlocking`: an action auto mode
+   * blocked, offered after the turn ended). Such an ask still counts for the
+   * idle reaper, and makes an otherwise idle session read "needs_input" (see
+   * `getStatus()`), but it mustn't hold up the user's next message, and a
+   * turn that message starts reads "running".
+   */
+  private hasBlockingUserPrompts(): boolean {
+    for (const p of this.pendingPermissions.values()) {
+      if (!p.meta.nonBlocking) return true;
+    }
+    return (
+      this.pendingAskQuestions.size > 0 ||
+      this.pendingPlans.size > 0 ||
+      this.pendingElicitations.size > 0
+    );
+  }
+
+  /**
+   * CC 2.1.347 — true when a new message can go straight to the SDK: no turn
+   * or subagent running and no prompt Claude is waiting on. Same as
+   * `getStatus() === "idle"` except that a non-blocking permission ask (the
+   * docked "auto mode blocked this" card) doesn't count. Used by the input
+   * route's send-vs-queue decision and by `flushQueueIfIdle`.
+   */
+  isIdleForDispatch(): boolean {
+    return !this.hasBlockingUserPrompts() && !this.turnInFlight && !this.hasActiveSubagents();
+  }
+
   // ────────────────────────── server-side message queue ──────────────────────
   //
   // Lifecycle: messages typed while the agent is mid-turn (or while an
@@ -8307,6 +8695,7 @@ export class Session {
       ...(row.fromSuggestion ? { fromSuggestion: true } : {}),
       ...(row.fromGoal ? { fromGoal: true } : {}),
       ...(row.images && row.images.length > 0 ? { hasImages: true } : {}),
+      ...(row.heldByStop ? { heldByStop: true as const } : {}),
       createdAtMs: row.createdAtMs,
     };
   }
@@ -8465,6 +8854,18 @@ export class Session {
     return this.queueCache.length;
   }
 
+  /**
+   * CC 2.1.352 parity — queued rows a drain may send (not held by a Stop).
+   * The input route's send-vs-queue decision uses this: a message typed
+   * after Stop must start the user's next turn rather than wait behind the
+   * held rows, which no drain sends until a turn succeeds — otherwise, in
+   * "wait" dispatch mode, nothing would ever start that turn.
+   */
+  async unheldQueueLength(): Promise<number> {
+    await this.loadQueueIfNeeded();
+    return this.queueCache.filter((r) => !r.heldByStop).length;
+  }
+
   /** Public read for the SSE attach echo (and any future debug surface). */
   async getQueueSnapshot(): Promise<QueuedMessageMeta[]> {
     await this.loadQueueIfNeeded();
@@ -8494,10 +8895,21 @@ export class Session {
    * CC 2.1.316 parity — "Self-hosted runner: Fixed a message sent while
    * Claude was working being answered after a Stop, once the session's
    * process had been replaced". `opts.unlessHeld` (the `start()` call only)
-   * leaves the queue intact when its head is held by a Stop (`interrupt`);
-   * every other drain behaves as before. Holds clear only on the next
-   * successful turn (`drainQueueAfterSuccess`); Send now / send-all send a
-   * held row regardless. A fresh enqueue leaves them in place.
+   * leaves the queue intact when its head is held by a Stop (`interrupt`).
+   * Holds clear only on the next successful turn (`drainQueueAfterSuccess`);
+   * Send now / send-all send a held row regardless. A fresh enqueue leaves
+   * them in place. (Since CC 2.1.352 every drain honours the hold — below.)
+   *
+   * CC 2.1.352 parity — "Fixed cloud sessions starting a turn by themselves
+   * right after you press Stop because a notification was waiting; it is now
+   * read after your next turn". The prompt-resolve drains (permission,
+   * question, elicitation, plan) didn't pass `unlessHeld`, so answering or
+   * dismissing a prompt after Stop — e.g. Dismiss on the docked "auto mode
+   * blocked this" card — sent the message the user had stopped behind and
+   * started a turn nobody asked for. Every drain now honours the hold by
+   * default; `drainQueueAfterSuccess` releases the holds first, so the queue
+   * still drains after the next successful turn. Pass `unlessHeld: false`
+   * only for a drain that should send a held head.
    */
   private async flushQueueIfIdle(opts?: { unlessHeld?: boolean }): Promise<void> {
     if (this.done) return;
@@ -8510,7 +8922,9 @@ export class Session {
     // for the rebuilt session.
     if (this.thinkingReplayRecoveryScheduled) return;
     if (this.isDraining) return;
-    if (this.getStatus() !== "idle") return;
+    // CC 2.1.347 — not `getStatus() === "idle"`: a docked non-blocking
+    // permission ask (Claude isn't waiting on it) mustn't stall the queue.
+    if (!this.isIdleForDispatch()) return;
     this.isDraining = true;
     try {
       await this.loadQueueIfNeeded();
@@ -8518,8 +8932,8 @@ export class Session {
       // Re-check status after any await — a fresh sendInput from the route
       // could have flipped us back to running between the guard above and
       // the popHead below.
-      if (this.getStatus() !== "idle") return;
-      const head = await popQueueHead(this.cwd, this.id, opts?.unlessHeld ? { unlessHeld: true } : undefined);
+      if (!this.isIdleForDispatch()) return;
+      const head = await popQueueHead(this.cwd, this.id, opts?.unlessHeld === false ? undefined : { unlessHeld: true });
       if (!head) return;
       this.queueCache = this.queueCache.filter((r) => r.uuid !== head.uuid);
       this.broadcastQueue();
@@ -8578,8 +8992,10 @@ export class Session {
    * three pending-decision maps) into a two-state answer so the StatusDot
    * stays readable.
    *
-   *   - `"running"`  → a turn is in flight, OR a permission / ask-user /
-   *                    plan-mode prompt is open and waiting for the user.
+   *   - `"needs_input"` → a permission / ask-user / plan-mode / elicitation
+   *                    prompt Claude is waiting on is open; or nothing is
+   *                    running and only a non-blocking ask (CC 2.1.347) is.
+   *   - `"running"`  → a turn (or a foreground subagent) is in flight.
    *   - `"idle"`     → in memory, last result has been received, no pending
    *                    decisions. The session is ready to accept new input.
    */
@@ -8588,9 +9004,14 @@ export class Session {
     // elicitation) is "needs_input", not "running": the agent can't progress
     // until the user answers. Checked first so it wins over `turnInFlight`,
     // which stays true while the turn is parked on the prompt.
-    if (this.hasPendingUserPrompts()) return "needs_input";
+    if (this.hasBlockingUserPrompts()) return "needs_input";
     if (this.turnInFlight) return "running";
     if (this.hasActiveSubagents()) return "running";
+    // CC 2.1.347 — a non-blocking ask (the docked "auto mode blocked this"
+    // card) only reads "needs_input" when nothing is running: Claude isn't
+    // waiting on it, so a message sent while it's up must read "running"
+    // (and broadcast a turn_status) like any other turn.
+    if (this.hasPendingUserPrompts()) return "needs_input";
     return "idle";
   }
 
@@ -8675,6 +9096,9 @@ export class Session {
 
   private async sendFreshTitle(fn: Subscriber): Promise<void> {
     try {
+      // CC 2.1.348 — snapshot before the awaits: a rename that starts or
+      // lands while we look the title up makes our answer stale.
+      const seq = this.titleSeq;
       // Local rename store wins — that's the authoritative override for
       // titles set inside Claudius (and survives across SDK weirdness).
       const local = await getSessionTitle(this.cwd, this.id).catch(() => null);
@@ -8686,10 +9110,17 @@ export class Session {
       // reload / late subscribe can no longer morph the title into the
       // last user message.
       const next = resolveSessionTitle({ local, info });
-      if (next && next !== this.title) {
+      if (seq !== this.titleSeq) {
+        // A rename moved the title while we were reading the old one — don't
+        // revert it. Just echo the current name to this subscriber.
+        if (this.title) fn({ type: "session_title", title: this.title });
+      } else if (next && next !== this.title) {
         // Title moved (e.g. TUI rename arrived after start()). Broadcast
-        // to every subscriber and persist into the index.
+        // to every subscriber and persist into the index. Bump the sequence
+        // so a slower concurrent lookup (another tab subscribing) that read
+        // an older title can't land after this one.
         this.title = next;
+        this.titleSeq += 1;
         this.broadcast({ type: "session_title", title: next });
         upsertSession({
           id: this.id,
@@ -8728,10 +9159,13 @@ export class Session {
    * paints the "worktree" badge whenever this differs from the session root
    * and self-clears when it returns to the root.
    */
-  private broadcastCwd(cwd: string): void {
-    if (!cwd || cwd === this.lastCwdBroadcast) return;
+  private broadcastCwd(cwd: string, source: "cd" | "subagent" | "worktree"): void {
+    // A real `cd` always goes out, even when the edit heuristic already
+    // reported the same folder: the client places file-link bases from `cd`
+    // events only (CC 2.1.337), so swallowing it would lose that move.
+    if (!cwd || (cwd === this.lastCwdBroadcast && source !== "cd")) return;
     this.lastCwdBroadcast = cwd;
-    this.broadcast({ type: "cwd_changed", cwd });
+    this.broadcast({ type: "cwd_changed", cwd, source });
   }
 
   private broadcast(event: ServerEvent): void {
@@ -9037,7 +9471,12 @@ export class Session {
         if (at >= prevAt) {
           this.latestUserPromptSnapshot = {
             uuid: m.uuid,
-            text,
+            // CC 2.1.334 parity — "Fixed raw <pasted_content> tags showing in
+            // prompts after forking or rewinding a session". This text is
+            // re-injected as a user bubble, so unwrap the CLI's paste tags a
+            // disk-replayed record carries. Display only: extractUserPromptText
+            // keeps them, so a re-sent prompt still marks the paste.
+            text: stripPastedContentTags(text),
             at,
           };
         }
@@ -9277,15 +9716,18 @@ export class Session {
             : null;
         if (target) {
           const wt = worktreeRootFromPath(target);
-          if (wt) this.broadcastCwd(wt);
+          if (wt) this.broadcastCwd(wt, "worktree");
         }
         continue;
       }
 
       // TodoWrite — full snapshot replacement (legacy; kept for backward compat).
       if (block.name === "TodoWrite") {
-        const raw = (block.input as { todos?: unknown } | null)?.todos;
-        if (Array.isArray(raw)) {
+        const rawTodos = (block.input as { todos?: unknown } | null)?.todos;
+        if (Array.isArray(rawTodos)) {
+          // CC 2.1.336 — drop non-object items (`todos: [null, …]`) so a
+          // malformed write can't crash `start()` on the next resume.
+          const raw = objectTodoItems(rawTodos);
           if (at >= this.latestTodosSnapshotAt) {
             this.latestTodosSnapshot = raw;
             this.latestTodosSnapshotAt = at;
@@ -9295,8 +9737,8 @@ export class Session {
             // implicitly deleted by the model and survive as overrides
             // harmlessly (the snapshot doesn't contain them, so the
             // override is moot until the model re-emits the same id).
-            for (const entry of raw as Array<Record<string, unknown>>) {
-              const id = typeof entry?.id === "string" ? entry.id : null;
+            for (const entry of raw) {
+              const id = typeof entry.id === "string" ? entry.id : null;
               if (id) this.clearManualTodoOverrideFor(id);
             }
           }
@@ -9469,10 +9911,11 @@ export class Session {
       // SDK 0.3.257 — files an auto-backgrounded MCP tool call returned by
       // reference, on the terminal task_notification only.
       resource_links?: TaskResourceLink[];
-      // SDK 0.3.273 — set only when a worker-process restart orphaned the
-      // task (always alongside status: "stopped"); absent on an ordinary
-      // completion, failure, or user-initiated stop.
-      reason?: "worker_restart";
+      // SDK 0.3.273 / 0.3.337 — set only when a resumed process closed the
+      // task (worker-restart orphan, or unfinished at resume); absent on an
+      // ordinary completion, failure, or user-initiated stop.
+      reason?: TaskEndReason;
+
       // CC 2.1.284 — the file the task's full output was written to (a
       // Monitor event's print, a background task's stdout).
       output_file?: string;
@@ -9590,6 +10033,9 @@ export class Session {
         if (msg.resource_links != null) meta.resourceLinks = msg.resource_links;
         // SDK 0.3.273 — worker-restart orphan cause, surfaced verbatim.
         if (msg.reason != null) meta.reason = msg.reason;
+        // SDK 0.3.337 — an `unfinished_at_resume` close has no preceding
+        // task_started, so the notification is the only source of the type.
+        if (msg.task_type != null && meta.taskType == null) meta.taskType = msg.task_type;
         // CC 2.1.284 — path to what this task/Monitor printed.
         if (msg.output_file != null) meta.outputFile = msg.output_file;
         this.taskMetaById.set(taskId, meta);
@@ -9687,6 +10133,11 @@ export class Session {
     let sawError = false;
     try {
       for await (const raw of this.query as AsyncIterable<SDKMessage>) {
+        // CC 2.1.332 — "Added a notice in VS Code and Desktop's Code tab when
+        // a resumed session's earlier messages weren't loaded". This session
+        // already shows that line above the history (`resumeGap`), so drop
+        // the engine's copy instead of showing it twice.
+        if (this.resumeGap && isEngineResumeGapNotice(raw)) continue;
         // CC 2.1.323 — mark results of calls the user denied as
         // `user-rejected` (the engine stamps a host deny `permission-rule`).
         const message = stampUserRejectedToolResults(raw, this.userRejectedToolUseIds);
@@ -9898,19 +10349,19 @@ export class Session {
                 rateLimits: rl
                   ? {
                       fiveHour: rl.five_hour
-                        ? { utilization: rl.five_hour.utilization, resetsAt: rl.five_hour.resets_at }
+                        ? { utilization: rl.five_hour.utilization, ...preciseField(rl.five_hour), resetsAt: rl.five_hour.resets_at }
                         : rl.five_hour,
                       sevenDay: rl.seven_day
-                        ? { utilization: rl.seven_day.utilization, resetsAt: rl.seven_day.resets_at }
+                        ? { utilization: rl.seven_day.utilization, ...preciseField(rl.seven_day), resetsAt: rl.seven_day.resets_at }
                         : rl.seven_day,
                       sevenDayOauthApps: rl.seven_day_oauth_apps
-                        ? { utilization: rl.seven_day_oauth_apps.utilization, resetsAt: rl.seven_day_oauth_apps.resets_at }
+                        ? { utilization: rl.seven_day_oauth_apps.utilization, ...preciseField(rl.seven_day_oauth_apps), resetsAt: rl.seven_day_oauth_apps.resets_at }
                         : rl.seven_day_oauth_apps,
                       sevenDayOpus: rl.seven_day_opus
-                        ? { utilization: rl.seven_day_opus.utilization, resetsAt: rl.seven_day_opus.resets_at }
+                        ? { utilization: rl.seven_day_opus.utilization, ...preciseField(rl.seven_day_opus), resetsAt: rl.seven_day_opus.resets_at }
                         : rl.seven_day_opus,
                       sevenDaySonnet: rl.seven_day_sonnet
-                        ? { utilization: rl.seven_day_sonnet.utilization, resetsAt: rl.seven_day_sonnet.resets_at }
+                        ? { utilization: rl.seven_day_sonnet.utilization, ...preciseField(rl.seven_day_sonnet), resetsAt: rl.seven_day_sonnet.resets_at }
                         : rl.seven_day_sonnet,
                     }
                   : null,
@@ -9921,6 +10372,7 @@ export class Session {
                       modelScoped: rl.model_scoped.map((ms) => ({
                         displayName: ms.display_name,
                         utilization: ms.utilization,
+                        ...preciseField(ms),
                         resetsAt: ms.resets_at,
                       })),
                     }

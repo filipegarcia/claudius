@@ -54,6 +54,8 @@ await page.request.put(`${baseURL}/api/sessions/open-tabs`, {
 });
 ```
 
+The chat itself calls `/api/sessions/open-tabs?workspaceId=<id>` (scoped to the page's workspace), so a stub must use `page.route("**/api/sessions/open-tabs*", …)`: without the trailing `*` the glob doesn't match the query string and the stub silently never fires. The unscoped reset above falls back to the active workspace, which is the same one in a single-workspace spec.
+
 Don't assume the box is fresh. Don't leave it dirty either — clean up persisted state at the end if the test creates anything that the next run shouldn't see.
 
 ## Don't

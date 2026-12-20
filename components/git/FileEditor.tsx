@@ -5,6 +5,7 @@ import { AlertTriangle, Loader2, RotateCcw, Save } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { BinaryFilePlaceholder, saveButtonTitle } from "@/components/files/BinaryFilePlaceholder";
 import { isLetterKey } from "@/lib/client/key-match";
+import { parseUnifiedDiff } from "@/lib/shared/unified-diff";
 
 type FilePayload = {
   relPath: string;
@@ -84,49 +85,19 @@ const MINIMAP_WIDTH_PX = 14;
 
 /**
  * Extract the 1-based line numbers in the new file that the unified diff
- * marks as additions. Walks each hunk header to anchor `rightLine`, then
- * advances on `+` and ` ` lines (skipping `-` lines, which aren't in the
- * new file).
+ * marks as additions (the `newLine` of every `add` row from the shared
+ * hunk-aware parser).
  *
  * Untracked files come through as "every line is added" because the diff
  * is `/dev/null → file` and every body line starts with `+`.
  */
 export function addedLineNumbers(diff: string): Set<number> {
   const out = new Set<number>();
-  if (!diff) return out;
-  let rightLine = 0;
-  for (const raw of diff.split("\n")) {
-    // Skip git's metadata preamble — these never affect line numbering.
-    if (
-      raw.startsWith("diff --git ") ||
-      raw.startsWith("index ") ||
-      raw.startsWith("--- ") ||
-      raw.startsWith("+++ ") ||
-      raw.startsWith("new file") ||
-      raw.startsWith("deleted file") ||
-      raw.startsWith("rename ") ||
-      raw.startsWith("similarity ") ||
-      raw.startsWith("Binary files ")
-    ) {
-      continue;
-    }
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      rightLine = Number(hunk[1]);
-      continue;
-    }
-    if (raw.startsWith("+")) {
-      out.add(rightLine);
-      rightLine++;
-      continue;
-    }
-    if (raw.startsWith(" ")) {
-      rightLine++;
-      continue;
-    }
-    // `-` lines: they were in the old file, not the new — don't advance
-    // rightLine, don't record. The `\ No newline at end of file` marker
-    // also lands here and is correctly ignored.
+  // CC 2.1.335 parity — hunk-aware parse (lib/shared/unified-diff.ts): an
+  // added `++ x` line (printed `+++ x`) is content, not a file header, and a
+  // `""` blank context line still advances the new-file line number.
+  for (const row of parseUnifiedDiff(diff)) {
+    if (row.kind === "add") out.add(row.newLine);
   }
   return out;
 }
@@ -136,42 +107,14 @@ export function addedLineNumbers(diff: string): Set<number> {
  * that the diff marks as deletions. Used by the side-by-side view to
  * paint red stripes on the left ("here's what used to be there").
  *
- * `+` lines are skipped (they aren't in the old file); `-` and ` ` lines
- * advance `leftLine`; only `-` lines are recorded.
+ * Only `del` rows are recorded, keyed by their old-file line number.
  */
 export function removedLineNumbers(diff: string): Set<number> {
   const out = new Set<number>();
-  if (!diff) return out;
-  let leftLine = 0;
-  for (const raw of diff.split("\n")) {
-    if (
-      raw.startsWith("diff --git ") ||
-      raw.startsWith("index ") ||
-      raw.startsWith("--- ") ||
-      raw.startsWith("+++ ") ||
-      raw.startsWith("new file") ||
-      raw.startsWith("deleted file") ||
-      raw.startsWith("rename ") ||
-      raw.startsWith("similarity ") ||
-      raw.startsWith("Binary files ")
-    ) {
-      continue;
-    }
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      leftLine = Number(hunk[1]);
-      continue;
-    }
-    if (raw.startsWith("-")) {
-      out.add(leftLine);
-      leftLine++;
-      continue;
-    }
-    if (raw.startsWith(" ")) {
-      leftLine++;
-      continue;
-    }
-    // `+` lines: in the new file, not the old — skip.
+  // CC 2.1.335 parity — a removed `-- comment` (printed `--- comment`) is a
+  // deletion, not a file header; see lib/shared/unified-diff.ts.
+  for (const row of parseUnifiedDiff(diff)) {
+    if (row.kind === "del") out.add(row.oldLine);
   }
   return out;
 }
@@ -182,8 +125,8 @@ export function removedLineNumbers(diff: string): Set<number> {
  * horizontally aligned across hunks (otherwise a 100-line addition makes
  * the panels visibly drift past the hunk's end).
  *
- * Strategy: walk the diff, collecting `(leftLine, rightLine)` anchors at
- * every ` ` context line. Outside hunks we treat lines as trivially
+ * Strategy: walk the diff, collecting `(oldLine, newLine)` anchors at
+ * every context line. Outside hunks we treat lines as trivially
  * synced (same on both sides) — we synthesize end-of-file anchors using
  * the supplied total line counts so the binary search at the end of the
  * file has a sensible upper bound.
@@ -205,29 +148,10 @@ export function buildLineMap(
   // cap at (oldLineCount, newLineCount) so binary search lookups outside
   // hunked regions resolve to clean linear interpolation.
   const anchors: Array<[number, number]> = [[1, 1]];
-  let leftLine = 0;
-  let rightLine = 0;
-  for (const raw of diff.split("\n")) {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      leftLine = Number(hunk[1]);
-      rightLine = Number(hunk[2]);
-      continue;
-    }
-    if (raw.startsWith(" ")) {
-      anchors.push([leftLine, rightLine]);
-      leftLine++;
-      rightLine++;
-      continue;
-    }
-    if (raw.startsWith("+")) {
-      rightLine++;
-      continue;
-    }
-    if (raw.startsWith("-")) {
-      leftLine++;
-      continue;
-    }
+  // CC 2.1.335 parity — `""` blank context lines (suppressBlankEmpty) are
+  // anchors too; the shared parser reports them as `context` rows.
+  for (const row of parseUnifiedDiff(diff)) {
+    if (row.kind === "context") anchors.push([row.oldLine, row.newLine]);
   }
   anchors.push([Math.max(1, oldLineCount), Math.max(1, newLineCount)]);
 
@@ -273,51 +197,31 @@ export function buildLineMap(
  */
 export function removedByNewLine(diff: string): Map<number, string[]> {
   const out = new Map<number, string[]>();
-  if (!diff) return out;
-  let rightLine = 0;
   // Buffer the `-` lines of the current hunk so we can attach them to
   // every `+` line we encounter inside it.
   let currentRemoved: string[] = [];
-  for (const raw of diff.split("\n")) {
-    if (
-      raw.startsWith("diff --git ") ||
-      raw.startsWith("index ") ||
-      raw.startsWith("--- ") ||
-      raw.startsWith("+++ ") ||
-      raw.startsWith("new file") ||
-      raw.startsWith("deleted file") ||
-      raw.startsWith("rename ") ||
-      raw.startsWith("similarity ") ||
-      raw.startsWith("Binary files ")
-    ) {
-      continue;
-    }
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      rightLine = Number(hunk[1]);
-      currentRemoved = [];
-      continue;
-    }
-    if (raw.startsWith("-")) {
-      currentRemoved.push(raw.slice(1));
-      continue;
-    }
-    if (raw.startsWith("+")) {
-      if (currentRemoved.length > 0) {
-        // Share the SAME array reference across + lines — cheap and
-        // semantically correct (they all reflect the same hunk's removals).
-        out.set(rightLine, currentRemoved);
-      }
-      rightLine++;
-      continue;
-    }
-    if (raw.startsWith(" ")) {
-      // Context flushes the buffer — subsequent + lines belong to a
-      // different replacement clump within the same hunk and shouldn't
-      // claim the now-stale removed text.
-      currentRemoved = [];
-      rightLine++;
-      continue;
+  for (const row of parseUnifiedDiff(diff)) {
+    switch (row.kind) {
+      case "hunk":
+        currentRemoved = [];
+        break;
+      case "del":
+        currentRemoved.push(row.text);
+        break;
+      case "add":
+        if (currentRemoved.length > 0) {
+          // Share the SAME array reference across + lines — cheap and
+          // semantically correct (they all reflect the same hunk's removals).
+          out.set(row.newLine, currentRemoved);
+        }
+        break;
+      case "context":
+        // Context (including a `""` blank line under suppressBlankEmpty)
+        // flushes the buffer — subsequent + lines belong to a different
+        // replacement clump within the same hunk and shouldn't claim the
+        // now-stale removed text.
+        currentRemoved = [];
+        break;
     }
   }
   return out;

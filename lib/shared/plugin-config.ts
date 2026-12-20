@@ -105,6 +105,35 @@ export function currentOptionValue(
 }
 
 /**
+ * CC 2.1.334 parity — "Fixed saving a plugin's options turning an untouched
+ * list option into one string". An `array` (list) option is edited as one
+ * comma-separated text field. These two helpers are its round trip:
+ * `formatArrayOption` renders the current value (stored list or manifest
+ * default) as `"a, b"`, and `parseArrayOptionInput` turns the edited text back
+ * into a `string[]`. The form compares the field against
+ * `formatArrayOption(current)` on blur so an untouched field never writes.
+ *
+ * Anything that isn't a string array (unset, or a plain string left behind by
+ * the old bug) renders as `""`.
+ */
+export function formatArrayOption(v: unknown): string {
+  return Array.isArray(v) && v.every((x) => typeof x === "string") ? v.join(", ") : "";
+}
+
+/**
+ * Split comma-separated input into a list: trim each item and drop empty ones.
+ * Returns `undefined` when nothing is left, so clearing the field clears the
+ * option (back to the manifest default) rather than saving `[]`.
+ */
+export function parseArrayOptionInput(s: string): string[] | undefined {
+  const items = s
+    .split(",")
+    .map((x) => x.trim())
+    .filter((x) => x !== "");
+  return items.length > 0 ? items : undefined;
+}
+
+/**
  * Set (or, with `value === undefined`, clear) one option for a plugin,
  * preserving every other plugin entry, this plugin's `mcpServers` sub-key and
  * any other fields, and pruning emptied containers. Returns the next
@@ -127,4 +156,54 @@ export function setPluginOption(
   if (Object.keys(entry).length > 0) base[pluginId] = entry;
   else delete base[pluginId];
   return Object.keys(base).length > 0 ? base : undefined;
+}
+
+/**
+ * CC 2.1.336 — "Improved `/plugin` to stop offering Configure options for
+ * plugin options whose one choice is already the default, unless the plugin
+ * has command hooks".
+ *
+ * An enum option with exactly one choice that is also its default can only be
+ * set to the value it already has, so the form offered a no-op select. It is
+ * still offered when the plugin has command hooks: a hook script can read the
+ * saved option from settings, so writing it explicitly can matter there.
+ */
+export function isOfferableOption(
+  option: PluginConfigOption,
+  ctx: { hasCommandHooks: boolean; values?: Record<string, PluginOptionValue> },
+): boolean {
+  if (ctx.hasCommandHooks) return true;
+  if (option.type !== "enum" || option.options?.length !== 1) return true;
+  if (option.default !== option.options[0]) return true;
+  // A value already saved that isn't the default (say, a choice an older
+  // version offered) keeps the option, so it can still be reset here.
+  const saved = ctx.values && Object.hasOwn(ctx.values, option.name) ? ctx.values[option.name] : undefined;
+  return saved !== undefined && saved !== option.default;
+}
+
+/** The options the Plugins page form should offer (see `isOfferableOption`). */
+export function offerableOptions(
+  options: readonly PluginConfigOption[] | undefined,
+  hasCommandHooks: boolean | undefined,
+  values?: Record<string, PluginOptionValue>,
+): PluginConfigOption[] {
+  return (options ?? []).filter((o) =>
+    isOfferableOption(o, { hasCommandHooks: hasCommandHooks === true, values }),
+  );
+}
+
+const HOOK_WALK_MAX_DEPTH = 6;
+
+/**
+ * Whether a hooks config holds at least one `type: "command"` hook. Accepts the
+ * `hooks.json` file shape (`{ hooks: { Event: [{ matcher, hooks: [...] }] } }`)
+ * as well as an inline manifest `hooks` object, by walking the tree for a hook
+ * entry. Depth-capped; anything malformed reads as "no command hooks".
+ */
+export function hooksHaveCommand(config: unknown, depth = 0): boolean {
+  if (depth > HOOK_WALK_MAX_DEPTH || config === null || typeof config !== "object") return false;
+  if (Array.isArray(config)) return config.some((c) => hooksHaveCommand(c, depth + 1));
+  const o = config as Record<string, unknown>;
+  if (o.type === "command" && typeof o.command === "string") return true;
+  return Object.values(o).some((v) => hooksHaveCommand(v, depth + 1));
 }

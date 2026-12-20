@@ -28,9 +28,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   }
   // CC 2.1.314: answer with the mode actually in use (coercions included),
   // and 409 + the engine's reason when it refused the switch.
-  const result = await session.setPermissionMode(body.mode as PermissionMode);
+  // CC 2.1.352 — a pick from the mode selector (see `resumePermissionMode`).
+  const result = await session.setPermissionMode(body.mode as PermissionMode, { userPicked: true });
   if (result.refused) {
     return NextResponse.json({ ok: false, mode: result.mode, refused: result.refused }, { status: 409 });
+  }
+  // SDK 0.3.332: the engine took the switch but landed in another mode.
+  if (result.substituted) {
+    return NextResponse.json({ ok: true, mode: result.mode, substituted: result.substituted });
   }
   return NextResponse.json({ ok: true, mode: result.mode });
 }

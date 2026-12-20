@@ -15,6 +15,7 @@
  * absolute path). Specs `test.skip` themselves when it's unset so a bare
  * `playwright test` with no artifact is a no-op, not a failure.
  */
+import type { ChildProcess } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +24,26 @@ import {
   type ElectronApplication,
   type Page,
 } from "@playwright/test";
+
+/**
+ * Time-budget multiplier for the packaged smokes: 2 when the x64 app runs on
+ * an Apple-silicon host, so every launch goes through Rosetta (the release
+ * pipeline's `macos-x64-smoke` job), and 1 everywhere else.
+ *
+ * Under Rosetta a cold boot on a slow runner outran the native budget
+ * (v0.3.337.2). Attempt 1 spent its whole 120 s inside `electron.launch`
+ * and never finished attaching to Chromium's DevTools socket. The retry
+ * launched in 37 s, waited 69 s for the main window, and was cut off by the
+ * 150 s test timeout while the titlebar was still rendering: slow, not hung.
+ * Passing x64 tests already take 2.1–2.5 min each against that 150 s cap.
+ * A crash still fails fast; this only stops a slow boot reading as a hang.
+ */
+export const PACKAGED_SLOWDOWN =
+  process.platform === "darwin" &&
+  process.arch === "arm64" &&
+  process.env.CLAUDIUS_PACKAGED_ARCH === "x64"
+    ? 2
+    : 1;
 
 export type LaunchedPackaged = {
   app: ElectronApplication;
@@ -41,6 +62,13 @@ export type LaunchedPackaged = {
    * a known navigation, etc.).
    */
   readLogs: () => string;
+  /**
+   * Resolves when the Electron child emits `close`: it has exited AND every
+   * stdio pipe Playwright gave it is at EOF. Playwright's `app.close()` and
+   * its worker teardown both wait for this event, so `teardownPackaged` waits
+   * on it too, not on the exit code or on `app.close()` settling.
+   */
+  processClosed: Promise<void>;
 };
 
 /**
@@ -72,8 +100,9 @@ export async function launchPackaged(
     // launch path rather than papering over it.
     args: [`--user-data-dir=${userData}`],
     // Packaged cold start = require("next") inside the asar + app.prepare()
-    // + first SSR. Generous ceiling so a slow runner doesn't read as a hang.
-    timeout: 120_000,
+    // + first SSR. Generous ceiling so a slow runner doesn't read as a hang
+    // (doubled under Rosetta — see PACKAGED_SLOWDOWN).
+    timeout: 120_000 * PACKAGED_SLOWDOWN,
     env: {
       ...process.env,
       HOME: home,
@@ -101,8 +130,11 @@ export async function launchPackaged(
   const child = app.process();
   child.stdout?.on("data", (d: Buffer | string) => buf.push(d.toString()));
   child.stderr?.on("data", (d: Buffer | string) => buf.push(d.toString()));
+  const processClosed = new Promise<void>((resolve) =>
+    child.once("close", () => resolve()),
+  );
 
-  return { app, readLogs: () => buf.join("") };
+  return { app, readLogs: () => buf.join(""), processClosed };
 }
 
 /**
@@ -120,7 +152,7 @@ export async function launchPackaged(
  */
 export async function waitForMainWindow(
   app: ElectronApplication,
-  timeoutMs = 90_000,
+  timeoutMs = 90_000 * PACKAGED_SLOWDOWN,
 ): Promise<Page> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -145,6 +177,43 @@ export async function waitForMainWindow(
 }
 
 /**
+ * Fetch `/api/heartbeat` from the main window, the way the renderer reaches
+ * the embedded server (through the https/h2 loopback proxy, whose self-signed
+ * certificate only the app trusts, so the test process can't call it itself).
+ *
+ * Retried when a navigation destroys the page mid-call. A fresh profile's
+ * first page is still routing (`/` redirects to `/welcome`), and on a slow
+ * runner that redirect lands as a full page load: "Execution context was
+ * destroyed, most likely because of a navigation". That failed the Linux
+ * AppImage smoke for v0.3.327.1 and v0.3.332.0 though the server was up.
+ * Depending on timing, the same navigation instead aborts the request in
+ * flight ("Failed to fetch"), so that is retried too; a server that is really
+ * down still fails, with that error, at the deadline. Other errors (crash,
+ * closed window) fail straight away, and a non-OK answer is returned as is.
+ */
+export async function fetchHeartbeat(
+  page: Page,
+  timeoutMs = 30_000,
+): Promise<{ ok: boolean; status: number }> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      await page.waitForLoadState("domcontentloaded");
+      return await page.evaluate(async () => {
+        const res = await fetch("/api/heartbeat");
+        return { ok: res.ok, status: res.status };
+      });
+    } catch (err) {
+      const navigated = /Execution context was destroyed|Cannot find context with specified id|Failed to fetch/.test(
+        String(err),
+      );
+      if (!navigated || Date.now() > deadline) throw err;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+}
+
+/**
  * How long `app.close()` gets before the packaged process is SIGKILLed. An
  * unbounded `close()` once hung until the 150 s test timeout fired inside
  * `afterEach`. The test had already passed its assertions, but Playwright
@@ -152,29 +221,112 @@ export async function waitForMainWindow(
  */
 const CLOSE_TIMEOUT_MS = 20_000;
 
+/** How long a killed app gets to release its stdio before we cut it loose. */
+const REAP_TIMEOUT_MS = 10_000;
+
+/** How long `close` gets to follow once our ends of the pipes are destroyed. */
+const SETTLE_TIMEOUT_MS = 1_000;
+
+/** True if `promise` resolves within `ms`, false if the time runs out first. */
+async function resolvesWithin(
+  promise: Promise<unknown>,
+  ms: number,
+): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const resolved = await Promise.race([
+    promise.then(() => true),
+    new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), ms);
+    }),
+  ]);
+  clearTimeout(timer);
+  return resolved;
+}
+
+/**
+ * SIGKILL the packaged app's whole process group, not just its main pid.
+ *
+ * Playwright spawns Electron `detached`, so Electron leads its own process
+ * group, and gives it five fds, four of them pipes (stdin is ignored). On
+ * Linux, fds 3 and 4 leak into the children the main process spawns,
+ * including the embedded `next-server` (electron/server.ts spawns it without
+ * `detached`, so it shares the group). Killing only the main pid orphaned
+ * `next-server`, which kept Playwright's pipes open. Playwright never saw the
+ * process `close` and waited for it in worker teardown until the 150 s
+ * timeout. That failed the Linux AppImage smoke for v0.3.332.0 and
+ * v0.3.332.2, though every test had passed. `proc.kill()` also sets
+ * `proc.killed`, which makes Playwright skip its own group kill, so it
+ * couldn't clean up after us either.
+ *
+ * The group can still be killed after the main pid has exited, as long as
+ * any member is alive.
+ */
+function killProcessGroup(proc: ChildProcess): void {
+  if (process.platform !== "win32" && proc.pid) {
+    try {
+      process.kill(-proc.pid, "SIGKILL");
+      return;
+    } catch {
+      // ESRCH: no live process has that group id. Either everything is gone
+      // or the main pid doesn't lead its own group. EPERM: refused. Either
+      // way, fall back to the pid. On a child that already exited,
+      // proc.kill() is a no-op and leaves `proc.killed` unset.
+    }
+  }
+  proc.kill("SIGKILL");
+}
+
+/**
+ * Wait for `close` after the kill. If a descendant outside the group still
+ * holds a pipe, destroy our ends so `close` fires anyway: Playwright waits
+ * for that event before it lets the worker exit. Node counts one close per
+ * piped fd, so all of `proc.stdio` must go, not just stdout and stderr.
+ */
+async function reap(
+  launched: LaunchedPackaged,
+  proc: ChildProcess,
+): Promise<void> {
+  if (await resolvesWithin(launched.processClosed, REAP_TIMEOUT_MS)) return;
+  console.warn(
+    `[electron-packaged] pid ${proc.pid} stdio still open ${REAP_TIMEOUT_MS}ms after SIGKILL — destroying the pipes`,
+  );
+  for (const stream of proc.stdio) stream?.destroy();
+  // `close` also needs the exit, so it can still be missing here if the
+  // SIGKILL didn't take. Say so, or the worker-teardown timeout that follows
+  // has no explanation in the log.
+  if (await resolvesWithin(launched.processClosed, SETTLE_TIMEOUT_MS)) return;
+  console.warn(
+    `[electron-packaged] pid ${proc.pid} still not closed after its pipes were destroyed ` +
+      `(exitCode=${proc.exitCode}, signalCode=${proc.signalCode}) — Playwright's worker teardown will wait on it`,
+  );
+}
+
 export async function teardownPackaged(
   launched: LaunchedPackaged,
 ): Promise<void> {
   const proc = launched.app.process();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const closed = await Promise.race([
-    // close() throws if the process already exited (crash / killed window);
-    // either way there's nothing left to wait for.
-    launched.app.close().then(
-      () => true,
-      () => true,
-    ),
-    new Promise<false>((resolve) => {
-      timer = setTimeout(() => resolve(false), CLOSE_TIMEOUT_MS);
-    }),
-  ]);
-  clearTimeout(timer);
-  if (!closed && proc.exitCode === null && proc.signalCode === null) {
-    // Loud on purpose: a packaged app that won't quit is worth knowing about,
-    // but it isn't what these launch smokes assert, so it mustn't fail them.
-    console.warn(
-      `[electron-packaged] app.close() still pending after ${CLOSE_TIMEOUT_MS}ms — SIGKILLing pid ${proc.pid}`,
-    );
-    proc.kill("SIGKILL");
-  }
+  // Wait for `close` itself, not for close() to settle. close() can return
+  // while the pipes are still held: Playwright's client turns a dropped
+  // connection ("Target closed") into a normal return. And the exit code
+  // isn't enough: the main pid can exit while an orphaned `next-server` keeps
+  // Playwright's pipes open, which hangs worker teardown just the same.
+  launched.app.close().catch(() => {
+    // Throws if the process already exited; `processClosed` covers that.
+  });
+  if (await resolvesWithin(launched.processClosed, CLOSE_TIMEOUT_MS)) return;
+
+  // Loud on purpose: a packaged app that won't quit is worth knowing about,
+  // but it isn't what these launch smokes assert, so it mustn't fail them.
+  // The log tail is there to show what the app was doing when it wouldn't
+  // quit.
+  const exited = proc.exitCode !== null || proc.signalCode !== null;
+  const state = exited
+    ? `pid ${proc.pid} exited (${proc.signalCode ?? `code ${proc.exitCode}`}) but its stdio is still open, most likely held by an orphaned child,`
+    : `pid ${proc.pid} still running`;
+  console.warn(
+    `[electron-packaged] ${state} ${CLOSE_TIMEOUT_MS}ms after app.close() — SIGKILLing process group ${proc.pid}\n` +
+      `--- captured stdio (last 2048 chars) ---\n${launched.readLogs().slice(-2048)}`,
+  );
+  killProcessGroup(proc);
+  await reap(launched, proc);
 }

@@ -7,11 +7,13 @@ import { useStreamDisconnected } from "@/lib/client/stream-status-context";
 import { useAutoContinueAtUsageLimit } from "@/lib/client/useAutoContinueAtUsageLimit";
 import { AssistantMessage } from "./AssistantMessage";
 import { UserMessage } from "./UserMessage";
+import { MessageRowErrorBoundary } from "./MessageRowErrorBoundary";
 import { AskUserQuestionPrompt } from "./AskUserQuestionPrompt";
 import type { AskAnswer, AskUserQuestionEvent } from "@/lib/shared/events";
 import { SystemPill, type SystemPillLevers } from "./SystemPill";
 import { SpinnerTip } from "./SpinnerTip";
 import type { Tip } from "@/lib/shared/tips";
+import { pickSpinnerVerb, type SpinnerVerbs } from "@/lib/shared/spinner-verbs";
 import { SplashScreen } from "./SplashScreen";
 import { transcriptPlaceholder } from "@/lib/shared/transcript-placeholder";
 import { isRealUserDisplayMessage } from "@/lib/client/sdk-message-filters";
@@ -27,9 +29,19 @@ import {
 } from "@/lib/shared/verbose";
 import { useWorkspaces } from "@/lib/client/useWorkspaces";
 import { FileLinkProvider, type FileLinkBase } from "@/lib/client/file-link-context";
+import { linkCwdByMessage, type CwdMarker } from "@/lib/client/link-cwd";
+
+const NO_CWD_MARKERS: CwdMarker[] = [];
 
 type Props = {
   messages: DisplayMessage[];
+  /**
+   * Claude's own folder moves (`session.cwdMarkers`). Each message's relative
+   * file paths resolve against the folder Claude was in when it arrived (CC
+   * 2.1.337 — clicking a path after Claude changed folder opened the wrong
+   * file or none).
+   */
+  cwdMarkers?: CwdMarker[];
   systemEntries: SystemEntry[];
   pending: boolean;
   onRewind?: (uuid: string) => void;
@@ -77,6 +89,11 @@ type Props = {
    * defaults.
    */
   tips?: Tip[];
+  /**
+   * CC 2.1.332 — the `spinnerVerbs` setting (`session.spinnerVerbs`): the
+   * working row shows one of these verbs instead of "Claude is working…".
+   */
+  spinnerVerbs?: SpinnerVerbs | null;
   /**
    * Live retry state (`session.apiRetry`) — when set, the working-row
    * {@link SpinnerTip} shows the retry attempt/reason instead of rotating
@@ -138,6 +155,7 @@ type Props = {
 
 export function MessageList({
   messages,
+  cwdMarkers = NO_CWD_MARKERS,
   systemEntries,
   pending,
   onRewind,
@@ -155,6 +173,7 @@ export function MessageList({
   onPickExample,
   onRunCommand,
   tips,
+  spinnerVerbs,
   apiRetry,
   suggestedUuids,
   goalUuids,
@@ -219,6 +238,18 @@ export function MessageList({
     if (!ws) return null;
     return { workspaceId: ws.id, cwd: ws.rootPath };
   }, [workspaceItems, activeWorkspaceId]);
+  // CC 2.1.337 — the folder each message's links resolve against, and one
+  // stable context value per folder so rows don't re-render needlessly.
+  const linkCwds = useMemo(
+    () => linkCwdByMessage(messages.map((m) => m.uuid), cwdMarkers),
+    [messages, cwdMarkers],
+  );
+  const fileLinkByCwd = useMemo(() => {
+    const byCwd = new Map<string, FileLinkBase>();
+    if (!fileLink) return byCwd;
+    for (const c of cwdMarkers) byCwd.set(c.cwd, { ...fileLink, agentCwd: c.cwd });
+    return byCwd;
+  }, [fileLink, cwdMarkers]);
 
   // CC 2.1.234 — whether the usage-limit panel should say "Continuing
   // automatically at HH:MM". Read once here (shared by every rate-limit bubble)
@@ -670,7 +701,10 @@ export function MessageList({
                   // still pin cleanly, long ones expose their own scrollbar
                   // and let assistant content below remain reachable.
                   const isPinnedUser = m.uuid === lastUserUuid;
+                  const rowCwd = linkCwds.get(m.uuid) ?? null;
+                  const rowFileLink = (rowCwd !== null ? fileLinkByCwd.get(rowCwd) : undefined) ?? fileLink;
                   return (
+                    <FileLinkProvider key={m.uuid} value={rowFileLink}>
                     <div
                       key={m.uuid}
                       data-message-uuid={m.uuid}
@@ -687,36 +721,43 @@ export function MessageList({
                           "sticky top-0 z-10 -mx-2 max-h-[20vh] overflow-y-auto scroll-thin border-b border-[var(--border)] bg-[var(--background)]/90 px-2 py-2 shadow-[0_2px_4px_rgba(0,0,0,0.04)] backdrop-blur sm:-mx-4 sm:px-4",
                       )}
                     >
-                      {m.role === "user" ? (
-                        <UserMessage
-                          message={m}
-                          onRewind={onRewind}
-                          // onRewind receives the forkable (record) uuid —
-                          // CC 2.1.295, see lib/shared/forkable-uuid.ts.
-                          rewinding={rewindingUuid != null && rewindingUuid === forkableUuid(m.uuid)}
-                          sessionId={sessionId}
-                          onJumpTo={() => jumpToMessageTop(m.uuid)}
-                          suggested={!!suggestedUuids?.has(m.uuid)}
-                          fromGoal={!!goalUuids?.has(m.uuid)}
-                          verbose={verbose}
-                        />
-                      ) : (
-                        <AssistantMessage
-                          message={m}
-                          tasks={tasks}
-                          subagentMessages={subagentMessages}
-                          pendingAskToolUseId={pendingAskToolUseId}
-                          onReopenAsk={onReopenAsk}
-                          verbose={verbose}
-                          toolProgress={toolProgress}
-                          autoContinueAtUsageLimit={autoContinueAtUsageLimit}
-                          onCancelAutoContinue={onCancelAutoContinue}
-                        />
-                      )}
+                      {/* CC 2.1.334 parity — a row that throws while
+                          rendering shows a placeholder instead of taking
+                          the whole app down to global-error. */}
+                      <MessageRowErrorBoundary message={m}>
+                        {m.role === "user" ? (
+                          <UserMessage
+                            message={m}
+                            onRewind={onRewind}
+                            // onRewind receives the forkable (record) uuid —
+                            // CC 2.1.295, see lib/shared/forkable-uuid.ts.
+                            rewinding={rewindingUuid != null && rewindingUuid === forkableUuid(m.uuid)}
+                            sessionId={sessionId}
+                            onJumpTo={() => jumpToMessageTop(m.uuid)}
+                            suggested={!!suggestedUuids?.has(m.uuid)}
+                            fromGoal={!!goalUuids?.has(m.uuid)}
+                            verbose={verbose}
+                          />
+                        ) : (
+                          <AssistantMessage
+                            message={m}
+                            tasks={tasks}
+                            subagentMessages={subagentMessages}
+                            pendingAskToolUseId={pendingAskToolUseId}
+                            onReopenAsk={onReopenAsk}
+                            verbose={verbose}
+                            toolProgress={toolProgress}
+                            autoContinueAtUsageLimit={autoContinueAtUsageLimit}
+                            onCancelAutoContinue={onCancelAutoContinue}
+                            sessionBusy={pending}
+                          />
+                        )}
+                      </MessageRowErrorBoundary>
                       {(grouped.get(m.uuid) ?? []).map((e) => (
                         <SystemPill key={e.uuid} entry={e} levers={systemPillLevers} />
                       ))}
                     </div>
+                    </FileLinkProvider>
                   );
                 })}
                 {/* Suppress the "Claude is working…" spinner while a question
@@ -725,13 +766,13 @@ export function MessageList({
                     showing the spinner is misleading and, worse, splits the
                     AskUserQuestion tool-call row from the inline form below it. */}
                 {isLastTurn && pending && !pendingAsk && (
-                  <WorkingRow onRunCommand={onRunCommand} tips={tips} apiRetry={apiRetry} />
+                  <WorkingRow onRunCommand={onRunCommand} tips={tips} spinnerVerbs={spinnerVerbs} apiRetry={apiRetry} />
                 )}
               </section>
             );
           })}
           {turns.length === 0 && pending && !pendingAsk && (
-            <WorkingRow onRunCommand={onRunCommand} tips={tips} apiRetry={apiRetry} />
+            <WorkingRow onRunCommand={onRunCommand} tips={tips} spinnerVerbs={spinnerVerbs} apiRetry={apiRetry} />
           )}
           {/* Live question, embedded in the transcript flow so the reader can
               see everything the model said before answering. The agent is
@@ -797,15 +838,22 @@ export function MessageList({
 function WorkingRow({
   onRunCommand,
   tips,
+  spinnerVerbs,
   apiRetry,
 }: {
   onRunCommand?: (command: string) => void;
   tips?: Tip[];
+  spinnerVerbs?: SpinnerVerbs | null;
   apiRetry?: ApiRetryState | null;
 }) {
   // CC 2.1.302 — while the session stream is reconnecting, nothing from the
   // turn can arrive; don't spin "Claude is working…" as if it were.
   const disconnected = useStreamDisconnected();
+  // CC 2.1.332 — "[VSCode] Fixed `spinnerVerbs` from Claude Code user and
+  // managed settings being ignored". One roll per working row (per turn);
+  // cosmetic, so Math.random(). Without the setting the line is unchanged.
+  const [verbRoll] = useState(() => Math.random());
+  const verb = pickSpinnerVerb(spinnerVerbs, verbRoll);
   return (
     <div className="flex flex-col gap-1 text-xs text-[var(--muted)]">
       <div className="flex items-center gap-2" data-testid={disconnected ? "working-row-disconnected" : undefined}>
@@ -815,7 +863,13 @@ function WorkingRow({
           <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
         )}
         <span className="font-medium text-[var(--foreground)]/80">
-          {disconnected ? "Disconnected — reconnecting…" : "Claude is working…"}
+          {disconnected ? (
+            "Disconnected — reconnecting…"
+          ) : verb ? (
+            <span data-testid="spinner-verb">{verb}…</span>
+          ) : (
+            "Claude is working…"
+          )}
         </span>
       </div>
       <SpinnerTip onRunCommand={onRunCommand} tips={tips} apiRetry={apiRetry} />

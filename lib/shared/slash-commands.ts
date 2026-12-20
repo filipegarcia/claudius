@@ -235,7 +235,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // ── Info / meta ──────────────────────────────────────────────────────
   { id: "help", name: "help", description: "Show all slash commands and shortcuts.", category: "info", handler: "native" },
   { id: "status", name: "status", description: "Show session/account/connectivity status.", category: "info", handler: "native" },
-  { id: "release-notes", name: "release-notes", description: "Open the changelog.", category: "info", handler: "native" },
+  // CC 2.1.345 — `/release-notes` was renamed `/changelog` (what's new since
+  // your last update, searchable); the old name still works as an alias. The
+  // id stays `release-notes` so ChatSurface's `runNative` case still matches.
+  { id: "release-notes", name: "changelog", aliases: ["release-notes"], description: "What's new since your last update; searchable.", category: "info", handler: "native" },
   { id: "feedback", name: "feedback", aliases: ["bug"], description: "Submit feedback via GitHub Issues.", category: "info", handler: "native" },
   { id: "insights", name: "insights", description: "Generate report on session patterns.", category: "info", handler: "sdk" },
   { id: "team-onboarding", name: "team-onboarding", description: "Generate team onboarding guide.", category: "info", handler: "sdk" },
@@ -249,7 +252,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // new "Prompt audit" section (`app/doctor/page.tsx`) instead of just the
   // top of the page. See `ChatSurface.tsx`'s `case "doctor":`.
   { id: "doctor", name: "doctor", aliases: ["checkup"], description: "Full setup checkup — diagnose and fix installation/auth/git/permissions issues.", category: "info", handler: "native", argsHint: "[prompt-audit]" },
-  { id: "powerup", name: "powerup", description: "Open the Release notes (Claudius's feature-tour surface).", category: "info", handler: "native" },
+  { id: "powerup", name: "powerup", description: "Open the Changelog (Claudius's feature-tour surface).", category: "info", handler: "native" },
   { id: "add-dir", name: "add-dir", description: "Add a working directory to this session.", category: "info", handler: "native", argsHint: "<path>" },
   { id: "worktrees", name: "worktrees", aliases: ["worktree"], description: "Open a chat session in a git worktree.", category: "session", handler: "native" },
   { id: "files", name: "files", description: "Browse files in the active workspace.", category: "session", handler: "native" },
@@ -264,12 +267,25 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // `/loop <prompt>`, and the bare autonomous `/loop` default. Routing it to
   // the Schedule page (as `/schedule` still does) dropped the arguments.
   { id: "loop", name: "loop", description: "Run a prompt or slash command on an interval, or self-paced.", category: "skill", handler: "sdk", argsHint: "[interval] [prompt]" },
-  { id: "schedule", name: "schedule", aliases: ["routines"], description: "Manage scheduled routines.", category: "skill", handler: "native" },
-  { id: "simplify", name: "simplify", description: "Review files, find issues, apply fixes.", category: "skill", handler: "sdk", argsHint: "[focus]" },
+  // CC 2.1.332 — the engine stopped calling these "routines" (`/routines`
+  // still works). Claudius's `/schedule` opens its own Schedule page, whose
+  // durable jobs run locally, so it says "scheduled jobs", not "cloud".
+  { id: "schedule", name: "schedule", aliases: ["routines"], description: "Manage scheduled jobs.", category: "skill", handler: "native" },
+  // CC 2.1.328 — `/code-review` now reports only bugs and CLAUDE.md
+  // violations; `/simplify` owns reuse, simplification and efficiency
+  // cleanups. The old copy ("Review files, find issues, apply fixes.") read
+  // as the bug hunt it no longer is.
+  { id: "simplify", name: "simplify", description: "Clean up changed code: reuse, simplification, efficiency (no bug hunt; use /code-review).", category: "skill", handler: "sdk", argsHint: "[focus]" },
   // CC 2.1.223 — `/review` is now an alias of `/code-review`: it reviews the
   // current branch (or a PR number), takes a severity level, and `ultra` runs
   // the multi-agent cloud review. Old copy ("Review a pull request") was stale.
-  { id: "review", name: "review", aliases: ["code-review"], description: "Review the current branch or a PR (alias of /code-review).", category: "skill", handler: "sdk", argsHint: "[level] [PR] | ultra" },
+  // CC 2.1.352 — `--stack` reviews a branch and the branches it is stacked on
+  // in one run (findings grouped by branch; with `--comment` each finding
+  // goes to its own branch's PR). This row claims the `code-review` alias, so
+  // the engine's own argument hint never reaches the picker: keep the hint a
+  // short placeholder like the other rows, and name the new flags in the
+  // description.
+  { id: "review", name: "review", aliases: ["code-review"], description: "Review the current branch, a PR, or a branch stack with --stack, for bugs and CLAUDE.md violations; --comment posts the findings to each PR (alias of /code-review).", category: "skill", handler: "sdk", argsHint: "[level] [target | --stack] [flags] | ultra" },
   { id: "security-review", name: "security-review", description: "Security review of pending changes.", category: "skill", handler: "sdk" },
   // `ultraplan` was removed upstream in Claude Code 2.1.222 — the bundled SDK
   // no longer registers the skill, so surfacing `/ultraplan` here would forward
@@ -298,6 +314,46 @@ export function findSlashCommand(nameOrAlias: string): SlashCommand | undefined 
   return ALIAS_INDEX.get(nameOrAlias);
 }
 
+/** Registry primary names, and the alias-only names (never a primary name). */
+const REGISTRY_PRIMARY_NAMES: ReadonlySet<string> = new Set(SLASH_COMMANDS.map((c) => c.name));
+const REGISTRY_ALIASES: ReadonlySet<string> = new Set(
+  SLASH_COMMANDS.flatMap((c) => c.aliases ?? []).filter((a) => !REGISTRY_PRIMARY_NAMES.has(a)),
+);
+
+/** Whether the SDK rows named `name` include an unmarked one and no marked one. */
+function onlyUnmarkedRowsNamed(name: string, sdkCommands: readonly SdkSlashCommandInfo[]): boolean {
+  let hasUnmarked = false;
+  for (const c of sdkCommands) {
+    if (c?.name !== name) continue;
+    if (c.builtin === true) return false;
+    hasUnmarked = true;
+  }
+  return hasUnmarked;
+}
+
+/**
+ * CC 2.1.346 (FIX) — "Fixed typing /review or /new running a built-in command
+ * instead of your own command of that name". Per the SDK's `SlashCommand`
+ * contract, "a typed alias runs a command that has it as its name, when one
+ * exists" — so when the user defines `/new`, typing `/new` runs their command,
+ * not the built-in `/clear` that `new` aliases.
+ *
+ * True when `head` is one of the registry's ALIASES (`new`, `reset`, `bug`, …)
+ * — not any registry entry's primary name — and the SDK lists an unmarked
+ * (non-`builtin`) row with exactly that name and no marked row of it (an older
+ * Claude Code listing a name twice runs the marked row). Primary-name
+ * collisions are deliberately excluded: bundled skills are unmarked too, so a
+ * skill sharing a primary name (`schedule`, `review`) must not steal
+ * Claudius's handler — that case stays with {@link userCommandShadowsBuiltin}.
+ */
+export function userCommandOwnsAlias(
+  head: string,
+  sdkCommands: readonly SdkSlashCommandInfo[] | undefined,
+): boolean {
+  if (!sdkCommands || !REGISTRY_ALIASES.has(head)) return false;
+  return onlyUnmarkedRowsNamed(head, sdkCommands);
+}
+
 /**
  * CC 2.1.246 (FIX) — whether a `/`-prefixed head actually looks like a slash
  * command name, as opposed to `/`-prefixed prose the user means to send to the
@@ -308,10 +364,64 @@ export function findSlashCommand(nameOrAlias: string): SlashCommand | undefined 
  * instead of rejecting it with "Unknown command". A command-shaped-but-unknown
  * head (`/lkjasdf`) still passes here and is handled as a typo by the caller.
  */
-const SLASH_COMMAND_HEAD = /^[a-zA-Z0-9][a-zA-Z0-9:_-]*$/;
+//
+// CC 2.1.352 — "Fixed the `/` menu closing when typing a command or skill name
+// with accented, Japanese, Chinese, Korean or Cyrillic letters". A skill or
+// command named `/обзор`, `/レビュー` or `/café` is still an identifier:
+// letters and digits in any script (plus combining marks, for NFD-stored
+// names). It used to fail this ASCII-only check, so it was sent to the model
+// as prose instead of run. Paths and flags (`/usr/bin`, `/--x`) still fail.
+const SLASH_COMMAND_HEAD = /^[\p{L}\p{N}][\p{L}\p{N}\p{M}:_-]*$/u;
+
+/**
+ * CC 2.1.352 — the form the slash picker compares names and queries in:
+ * NFC-composed, then lowercased. A name read off disk may be NFD (APFS keeps
+ * `é` as `e` + U+0301, Hangul and kana as jamo / base + dakuten) while the
+ * typed query is NFC, and only the query used to be lowercased, so `/Обзор`
+ * or an NFD `/café` matched nothing and the menu closed. Same folding as the
+ * CC 2.1.346 file picker (`lib/server/fs-list.ts`).
+ */
+export function foldSlashText(s: string): string {
+  return s.normalize("NFC").toLowerCase();
+}
+
+/**
+ * CC 2.1.352 — the SDK-listed command name a typed head refers to when the
+ * two differ only in Unicode composition (an NFD-stored `café` typed as NFC).
+ * Case-sensitive, like the exact membership check dispatch tries first.
+ * Returns the listed spelling, or undefined.
+ */
+export function findListedSlashCommand(listed: readonly string[], head: string): string | undefined {
+  const want = head.normalize("NFC");
+  return listed.find((n) => n.normalize("NFC") === want);
+}
 
 export function isSlashCommandHead(head: string): boolean {
   return SLASH_COMMAND_HEAD.test(head);
+}
+
+/**
+ * CC 2.1.336 — "Fixed typed `/mcp__server__prompt` commands going out as plain
+ * text in headless sessions while the server was still connecting".
+ *
+ * Claudius checks a typed command against the session's command list before
+ * the engine sees it, and an MCP server's prompts join that list only once the
+ * server has connected. While it is still connecting, `/mcp__srv__prompt` was
+ * refused as "Unknown command" and the text was lost, so the engine never got
+ * the chance to wait for the server. An MCP prompt head is forwarded as a slash
+ * command even when it is not listed yet; the engine waits for the server or
+ * reports an unknown prompt inline.
+ *
+ * Shape: `mcp__<server>__<prompt>`, both parts non-empty. Plain string checks,
+ * no pattern built from input.
+ */
+const MCP_PROMPT_PREFIX = "mcp__";
+
+export function isMcpPromptHead(head: string): boolean {
+  if (!head.startsWith(MCP_PROMPT_PREFIX) || !SLASH_COMMAND_HEAD.test(head)) return false;
+  const rest = head.slice(MCP_PROMPT_PREFIX.length);
+  const sep = rest.indexOf("__");
+  return sep > 0 && sep + 2 < rest.length;
 }
 
 /**
@@ -339,8 +449,10 @@ export function slashTokenBeforeCaret(before: string): string | null {
  */
 export function descriptionWordPrefixScore(filter: string, description: string): number {
   if (!filter) return 0;
-  const f = filter.toLowerCase();
-  for (const word of description.toLowerCase().split(/[^a-z0-9]+/)) {
+  const f = foldSlashText(filter);
+  // CC 2.1.352 — split on non-letters in any script, not `[^a-z0-9]`, which
+  // turned every accented, Cyrillic or CJK word into a separator.
+  for (const word of foldSlashText(description).split(/[^\p{L}\p{N}\p{M}]+/u)) {
     if (word && word.startsWith(f)) return 10;
   }
   return 0;
@@ -440,7 +552,9 @@ export type SdkSlashCommandInfo = {
  * The curated registry stays the source of truth for commands it defines —
  * notably the `handler` field (native vs. sdk vs. external) that decides
  * whether the web app intercepts a command or forwards it — so a command
- * present in both keeps its registry entry.
+ * present in both keeps its registry entry. Exception (CC 2.1.346): a registry
+ * ALIAS the user has defined as their own command (see
+ * {@link userCommandOwnsAlias}) is surfaced as the user's row instead.
  */
 export function mergeSuggestions(
   sdkSlashCommands: string[] | undefined,
@@ -451,9 +565,19 @@ export function mergeSuggestions(
   const claimed = new Set<string>();
 
   for (const cmd of SLASH_COMMANDS) {
-    out.push({ ...cmd, source: "registry" });
+    // CC 2.1.346 — an alias the user owns (their own `/new`) no longer belongs
+    // to the registry entry: drop it from the row (so `/new` doesn't also rank
+    // `/clear` in the picker) and leave the name unclaimed so the user's row
+    // is surfaced below.
+    const aliases = (cmd.aliases ?? []).filter((a) => !userCommandOwnsAlias(a, richCommands));
+    const entry: SlashSuggestion = { ...cmd, source: "registry" };
+    if (cmd.aliases && aliases.length !== cmd.aliases.length) {
+      if (aliases.length > 0) entry.aliases = aliases;
+      else delete entry.aliases;
+    }
+    out.push(entry);
     claimed.add(cmd.name);
-    for (const a of cmd.aliases ?? []) claimed.add(a);
+    for (const a of aliases) claimed.add(a);
   }
 
   const skillSet = new Set(sdkSkills ?? []);
@@ -539,8 +663,11 @@ export function mergeSuggestions(
  */
 export function fuzzySlashMatchIndices(filter: string, name: string): number[] | null {
   if (!filter) return null;
-  const hay = Array.from(name.toLowerCase());
-  const needle = Array.from(filter.toLowerCase());
+  // CC 2.1.352 — fold both sides (NFC + lowercase). The indices count code
+  // points of the folded name; callers render `name.normalize("NFC")`, which
+  // lines up except where lowercasing changes the code-point count (`İ`).
+  const hay = Array.from(foldSlashText(name));
+  const needle = Array.from(foldSlashText(filter));
   // Contiguous substring match — code-point-wise, so a run only counts if
   // every code point lines up (mirrors fuzzyScore's `hay.indexOf(needle)`
   // fast path, but can't reuse it: indexOf works in UTF-16 units).
@@ -571,15 +698,18 @@ export function isConfidentSlashMatch(
   filter: string,
 ): boolean {
   if (!filter) return false;
-  if (cmd.name.startsWith(filter)) return true;
+  // CC 2.1.352 — compare folded (NFC + lowercase), like the picker's filter.
+  filter = foldSlashText(filter);
+  const name = foldSlashText(cmd.name);
+  if (name.startsWith(filter)) return true;
   // CC 2.1.265 — a plugin/namespaced command (`plugin:skill`) is also a
   // confident match by its bare name (the part after the last ':'), so typing
   // the skill name without the plugin prefix still gets Enter-to-run.
-  if (cmd.name.includes(":")) {
-    const bare = cmd.name.slice(cmd.name.lastIndexOf(":") + 1);
+  if (name.includes(":")) {
+    const bare = name.slice(name.lastIndexOf(":") + 1);
     if (bare.startsWith(filter)) return true;
   }
-  return (cmd.aliases ?? []).some((a) => a.startsWith(filter));
+  return (cmd.aliases ?? []).some((a) => foldSlashText(a).startsWith(filter));
 }
 
 /**

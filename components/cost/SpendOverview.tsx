@@ -12,6 +12,7 @@ import {
   type OverviewAccount,
   type OverviewProject,
 } from "@/lib/shared/cost-overview";
+import { trailingDays } from "@/lib/shared/trailing-days";
 
 /**
  * Account page: spend across every project and every account on this
@@ -44,20 +45,6 @@ function fmtAxisUsd(n: number): string {
   return n < 10 ? `$${n.toFixed(n < 1 ? 2 : 1)}` : `$${Math.round(n)}`;
 }
 
-function localDayKey(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-/** The trailing `n` calendar days ending today (DST-safe: steps dates, not ms). */
-function trailingDays(todayMs: number, n: number): string[] {
-  const out: string[] = [];
-  for (let i = n - 1; i >= 0; i--) {
-    const d = new Date(todayMs);
-    d.setHours(12, 0, 0, 0);
-    d.setDate(d.getDate() - i);
-    out.push(localDayKey(d));
-  }
-  return out;
-}
 function fmtDay(date: string): string {
   const [y, m, d] = date.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString(undefined, {
@@ -526,6 +513,11 @@ function ProjectLabel({ project }: { project: OverviewProject }) {
   return (
     <Link
       href={`/${project.workspaceId}/cost`}
+      // No prefetch: every project here is a different workspace, and the
+      // proxy syncs the shared active-workspace cookie on prefetch requests
+      // too, so prefetching these rows moved the cookie to whichever
+      // workspace was listed last.
+      prefetch={false}
       className="block truncate hover:underline"
       title={`${project.cwd ?? project.label} — open its Cost page`}
     >

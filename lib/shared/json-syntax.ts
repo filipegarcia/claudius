@@ -62,13 +62,55 @@ export function tokenizeJsonPretty(pretty: string): JsonToken[] {
   return tokens;
 }
 
-/** Pretty-print + tokenize a value in one step. Falls back to `String(value)` if it isn't JSON-serializable. */
-export function tokenizeJsonValue(value: unknown): JsonToken[] {
-  let pretty: string;
-  try {
-    pretty = JSON.stringify(value, null, 2) ?? String(value);
-  } catch {
-    pretty = String(value);
+/**
+ * Past this nesting depth or compact size, pretty-printing is skipped.
+ *
+ * CC 2.1.334 parity — "Fixed a freeze when opening the transcript after tool
+ * output with very deeply nested JSON". `JSON.stringify(v, null, 2)` indents
+ * every level, so output grows with depth²: 6 KB of `[[[…]]]` 3,000 deep
+ * pretty-prints to megabytes, which the tokenizer and React then walk on the
+ * main thread. Deep or huge values render compact (one line, still valid
+ * JSON) instead.
+ */
+export const PRETTY_JSON_MAX_DEPTH = 64;
+export const PRETTY_JSON_MAX_CHARS = 200_000;
+
+/** Max `{`/`[` nesting of a compact JSON string, skipping string contents. Linear. */
+function jsonDepth(compact: string): number {
+  let depth = 0;
+  let max = 0;
+  let inString = false;
+  for (let i = 0; i < compact.length; i++) {
+    const c = compact.charCodeAt(i);
+    if (inString) {
+      if (c === 92 /* backslash */) i++;
+      else if (c === 34 /* " */) inString = false;
+    } else if (c === 34) inString = true;
+    else if (c === 123 /* { */ || c === 91 /* [ */) {
+      if (++depth > max) max = depth;
+    } else if (c === 125 /* } */ || c === 93 /* ] */) depth--;
   }
-  return tokenizeJsonPretty(pretty);
+  return max;
+}
+
+/**
+ * `JSON.stringify(value, null, 2)`, except deep (> 64 levels) or huge values
+ * come back compact. Falls back to `String(value)` if it isn't serializable
+ * (including a nesting deep enough to overflow `JSON.stringify` itself).
+ */
+export function safePrettyJson(value: unknown): string {
+  let compact: string | undefined;
+  try {
+    compact = JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+  if (compact === undefined) return String(value);
+  if (compact.length > PRETTY_JSON_MAX_CHARS || jsonDepth(compact) > PRETTY_JSON_MAX_DEPTH) return compact;
+  return JSON.stringify(value, null, 2);
+}
+
+/** Pretty-print + tokenize a value in one step (see `safePrettyJson`). */
+export function tokenizeJsonValue(value: unknown): JsonToken[] {
+  return tokenizeJsonPretty(safePrettyJson(value));
 }

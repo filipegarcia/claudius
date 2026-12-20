@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";
+import type { ContextWarningReading } from "@/lib/shared/context-warning-reading";
 
 /**
  * Per-browser pref controlling when the context-window warning banner
@@ -9,14 +10,15 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
  * action) once usage crosses this threshold — the same way the CLI nudges
  * you to `/compact` before auto-compaction kicks in.
  *
- * Stored as a 0–100 percentage of the context window. The gating predicate
- * is simply:
+ * Stored as a 0–100 percentage. The gating predicate is simply:
  *
- *   percentage >= threshold  → show the banner
+ *   reading.nudgePct >= threshold  → show the banner
  *
- * Unlike the rate-limit utilization (a 0–1 fraction), the context watcher
- * already reports `percentage` in 0–100 units (see `useContextWatcher`), so
- * the comparison is direct — no multiply at the gate.
+ * CC 2.1.334 — `nudgePct` measures toward the auto-compact threshold when
+ * auto-compact is on, and toward the context window when it's off (see
+ * `contextWarningReading` in lib/shared/context-warning-reading.ts). With
+ * auto now compacting near 400K on 1M models, measuring against the window
+ * meant the nudge never came before auto-compact did.
  *
  * Mirrors the same `useSyncExternalStore` + localStorage pattern as
  * `useRateLimitWarning` / `useTheme` so the value stays in sync across tabs
@@ -35,9 +37,9 @@ export type ContextWarningPct = number; // 0..100, integer
 /** Preset options surfaced in the settings UI. */
 export const CONTEXT_WARNING_PRESETS: { value: number; label: string; description: string }[] = [
   { value: 75, label: "Early", description: "Heads-up with plenty of headroom left." },
-  { value: 80, label: "Comfortable", description: "Warn once the window is mostly full." },
+  { value: 80, label: "Comfortable", description: "Warn once most of the room before auto-compact is used." },
   { value: 90, label: "Recommended", description: "Nudge to compact before auto-compaction kicks in." },
-  { value: 95, label: "Last call", description: "Only when the window is nearly exhausted." },
+  { value: 95, label: "Last call", description: "Only when auto-compact (or a full window) is moments away." },
   {
     value: 100,
     label: "Never",
@@ -97,23 +99,27 @@ export function useContextWarningPct() {
  * banner should be shown given the user's current threshold.
  *
  * Kept here (alongside the storage hook) so callers don't re-derive the
- * rule from a raw number — one place to change the policy. A threshold of
+ * rule from raw numbers — one place to change the policy. A threshold of
  * 100 means "never nudge me early" (the UI presents 100 as the "Never"
- * preset) — but that preference only silences the *soft* approaching-full
- * nudge. Once the conversation has actually exceeded the context window
- * (percentage > 100), the SDK is no longer just close to the limit, it's
+ * preset) — but that preference only silences the *soft* nudge, which reads
+ * `nudgePct`. Once the conversation has actually exceeded the context window
+ * (`windowPct` > 100), the SDK is no longer just close to the limit, it's
  * over it — turns can start failing until a compact happens — so that state
  * always surfaces regardless of the user's threshold pick (mirrors the CLI's
  * unconditional "/context exceeds context window" warning, CC 2.1.216).
+ * Being past the auto-compact threshold (`nudgePct` > 100) is not that: it
+ * only means auto-compact is about to run.
  */
 export function shouldShowContextWarning(
-  percentage: number | null | undefined,
+  reading: Pick<ContextWarningReading, "nudgePct" | "windowPct"> | null | undefined,
   thresholdPct: number,
 ): boolean {
-  if (typeof percentage !== "number" || !Number.isFinite(percentage)) return false;
-  if (percentage > 100) return true;
+  if (!reading) return false;
+  const { nudgePct, windowPct } = reading;
+  if (Number.isFinite(windowPct) && windowPct > 100) return true;
+  if (!Number.isFinite(nudgePct)) return false;
   if (thresholdPct >= 100) return false;
-  return percentage >= thresholdPct;
+  return nudgePct >= thresholdPct;
 }
 
 /**

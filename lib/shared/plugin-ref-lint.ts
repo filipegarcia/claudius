@@ -221,3 +221,108 @@ export function lintMarketplaceName(name: string, source?: unknown): PluginLintW
   }
   return null;
 }
+
+/** The official marketplace's GitHub source, named by the Anthropic-URL hint. */
+export const OFFICIAL_MARKETPLACE_REPO = "anthropics/claude-plugins-official";
+
+/**
+ * Anthropic *website* hosts — the apex domains plus their well-known website
+ * subdomains. Deliberately an explicit list, not a `*.claude.ai` wildcard:
+ * Anthropic also serves files from other subdomains (e.g. `downloads.claude.ai`,
+ * `api.anthropic.com`), and one of those could legitimately host a raw
+ * `marketplace.json`, so we only refuse hosts that are clearly web pages.
+ */
+const ANTHROPIC_WEB_APEXES = ["claude.com", "claude.ai", "anthropic.com"] as const;
+const ANTHROPIC_WEB_SUBDOMAINS: ReadonlySet<string> = new Set([
+  "www",
+  "docs",
+  "code",
+  "support",
+  "help",
+]);
+
+/**
+ * CC 2.1.346 — "Fixed the error for adding an Anthropic web address as a
+ * plugin marketplace, which now names the official marketplace to add
+ * instead". Classifies a URL marketplace source:
+ *
+ * - `"website"` — an Anthropic website page (claude.com, claude.ai,
+ *   anthropic.com, or their www./docs./code./support./help. subdomains),
+ *   e.g. `https://claude.com/plugins`. It serves HTML, never a catalog.
+ * - `"official-repo"` — the official marketplace's GitHub *HTML* pages: the
+ *   repo root (`https://github.com/anthropics/claude-plugins-official[.git][/]`)
+ *   and its `/tree/…` / `/blob/…` views (unless `?raw=true`). Those serve
+ *   HTML, not a `marketplace.json`.
+ * - `null` — anything else, including raw catalog URLs such as
+ *   `https://raw.githubusercontent.com/anthropics/claude-plugins-official/…`,
+ *   `https://github.com/anthropics/claude-plugins-official/raw/…`, or a
+ *   `/blob/…?raw=true` link (GitHub redirects those to the raw file).
+ *
+ * Parsed with `URL` (not a regex) so `https://claude.com@evil.example/` is
+ * judged by its real host and look-alikes (`notclaude.com`,
+ * `claude.com.evil.io`) don't match.
+ */
+export function anthropicWebUrlKind(url: string): "website" | "official-repo" | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  for (const apex of ANTHROPIC_WEB_APEXES) {
+    if (host === apex) return "website";
+    if (host.endsWith(`.${apex}`)) {
+      const sub = host.slice(0, -(apex.length + 1));
+      if (ANTHROPIC_WEB_SUBDOMAINS.has(sub)) return "website";
+    }
+  }
+  if (host === "github.com" || host === "www.github.com") {
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    const [owner, repo, view] = segments;
+    if (
+      owner?.toLowerCase() === "anthropics" &&
+      repo?.toLowerCase().replace(/\.git$/, "") === "claude-plugins-official"
+    ) {
+      // Only the repo's HTML pages are refused: the root and `/tree/…` or
+      // `/blob/…` views. `/raw/…` and `?raw=true` redirect to the raw file,
+      // so they are working marketplace.json URLs.
+      if (segments.length === 2) return "official-repo";
+      const v = view.toLowerCase();
+      if ((v === "tree" || v === "blob") && parsed.searchParams.get("raw") !== "true") {
+        return "official-repo";
+      }
+    }
+  }
+  return null;
+}
+
+/** True when `url` is an Anthropic web address (see {@link anthropicWebUrlKind}). */
+export function isAnthropicWebUrl(url: string): boolean {
+  return anthropicWebUrlKind(url) !== null;
+}
+
+/**
+ * CC 2.1.346 — lints a URL marketplace source typed into the add form (and
+ * re-checked by `validateAddSource` on the server). Mirrors the engine's
+ * "<url> is an Anthropic website, so it can't be used as a plugin
+ * marketplace. To add the official marketplace, use …" refusal, naming the
+ * GitHub source to add instead.
+ */
+export function lintMarketplaceUrl(url: string): PluginLintWarning | null {
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  const kind = anthropicWebUrlKind(trimmed);
+  if (kind === "website") {
+    return {
+      message: `${trimmed} is an Anthropic website, so it can't be used as a plugin marketplace. To add the official marketplace, use the GitHub source ${OFFICIAL_MARKETPLACE_REPO}.`,
+    };
+  }
+  if (kind === "official-repo") {
+    return {
+      message: `${trimmed} is the official marketplace's GitHub page, not a marketplace.json URL. To add the official marketplace, use the GitHub source ${OFFICIAL_MARKETPLACE_REPO}.`,
+    };
+  }
+  return null;
+}

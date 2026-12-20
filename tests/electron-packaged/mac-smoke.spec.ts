@@ -33,7 +33,9 @@ import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 import {
+  fetchHeartbeat,
   launchPackaged,
+  PACKAGED_SLOWDOWN,
   teardownPackaged,
   waitForMainWindow,
   type LaunchedPackaged,
@@ -62,7 +64,8 @@ test.skip(
 );
 
 // Cold start = require("next") inside the asar + app.prepare() + first SSR.
-test.describe.configure({ timeout: 150_000 });
+// Doubled for the x64 app under Rosetta: see PACKAGED_SLOWDOWN.
+test.describe.configure({ timeout: 150_000 * PACKAGED_SLOWDOWN });
 
 let launched: LaunchedPackaged;
 
@@ -87,19 +90,15 @@ test("packaged macOS app launches and renders the chat shell", async () => {
   // loaded (better-sqlite3 dlopen succeeded with the right arch) →
   // renderer hydrated.
   await expect(page.locator('[data-testid="titlebar"]')).toBeVisible({
-    timeout: 60_000,
+    timeout: 60_000 * PACKAGED_SLOWDOWN,
   });
 });
 
 test("embedded server answers /api/heartbeat", async () => {
   const page = await waitForMainWindow(launched.app);
-  await page.waitForLoadState("domcontentloaded");
-  // Fetch from the renderer's own loopback origin so we don't have to know
-  // the embedded server's randomly-assigned port.
-  const result = await page.evaluate(async () => {
-    const res = await fetch("/api/heartbeat");
-    return { ok: res.ok, status: res.status };
-  });
+  // Retries if the window's first-boot routing reloads the page mid-call:
+  // see fetchHeartbeat.
+  const result = await fetchHeartbeat(page);
   expect(result.ok, `heartbeat returned ${result.status}`).toBe(true);
 });
 
@@ -111,7 +110,7 @@ test("main process emits no fatal markers to stdout/stderr", async () => {
   const page = await waitForMainWindow(launched.app);
   await page.waitForLoadState("domcontentloaded");
   await expect(page.locator('[data-testid="titlebar"]')).toBeVisible({
-    timeout: 60_000,
+    timeout: 60_000 * PACKAGED_SLOWDOWN,
   });
   // Give Next a beat to finish its post-render flushes — stdio is line-
   // buffered, so a fatal printed during the last SSR can lag the visible
@@ -180,7 +179,7 @@ test("renderer console emits no error-level messages during boot", async () => {
   const page = await waitForMainWindow(launched.app);
   await page.waitForLoadState("domcontentloaded");
   await expect(page.locator('[data-testid="titlebar"]')).toBeVisible({
-    timeout: 60_000,
+    timeout: 60_000 * PACKAGED_SLOWDOWN,
   });
   // Same settling delay as the stdio test — async rejections + microtask
   // errors can land a frame or two after first paint.

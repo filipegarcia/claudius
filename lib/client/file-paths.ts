@@ -80,12 +80,43 @@ export function normalizeLocalPath(raw: string): string {
   return p;
 }
 
+const DRIVE_HEAD_RE = /^[A-Za-z]:$/;
+
+/**
+ * Join a relative path onto an absolute base and fold `.`/`..` segments,
+ * posix-style (a drive base like `C:/repo` keeps its `C:` head). Null when
+ * `..` would climb above the filesystem root.
+ */
+function joinAbsolute(base: string, rel: string): string | null {
+  const absolute = base.startsWith("/");
+  const out: string[] = [];
+  for (const seg of `${base}/${rel}`.split("/")) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") {
+      // Never pop a drive head (`C:`).
+      if (out.length === 0 || (out.length === 1 && !absolute && DRIVE_HEAD_RE.test(out[0]))) return null;
+      out.pop();
+      continue;
+    }
+    out.push(seg);
+  }
+  return absolute ? `/${out.join("/")}` : out.join("/");
+}
+
+
 /**
  * Resolve `raw` to a workspace-root-relative path (forward-slash), or null
  * when it isn't a file inside the workspace. `cwd` is the workspace root
  * (absolute path).
+ *
+ * CC 2.1.337 parity — "Fixed clicking a file path in a reply showing 'File
+ * could not be read' after Claude had changed folder". `baseDir` is Claude's
+ * current folder (`session.agentCwd`). When it differs from the root, a
+ * relative `raw` is resolved against it first (so `index.ts` after a
+ * `cd packages/web` opens `packages/web/index.ts`, and `../shared/x.ts` works),
+ * then kept only if it still lands inside the workspace.
  */
-export function toWorkspaceRelative(raw: string, cwd: string): string | null {
+export function toWorkspaceRelative(raw: string, cwd: string, baseDir?: string | null): string | null {
   if (!raw || typeof raw !== "string") return null;
   let p = normalizeLocalPath(raw);
   if (!p) return null;
@@ -106,6 +137,13 @@ export function toWorkspaceRelative(raw: string, cwd: string): string | null {
     p = p.slice(root.length + 1);
   } else {
     p = p.replace(/^\.\/+/, ""); // drop a leading ./
+    const base = baseDir ? stripTrailingSlash(normalizeLocalPath(baseDir)) : "";
+    const isAbsBase = base.startsWith("/") || DRIVE_PATH_RE.test(base);
+    const sameAsRoot = DRIVE_PATH_RE.test(base) ? base.toLowerCase() === root.toLowerCase() : base === root;
+    if (root && base && isAbsBase && !sameAsRoot) {
+      const abs = joinAbsolute(base, p);
+      return abs === null ? null : toWorkspaceRelative(abs, cwd);
+    }
   }
   p = stripTrailingSlash(p);
   if (!p || p.startsWith("/")) return null;
@@ -118,9 +156,59 @@ const FILE_EXT_RE =
 
 const PATH_PUNCT_RE = /[()<>{}[\]|*?"'`$!,;\s]/;
 
-/** Drop a trailing `:line` / `:line:col` suffix (e.g. `src/app.ts:42`). */
+/** A path with the line/column a reference named (both 1-based). */
+export type PathWithLine = { path: string; line?: number; col?: number };
+
+/** Largest line/column number a link may carry — anything above is noise. */
+export const MAX_LINE = 10_000_000;
+
+/** A positive integer in 1..MAX_LINE from a digit string, else undefined. */
+function boundedPositive(digits: string | undefined): number | undefined {
+  if (!digits || !/^\d{1,8}$/.test(digits)) return undefined;
+  const n = Number(digits);
+  return n >= 1 && n <= MAX_LINE ? n : undefined;
+}
+
+/**
+ * Trailing location suffix: `:N` / `:N:C` / `:N-M` (compiler style) or `#LN` /
+ * `#LNCM` / `#LN-LM` (GitHub style). `$`-anchored, so a drive letter's `C:`
+ * is never read as one.
+ */
+const LINE_SUFFIX_RE = /(?::(\d+)(?::(\d+)|-\d+)?|#L(\d+)(?:C(\d+))?(?:-L?\d+(?:C\d+)?)?)$/;
+
+/**
+ * CC 2.1.335 parity — "click a file path in a reply or tool row to see the
+ * file beside the chat, at the line named". Split a reference into its path
+ * and the line/column it names: `src/a.ts:42`, `src/a.ts:42:7`,
+ * `src/a.ts#L42`, `src/a.ts#L42C7`, `src/a.ts#L10-L20` (→ line 10). The
+ * suffix is always dropped from `path`; `line`/`col` are set only when they
+ * are integers in 1..{@link MAX_LINE} (`:0` or a 12-digit number yields the
+ * bare path with no line).
+ */
+export function parseLineSuffix(s: string): PathWithLine {
+  const m = LINE_SUFFIX_RE.exec(s);
+  if (!m || m.index === 0) return { path: s };
+  const path = s.slice(0, m.index);
+  const line = boundedPositive(m[1] ?? m[3]);
+  if (line === undefined) return { path };
+  const col = boundedPositive(m[2] ?? m[4]);
+  return col === undefined ? { path, line } : { path, line, col };
+}
+
+/**
+ * Drop a trailing `:line` / `:line:col` suffix (e.g. `src/app.ts:42`), or a
+ * GitHub-style `#L42` / `#L42C7` / `#L10-L20` (CC 2.1.335).
+ */
 export function stripLineSuffix(s: string): string {
-  return s.replace(/:\d+(?::\d+)?$/, "");
+  return parseLineSuffix(s).path;
+}
+
+/**
+ * CC 2.1.335 — the `?line=` value of a Files URL as a 1-based line number,
+ * or undefined when it's absent or not an integer in 1..{@link MAX_LINE}.
+ */
+export function parseLineParam(raw: string | null | undefined): number | undefined {
+  return boundedPositive(raw?.trim());
 }
 
 /**
@@ -141,9 +229,65 @@ export function looksLikeFilePath(s: string): boolean {
   return FILE_EXT_RE.test(t);
 }
 
-/** Build the in-app Files browser URL for a workspace-relative path. */
-export function filesHref(workspaceId: string, relPath: string): string {
-  return `/${workspaceId}/files?path=${encodeURIComponent(relPath)}`;
+/** Any URL scheme (`mailto:`, `https:`, `vscode:`, `data:` …), not only `scheme://`. */
+const ANY_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+
+/**
+ * CC 2.1.332 — "[VSCode] Fixed most links to files without an extension, to
+ * folders, and with a line and column doing nothing".
+ *
+ * The workspace path a markdown link's href points at, or null when the href
+ * isn't a workspace path. Unlike {@link looksLikeFilePath} (which decides
+ * whether bare inline code is a path, so it needs a file extension), a link
+ * is an explicit reference: any relative href without a scheme, query or
+ * fragment counts — `Makefile`, `src/lib/`, `./LICENSE:3`. Whether it names
+ * a file or a folder is left to the Files view. The `:line[:col]` suffix is
+ * dropped, percent-escapes are decoded (`my%20notes` → `my notes`), and
+ * `file://` / `C:\…` refs resolve as before. Paths outside the workspace,
+ * `..` escapes, `~` and `@scope` stay unlinked (null).
+ */
+export function linkHrefWorkspacePath(href: string, cwd: string): string | null {
+  return linkHrefWorkspaceTarget(href, cwd)?.path ?? null;
+}
+
+/**
+ * CC 2.1.335 parity — {@link linkHrefWorkspacePath} plus the line the href
+ * names. `[x](src/a.ts:42)` and `[x](src/a.ts#L42)` both resolve to
+ * `{ path: "src/a.ts", line: 42 }`; a `#L…` fragment is the only fragment
+ * accepted (`README#install` stays null).
+ */
+export function linkHrefWorkspaceTarget(
+  href: string,
+  cwd: string,
+  baseDir?: string | null,
+): PathWithLine | null {
+  const raw = href.trim();
+  if (!raw || raw.startsWith("#") || raw.startsWith("//")) return null;
+  const { path: stripped, ...loc } = parseLineSuffix(raw);
+  const withLine = (path: string | null): PathWithLine | null => (path === null ? null : { path, ...loc });
+  // Drive letters (`C:\…`, `C:%5C…`) and `file://` before the scheme check —
+  // `C:` reads as a scheme. normalizeLocalPath decodes them itself.
+  if (isLocalFileRef(stripped)) return withLine(toWorkspaceRelative(stripped, cwd, baseDir));
+  if (ANY_SCHEME_RE.test(stripped) || /[?#]/.test(stripped)) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(stripped);
+  } catch {
+    return null; // malformed escape
+  }
+  if (/[\u0000-\u001f\u007f]/.test(decoded) || decoded.includes("\\")) return null;
+  return withLine(toWorkspaceRelative(decoded, cwd, baseDir));
+}
+
+/**
+ * Build the in-app Files browser URL for a workspace-relative path.
+ * CC 2.1.335 — an optional 1-based `line` adds `&line=N` so the Files view
+ * scrolls to and highlights it; an out-of-range line is left off.
+ */
+export function filesHref(workspaceId: string, relPath: string, line?: number): string {
+  const base = `/${workspaceId}/files?path=${encodeURIComponent(relPath)}`;
+  const n = typeof line === "number" && Number.isInteger(line) && line >= 1 && line <= MAX_LINE ? line : undefined;
+  return n === undefined ? base : `${base}&line=${n}`;
 }
 
 /**

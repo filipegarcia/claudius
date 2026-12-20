@@ -272,6 +272,15 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
     default: { mod: true, code: "Period" },
   },
   {
+    id: "view.splitChat",
+    label: "Toggle split view",
+    description:
+      "Show two chats side by side (opens the next tab in a right-hand pane), or close the split.",
+    category: "view",
+    // VS Code's "split editor" chord.
+    default: { mod: true, code: "Backslash" },
+  },
+  {
     id: "session.focusTitle",
     label: "Rename session",
     description:

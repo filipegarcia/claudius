@@ -12,7 +12,9 @@ import {
   type ElicitationFormValues,
 } from "@/lib/shared/elicitation";
 import { cn } from "@/lib/utils/cn";
-import { isBeforePromptArmed } from "@/lib/client/prompt-arm";
+import { armPrompt, shouldIgnorePromptEscape } from "@/lib/client/prompt-arm";
+import { isImeComposing } from "@/lib/client/key-match";
+import { useChatPaneActiveRef } from "@/lib/client/chat-pane";
 
 type Props = {
   request: McpElicitationRequestEvent;
@@ -54,22 +56,28 @@ export function McpElicitationPrompt({ request, onResolve, queueTotal }: Props) 
   const userConfirmsCompletion = isUrl && !request.elicitationId;
   const [linkOpened, setLinkOpened] = useState(false);
 
-  // CC 2.1.318 — ignore an Escape typed just before this prompt appeared
-  // (see `prompt-arm.ts`); armed per request, not per render.
+  // CC 2.1.318 / 2.1.327 — ignore an Escape meant for the field the user was
+  // typing in as this prompt appeared (see `prompt-arm.ts`); armed per
+  // request, not per render.
   const armedAtRef = useRef<number | null>(null);
   useEffect(() => {
     armedAtRef.current = performance.now();
+    return armPrompt();
   }, [request.requestId]);
 
+  // Split view: Escape cancels the prompt in the pane the user is working in only.
+  const paneActiveRef = useChatPaneActiveRef();
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (isImeComposing(e)) return; // CC 2.1.329: the IME owns a composing key
+      if (!paneActiveRef.current) return;
       if (e.key !== "Escape" || e.repeat) return;
-      if (isBeforePromptArmed(e.timeStamp, armedAtRef.current)) return;
+      if (shouldIgnorePromptEscape(e, armedAtRef.current)) return;
       onResolve({ action: "cancel" });
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onResolve]);
+  }, [onResolve, paneActiveRef]);
 
   const heading =
     request.title ??

@@ -62,7 +62,7 @@ async function mockChatBackend(
     inputs.push(route.request().postDataJSON());
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
   });
-  await page.route("**/api/sessions/open-tabs", async (route: Route) => {
+  await page.route("**/api/sessions/open-tabs*", async (route: Route) => {
     return route.fulfill({
       status: 200,
       contentType: "application/json",

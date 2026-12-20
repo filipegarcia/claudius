@@ -157,8 +157,9 @@ ci: install lint unit test
 # last log lines; `logs` tails both (`bin/claudiusd logs next` for one).
 #
 # Override with PORT / HOST env vars. `HOST=0.0.0.0 make up` exposes it on
-# the LAN and needs CLAUDIUS_ACCESS_TOKEN (16+ characters). The internal Next
-# port is always loopback-only.
+# the LAN; that requires an access token (CLAUDIUS_ACCESS_TOKEN, 16+
+# characters), which `make up` generates when unset and prints a login link
+# for (README "LAN access"). The internal Next port is always loopback-only.
 #
 # Both build what's missing first: `bun run build` when `.next` has no
 # production build, `cargo build --release -p claudius-server` when

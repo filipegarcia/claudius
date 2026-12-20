@@ -118,7 +118,10 @@ const nextConfig: NextConfig = {
   // drives the Activity rail and chat stream never makes it through, so
   // the UI hangs on "Starting…". The patterns below cover the RFC1918
   // private ranges (the only addresses a LAN device would ever have here),
-  // so `bun run dev` is reachable from any device on the same Wi-Fi.
+  // so a LAN dev server is reachable from any device on the same Wi-Fi.
+  // `bun run dev` binds 127.0.0.1 by default; LAN dev is
+  // `CLAUDIUS_ACCESS_TOKEN=… bun run dev --hostname 0.0.0.0` (the request
+  // guard in proxy.ts requires the token for anything off-machine).
   // Production builds are unaffected — `allowedDevOrigins` is dev-only.
   allowedDevOrigins: [
     "10.*.*.*",
@@ -152,6 +155,20 @@ const nextConfig: NextConfig = {
   // console and fail CI, so we don't lose any signal.
   devIndicators:
     process.env.NEXT_DIST_DIR === ".next-e2e" ? false : { position: "bottom-right" },
+  // Next 16.4's upgrade reminders: when an advisory covers the installed
+  // version, `next dev` stops once on start-up and DevTools shows a
+  // "Vulnerability Insight" badge bottom-left, regardless of devIndicators.
+  // On the e2e server that badge covers the rail's version label (whats-new
+  // spec) and the start-up stop fails the webServer launch. When a coding
+  // agent runs `next build`, the first reminder also exits 1 ("retry the same
+  // command"), which turns an unattended update-pipeline gate red. Turn
+  // reminders off for the e2e server and for update-pipeline runs
+  // (scripts/update-pipeline.sh exports CLAUDIUS_E2E_WEBSERVER_LOG for both
+  // pipelines; see playwright.config.ts). Your own `next dev` / `next build`
+  // still show them.
+  ...(process.env.NEXT_DIST_DIR === ".next-e2e" || process.env.CLAUDIUS_E2E_WEBSERVER_LOG
+    ? { experimental: { agentUpgrade: false as const } }
+    : {}),
   // Standalone output for Electron — Next traces every required file
   // and copies them under `.next/standalone/`, which the Electron build
   // ships verbatim as an extraResource.

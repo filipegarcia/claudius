@@ -23,6 +23,7 @@ import { HighlightedEditor } from "@/components/files/HighlightedEditor";
 import { BinaryFilePlaceholder, saveButtonTitle } from "@/components/files/BinaryFilePlaceholder";
 import { useWorkspaces } from "@/lib/client/useWorkspaces";
 import { isLetterKey } from "@/lib/client/key-match";
+import { parseLineParam } from "@/lib/client/file-paths";
 
 type FileContent = {
   /** Server-resolved root id (`primary` or `extra:<n>`). */
@@ -47,7 +48,7 @@ type FileContent = {
 type WorkspaceRoot = {
   id: string;
   absPath: string;
-  source: "primary" | "workspace" | "settings";
+  source: "primary" | "workspace" | "settings" | "local-settings";
 };
 
 /**
@@ -77,8 +78,8 @@ export default function FilesPage() {
   // findable without first having to expand its group.
   const [query, setQuery] = useState("");
   // Multi-root state: the deduped union of workspace.defaults.additionalDirectories
-  // and project-scope `settings.permissions.additionalDirectories` (what `/add-dir`
-  // writes), sourced server-side from /api/workspaces/:id/roots so the indices
+  // and `settings.permissions.additionalDirectories` from project-scope settings.json
+  // (what `/add-dir` writes) and settings.local.json, sourced server-side from /api/workspaces/:id/roots so the indices
   // map to the same absolute paths the files API will resolve later. `null`
   // while loading; an empty extras list (just primary) is just the array of one.
   const [roots, setRoots] = useState<WorkspaceRoot[] | null>(null);
@@ -86,6 +87,13 @@ export default function FilesPage() {
   // extras collapsed (extras are typically less-used dependency dirs that
   // would otherwise crowd the tree on first paint).
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ primary: true });
+  // CC 2.1.332 — a chat link to a folder (`?path=src/lib`): the folder's
+  // tree key (trailing slash, like `Entry.relPath`) so the tree expands and
+  // selects it instead of trying to open it as a file.
+  const [linkedDir, setLinkedDir] = useState<string | null>(null);
+  // CC 2.1.335 parity — the line a chat link named (`?line=42`), tied to the
+  // file it was opened with so picking another file drops the highlight.
+  const [linkedLine, setLinkedLine] = useState<{ root: string; relPath: string; line: number } | null>(null);
 
   const wsId = active?.id ?? null;
 
@@ -125,7 +133,7 @@ export default function FilesPage() {
   const extraRoots = useMemo(() => (roots ?? []).filter((r) => r.id !== "primary"), [roots]);
 
   const onPick = useCallback(
-    async (e: Entry, rootId: string) => {
+    async (e: Entry, rootId: string, line?: number) => {
       if (!wsId || e.kind !== "file") return;
       setError(null);
       try {
@@ -139,7 +147,13 @@ export default function FilesPage() {
         // GET responses include the server-resolved rootId so a stale
         // `extra:<n>` selector (root removed since the sidebar last
         // refreshed) won't smuggle the wrong base into our open-file ref.
-        const d = (await res.json()) as FileContent & { rootId?: string };
+        const d = (await res.json()) as FileContent & { rootId?: string; entries?: unknown };
+        if (typeof d.content !== "string" && Array.isArray(d.entries)) {
+          // CC 2.1.332 — the path is a folder (a chat link like `[lib](src/lib/)`):
+          // reveal it in the tree; there's nothing to open in the editor.
+          setLinkedDir(`${d.relPath}/`);
+          return;
+        }
         const ref: FileContent = {
           root: typeof d.rootId === "string" ? d.rootId : rootId,
           relPath: d.relPath,
@@ -155,13 +169,16 @@ export default function FilesPage() {
         setOpen(ref);
         setDraft(ref.content);
         setDirty(false);
+        setLinkedLine(line ? { root: ref.root, relPath: ref.relPath, line } : null);
         // Reflect the open file in the URL so it can be bookmarked / linked to
         // from chat. `replace` (not push) keeps the back button sane — each
         // file pick shouldn't add a history entry. Omit `root` for the primary
         // root so single-root URLs stay clean and backward-compatible with
         // pre-multi-root deep links.
         const rootQ = ref.root === "primary" ? "" : `&root=${encodeURIComponent(ref.root)}`;
-        router.replace(`${pathname}?path=${encodeURIComponent(ref.relPath)}${rootQ}`, {
+        // CC 2.1.335 — keep `&line=` for a deep link that named one.
+        const lineQ = line ? `&line=${line}` : "";
+        router.replace(`${pathname}?path=${encodeURIComponent(ref.relPath)}${rootQ}${lineQ}`, {
           scroll: false,
         });
       } catch (err) {
@@ -181,11 +198,13 @@ export default function FilesPage() {
     didDeepLink.current = true;
     const p = searchParams.get("path");
     const r = searchParams.get("root") ?? "primary";
+    // CC 2.1.335 parity — `?line=N` from a chat link: open at that line.
+    const line = parseLineParam(searchParams.get("line"));
     if (p) {
       // The setState inside onPick is the deep-link data load itself, not an
       // effect chain — it runs once (ref-guarded) on first mount.
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      void onPick({ name: p.split("/").pop() ?? p, relPath: p, kind: "file" }, r);
+      void onPick({ name: p.split("/").pop() ?? p, relPath: p, kind: "file" }, r, line);
       // Auto-expand the group the deep-linked file lives in so it's visible
       // in the sidebar without an extra click.
       if (r !== "primary") {
@@ -194,9 +213,21 @@ export default function FilesPage() {
     }
   }, [wsId, searchParams, onPick]);
 
+  // The tree selection a `?path=` deep link asks for: the folder's key once
+  // the server says it's a folder, else the path itself.
+  const linkedPath = searchParams.get("path");
+  const linkedSelection =
+    linkedPath && linkedDir === `${linkedPath.replace(/\/+$/, "")}/` ? linkedDir : linkedPath;
+
   // A file whose encoding can't be written back losslessly opens read-only
   // (CC 2.1.299 parity). Missing `editable` = older server → editable.
   const readOnly = open?.editable === false;
+
+  // CC 2.1.335 — highlight the linked line only while its file is the open one.
+  const highlightLine =
+    open && linkedLine && linkedLine.root === open.root && linkedLine.relPath === open.relPath
+      ? linkedLine.line
+      : undefined;
 
   async function onSave() {
     // Guard here too, not just on the button — ⌘S calls this directly.
@@ -406,7 +437,7 @@ export default function FilesPage() {
                   open?.root === "primary"
                     ? open.relPath
                     : !open && (searchParams.get("root") ?? "primary") === "primary"
-                      ? searchParams.get("path")
+                      ? linkedSelection
                       : null
                 }
                 query={query}
@@ -424,7 +455,13 @@ export default function FilesPage() {
                       ? "Workspace root"
                       : r.absPath.split("/").filter(Boolean).pop() ?? r.absPath;
                   const sourceBadge =
-                    r.source === "settings" ? "settings.json" : r.source === "workspace" ? "defaults" : null;
+                    r.source === "settings"
+                      ? "settings.json"
+                      : r.source === "local-settings"
+                        ? "settings.local.json"
+                        : r.source === "workspace"
+                          ? "defaults"
+                          : null;
                   // Mirror which root the open file lives in so the FileTree
                   // for *that* group highlights it; the others get `null`
                   // (no selection bleed across roots).
@@ -432,7 +469,7 @@ export default function FilesPage() {
                     open?.root === r.id
                       ? open.relPath
                       : !open && (searchParams.get("root") ?? "primary") === r.id
-                        ? searchParams.get("path")
+                        ? linkedSelection
                         : null;
                   return (
                     <li key={r.id} className="border-b border-[var(--border)] last:border-b-0">
@@ -449,7 +486,9 @@ export default function FilesPage() {
                         )}
                         <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
                         {sourceBadge && (
-                          <span className="shrink-0 rounded bg-[var(--panel-2)] px-1 py-px text-[9px] uppercase tracking-wide text-[var(--muted)]">
+                          <span
+                            data-testid={`files-root-source-${r.id}`}
+                            className="shrink-0 rounded bg-[var(--panel-2)] px-1 py-px text-[9px] uppercase tracking-wide text-[var(--muted)]">
                             {sourceBadge}
                           </span>
                         )}
@@ -501,7 +540,7 @@ export default function FilesPage() {
                   {!open.binary && open.encoding && open.encoding !== "utf-8" && open.encodingLabel && (
                     <span
                       data-testid="files-encoding-badge"
-                      title="Saved back in this encoding"
+                      title={open.readOnlyReason ? "Detected encoding (read-only)" : "Saved back in this encoding"}
                       className="shrink-0 rounded bg-[var(--panel-2)] px-1 py-px font-mono text-[9px] uppercase tracking-wide text-[var(--muted)]"
                     >
                       {open.encodingLabel}
@@ -560,11 +599,20 @@ export default function FilesPage() {
                     <div className="flex-1 overflow-hidden">
                       <HighlightedEditor
                         path={open.relPath}
+                        highlightLine={highlightLine}
                         readOnly={readOnly}
                         value={draft}
                         onChange={(next) => {
                           setDraft(next);
                           setDirty(next !== open.content);
+                          // CC 2.1.335 — an edit can move the linked line, so the
+                          // highlight (and `&line=` in the URL) would land on other
+                          // code. Drop both on the first change.
+                          if (highlightLine !== undefined) {
+                            setLinkedLine(null);
+                            const rootQ = open.root === "primary" ? "" : `&root=${encodeURIComponent(open.root)}`;
+                            router.replace(`${pathname}?path=${encodeURIComponent(open.relPath)}${rootQ}`, { scroll: false });
+                          }
                         }}
                         onKeyDown={(e) => {
                           // ⌘S / Ctrl+S to save — matches the FileEditor on /git

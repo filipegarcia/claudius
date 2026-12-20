@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { ByDay } from "@/lib/server/cost-aggregate";
+import { trailingDays } from "@/lib/shared/trailing-days";
 
 type Props = {
   data: ByDay[];
@@ -17,14 +18,6 @@ function fmtUsdShort(n: number): string {
   return `$${n.toFixed(1)}`;
 }
 
-function dayKey(ms: number): string {
-  const d = new Date(ms);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
 export function CostChart({ data, days = 60 }: Props) {
   // `Date.now()` is impure during render (the React 19 lint rule flags it).
   // Pin "today" at first render via a lazy state initializer — it's stable
@@ -33,8 +26,9 @@ export function CostChart({ data, days = 60 }: Props) {
   // Build a continuous trailing window so empty days render as zero bars.
   const map = new Map(data.map((d) => [d.date, d]));
   const series: ByDay[] = [];
-  for (let i = days - 1; i >= 0; i--) {
-    const date = dayKey(today - i * 86_400_000);
+  // CC 2.1.334 — step calendar dates, not 24h blocks, so a DST change
+  // neither skips nor repeats a bar.
+  for (const date of trailingDays(today, days)) {
     series.push(map.get(date) ?? { date, usd: 0, inputTokens: 0, outputTokens: 0 });
   }
 

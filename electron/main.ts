@@ -12,13 +12,7 @@
  * Phases 2–8 will extend this with the IPC bridge, native menu, custom
  * title bar, OS notifications, auto-updater, and deep-link handling.
  */
-import {
-  app,
-  BrowserWindow,
-  ipcMain,
-  shell,
-  type BrowserWindowConstructorOptions,
-} from "electron";
+import { app, BrowserWindow, ipcMain, shell, type BrowserWindowConstructorOptions } from "electron";
 import { spawn } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -27,6 +21,7 @@ import path from "node:path";
 import { registerBadgeHandlers } from "./ipc/badge";
 import { createBus } from "./ipc/bus";
 import { registerContextMenu } from "./ipc/context-menu";
+import { chatWindowOptions, isChatWindowUrl } from "./ipc/chat-window";
 import {
   notifyRendererReady,
   registerDeepLinkHandlers,
@@ -406,46 +401,65 @@ async function resolveStartUrl(): Promise<string> {
   }
   console.log(`[electron/main] embedded server listening at ${nextServer.url} (internal)`);
 
-  // Why the PUBLIC (proxy) port must be stable: Chromium keys localStorage /
+  // Why the PUBLIC port must be stable: Chromium keys localStorage /
   // IndexedDB by origin (scheme + host + port). A random port every launch =
   // a brand-new storage bucket every launch, resetting every localStorage
-  // preference (theme, shortcuts, dismissed banners). Persist + reuse it.
+  // preference (theme, shortcuts, dismissed banners, tab placement). Persist
+  // + reuse it. Load the cert first: whether the proxy can run decides which
+  // server owns that port.
   const preferredPublicPort = await readPersistedPort();
   const certBundle = await loadProxyCert();
 
-  if (certBundle) {
-    try {
-      proxy = await startHttp2Proxy({
-        internalOrigin: nextServer.url,
-        publicPort: preferredPublicPort,
-        key: certBundle.key,
-        cert: certBundle.cert,
-      });
-      appOrigin = new URL(proxy.url).origin;
-      expectedFingerprint = certBundle.fingerprint;
-      if (proxy.port !== preferredPublicPort) {
-        await writePersistedPort(proxy.port);
+  if (!certBundle) {
+    // No cert, so no proxy: the renderer talks to Next directly, so Next
+    // takes the stable port. (Release builds shipped without a cert for
+    // months, and Next sat on a random port, resetting every preference on
+    // each restart.)
+    nextServer = await startEmbeddedNextServer(defaultAppDir(), preferredPublicPort);
+    if (nextServer.port !== preferredPublicPort) {
+      await writePersistedPort(nextServer.port);
+    }
+    appOrigin = new URL(nextServer.url).origin;
+    expectedFingerprint = null;
+    console.log(`[electron/main] no proxy cert, serving http directly at ${nextServer.url}`);
+    return nextServer.url;
+  }
+
+  nextServer = await startEmbeddedNextServer(defaultAppDir());
+  console.log(`[electron/main] embedded server listening at ${nextServer.url} (internal)`);
+
+  try {
+    proxy = await startHttp2Proxy({
+      internalOrigin: nextServer.url,
+      publicPort: preferredPublicPort,
+      key: certBundle.key,
+      cert: certBundle.cert,
+    });
+    appOrigin = new URL(proxy.url).origin;
+    expectedFingerprint = certBundle.fingerprint;
+    if (proxy.port !== preferredPublicPort) {
+      await writePersistedPort(proxy.port);
+    }
+    console.log(`[electron/main] h2 proxy listening at ${proxy.url} (public)`);
+    return proxy.url;
+  } catch (err) {
+    // Proxy init failed (port unbindable, TLS error). Degrade to plain http
+    // rather than brick the app — the 6-connection limit returns, but the
+    // app works. Tear down any half-started proxy first.
+    console.error("[electron/main] h2 proxy failed to start, using http fallback:", err);
+    if (proxy) {
+      try {
+        await proxy.close();
+      } catch {
+        // ignore
       }
-      console.log(`[electron/main] h2 proxy listening at ${proxy.url} (public)`);
-      return proxy.url;
-    } catch (err) {
-      // Proxy init failed (port unbindable, TLS error). Degrade to plain http
-      // rather than brick the app — the 6-connection limit returns, but the
-      // app works. Tear down any half-started proxy first.
-      console.error("[electron/main] h2 proxy failed to start, using http fallback:", err);
-      if (proxy) {
-        try {
-          await proxy.close();
-        } catch {
-          // ignore
-        }
-        proxy = null;
-      }
+      proxy = null;
     }
   }
 
-  // Fallback path (no cert, or proxy failed): serve the internal http URL
-  // directly — today's known-good behavior.
+  // The proxy failed to start: serve the internal http URL directly. Next is
+  // already on an ephemeral port by now, so this launch gets a fresh origin
+  // (and empty localStorage), but the app still works.
   appOrigin = new URL(nextServer.url).origin;
   expectedFingerprint = null;
   console.log(`[electron/main] serving http directly at ${nextServer.url} (proxy disabled)`);
@@ -493,6 +507,7 @@ async function prewarmRootRoute(serverUrl: string): Promise<void> {
 function installWindowOpenPolicy(
   win: BrowserWindow,
   chrome: BrowserWindowConstructorOptions,
+  webPreferences: BrowserWindowConstructorOptions["webPreferences"],
 ): void {
   // Outbound-link routing. Three branches:
   //   - localhost/127.0.0.1 → child window with Claudius preload attached
@@ -519,8 +534,14 @@ function installWindowOpenPolicy(
       case "internal-allow":
         // Same frameless chrome as the main window: the page renders
         // the app layout (incl. <TitleBar /> + the 32px body inset), so a
-        // native frame on top would double the title bar.
-        return { action: "allow", overrideBrowserWindowOptions: chrome };
+        // native frame on top would double the title bar. A detached chat
+        // window (`electron/ipc/chat-window.ts`) also gets its own size.
+        return {
+          action: "allow",
+          overrideBrowserWindowOptions: isChatWindowUrl(url)
+            ? chatWindowOptions(chrome, webPreferences)
+            : chrome,
+        };
       case "in-app":
         openInAppBrowser(url);
         return { action: "deny" };
@@ -534,7 +555,7 @@ function installWindowOpenPolicy(
 
   win.webContents.on("did-create-window", (child) => {
     registerContextMenu(child);
-    installWindowOpenPolicy(child, chrome);
+    installWindowOpenPolicy(child, chrome, webPreferences);
   });
 }
 
@@ -553,7 +574,9 @@ function createWindow(startUrl: string): BrowserWindow {
   const isMac = process.platform === "darwin";
   const isWindows = process.platform === "win32";
 
-  const chrome: BrowserWindowConstructorOptions = {
+  // Shared by the main window and the detached chat windows it opens (see
+  // `installWindowOpenPolicy`), so every app window looks the same.
+  const chrome = {
     frame: !isMac && !isWindows, // mac + win = frameless; linux keeps native frame as a fallback
     titleBarStyle: isMac ? "hiddenInset" : isWindows ? "hidden" : "default",
     // Mac: traffic lights centered in the 32px title bar (matches
@@ -567,7 +590,24 @@ function createWindow(startUrl: string): BrowserWindow {
       ? { color: "#0a0a0a", symbolColor: "#cccccc", height: 32 }
       : undefined,
     backgroundColor: "#0a0a0a",
-  };
+  } satisfies BrowserWindowConstructorOptions;
+  const webPreferences = {
+    preload: path.join(__dirname, "preload.js"),
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+    // Don't preload heavy modules in the renderer; everything goes
+    // through HTTP to the embedded server, not direct Node APIs.
+    //
+    // Spell-check stays explicit so the right-click "did you mean…"
+    // suggestions in `electron/ipc/context-menu.ts` always have
+    // `params.misspelledWord` / `params.dictionarySuggestions` to read.
+    // Electron defaults `spellcheck` to true today; pinning it here
+    // protects against a future default flip and documents intent.
+    // Languages default to the system locale — see the
+    // `setSpellCheckerLanguages` belt-and-braces call further down.
+    spellcheck: true,
+  } satisfies BrowserWindowConstructorOptions["webPreferences"];
 
   const win = new BrowserWindow({
     width: 1280,
@@ -576,23 +616,7 @@ function createWindow(startUrl: string): BrowserWindow {
     minHeight: 600,
     ...chrome,
     show: false,
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      // Don't preload heavy modules in the renderer; everything goes
-      // through HTTP to the embedded server, not direct Node APIs.
-      //
-      // Spell-check stays explicit so the right-click "did you mean…"
-      // suggestions in `electron/ipc/context-menu.ts` always have
-      // `params.misspelledWord` / `params.dictionarySuggestions` to read.
-      // Electron defaults `spellcheck` to true today; pinning it here
-      // protects against a future default flip and documents intent.
-      // Languages default to the system locale — see the
-      // `setSpellCheckerLanguages` belt-and-braces call further down.
-      spellcheck: true,
-    },
+    webPreferences,
   });
 
   // Don't paint until the document is ready — avoids the white-flash
@@ -610,7 +634,7 @@ function createWindow(startUrl: string): BrowserWindow {
     }
   });
 
-  installWindowOpenPolicy(win, chrome);
+  installWindowOpenPolicy(win, chrome, webPreferences);
 
   // Right-click context menu. Without this Chromium suppresses its built-in
   // context menu and Copy/Paste-via-mouse is dead in the packaged build —

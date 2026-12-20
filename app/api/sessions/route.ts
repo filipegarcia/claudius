@@ -10,7 +10,7 @@ import {
 } from "@/lib/server/customizations-store";
 import { getWorkspace, listWorkspaces, type Workspace } from "@/lib/server/workspaces-store";
 import { info as sessionFileInfo } from "@/lib/server/sessions-store";
-import { resumePermissionMode } from "@/lib/server/session-resume";
+import { resumeAgent, resumePermissionMode } from "@/lib/server/session-resume";
 import { forkWorktreeCwd } from "@/lib/server/fork-worktrees";
 import { setPromptDraft } from "@/lib/server/prompt-drafts-db";
 import type { CreateSessionRequest } from "@/lib/shared/events";
@@ -103,6 +103,19 @@ export async function POST(req: Request) {
       // fall through to workspace resolution
     }
   }
+  if (!cwd && typeof body.workspaceId === "string" && body.workspaceId) {
+    // The chat names the workspace it's showing. Prefer that to the cookie:
+    // the cookie is shared by every window and can point at another
+    // workspace (see app/api/sessions/open-tabs/route.ts), which put a new
+    // tab's session in the wrong project, and the strip then dropped it as
+    // foreign on the next save. Store lookup only; an unknown id falls
+    // through to the cookie as before.
+    const ws = await getWorkspace(body.workspaceId).catch(() => null);
+    if (ws) {
+      cwd = ws.rootPath;
+      originWs = ws;
+    }
+  }
   if (!cwd) {
     // Active-customization cookie wins over the workspace cookie — a chat
     // opened inside a customization must run against its mirror.
@@ -144,6 +157,8 @@ export async function POST(req: Request) {
     sandboxFilesystemDisabled,
     sandboxNetworkAllowedDomains,
     sandboxNetworkStrictAllowlist,
+    sandboxAllowSavedLogins,
+    sandboxAllowNewRepositories,
     enable1mContext,
     persistSession,
     additionalDirectories,
@@ -154,11 +169,20 @@ export async function POST(req: Request) {
   // CC 2.1.292 — a resume keeps plan mode (live, or recorded in the
   // transcript) unless the request names a mode itself. Without this the
   // workspace default — or "default" — replaced it on every resume,
-  // including a tab switch's wake POST on a live session.
+  // including a tab switch's wake POST on a live session. CC 2.1.352 — and
+  // a Manual mode the user picked (see `resumePermissionMode`).
   const effectivePermissionMode =
     typeof body.resume === "string" && body.permissionMode === undefined && cwd
       ? await resumePermissionMode(body.resume, cwd, permissionMode)
       : permissionMode;
+  // CC 2.1.334 parity — "Fixed a branch made with /branch under --agent
+  // losing the agent when resumed". A resumed `/fork` runs as the agent the
+  // fork route recorded for it unless the request names one; the workspace
+  // default only applies when neither does.
+  const effectiveAgent =
+    typeof body.resume === "string"
+      ? await resumeAgent(body.resume, body.agent, agent)
+      : agent;
 
   // Surface the underlying error to the renderer. Without this, an
   // unhandled throw in Session construction / start (DB, SDK spawn,
@@ -172,7 +196,7 @@ export async function POST(req: Request) {
     session = await sessionManager.create({
       cwd,
       model,
-      agent,
+      agent: effectiveAgent,
       maxBudgetUsd,
       taskBudgetTokens,
       maxTurns,
@@ -181,6 +205,8 @@ export async function POST(req: Request) {
       sandboxFilesystemDisabled,
       sandboxNetworkAllowedDomains,
       sandboxNetworkStrictAllowlist,
+      sandboxAllowSavedLogins,
+      sandboxAllowNewRepositories,
       enable1mContext,
       persistSession,
       additionalDirectories,

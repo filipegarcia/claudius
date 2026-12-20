@@ -58,6 +58,13 @@ describe("fuzzySlashMatchIndices", () => {
     // review (APFS/HFS+ commonly yields NFD filenames).
     const nfd = "café";
     expect(Array.from(nfd).length).toBe(5);
-    expect(fuzzySlashMatchIndices("cafe", nfd)).toEqual([0, 1, 2, 3]);
+    // CC 2.1.352 — both sides are NFC-folded before matching, so the
+    // indices count the composed form's 4 code points (the picker renders
+    // `name.normalize("NFC")`), and a typed "café" matches the NFD name.
+    // The unaccented "cafe" no longer matches it, just as it never matched
+    // an NFC-stored "café".
+    expect(fuzzySlashMatchIndices("caf\u00e9", nfd)).toEqual([0, 1, 2, 3]);
+    expect(fuzzySlashMatchIndices("caf", nfd)).toEqual([0, 1, 2]);
+    expect(fuzzySlashMatchIndices("cafe", nfd)).toBeNull();
   });
 });

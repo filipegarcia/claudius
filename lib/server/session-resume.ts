@@ -1,12 +1,16 @@
 import { promises as fs, createReadStream } from "node:fs";
-import { resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve, sep } from "node:path";
 import type { PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import { projectRoot } from "./db";
-import { getSessionState } from "./sessions-db";
+import { getSessionState, mergeSessionState } from "./sessions-db";
 import {
   pickRecordedPermissionMode,
   readPermissionModeRecord,
 } from "@/lib/shared/permission-mode-record";
+import { resumeGapNotice } from "@/lib/shared/resume-gap-notice";
+import { forkAgentRecord, pickResumeAgent, readForkAgentRecord } from "@/lib/shared/fork-agent";
+import { forkWorktreeCwd } from "./fork-worktrees";
 import { jsonlLines } from "./jsonl-lines";
 import { sessionManager } from "./session-manager";
 import { info as sessionFileInfo } from "./sessions-store";
@@ -80,13 +84,139 @@ export async function lastRecordedPermissionModeAt(
 }
 
 /**
+ * CC 2.1.327 — "Added a line when a resumed session's earlier messages can't
+ * be loaded". The CLI's copy, shown once at the top of the reopened history.
+ *
+ * CC 2.1.329 — "Fixed the line about earlier messages on resume blaming a
+ * damaged file when the file was intact": the old copy said part of the file
+ * was "missing or damaged"; the engine's line no longer names a cause.
+ */
+export const RESUME_GAP_NOTICE = resumeGapNotice();
+
+/** One transcript row, reduced to what the cut-off rule reads. */
+type LinkRow = {
+  parent: string | null;
+  type: string;
+  sidechain: boolean;
+  compactSummary: boolean;
+  /** File position of the uuid's first occurrence. */
+  pos: number;
+};
+
+/**
+ * The parent links of every uuid-bearing row in a session's JSONL, plus the
+ * file position of its first main-chain (non-sidechain) user/assistant row.
+ */
+export type TranscriptLinks = {
+  rows: Map<string, LinkRow>;
+  firstTurnPos: number;
+};
+
+/** Row types the SDK's chain walk steps through (`getSessionMessages`). */
+const CHAIN_TYPES = new Set(["user", "assistant", "progress", "system", "attachment"]);
+
+/**
+ * Build {@link TranscriptLinks} from a session's JSONL in one streaming pass.
+ * Null when the path is outside `projectsBase` or the file can't be read.
+ */
+export async function readTranscriptLinks(
+  file: string,
+  projectsBase: string = join(homedir(), ".claude", "projects"),
+): Promise<TranscriptLinks | null> {
+  const base = resolve(projectsBase);
+  const target = resolve(base, file);
+  if (!target.startsWith(base + sep)) return null;
+  const rows = new Map<string, LinkRow>();
+  try {
+    let pos = 0;
+    for await (const line of jsonlLines(createReadStream(target, "utf8"))) {
+      pos++;
+      if (!line.includes('"uuid"')) continue;
+      let entry: {
+        uuid?: unknown;
+        parentUuid?: unknown;
+        type?: unknown;
+        isSidechain?: unknown;
+        isCompactSummary?: unknown;
+      };
+      try {
+        entry = JSON.parse(line) as typeof entry;
+      } catch {
+        continue; // torn line
+      }
+      if (!entry || typeof entry.uuid !== "string" || !entry.uuid) continue;
+      // A re-written uuid keeps its first position and takes the latest
+      // fields, like the Map the CLI builds.
+      rows.set(entry.uuid, {
+        parent: typeof entry.parentUuid === "string" && entry.parentUuid ? entry.parentUuid : null,
+        type: typeof entry.type === "string" ? entry.type : "",
+        sidechain: entry.isSidechain === true,
+        compactSummary: entry.isCompactSummary === true,
+        pos: rows.get(entry.uuid)?.pos ?? pos,
+      });
+    }
+  } catch {
+    return null;
+  }
+  let firstTurnPos = Infinity;
+  for (const r of rows.values()) {
+    if (!r.sidechain && (r.type === "user" || r.type === "assistant") && r.pos < firstTurnPos) {
+      firstTurnPos = r.pos;
+    }
+  }
+  return { rows, firstTurnPos };
+}
+
+/**
+ * Whether the history the SDK loaded starts at a cut — the CLI's rule: the
+ * chain's first row names a parent that isn't in the file. Walks up from
+ * `firstLoadedUuid` (the first message `getSessionMessages` returned) through
+ * rows the SDK's chain would also cross, to the chain's root, which must:
+ *
+ * - name a parent (a null parent is a real start: a fresh session, or a
+ *   compact boundary, whose old chain is only a `logicalParentUuid`);
+ * - name one missing from the file entirely (any row type counts as present);
+ * - not be a sidechain row or an `isCompactSummary` prompt;
+ * - come after the file's first main-chain user/assistant row, so the
+ *   opening prompt (a fork's or a copied tail's) is never the one flagged.
+ *
+ * False whenever it can't tell: `firstLoadedUuid` not in the file (the SDK
+ * read a different copy), a cycle, or a parent row of another type.
+ */
+export function hasMissingParentAbove(links: TranscriptLinks, firstLoadedUuid: string): boolean {
+  let row = links.rows.get(firstLoadedUuid);
+  if (!row) return false;
+  const seen = new Set<string>([firstLoadedUuid]);
+  while (row.parent) {
+    const next = links.rows.get(row.parent);
+    if (!next) break; // missing — `row` is the chain's root
+    if (!CHAIN_TYPES.has(next.type) || seen.has(row.parent)) return false;
+    seen.add(row.parent);
+    row = next;
+  }
+  if (!row.parent || row.sidechain) return false;
+  if (row.type === "user" && row.compactSummary) return false;
+  return row.pos > links.firstTurnPos;
+}
+
+/** {@link readTranscriptLinks} + {@link hasMissingParentAbove}; false when unreadable. */
+export async function transcriptHasMissingParent(
+  file: string,
+  firstLoadedUuid: string,
+  projectsBase?: string,
+): Promise<boolean> {
+  const links = await readTranscriptLinks(file, projectsBase);
+  return !!links && hasMissingParentAbove(links, firstLoadedUuid);
+}
+
+/**
  * The mode switch `Session` last recorded in the session's state bag (CC
  * 2.1.317, see `lib/shared/permission-mode-record.ts`), if any.
  */
 export async function persistedPermissionMode(
   id: string,
   cwd: string,
-): Promise<{ mode: string; at: number } | null> {
+): Promise<{ mode: string; at: number; userPicked?: true } | null> {
   const state = await getSessionState(cwd, id).catch(() => ({}) as Record<string, unknown>);
   return readPermissionModeRecord(state);
 }
@@ -106,6 +236,18 @@ export async function persistedPermissionMode(
  * of the transcript's stamp and the switch `Session` persisted (see
  * `pickRecordedPermissionMode`), so a switch with no prompt after it
  * survives a reap or restart.
+ *
+ * CC 2.1.352 — "[VSCode] Fixed a session leaving Manual mode when reloaded
+ * or reopened". A session the user put in Manual (`default`) resumed — or,
+ * live, was reconciled on the tab-switch wake POST — into the workspace
+ * default (`auto` for new workspaces), silently letting Claude act without
+ * asking. Manual is now carried over too, but only when:
+ * - the user picked it from the mode selector (the persisted record's
+ *   `userPicked`), not a host-forced drop to `default` (model can't run
+ *   auto, restricted-mode coercion) or the constructor's implicit default; and
+ * - the workspace default isn't narrower (`plan`, `dontAsk`), so keeping
+ *   Manual never widens what the session may do.
+ * Every other mode still yields to the default.
  */
 export async function resumePermissionMode(
   id: string,
@@ -113,13 +255,68 @@ export async function resumePermissionMode(
   fallback: PermissionMode | undefined,
 ): Promise<PermissionMode | undefined> {
   const live = sessionManager.get(id);
+  const persisted = await persistedPermissionMode(id, cwd);
   const was = live
     ? live.getPermissionMode()
-    : pickRecordedPermissionMode(
-        await lastRecordedPermissionModeAt(id, cwd),
-        await persistedPermissionMode(id, cwd),
-      );
-  return was === "plan" ? "plan" : fallback;
+    : pickRecordedPermissionMode(await lastRecordedPermissionModeAt(id, cwd), persisted);
+  if (was === "plan") return "plan";
+  const userPickedManual = was === "default" && persisted?.mode === "default" && persisted.userPicked === true;
+  if (userPickedManual && fallback !== "plan" && fallback !== "dontAsk") return "default";
+  return fallback;
+}
+
+/**
+ * CC 2.1.334 parity — the cwd whose per-project DB holds a session's state
+ * bag for the agent carried across `/fork`. A worktree fork resumes under its
+ * worktree, but its record is keyed by the SOURCE repo (`wt.sourceCwd`); any
+ * other session by the cwd its transcript records. The fork route writes and
+ * every resume path reads through this one lookup so the two always agree.
+ */
+export async function forkAgentStateCwd(id: string): Promise<string | null> {
+  const wt = await forkWorktreeCwd(id).catch(() => null);
+  if (wt) return wt.sourceCwd;
+  const info = await sessionFileInfo(id).catch(() => undefined);
+  return info?.cwd ?? null;
+}
+
+/**
+ * The agent recorded in a session's state bag (see `lib/shared/fork-agent.ts`):
+ * a name, `null` when the user cleared it, or `undefined` when unrecorded.
+ */
+export async function persistedForkAgent(id: string): Promise<string | null | undefined> {
+  const cwd = await forkAgentStateCwd(id);
+  if (!cwd) return undefined;
+  const state = await getSessionState(cwd, id).catch(() => ({}) as Record<string, unknown>);
+  return readForkAgentRecord(state);
+}
+
+/**
+ * CC 2.1.334 parity — "Fixed a branch made with /branch under --agent losing
+ * the agent when resumed". The agent a resumed session runs as: the
+ * request's own, else the one recorded for it across `/fork`, else
+ * `fallback` (the workspace default).
+ */
+export async function resumeAgent(
+  id: string,
+  requested: string | undefined,
+  fallback: string | undefined,
+): Promise<string | undefined> {
+  return pickResumeAgent({
+    requested,
+    recorded: requested !== undefined ? undefined : await persistedForkAgent(id),
+    fallback,
+  });
+}
+
+/**
+ * Keep a session's agent record current when the user switches or clears it
+ * (`Session.setAgent`), so a later resume — or a fork of this session — gets
+ * the agent it actually had, not the one it started with. Best-effort.
+ */
+export async function recordSessionAgent(id: string, agent: string | null): Promise<void> {
+  const cwd = await forkAgentStateCwd(id).catch(() => null);
+  if (!cwd) return;
+  await mergeSessionState(cwd, id, forkAgentRecord(agent)).catch(() => {});
 }
 
 /**
@@ -179,10 +376,14 @@ export async function getOrResumeSession(id: string): Promise<Session | null> {
     const originWs = all.find((w) => w.rootPath === fileInfo.cwd) ?? null;
     const defaults = originWs?.defaults ?? {};
     const permissionMode = await resumePermissionMode(id, fileInfo.cwd, defaults.permissionMode);
+    // CC 2.1.334 parity — a reaped `/fork` keeps the agent it was branched
+    // under (recorded by the fork route) instead of the workspace default.
+    const agent = await resumeAgent(id, undefined, defaults.agent);
     const session = await sessionManager.create({
       resume: id,
       cwd: fileInfo.cwd,
       model: defaults.model,
+      agent,
       permissionMode,
     });
     // Reconcile: an in-memory hit (idempotent resume) doesn't pick up a

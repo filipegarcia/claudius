@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ChevronDown, ChevronRight, Wrench, AlertCircle, CheckCircle2, CircleStop, Clock, ExternalLink, MessageCircleQuestion, MessageSquareHeart, MinusCircle, Paperclip } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { useStreamDisconnected } from "@/lib/client/stream-status-context";
+import { useTranscriptFindQuery } from "@/lib/client/transcript-find-context";
 import { buildEditorUrl, pathFromToolInput, useEditor } from "@/lib/client/ide";
 import { useFileLink } from "@/lib/client/file-link-context";
 import { filesHref, toWorkspaceRelative } from "@/lib/client/file-paths";
@@ -14,9 +15,17 @@ import { settledToolLabel, settledToolTitle, type SettledToolReason } from "@/li
 import { getPreviewType } from "@/lib/shared/file-types";
 import { extractFeedbackDraftText } from "@/lib/shared/feedback-draft";
 import { splitPathForTruncation } from "@/lib/shared/truncate-path";
+import { toolInputMatches, toolInputTextFields, toolInputTextKeys } from "@/lib/shared/tool-input-search";
 import type { TaskResourceLink } from "@/lib/shared/events";
+import { webFetchOutcome, type WebFetchStatus } from "@/lib/shared/web-fetch-outcome";
+import { SEARCH_FOUND_PREVIEW, searchFoundLabel, type SearchFound } from "@/lib/shared/search-found";
+import { useChatPane } from "@/lib/client/chat-pane";
+import { isSkillBackgroundAck } from "@/lib/client/task-status";
+import { stripAnsi } from "@/lib/shared/hook-ask";
 import { Markdown } from "./Markdown";
+import { RunInBackgroundButton } from "./RunInBackgroundButton";
 import { FilePreview } from "./FilePreview";
+import { safePrettyJson } from "@/lib/shared/json-syntax";
 
 /**
  * CC 2.1.239 (F5) — a tool-row file path that keeps its filename visible under
@@ -41,12 +50,17 @@ function TruncatedPath({ path }: { path: string }) {
  * `RemoteTriggerInput`, surfaced as the "Schedule" tool). `list_runs` and
  * `get_run_log` arrived in SDK 0.3.227. Falls back to the raw action string
  * for anything not listed, so a future action still shows something sane.
+ *
+ * CC 2.1.332 — "Changed `/schedule`, permission prompts and `/loop`'s cloud
+ * offer to say "cloud scheduled task" instead of "routine" or "cloud
+ * schedule"". The engine's own copy for this tool now reads "cloud scheduled
+ * task" ("Claude wants to create a cloud scheduled task …").
  */
 const SCHEDULE_ACTION_LABELS: Record<string, string> = {
-  list: "List routines",
-  get: "Get routine",
-  create: "Create routine",
-  update: "Update routine",
+  list: "List cloud scheduled tasks",
+  get: "Get cloud scheduled task",
+  create: "Create cloud scheduled task",
+  update: "Update cloud scheduled task",
   run: "Run now",
   create_webhook_trigger: "Create webhook trigger",
   list_runs: "List runs",
@@ -54,6 +68,13 @@ const SCHEDULE_ACTION_LABELS: Record<string, string> = {
 };
 
 type Props = {
+  /**
+   * The tool_use id. CC 2.1.337 — a running Skill row offers "Run in
+   * background", which targets this one call.
+   */
+  toolUseId?: string;
+  /** The session is mid-turn, so a running Skill can be moved (CC 2.1.337). */
+  canRunInBackground?: boolean;
   name: string;
   input: Record<string, unknown>;
   result?: {
@@ -63,6 +84,9 @@ type Props = {
     detached?: boolean;
     notRun?: boolean;
     rejected?: boolean;
+    fetchStatus?: WebFetchStatus;
+    /** CC 2.1.336 — Grep/Glob's found files and counts. */
+    found?: SearchFound;
   };
   /**
    * Client-stamped wall-clock start (epoch ms) for this tool_use, from
@@ -120,10 +144,18 @@ type Props = {
    * instead of running forever with a live timer.
    */
   settledReason?: SettledToolReason | null;
+  /**
+   * CC 2.1.336 — list Grep/Glob's found files under the row (default). A
+   * subagent's inner rows (`TaskBlock`) pass false and keep only the count, so
+   * an Explore agent's many searches don't flood its transcript.
+   */
+  showFoundFiles?: boolean;
 };
 
 export function ToolCall({
   name,
+  toolUseId,
+  canRunInBackground: sessionBusy = false,
   input,
   result,
   startedAt,
@@ -133,6 +165,7 @@ export function ToolCall({
   resourceLinks,
   taskStatus,
   settledReason,
+  showFoundFiles = true,
 }: Props) {
   // CC 2.1.302 — a running call stops pulsing while the stream is reconnecting.
   const disconnected = useStreamDisconnected();
@@ -144,6 +177,24 @@ export function ToolCall({
   if (prevDefaultOpen !== defaultOpen) {
     setPrevDefaultOpen(defaultOpen);
     setOpen(defaultOpen);
+  }
+  // CC 2.1.327 — while the find bar's query occurs in an Edit / Write card's
+  // file text, open the card so the text is on screen to highlight. Only a
+  // card the search opened is closed again when the query stops matching (or
+  // the bar closes); one the user opened or closed themselves is left alone.
+  const find = useTranscriptFindQuery();
+  const searchHit = !!find && toolInputMatches(name, input, find.query, find.matchCase);
+  const [prevSearchHit, setPrevSearchHit] = useState(false);
+  const [openedBySearch, setOpenedBySearch] = useState(false);
+  if (prevSearchHit !== searchHit) {
+    setPrevSearchHit(searchHit);
+    if (searchHit && !open) {
+      setOpen(true);
+      setOpenedBySearch(true);
+    } else if (!searchHit && openedBySearch) {
+      setOpen(false);
+      setOpenedBySearch(false);
+    }
   }
   const { editor } = useEditor();
   const { showPreviews } = useMediaPreferences();
@@ -177,14 +228,33 @@ export function ToolCall({
   // now" message reports `detachedToolCall`; it keeps loading in the
   // background and the real result reaches the model in a later turn.
   const detached = !result?.isError && result?.detached === true;
+  // CC 2.1.332 — "[VSCode] Fixed Web Fetch showing "Fetched from" with a
+  // success dot when the site returned an error or a redirect that wasn't
+  // followed". Those come back as non-error results, so `status` stays "ok";
+  // the row shows what happened instead of the green check.
+  const fetchOutcome =
+    name === "WebFetch" && result && !result.isError && !detached
+      ? webFetchOutcome(result.fetchStatus, result.content)
+      : null;
+  // CC 2.1.336 — "[VSCode] Improved Grep and Glob rows: found files open as
+  // links under the row, and counts say what they count". From the engine's
+  // structured output, so it never depends on the result text's layout.
+  const found = (name === "Grep" || name === "Glob") && status === "ok" ? result?.found : undefined;
+  const foundLabel = found ? searchFoundLabel(name, found) : null;
+  const [showAllFound, setShowAllFound] = useState(false);
   const fileTarget = pathFromToolInput(input);
   // When the tool operates on a file inside the active workspace, link its
   // path to the in-app Files browser so the user can open it on our own file
   // structure (not just their external editor). Null when there's no workspace
   // context yet or the path lives outside the workspace root.
   const fileLink = useFileLink();
-  const fileRel = fileTarget && fileLink ? toWorkspaceRelative(fileTarget.path, fileLink.cwd) : null;
-  const filesUrl = fileRel && fileLink ? filesHref(fileLink.workspaceId, fileRel) : null;
+  const fileRel = fileTarget && fileLink ? toWorkspaceRelative(fileTarget.path, fileLink.cwd, fileLink.agentCwd) : null;
+  // CC 2.1.335 parity — carry the tool's line so the Files view opens
+  // scrolled to it with the line highlighted. Only for tools whose
+  // `offset` / `line` IS a file line (Read's 1-based start line, LSP's
+  // position): Grep's `offset` skips result entries, so it names no line.
+  const linkLine = name === "Read" || name === "LSP" ? fileTarget?.line : undefined;
+  const filesUrl = fileRel && fileLink ? filesHref(fileLink.workspaceId, fileRel, linkLine) : null;
   // Determine if an inline preview should be shown. Only shown when:
   //   1. The user has previews enabled.
   //   2. The tool completed without error.
@@ -220,7 +290,26 @@ export function ToolCall({
   // the click sends the user's answer as a regular follow-up message, so
   // it's safe to expose even after `result.isError = true`.
   const showAnswerPill = name === "AskUserQuestion" && !!onReopenAsk;
+  // CC 2.1.327 — Edit / Write text shown as plain text (not escaped JSON) so
+  // the find bar can match and highlight it; the other input keys stay JSON.
+  const inputTextFields = toolInputTextFields(name, input);
+  const restInput =
+    inputTextFields.length > 0
+      ? Object.fromEntries(Object.entries(input).filter(([k]) => !toolInputTextKeys(name).includes(k)))
+      : input;
   const elapsedSeconds = useElapsedSeconds(startedAt, status === "running");
+  // CC 2.1.337 — "Run in background" for a running skill (main thread only:
+  // the caller passes `toolUseId` only for top-level rows), while the turn is
+  // live. Once moved, the finished row keeps the "Continuing in background"
+  // badge — the engine's ack result would otherwise read as done.
+  const pane = useChatPane();
+  const canRunInBackground = name === "Skill" && sessionBusy && !disconnected;
+  const [movedToBackground, setMovedToBackground] = useState(false);
+  // The engine's own ack ("Skill … launched (forked execution, running in the
+  // background)") keeps the badge after a reload, and when the skill went to
+  // the background without the button.
+  const skillBackgrounded = name === "Skill" && !result?.isError && isSkillBackgroundAck(result?.content);
+  const backgroundBadge = detached || skillBackgrounded || (movedToBackground && status !== "running");
   return (
     <div
       data-testid="tool-call"
@@ -239,7 +328,10 @@ export function ToolCall({
       <div className={cn("flex w-full items-center gap-2 pr-3 text-xs", "hover:bg-[var(--panel-2)]")}>
         <button
           type="button"
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => {
+            setOpen((o) => !o);
+            setOpenedBySearch(false);
+          }}
           className={cn(
             "flex items-center gap-2 py-1.5 pl-3 text-left",
             // When a file path follows, the button hugs its content so the
@@ -257,7 +349,9 @@ export function ToolCall({
           <span className="font-mono">{isFeedbackDraft ? "Feedback draft" : name}</span>
           {planText && <span className="text-[10px] text-[var(--muted)]">— Plan</span>}
           {scheduleAction && (
-            <span className="text-[10px] text-[var(--muted)]">— {scheduleAction}</span>
+            <span data-testid="tool-call-schedule-action" className="text-[10px] text-[var(--muted)]">
+              — {scheduleAction}
+            </span>
           )}
         </button>
         {fileTarget &&
@@ -322,11 +416,15 @@ export function ToolCall({
               Staged
             </span>
           )}
-          {detached && (
+          {backgroundBadge && (
             <span
               data-testid="tool-call-detached-badge"
               className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
-              title="Moved to the background so your message could go first — the result arrives in a later turn"
+              title={
+                detached
+                  ? "Moved to the background so your message could go first — the result arrives in a later turn"
+                  : "Moved to the background — the skill keeps running and reports back when it finishes"
+              }
             >
               <Clock className="h-3 w-3" />
               Continuing in background
@@ -334,6 +432,13 @@ export function ToolCall({
           )}
           {status === "running" && (
             <>
+              {canRunInBackground && pane.sessionId && toolUseId && (
+                <RunInBackgroundButton
+                  sessionId={pane.sessionId}
+                  toolUseId={toolUseId}
+                  onMoved={() => setMovedToBackground(true)}
+                />
+              )}
               {elapsedSeconds != null && (
                 <span
                   data-testid="tool-call-elapsed"
@@ -346,7 +451,36 @@ export function ToolCall({
               <span className={cn("inline-block h-2 w-2 rounded-full bg-[var(--accent)]", disconnected ? "opacity-40" : "animate-pulse")} />
             </>
           )}
-          {status === "ok" && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />}
+          {foundLabel && (
+            <span
+              data-testid="tool-call-found-count"
+              className="tabular-nums text-[10px] text-[var(--muted)]"
+              title={name === "Glob" ? "Files matching the pattern" : "What this search found"}
+            >
+              {foundLabel}
+            </span>
+          )}
+          {status === "ok" && !fetchOutcome && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />}
+          {status === "ok" && fetchOutcome && (
+            <span
+              data-testid="tool-call-fetch-outcome"
+              data-fetch-outcome={fetchOutcome.kind}
+              className={cn(
+                "inline-flex items-center gap-1 text-[10px]",
+                fetchOutcome.kind === "http-error" ? "text-red-400" : "text-amber-400",
+              )}
+              title={
+                fetchOutcome.kind === "redirect"
+                  ? "The site answered with a redirect that wasn't followed — the page wasn't fetched"
+                  : fetchOutcome.kind === "http-error"
+                    ? "The site answered with an HTTP error — the page wasn't fetched"
+                    : "The page wasn't fetched"
+              }
+            >
+              <AlertCircle className="h-3.5 w-3.5" />
+              {fetchOutcome.label}
+            </span>
+          )}
           {status === "error" && <AlertCircle className="h-3.5 w-3.5 text-red-500" />}
           {status === "interrupted" && settledReason && (
             <span
@@ -389,6 +523,58 @@ export function ToolCall({
           workspaceId={fileLink.workspaceId}
           type={previewType}
         />
+      )}
+      {/* CC 2.1.336 — Grep/Glob's found files, under the row and outside the
+          expander like the file preview above. Files inside the workspace
+          open in the Files view; anything else is shown as plain text. */}
+      {showFoundFiles && found && found.filenames.length > 0 && (
+        <ul
+          data-testid="tool-call-found-files"
+          aria-label={`Files found by ${name}`}
+          className="space-y-0.5 border-t border-[var(--border)] px-3 py-1.5"
+        >
+          {(showAllFound ? found.filenames : found.filenames.slice(0, SEARCH_FOUND_PREVIEW)).map((f) => {
+            const rel = fileLink ? toWorkspaceRelative(f, fileLink.cwd, fileLink.agentCwd) : null;
+            return (
+              <li key={f} className="flex min-w-0 items-center font-mono text-xs">
+                {rel && fileLink ? (
+                  <Link
+                    href={filesHref(fileLink.workspaceId, rel)}
+                    data-testid="tool-call-found-file"
+                    title={`Open ${rel} in Files`}
+                    draggable={false}
+                    className="flex min-w-0 text-[var(--foreground)]/85 hover:text-[var(--accent)] hover:underline"
+                  >
+                    <TruncatedPath path={rel} />
+                  </Link>
+                ) : (
+                  <span data-testid="tool-call-found-file-plain" title={f} className="flex min-w-0 text-[var(--muted)]">
+                    <TruncatedPath path={f} />
+                  </span>
+                )}
+              </li>
+            );
+          })}
+          {/* Paths past the per-row cap aren't kept; say how many. */}
+          {(showAllFound || found.filenames.length <= SEARCH_FOUND_PREVIEW) &&
+            found.numFiles > found.filenames.length && (
+              <li data-testid="tool-call-found-unlisted" className="text-[10px] text-[var(--muted)]">
+                and {found.numFiles - found.filenames.length} more not listed
+              </li>
+            )}
+          {found.filenames.length > SEARCH_FOUND_PREVIEW && (
+            <li>
+              <button
+                type="button"
+                data-testid="tool-call-found-more"
+                onClick={() => setShowAllFound((v) => !v)}
+                className="text-[10px] text-[var(--muted)] hover:text-[var(--foreground)] hover:underline"
+              >
+                {showAllFound ? "Show fewer" : `Show ${found.filenames.length - SEARCH_FOUND_PREVIEW} more`}
+              </button>
+            </li>
+          )}
+        </ul>
       )}
       {open && (
         <div className="border-t border-[var(--border)]">
@@ -434,9 +620,19 @@ export function ToolCall({
                   </a>
                 )}
               </div>
-              <pre className="max-h-60 overflow-auto rounded bg-[var(--panel-2)] p-2 font-mono text-xs scroll-thin">
-                {JSON.stringify(input, null, 2)}
-              </pre>
+              {inputTextFields.map((f) => (
+                <div key={f.label} data-testid="tool-call-input-text" data-field={f.label} className="mb-2">
+                  <div className="mb-1 font-mono text-[10px] text-[var(--muted)]">{f.label}</div>
+                  <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--panel-2)] p-2 font-mono text-xs scroll-thin">
+                    {f.text}
+                  </pre>
+                </div>
+              ))}
+              {(inputTextFields.length === 0 || Object.keys(restInput).length > 0) && (
+                <pre className="max-h-60 overflow-auto rounded bg-[var(--panel-2)] p-2 font-mono text-xs scroll-thin">
+                  {safePrettyJson(restInput)}
+                </pre>
+              )}
             </div>
           )}
           {result && (
@@ -457,7 +653,10 @@ export function ToolCall({
                   status === "notrun" && "text-[var(--muted)]",
                 )}
               >
-                {result.content}
+                {/* CC 2.1.337 — a coloured command (`FORCE_COLOR`, `--color=always`)
+                    shows as text, not `[31m…[0m`. Display only: the stored
+                    result is the engine's. */}
+                {stripAnsi(result.content)}
               </pre>
             </div>
           )}

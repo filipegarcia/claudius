@@ -104,6 +104,21 @@ describe("mergeSessionDefaults", () => {
     ).toBe(true);
   });
 
+  test("sandboxAllowSavedLogins (CC 2.1.341) follows the same precedence", () => {
+    expect(mergeSessionDefaults({}, { sandboxAllowSavedLogins: true }).sandboxAllowSavedLogins).toBe(true);
+    expect(
+      mergeSessionDefaults({ sandboxAllowSavedLogins: false }, { sandboxAllowSavedLogins: true }).sandboxAllowSavedLogins,
+    ).toBe(false);
+  });
+
+  test("sandboxAllowNewRepositories (SDK 0.3.346) follows the same precedence", () => {
+    expect(mergeSessionDefaults({}, { sandboxAllowNewRepositories: true }).sandboxAllowNewRepositories).toBe(true);
+    expect(
+      mergeSessionDefaults({ sandboxAllowNewRepositories: false }, { sandboxAllowNewRepositories: true })
+        .sandboxAllowNewRepositories,
+    ).toBe(false);
+  });
+
   test("planModeInstructions follows the same precedence (request wins, default fills)", () => {
     expect(
       mergeSessionDefaults({ planModeInstructions: "req" }, { planModeInstructions: "def" })

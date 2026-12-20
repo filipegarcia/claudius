@@ -21,8 +21,35 @@ export function validateCron(input: string): ParseResult {
   }
 }
 
+/**
+ * Whether the minute field steps by more than 59 or the hour field by more
+ * than 23 (`*\/90 * * * *`, `0 *\/30 * * *`). cron-parser clamps such a step
+ * to the field's range (only the start value fires), but cronstrue describes
+ * it as written ("Every 90 minutes").
+ */
+function hasOverRangeStep(cron: string): boolean {
+  const fields = cron.trim().split(/\s+/);
+  // 6 fields = leading seconds field.
+  const offset = fields.length === 6 ? 1 : 0;
+  const overStep = (field: string | undefined, max: number) =>
+    !!field && field.split(",").some((part) => {
+      const m = /\/(\d+)$/.exec(part);
+      return !!m && Number(m[1]) > max;
+    });
+  return overStep(fields[offset], 59) || overStep(fields[offset + 1], 23);
+}
+
 export function describeCron(cron: string): string {
   try {
+    // CC 2.1.334 parity — "Fixed scheduled tasks with a cron step over 59
+    // minutes or 23 hours being listed with an interval they do not run at".
+    // Describe what the scheduler will actually run: cron-parser's normalized
+    // form (`*\/90 * * * *` → `0 * * * *`, "Every hour"). Scoped to the
+    // over-range case so every other expression keeps its familiar wording.
+    if (hasOverRangeStep(cron)) {
+      const normalized = CronExpressionParser.parse(cron).stringify();
+      return cronstrue.toString(normalized, { use24HourTimeFormat: false });
+    }
     return cronstrue.toString(cron, { use24HourTimeFormat: false });
   } catch {
     return "invalid expression";

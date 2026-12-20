@@ -54,10 +54,15 @@ test.describe("sandbox.filesystem.disabled (CC 2.1.216 parity)", () => {
 
     const newWorkspaceBtn = page.locator('button[title="New workspace"]').first();
     await expect(newWorkspaceBtn).toBeVisible({ timeout: 30_000 });
-    await newWorkspaceBtn.click();
-
+    // The server-rendered button is visible before React hydrates, so a
+    // click right after `toBeVisible` can land on a handler-less node under
+    // load (seen in full-suite runs). Retry the click until the form mounts —
+    // the same guard as app-functionality.spec.ts.
     const formNameLabel = page.getByText("Name", { exact: true });
-    await expect(formNameLabel).toBeVisible({ timeout: 10_000 });
+    await expect(async () => {
+      await newWorkspaceBtn.click();
+      await expect(formNameLabel).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
 
     const isolatedRoot = await fs.mkdtemp(join(tmpdir(), "claudius-e2e-sandboxfs-"));
     let createdId: string | null = null;

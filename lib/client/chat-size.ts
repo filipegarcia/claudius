@@ -15,8 +15,17 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
  * and same-tab edits both reach every consumer.
  */
 export type ChatSize = {
-  /** Column width in rem, or null for "auto" (use the fluid clamp default). */
+  /** Column width in rem, or null for "auto" (use the fluid clamp default)
+   *  or "full". */
   colRem: number | null;
+  /**
+   * CC 2.1.349 parity (VS Code's `claudeCode.transcriptWidth: "full"`): the
+   * column fills the chat pane and keeps tracking it as the window, side nav
+   * or activity panel resize. Unlike Fit (a rem snapshot of the pane at click
+   * time) this is `--chat-col: 100%`. Stored as the string "full" under the
+   * same localStorage key; `colRem` is null while it is on.
+   */
+  colFull: boolean;
   /** Body text size in px, or null for "auto". */
   textPx: number | null;
 };
@@ -44,6 +53,8 @@ export const CHAT_SIZE_BOUNDS = {
 } as const;
 
 const COL_KEY = "claudius.chatColRem";
+/** Stored under `COL_KEY` for the fill-the-pane column. */
+export const CHAT_COL_FULL = "full";
 const TEXT_KEY = "claudius.chatTextPx";
 const SAME_TAB_EVENT = "claudius.chatSize.changed";
 
@@ -57,12 +68,14 @@ function clampText(n: number): number {
 }
 
 function readSnapshot(): ChatSize {
-  if (typeof window === "undefined") return { colRem: null, textPx: null };
+  if (typeof window === "undefined") return { colRem: null, colFull: false, textPx: null };
   let colRem: number | null = null;
+  let colFull = false;
   let textPx: number | null = null;
   try {
     const c = window.localStorage.getItem(COL_KEY);
-    if (c != null && c !== "") {
+    if (c === CHAT_COL_FULL) colFull = true;
+    else if (c != null && c !== "") {
       const n = Number(c);
       if (Number.isFinite(n)) colRem = clampCol(n);
     }
@@ -78,25 +91,25 @@ function readSnapshot(): ChatSize {
   } catch {
     // ignore
   }
-  return { colRem, textPx };
+  return { colRem, colFull, textPx };
 }
 
 // The store returns a *fresh object* on each read but `useSyncExternalStore`
 // requires reference stability between snapshots that should be considered
 // equal. We memoize per (colRem, textPx) pair so React doesn't tear-render
 // every time some unrelated state changes elsewhere.
-let cachedSnapshot: ChatSize = { colRem: null, textPx: null };
-let cachedKey = ":";
+let cachedSnapshot: ChatSize = { colRem: null, colFull: false, textPx: null };
+let cachedKey = "::";
 function getSnapshot(): ChatSize {
   const fresh = readSnapshot();
-  const key = `${fresh.colRem ?? ""}:${fresh.textPx ?? ""}`;
+  const key = `${fresh.colFull ? CHAT_COL_FULL : (fresh.colRem ?? "")}:${fresh.textPx ?? ""}`;
   if (key === cachedKey) return cachedSnapshot;
   cachedKey = key;
   cachedSnapshot = fresh;
   return fresh;
 }
 
-const SERVER_SNAPSHOT: ChatSize = { colRem: null, textPx: null };
+const SERVER_SNAPSHOT: ChatSize = { colRem: null, colFull: false, textPx: null };
 
 function subscribe(cb: () => void) {
   if (typeof window === "undefined") return () => {};
@@ -116,7 +129,9 @@ function subscribe(cb: () => void) {
 function applyToDom(size: ChatSize) {
   if (typeof document === "undefined") return;
   const root = document.documentElement.style;
-  if (size.colRem == null) root.removeProperty("--chat-col");
+  // Every consumer is `max-w-[var(--chat-col)]`, so 100% fills its container.
+  if (size.colFull) root.setProperty("--chat-col", "100%");
+  else if (size.colRem == null) root.removeProperty("--chat-col");
   else root.setProperty("--chat-col", `${size.colRem}rem`);
   if (size.textPx == null) root.removeProperty("--chat-text");
   else root.setProperty("--chat-text", `${size.textPx}px`);
@@ -152,6 +167,18 @@ export function useChatSize() {
     window.dispatchEvent(new Event(SAME_TAB_EVENT));
   }, []);
 
+  /** Fill the chat pane (tracks resizes), or turn that off (back to the
+   *  automatic width). A slider move also switches back to rem. */
+  const setColFull = useCallback((on: boolean) => {
+    try {
+      if (on) window.localStorage.setItem(COL_KEY, CHAT_COL_FULL);
+      else window.localStorage.removeItem(COL_KEY);
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new Event(SAME_TAB_EVENT));
+  }, []);
+
   const setTextPx = useCallback((px: number) => {
     try {
       window.localStorage.setItem(TEXT_KEY, String(clampText(px)));
@@ -171,5 +198,5 @@ export function useChatSize() {
     window.dispatchEvent(new Event(SAME_TAB_EVENT));
   }, []);
 
-  return { size, setColRem, setTextPx, reset };
+  return { size, setColRem, setColFull, setTextPx, reset };
 }

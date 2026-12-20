@@ -4,10 +4,21 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Loader2, Shrink } from "lucide-react";
 import { compactionStallHint } from "@/lib/shared/compaction-stall";
 import { isContextWindowExceeded } from "@/lib/shared/context-overflow";
+import {
+  percentLeftUntilAutoCompact,
+  type ContextWarningReading,
+} from "@/lib/shared/context-warning-reading";
 
 type Props = {
   /** Context-window usage as a 0–100 percentage. */
   percentage: number;
+  /**
+   * CC 2.1.334 — the banner's reading (`contextWarningReading`). With
+   * `basis: "auto-compact"` the copy counts down to auto-compact, the way the
+   * CLI does, rather than quoting a share of the full window. Optional so the
+   * compacting-only render (no reading yet) still works.
+   */
+  reading?: ContextWarningReading | null;
   /** True while a /compact triggered from this banner is in flight. */
   compacting: boolean;
   /** True while any turn is running — compacting would queue, so we disable. */
@@ -28,7 +39,9 @@ function formatElapsed(totalSec: number): string {
 
 /**
  * Live warning shown above the composer when the active session's context
- * window crosses the user-configured threshold (see `useContextWarning`).
+ * usage crosses the user-configured threshold (see `useContextWarning`):
+ * measured toward the auto-compact threshold when auto-compact is on, and
+ * toward the window when it's off (CC 2.1.334).
  *
  * Mirrors the visual language of the account rate-limit warning
  * (`RateLimitPill` in SystemPill.tsx) — a rounded, tinted bordered box with
@@ -44,8 +57,14 @@ function formatElapsed(totalSec: number): string {
  * indicator clears when the SDK emits the `compact_boundary`, at which point
  * freed context drops below the threshold and this banner unmounts.
  */
-export function ContextWarningBanner({ percentage, compacting, pending, onCompact }: Props) {
+export function ContextWarningBanner({ percentage, reading, compacting, pending, onCompact }: Props) {
   const pct = Math.round(percentage);
+  // CC 2.1.334 — toward auto-compact when it's on (the threshold, not the
+  // window: auto now compacts near 400K on 1M models), toward the window
+  // when it's off or the engine didn't say.
+  const towardCompact = reading?.basis === "auto-compact";
+  const nudgePct = Math.round(reading?.nudgePct ?? percentage);
+  const leftUntilCompact = percentLeftUntilAutoCompact(reading?.nudgePct ?? percentage);
   // Match RateLimitPill's tone scheme: amber while approaching, red once the
   // window is nearly exhausted. Both ≥95% and ≥100% (exceeded) share the red
   // tone — only the copy below distinguishes "nearly full" from "exceeded".
@@ -58,7 +77,7 @@ export function ContextWarningBanner({ percentage, compacting, pending, onCompac
   // shared with the `/context` overlay via `isContextWindowExceeded` (F6).
   const exceeded = isContextWindowExceeded(percentage);
   const tone =
-    pct >= 95
+    pct >= 95 || nudgePct >= 95
       ? "border-red-500/30 bg-red-500/10 text-red-200"
       : "border-amber-500/30 bg-amber-500/10 text-amber-200";
 
@@ -113,11 +132,20 @@ export function ContextWarningBanner({ percentage, compacting, pending, onCompac
                   — over the model&apos;s context limit; compact now to continue.
                 </span>
               </>
+            ) : towardCompact ? (
+              <span data-testid="context-warning-until-autocompact">
+                {`Context left until auto-compact: ${leftUntilCompact}%`}
+                <span className="ml-1 font-normal opacity-80">
+                  — compact now to choose when it happens.
+                </span>
+              </span>
             ) : (
               <>
                 {`Context window is ${pct}% full`}
                 <span className="ml-1 font-normal opacity-80">
-                  — compact to free up space before auto-compaction kicks in.
+                  {reading?.autoCompactEnabled === false
+                    ? "— auto-compact is off; compact to free up space before the window fills."
+                    : "— compact to free up space before auto-compaction kicks in."}
                 </span>
               </>
             )}

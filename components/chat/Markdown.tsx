@@ -10,12 +10,13 @@ import remarkMath from "remark-math";
 import { ChevronDown, ChevronRight, ExternalLink, Globe, ImageIcon } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { useFileLink } from "@/lib/client/file-link-context";
-import { filesHref, isLocalFileRef, looksLikeFilePath, normalizeLocalPath, stripLineSuffix, toWorkspaceRelative } from "@/lib/client/file-paths";
+import { filesHref, isLocalFileRef, linkHrefWorkspaceTarget, looksLikeFilePath, normalizeLocalPath, parseLineSuffix, stripLineSuffix, toWorkspaceRelative } from "@/lib/client/file-paths";
 import { IMAGE_EXTS, HTML_EXTS } from "@/lib/shared/file-types";
-import { isMarkdownTooDeep } from "@/lib/shared/markdown-nesting";
+import { isMarkdownTooCostly, isMarkdownTooDeep } from "@/lib/shared/markdown-nesting";
 import { hasPathologicalDollarRuns, normalizeMathDelimiters } from "@/lib/shared/math-delimiters";
 import { preserveLoneBackslashes } from "@/lib/shared/lone-backslash";
 import { keepLiteralAsterisks } from "@/lib/shared/user-asterisks";
+import { keepLiteralUnderscores } from "@/lib/shared/literal-underscores";
 import { CodeBlock } from "./CodeBlock";
 import { ImageLightbox } from "./ImageLightbox";
 import { LazyPreview } from "./LazyPreview";
@@ -40,15 +41,15 @@ const PROSE_CAP = "max-w-[var(--prose-max-width)] me-auto";
 function InlineCode({ children, rest }: { children?: ReactNode; rest: Record<string, unknown> }) {
   const fileLink = useFileLink();
   const text = String(children ?? "");
-  const rel =
-    fileLink && looksLikeFilePath(text)
-      ? toWorkspaceRelative(stripLineSuffix(text), fileLink.cwd)
-      : null;
+  // CC 2.1.335 parity — keep the line a `src/a.ts:42` / `src/a.ts#L42` span
+  // names, so the Files view opens scrolled to it with the line highlighted.
+  const target = fileLink && looksLikeFilePath(text) ? parseLineSuffix(text) : null;
+  const rel = target && fileLink ? toWorkspaceRelative(target.path, fileLink.cwd, fileLink.agentCwd) : null;
   if (rel && fileLink) {
     return (
       <Link
-        href={filesHref(fileLink.workspaceId, rel)}
-        title="Open in Files"
+        href={filesHref(fileLink.workspaceId, rel, target?.line)}
+        title={target?.line ? `Open in Files at line ${target.line}` : "Open in Files"}
         // CC 2.1.216 (F2) — inline code/paths are LTR; pin direction so a
         // code span inside an RTL (Arabic/Hebrew/Persian) sentence keeps its
         // punctuation order (the `dir` attribute also applies the UA's
@@ -72,7 +73,9 @@ const LINK_CLASS = "text-[var(--accent)] underline-offset-2 hover:underline";
 /**
  * Markdown anchor renderer. Two branches:
  *
- *  1. The href looks like a project file path AND resolves inside the active
+ *  1. The href is a relative path (no scheme, query or fragment other than a
+ *     `#L42` line anchor), or a local
+ *     `file://` / `C:\…` ref, that resolves inside the active
  *     workspace → route through `/<workspaceId>/files?path=…`, same-tab, as a
  *     normal Next route. Critically, this catches `[…](site/og.png)` (and
  *     `[![](path)](path)` linked-image shapes) that would otherwise resolve
@@ -96,14 +99,18 @@ function MarkdownLink({
 }) {
   const fileLink = useFileLink();
   const raw = typeof href === "string" ? href.trim() : "";
-  const stripped = raw ? stripLineSuffix(raw) : "";
-  const rel =
-    fileLink && stripped && looksLikeFilePath(stripped)
-      ? toWorkspaceRelative(stripped, fileLink.cwd)
-      : null;
-  if (rel && fileLink) {
+  // CC 2.1.332 — "[VSCode] Fixed most links to files without an extension,
+  // to folders, and with a line and column doing nothing". Any relative href
+  // (`Makefile`, `src/lib/`, `./LICENSE:3`) is a workspace path, not only one
+  // with a known file extension; the Files view opens the file or reveals the
+  // folder.
+  // CC 2.1.335 parity — the line a `:42` / `#L42` suffix names rides along as
+  // `&line=42`; `[x](src/a.ts#L42)` used to fall through to the external
+  // `<a target="_blank">` branch below (a broken new window).
+  const target = fileLink && raw ? linkHrefWorkspaceTarget(raw, fileLink.cwd, fileLink.agentCwd) : null;
+  if (target && fileLink) {
     return (
-      <Link href={filesHref(fileLink.workspaceId, rel)} className={LINK_CLASS}>
+      <Link href={filesHref(fileLink.workspaceId, target.path, target.line)} className={LINK_CLASS}>
         {children}
       </Link>
     );
@@ -165,7 +172,7 @@ function MarkdownFilePreview({ src, alt }: { src?: string; alt?: string }) {
   // Resolve workspace-relative paths.
   const rel =
     fileLink && stripped && looksLikeFilePath(stripped)
-      ? toWorkspaceRelative(stripped, fileLink.cwd)
+      ? toWorkspaceRelative(stripped, fileLink.cwd, fileLink.agentCwd)
       : null;
   const isLocal = !!(rel && fileLink && (isImage || isHtml));
 
@@ -510,6 +517,10 @@ export const Markdown = memo(function Markdown({
   // bubble re-renders on every delta. Past the cap, the parser would overflow
   // the stack (quotes) or stall the tab (lists), so render plain text instead.
   const tooDeep = useMemo(() => isMarkdownTooDeep(children), [children]);
+  // CC 2.1.328 — "Fixed markdown rendering freezing on some very long or
+  // malformed input". A paragraph dense with `*`/`_`, a huge table delimiter
+  // row or thousands of table cells make the parser super-linear too.
+  const tooCostly = useMemo(() => !tooDeep && isMarkdownTooCostly(children), [children, tooDeep]);
   // CC 2.1.319 — many unclosed `$$$…` fences make the math parser
   // super-linear on every streaming delta; render that message without math.
   const dollarRunsOk = useMemo(() => !math || !hasPathologicalDollarRuns(children), [children, math]);
@@ -517,12 +528,22 @@ export const Markdown = memo(function Markdown({
   // CC 2.1.311 — keep a lone `\` in `"\"` / `(\)` / `[\]` visible (CommonMark
   // would read it as an escape). Runs before the math pass, which keeps the
   // doubled backslash as a pair.
+  // CC 2.1.346 — keep the underscores of file names and paths (`__init__.py`,
+  // `src/__tests__/a.ts`) instead of reading them as strong emphasis, for
+  // every caller. Runs last: the backslashes it inserts are never seen (and
+  // doubled) by the lone-backslash pass, and the math pass has already turned
+  // every formula into a `$$…$$` span it skips.
   const source = useMemo(() => {
     const kept = preserveLoneBackslashes(literalAsterisks ? keepLiteralAsterisks(children) : children);
-    return mathOn ? normalizeMathDelimiters(kept) : kept;
+    return keepLiteralUnderscores(mathOn ? normalizeMathDelimiters(kept) : kept, { math: mathOn });
   }, [children, mathOn, literalAsterisks]);
   const remarkPlugins = useMemo(() => {
-    const plugins: NonNullable<Parameters<typeof ReactMarkdown>[0]["remarkPlugins"]> = [remarkGfm];
+    // CC 2.1.329 — "Fixed a single tilde drawing strikethrough, e.g. in
+    // '3~5 days … 7~10 days'". remark-gfm's default `singleTilde: true` struck
+    // through everything between two lone tildes; `~~text~~` still works.
+    const plugins: NonNullable<Parameters<typeof ReactMarkdown>[0]["remarkPlugins"]> = [
+      [remarkGfm, { singleTilde: false }],
+    ];
     if (breaks) plugins.push(remarkBreaks);
     if (mathOn) plugins.push(REMARK_MATH);
     return plugins;
@@ -532,6 +553,14 @@ export const Markdown = memo(function Markdown({
       <PlainMarkdownFallback
         text={children}
         note="Shown as plain text: this message nests lists or quotes too deeply to format."
+      />
+    );
+  }
+  if (tooCostly) {
+    return (
+      <PlainMarkdownFallback
+        text={children}
+        note="Shown as plain text: this message is too long and irregular to format quickly."
       />
     );
   }

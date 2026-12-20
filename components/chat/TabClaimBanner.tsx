@@ -9,7 +9,10 @@ type Props = {
 
 export function TabClaimBanner({ onTakeOver, onOpenNew }: Props) {
   return (
-    <div className="border-y border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+    <div
+      data-testid="tab-claim-banner"
+      className="border-y border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200"
+    >
       <div className="mx-auto flex max-w-[var(--chat-col)] items-center gap-2">
         <Eye className="h-3.5 w-3.5 shrink-0" />
         <span className="min-w-0 flex-1">

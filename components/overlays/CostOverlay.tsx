@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Overlay } from "./Overlay";
 import type { PlanRateLimits, SessionUsage } from "@/lib/client/types";
 import { computePromptCacheStats } from "@/lib/shared/prompt-cache";
-import { clampPct } from "@/lib/shared/usage-pct";
+import { creditsToMajorUnits, extraUsageAtMonthlyLimit, formatPlanUtilization } from "@/lib/shared/plan-usage";
 import {
   USAGE_FLAG_THRESHOLD_PCT,
   filterUsageFlags,
@@ -59,11 +59,11 @@ function fmtTokens(n: number): string {
   return `${(n / 1_000_000).toFixed(2)}M`;
 }
 
-function fmtUtilization(pct: number | null): string {
-  if (pct === null) return "—";
-  // CC 2.1.299 parity — "Fixed /usage … sometimes showing more than 100%
-  // used": the text clamps like the bar below already did.
-  return `${clampPct(Math.round(pct))}%`;
+// CC 2.1.299 parity clamps the text at 100; SDK 0.3.335 prefers the server's
+// one-decimal `utilization_precise` when sent (display only — the bar below
+// keeps reading the whole-number `utilization`). See formatPlanUtilization.
+function fmtUtilization(pct: number | null, precise?: number | null): string {
+  return formatPlanUtilization(pct, precise);
 }
 
 function fmtResetsAt(iso: string | null): string {
@@ -136,7 +136,7 @@ export function CostOverlay({
       ? (
           Object.entries(planUsage.rateLimits) as [
             string,
-            { utilization: number | null; resetsAt: string | null } | null | undefined,
+            { utilization: number | null; utilizationPrecise?: number | null; resetsAt: string | null } | null | undefined,
           ][]
         ).filter(([, v]) => v !== null && v !== undefined)
       : [];
@@ -236,7 +236,7 @@ export function CostOverlay({
                       {WINDOW_LABELS[key] ?? key}
                     </span>
                     <span className="font-mono text-[var(--foreground)]">
-                      {fmtUtilization(w?.utilization ?? null)}
+                      {fmtUtilization(w?.utilization ?? null, w?.utilizationPrecise)}
                       <span className="text-[var(--muted)]">
                         {fmtResetsAt(w?.resetsAt ?? null)}
                       </span>
@@ -252,7 +252,7 @@ export function CostOverlay({
                       7-day ({ms.displayName})
                     </span>
                     <span className="font-mono text-[var(--foreground)]">
-                      {fmtUtilization(ms.utilization)}
+                      {fmtUtilization(ms.utilization, ms.utilizationPrecise)}
                       <span className="text-[var(--muted)]">
                         {fmtResetsAt(ms.resetsAt)}
                       </span>
@@ -300,20 +300,27 @@ export function CostOverlay({
           {/* CC parity 2.1.236 — usage-credits ("extra usage") spend row.
               Shown for Team/Enterprise (and anyone with credits enabled); the
               bar reads 0% before any spend. `monthlyLimit`/`usedCredits` are
-              in `currency` (USD unless stated). */}
-          {extraUsage?.isEnabled && (
+              minor units of `currency` (cents for USD; CC 2.1.329).
+              CC 2.1.329 — `isEnabled` also drops once the monthly limit is
+              reached; keep the row then, captioned as reached, rather than
+              hiding it exactly when it matters. */}
+          {extraUsage && (extraUsage.isEnabled || extraUsageAtMonthlyLimit(extraUsage)) && (
             <div data-testid="extra-usage-bar" className="mt-3 border-t border-[var(--border)]/50 pt-3">
               <div className="flex items-baseline justify-between text-[11px]">
                 <span className="text-[var(--muted)]">Usage credits</span>
                 <span className="font-mono text-[var(--foreground)]">
-                  {fmtUsd(extraUsage.usedCredits ?? 0)} /{" "}
-                  {extraUsage.monthlyLimit === null ? "—" : fmtUsd(extraUsage.monthlyLimit)}
+                  {fmtUsd(creditsToMajorUnits(extraUsage.usedCredits ?? 0, extraUsage.currency))} /{" "}
+                  {extraUsage.monthlyLimit === null
+                    ? "—"
+                    : fmtUsd(creditsToMajorUnits(extraUsage.monthlyLimit, extraUsage.currency))}
                   {extraUsage.currency && extraUsage.currency !== "USD" ? ` ${extraUsage.currency}` : ""}
                 </span>
               </div>
               <UsageBar utilization={extraUsage.utilization ?? 0} />
-              <p className="mt-1 text-[10px] text-[var(--muted)]">
-                Extra-usage credits spent this month beyond your plan&apos;s included limits.
+              <p className="mt-1 text-[10px] text-[var(--muted)]" data-testid="extra-usage-caption">
+                {extraUsageAtMonthlyLimit(extraUsage)
+                  ? "Monthly limit reached."
+                  : "Extra-usage credits spent this month beyond your plan's included limits."}
               </p>
             </div>
           )}

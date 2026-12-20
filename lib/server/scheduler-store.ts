@@ -1,3 +1,4 @@
+import { sanitizeJsonParseReason } from "@/lib/shared/settings-load-error";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -34,7 +35,12 @@ export type Job = {
   lastSkipAt?: number;
 };
 
-export type RunStatus = "running" | "success" | "error" | "cancelled" | "skipped";
+/**
+ * CC 2.1.347 — "Fixed scheduled tasks showing a run as completed when it had
+ * ended with a question from Claude": `needs_input` is a finished run that
+ * stopped on a question nobody could answer (see `questionRunNote`).
+ */
+export type RunStatus = "running" | "success" | "error" | "cancelled" | "skipped" | "needs_input";
 
 export type Run = {
   id: string;
@@ -61,16 +67,46 @@ async function ensureRoot(): Promise<void> {
   await fs.mkdir(SCHED_ROOT, { recursive: true });
 }
 
+/**
+ * CC 2.1.328 — "Fixed saving a scheduled task erasing the project's other
+ * saved tasks when the scheduled tasks file can't be read". A `jobs.json` that
+ * parses but has no `jobs` array (a hand edit, a partial restore) used to read
+ * as empty, and the next new job wrote `{ jobs: [thatOne] }` over it. Now it
+ * throws, so every write path (which all read first) refuses instead.
+ */
+export class JobsFileShapeError extends Error {
+  readonly path: string;
+  constructor(path: string, reason = `it doesn't list its jobs under a "jobs" array`) {
+    super(`Couldn't read ${path}: ${reason}. Nothing was saved; fix or move the file.`);
+    this.name = "JobsFileShapeError";
+    this.path = path;
+  }
+}
+
 export async function listJobs(): Promise<Job[]> {
+  let buf: string;
   try {
-    const buf = await fs.readFile(JOBS_FILE, "utf8");
-    const parsed = JSON.parse(buf) as { jobs?: Job[] };
-    return Array.isArray(parsed.jobs) ? parsed.jobs : [];
+    buf = await fs.readFile(JOBS_FILE, "utf8");
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
     if (e.code === "ENOENT") return [];
     throw err;
   }
+  // A parse error throws too: never fall back to [] over a file we couldn't
+  // read, or the next write replaces it.
+  let parsed: { jobs?: unknown } | null;
+  try {
+    parsed = JSON.parse(buf) as { jobs?: unknown } | null;
+  } catch (err) {
+    throw new JobsFileShapeError(
+      JOBS_FILE,
+      `it isn't valid JSON (${sanitizeJsonParseReason(err instanceof Error ? err.message : String(err))})`,
+    );
+  }
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.jobs)) {
+    throw new JobsFileShapeError(JOBS_FILE);
+  }
+  return parsed.jobs as Job[];
 }
 
 /**
@@ -175,6 +211,49 @@ function runsFile(jobId: string): string {
 
 function archiveFile(jobId: string): string {
   return join(jobDir(jobId), "runs.archive.jsonl");
+}
+
+/** Claim files older than this are swept (a daily job's slot + slack). */
+const CLAIM_MAX_AGE_MS = 25 * 60 * 60 * 1000;
+
+/**
+ * CC 2.1.341 parity — "Fixed scheduled tasks sometimes running in several
+ * sessions at once". Every Claudius server process (the desktop app, a dev
+ * server, a customization preview's `next dev`) boots its own Scheduler over
+ * this shared directory and arms every enabled job. The in-memory `inFlight`
+ * guard only works within one process, so each process fired every slot.
+ *
+ * Claim a timer slot before running it: an exclusive create (`wx`) of
+ * `claim-<slotMs>` in the job's folder. Exactly one process wins a slot;
+ * the others see EEXIST and stand down. Any other error claims anyway, so
+ * a read-only or odd filesystem never stops a job from running. Old claim
+ * files are swept as a side effect.
+ */
+export async function claimSlot(jobId: string, slotMs: number): Promise<boolean> {
+  const dir = jobDir(jobId);
+  const file = join(dir, `claim-${Math.trunc(slotMs)}`);
+  try {
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(file, String(process.pid), { encoding: "utf8", flag: "wx" });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
+    return true;
+  }
+  void sweepClaims(dir, slotMs);
+  return true;
+}
+
+async function sweepClaims(dir: string, nowSlotMs: number): Promise<void> {
+  try {
+    for (const name of await fs.readdir(dir)) {
+      const m = /^claim-(\d+)$/.exec(name);
+      if (m && nowSlotMs - Number(m[1]) > CLAIM_MAX_AGE_MS) {
+        await fs.rm(join(dir, name), { force: true });
+      }
+    }
+  } catch {
+    // best effort
+  }
 }
 
 export async function appendRun(run: Run): Promise<void> {

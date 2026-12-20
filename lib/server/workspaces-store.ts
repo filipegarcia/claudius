@@ -55,6 +55,22 @@ export type WorkspaceDefaults = {
   sandboxNetworkAllowedDomains?: string[];
   sandboxNetworkStrictAllowlist?: boolean;
   /**
+   * CC 2.1.341 — let sandboxed commands read saved logins (SSH keys, cloud
+   * CLI credentials and similar), forwarded as
+   * `Options.sandbox.credentials.preset: "none"`. Claude Code 2.1.341 stopped
+   * letting sandboxed commands read them by default, which breaks git over
+   * SSH and `aws`/`gcloud`/`az` inside the sandbox. Only meaningful with
+   * `sandboxEnabled`; absent/false ⇒ the engine's default (hidden).
+   */
+  sandboxAllowSavedLogins?: boolean;
+  /**
+   * SDK 0.3.346 — `Options.sandbox.allowNewRepositories`: on macOS, let
+   * sandboxed commands clone or create git repositories in the working
+   * directory (the sandbox otherwise keeps `.git` hooks/config read-only
+   * there). Linux/WSL don't need it. Only meaningful with `sandboxEnabled`.
+   */
+  sandboxAllowNewRepositories?: boolean;
+  /**
    * Enable the 1M-token context window beta (SDK `Options.betas` →
    * `context-1m-2025-08-07`). Only meaningful for Sonnet 4/4.5 — newer models
    * (Fable, Opus 4.6+, Sonnet 4.6+/5) ship a 1M window by default, so the

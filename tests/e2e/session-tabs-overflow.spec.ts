@@ -17,13 +17,15 @@ async function waitForBoundSession(page: Page, opts: { not?: string } = {}): Pro
 }
 
 /**
- * Verify that when more session tabs are open than the bar can fit, the
- * overflow is surfaced behind a chevron with a count, NOT via a horizontal
- * scrollbar. Picking a hidden tab from the popover activates it and brings
- * it into the visible portion of the bar.
+ * Verify the IntelliJ "scroll tabs" overflow: when more session tabs are open
+ * than the bar can fit, the strip scrolls horizontally (every tab stays
+ * rendered — nothing is `display: none`d) and a chevron with a count lists
+ * the tabs that are currently out of view. Picking one from the popover
+ * activates it and scrolls it into view; a vertical mouse wheel over the
+ * strip scrolls it sideways.
  */
-test.describe("Session tabs — overflow into chevron popover", () => {
-  test("opens many tabs in a narrow viewport, the chevron lists hidden ones", async ({ page, baseURL }) => {
+test.describe("Session tabs — overflow scrolls, chevron lists out-of-view tabs", () => {
+  test("opens many tabs in a narrow viewport, scrolls the strip, the chevron lists hidden ones", async ({ page, baseURL }) => {
     test.setTimeout(120_000);
 
     // Reset persisted tab strip so leftover tabs from prior runs don't
@@ -32,8 +34,13 @@ test.describe("Session tabs — overflow into chevron popover", () => {
       data: { tabs: [], activeId: null },
     });
 
-    // Narrow viewport so even ~6 tabs overflow.
-    await page.setViewportSize({ width: 700, height: 800 });
+    // Narrow viewport so even ~6 tabs overflow — but not so narrow that a
+    // single tab is borderline. At 700px the strip is ~252px and one tab is
+    // ~197px; on CI each session also carries an unread-notification badge
+    // that widens its tab past the strip, so NO tab is ever fully in view and
+    // the hidden count flaps as badges land. At 800px the strip is ~352px:
+    // one tab (badge included) always fits, while 7 tabs (~1380px) still overflow.
+    await page.setViewportSize({ width: 800, height: 800 });
 
     await page.goto("/");
     const idA = await waitForBoundSession(page);
@@ -57,28 +64,74 @@ test.describe("Session tabs — overflow into chevron popover", () => {
     const count = Number((await overflowBtn.textContent())?.trim());
     expect(count).toBeGreaterThan(0);
 
-    // Total tabs = visible (DOM data-tab-hidden=false) + hidden (true).
-    const visibleTabs = page.locator(
-      '[data-testid="session-tab"][data-tab-hidden="false"]',
-    );
-    const hiddenTabs = page.locator(
-      '[data-testid="session-tab"][data-tab-hidden="true"]',
-    );
-    const visibleCount = await visibleTabs.count();
-    const hiddenCount = await hiddenTabs.count();
-    expect(visibleCount + hiddenCount).toBe(ids.length);
-    expect(hiddenCount).toBe(count);
-    // The active (most recent) tab must be one of the visible ones.
-    const activeVisible = page.locator(
-      '[data-testid="session-tab"][data-tab-active="true"][data-tab-hidden="false"]',
-    );
-    await expect(activeVisible).toHaveCount(1);
+    // Every tab is still laid out (scrolled, not hidden): the scroller's
+    // content is wider than its viewport and each tab has a real width.
+    const scroller = page.getByTestId("session-tabs-scroller");
+    const dims = await scroller.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(dims.scrollWidth).toBeGreaterThan(dims.clientWidth);
+    const widths = await page
+      .locator('[data-testid="session-tab"]')
+      .evaluateAll((els) => els.map((el) => (el as HTMLElement).offsetWidth));
+    expect(widths).toHaveLength(ids.length);
+    for (const w of widths) expect(w).toBeGreaterThan(0);
 
-    // Open the popover; it lists exactly the hidden ones.
+    // Total tabs = in view (data-tab-hidden=false) + out of view (true).
+    // Read both buckets in ONE evaluateAll (a single synchronous DOM pass) and
+    // poll until the strip stops settling: right after the last tab opens the
+    // strip is still scrolling it into view, so a tab can flip hidden/visible
+    // between two separate count() calls and make the total read N-1 or N+1.
+    // "Settled" also needs the active tab in view. Mid smooth-scroll the strip
+    // can mark EVERY tab hidden, and the counts still agree with each other
+    // then (0 + 7 === 7, chevron "7"). CI accepted that frame, took 7 as the
+    // expected menu size, and the menu, opened after the scroll landed,
+    // correctly listed 6.
+    const tabs = page.locator('[data-testid="session-tab"]');
+    const readBuckets = () =>
+      tabs.evaluateAll((els) => ({
+        visible: els.filter((el) => el.getAttribute("data-tab-hidden") === "false").length,
+        hidden: els.filter((el) => el.getAttribute("data-tab-hidden") === "true").length,
+        activeVisible: els.some(
+          (el) =>
+            el.getAttribute("data-tab-active") === "true" &&
+            el.getAttribute("data-tab-hidden") === "false",
+        ),
+      }));
+    await expect
+      .poll(
+        async () => {
+          const b = await readBuckets();
+          const chevron = Number((await overflowBtn.textContent())?.trim());
+          return b.activeVisible && b.visible + b.hidden === ids.length && b.hidden === chevron;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(true);
+
+    // Open the popover; it lists exactly the hidden ones. Compare ids, read
+    // in one DOM pass and polled: a label resolving or a badge landing can
+    // still re-reveal the active tab after this point, shifting what's
+    // hidden, and the menu re-renders from the same state when it does.
     await overflowBtn.click();
     const menu = page.getByTestId("session-tabs-overflow-menu");
     await expect(menu).toBeVisible();
-    await expect(page.getByTestId("session-tabs-overflow-item")).toHaveCount(hiddenCount);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const ids = (sel: string) =>
+              Array.from(document.querySelectorAll(sel), (el) => el.getAttribute("data-tab-id") ?? "")
+                .sort()
+                .join(",");
+            const listed = ids('[data-testid="session-tabs-overflow-item"]');
+            const hidden = ids('[data-testid="session-tab"][data-tab-hidden="true"]');
+            return listed && listed === hidden ? "match" : `menu [${listed}] vs strip-hidden [${hidden}]`;
+          }),
+        { message: "the chevron menu lists exactly the out-of-view tabs", timeout: 10_000 },
+      )
+      .toBe("match");
 
     // Pick one — the first hidden item should be ids[0] (the original session,
     // which got pushed into overflow as new tabs were appended).
@@ -98,9 +151,29 @@ test.describe("Session tabs — overflow into chevron popover", () => {
     await expect(newlyActive).toHaveAttribute("data-tab-active", "true", { timeout: 5_000 });
     await expect(newlyActive).toHaveAttribute("data-tab-hidden", "false");
 
-    // The bar itself never scrolls horizontally — its scrollWidth equals
-    // its clientWidth (modulo a px or two of rounding on retina).
-    const stripBox = await page.locator(".flex.h-8").first().boundingBox();
-    expect(stripBox).toBeTruthy();
+    // ── Vertical wheel over the strip scrolls it sideways (IntelliJ). The
+    // picked tab (ids[0]) is at the start, so wheeling "down" scrolls right
+    // until the last tab comes into view and the first goes out of view.
+    const scrollBefore = await scroller.evaluate((el) => el.scrollLeft);
+    await scroller.hover();
+    await page.mouse.wheel(0, 4000);
+    await expect
+      .poll(() => scroller.evaluate((el) => el.scrollLeft), { timeout: 5_000 })
+      .toBeGreaterThan(scrollBefore);
+    const lastId = ids[ids.length - 1];
+    await expect(
+      page.locator(`[data-testid="session-tab"][data-tab-id="${lastId}"]`),
+    ).toHaveAttribute("data-tab-hidden", "false");
+    await expect(newlyActive).toHaveAttribute("data-tab-hidden", "true");
+    // Scrolling never changes the selection.
+    await expect(newlyActive).toHaveAttribute("data-tab-active", "true");
+
+    // ── Clicking the active tab's entry in the chevron (it's now out of
+    // view) scrolls it back without re-selecting anything else.
+    await overflowBtn.click();
+    await page
+      .locator(`[data-testid="session-tabs-overflow-item"][data-tab-id="${firstHidden}"]`)
+      .click();
+    await expect(newlyActive).toHaveAttribute("data-tab-hidden", "false", { timeout: 5_000 });
   });
 });

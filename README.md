@@ -85,7 +85,7 @@ Both modes build what's missing first: `bun run build` for Next, and `cargo buil
 | `make status` | — | Both pids and ports, the Rust health check (`/api/rust/health`), last 10 lines of each log; when it's down, why it stopped. |
 | `make logs` | — | `tail -F` both logs (`bin/claudiusd logs rust` or `bin/claudiusd logs next` for one). |
 
-Both bind to **`127.0.0.1:3000`** by default — Claudius drives the SDK with filesystem and tool access, so LAN exposure is opt-in. The internal Next port is always loopback-only (`CLAUDIUS_NEXT_PORT` pins it).
+Both bind to **`127.0.0.1:3000`** by default (so does `bun run dev`) — Claudius drives the SDK with filesystem and tool access, so LAN exposure is opt-in. The internal Next port is always loopback-only (`CLAUDIUS_NEXT_PORT` pins it).
 
 ```bash
 PORT=8080 make up                  # different port, still loopback
@@ -94,7 +94,9 @@ HOST=0.0.0.0 PORT=8080 make up     # reachable from your LAN, token required
 
 Set `HOST`/`PORT` in your shell (or export them from your profile); `claudiusd` reads its environment, not `.env.local`.
 
-**LAN access needs a token.** With a non-loopback `HOST`, every request must carry `CLAUDIUS_ACCESS_TOKEN` (16+ characters); the Rust front door won't even listen beyond loopback without one. If you don't set one, `make up` generates it into `.claudius/access-token` and prints a one-time login link — open `http://<this-machine>:<port>/?token=<token>` once on each device and a cookie takes over. Scripts can send `Authorization: Bearer <token>` instead. Independently of the token, the front door refuses requests whose `Host` isn't this machine (DNS rebinding) and cross-site requests to `/api` (another tab driving Claudius).
+**LAN access needs a token.** With a non-loopback `HOST`, every request must carry `CLAUDIUS_ACCESS_TOKEN` (16+ characters); the Rust front door won't even listen beyond loopback without one. If you don't set one, `make up` generates it into `.claudius/access-token` and prints a one-time login link — open `http://<this-machine>:<port>/?token=<token>` once on each device and a cookie takes over. Scripts can send `Authorization: Bearer <token>` instead. For the dev server, run `CLAUDIUS_ACCESS_TOKEN=… bun run dev --hostname 0.0.0.0`.
+
+Independently of the token, the server refuses requests whose `Host` isn't this machine (DNS rebinding) and cross-site requests to `/api` (another tab driving Claudius). See `lib/server/request-guard.ts`.
 
 **Next alone.** `CLAUDIUS_BACKEND=ts make up` runs only the Next.js server on `HOST:PORT`, as before the Rust front door. It stays supported until the Rust backend serves alone.
 

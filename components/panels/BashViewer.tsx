@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Terminal } from "lucide-react";
 import { Overlay } from "@/components/overlays/Overlay";
 import type { BackgroundBash, DisplayMessage } from "@/lib/client/types";
+import { stripAnsi } from "@/lib/shared/hook-ask";
 import { fmtElapsedSec } from "./widgets/format";
 
 type Props = {
@@ -31,14 +32,15 @@ function collectBashOutput(bash: BackgroundBash, messages: DisplayMessage[]): st
       if (b.kind !== "tool_use" || !b.result) continue;
       // Match the launching Bash by tool_use_id …
       if (b.id === bash.toolUseId) {
-        lines.push(b.result.content);
+        // CC 2.1.337 — escape codes render as text in a <pre>; drop them.
+        lines.push(stripAnsi(b.result.content));
         continue;
       }
       // … or any BashOutput whose bash_id input matches.
       if (b.name === "BashOutput") {
         const inputBashId = (b.input as { bash_id?: string }).bash_id;
         if (bash.bashId && inputBashId === bash.bashId) {
-          lines.push(b.result.content);
+          lines.push(stripAnsi(b.result.content));
         }
       }
     }

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import type { BaseDivergence } from "@/lib/shared/base-divergence";
 
 const execFileP = promisify(execFile);
 
@@ -77,7 +78,39 @@ export type GitError = {
 function gitEnv(): NodeJS.ProcessEnv {
   // Built per call (not snapshotted at import) so later PATH / profile
   // changes to process.env still reach git, as they did before.
-  return { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
+  // CC 2.1.337 — every path we pass is `:(literal)<path>` (see
+  // `literalPathspec`). An inherited GIT_LITERAL_PATHSPECS=1 would make git
+  // read that prefix as part of the file name; the glob/noglob/icase
+  // switches change pathspec parsing too. Drop them for our own calls only —
+  // nothing is added that hooks would inherit.
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
+  delete env.GIT_LITERAL_PATHSPECS;
+  delete env.GIT_GLOB_PATHSPECS;
+  delete env.GIT_NOGLOB_PATHSPECS;
+  delete env.GIT_ICASE_PATHSPECS;
+  return env;
+}
+
+/**
+ * CC 2.1.337 parity — "Fixed the diff of an edit … showing another file's
+ * changes when the file name holds brackets or a star".
+ *
+ * Anything after `--` is a *pathspec*, and git reads a plain pathspec as a
+ * glob: `a[1].txt` also matches `a1.txt`, `b*.txt` also matches `bb.txt`.
+ * Every path we pass comes from `git status` and names exactly one file, so
+ * the diff pane showed other files' hunks — and stage/discard/delete acted on
+ * them too (`clean -fd -- a[1].txt` permanently deleted an untracked
+ * `a1.txt`). The `:(literal)` magic turns globbing off for that one path.
+ *
+ * Per path, not `GIT_LITERAL_PATHSPECS=1` / `--literal-pathspecs`: git hands
+ * that setting down to hooks, so a user's pre-commit or post-checkout hook
+ * running `git diff --cached -- '*.ts'` would silently match nothing.
+ *
+ * Not for `diff --no-index` (takes file paths, not pathspecs) or
+ * `show <rev>:<path>` (a blob lookup).
+ */
+export function literalPathspec(path: string): string {
+  return `:(literal)${path}`;
 }
 
 async function git(
@@ -352,8 +385,8 @@ export async function getDiff(
     // never writes the index. `diff --cached` never writes it either.
     const args =
       mode === "staged"
-        ? ["diff", "--cached", "--no-color", "--no-textconv", "--", path]
-        : ["diff-files", "-p", "--no-color", "--no-textconv", "--", path];
+        ? ["diff", "--cached", "--no-color", "--no-textconv", "--", literalPathspec(path)]
+        : ["diff-files", "-p", "--no-color", "--no-textconv", "--", literalPathspec(path)];
     const { stdout } = await git(args, root);
     const binary = /^Binary files /m.test(stdout);
     return { diff: stdout, binary };
@@ -465,10 +498,10 @@ export async function stagePaths(
         return f.worktree !== " ";
       });
       if (toStage.length === 0) return { ok: true };
-      await git(["add", "-A", "--", ...toStage], root);
+      await git(["add", "-A", "--", ...toStage.map(literalPathspec)], root);
     } else if (op === "unstage") {
       // `git restore --staged --` works on all paths, including newly added.
-      await git(["restore", "--staged", "--", ...paths], root);
+      await git(["restore", "--staged", "--", ...paths.map(literalPathspec)], root);
     } else if (op === "discard") {
       // IntelliJ-style "rollback": restore tracked files (staged + unstaged)
       // to their HEAD state and delete anything untracked.
@@ -495,14 +528,14 @@ export async function stagePaths(
       const errors: string[] = [];
       if (toUnstage.length > 0) {
         try {
-          await git(["reset", "HEAD", "--", ...toUnstage], root);
+          await git(["reset", "HEAD", "--", ...toUnstage.map(literalPathspec)], root);
         } catch (err) {
           errors.push(err instanceof Error ? err.message : String(err));
         }
       }
       if (inHead.length > 0) {
         try {
-          await git(["checkout", "--", ...inHead], root);
+          await git(["checkout", "--", ...inHead.map(literalPathspec)], root);
         } catch (err) {
           errors.push(err instanceof Error ? err.message : String(err));
         }
@@ -510,7 +543,7 @@ export async function stagePaths(
       // Clean removes whatever's still untracked: pure untracked entries plus
       // staged-additions that became untracked after `reset HEAD` above.
       try {
-        await git(["clean", "-fd", "--", ...paths], root);
+        await git(["clean", "-fd", "--", ...paths.map(literalPathspec)], root);
       } catch (err) {
         errors.push(err instanceof Error ? err.message : String(err));
       }
@@ -542,7 +575,7 @@ export async function stagePaths(
         try {
           // `git rm -f` handles every tracked state: clean, modified, deleted-
           // from-worktree, staged-addition (with -f it strips from index too).
-          await git(["rm", "-f", "--", ...tracked], root);
+          await git(["rm", "-f", "--", ...tracked.map(literalPathspec)], root);
         } catch (err) {
           errors.push(err instanceof Error ? err.message : String(err));
         }
@@ -596,7 +629,7 @@ export async function getDiffForCommit(
       // Plumbing `diff-index -p HEAD` = `git diff HEAD` without the index
       // refresh under `index.lock` (CC 2.1.314, see `gitEnv`/`getDiff`).
       const { stdout } = await git(
-        ["diff-index", "-p", "--no-color", "--no-textconv", "HEAD", "--", ...tracked],
+        ["diff-index", "-p", "--no-color", "--no-textconv", "HEAD", "--", ...tracked.map(literalPathspec)],
         root,
       );
       if (stdout) parts.push(stdout);
@@ -1284,4 +1317,95 @@ export function isGitError(x: unknown): x is GitError {
     typeof (x as { code?: unknown }).code === "string" &&
     "message" in x
   );
+}
+
+/**
+ * CC 2.1.348 parity — "Improved Remote Control and cloud sessions on desktop
+ * and web: they now show how far the branch is behind its base, and when its
+ * pull request has new commits to pull".
+ *
+ * The git page's ↑/↓ counts measure against the branch's *upstream*
+ * (`origin/<branch>`), so a feature branch that's up to date with its own
+ * remote looked current while `main` moved on, and a PR pushed to from
+ * elsewhere only showed after a manual compare. This works out both:
+ *
+ * - `behind` / `ahead` against the base — the PR's base branch when there is
+ *   one (`prBase`), else the remote's default branch (`origin/HEAD`) —
+ *   counted against `origin/<base>` (or a local `<base>` if there's no
+ *   remote-tracking ref). As of the last fetch: this never fetches.
+ * - `prHasNewCommits` — the open PR's head commit (`prHeadOid`, from `gh` /
+ *   `glab`) is neither HEAD nor already in it, so there's something to pull.
+ *   A head commit this clone doesn't have yet counts as new.
+ *
+ * Returns null outside a repo, on a detached HEAD, or when no base is known.
+ * Best-effort: any git failure maps to null / false rather than throwing.
+ */
+export type { BaseDivergence };
+
+const SHA_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/;
+
+export async function getBaseDivergence(
+  cwd: string,
+  opts: { prBase?: string; prHeadOid?: string } = {},
+): Promise<BaseDivergence | null> {
+  const root = await getRepoRoot(cwd);
+  if (!root) return null;
+  const quiet = async (args: string[]): Promise<string | null> => {
+    try {
+      return (await git(args, root, { timeoutMs: 5_000 })).stdout.trim();
+    } catch {
+      return null;
+    }
+  };
+  const branch = await quiet(["rev-parse", "--abbrev-ref", "HEAD"]);
+  if (!branch || branch === "HEAD") return null;
+
+  let base = opts.prBase && isValidRefName(opts.prBase) ? opts.prBase : null;
+  if (!base) {
+    // "origin/main" → "main". Set by clone; absent on some repos.
+    const def = await quiet(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+    const name = def?.startsWith("origin/") ? def.slice("origin/".length) : null;
+    base = name && isValidRefName(name) ? name : null;
+  }
+  if (!base) return null;
+
+  let baseRef: string | null = null;
+  for (const [full, short] of [
+    [`refs/remotes/origin/${base}`, `origin/${base}`],
+    [`refs/heads/${base}`, base],
+  ] as const) {
+    if (await quiet(["rev-parse", "--verify", "--quiet", `${full}^{commit}`])) {
+      baseRef = short;
+      break;
+    }
+  }
+
+  let behind = 0;
+  let ahead = 0;
+  if (baseRef && base !== branch) {
+    const counts = await quiet(["rev-list", "--left-right", "--count", `HEAD...${baseRef}`, "--"]);
+    const m = counts ? /^(\d+)\s+(\d+)$/.exec(counts) : null;
+    if (m) {
+      ahead = Number(m[1]);
+      behind = Number(m[2]);
+    }
+  }
+
+  let prHasNewCommits = false;
+  const oid = opts.prHeadOid?.toLowerCase();
+  if (oid && SHA_RE.test(oid)) {
+    const head = await quiet(["rev-parse", "HEAD"]);
+    if (head && head !== oid) {
+      try {
+        // Exit 0: the PR head is already in HEAD. Exit 1: it isn't.
+        // Anything else (128 — the commit isn't in this clone yet): new too.
+        await git(["merge-base", "--is-ancestor", oid, "HEAD"], root, { timeoutMs: 5_000 });
+      } catch {
+        prHasNewCommits = true;
+      }
+    }
+  }
+
+  if (!baseRef && !prHasNewCommits) return null;
+  return { base, baseRef: baseRef ?? base, behind, ahead, prHasNewCommits };
 }

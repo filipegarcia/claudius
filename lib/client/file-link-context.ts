@@ -16,6 +16,14 @@ export type FileLinkBase = {
   workspaceId: string;
   /** Absolute workspace root, used to relativize absolute file paths. */
   cwd: string;
+  /**
+   * CC 2.1.337 parity — the folder Claude was in when this message arrived
+   * (MessageList provides it per row from `session.cwdMarkers`). A relative
+   * path in a reply or tool result is relative to it, not the workspace root,
+   * once Claude has `cd`-ed into a subfolder. Null/absent or equal to `cwd` →
+   * resolve against the root.
+   */
+  agentCwd?: string | null;
 };
 
 const FileLinkContext = createContext<FileLinkBase | null>(null);

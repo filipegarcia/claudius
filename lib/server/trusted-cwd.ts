@@ -48,10 +48,9 @@ import { listWorktrees } from "./worktrees";
  *
  * ## Scope
  *
- * This closes the arbitrary-path write. It does **not** make the routes
- * CSRF-safe: a foreign page can still drive them against the user's *real*
- * workspaces. An `Origin`/`Sec-Fetch-Site` check in middleware is the fix for
- * that class and is tracked separately — it belongs in one place, not in 27.
+ * This closes the arbitrary-path write. CSRF — a foreign page driving these
+ * routes against the user's *real* workspaces — is handled in one place, the
+ * `Origin`/`Sec-Fetch-Site` check in `proxy.ts` (lib/server/request-guard.ts).
  */
 
 /**

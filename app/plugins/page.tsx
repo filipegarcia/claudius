@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -23,11 +23,18 @@ import {
 import { SideNav } from "@/components/nav/SideNav";
 import { useActiveCwd } from "@/lib/client/useActiveCwd";
 import { enabledPluginState, VERSION_LIST_NOT_ENABLED_MESSAGE, versionListNote } from "@/lib/shared/enabled-plugin-value";
+import { pluginRowState } from "@/lib/shared/managed-plugins";
+import { installedPluginRefs } from "@/lib/shared/plugin-install-state";
 import { usePlugins, type InstalledPlugin } from "@/lib/client/usePlugins";
 import type { AvailablePlugin } from "@/lib/server/plugins";
 import type { SettingsScope } from "@/lib/server/settings";
 import { describeManagedLock, type PluginLoadError } from "@/lib/shared/parse-init";
-import { lintMarketplaceName, lintMarketplaceRef, lintPluginRef } from "@/lib/shared/plugin-ref-lint";
+import {
+  lintMarketplaceName,
+  lintMarketplaceRef,
+  lintMarketplaceUrl,
+  lintPluginRef,
+} from "@/lib/shared/plugin-ref-lint";
 import {
   MARKETPLACE_TRUST_NOTE,
   PLUGIN_INSTALL_TRUST_WARNING,
@@ -40,6 +47,9 @@ import type {
 } from "@/lib/shared/marketplace-settings";
 import {
   currentOptionValue,
+  formatArrayOption,
+  offerableOptions,
+  parseArrayOptionInput,
   readPluginOptions,
   type PluginConfigOption,
   type PluginOptionValue,
@@ -110,8 +120,28 @@ export default function PluginsPage() {
         map.set(pid, ex);
       }
     }
+    // CC 2.1.335 — a plugin the org requires gets a row even when nothing
+    // else mentions it. An org-disabled one only badges a row that already
+    // exists (a blocklist of uninstalled plugins isn't "installed").
+    for (const [pid, decision] of Object.entries(plugins.managedPlugins)) {
+      if (decision === true && !map.has(pid)) map.set(pid, { id: pid, enabledIn: [], versionListIn: [] });
+    }
     return [...map.values()].sort((a, b) => a.id.localeCompare(b.id));
-  }, [plugins.installed, plugins.scopes]);
+  }, [plugins.installed, plugins.scopes, plugins.managedPlugins]);
+
+  // CC 2.1.349 — only what the live session loaded (or has present but off)
+  // counts as installed, so an enabled-but-uninstalled plugin offers Install.
+  const installedRefs = useMemo(
+    () =>
+      installedPluginRefs({
+        live: plugins.installedLive,
+        loaded: plugins.installed,
+        scopes: plugins.scopes,
+        managedPlugins: plugins.managedPlugins,
+        pluginErrors: plugins.pluginErrors,
+      }),
+    [plugins.installedLive, plugins.installed, plugins.scopes, plugins.managedPlugins, plugins.pluginErrors],
+  );
 
   const active = plugins.scopes.find((s) => s.scope === scope);
   // A refused toggle belongs to this workspace's settings file: drop it when
@@ -211,9 +241,8 @@ export default function PluginsPage() {
             <AvailableSection
               plugins={plugins.available}
               loading={plugins.availableLoading}
-              installedRefs={
-                new Set(merged.map((r) => r.id).filter((id) => id.includes("@")))
-              }
+              error={plugins.availableError}
+              installedRefs={installedRefs}
               sessionId={sessionId}
               onInstall={(ref) => plugins.install(ref)}
               onRefresh={() => plugins.refreshAvailable()}
@@ -249,6 +278,9 @@ export default function PluginsPage() {
                       enabledInScope={enabledPluginState(active?.enabledPlugins?.[row.id]) === "on"}
                       enabledInAnyScope={row.enabledIn}
                       versionListIn={row.versionListIn}
+                      orgDecision={
+                        Object.hasOwn(plugins.managedPlugins, row.id) ? plugins.managedPlugins[row.id] : undefined
+                      }
                       onToggle={async (enabled) => {
                         const r = await plugins.toggle(scope, row.id, enabled);
                         setToggleError(r.ok ? null : (r.error ?? "Failed to update plugin."));
@@ -271,7 +303,7 @@ export default function PluginsPage() {
                 legacyExtra={active.legacyExtra}
                 onAddExtra={(name, source) => plugins.addExtraMarketplace(scope, name, source)}
                 onRemoveExtra={(name) => plugins.removeExtraMarketplace(scope, name)}
-                onRemovePolicy={(list, index) => plugins.removePolicyMarketplace(scope, list, index)}
+                onRemovePolicy={(list, index, entry) => plugins.removePolicyMarketplace(scope, list, index, entry)}
               />
             )}
           </div>
@@ -464,6 +496,7 @@ function InstallSection({
 function AvailableSection({
   plugins,
   loading,
+  error,
   installedRefs,
   sessionId,
   onInstall,
@@ -471,6 +504,8 @@ function AvailableSection({
 }: {
   plugins: AvailablePlugin[];
   loading: boolean;
+  /** CC 2.1.331 — why the list failed to load, if it did. */
+  error: string | null;
   installedRefs: Set<string>;
   sessionId: string | null;
   onInstall: (ref: string) => Promise<{ ok: boolean; error?: string }>;
@@ -502,7 +537,7 @@ function AvailableSection({
         <Package className="h-4 w-4 text-[var(--accent)]" />
         <h2 className="text-sm font-medium">Available plugins</h2>
         <span className="text-[11px] text-[var(--muted)]">
-          {loading ? "loading…" : `${filtered.length} of ${plugins.length}`}
+          {loading ? "loading…" : error ? "couldn't load" : `${filtered.length} of ${plugins.length}`}
         </span>
         <button
           onClick={() => void onRefresh()}
@@ -555,9 +590,27 @@ function AvailableSection({
         </TrustNote>
       )}
 
-      {plugins.length === 0 && !loading ? (
+      {/* CC 2.1.331 — "Fixed Manage Plugins losing its search box or showing
+          no message when a search has no match, and not saying that the list
+          of available plugins failed to load". */}
+      {error && !loading ? (
+        <div
+          data-testid="plugins-available-error"
+          role="alert"
+          className="flex items-start justify-center gap-1.5 px-4 py-8 text-center text-sm text-red-300"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>Couldn&apos;t load the available plugins: {error}. Refresh to try again.</span>
+        </div>
+      ) : plugins.length === 0 && !loading ? (
         <div className="px-4 py-8 text-center text-sm text-[var(--muted)]">
           No marketplaces cached yet. Add one in the Marketplaces section below, then refresh.
+        </div>
+      ) : filtered.length === 0 && !loading ? (
+        <div data-testid="plugins-available-no-match" className="px-4 py-8 text-center text-sm text-[var(--muted)]">
+          {query.trim()
+            ? `No plugins match "${query.trim()}"${category ? ` in ${category}` : ""}.`
+            : `No plugins in ${category ?? "this list"}.`}
         </div>
       ) : (
         <ul className="max-h-[480px] divide-y divide-[var(--border)] overflow-y-auto scroll-thin">
@@ -784,6 +837,7 @@ function PluginRow({
   enabledInScope,
   enabledInAnyScope,
   versionListIn,
+  orgDecision,
   onToggle,
   scope,
   optionValues,
@@ -794,6 +848,8 @@ function PluginRow({
   enabledInScope: boolean;
   enabledInAnyScope: SettingsScope[];
   versionListIn: SettingsScope[];
+  /** CC 2.1.335 — true/false when managed settings decide this plugin. */
+  orgDecision?: boolean;
   onToggle: (enabled: boolean) => Promise<void> | void;
   scope: SettingsScope;
   optionValues: Record<string, PluginOptionValue>;
@@ -803,9 +859,19 @@ function PluginRow({
   ) => Promise<{ ok: boolean; error?: string }>;
 }) {
   const [open, setOpen] = useState(false);
-  const note = versionListNote(versionListIn, enabledInAnyScope, scope);
+  // The toggle points its aria-describedby at the org badge.
+  const orgBadgeId = useId();
+  // CC 2.1.335 — managed settings override every file scope: show the org's
+  // state and lock the toggle (it would change nothing the engine loads).
+  const rowState = pluginRowState({ enabledInScope, enabledIn: enabledInAnyScope, orgDecision });
+  const note = rowState.allowVersionNote ? versionListNote(versionListIn, enabledInAnyScope, scope) : null;
+  const offeredOptions = offerableOptions(installed?.userConfig, installed?.hasCommandHooks, optionValues);
   return (
-    <li className="rounded-lg border border-[var(--border)] bg-[var(--panel)]/40">
+    <li
+      data-testid="plugin-row"
+      data-plugin-id={id}
+      className="rounded-lg border border-[var(--border)] bg-[var(--panel)]/40"
+    >
       <div className="flex items-center gap-3 px-3 py-2">
         <button onClick={() => setOpen((o) => !o)} className="flex flex-1 items-center gap-2 text-left">
           {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
@@ -823,9 +889,32 @@ function PluginRow({
           {installed?.source && installed.source !== installed.name && (
             <span className="font-mono text-[10px] text-[var(--muted)]">{installed.source}</span>
           )}
-          {enabledInAnyScope.length > 0 && (
+          {rowState.orgBadge && (
+            <span
+              id={orgBadgeId}
+              data-testid="plugin-org-badge"
+              data-decision={rowState.orgBadge.decision ? "required" : "disabled"}
+              title={rowState.orgBadge.title}
+              className={cn(
+                "ml-2 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px]",
+                // Amber, not red — red is for errors; this is a policy lock
+                // (matches the page's managed-lock text).
+                rowState.orgBadge.decision
+                  ? "border-sky-500/30 bg-sky-500/10 text-sky-200"
+                  : "border-amber-500/30 bg-amber-500/10 text-amber-200",
+              )}
+            >
+              {rowState.orgBadge.decision ? (
+                <ShieldCheck className="h-3 w-3" />
+              ) : (
+                <ShieldAlert className="h-3 w-3" />
+              )}
+              {rowState.orgBadge.label}
+            </span>
+          )}
+          {rowState.enabledBadges.length > 0 && (
             <span className="ml-2 inline-flex gap-1">
-              {enabledInAnyScope.map((s) => (
+              {rowState.enabledBadges.map((s) => (
                 <span
                   key={s}
                   className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-200"
@@ -837,20 +926,37 @@ function PluginRow({
           )}
           {/* Only for a plugin turned on but not loaded. A version-list entry
               (CC 2.1.323) is off, which its own note below explains. */}
-          {!installed && enabledInAnyScope.length > 0 && (
-            <span className="ml-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
+          {!installed && rowState.effectiveOn && (
+            <span data-testid="plugin-not-installed" className="ml-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200">
               configured but not installed
             </span>
           )}
         </button>
-        <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px]">
+        <label
+          className={cn(
+            "flex shrink-0 items-center gap-1.5 text-[11px]",
+            rowState.toggleDisabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+          )}
+          title={rowState.orgBadge?.title}
+        >
           <input
             type="checkbox"
-            checked={enabledInScope}
+            data-testid="plugin-enabled-toggle"
+            checked={rowState.checked}
+            disabled={rowState.toggleDisabled}
+            aria-describedby={rowState.orgBadge ? orgBadgeId : undefined}
             onChange={(e) => void onToggle(e.target.checked)}
             className="h-3.5 w-3.5"
           />
-          <span>enabled here</span>
+          {/* "enabled here" means this scope's file; an org-decided row shows
+              the organization's effective state instead, so say so. */}
+          <span>
+            {rowState.orgBadge
+              ? rowState.checked
+                ? "on (organization)"
+                : "off (organization)"
+              : "enabled here"}
+          </span>
         </label>
       </div>
       {note && (
@@ -883,12 +989,15 @@ function PluginRow({
               <code className="block break-all font-mono">{installed.path}</code>
             </>
           )}
-          {installed?.userConfig && installed.userConfig.length > 0 && (
+          {/* CC 2.1.336 — no Options section for an option whose one choice
+              is already its default (a no-op select), unless the plugin has
+              command hooks. */}
+          {offeredOptions.length > 0 && (
             <PluginOptionsForm
               // Remount per scope so a refused write's error doesn't follow
               // the user onto another scope's settings file.
               key={scope}
-              options={installed.userConfig}
+              options={offeredOptions}
               values={optionValues}
               scope={scope}
               onSetOption={onSetOption}
@@ -902,11 +1011,13 @@ function PluginRow({
 
 /**
  * CC 2.1.285 (G3) — the plugin options form. Renders each `userConfig` option
- * by type (text / number / checkbox / enum select), prefilled with the current
- * value or the manifest default, and persists non-sensitive edits to
- * `pluginConfigs.<id>.options` in the active scope. Sensitive options are
- * shown read-only — the CLI stores those in secure storage, which Claudius's
- * plaintext settings.json intentionally won't do.
+ * by type (text / number / checkbox / enum select / comma-separated list),
+ * prefilled with the current value or the manifest default, and persists
+ * non-sensitive edits to `pluginConfigs.<id>.options` in the active scope.
+ * Text-style fields only write on blur when their value actually changed
+ * (CC 2.1.334 parity). Sensitive options are shown read-only — the CLI stores
+ * those in secure storage, which Claudius's plaintext settings.json
+ * intentionally won't do.
  */
 function PluginOptionsForm({
   options,
@@ -925,6 +1036,8 @@ function PluginOptionsForm({
   // CC 2.1.295 parity — a refused write (e.g. the 422 for a settings file
   // that doesn't load) is shown here instead of the edit silently reverting.
   const [error, setError] = useState<string | null>(null);
+  // Several plugins' forms can be open at once; keeps hint ids unique.
+  const formId = useId();
   const setOption = async (name: string, value: PluginOptionValue | undefined) => {
     const r = await onSetOption(name, value);
     setError(r.ok ? null : (r.error ?? "Failed to update plugin option."));
@@ -999,11 +1112,46 @@ function PluginOptionsForm({
                 data-testid={`plugin-option-${o.name}`}
                 type="number"
                 defaultValue={typeof val === "number" ? val : ""}
-                onBlur={(e) =>
-                  void setOption(o.name, e.target.value === "" ? undefined : Number(e.target.value))
-                }
+                onBlur={(e) => {
+                  // Untouched → no write (don't pin the default into settings).
+                  if (e.target.value === (typeof val === "number" ? String(val) : "")) return;
+                  void setOption(o.name, e.target.value === "" ? undefined : Number(e.target.value));
+                }}
                 className="w-40 shrink-0 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 font-mono text-[11px] focus:outline-none"
               />
+            );
+          } else if (o.type === "array") {
+            // CC 2.1.334 parity — "Fixed saving a plugin's options turning an
+            // untouched list option into one string". List options used to fall
+            // into the plain text input: a stored list rendered blank, a blur
+            // without typing deleted it, and "a, b" saved as the single string
+            // "a, b". Now: a comma-separated field that renders the list, skips
+            // the write when untouched, and saves a real string[].
+            control = (
+              <div className="flex w-40 shrink-0 flex-col gap-0.5">
+                <input
+                  // Remount when the effective value changes, so clearing a
+                  // list shows the manifest default it falls back to instead
+                  // of a blank field that no longer matches what's saved.
+                  key={`${o.name}:${formatArrayOption(val)}`}
+                  data-testid={`plugin-option-${o.name}`}
+                  aria-describedby={`${formId}-${o.name}-hint`}
+                  defaultValue={formatArrayOption(val)}
+                  placeholder="a, b"
+                  onBlur={(e) => {
+                    if (e.target.value === formatArrayOption(val)) return;
+                    void setOption(o.name, parseArrayOptionInput(e.target.value));
+                  }}
+                  className="w-full rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 font-mono text-[11px] focus:outline-none"
+                />
+                <span
+                  id={`${formId}-${o.name}-hint`}
+                  data-testid={`plugin-option-${o.name}-hint`}
+                  className="text-[10px] text-[var(--muted)]"
+                >
+                  Comma-separated list
+                </span>
+              </div>
             );
           } else {
             control = (
@@ -1011,7 +1159,11 @@ function PluginOptionsForm({
                 data-testid={`plugin-option-${o.name}`}
                 defaultValue={typeof val === "string" ? val : ""}
                 placeholder="(default)"
-                onBlur={(e) => void setOption(o.name, e.target.value === "" ? undefined : e.target.value)}
+                onBlur={(e) => {
+                  // Untouched → no write (don't pin the default into settings).
+                  if (e.target.value === (typeof val === "string" ? val : "")) return;
+                  void setOption(o.name, e.target.value === "" ? undefined : e.target.value);
+                }}
                 className="w-40 shrink-0 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2 py-1 font-mono text-[11px] focus:outline-none"
               />
             );
@@ -1048,6 +1200,7 @@ function MarketplacesSection({
   onRemovePolicy: (
     list: "strict" | "blocked",
     index: number,
+    entry: MarketplaceSourceView,
   ) => Promise<{ ok: boolean; error?: string }>;
 }) {
   void scope;
@@ -1071,13 +1224,15 @@ function MarketplacesSection({
 
       <PolicyList
         title="Allowed sources (strictKnownMarketplaces)"
+        testId="marketplace-policy-strict"
         entries={strict}
-        onRemove={(i) => onRemovePolicy("strict", i)}
+        onRemove={(i, entry) => onRemovePolicy("strict", i, entry)}
       />
       <PolicyList
         title="Blocked sources (blockedMarketplaces)"
+        testId="marketplace-policy-blocked"
         entries={blocked}
-        onRemove={(i) => onRemovePolicy("blocked", i)}
+        onRemove={(i, entry) => onRemovePolicy("blocked", i, entry)}
       />
       <p className="mt-2 text-[10px] text-[var(--muted)]">
         The allowed/blocked lists are enterprise policy — honored only from managed settings. Shown
@@ -1133,7 +1288,17 @@ function ExtraList({
   const [kind, setKind] = useState<"github" | "url">("github");
   const [ref, setRef] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const refLint = kind === "github" ? lintMarketplaceRef(ref, { allowWildcard: false }) : null;
+  // CC 2.1.330 — the entry whose Remove is in flight (its X is disabled).
+  const [removing, setRemoving] = useState<string | null>(null);
+  // CC 2.1.346 — a URL source pointing at an Anthropic website (e.g.
+  // https://claude.com/plugins) is refused, naming the official marketplace
+  // to add instead; renders through the same warning line and disables Add.
+  // An http(s) URL pasted into the GitHub field gets the same check.
+  const refLint =
+    kind === "github"
+      ? (/^https?:\/\//i.test(ref.trim()) ? lintMarketplaceUrl(ref) : null) ??
+        lintMarketplaceRef(ref, { allowWildcard: false })
+      : lintMarketplaceUrl(ref);
   const draftSource: MarketplaceSource =
     kind === "github" ? { source: "github", repo: ref.trim() } : { source: "url", url: ref.trim() };
   // CC 2.1.295 parity — refuse a name no plugin can be installed under
@@ -1167,14 +1332,24 @@ function ExtraList({
             <SourceRow view={m} />
             <button
               onClick={() => {
+                // CC 2.1.330 — "Fixed … a double click on Remove or Delete
+                // removing a memory, MCP server or plugin marketplace,
+                // without confirmation".
+                if (removing !== null) return;
+                if (!confirm(`Remove marketplace "${m.name}"${m.label ? ` (${m.label})` : ""} from settings?`)) return;
                 // CC 2.1.295 parity — surface a refused write (settings file
                 // doesn't load) instead of dropping the result.
                 setError(null);
-                void onRemove(m.name).then((r) => {
-                  if (!r.ok) setError(r.error ?? "Failed to remove");
-                });
+                setRemoving(m.name);
+                void onRemove(m.name)
+                  .then((r) => {
+                    if (!r.ok) setError(r.error ?? "Failed to remove");
+                  })
+                  .finally(() => setRemoving(null));
               }}
-              className="shrink-0 rounded p-0.5 text-[var(--muted)] hover:bg-[var(--panel)] hover:text-red-400"
+              disabled={removing !== null}
+              data-testid={`marketplace-extra-remove-${m.name}`}
+              className="shrink-0 rounded p-0.5 text-[var(--muted)] hover:bg-[var(--panel)] hover:text-red-400 disabled:opacity-40"
               title="Remove"
             >
               <X className="h-3 w-3" />
@@ -1207,6 +1382,7 @@ function ExtraList({
           <select
             value={kind}
             onChange={(e) => setKind(e.target.value as "github" | "url")}
+            data-testid="marketplace-kind-select"
             className="rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-1.5 py-1 text-xs focus:outline-none"
           >
             <option value="github">github</option>
@@ -1264,16 +1440,22 @@ function ExtraList({
 /** A read-only policy list (strict/blocked) with per-row remove. */
 function PolicyList({
   title,
+  testId,
   entries,
   onRemove,
 }: {
   title: string;
+  testId: string;
   entries: MarketplaceSourceView[];
-  onRemove: (index: number) => Promise<{ ok: boolean; error?: string }>;
+  onRemove: (index: number, entry: MarketplaceSourceView) => Promise<{ ok: boolean; error?: string }>;
 }) {
   const [error, setError] = useState<string | null>(null);
+  // CC 2.1.330 — a Remove in flight disables every X in the list: removal is
+  // by index, so a second click before the list reloads would aim at a
+  // shifted entry (the server also refuses that, by value).
+  const [removing, setRemoving] = useState(false);
   return (
-    <div className="mt-3">
+    <div className="mt-3" data-testid={testId}>
       <div className="mb-1 text-[10px] uppercase tracking-wide text-[var(--muted)]">{title}</div>
       {entries.length === 0 ? (
         <p className="text-[10px] italic text-[var(--muted)]">None.</p>
@@ -1287,12 +1469,20 @@ function PolicyList({
               <SourceRow view={e} />
               <button
                 onClick={() => {
+                  // CC 2.1.330 — confirm, as MCP / memory / hooks do.
+                  if (removing) return;
+                  if (!confirm(`Remove the ${e.kind} source "${e.label || "(empty)"}" from ${title}?`)) return;
                   setError(null);
-                  void onRemove(i).then((r) => {
-                    if (!r.ok) setError(r.error ?? "Failed to remove");
-                  });
+                  setRemoving(true);
+                  void onRemove(i, e)
+                    .then((r) => {
+                      if (!r.ok) setError(r.error ?? "Failed to remove");
+                    })
+                    .finally(() => setRemoving(false));
                 }}
-                className="shrink-0 rounded p-0.5 text-[var(--muted)] hover:bg-[var(--panel)] hover:text-red-400"
+                disabled={removing}
+                data-testid={`${testId}-remove-${i}`}
+                className="shrink-0 rounded p-0.5 text-[var(--muted)] hover:bg-[var(--panel)] hover:text-red-400 disabled:opacity-40"
                 title="Remove"
               >
                 <X className="h-3 w-3" />

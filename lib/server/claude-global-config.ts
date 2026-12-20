@@ -30,11 +30,18 @@ export type ClaudeGlobalOauthAccount = {
   subscriptionCreatedAt?: string;
 };
 
-function configPath(): string {
+/**
+ * Path of the global config a plain `claude` in a terminal reads and writes
+ * (no `CLAUDE_CONFIG_DIR`). Sessions under an account profile read a
+ * different one, `<profile dir>/.claude.json`.
+ */
+export function claudeGlobalConfigPath(): string {
   const override = process.env.CLAUDIUS_CLAUDE_CONFIG_PATH;
   if (override && override.length > 0) return override;
   return join(homedir(), ".claude.json");
 }
+
+const configPath = claudeGlobalConfigPath;
 
 /**
  * Read `oauthAccount` from the Claude Code global config. Returns null

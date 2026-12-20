@@ -110,7 +110,7 @@ async function mockChatBackend(page: Page, opts: { outage: boolean }): Promise<v
       body: sseBody(EVENTS),
     });
   });
-  await page.route("**/api/sessions/open-tabs", (route: Route) =>
+  await page.route("**/api/sessions/open-tabs*", (route: Route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ activeId: null, tabs: [] }) }),
   );
   await page.route(`**/api/sessions/${FAKE_SESSION_ID}/pending-prompts`, (route: Route) =>

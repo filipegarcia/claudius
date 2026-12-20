@@ -133,13 +133,13 @@ function UsageRow({ window: w, tone }: { window: UsageWindow; tone: UsageTone })
           {w.rejected ? "limit hit" : `${pct}% used`}
         </span>
       </div>
+      {/* CC 2.1.335 — decorative: the text above is the single announcement
+          ("<label> N% used" / "limit hit"). A progressbar role read the
+          percentage a second time, and still said a number at a hard stop. */}
       <div
+        data-testid="plan-usage-bar"
         className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-[var(--panel)]"
-        role="progressbar"
-        aria-label={`${w.label} used`}
-        aria-valuenow={pct}
-        aria-valuemin={0}
-        aria-valuemax={100}
+        aria-hidden="true"
       >
         <div
           className={cn("h-full rounded-full transition-all", BAR_TONES[tone])}

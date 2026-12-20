@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { History, Loader2 } from "lucide-react";
+import { isImeComposing } from "@/lib/client/key-match";
+import { useBackdropDismiss } from "@/lib/client/backdrop-dismiss";
+import { REWIND_CLIENT_TIMEOUT_MS, rewindTimeoutMessage } from "@/lib/shared/rewind-timeout";
 
 /**
  * "Restore files to here" affordance on a user message (B1.1, option a).
@@ -36,6 +39,14 @@ type RewindResult = {
    * it, even when the real rewind would later skip files.
    */
   skippedLinks?: number;
+  /**
+   * SDK 0.3.347 — count of files the rewind leaves as they are because a
+   * backup failed (the file whose backup failed, files created since, and
+   * files edited since that couldn't be backed up at all). Reported on a dry
+   * run too, where those files are left out of `filesChanged`; a real rewind
+   * also counts them in `skippedLinks`.
+   */
+  skippedForFailedBackup?: number;
 };
 
 type Phase =
@@ -50,11 +61,25 @@ async function callRewind(
   userMessageId: string,
   dryRun: boolean,
 ): Promise<RewindResult> {
-  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/rewind`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userMessageId, dryRun }),
-  });
+  // CC 2.1.332 — a hung process used to leave this fetch (and the spinner)
+  // pending forever. The route answers 504 after its own timeout; this abort
+  // is the backstop for a route that never answers at all.
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), REWIND_CLIENT_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/rewind`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userMessageId, dryRun }),
+      signal: abort.signal,
+    });
+  } catch (err) {
+    if (abort.signal.aborted) throw new Error(rewindTimeoutMessage(dryRun));
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   const body = (await res.json().catch(() => ({}))) as { result?: RewindResult; error?: string };
   if (!res.ok) throw new Error(body.error ?? `rewind failed: ${res.status}`);
   if (!body.result) throw new Error("malformed rewind response");
@@ -88,6 +113,13 @@ export function RewindFilesButton({
     setPhase({ kind: "loading" });
     try {
       const result = await callRewind(sessionId, messageUuid, false);
+      // CC 2.1.327 — a real rewind where every differing file fails to
+      // restore comes back as `canRewind: false` with `error` (see the SDK's
+      // RewindFilesResult). Say it failed rather than "Files restored".
+      if (!result.canRewind) {
+        setPhase({ kind: "error", message: result.error ?? "None of the files could be restored." });
+        return;
+      }
       setPhase({ kind: "done", result });
     } catch (err) {
       setPhase({ kind: "error", message: err instanceof Error ? err.message : String(err) });
@@ -95,12 +127,16 @@ export function RewindFilesButton({
   };
 
   const close = () => setPhase({ kind: "idle" });
+  // CC 2.1.330 — a selection dragged out of the dialog onto the backdrop
+  // isn't a click outside.
+  const backdropDismiss = useBackdropDismiss(close);
 
   // CC 2.1.326 — Esc cancels the dialog (preview, result or error).
   const dialogOpen = phase.kind === "preview" || phase.kind === "error" || phase.kind === "done";
   useEffect(() => {
     if (!dialogOpen) return;
     const onKey = (e: KeyboardEvent) => {
+      if (isImeComposing(e)) return; // CC 2.1.329: the IME owns a composing key
       if (e.key === "Escape") setPhase({ kind: "idle" });
     };
     window.addEventListener("keydown", onKey);
@@ -130,9 +166,10 @@ export function RewindFilesButton({
       {dialogOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onPointerDown={backdropDismiss.onPointerDown}
           onClick={(e) => {
             e.stopPropagation();
-            close();
+            backdropDismiss.onClick(e);
           }}
         >
           <div
@@ -193,6 +230,16 @@ function RewindPreview({
   // checkpointed, so an empty preview doesn't mean nothing changed: Bash
   // commands (and edits outside Claude) may have changed files that can't be
   // restored from here. Say so, and don't offer a restore that does nothing.
+  const failedBackup = result.skippedForFailedBackup ?? 0;
+  const failedBackupNote =
+    failedBackup > 0 ? (
+      <p
+        data-testid="rewind-failed-backup-preview"
+        className="mb-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-300"
+      >
+        {failedBackupCopy(failedBackup, "preview")}
+      </p>
+    ) : null;
   if ((result.filesChanged ?? []).length === 0) {
     return (
       <div data-testid="restore-files-unknown">
@@ -201,6 +248,7 @@ function RewindPreview({
           The files Claude edited already match this message, so there&apos;s nothing to restore here. Changes made
           by Bash commands or outside Claude aren&apos;t tracked and can&apos;t be restored this way.
         </p>
+        {failedBackupNote}
         <div className="flex justify-end">
           <button
             onClick={onCancel}
@@ -230,6 +278,7 @@ function RewindPreview({
         changed only by you or by Bash commands are left as they are.
       </p>
       <FileStat result={result} />
+      {failedBackupNote}
       <div className="flex justify-end gap-2">
         <button
           onClick={onCancel}
@@ -248,18 +297,37 @@ function RewindPreview({
   );
 }
 
+function failedBackupCopy(n: number, tense: "preview" | "done"): string {
+  const files = `${n} file${n === 1 ? "" : "s"}`;
+  const verb = tense === "preview" ? "will be left" : "left";
+  return `${files} ${verb} as ${n === 1 ? "it is" : "they are"} because a backup failed — ${
+    n === 1 ? "that file" : "those files"
+  }, and any created since, can't be restored safely.`;
+}
+
 function RewindDone({ result, onClose }: { result: RewindResult; onClose: () => void }) {
   const n = result.filesChanged?.length ?? 0;
-  const skipped = result.skippedLinks ?? 0;
+  // SDK 0.3.347: a real rewind counts failed-backup files in `skippedLinks`
+  // too, so subtract them to keep the two warnings from double-counting.
+  const failedBackup = result.skippedForFailedBackup ?? 0;
+  const skipped = Math.max(0, (result.skippedLinks ?? 0) - failedBackup);
   return (
     <>
       <h2 className="mb-1 text-sm font-semibold">{n > 0 ? "Files restored" : "Nothing restored"}</h2>
       {/* With skipped files the warning below says what happened instead. */}
-      {(n > 0 || skipped === 0) && (
+      {(n > 0 || (skipped === 0 && failedBackup === 0)) && (
         <p className="mb-3 text-xs text-[var(--muted)]">
           {n > 0
             ? `Restored ${n} file${n === 1 ? "" : "s"} to this message's state.`
             : "The files Claude edited already matched this message."}
+        </p>
+      )}
+      {failedBackup > 0 && (
+        <p
+          data-testid="rewind-failed-backup-warning"
+          className="mb-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-300"
+        >
+          {failedBackupCopy(failedBackup, "done")} Restore {failedBackup === 1 ? "it" : "them"} by hand if needed.
         </p>
       )}
       {skipped > 0 && (

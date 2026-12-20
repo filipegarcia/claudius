@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import {
   deleteRule,
   listRules,
-  readRule,
+  readRuleDetailed,
   rulesDir,
   writeRule,
   type RuleScope,
@@ -55,9 +55,11 @@ export async function GET(req: Request) {
   const file = url.searchParams.get("file");
   try {
     if (file) {
-      const content = await readRule(scope, file, cwd);
-      if (content === null) return NextResponse.json({ error: "not found" }, { status: 404 });
-      return NextResponse.json({ name: file, content });
+      const rule = await readRuleDetailed(scope, file, cwd);
+      if (rule === null) return NextResponse.json({ error: "not found" }, { status: 404 });
+      // `editable` / `readOnlyReason` (CC 2.1.335): a rule file in an encoding
+      // that can't be written back — PATCH answers 409 for it.
+      return NextResponse.json({ name: file, ...rule });
     }
     const files = await listRules(scope, cwd);
     return NextResponse.json({ dir: rulesDir(scope, cwd), files });

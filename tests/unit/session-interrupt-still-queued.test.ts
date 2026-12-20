@@ -18,7 +18,7 @@ import { Session } from "@/lib/server/session";
  */
 type SessionInternals = {
   query: { interrupt: () => Promise<{ still_queued: string[] } | undefined> } | null;
-  interrupt: () => Promise<{ stillQueued: string[] }>;
+  interrupt: () => Promise<{ stillQueued: string[]; cancelledLoopWakeups: number }>;
 };
 
 function makeSession(): SessionInternals {
@@ -29,7 +29,7 @@ describe("Session.interrupt()", () => {
   test("no active query resolves to an empty list", async () => {
     const session = makeSession();
     session.query = null;
-    await expect(session.interrupt()).resolves.toEqual({ stillQueued: [] });
+    await expect(session.interrupt()).resolves.toEqual({ stillQueued: [], cancelledLoopWakeups: 0 });
   });
 
   test("forwards a non-empty still_queued receipt verbatim", async () => {
@@ -37,7 +37,7 @@ describe("Session.interrupt()", () => {
     session.query = {
       interrupt: async () => ({ still_queued: ["uuid-1", "uuid-2"] }),
     };
-    await expect(session.interrupt()).resolves.toEqual({ stillQueued: ["uuid-1", "uuid-2"] });
+    await expect(session.interrupt()).resolves.toEqual({ stillQueued: ["uuid-1", "uuid-2"], cancelledLoopWakeups: 0 });
   });
 
   test("an older CLI's undefined receipt degrades to []", async () => {
@@ -45,7 +45,7 @@ describe("Session.interrupt()", () => {
     session.query = {
       interrupt: async () => undefined,
     };
-    await expect(session.interrupt()).resolves.toEqual({ stillQueued: [] });
+    await expect(session.interrupt()).resolves.toEqual({ stillQueued: [], cancelledLoopWakeups: 0 });
   });
 
   test("a rejected interrupt() degrades to [] rather than throwing", async () => {
@@ -55,6 +55,6 @@ describe("Session.interrupt()", () => {
         throw new Error("boom");
       },
     };
-    await expect(session.interrupt()).resolves.toEqual({ stillQueued: [] });
+    await expect(session.interrupt()).resolves.toEqual({ stillQueued: [], cancelledLoopWakeups: 0 });
   });
 });

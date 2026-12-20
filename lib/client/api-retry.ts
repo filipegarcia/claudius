@@ -52,6 +52,14 @@ export type ApiRetryState = {
    * (normally one retry) rather than the session's usual retry budget.
    */
   noResponse?: { waitedMs: number; retryWaitMs: number };
+  /**
+   * Present only while the retry waits for the account's usage limit to reset
+   * (SDK 0.3.348's `usage_limit`, sent in unattended retry mode). `resetsAt`
+   * is unix **seconds**; `rateLimitType` is absent when the API named no
+   * limit. One wait lasts at most six hours, so a retry may come before
+   * `resetsAt` and be refused again.
+   */
+  usageLimit?: { rateLimitType?: string; resetsAt: number };
 };
 
 /**
@@ -88,6 +96,42 @@ export function humanizeApiRetryError(error: string): string {
   return REASON_COPY[error] ?? "a temporary error";
 }
 
+const USAGE_LIMIT_LABELS: Record<string, string> = {
+  five_hour: "5-hour usage limit",
+  seven_day: "weekly usage limit",
+  seven_day_opus: "weekly Opus usage limit",
+  seven_day_sonnet: "weekly Sonnet usage limit",
+  seven_day_overage_included: "weekly usage limit",
+  overage: "extra-usage limit",
+};
+
+/**
+ * Copy for a retry that is waiting on a usage-limit reset. `now` is injectable
+ * (ms since epoch) so the output is deterministic in tests.
+ */
+export function describeUsageLimitWait(
+  usageLimit: NonNullable<ApiRetryState["usageLimit"]>,
+  now: number = Date.now(),
+): string {
+  const label =
+    (usageLimit.rateLimitType && USAGE_LIMIT_LABELS[usageLimit.rateLimitType]) ||
+    "usage limit";
+  const resetMs = usageLimit.resetsAt * 1000;
+  if (!Number.isFinite(resetMs)) return `Waiting for your ${label} to reset…`;
+  const when = new Date(resetMs).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const mins = Math.max(0, Math.round((resetMs - now) / 60_000));
+  const rel =
+    mins >= 60
+      ? `${Math.floor(mins / 60)}h ${mins % 60}m`
+      : mins <= 0
+        ? "moments"
+        : `${mins}m`;
+  return `Waiting for your ${label} to reset (~${rel}, ${when}) — Claude will retry automatically.`;
+}
+
 export type ApiRetryDescription = {
   /** Line to render in place of the rotating spinner tip. */
   message: string;
@@ -100,7 +144,15 @@ export type ApiRetryDescription = {
  * flight. Pure so the attempt-gating and overload special-case are
  * unit-testable independent of the spinner component.
  */
-export function describeApiRetry(retry: ApiRetryState): ApiRetryDescription {
+export function describeApiRetry(
+  retry: ApiRetryState,
+  now: number = Date.now(),
+): ApiRetryDescription {
+  // Waiting on a usage-limit reset — a long wait, so say so (and when) rather
+  // than showing a generic "retrying" line that implies seconds.
+  if (retry.usageLimit) {
+    return { message: describeUsageLimitWait(retry.usageLimit, now), showStatusLink: false };
+  }
   if (retry.error === "overloaded") {
     return {
       message: "Anthropic's API is overloaded right now — Claude will keep retrying.",

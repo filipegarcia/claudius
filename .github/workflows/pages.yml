@@ -50,6 +50,18 @@ jobs:
         id: deployment
         continue-on-error: true
         uses: actions/deploy-pages@v5
+      # The other flake: deploy-pages lists the run's artifacts right after
+      # the upload finalizes and gets "Found 0 artifact(s)" — the listing
+      # lags the upload. An immediate retry hits the same empty listing
+      # (run 50367646470), so give the backend time to catch up first.
+      #
+      # Don't "Re-run failed jobs" on a run that died this way: the re-run
+      # uploads a second `github-pages` artifact into the same run and
+      # deploy-pages then refuses with "Multiple artifacts named
+      # github-pages". Dispatch a fresh run instead (workflow_dispatch).
+      - name: Wait before retrying the deploy
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
       - name: Deploy to GitHub Pages (retry after a flaky backend failure)
         id: deployment_retry
         if: steps.deployment.outcome == 'failure'

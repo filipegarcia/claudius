@@ -18,6 +18,7 @@ import {
   openVoiceSession,
   type SseSink,
 } from "@/lib/server/voice-stream";
+import { normalizeVoiceLanguage } from "@/lib/shared/voice-language";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,7 +26,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const id = url.searchParams.get("id");
-  const language = url.searchParams.get("lang") || "en";
+  // CC 2.1.334 — Norwegian `nb`/`nn` → `no`, or dictation fell back to English.
+  const language = normalizeVoiceLanguage(url.searchParams.get("lang"));
   if (!id || !/^[a-zA-Z0-9_-]{8,64}$/.test(id)) {
     return new Response("invalid or missing id", { status: 400 });
   }

@@ -58,7 +58,7 @@ async function mockChatBackend(page: Page): Promise<void> {
       body: sseBody(PRELUDE),
     });
   });
-  await page.route("**/api/sessions/open-tabs", async (route: Route) => {
+  await page.route("**/api/sessions/open-tabs*", async (route: Route) => {
     return route.fulfill({
       status: 200,
       contentType: "application/json",

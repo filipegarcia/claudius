@@ -198,9 +198,15 @@ jobs:
           NEXT_PUBLIC_CLAUDIUS_RELEASE: ${{ steps.rel.outputs.release }}
         run: bunx next build
 
+      # electron-gen-cert writes build/cert, which electron-builder.yml ships as
+      # Resources/cert for the HTTP/2 loopback proxy. Without it the app falls
+      # back to plain http on a random port every launch, a new origin each
+      # time, so every localStorage preference (tab placement, focus mode,
+      # theme…) reset on restart. `electron:build` (Linux job) already runs it.
       - name: Stage standalone + compile Electron main
         run: |
           node scripts/electron-stage-standalone.mjs
+          node scripts/electron-gen-cert.mjs
           bun run electron:compile
 
       - name: Install create-dmg (for branded DMG)
@@ -562,8 +568,10 @@ jobs:
         # shipping a broken app that only the late packaged-smoke would catch.
         env:
           CLAUDIUS_TARGET_ARCH: x64
+        # electron-gen-cert: see the macos-arm64 job's step of the same name.
         run: |
           node scripts/electron-stage-standalone.mjs
+          node scripts/electron-gen-cert.mjs
           bun run electron:compile
 
       # create-dmg (Tarantsov bash tool) drives Finder via AppleScript so the
@@ -1022,8 +1030,11 @@ jobs:
     # (v0.3.318.x-v0.3.324.x), so the old 15 min cap left no slack. v0.3.325.0's
     # run was cancelled at 15m with the smoke step still going on a slow
     # runner. This job doesn't gate `release-latest`, but a cancel paints the
-    # whole release run red.
-    timeout-minutes: 30
+    # whole release run red. 45 (like the build jobs) since the smoke's
+    # per-test budgets doubled under Rosetta (tests/electron-packaged/launch.ts
+    # PACKAGED_SLOWDOWN): five fresh launches plus a retry on a slow runner
+    # must end as a slow pass or a real failure, not a job cancel.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 

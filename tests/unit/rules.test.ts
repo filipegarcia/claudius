@@ -17,16 +17,24 @@ import { PathInjectionError } from "@/lib/server/safe-path";
 /**
  * Pins the plain-text rule-file CRUD (Memory & Files cheat-sheet items 05/06).
  * Rule files are raw markdown under `<cwd>/.claude/rules/*.md` (project) and
- * `~/.claude/rules/*.md` (user) — no frontmatter, no type, no MEMORY.md index.
+ * `<CLAUDE_CONFIG_DIR or ~/.claude>/rules/*.md` (user) — no frontmatter, no
+ * type, no MEMORY.md index. CLAUDE_CONFIG_DIR is cleared for these tests so the
+ * user-scope expectations don't depend on the shell (CC 2.1.347 made user rules
+ * follow it; that path is pinned in cc-parity-2.1.347-rules-config-dir.test.ts).
  */
 describe("rules CRUD", () => {
   let cwd: string;
+  let savedConfigDir: string | undefined;
 
   beforeEach(() => {
+    savedConfigDir = process.env.CLAUDE_CONFIG_DIR;
+    delete process.env.CLAUDE_CONFIG_DIR;
     cwd = mkdtempSync(join(tmpdir(), "rules-"));
   });
 
   afterEach(() => {
+    if (savedConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = savedConfigDir;
     rmSync(cwd, { recursive: true, force: true });
   });
 

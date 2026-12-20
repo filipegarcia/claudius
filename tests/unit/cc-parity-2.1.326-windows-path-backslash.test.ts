@@ -27,7 +27,8 @@ const visible = (html: string): string => {
 describe("preserveLoneBackslashes — Windows path separators", () => {
   test("doubles the separator before a folder that starts with punctuation", () => {
     expect(preserveLoneBackslashes("Open C:\\Users\\me\\.claude now")).toBe("Open C:\\Users\\me\\\\.claude now");
-    expect(preserveLoneBackslashes("Delete D:\\repo\\_build first")).toBe("Delete D:\\repo\\\\_build first");
+    // 2.1.334: the leading `_` run after a kept separator is escaped too.
+    expect(preserveLoneBackslashes("Delete D:\\repo\\_build first")).toBe("Delete D:\\repo\\\\\\_build first");
     expect(preserveLoneBackslashes("C:\\.claude")).toBe("C:\\\\.claude");
     expect(preserveLoneBackslashes("C:\\a\\.git\\-x")).toBe("C:\\a\\\\.git\\\\-x");
   });
@@ -35,7 +36,7 @@ describe("preserveLoneBackslashes — Windows path separators", () => {
   test("other Windows path starts are recognised", () => {
     expect(preserveLoneBackslashes("%USERPROFILE%\\.claude")).toBe("%USERPROFILE%\\\\.claude");
     expect(preserveLoneBackslashes("~\\.config")).toBe("~\\\\.config");
-    expect(preserveLoneBackslashes(".\\_build\\out")).toBe(".\\\\_build\\out");
+    expect(preserveLoneBackslashes(".\\_build\\out")).toBe(".\\\\\\_build\\out");
     expect(preserveLoneBackslashes("**C:\\x\\.vscode**")).toBe("**C:\\x\\\\.vscode**");
   });
 

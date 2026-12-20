@@ -17,6 +17,10 @@ export type SessionDefaults = {
   /** CC 2.1.219 — sandbox network egress allow-list (only with `sandboxEnabled`). */
   sandboxNetworkAllowedDomains?: string[];
   sandboxNetworkStrictAllowlist?: boolean;
+  /** CC 2.1.341 — `Options.sandbox.credentials.preset: "none"` (only with `sandboxEnabled`). */
+  sandboxAllowSavedLogins?: boolean;
+  /** SDK 0.3.346 — `Options.sandbox.allowNewRepositories` (macOS; only with `sandboxEnabled`). */
+  sandboxAllowNewRepositories?: boolean;
   enable1mContext?: boolean;
   persistSession?: boolean;
   additionalDirectories?: string[];
@@ -64,6 +68,9 @@ export function mergeSessionDefaults(
       request.sandboxNetworkAllowedDomains ?? defaults.sandboxNetworkAllowedDomains,
     sandboxNetworkStrictAllowlist:
       request.sandboxNetworkStrictAllowlist ?? defaults.sandboxNetworkStrictAllowlist,
+    sandboxAllowSavedLogins: request.sandboxAllowSavedLogins ?? defaults.sandboxAllowSavedLogins,
+    sandboxAllowNewRepositories:
+      request.sandboxAllowNewRepositories ?? defaults.sandboxAllowNewRepositories,
     enable1mContext: request.enable1mContext ?? defaults.enable1mContext,
     persistSession: request.persistSession ?? defaults.persistSession,
     additionalDirectories: request.additionalDirectories ?? defaults.additionalDirectories,

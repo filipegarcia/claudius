@@ -158,3 +158,28 @@ export function fastModeLabel(modelId: string | null | undefined): string {
   if (!canonicalModelId(modelId)) return "Fast mode";
   return `Fast mode (${prettyModelName(modelId)})`;
 }
+
+/**
+ * CC 2.1.341 parity — "Fixed `/model` and `/fast` sometimes saying that fast
+ * mode is on when it isn't". Whether the session card's "fast" badge and the
+ * picker's Fast toggle show fast mode as on.
+ *
+ * `intent` is the last toggle the user made. `engineState` is the
+ * engine-reported `fast_mode_state`, from `result` and init messages. The
+ * badge used to follow `intent` alone, so it still said "fast" after a
+ * switch to a model without fast mode, or when the plan refused it, while
+ * the engine reported "off". The engine is now the source of truth whenever
+ * it has reported a state since the last toggle (`awaitingEngine` false).
+ * Until then, the click shows at once. Cooldown still counts as on while the
+ * user wants fast mode: the speedup is paused, not turned off, and the
+ * StatusLine chip shows the cooldown.
+ */
+export function effectiveFastMode(
+  intent: boolean,
+  engineState: "off" | "cooldown" | "on" | null,
+  awaitingEngine: boolean,
+): boolean {
+  if (awaitingEngine || engineState == null) return intent;
+  if (engineState === "on") return true;
+  return engineState === "cooldown" && intent;
+}

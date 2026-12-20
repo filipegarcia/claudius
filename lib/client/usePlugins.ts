@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { AvailablePlugin, PluginsByScope } from "@/lib/server/plugins";
 import type { SettingsScope } from "@/lib/server/settings";
 import type { PluginLoadError } from "@/lib/shared/parse-init";
+import type { ManagedPluginDecisions } from "@/lib/shared/managed-plugins";
 import type { PluginConfigOption, PluginOptionValue } from "@/lib/shared/plugin-config";
 
 /**
@@ -30,15 +31,22 @@ export type InstalledPlugin = {
   displayName?: string;
   /** CC 2.1.285 (G3) — the plugin's `userConfig` option schema, when declared. */
   userConfig?: PluginConfigOption[];
+  /** CC 2.1.336 — the plugin ships a command hook (see `isOfferableOption`). */
+  hasCommandHooks?: boolean;
 };
 
 export function usePlugins(cwd: string | null, sessionId: string | null) {
   const [scopes, setScopes] = useState<PluginsByScope[]>([]);
+  // CC 2.1.335 — plugin id → true/false decided by managed settings.
+  const [managedPlugins, setManagedPlugins] = useState<ManagedPluginDecisions>({});
   const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
   const [installedError, setInstalledError] = useState<string | null>(null);
+  /** CC 2.1.349 — `installed` came from a live session's reload (authoritative). */
+  const [installedLive, setInstalledLive] = useState(false);
   const [pluginErrors, setPluginErrors] = useState<PluginLoadError[]>([]);
   const [available, setAvailable] = useState<AvailablePlugin[]>([]);
   const [availableLoading, setAvailableLoading] = useState(true);
+  const [availableError, setAvailableError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,13 +62,17 @@ export function usePlugins(cwd: string | null, sessionId: string | null) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const d = (await res.json()) as {
         scopes: PluginsByScope[];
+        managedPlugins?: ManagedPluginDecisions;
         installed: InstalledPlugin[];
+        installedLive?: boolean;
         installedError: string | null;
         pluginErrors?: PluginLoadError[];
       };
       setScopes(d.scopes);
+      setManagedPlugins(d.managedPlugins ?? {});
       setInstalled(d.installed ?? []);
       setInstalledError(d.installedError);
+      setInstalledLive(d.installedLive === true);
       setPluginErrors(d.pluginErrors ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -80,13 +92,20 @@ export function usePlugins(cwd: string | null, sessionId: string | null) {
     setAvailableLoading(true);
     try {
       const res = await fetch("/api/plugins/available");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+        throw new Error(typeof body?.error === "string" && body.error ? body.error : `HTTP ${res.status}`);
+      }
       const d = (await res.json()) as { plugins: AvailablePlugin[] };
       setAvailable(d.plugins ?? []);
-    } catch {
-      // Best-effort — fall back to an empty list. Cached marketplaces may
-      // simply not be hydrated yet on a fresh install.
+      setAvailableError(null);
+    } catch (err) {
+      // CC 2.1.331 — "Fixed Manage Plugins … not saying that the list of
+      // available plugins failed to load". No cached marketplaces is an
+      // empty 200 (ENOENT); a failure keeps its reason so Discover doesn't
+      // read it as "no marketplaces".
       setAvailable([]);
+      setAvailableError(err instanceof Error ? err.message : String(err));
     } finally {
       setAvailableLoading(false);
     }
@@ -136,6 +155,9 @@ export function usePlugins(cwd: string | null, sessionId: string | null) {
         await refresh();
         return { ok: true };
       }
+      // CC 2.1.330 — 409: the list changed since it was shown (e.g. a
+      // repeated policy Remove); reload it so the next click is current.
+      if (res.status === 409) await refresh();
       const err = (await res.json().catch(() => null)) as { error?: string } | null;
       return { ok: false, error: err?.error ?? `HTTP ${res.status}` };
     },
@@ -151,9 +173,15 @@ export function usePlugins(cwd: string | null, sessionId: string | null) {
     (scope: SettingsScope, name: string) => marketplaceOp({ scope, op: "remove-extra", name }),
     [marketplaceOp],
   );
+  // CC 2.1.330 — `expected` is the redacted entry the user clicked on; the
+  // server removes only if the entry at `index` still matches it.
   const removePolicyMarketplace = useCallback(
-    (scope: SettingsScope, list: "strict" | "blocked", index: number) =>
-      marketplaceOp({ scope, op: "remove-policy", list, index }),
+    (
+      scope: SettingsScope,
+      list: "strict" | "blocked",
+      index: number,
+      expected: { kind: string; label: string; headerKeys: string[]; hasHeadersHelper: boolean },
+    ) => marketplaceOp({ scope, op: "remove-policy", list, index, expected }),
     [marketplaceOp],
   );
 
@@ -230,11 +258,14 @@ export function usePlugins(cwd: string | null, sessionId: string | null) {
 
   return {
     scopes,
+    managedPlugins,
     installed,
     installedError,
+    installedLive,
     pluginErrors,
     available,
     availableLoading,
+    availableError,
     loading,
     error,
     refresh,

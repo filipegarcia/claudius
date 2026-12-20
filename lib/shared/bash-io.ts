@@ -6,6 +6,8 @@
  * last `!cmd` output" feature.
  */
 
+import { stripAnsi } from "./hook-ask";
+
 /**
  * Matches one bash-IO block as emitted by `formatBashIOBlock` on the
  * server. Tolerates an optional `\n` between stdout and stderr — the
@@ -50,7 +52,9 @@ export function parseUserTextWithBashIO(raw: string): Segment[] {
       const before = raw.slice(cursor, start);
       if (before.length > 0) segs.push({ kind: "text", text: before });
     }
-    segs.push({ kind: "bash", command: m[1], stdout: m[2], stderr: m[3] });
+    // ANSI escapes are stripped at the source (`formatBashIOBlock`, CC
+    // 2.1.337), but transcripts written before that still carry them.
+    segs.push({ kind: "bash", command: m[1], stdout: stripAnsi(m[2]), stderr: stripAnsi(m[3]) });
     cursor = start + m[0].length;
   }
   if (cursor < raw.length) {

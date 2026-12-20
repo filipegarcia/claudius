@@ -54,7 +54,10 @@ export function AuthFailedPanel({
           <span className="min-w-0 flex-1">
             {/* CC 2.1.273 — provider-neutral: the active credential may be an
                 Anthropic 401 OR a Bedrock/Vertex/Foundry-gateway 403, so don't
-                hardcode "Anthropic"/"HTTP 401". */}
+                hardcode "Anthropic"/"HTTP 401". CC 2.1.347 — a firewall,
+                proxy or org-policy 403 ("…refused the request (HTTP 403)")
+                is not a credential problem and never reaches this panel
+                (see isRequestRefusedText in auth-failed-detector.ts). */}
             Failed to authenticate — the active credential was rejected. Add a new
             one or switch profile to keep going.
           </span>

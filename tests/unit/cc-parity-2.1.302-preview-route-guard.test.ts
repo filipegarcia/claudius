@@ -39,7 +39,7 @@ describe("files preview route — regular files only, 128 MB cap", () => {
     expect(new Uint8Array(await res.arrayBuffer())).toHaveLength(4);
   });
 
-  test("an empty file is served as an empty body, not Node's scratch chunk (T08b)", async () => {
+  test("an empty file is served as an empty body, not Node's scratch chunk", async () => {
     await fs.writeFile(join(root, "empty.txt"), "");
     const res = await get("empty.txt");
     expect(res.status).toBe(200);

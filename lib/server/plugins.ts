@@ -1,8 +1,11 @@
 import { promises as fs } from "node:fs";
+import { resolveSettings } from "@anthropic-ai/claude-agent-sdk";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
+import { managedPluginDecisions, type ManagedPluginDecisions } from "@/lib/shared/managed-plugins";
 import { mergePluginMeta, pluginSubdirFromSource, type PluginManifest } from "@/lib/shared/plugin-metadata";
 import {
+  hooksHaveCommand,
   parseUserConfig,
   setPluginOption,
   type PluginConfigOption,
@@ -12,6 +15,7 @@ import {
   pathFor,
   readSettings,
   SettingsParseError,
+  withSettingsLock,
   writeSettings,
   type ClaudeSettings,
   type SettingsScope,
@@ -19,12 +23,14 @@ import {
 import {
   addExtraMarketplace as addExtraEntry,
   readExtraMarketplaces,
+  policyEntryMatches,
   readPolicyMarketplaces,
   removeExtraMarketplace as removeExtraEntry,
   removePolicyMarketplace,
   type ExtraMarketplaceView,
   type MarketplaceSource,
   type MarketplaceSourceView,
+  type PolicyEntryExpectation,
 } from "@/lib/shared/marketplace-settings";
 
 export type PluginsByScope = {
@@ -154,6 +160,30 @@ export async function listAll(cwd: string): Promise<PluginsByScope[]> {
   return out;
 }
 
+/**
+ * CC 2.1.335 parity — the org's on/off decision per plugin, from the managed
+ * (policy) tier's `enabledPlugins` (via `resolveSettings`, alpha — same
+ * approach as `managed-model-policy.ts`). Best-effort: a resolution error
+ * yields no decisions.
+ */
+export async function resolveManagedPluginDecisions(cwd: string): Promise<ManagedPluginDecisions> {
+  try {
+    const resolved = await resolveSettings({ cwd });
+    // SDK 0.3.323 `machinePolicy.didNotLoad` — same signal managed-model-policy
+    // logs: a machine-policy source that may exist didn't load, so an org
+    // plugin decision could be missing from what /plugins shows.
+    const didNotLoad = resolved.machinePolicy?.didNotLoad ?? false;
+    if (didNotLoad) {
+      console.warn(
+        `[plugins] machine policy source(s) did not load (${didNotLoad.join(", ")}); managed enabledPlugins decisions may be incomplete`,
+      );
+    }
+    return managedPluginDecisions(resolved.sources);
+  } catch {
+    return {};
+  }
+}
+
 export type InstalledPluginInfo = {
   name: string;
   path?: string;
@@ -164,7 +194,48 @@ export type InstalledPluginInfo = {
   displayName?: string;
   /** CC 2.1.285 (G3) — the plugin's `userConfig` option schema, when declared. */
   userConfig?: PluginConfigOption[];
+  /**
+   * CC 2.1.336 — the plugin ships at least one `type: "command"` hook (in its
+   * manifest's `hooks` or in `hooks/hooks.json`). Only computed for plugins
+   * that declare options, since it only decides which options are offered.
+   */
+  hasCommandHooks?: boolean;
 };
+
+/**
+ * CC 2.1.336 — best-effort: does the plugin at `root` ship a command hook?
+ * Reads the manifest's inline `hooks`, the hook files it names (a path or a
+ * list of paths, relative to the plugin root), and the conventional
+ * `hooks/hooks.json`. Every file is inline-guarded to stay inside `root`.
+ */
+async function pluginHasCommandHooks(root: string, manifest: PluginManifest | null): Promise<boolean> {
+  const declared = (manifest as { hooks?: unknown } | null)?.hooks;
+  // Inline hooks, alone or mixed with file paths in an array (strings are
+  // skipped by `hooksHaveCommand` and read as files below).
+  if (declared && typeof declared === "object" && hooksHaveCommand(declared)) {
+    return true;
+  }
+  const rels = [
+    "hooks/hooks.json",
+    ...(typeof declared === "string" ? [declared] : []),
+    ...(Array.isArray(declared) ? declared.filter((d): d is string => typeof d === "string") : []),
+  ];
+  for (const rel of rels) {
+    const target = resolve(root, rel);
+    if (!target.startsWith(root + sep)) continue;
+    try {
+      const parsed: unknown = JSON.parse(stripBom(await fs.readFile(target, "utf8")));
+      if (hooksHaveCommand(parsed)) return true;
+    } catch {
+      // Missing or malformed: try the next candidate.
+    }
+  }
+  return false;
+}
+
+function stripBom(s: string): string {
+  return s.charCodeAt(0) === 0xfeff ? s.slice(1) : s;
+}
 
 /**
  * CC 2.1.265 (G2) — enrich the SDK's `reload_plugins` objects (name / path /
@@ -187,6 +258,8 @@ export async function enrichInstalled(raw: unknown[]): Promise<InstalledPluginIn
     const manifest = path ? await readPluginManifest(path, ".") : null;
     const meta = mergePluginMeta(o, manifest ?? undefined);
     const userConfig = manifest ? parseUserConfig(manifest) : [];
+    const hasCommandHooks =
+      path && userConfig.length > 0 ? await pluginHasCommandHooks(resolve(path), manifest) : undefined;
     out.push({
       name,
       path,
@@ -194,6 +267,7 @@ export async function enrichInstalled(raw: unknown[]): Promise<InstalledPluginIn
       version: str(o.version),
       ...meta,
       userConfig: userConfig.length > 0 ? userConfig : undefined,
+      ...(hasCommandHooks ? { hasCommandHooks } : {}),
     });
   }
   return out;
@@ -212,17 +286,19 @@ export async function setPluginOptionValue(
   name: string,
   value: PluginOptionValue | undefined,
 ): Promise<void> {
-  const settings = await readSettings(scope, cwd);
-  const next = { ...settings } as Record<string, unknown>;
-  const updated = setPluginOption(
-    (settings as { pluginConfigs?: unknown }).pluginConfigs,
-    pluginId,
-    name,
-    value,
-  );
-  if (updated === undefined) delete next.pluginConfigs;
-  else next.pluginConfigs = updated;
-  await writeSettings(scope, cwd, next as ClaudeSettings);
+  return withSettingsLock(scope, cwd, async () => {
+    const settings = await readSettings(scope, cwd);
+    const next = { ...settings } as Record<string, unknown>;
+    const updated = setPluginOption(
+      (settings as { pluginConfigs?: unknown }).pluginConfigs,
+      pluginId,
+      name,
+      value,
+    );
+    if (updated === undefined) delete next.pluginConfigs;
+    else next.pluginConfigs = updated;
+    await writeSettings(scope, cwd, next as ClaudeSettings);
+  });
 }
 
 export async function setEnabled(
@@ -231,19 +307,21 @@ export async function setEnabled(
   pluginId: string,
   enabled: boolean,
 ): Promise<void> {
-  const settings = await readSettings(scope, cwd);
-  const ep =
-    typeof settings.enabledPlugins === "object" && settings.enabledPlugins
-      ? { ...(settings.enabledPlugins as Record<string, unknown>) }
-      : {};
-  if (enabled) ep[pluginId] = true;
-  else delete ep[pluginId];
-  const next: ClaudeSettings = {
-    ...settings,
-    enabledPlugins: Object.keys(ep).length ? ep : undefined,
-  };
-  if (next.enabledPlugins === undefined) delete next.enabledPlugins;
-  await writeSettings(scope, cwd, next);
+  return withSettingsLock(scope, cwd, async () => {
+    const settings = await readSettings(scope, cwd);
+    const ep =
+      typeof settings.enabledPlugins === "object" && settings.enabledPlugins
+        ? { ...(settings.enabledPlugins as Record<string, unknown>) }
+        : {};
+    if (enabled) ep[pluginId] = true;
+    else delete ep[pluginId];
+    const next: ClaudeSettings = {
+      ...settings,
+      enabledPlugins: Object.keys(ep).length ? ep : undefined,
+    };
+    if (next.enabledPlugins === undefined) delete next.enabledPlugins;
+    await writeSettings(scope, cwd, next);
+  });
 }
 
 /**
@@ -364,15 +442,17 @@ export async function addExtraMarketplace(
   name: string,
   source: MarketplaceSource,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const settings = await readSettings(scope, cwd);
-  const raw = aliased(settings, "extraKnownMarketplaces", "additionalMarketplaces");
-  const res = addExtraEntry(raw, name, source);
-  if (!res.ok) return res;
-  const next = { ...settings } as Record<string, unknown>;
-  delete next.additionalMarketplaces;
-  next.extraKnownMarketplaces = res.value;
-  await writeSettings(scope, cwd, next as ClaudeSettings);
-  return { ok: true };
+  return withSettingsLock(scope, cwd, async () => {
+    const settings = await readSettings(scope, cwd);
+    const raw = aliased(settings, "extraKnownMarketplaces", "additionalMarketplaces");
+    const res = addExtraEntry(raw, name, source);
+    if (!res.ok) return res;
+    const next = { ...settings } as Record<string, unknown>;
+    delete next.additionalMarketplaces;
+    next.extraKnownMarketplaces = res.value;
+    await writeSettings(scope, cwd, next as ClaudeSettings);
+    return { ok: true };
+  });
 }
 
 export async function removeExtraMarketplace(
@@ -380,34 +460,49 @@ export async function removeExtraMarketplace(
   cwd: string,
   name: string,
 ): Promise<void> {
-  const settings = await readSettings(scope, cwd);
-  const raw = aliased(settings, "extraKnownMarketplaces", "additionalMarketplaces");
-  const value = removeExtraEntry(raw, name);
-  const next = { ...settings } as Record<string, unknown>;
-  delete next.additionalMarketplaces;
-  if (value === undefined) delete next.extraKnownMarketplaces;
-  else next.extraKnownMarketplaces = value;
-  await writeSettings(scope, cwd, next as ClaudeSettings);
+  return withSettingsLock(scope, cwd, async () => {
+    const settings = await readSettings(scope, cwd);
+    const raw = aliased(settings, "extraKnownMarketplaces", "additionalMarketplaces");
+    const value = removeExtraEntry(raw, name);
+    const next = { ...settings } as Record<string, unknown>;
+    delete next.additionalMarketplaces;
+    if (value === undefined) delete next.extraKnownMarketplaces;
+    else next.extraKnownMarketplaces = value;
+    await writeSettings(scope, cwd, next as ClaudeSettings);
+  });
 }
 
+/**
+ * Remove the policy entry at `index`. With `expected` (CC 2.1.330), only when
+ * that entry is still the one the user clicked on — otherwise nothing is
+ * written and this resolves `false`, so a double click or a stale list can't
+ * remove the entry that shifted into `index`.
+ */
 export async function removePolicyMarketplaceEntry(
   scope: SettingsScope,
   cwd: string,
   list: "strict" | "blocked",
   index: number,
-): Promise<void> {
-  const settings = await readSettings(scope, cwd);
-  const next = { ...settings } as Record<string, unknown>;
-  if (list === "strict") {
-    const raw = aliased(settings, "strictKnownMarketplaces", "allowedMarketplaces");
-    const value = removePolicyMarketplace(raw, index);
-    delete next.allowedMarketplaces;
-    if (value === undefined) delete next.strictKnownMarketplaces;
-    else next.strictKnownMarketplaces = value;
-  } else {
-    const value = removePolicyMarketplace((settings as { blockedMarketplaces?: unknown }).blockedMarketplaces, index);
-    if (value === undefined) delete next.blockedMarketplaces;
-    else next.blockedMarketplaces = value;
-  }
-  await writeSettings(scope, cwd, next as ClaudeSettings);
+  expected?: PolicyEntryExpectation,
+): Promise<boolean> {
+  return withSettingsLock(scope, cwd, async () => {
+    const settings = await readSettings(scope, cwd);
+    const next = { ...settings } as Record<string, unknown>;
+    const current =
+      list === "strict"
+        ? aliased(settings, "strictKnownMarketplaces", "allowedMarketplaces")
+        : (settings as { blockedMarketplaces?: unknown }).blockedMarketplaces;
+    if (expected && !policyEntryMatches(current, index, expected)) return false;
+    const value = removePolicyMarketplace(current, index);
+    if (list === "strict") {
+      delete next.allowedMarketplaces;
+      if (value === undefined) delete next.strictKnownMarketplaces;
+      else next.strictKnownMarketplaces = value;
+    } else {
+      if (value === undefined) delete next.blockedMarketplaces;
+      else next.blockedMarketplaces = value;
+    }
+    await writeSettings(scope, cwd, next as ClaudeSettings);
+    return true;
+  });
 }
