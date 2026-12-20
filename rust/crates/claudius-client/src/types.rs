@@ -410,6 +410,10 @@ pub struct SystemEntry {
     pub priority: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub info_level: Option<String>,
+    /// CC 2.1.336: this `info` line reports a failed compaction ("Could not
+    /// compact · try /compact"). Cleared when a later compaction succeeds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compact_failure: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused_user_message_uuid: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "num::opt")]
@@ -451,6 +455,7 @@ impl SystemEntry {
             ts: None,
             priority: None,
             info_level: None,
+            compact_failure: None,
             refused_user_message_uuid: None,
             count: None,
             rate_limit: None,

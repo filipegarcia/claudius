@@ -24,6 +24,20 @@ use crate::types::{DisplayBlock, DisplayMessage, JsRecord, MessageSlot, num, rec
 /// "killed" | "stopped" | "paused"`, kept as the string the event carried.
 pub type TaskStatus = String;
 
+/// `TaskEndReason`: `"worker_restart" | "unfinished_at_resume"`, kept as the
+/// string the event carried (SDK 0.3.273 / 0.3.337).
+pub type TaskEndReason = String;
+
+/// `parseTaskEndReason` (`lib/shared/events.ts`): narrow a wire value to a
+/// known `TaskEndReason`.
+pub fn parse_task_end_reason(v: Option<&Value>) -> Option<&'static str> {
+    match v.and_then(Value::as_str) {
+        Some("worker_restart") => Some("worker_restart"),
+        Some("unfinished_at_resume") => Some("unfinished_at_resume"),
+        _ => None,
+    }
+}
+
 /// `TaskResourceLink` (`lib/shared/events.ts`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,7 +100,7 @@ pub struct TaskInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource_links: Option<Vec<TaskResourceLink>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
+    pub reason: Option<TaskEndReason>,
 }
 
 impl TaskInfo {

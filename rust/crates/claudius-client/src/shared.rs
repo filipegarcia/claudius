@@ -851,3 +851,53 @@ pub fn coerce_tool_input_value(v: Option<Value>) -> Value {
 pub fn object_todo_items(raw: &[Value]) -> Vec<&Value> {
     raw.iter().filter(|t| t.is_object()).collect()
 }
+
+// -------------------------------------------------- compaction-stall.ts
+
+/// `AUTO_COMPACT_FAILED_HINT`: advice paired with a failed compaction line
+/// (CC 2.1.336, `lib/shared/compaction-stall.ts`).
+pub const AUTO_COMPACT_FAILED_HINT: &str = "try /compact";
+const AUTO_COMPACT_ERROR_MAX: usize = 160;
+const COULD_NOT_COMPACT: &str = "Could not compact";
+
+static WS_RUN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&crate::text::js_pattern(r"[{WS}]+")).unwrap());
+
+/// `describeAutoCompactFailure(compactError)`: warning line label shown when
+/// compaction fails (`status` system message with `compact_result: "failed"`).
+pub fn describe_auto_compact_failure(compact_error: Option<&Value>) -> String {
+    let collapsed = as_str(compact_error)
+        .map(|s| WS_RUN.replace_all(s, " "))
+        .unwrap_or_default();
+    let raw = js::trim(&collapsed);
+    if raw.is_empty() {
+        return format!("{COULD_NOT_COMPACT} \u{b7} {AUTO_COMPACT_FAILED_HINT}");
+    }
+    match raw {
+        "exhausted" | "too_few_groups" => {
+            format!("{COULD_NOT_COMPACT} \u{b7} {AUTO_COMPACT_FAILED_HINT}")
+        }
+        "media_unstrippable" => {
+            format!("{COULD_NOT_COMPACT}: attached media too large \u{b7} /clear to start fresh")
+        }
+        _ => {
+            let detail = if len16(raw) > AUTO_COMPACT_ERROR_MAX {
+                let prefix = from_units(&units(raw)[..AUTO_COMPACT_ERROR_MAX - 1]);
+                format!("{}\u{2026}", trim_end(&prefix))
+            } else {
+                raw.to_owned()
+            };
+            format!("{COULD_NOT_COMPACT}: {detail}")
+        }
+    }
+}
+
+/// `isAutoCompactFailure(status, manualCompactPending)`: true when a `status`
+/// system message reports a failed compaction that the chat should announce
+/// (`compact_result === "failed"`, not `"aborted"`, and no user-run `/compact`
+/// is being tracked).
+pub fn is_auto_compact_failure(status: Option<&Value>, manual_compact_pending: bool) -> bool {
+    !manual_compact_pending
+        && as_str(prop(status, "compact_result")) == Some("failed")
+        && as_str(prop(status, "compact_error")) != Some("aborted")
+}

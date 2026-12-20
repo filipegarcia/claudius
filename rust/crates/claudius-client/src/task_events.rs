@@ -426,6 +426,7 @@ impl ChatState {
                     // Its `ambient` is the notification's (below).
                     let mut t = TaskInfo::new(task_id.clone(), description, "completed");
                     t.tool_use_id = tool_use_id.map(str::to_owned);
+                    t.task_type = opt_str(prop(m, "task_type"));
                     t
                 });
                 let usage = prop(m, "usage");
@@ -433,7 +434,10 @@ impl ChatState {
                 t.summary = summary.or(t.summary);
                 t.total_tokens = as_num(prop(usage, "total_tokens")).or(t.total_tokens);
                 t.tool_uses = as_num(prop(usage, "tool_uses")).or(t.tool_uses);
-                t.duration_ms = as_num(prop(usage, "duration_ms")).or(t.duration_ms);
+                // SDK 0.3.334 — shell tasks carry top-level `duration_ms` with no `usage`.
+                t.duration_ms = as_num(prop(usage, "duration_ms"))
+                    .or_else(|| as_num(prop(m, "duration_ms")))
+                    .or(t.duration_ms);
                 t.ambient = ambient.or(t.ambient);
                 t.resource_links = resource_links(prop(m, "resource_links")).or(t.resource_links);
                 t.output_file = opt_str(prop(m, "output_file")).or(t.output_file);

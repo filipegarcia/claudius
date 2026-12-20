@@ -94,6 +94,30 @@ pub fn with_paged_compact_boundary(
     Ok(true)
 }
 
+/// `withPagedResumeGap` (CC 2.1.327): add the "earlier messages couldn't be
+/// loaded" warning that the paged transcript route returns with the page
+/// reaching the top of a resumed session's history. Anchorless, so it renders
+/// above the first message. No-op when absent or already shown (same uuid from
+/// a replay that included it).
+pub fn with_paged_resume_gap(entries: &mut Vec<SystemEntry>, gap: Option<&Value>) -> bool {
+    let Some(uuid) = as_str(prop(gap, "uuid")).filter(|u| !u.is_empty()) else {
+        return false;
+    };
+    let Some(content) = as_str(prop(gap, "content"))
+        .map(js::trim)
+        .filter(|c| !c.is_empty())
+    else {
+        return false;
+    };
+    if entries.iter().any(|e| e.uuid == uuid) {
+        return false;
+    }
+    let mut entry = SystemEntry::new(uuid, "", SystemEntryKind::Info, content);
+    entry.info_level = Some("warning".into());
+    entries.push(entry);
+    true
+}
+
 /// `mergeCompactBoundary`: the boundary record (stats) and the summary
 /// record arrive separately for one compaction; the first creates the
 /// divider (matched by `uuid` or by its anchor) and the other enriches it.

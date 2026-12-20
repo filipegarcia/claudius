@@ -56,6 +56,7 @@ use crate::sdk_filters::{
     is_synthetic_task_notification, parse_synthetic_cli_wrapper,
 };
 use crate::state::ChatState;
+use crate::task_notification_notice::task_notification_notice;
 use crate::task_status::{
     TaskInfo, is_backgrounded_tool_use, reconcile_tasks_on_tool_result, upsert_provisional_task,
 };
@@ -192,8 +193,16 @@ impl ChatState {
         if is_sdk_internal_envelope(m)
             || is_local_command_caveat_content(content)
             || is_image_resize_note_content(content)
-            || is_synthetic_task_notification(content)
         {
+            return Ok(());
+        }
+        if is_synthetic_task_notification(content) {
+            // CC 2.1.332 — a finished background task's wrapper becomes an
+            // info pill with its summary (the user bubble itself stays dropped).
+            if let Some(notice) = task_notification_notice(content) {
+                let uuid = Self::record_uuid(msg, cx);
+                self.push_info_pill(uuid, notice);
+            }
             return Ok(());
         }
         if let Some(slash) = is_sdk_slash_user_message(content)? {
@@ -338,8 +347,14 @@ impl ChatState {
             let probe = Value::String(text.clone());
             if is_local_command_caveat_content(Some(&probe))
                 || (!has_non_text && is_image_resize_note_content(Some(&probe)))
-                || is_synthetic_task_notification(Some(&probe))
             {
+                return Ok(());
+            }
+            if is_synthetic_task_notification(Some(&probe)) {
+                if let Some(notice) = task_notification_notice(Some(&probe)) {
+                    let uuid = msg.uuid.unwrap_or_else(|| cx.env.random_uuid());
+                    self.push_info_pill(uuid, notice);
+                }
                 return Ok(());
             }
             if !has_non_text

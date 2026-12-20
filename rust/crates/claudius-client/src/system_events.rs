@@ -62,6 +62,7 @@ use crate::apply::Cx;
 use crate::blocks::coerce_todos;
 use crate::compact::{
     merge_compact_boundary, normalize_compact_stats, with_paged_compact_boundary,
+    with_paged_resume_gap,
 };
 use crate::effect::{Action, Effect, FetchOutcome};
 use crate::event::JsObject;
@@ -71,8 +72,8 @@ use crate::parse_init::parse_init_system_message;
 use crate::sdk_filters::is_suppressed_system_event;
 use crate::shared::{
     ADVISOR_ACTIVE_SENTINEL, OPUS48_FAST_DEPRECATION_KEY, classify_informational_level,
-    describe_session_writes_lost, hook_event_gets_durable_pill,
-    is_fast_mode_credits_rejected_notice, notification_color,
+    describe_auto_compact_failure, describe_session_writes_lost, hook_event_gets_durable_pill,
+    is_auto_compact_failure, is_fast_mode_credits_rejected_notice, notification_color,
 };
 use crate::state::{ChatState, Then};
 use crate::system_entries::append_coalesced_system_entry;
@@ -257,6 +258,28 @@ impl ChatState {
                 }
             }
             Some("status") => {
+                // CC 2.1.336 — an automatic compaction that failed gets its own
+                // warning line; repeats fold onto one ×N pill.
+                if is_auto_compact_failure(m, self.pending_compact) {
+                    let mut e = entry(
+                        SystemEntryKind::Info,
+                        describe_auto_compact_failure(prop(m, "compact_error")),
+                    );
+                    e.info_level = Some("warning".into());
+                    e.compact_failure = Some(true);
+                    append_coalesced_system_entry(&mut self.system_entries, e);
+                    return Ok(());
+                }
+                // A compaction that then succeeds clears any earlier failure line.
+                if as_str(prop(m, "compact_result")) == Some("success") {
+                    self.system_entries
+                        .retain(|e| e.compact_failure != Some(true));
+                }
+                // A cleared status (`status: null`, e.g. end of compaction) has
+                // nothing to say; don't leave an empty "Status:" pill.
+                if !truthy(prop(m, "status")) {
+                    return Ok(());
+                }
                 let label = format!("Status: {}", tpl(prop(m, "status"), "")?);
                 append_coalesced_system_entry(
                     &mut self.system_entries,
@@ -270,6 +293,9 @@ impl ChatState {
                 // CC 2.1.347: the next request runs on the summary, not the
                 // old cached prefix.
                 self.prompt_cache_touched_at = None;
+                // CC 2.1.336: a compaction landed: drop any earlier failure line.
+                self.system_entries
+                    .retain(|e| e.compact_failure != Some(true));
                 merge_compact_boundary(
                     &mut self.system_entries,
                     &uuid,
@@ -344,6 +370,12 @@ impl ChatState {
                     return Ok(());
                 }
                 if let Some(content) = trimmed(prop(m, "content")) {
+                    // CC 2.1.327 — a stitched reconnect can replay the same
+                    // informational message (e.g. the resume-gap warning); keep
+                    // one entry per uuid.
+                    if !uuid.is_empty() && self.system_entries.iter().any(|e| e.uuid == uuid) {
+                        return Ok(());
+                    }
                     let mut e = entry(SystemEntryKind::Info, content);
                     e.detail = truthy(prop(m, "prevent_continuation")).then(|| "blocked".into());
                     e.info_level = info_level.map(str::to_owned);
@@ -769,6 +801,7 @@ impl ChatState {
         let synth = synthesize_older(&raw, cx.env).map_err(|e| e.to_string())?;
         with_paged_compact_boundary(&mut self.system_entries, &raw, truthy(has_more.as_ref()))
             .map_err(|e| e.to_string())?;
+        with_paged_resume_gap(&mut self.system_entries, prop(Some(&data), "resumeGap"));
         let fresh: Vec<Arc<DisplayMessage>> = synth
             .into_iter()
             .filter(|m| !self.messages.iter().any(|s| s.uuid == m.uuid))

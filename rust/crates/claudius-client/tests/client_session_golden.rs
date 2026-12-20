@@ -334,6 +334,21 @@ const PREDATES: &[(&str, &str, &str)] = &[
         "scheduledLoops",
         "SDK 0.3.332 / CC 2.1.330 CronCreate recurring default (R14z1f)",
     ),
+    (
+        "acc-a failed /compact",
+        "systemEntries",
+        "CC 2.1.336 empty Status pill dropped (R14z1e)",
+    ),
+    (
+        "acc-compaction",
+        "systemEntries",
+        "CC 2.1.336 empty Status pill dropped (R14z1e)",
+    ),
+    (
+        "system-status, compaction and slash commands",
+        "systemEntries",
+        "CC 2.1.336 empty Status pill dropped (R14z1e)",
+    ),
 ];
 /// The keys `useSession` returns since main's 2026-12-20 merge (R14z1a),
 /// which `client_session_golden.json`, `client_acceptance_golden.json` predate: the replay leaves them

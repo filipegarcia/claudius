@@ -61,6 +61,7 @@ pub mod stream_recovery;
 pub mod system_entries;
 pub mod system_events;
 pub mod task_events;
+pub mod task_notification_notice;
 pub mod task_status;
 mod text;
 pub mod types;

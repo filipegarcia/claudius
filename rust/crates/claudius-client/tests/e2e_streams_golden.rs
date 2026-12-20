@@ -147,6 +147,13 @@ const PREDATES: &[(&str, &str, &str)] = &[
         "messages",
         "CC 2.1.332 isRateLimitHitMessage (R14z1d)",
     ),
+    (
+        "tests/e2e/cc-parity-2.1.326-rate-limit-reset-and-hook-stop.spec.ts > \
+         CC 2.1.326 — transcript pills > a hook that stops Claude is amber and a failed hook \
+         shows its reason",
+        "systemEntries",
+        "CC 2.1.327 informational entries deduped by uuid (R14z1e)",
+    ),
 ];
 /// The keys `useSession` returns since main's 2026-12-20 merge (R14z1a),
 /// which `e2e_streams_golden.json` predates: the replay leaves them
