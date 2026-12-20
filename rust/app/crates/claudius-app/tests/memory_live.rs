@@ -417,7 +417,8 @@ fn the_memory_page_runs_over_the_in_process_engine() {
             &Patch::Memory {
                 type_: None,
                 description: Some("d".into()),
-                body: None
+                body: None,
+                expected_modified_ms: None,
             }
         )),
         Reply::Failed {

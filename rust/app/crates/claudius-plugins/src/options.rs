@@ -31,19 +31,25 @@ pub const SENSITIVE_BADGE: &str = "sensitive \u{2014} set via CLI";
 /// The enum select's first option and the text field's placeholder
 /// (page.tsx:988, :1013).
 pub const DEFAULT_LABEL: &str = "(default)";
+/// The array (list) field's placeholder (page.tsx:1140).
+pub const ARRAY_PLACEHOLDER: &str = "a, b";
+/// The array (list) field's hint (page.tsx:1152).
+pub const ARRAY_HINT: &str = "Comma-separated list";
 /// `setOption`'s error without one from the hook (page.tsx:930). The hook
 /// always has one (`err?.error ?? \`HTTP ${res.status}\``), so nothing
 /// reaches it today.
 pub const OPTION_ERROR_FALLBACK: &str = "Failed to update plugin option.";
 
-/// `PluginOptionType`, as the form branches on `o.type` (page.tsx:970-1018):
-/// anything that isn't `boolean`, `enum` or `number` is the text field.
+/// `PluginOptionType`, as the form branches on `o.type` (page.tsx:1083-1170):
+/// boolean, enum, number, array, or text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OptionKind {
     Boolean,
     Enum,
     Number,
-    /// `string`, `array`, and whatever else.
+    /// CC 2.1.334 — comma-separated list (`string[]`).
+    Array,
+    /// `string` and whatever else.
     Text,
 }
 
@@ -69,6 +75,7 @@ impl ConfigOption {
             Some("boolean") => OptionKind::Boolean,
             Some("enum") => OptionKind::Enum,
             Some("number") => OptionKind::Number,
+            Some("array") => OptionKind::Array,
             _ => OptionKind::Text,
         };
         let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
@@ -150,9 +157,11 @@ pub enum Control {
         labels: Vec<String>,
         selected: usize,
     },
-    /// The `type="number"` field's first text (page.tsx:1001).
+    /// The `type="number"` field's first text (page.tsx:1114).
     Number { text: String },
-    /// The text field's first text (page.tsx:1012).
+    /// CC 2.1.334 — comma-separated list field's text (page.tsx:1139).
+    Array { text: String },
+    /// The text field's first text (page.tsx:1160).
     Text { text: String },
 }
 
@@ -184,10 +193,38 @@ pub fn control(option: &ConfigOption, values: &Map<String, Value>) -> Control {
                 _ => String::new(),
             },
         },
+        OptionKind::Array => Control::Array {
+            text: format_array_option(val),
+        },
         OptionKind::Text => Control::Text {
             text: val.and_then(Value::as_str).unwrap_or("").to_owned(),
         },
     }
+}
+
+/// `formatArrayOption(v)` (plugin-config.ts:119): renders a `string[]` as
+/// `"a, b"`; anything else (unset, non-string items, plain string) is `""`.
+pub fn format_array_option(v: Option<&Value>) -> String {
+    match v {
+        Some(Value::Array(items)) if items.iter().all(Value::is_string) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(", "),
+        _ => String::new(),
+    }
+}
+
+/// `parseArrayOptionInput(s)` (plugin-config.ts:128): splits comma-separated
+/// input, trims each item, drops empty ones; `None` when nothing is left.
+pub fn parse_array_option_input(s: &str) -> Option<Value> {
+    let items: Vec<Value> = s
+        .split(',')
+        .map(js::trim)
+        .filter(|x| !x.is_empty())
+        .map(|x| Value::String(x.to_owned()))
+        .collect();
+    (!items.is_empty()).then_some(Value::Array(items))
 }
 
 /// The `<option>`s' values: `""` for "(default)", then each choice.

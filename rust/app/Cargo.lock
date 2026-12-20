@@ -1717,6 +1717,7 @@ dependencies = [
  "claudius-a11y",
  "claudius-agent",
  "claudius-core",
+ "claudius-dialog",
  "claudius-gpui-theme",
  "claudius-select",
  "claudius-theme",

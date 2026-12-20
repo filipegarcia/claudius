@@ -65,6 +65,7 @@ fn info(root: Option<&str>, path: Option<&str>) -> RouteInfo {
         workspace: Some((WS.into(), ROOT.into())),
         root: root.map(str::to_owned),
         path: path.map(str::to_owned),
+        line: None,
         last_open: None,
         theme: ThemeName::Dark,
     }
@@ -1112,4 +1113,181 @@ fn coming_back_to_the_page_opens_the_aside_at_the_top() {
         },
     );
     assert_eq!(y(&mut s), 0.);
+}
+
+#[test]
+fn highlight_line_scrolls_to_middle_once_and_draws_accent_band() {
+    let mut app = app();
+    let long: String = (1..=120)
+        .map(|i| format!("let line_{i:03} = {i};\n"))
+        .collect();
+    let data = demo().with_file("primary", "src/long.rs", &long);
+    let mut s = open_at(
+        &mut app,
+        data,
+        RouteInfo {
+            line: Some(60),
+            ..info(None, Some("src/long.rs"))
+        },
+    );
+
+    let editor_bounds =
+        s.cx.debug_bounds("files-editor-rust")
+            .expect("the editor is drawn");
+    let band =
+        s.cx.read(|cx| s.view.read(cx).highlight_band())
+            .expect("the linked-line band is painted");
+    let (input_bounds, line_height, scroll_y) = s.cx.read(|cx| {
+        let ed = s.view.read(cx).editor().expect("editor").read(cx);
+        (
+            ed.input_bounds(),
+            ed.line_height().expect("laid out"),
+            ed.scroll_offset().y,
+        )
+    });
+
+    // Centered in the viewport.
+    assert!(scroll_y < px(0.), "scrolled down to line 60: {scroll_y:?}");
+    let delta = (f32::from(band.bounds.center().y) - f32::from(input_bounds.center().y)).abs();
+    assert!(
+        delta <= f32::from(line_height),
+        "line 60 band centered in viewport: band={:?} viewport={:?}",
+        band.bounds,
+        input_bounds
+    );
+
+    // Full-width band with `border-l-2` and 15% accent fill.
+    assert_eq!(band.bounds.origin.x, editor_bounds.origin.x);
+    assert_eq!(band.bounds.size.width, editor_bounds.size.width);
+    assert_eq!(band.bounds.size.height, line_height);
+    assert_eq!(band.border_width, px(2.));
+    let accent = claudius_theme::Theme::of(ThemeName::Dark).palette.accent;
+    assert_eq!(band.border, claudius_gpui_theme::hsla(accent));
+    assert_eq!(
+        band.fill,
+        claudius_gpui_theme::hsla(claudius_theme::color::with_opacity(accent, 15.))
+    );
+
+    // Scrolling manually afterwards stays where the user scrolled (scroll once
+    // per link, not on every redraw), and the band tracks the scroll offset.
+    let ed_entity =
+        s.cx.read(|cx| s.view.read(cx).editor().expect("editor").clone());
+    s.cx.update(|_, cx| {
+        ed_entity.update(cx, |ed, cx| {
+            ed.set_scroll_offset(gpui::point(px(0.), px(0.)), cx);
+        });
+    });
+    s.settle();
+    let after_scroll_y = s.cx.read(|cx| ed_entity.read(cx).scroll_offset().y);
+    assert_eq!(after_scroll_y, px(0.), "manual scroll must not snap back");
+    let band_after_scroll =
+        s.cx.read(|cx| s.view.read(cx).highlight_band())
+            .expect("band still painted");
+    assert!(
+        band_after_scroll.bounds.origin.y > band.bounds.origin.y,
+        "band moves with scroll offset"
+    );
+
+    // First edit drops the highlight band and strips `&line=` from the URL.
+    s.events.lock().unwrap().clear();
+    s.view.update_in(s.cx, |v, window, cx| {
+        v.type_in_editor("edited\n", window, cx)
+    });
+    s.settle();
+    assert_eq!(s.cx.read(|cx| s.view.read(cx).highlight_band()), None);
+    assert!(
+        s.events.lock().unwrap().contains(&FilesEvent::ReplaceUrl(
+            "/w1/files?path=src%2Flong.rs".into()
+        )),
+        "edit strips &line= from URL"
+    );
+}
+
+#[test]
+fn highlight_line_repositions_when_wrapping_moves_the_line() {
+    let mut app = app();
+    let long_line =
+        "let value = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\";\n";
+    let text = format!("{long_line}{long_line}{long_line}{long_line}{long_line}let tail = 6;\n");
+    let data = demo().with_file("primary", "src/wrap.rs", &text);
+    let mut s = open_at(
+        &mut app,
+        data,
+        RouteInfo {
+            line: Some(5),
+            ..info(None, Some("src/wrap.rs"))
+        },
+    );
+
+    let wide =
+        s.cx.read(|cx| s.view.read(cx).highlight_band())
+            .expect("band painted at wide width");
+    let line_height = s.cx.read(|cx| {
+        s.view
+            .read(cx)
+            .editor()
+            .expect("editor")
+            .read(cx)
+            .line_height()
+            .expect("laid out")
+    });
+    assert_eq!(
+        wide.bounds.size.height, line_height,
+        "line 5 fits on one row at 1280px"
+    );
+
+    // Narrow the window so lines 1..=5 soft-wrap into multiple display rows.
+    s.cx.simulate_resize(size(px(560.), px(820.)));
+    s.settle();
+
+    let narrow =
+        s.cx.read(|cx| s.view.read(cx).highlight_band())
+            .expect("band re-placed at narrow width");
+    let narrow_editor =
+        s.cx.debug_bounds("files-editor-rust")
+            .expect("editor bounds at narrow width");
+    assert!(
+        narrow.bounds.origin.y > wide.bounds.origin.y,
+        "wrapping lines 1..4 moves line 5 down: wide={:?} narrow={:?}",
+        wide.bounds,
+        narrow.bounds
+    );
+    assert!(
+        narrow.bounds.size.height > wide.bounds.size.height,
+        "wrapped line 5 band spans its wrapped rows: wide={:?} narrow={:?}",
+        wide.bounds,
+        narrow.bounds
+    );
+    assert_eq!(narrow.bounds.size.width, narrow_editor.size.width);
+}
+
+#[test]
+fn highlight_line_past_eof_hides_band_and_picking_another_file_clears_it() {
+    let mut app = app();
+    let s = open_at(
+        &mut app,
+        demo(),
+        RouteInfo {
+            line: Some(999),
+            ..info(None, Some("README.md"))
+        },
+    );
+    assert_eq!(
+        s.cx.read(|cx| s.view.read(cx).highlight_band()),
+        None,
+        "line past EOF draws no band"
+    );
+
+    // Opening with an in-range line shows the band; picking another file drops it.
+    let mut s = open_at(
+        &mut app,
+        demo(),
+        RouteInfo {
+            line: Some(2),
+            ..info(None, Some("src/main.rs"))
+        },
+    );
+    assert!(s.cx.read(|cx| s.view.read(cx).highlight_band()).is_some());
+    s.open_file("README.md");
+    assert_eq!(s.cx.read(|cx| s.view.read(cx).highlight_band()), None);
 }

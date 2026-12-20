@@ -16,6 +16,8 @@ claudius-agent.workspace = true
 claudius-core.workspace = true
 # The options form's checkbox: a pressable with its role, name and state.
 claudius-a11y.workspace = true
+# Marketplace Remove confirm() dialog (CC 2.1.330).
+claudius-dialog.workspace = true
 claudius-gpui-theme.workspace = true
 # The options form's enum `<select>`.
 claudius-select.workspace = true

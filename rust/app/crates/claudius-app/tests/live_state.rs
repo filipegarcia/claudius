@@ -150,6 +150,7 @@ fn remembered_pages_and_focus_restore() {
         WorkspacePage::Files {
             root: Some("r".into()),
             path: Some("p".into()),
+            line: None,
         },
     );
     assert_eq!(
@@ -158,7 +159,8 @@ fn remembered_pages_and_focus_restore() {
             W2,
             WorkspacePage::Files {
                 root: None,
-                path: None
+                path: None,
+                line: None,
             }
         ),
         "kept without its query"

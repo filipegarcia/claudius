@@ -267,6 +267,7 @@ fn switching_workspaces_selects_loads_and_remembers_pages() {
             WorkspacePage::Files {
                 root: None,
                 path: Some("src/lib.rs".into()),
+                line: None,
             }
         )
     );
@@ -283,6 +284,7 @@ fn switching_workspaces_selects_loads_and_remembers_pages() {
             WorkspacePage::Files {
                 root: None,
                 path: None,
+                line: None,
             }
         )
     );

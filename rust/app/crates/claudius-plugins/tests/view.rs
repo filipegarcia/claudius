@@ -658,12 +658,14 @@ fn loading_and_error_states() {
 }
 
 #[test]
-fn the_catalog_error_is_an_empty_catalog() {
+fn the_catalog_error_shows_the_error_alert() {
     let mut app = app();
     let data = FixturePluginsData::demo();
-    data.fail_available(Some("HTTP 500"));
+    data.fail_available(Some("EACCES: permission denied"));
     let mut ui = open(&mut app, data);
-    assert!(ui.drawn("plugin-catalog-empty"));
+    assert!(ui.drawn("plugins-available-error"));
+    assert!(!ui.drawn("plugin-catalog-empty"));
+    ui.page(|p| assert_eq!(p.catalog_count(), "couldn't load"));
 }
 
 #[test]
@@ -1236,28 +1238,25 @@ fn the_fields_take_their_value_once_and_send_on_blur() {
         ui.edits()[1..],
         [set_option(Scope::User, "count", Some(json!(42)))]
     );
-    // Focus and blur with nothing typed still sends what the field holds.
+    // Focus and blur with nothing typed skips the write (CC 2.1.334).
     ui.click(&count);
     ui.click("plugins-installed-heading");
-    assert_eq!(
-        ui.edits()[2..],
-        [set_option(Scope::User, "count", Some(json!(42)))]
-    );
+    assert_eq!(ui.edits().len(), 2);
     // Moving from one field to the other blurs the first.
     ui.type_into(&count, "7");
     ui.click(&label);
     assert_eq!(
-        ui.edits()[3..],
+        ui.edits()[2..],
         [set_option(Scope::User, "count", Some(json!(7)))]
     );
     // Emptied, or no number: the option is cleared; the field keeps what
     // was typed.
     ui.type_into(&label, "");
     ui.click("plugins-installed-heading");
-    assert_eq!(ui.edits()[4..], [set_option(Scope::User, "label", None)]);
+    assert_eq!(ui.edits()[3..], [set_option(Scope::User, "label", None)]);
     ui.type_into(&count, "12abc");
     ui.click("plugins-installed-heading");
-    assert_eq!(ui.edits()[5..], [set_option(Scope::User, "count", None)]);
+    assert_eq!(ui.edits()[4..], [set_option(Scope::User, "count", None)]);
     assert_eq!(ui.option_text("count").as_deref(), Some("12abc"));
     assert_eq!(ui.data.scopes()[0].plugin_configs, json!({}));
 
@@ -1670,8 +1669,11 @@ fn the_demo_lists_show_their_rows_and_remove_them() {
     }
     ui.data.clear_calls();
 
-    // An extra row's Remove: by name, then the re-read.
+    // An extra row's Remove: confirms first, then sends by name and re-reads.
     ui.click("marketplace-remove-0");
+    assert!(ui.drawn("plugins-confirm"));
+    assert!(ui.data.calls().is_empty());
+    ui.click("plugins-confirm-ok");
     assert_eq!(
         ui.data.calls(),
         vec![
@@ -1690,15 +1692,19 @@ fn the_demo_lists_show_their_rows_and_remove_them() {
     assert!(!ui.drawn("marketplace-extra-1"));
     ui.page(|p| assert_eq!(p.extra_marketplaces()[0].name, "corp-internal"));
 
-    // A policy row's Remove: by list and index.
+    // A policy row's Remove: confirms first, sends list, index, and expected.
+    let blocked_0 = ui.page(|p| p.policy_marketplaces(Policy::Blocked)[0].clone());
     ui.click("marketplace-policy-remove-blocked-0");
+    assert!(ui.drawn("plugins-confirm"));
+    ui.click("plugins-confirm-ok");
     assert_eq!(
         ui.posts()[1..],
         [market_op(
             Scope::User,
             Op::RemovePolicy {
                 list: Policy::Blocked,
-                index: 0
+                index: 0,
+                expected: blocked_0,
             }
         )]
     );
@@ -1709,12 +1715,14 @@ fn the_demo_lists_show_their_rows_and_remove_them() {
     });
     assert!(!ui.drawn("marketplace-policy-blocked-1"));
     ui.click("marketplace-policy-remove-strict-0");
+    ui.click("plugins-confirm-ok");
     assert!(ui.drawn("marketplace-policy-strict-none"));
     assert!(!ui.drawn("marketplace-policy-strict-0"));
     assert!(!ui.drawn("marketplace-policy-blocked-none"));
 
     // The row that moved up is removed by its own name.
     ui.click("marketplace-remove-0");
+    ui.click("plugins-confirm-ok");
     assert_eq!(
         ui.posts()[3..],
         [market_op(
@@ -1769,15 +1777,18 @@ fn a_refused_marketplace_change_shows_under_its_own_list() {
     // A settings file that doesn't load: each list says so on its own.
     ui.data
         .set_market_reply(Some(Reply::Failed(BLOCKED.into())));
+    let blocked_1 = ui.page(|p| p.policy_marketplaces(Policy::Blocked)[1].clone());
     ui.click("marketplace-policy-remove-blocked-1");
-    // The second row sends its own index.
+    ui.click("plugins-confirm-ok");
+    // The second row sends its own index and expected entry.
     assert_eq!(
         ui.posts().last(),
         Some(&market_op(
             Scope::User,
             Op::RemovePolicy {
                 list: Policy::Blocked,
-                index: 1
+                index: 1,
+                expected: blocked_1,
             }
         ))
     );
@@ -1788,14 +1799,17 @@ fn a_refused_marketplace_change_shows_under_its_own_list() {
         assert_eq!(p.policy_marketplaces(Policy::Blocked).len(), 2);
     });
     ui.click("marketplace-policy-remove-strict-0");
+    ui.click("plugins-confirm-ok");
     assert!(ui.drawn("marketplace-policy-error-strict"));
     assert!(ui.drawn("marketplace-policy-error-blocked"));
     ui.click("marketplace-remove-1");
+    ui.click("plugins-confirm-ok");
     ui.page(|p| assert_eq!(p.market_ref_warning().as_deref(), Some(BLOCKED)));
     assert!(ui.drawn("marketplace-ref-warning"));
     // A list's next remove that works clears its own line only.
     ui.data.set_market_reply(None);
     ui.click("marketplace-policy-remove-strict-0");
+    ui.click("plugins-confirm-ok");
     assert!(!ui.drawn("marketplace-policy-error-strict"));
     assert!(ui.drawn("marketplace-policy-error-blocked"));
     assert!(ui.drawn("marketplace-ref-warning"));
@@ -1909,8 +1923,10 @@ fn legacy_entries_stand_for_the_add_form_until_they_are_removed() {
     ui.act(|p| p.set_scope(Scope::User));
     assert!(!ui.drawn("marketplace-trust-note"));
     assert!(!ui.drawn("marketplace-kind-list"));
-    // Removing the last legacy string brings the form back, its list closed.
+    // Removing the last legacy string asks confirm(), then brings the form back.
     ui.click("marketplace-remove-0");
+    assert!(ui.drawn("plugins-confirm"));
+    ui.click("plugins-confirm-ok");
     assert_eq!(
         ui.posts(),
         vec![market_op(
@@ -1928,6 +1944,175 @@ fn legacy_entries_stand_for_the_add_form_until_they_are_removed() {
         ui.text(Field::MarketRef).as_deref(),
         Some("acme/claude-plugins")
     );
+}
+
+// ---- U50c parity view tests --------------------------------------------------------
+
+#[test]
+fn managed_org_rows_show_badge_lock_toggle_and_label_organization() {
+    use std::collections::BTreeMap;
+
+    let mut app = app();
+    let data = FixturePluginsData::demo();
+    data.set_managed_plugins(BTreeMap::from([
+        ("org-req@acme-tools".to_owned(), true),
+        (FRONTEND.to_owned(), false),
+    ]));
+    let mut ui = open(&mut app, data);
+
+    // Org-required plugin appears even though not installed or in any scope,
+    // shows org badge + "configured but not installed", and locked toggle.
+    assert!(ui.drawn("plugin-row-org-req@acme-tools"));
+    assert!(ui.drawn("plugin-org-badge-org-req@acme-tools"));
+    assert!(ui.drawn("plugin-not-installed-org-req@acme-tools"));
+
+    // Org-disabled plugin shows org badge, hides green scope badges, and locks toggle.
+    assert!(ui.drawn(&format!("plugin-org-badge-{FRONTEND}")));
+    assert!(!ui.drawn(&format!("plugin-scope-badge-{FRONTEND}-user")));
+
+    ui.page(|p| {
+        let req = p
+            .rows()
+            .into_iter()
+            .find(|r| r.id == "org-req@acme-tools")
+            .unwrap();
+        let req_st = p.row_state(&req);
+        assert_eq!(req_st.toggle_label(), "on (organization)");
+        assert!(req_st.checked && req_st.toggle_disabled);
+
+        let dis = p.rows().into_iter().find(|r| r.id == FRONTEND).unwrap();
+        let dis_st = p.row_state(&dis);
+        assert_eq!(dis_st.toggle_label(), "off (organization)");
+        assert!(!dis_st.checked && dis_st.toggle_disabled);
+    });
+
+    // Clicking a locked toggle does not send a Toggle call.
+    ui.data.clear_calls();
+    ui.click("plugin-toggle-org-req@acme-tools");
+    ui.click(&format!("plugin-toggle-{FRONTEND}"));
+    assert!(ui.data.calls().is_empty());
+}
+
+#[test]
+fn enabled_but_uninstalled_plugin_offers_install_in_catalog_when_live() {
+    let mut app = app();
+    let data = FixturePluginsData::demo();
+    // In demo(), `security-review@acme-tools` is enabled in project scope, NOT in `installed`,
+    // and IS in `available`. With a live session, Available must offer Install for it!
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn(&format!("plugin-catalog-install-{SECURITY}")));
+    assert!(!ui.drawn(&format!("plugin-catalog-installed-{SECURITY}")));
+    // Loaded plugin still shows "installed".
+    assert!(ui.drawn(&format!("plugin-catalog-installed-{FRONTEND}")));
+}
+
+#[test]
+fn discover_shows_no_match_and_recovers_from_load_error() {
+    let mut app = app();
+    let data = FixturePluginsData::demo();
+    data.fail_available(Some("EACCES: permission denied"));
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("plugins-available-error"));
+    assert!(ui.drawn("plugin-catalog-search"));
+    ui.page(|p| assert_eq!(p.catalog_count(), "couldn't load"));
+
+    // Clear error and refresh -> catalog loads, search with no match shows empty-search message.
+    ui.data.fail_available(None);
+    ui.click("plugin-catalog-refresh");
+    assert!(!ui.drawn("plugins-available-error"));
+    ui.fill(Field::Search, "zzzz-no-such-plugin");
+    assert!(ui.drawn("plugins-available-no-match"));
+    assert!(ui.drawn("plugin-catalog-search"));
+}
+
+#[test]
+fn marketplace_remove_confirm_cancel_and_double_click_guard() {
+    let mut app = app();
+    let data = FixturePluginsData::demo();
+    let mut ui = open(&mut app, data);
+    ui.data.clear_calls();
+
+    // Cancel does not remove.
+    ui.click("marketplace-remove-0");
+    assert!(ui.drawn("plugins-confirm"));
+    ui.click("plugins-confirm-cancel");
+    assert!(!ui.drawn("plugins-confirm"));
+    assert!(ui.data.calls().is_empty());
+
+    // Hold marketplace request in flight: Remove buttons are disabled and a second click is ignored.
+    ui.data.hold(Gate::Market);
+    ui.click("marketplace-remove-0");
+    ui.click("plugins-confirm-ok");
+    assert!(ui.page(|p| p.is_removing_extra()));
+    ui.click("marketplace-remove-1");
+    assert!(
+        !ui.drawn("plugins-confirm"),
+        "second click ignored while in flight"
+    );
+    assert_eq!(ui.posts().len(), 1);
+
+    ui.data.release(Gate::Market);
+    ui.settle();
+    assert!(!ui.page(|p| p.is_removing_extra()));
+    assert_eq!(ui.page(|p| p.extra_marketplaces().len()), 1);
+}
+
+#[test]
+fn anthropic_website_url_is_refused_live_and_disables_add() {
+    let mut app = app();
+    let mut ui = open(&mut app, market_backend());
+    ui.fill(Field::MarketName, "official");
+    ui.click(MARKET_KIND_SELECT);
+    ui.click("marketplace-kind-option-url");
+    ui.fill(Field::MarketRef, "https://claude.com/plugins");
+    assert!(ui.drawn("marketplace-ref-warning"));
+    assert!(!ui.page(|p| p.can_add_market()));
+    ui.data.clear_calls();
+    ui.click("marketplace-add-button");
+    assert!(ui.data.calls().is_empty());
+
+    // Raw catalog URL clears the warning and enables Add.
+    ui.fill(
+        Field::MarketRef,
+        "https://raw.githubusercontent.com/anthropics/claude-plugins-official/main/marketplace.json",
+    );
+    assert!(!ui.drawn("marketplace-ref-warning"));
+    assert!(ui.page(|p| p.can_add_market()));
+}
+
+#[test]
+fn array_option_renders_comma_list_and_preserves_untouched_on_blur() {
+    let mut app = app();
+    let data = optbot(json!([
+        {"name": "tags", "type": "array", "title": "Tags", "default": ["alpha", "beta"]}
+    ]));
+    let mut ui = open(&mut app, data);
+    ui.activate();
+    ui.click(&format!("plugin-row-head-{OPTBOT}"));
+    let tags = option_selector(OPTBOT, "tags");
+    assert!(ui.drawn(&tags));
+    assert!(ui.drawn(&format!("plugin-option-tags-hint-{OPTBOT}")));
+    assert_eq!(ui.option_text("tags").as_deref(), Some("alpha, beta"));
+
+    // Untouched blur does not write.
+    ui.data.clear_calls();
+    ui.click(&tags);
+    ui.click("plugins-installed-heading");
+    assert!(ui.edits().is_empty());
+
+    // Editing saves a real string[].
+    ui.type_into(&tags, "one, two");
+    ui.click("plugins-installed-heading");
+    assert_eq!(
+        ui.edits(),
+        vec![set_option(Scope::User, "tags", Some(json!(["one", "two"])))]
+    );
+
+    // Clearing falls back to manifest default and remounts the field with it.
+    ui.type_into(&tags, "");
+    ui.click("plugins-installed-heading");
+    assert_eq!(ui.edits()[1..], [set_option(Scope::User, "tags", None)]);
+    assert_eq!(ui.option_text("tags").as_deref(), Some("alpha, beta"));
 }
 
 #[test]
@@ -2014,6 +2199,7 @@ fn a_row_that_leaves_the_list_drops_its_open_state_and_surviving_rows_stay_open(
     });
 
     let mut ui = open(&mut app, data);
+    ui.activate();
     ui.click(&format!("plugin-row-head-{OPTBOT}"));
     ui.click(&format!("plugin-row-head-{stay}"));
     assert!(ui.drawn(&format!("plugin-details-{OPTBOT}")));

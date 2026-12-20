@@ -868,15 +868,19 @@ fn a_read_shows_loading_clears_the_error_and_a_failure_keeps_the_data() {
 }
 
 #[test]
-fn the_catalog_read_falls_back_to_empty() {
+fn the_catalog_read_keeps_error_and_says_couldnt_load() {
     let mut p = loaded(Listing::default(), vec![avail("a", "m", None)]);
     assert_eq!(p.catalog_count(), "1 of 1");
     assert_eq!(p.refresh_available(), vec![Out::Available]);
     assert!(p.available_loading);
-    p.available_settled(Err("HTTP 500".into()));
+    p.available_settled(Err("EACCES: permission denied".into()));
     assert!(p.available.is_empty());
     assert!(!p.available_loading);
-    assert_eq!(p.catalog_count(), "0 of 0");
+    assert_eq!(
+        p.available_error.as_deref(),
+        Some("EACCES: permission denied")
+    );
+    assert_eq!(p.catalog_count(), "couldn't load");
 }
 
 #[test]
@@ -958,7 +962,9 @@ fn a_refused_toggle_shows_its_error_until_a_toggle_succeeds() {
 fn p_listing(p: &PluginsPage) -> Listing {
     Listing {
         scopes: p.scopes.clone(),
+        managed_plugins: p.managed_plugins.clone(),
         installed: p.installed.clone(),
+        installed_live: p.installed_live,
         installed_error: p.installed_error.clone(),
         plugin_errors: p.plugin_errors.clone(),
     }
@@ -1413,8 +1419,12 @@ fn a_user_config_entry_reads_as_the_form_reads_it() {
     assert_eq!(bare.description(), None);
     assert_eq!(bare.default, None);
     assert_eq!(bare.kind, OptionKind::Boolean);
-    // The form's `else`: `string`, `array`, anything.
-    for t in ["string", "array", "weird"] {
+    // `array` is its own kind (CC 2.1.334); `string` and anything else are Text.
+    assert_eq!(
+        opt(json!({"name": "n", "type": "array"})).kind,
+        OptionKind::Array
+    );
+    for t in ["string", "weird"] {
         assert_eq!(
             opt(json!({"name": "n", "type": t})).kind,
             OptionKind::Text,
@@ -1609,8 +1619,8 @@ fn each_option_type_draws_its_control_with_the_value_or_the_default() {
     let list = opt(json!({"name": "list", "type": "array", "default": ["a", "b"]}));
     assert_eq!(
         options::control(&list, &none),
-        Control::Text {
-            text: String::new()
+        Control::Array {
+            text: "a, b".into()
         }
     );
     // A sensitive option of any type: the badge, no value.
@@ -2070,10 +2080,11 @@ fn a_select_pick_sends_the_choice_and_default_clears_it() {
 }
 
 #[test]
-fn a_field_sends_on_blur_changed_or_not() {
+fn a_field_sends_on_blur_only_when_changed() {
     let mut p = with_options(all_kinds(), [json!({}), json!({}), json!({})]);
     let form = p.form(OPTBOT).unwrap().key;
-    // The text field: the text, or a clear when empty.
+    // The text field: unchanged empty blur skips the write; changed text sends.
+    assert!(p.blur_option(OPTBOT, "label", "").is_empty());
     assert_eq!(
         p.blur_option(OPTBOT, "label", "hello world"),
         vec![set_option(
@@ -2083,19 +2094,12 @@ fn a_field_sends_on_blur_changed_or_not() {
             form
         )]
     );
-    assert_eq!(
-        p.blur_option(OPTBOT, "label", ""),
-        vec![set_option("label", None, Scope::User, form)]
-    );
-    // The number field: the number; its default's text unchanged sends
-    // the default as a value; text that is no number clears.
+    // The number field: unchanged default "5" skips the write; changed number sends;
+    // text that is no number or empty clears.
+    assert!(p.blur_option(OPTBOT, "count", "5").is_empty());
     assert_eq!(
         p.blur_option(OPTBOT, "count", "12"),
         vec![set_option("count", Some(json!(12)), Scope::User, form)]
-    );
-    assert_eq!(
-        p.blur_option(OPTBOT, "count", "5"),
-        vec![set_option("count", Some(json!(5)), Scope::User, form)]
     );
     assert_eq!(
         p.blur_option(OPTBOT, "count", "12abc"),
@@ -2469,27 +2473,45 @@ fn the_marketplace_requests_are_the_hooks() {
         body(&remove),
         r#"{"kind":"marketplaces","cwd":"/w/proj","scope":"project","op":"remove-extra","name":"acme-tools"}"#
     );
+    let strict_expected = SourceView {
+        kind: "hostPattern".into(),
+        label: "*.corp.example".into(),
+        header_keys: vec![],
+        has_headers_helper: false,
+        legacy: false,
+    };
     let strict = request::marketplaces(
         Scope::User,
         CWD,
         &Op::RemovePolicy {
             list: Policy::Strict,
             index: 0,
+            expected: strict_expected,
         },
     );
     assert_eq!(
         body(&strict),
-        r#"{"kind":"marketplaces","cwd":"/w/proj","scope":"user","op":"remove-policy","list":"strict","index":0}"#
+        r#"{"kind":"marketplaces","cwd":"/w/proj","scope":"user","op":"remove-policy","list":"strict","index":0,"expected":{"kind":"hostPattern","label":"*.corp.example","headerKeys":[],"hasHeadersHelper":false}}"#
     );
+    let blocked_expected = SourceView {
+        kind: "github".into(),
+        label: "shady/*".into(),
+        header_keys: vec![],
+        has_headers_helper: false,
+        legacy: false,
+    };
     let blocked = request::marketplaces(
         Scope::User,
         CWD,
         &Op::RemovePolicy {
             list: Policy::Blocked,
             index: 12,
+            expected: blocked_expected,
         },
     );
-    assert!(body(&blocked).ends_with(r#""op":"remove-policy","list":"blocked","index":12}"#));
+    assert!(
+        body(&blocked).contains(r#""op":"remove-policy","list":"blocked","index":12,"expected":"#)
+    );
 }
 
 // page.tsx:265-276.
@@ -2675,8 +2697,11 @@ fn a_refused_add_or_remove_shows_under_the_form_until_the_next_try() {
     );
     assert_eq!(p.markets().unwrap().error.as_deref(), Some(dup));
     // A remove clears it first, and its own refusal shows in the same line.
+    // Remove asks confirm() first; confirming sends remove-extra and clears error.
+    assert!(p.remove_extra_marketplace("acme-tools").is_empty());
+    assert!(p.confirm.is_some());
     assert_eq!(
-        p.remove_extra_marketplace("acme-tools"),
+        p.answer_remove(true),
         vec![market(
             Scope::User,
             Op::RemoveExtra {
@@ -2696,7 +2721,10 @@ fn a_refused_add_or_remove_shows_under_the_form_until_the_next_try() {
         vec![Out::List {
             cwd: CWD.into(),
             session_id: Some(SID.into()),
-            after: After::Nothing
+            after: After::MarketRemoved {
+                target: Target::RemoveExtra,
+                mount: 1,
+            }
         }]
     );
     let l = p_listing(&p);
@@ -2721,17 +2749,21 @@ fn a_refused_add_or_remove_shows_under_the_form_until_the_next_try() {
     assert_eq!(p.markets().unwrap().name, "typed-since");
 }
 
-// page.tsx:1265-1314.
+// page.tsx:1441-1505.
 #[test]
 fn a_policy_remove_posts_the_index_and_each_list_keeps_its_own_error() {
     let mut p = with_markets();
+    let blocked_1 = p.policy_marketplaces(Policy::Blocked)[1].clone();
+    assert!(p.remove_policy_marketplace(Policy::Blocked, 1).is_empty());
+    assert!(p.confirm.is_some());
     assert_eq!(
-        p.remove_policy_marketplace(Policy::Blocked, 1),
+        p.answer_remove(true),
         vec![market(
             Scope::User,
             Op::RemovePolicy {
                 list: Policy::Blocked,
-                index: 1
+                index: 1,
+                expected: blocked_1,
             },
             1
         )]
@@ -2745,13 +2777,16 @@ fn a_policy_remove_posts_the_index_and_each_list_keeps_its_own_error() {
     assert_eq!(p.policy_error(Policy::Strict), None);
     assert_eq!(p.markets().unwrap().error, None);
     assert_eq!(p.market_ref_warning(), None);
+    let strict_0 = p.policy_marketplaces(Policy::Strict)[0].clone();
+    assert!(p.remove_policy_marketplace(Policy::Strict, 0).is_empty());
     assert_eq!(
-        p.remove_policy_marketplace(Policy::Strict, 0),
+        p.answer_remove(true),
         vec![market(
             Scope::User,
             Op::RemovePolicy {
                 list: Policy::Strict,
-                index: 0
+                index: 0,
+                expected: strict_0,
             },
             1
         )]
@@ -2767,6 +2802,7 @@ fn a_policy_remove_posts_the_index_and_each_list_keeps_its_own_error() {
     assert_eq!(p.policy_error(Policy::Blocked), Some("blocked refused"));
     // A list's next remove clears its own line only; ok re-reads.
     p.remove_policy_marketplace(Policy::Blocked, 0);
+    p.answer_remove(true);
     assert_eq!(p.policy_error(Policy::Blocked), None);
     assert_eq!(p.policy_error(Policy::Strict), Some("strict refused"));
     assert_eq!(
@@ -2774,17 +2810,22 @@ fn a_policy_remove_posts_the_index_and_each_list_keeps_its_own_error() {
         vec![Out::List {
             cwd: CWD.into(),
             session_id: Some(SID.into()),
-            after: After::Nothing
+            after: After::MarketRemoved {
+                target: Target::Policy(Policy::Blocked),
+                mount: 1,
+            }
         }]
     );
     // An extra remove doesn't touch them.
     p.remove_extra_marketplace("acme-tools");
+    p.answer_remove(true);
     assert_eq!(p.policy_error(Policy::Strict), Some("strict refused"));
     // The op names its target.
     assert_eq!(
         Op::RemovePolicy {
             list: Policy::Strict,
-            index: 3
+            index: 3,
+            expected: SourceView::default(),
         }
         .target(),
         Target::Policy(Policy::Strict)
@@ -2800,5 +2841,370 @@ fn a_policy_remove_posts_the_index_and_each_list_keeps_its_own_error() {
         }
         .target(),
         Target::Add
+    );
+}
+
+// ---- U50c parity tests --------------------------------------------------------------
+
+#[test]
+fn managed_plugins_listing_merged_and_row_state() {
+    use std::collections::BTreeMap;
+
+    // Listing parses managedPlugins (booleans only) and installedLive, defaulting cleanly.
+    let minimal = types::listing_from_json(&json!({"scopes": []}));
+    assert!(minimal.managed_plugins.is_empty());
+    assert!(!minimal.installed_live);
+
+    let full = types::listing_from_json(&json!({
+        "scopes": [],
+        "managedPlugins": {"req@org": true, "dis@org": false, "ignored@org": ["1.0"]},
+        "installedLive": true
+    }));
+    assert_eq!(full.managed_plugins.get("req@org"), Some(&true));
+    assert_eq!(full.managed_plugins.get("dis@org"), Some(&false));
+    assert!(!full.managed_plugins.contains_key("ignored@org"));
+    assert!(full.installed_live);
+
+    // merged_with_managed adds a row for org-required even when absent from scopes/installed,
+    // but never adds a row for an org-disabled plugin that isn't otherwise present.
+    let managed = BTreeMap::from([
+        ("req@org".to_owned(), true),
+        ("dis-absent@org".to_owned(), false),
+        ("dis-present@org".to_owned(), false),
+    ]);
+    let scopes = three(json!({"dis-present@org": true}), json!({}), json!({}));
+    let rows = types::merged_with_managed(&[], &scopes, &managed);
+    let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, vec!["dis-present@org", "req@org"]);
+
+    // plugin_row_state derives toggle label, disabled lock, badges, and version-note eligibility.
+    let normal = types::plugin_row_state(true, &[Scope::User], None);
+    assert!(normal.checked);
+    assert!(!normal.toggle_disabled);
+    assert_eq!(normal.toggle_label(), "enabled here");
+    assert!(normal.allow_version_note);
+    assert_eq!(normal.enabled_badges, vec![Scope::User]);
+    assert!(normal.effective_on);
+    assert!(normal.org_badge.is_none());
+
+    let req = types::plugin_row_state(false, &[Scope::User], Some(true));
+    assert!(req.checked);
+    assert!(req.toggle_disabled);
+    assert_eq!(req.toggle_label(), "on (organization)");
+    assert!(!req.allow_version_note);
+    assert_eq!(req.enabled_badges, vec![Scope::User]);
+    assert!(req.effective_on);
+    assert_eq!(
+        req.org_badge.as_ref().map(|b| (b.decision, b.label)),
+        Some((true, types::ORG_REQUIRED_LABEL))
+    );
+
+    let dis = types::plugin_row_state(true, &[Scope::User], Some(false));
+    assert!(!dis.checked);
+    assert!(dis.toggle_disabled);
+    assert_eq!(dis.toggle_label(), "off (organization)");
+    assert!(!dis.allow_version_note);
+    assert!(dis.enabled_badges.is_empty());
+    assert!(!dis.effective_on);
+    assert_eq!(
+        dis.org_badge.as_ref().map(|b| (b.decision, b.label)),
+        Some((false, types::ORG_DISABLED_LABEL))
+    );
+
+    // Page locks toggle and hides version-list note on org-decided rows.
+    let mut p = loaded(
+        Listing {
+            scopes: three(
+                json!({"req@org": ["1.0"], "dis@org": true}),
+                json!({}),
+                json!({}),
+            ),
+            managed_plugins: BTreeMap::from([
+                ("req@org".to_owned(), true),
+                ("dis@org".to_owned(), false),
+            ]),
+            ..Default::default()
+        },
+        vec![],
+    );
+    assert!(p.toggle("req@org").is_empty());
+    assert!(p.toggle("dis@org").is_empty());
+    let req_row = p.rows().into_iter().find(|r| r.id == "req@org").unwrap();
+    assert_eq!(p.version_note(&req_row), None);
+    // 409 from toggle surfaces as toggle_error.
+    p.toggle_settled(Reply::Conflict("required by org".into()));
+    assert_eq!(p.toggle_error.as_deref(), Some("required by org"));
+}
+
+#[test]
+fn installed_plugin_refs_offers_install_for_enabled_but_unloaded_when_live() {
+    use std::collections::BTreeMap;
+
+    let scopes = three(
+        json!({
+            "loaded@m": true,
+            "enabled-only@m": true,
+            "disabled@m": false,
+            "vlist@m": ["1.0.0"],
+            "bare-local": true
+        }),
+        json!({}),
+        json!({}),
+    );
+    let loaded_list = vec![inst("loaded", Some("loaded@m"))];
+    let managed = BTreeMap::from([
+        ("org-req@m".to_owned(), true),
+        ("org-dis@m".to_owned(), false),
+    ]);
+    let errors = vec![PluginLoadError {
+        plugin: "errored@m".into(),
+        kind: "load-failed".into(),
+        message: "boom".into(),
+        path: None,
+        managed_lock: None,
+    }];
+
+    // Live session: enabled-only and org-req are NOT considered installed (offer Install).
+    let live_refs = types::installed_plugin_refs(true, &loaded_list, &scopes, &managed, &errors);
+    assert!(live_refs.contains("loaded@m"));
+    assert!(live_refs.contains("disabled@m"));
+    assert!(live_refs.contains("vlist@m"));
+    assert!(live_refs.contains("org-dis@m"));
+    assert!(live_refs.contains("errored@m"));
+    assert!(!live_refs.contains("enabled-only@m"));
+    assert!(!live_refs.contains("org-req@m"));
+    assert!(!live_refs.contains("bare-local"));
+
+    // Non-live session: keep old reading so existing plugins don't all offer Install.
+    let offline_refs = types::installed_plugin_refs(false, &[], &scopes, &managed, &[]);
+    assert!(offline_refs.contains("enabled-only@m"));
+    assert!(offline_refs.contains("org-req@m"));
+    assert!(offline_refs.contains("disabled@m"));
+}
+
+#[test]
+fn discover_load_error_and_no_match_states() {
+    // read_available extracts body.error on non-ok, else HTTP <status>.
+    assert_eq!(
+        data::read_available(&res(500, r#"{"error":"EACCES: permission denied"}"#)),
+        Err("EACCES: permission denied".into())
+    );
+    assert_eq!(
+        data::read_available(&res(500, r#"{"error":""}"#)),
+        Err("HTTP 500".into())
+    );
+    assert_eq!(
+        data::read_available(&res(502, "<html>bad gateway</html>")),
+        Err("HTTP 502".into())
+    );
+
+    assert_eq!(
+        types::available_error_text("EACCES"),
+        "Couldn't load the available plugins: EACCES. Refresh to try again."
+    );
+    assert_eq!(
+        types::available_no_match_text("  foo ", None),
+        "No plugins match \"foo\"."
+    );
+    assert_eq!(
+        types::available_no_match_text("foo", Some("security")),
+        "No plugins match \"foo\" in security."
+    );
+    assert_eq!(
+        types::available_no_match_text("  ", Some("security")),
+        "No plugins in security."
+    );
+    assert_eq!(
+        types::available_no_match_text("", None),
+        "No plugins in this list."
+    );
+
+    // Settling ok after an error clears available_error.
+    let mut p = loaded(Listing::default(), vec![]);
+    p.available_settled(Err("disk error".into()));
+    assert_eq!(p.catalog_count(), "couldn't load");
+    p.available_settled(Ok(vec![avail("a", "m", None)]));
+    assert_eq!(p.available_error, None);
+    assert_eq!(p.catalog_count(), "1 of 1");
+}
+
+#[test]
+fn marketplace_remove_confirm_double_click_guard_and_409_reload() {
+    let mut p = with_markets();
+    assert_eq!(
+        marketplaces::confirm_remove_extra("acme-tools", "acme/claude-plugins"),
+        "Remove marketplace \"acme-tools\" (acme/claude-plugins) from settings?"
+    );
+    assert_eq!(
+        marketplaces::confirm_remove_extra("acme-tools", ""),
+        "Remove marketplace \"acme-tools\" from settings?"
+    );
+
+    // Cancelling confirm sends nothing.
+    p.remove_extra_marketplace("acme-tools");
+    assert_eq!(
+        p.confirm.as_ref().map(|c| c.message.as_str()),
+        Some("Remove marketplace \"acme-tools\" (acme/claude-plugins) from settings?")
+    );
+    assert!(p.answer_remove(false).is_empty());
+    assert!(p.confirm.is_none());
+    assert!(!p.is_removing_extra());
+
+    // Confirming sets removing_extra; a second Remove click is ignored until settled.
+    p.remove_extra_marketplace("acme-tools");
+    assert_eq!(p.answer_remove(true).len(), 1);
+    assert!(p.is_removing_extra());
+    p.remove_extra_marketplace("corp-internal");
+    assert!(p.confirm.is_none(), "double-click blocked while in flight");
+
+    // 409 Conflict sets the error AND reloads the list, clearing the guard after reload.
+    assert_eq!(
+        data::read_reply(&res(409, r#"{"error":"already changed"}"#)),
+        Reply::Conflict("already changed".into())
+    );
+    let outs = p.marketplace_settled(
+        Target::RemoveExtra,
+        1,
+        Reply::Conflict("already changed".into()),
+    );
+    assert_eq!(
+        p.markets().unwrap().error.as_deref(),
+        Some("already changed")
+    );
+    assert_eq!(
+        outs,
+        vec![Out::List {
+            cwd: CWD.into(),
+            session_id: Some(SID.into()),
+            after: After::MarketRemoved {
+                target: Target::RemoveExtra,
+                mount: 1,
+            }
+        }]
+    );
+    assert!(p.is_removing_extra(), "stays guarded until reload finishes");
+    let l = p_listing(&p);
+    p.list_settled(
+        CWD,
+        Ok(l),
+        After::MarketRemoved {
+            target: Target::RemoveExtra,
+            mount: 1,
+        },
+    );
+    assert!(!p.is_removing_extra());
+}
+
+#[test]
+fn anthropic_web_urls_refused_as_marketplaces_and_raw_urls_allowed() {
+    // Website URLs refused with message naming official marketplace repo.
+    for url in [
+        "https://claude.com/plugins",
+        "http://claude.ai",
+        "https://www.anthropic.com/",
+        "https://docs.claude.com/en/docs/claude-code/plugins",
+        "https://code.claude.com/",
+        "https://support.claude.com/hc",
+        "https://help.anthropic.com/",
+        "https://claude.com./plugins",
+    ] {
+        assert_eq!(
+            marketplaces::anthropic_web_url_kind(url),
+            Some(marketplaces::AnthropicUrlKind::Website),
+            "{url}"
+        );
+        let msg = marketplaces::lint_marketplace_url(url).unwrap();
+        assert!(
+            msg.contains(marketplaces::OFFICIAL_MARKETPLACE_REPO),
+            "{msg}"
+        );
+        assert!(msg.contains("Anthropic website"), "{msg}");
+        assert!(!marketplaces::can_add("my-mkt", Kind::Url, url));
+        // Also refused when pasted into the GitHub field.
+        assert!(marketplaces::ref_lint(Kind::Github, url).is_some(), "{url}");
+        assert!(!marketplaces::can_add("my-mkt", Kind::Github, url));
+    }
+
+    // Official repo HTML pages refused.
+    for url in [
+        "https://github.com/anthropics/claude-plugins-official",
+        "https://github.com/anthropics/claude-plugins-official/",
+        "https://github.com/anthropics/claude-plugins-official.git",
+        "https://www.github.com/anthropics/claude-plugins-official/tree/main",
+        "https://github.com/anthropics/claude-plugins-official/blob/main/marketplace.json",
+    ] {
+        assert_eq!(
+            marketplaces::anthropic_web_url_kind(url),
+            Some(marketplaces::AnthropicUrlKind::OfficialRepo),
+            "{url}"
+        );
+        let msg = marketplaces::lint_marketplace_url(url).unwrap();
+        assert!(
+            msg.contains(marketplaces::OFFICIAL_MARKETPLACE_REPO),
+            "{msg}"
+        );
+        assert!(msg.contains("GitHub page"), "{msg}");
+        assert!(!marketplaces::can_add("my-mkt", Kind::Url, url));
+    }
+
+    // Raw catalog URLs, other Anthropic subdomains, and lookalikes allowed.
+    for url in [
+        "https://downloads.claude.ai/marketplace.json",
+        "https://api.anthropic.com/marketplace.json",
+        "https://raw.githubusercontent.com/anthropics/claude-plugins-official/main/marketplace.json",
+        "https://github.com/anthropics/claude-plugins-official/raw/main/marketplace.json",
+        "https://github.com/anthropics/claude-plugins-official/blob/main/marketplace.json?raw=true",
+        "https://claude.com@evil.example/marketplace.json",
+        "https://notclaude.com/marketplace.json",
+        "https://claude.com.evil.io/marketplace.json",
+    ] {
+        assert_eq!(marketplaces::anthropic_web_url_kind(url), None, "{url}");
+        assert_eq!(marketplaces::lint_marketplace_url(url), None, "{url}");
+        assert!(marketplaces::can_add("my-mkt", Kind::Url, url), "{url}");
+    }
+}
+
+#[test]
+fn array_option_formats_parses_and_skips_unchanged_blur() {
+    assert_eq!(
+        options::format_array_option(Some(&json!(["a", "b"]))),
+        "a, b"
+    );
+    assert_eq!(options::format_array_option(Some(&json!("a, b"))), "");
+    assert_eq!(options::format_array_option(Some(&json!([1, 2]))), "");
+    assert_eq!(options::format_array_option(None), "");
+
+    assert_eq!(
+        options::parse_array_option_input("a, b"),
+        Some(json!(["a", "b"]))
+    );
+    assert_eq!(
+        options::parse_array_option_input(" , alpha ,  , beta "),
+        Some(json!(["alpha", "beta"]))
+    );
+    assert_eq!(options::parse_array_option_input(" ,  , "), None);
+    assert_eq!(options::parse_array_option_input(""), None);
+
+    let mut p = with_options(
+        json!([{"name": "tags", "type": "array", "default": ["a", "b"]}]),
+        [json!({}), json!({}), json!({})],
+    );
+    let form = p.form(OPTBOT).unwrap().key;
+    // Untouched blur skips write (preserves default / existing list).
+    assert!(p.blur_option(OPTBOT, "tags", "a, b").is_empty());
+    // Edited input saves real string[].
+    assert_eq!(
+        p.blur_option(OPTBOT, "tags", "x, y"),
+        vec![set_option(
+            "tags",
+            Some(json!(["x", "y"])),
+            Scope::User,
+            form
+        )]
+    );
+    // Clearing sends None (clear back to default).
+    assert_eq!(
+        p.blur_option(OPTBOT, "tags", " , "),
+        vec![set_option("tags", None, Scope::User, form)]
     );
 }

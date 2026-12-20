@@ -3,6 +3,7 @@
 //! statuses, and every call; answers can be made to fail, and the list
 //! and save answers held back (to see "loading…" and "Saving…").
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use futures::channel::oneshot;
@@ -10,7 +11,7 @@ use futures::future::{BoxFuture, FutureExt as _};
 use serde_json::{Value, json};
 
 use crate::data::{McpData, McpFuture};
-use crate::types::{ConfiguredServer, LiveStatus, McpList, Scope};
+use crate::types::{ConfiguredServer, LiveStatus, McpConfigFileError, McpList, Scope};
 use crate::view::RouteInfo;
 
 /// The demo session's id.
@@ -71,13 +72,15 @@ pub enum Gate {
 struct State {
     sessions: Value,
     servers: Vec<ConfiguredServer>,
+    config_file_errors: Vec<McpConfigFileError>,
     status: Vec<Value>,
     status_error: Option<String>,
     list_error: Option<String>,
     sessions_error: Option<String>,
-    upsert_ok: bool,
-    remove_ok: Option<bool>,
-    reconnect_ok: bool,
+    upsert_error: Option<String>,
+    remove_override: Option<Result<(), String>>,
+    reconnect_error: Option<String>,
+    reconnect_errors: HashMap<String, String>,
     toggle_ok: bool,
     held: Vec<(Gate, oneshot::Sender<()>)>,
     holding: Vec<Gate>,
@@ -103,13 +106,15 @@ impl FixtureMcpData {
             state: Arc::new(Mutex::new(State {
                 sessions: json!([]),
                 servers: Vec::new(),
+                config_file_errors: Vec::new(),
                 status: Vec::new(),
                 status_error: None,
                 list_error: None,
                 sessions_error: None,
-                upsert_ok: true,
-                remove_ok: None,
-                reconnect_ok: true,
+                upsert_error: None,
+                remove_override: None,
+                reconnect_error: None,
+                reconnect_errors: HashMap::new(),
                 toggle_ok: true,
                 held: Vec::new(),
                 holding: Vec::new(),
@@ -126,11 +131,10 @@ impl FixtureMcpData {
             {"id": "0b9e4c11-7d2a-4f3e-9c55-1a2b3c4d5e6f", "cwd": "/Users/demo/src/other"},
             {"id": DEMO_SESSION, "cwd": DEMO_CWD}
         ]));
-        let server = |scope: &str, name: &str, config: Value, warnings: &[&str]| ConfiguredServer {
-            scope: scope.into(),
-            name: name.into(),
-            config,
-            warnings: warnings.iter().map(|w| (*w).to_owned()).collect(),
+        let server = |scope: &str, name: &str, config: Value, warnings: &[&str]| {
+            let mut s = ConfiguredServer::new(scope, name, config);
+            s.warnings = warnings.iter().map(|w| (*w).to_owned()).collect();
+            s
         };
         f.set_servers(vec![
             server(
@@ -205,6 +209,10 @@ impl FixtureMcpData {
         self.with(|s| s.servers = servers);
     }
 
+    pub fn set_config_file_errors(&self, errors: Vec<McpConfigFileError>) {
+        self.with(|s| s.config_file_errors = errors);
+    }
+
     /// The live session's `mcpServerStatus()` list.
     pub fn set_status(&self, status: Vec<Value>) {
         self.with(|s| s.status = status);
@@ -226,16 +234,43 @@ impl FixtureMcpData {
 
     /// Whether a save answers ok (a failed one changes nothing).
     pub fn set_upsert_ok(&self, ok: bool) {
-        self.with(|s| s.upsert_ok = ok);
+        self.with(|s| s.upsert_error = (!ok).then(|| "HTTP 500".into()));
+    }
+
+    /// The error text a save returns, or `None` for success.
+    pub fn set_upsert_error(&self, e: Option<&str>) {
+        self.with(|s| s.upsert_error = e.map(str::to_owned));
     }
 
     /// A remove's answer; by default ok when the scope has the server.
     pub fn set_remove_ok(&self, ok: Option<bool>) {
-        self.with(|s| s.remove_ok = ok);
+        self.with(|s| {
+            s.remove_override = ok.map(|ok| if ok { Ok(()) } else { Err("HTTP 404".into()) });
+        });
+    }
+
+    /// The error text a remove returns, or `None` for the default lookup.
+    pub fn set_remove_error(&self, e: Option<&str>) {
+        self.with(|s| s.remove_override = e.map(|msg| Err(msg.to_owned())));
     }
 
     pub fn set_reconnect_ok(&self, ok: bool) {
-        self.with(|s| s.reconnect_ok = ok);
+        self.with(|s| s.reconnect_error = (!ok).then(|| "HTTP 500".into()));
+    }
+
+    pub fn set_reconnect_error(&self, e: Option<&str>) {
+        self.with(|s| s.reconnect_error = e.map(str::to_owned));
+    }
+
+    pub fn set_reconnect_error_for(&self, name: &str, e: Option<&str>) {
+        self.with(|s| match e {
+            Some(msg) => {
+                s.reconnect_errors.insert(name.to_owned(), msg.to_owned());
+            }
+            None => {
+                s.reconnect_errors.remove(name);
+            }
+        });
     }
 
     pub fn set_toggle_ok(&self, ok: bool) {
@@ -339,13 +374,16 @@ impl McpData for FixtureMcpData {
                         .as_array()
                         .is_some_and(|a| a.iter().any(|x| x["id"] == id))
                 });
+                let has_status = live && s.status_error.is_none();
                 Ok(McpList {
                     configured: s.servers.clone(),
-                    status: if live && s.status_error.is_none() {
+                    config_file_errors: s.config_file_errors.clone(),
+                    status: if has_status {
                         s.status.iter().map(LiveStatus::from_json).collect()
                     } else {
                         Vec::new()
                     },
+                    has_status,
                     status_error: if live { s.status_error.clone() } else { None },
                 })
             })
@@ -353,13 +391,7 @@ impl McpData for FixtureMcpData {
         .boxed()
     }
 
-    fn upsert(
-        &self,
-        scope: Scope,
-        cwd: &str,
-        name: &str,
-        config: &Value,
-    ) -> BoxFuture<'static, bool> {
+    fn upsert(&self, scope: Scope, cwd: &str, name: &str, config: &Value) -> McpFuture<()> {
         let gate = self.gate(Gate::Upsert);
         let me = self.clone();
         let call = Call::Upsert {
@@ -375,15 +407,10 @@ impl McpData for FixtureMcpData {
                 let _ = rx.await;
             }
             me.with(|s| {
-                if !s.upsert_ok {
-                    return false;
+                if let Some(err) = &s.upsert_error {
+                    return Err(err.clone());
                 }
-                let server = ConfiguredServer {
-                    scope: scope.as_str().into(),
-                    name: name.clone(),
-                    config,
-                    warnings: Vec::new(),
-                };
+                let server = ConfiguredServer::new(scope.as_str(), name.clone(), config);
                 match s
                     .servers
                     .iter_mut()
@@ -392,14 +419,14 @@ impl McpData for FixtureMcpData {
                     Some(x) => *x = server,
                     None => s.servers.push(server),
                 }
-                true
+                Ok(())
             })
         }
         .boxed()
     }
 
-    fn remove(&self, scope: &str, cwd: &str, name: &str) -> BoxFuture<'static, bool> {
-        let ok = self.with(|s| {
+    fn remove(&self, scope: &str, cwd: &str, name: &str) -> McpFuture<()> {
+        let res = self.with(|s| {
             s.calls.push(Call::Remove {
                 scope: scope.into(),
                 cwd: cwd.into(),
@@ -409,20 +436,29 @@ impl McpData for FixtureMcpData {
                 .servers
                 .iter()
                 .position(|x| x.scope == scope && x.name == name);
-            let ok = s.remove_ok.unwrap_or(at.is_some());
-            if ok && let Some(i) = at {
+            let res = s.remove_override.clone().unwrap_or_else(|| {
+                if at.is_some() {
+                    Ok(())
+                } else {
+                    Err("HTTP 404".into())
+                }
+            });
+            if res.is_ok()
+                && let Some(i) = at
+            {
                 s.servers.remove(i);
             }
-            ok
+            res
         });
-        async move { ok }.boxed()
+        async move { res }.boxed()
     }
 
-    fn reconnect(&self, name: &str, session: &str) -> BoxFuture<'static, bool> {
+    fn reconnect(&self, name: &str, session: &str) -> McpFuture<()> {
         let gate = self.gate(Gate::Reconnect);
         let me = self.clone();
+        let name_owned = name.to_owned();
         let call = Call::Reconnect {
-            name: name.into(),
+            name: name_owned.clone(),
             session: session.into(),
         };
         self.with(|s| s.calls.push(call));
@@ -430,7 +466,15 @@ impl McpData for FixtureMcpData {
             if let Some(rx) = gate {
                 let _ = rx.await;
             }
-            me.with(|s| s.reconnect_ok)
+            me.with(|s| {
+                if let Some(err) = s.reconnect_errors.get(&name_owned) {
+                    return Err(err.clone());
+                }
+                match &s.reconnect_error {
+                    Some(err) => Err(err.clone()),
+                    None => Ok(()),
+                }
+            })
         }
         .boxed()
     }

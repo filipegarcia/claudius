@@ -8,6 +8,7 @@
 //! made to fail, and the list and install answers held back (to see
 //! "loading…" and "Sending…").
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use claudius_core::plugins::{PluginLoadError, PluginManagedLock};
@@ -16,7 +17,7 @@ use futures::future::{BoxFuture, FutureExt as _};
 use serde_json::{Value, json};
 
 use crate::data::{PluginsData, Reply};
-use crate::marketplaces::{Op, Policy};
+use crate::marketplaces::{self, Op, Policy, SourceView};
 use crate::types::{AvailablePlugin, InstalledPlugin, Listing, Scope, ScopeView, SessionRow};
 
 /// The demo workspace's root.
@@ -71,11 +72,14 @@ pub enum Gate {
     List,
     Install,
     Available,
+    Market,
 }
 
 struct State {
     scopes: Vec<ScopeView>,
+    managed_plugins: BTreeMap<String, bool>,
     installed: Vec<InstalledPlugin>,
+    installed_live: Option<bool>,
     installed_error: Option<String>,
     plugin_errors: Vec<PluginLoadError>,
     available: Vec<AvailablePlugin>,
@@ -198,15 +202,25 @@ fn apply_market(v: &mut ScopeView, op: &Op) -> Reply {
             }
             Reply::Ok
         }
-        Op::RemovePolicy { list, index } => {
+        Op::RemovePolicy {
+            list,
+            index,
+            expected,
+        } => {
             let views = match list {
                 Policy::Strict => &mut v.strict_known_marketplaces,
                 Policy::Blocked => &mut v.blocked_marketplaces,
             };
-            if *index < views.len() {
-                views.remove(*index);
+            match views.get(*index).map(SourceView::from_json) {
+                Some(current) if marketplaces::policy_entry_matches(&current, expected) => {
+                    views.remove(*index);
+                    Reply::Ok
+                }
+                _ => Reply::Conflict(
+                    "That marketplace entry changed since it was shown — nothing was removed."
+                        .into(),
+                ),
             }
-            Reply::Ok
         }
     }
 }
@@ -231,7 +245,9 @@ impl FixturePluginsData {
                     .iter()
                     .map(|&s| ScopeView::empty(s, &scope_path(s)))
                     .collect(),
+                managed_plugins: BTreeMap::new(),
                 installed: Vec::new(),
+                installed_live: None,
                 installed_error: None,
                 plugin_errors: Vec::new(),
                 available: Vec::new(),
@@ -430,6 +446,14 @@ impl FixturePluginsData {
         self.with(|s| s.installed = installed);
     }
 
+    pub fn set_managed_plugins(&self, decisions: BTreeMap<String, bool>) {
+        self.with(|s| s.managed_plugins = decisions);
+    }
+
+    pub fn set_installed_live(&self, live: Option<bool>) {
+        self.with(|s| s.installed_live = live);
+    }
+
     pub fn set_installed_error(&self, e: Option<&str>) {
         self.with(|s| s.installed_error = e.map(str::to_owned));
     }
@@ -571,11 +595,15 @@ impl PluginsData for FixturePluginsData {
                 // a live session only.
                 Ok(Listing {
                     scopes: s.scopes.clone(),
+                    managed_plugins: s.managed_plugins.clone(),
                     installed: if live {
                         s.installed.clone()
                     } else {
                         Vec::new()
                     },
+                    installed_live: s
+                        .installed_live
+                        .unwrap_or_else(|| live && s.installed_error.is_none()),
                     installed_error: if live {
                         s.installed_error.clone()
                     } else {
@@ -675,21 +703,32 @@ impl PluginsData for FixturePluginsData {
     }
 
     fn marketplace(&self, scope: Scope, cwd: &str, op: &Op) -> BoxFuture<'static, Reply> {
-        let reply = self.with(|s| {
+        let gate = self.gate(Gate::Market);
+        let me = self.clone();
+        let op = op.clone();
+        let cwd = cwd.to_owned();
+        self.with(|s| {
             s.calls.push(Call::Marketplace {
                 scope,
-                cwd: cwd.to_owned(),
+                cwd,
                 op: op.clone(),
             });
-            if let Some(r) = &s.market_reply {
-                return r.clone();
-            }
-            match s.scopes.iter_mut().find(|v| v.scope == scope) {
-                Some(v) => apply_market(v, op),
-                None => Reply::Ok,
-            }
         });
-        async move { reply }.boxed()
+        async move {
+            if let Some(rx) = gate {
+                let _ = rx.await;
+            }
+            me.with(|s| {
+                if let Some(r) = &s.market_reply {
+                    return r.clone();
+                }
+                match s.scopes.iter_mut().find(|v| v.scope == scope) {
+                    Some(v) => apply_market(v, &op),
+                    None => Reply::Ok,
+                }
+            })
+        }
+        .boxed()
     }
 
     fn reload(&self, session_id: &str) -> BoxFuture<'static, Result<bool, String>> {

@@ -26,14 +26,14 @@ use gpui_kit::component::input::{Escape as InputEscape, Input, InputEvent, Input
 use gpui_kit::component::{Icon, tooltip::Tooltip};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Div, ElementId, Entity,
-    FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, KeyBinding, ListAlignment,
-    ListState, ParentElement as _, Render, StatefulInteractiveElement as _, Styled, Task,
-    WeakEntity, Window, assets::IconName, div, list, px,
+    AnyElement, AnyWindowHandle, App, AppContext as _, ClipboardItem, Context, Div, ElementId,
+    Entity, FocusHandle, FontWeight, Hsla, InteractiveElement as _, IntoElement, KeyBinding,
+    ListAlignment, ListState, ParentElement as _, Render, StatefulInteractiveElement as _, Styled,
+    Task, WeakEntity, Window, assets::IconName, div, list, px,
 };
 
 use super::data::{SessionsChange, SessionsData};
-use super::detail::{DetailEffect, SessionDetail};
+use super::detail::{COPY_RESET_MS, CopyState, DetailEffect, SessionDetail};
 use super::list::{EmptyState, ListEffect, RowView, SessionsList, badge_count};
 use super::transcript::{
     Block, COMPACTION_LABEL, Prose, Row, Shown, fold, prompt_prose, reply_prose, summary_parts,
@@ -108,6 +108,7 @@ pub struct SessionsScreen {
     dialog: Option<PageDialog>,
     content_timer: Option<Task<()>>,
     settle_timer: Option<Task<()>>,
+    copy_timer: Option<Task<()>>,
     clock: Option<f64>,
     export_dir: Option<PathBuf>,
     /// The open compaction summaries, thinking and tool blocks, and the
@@ -211,6 +212,7 @@ impl SessionsScreen {
             dialog: None,
             content_timer: None,
             settle_timer: None,
+            copy_timer: None,
             clock: None,
             export_dir: None,
             open: HashSet::new(),
@@ -347,6 +349,7 @@ impl SessionsScreen {
                     self.generation += 1;
                     self.content_timer = None;
                     self.settle_timer = None;
+                    self.copy_timer = None;
                     // Hand the keyboard back to the shell.
                     let (focus, shell_focus, window) =
                         (self.focus.clone(), self.shell_focus.clone(), self.window);
@@ -373,6 +376,7 @@ impl SessionsScreen {
         self.md.clear();
         self.content_timer = None;
         self.settle_timer = None;
+        self.copy_timer = None;
         let (focus, search, window) = (self.focus.clone(), self.search.clone(), self.window);
         cx.defer(move |cx| {
             window
@@ -543,6 +547,14 @@ impl SessionsScreen {
                 }
                 DetailEffect::Open(url) => self.open_url(url, cx),
                 DetailEffect::Save { filename, text } => self.save(filename, text, cx),
+                DetailEffect::Copy(text) => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    if let Page::Detail(d) = &mut self.page {
+                        let more = d.copied(Ok(()));
+                        self.run_detail(more, cx);
+                    }
+                }
+                DetailEffect::ScheduleCopyReset => self.restart_copy_timer(cx),
             }
         }
         cx.notify();
@@ -615,6 +627,36 @@ impl SessionsScreen {
             })
             .ok();
         }));
+    }
+
+    fn restart_copy_timer(&mut self, cx: &mut Context<Self>) {
+        let generation = self.generation;
+        self.copy_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(COPY_RESET_MS))
+                .await;
+            this.update(cx, |this, cx| {
+                if this.generation != generation {
+                    return;
+                }
+                if let Page::Detail(d) = &mut this.page {
+                    d.copy_reset();
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    fn copy_conversation(&mut self, cx: &mut Context<Self>) {
+        if let Page::Detail(d) = &mut self.page {
+            if d.copy_state() == CopyState::Copying {
+                return;
+            }
+            self.copy_timer = None;
+            let effects = d.copy_conversation();
+            self.run_detail(effects, cx);
+        }
     }
 
     /// Types into the search box (as the keyboard would).
@@ -1712,6 +1754,16 @@ impl SessionsScreen {
                     .child(label)
             };
         let raw_label = if d.show_raw() { "Pretty" } else { "Raw" };
+        let copy_state = d.copy_state();
+        let copy_label = copy_state.label();
+        let copying = copy_state == CopyState::Copying;
+        let copy_failed = copy_state == CopyState::Failed;
+        let copy_tooltip = d.copy_tooltip().into_owned();
+        let copy_icon = match copy_state {
+            CopyState::Copied => icon(IconName::Check, 12., tw("emerald-400", 100.)),
+            CopyState::Failed => icon(IconName::Copy, 12., tw("red-300", 100.)),
+            CopyState::Idle | CopyState::Copying => icon(IconName::Copy, 12., c.foreground),
+        };
         let actions = div()
             .ml_auto()
             .flex()
@@ -1734,6 +1786,26 @@ impl SessionsScreen {
                     .pressable(Role::Button, "Fork", c.accent)
                     .on_click(cx.listener(|this, _, _, cx| this.detail_action(cx, |d| d.fork())))
                     .a11y(),
+            )
+            .child(
+                plain_button(
+                    "session-copy-conversation",
+                    "session-copy-conversation".into(),
+                    c,
+                )
+                .pressable(Role::Button, copy_label, c.accent)
+                .when(copy_failed, |b| {
+                    b.border_color(tw("red-500", 30.))
+                        .text_color(tw("red-300", 100.))
+                        .aria_value(copy_tooltip.clone())
+                })
+                .when(copying, |b| b.opacity(0.6))
+                .child(copy_icon)
+                .child(copy_label)
+                .tooltip(tooltip(copy_tooltip))
+                .on_click(cx.listener(|this, _, _, cx| this.copy_conversation(cx)))
+                .a11y_disabled(copying)
+                .a11y_live(Live::Polite),
             )
             .child(
                 header_button("session-export", IconName::Download, "Export", c)

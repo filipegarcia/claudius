@@ -3,27 +3,25 @@
 //! add form's checks and the config it posts, the session pick, the
 //! requests and how their answers are read, and the page's state machine.
 
+use std::collections::HashMap;
+
 use bytes::Bytes;
 use claudius_mcp::data::{
-    encode_uri_component, read_list, rejection_message, request, search_params,
+    encode_uri_component, read_error, read_list, rejection_message, request, search_params,
 };
 use claudius_mcp::form::{AddForm, Texts, Transport, parse_record, split_whitespace};
 use claudius_mcp::page::{McpPage, Out, pick_session};
 use claudius_mcp::types::{
-    self, ConfiguredServer, LiveStatus, McpList, Scope, Tone, merge, needs_reconnect_count,
-    raw_config, remove_message, scope_label, status_tone, target_line, transport_tag,
-    ui_resource_uri,
+    self, ConfiguredServer, LiveStatus, MCP_REDACTED, McpConfigFileError, McpList,
+    ReconnectAttempt, ReconnectOutcome, Scope, Tone, mcp_remove_hint, merge, needs_reconnect_count,
+    raw_config, reconnect_outcome, redact_mcp_config_secrets, remove_message, row_scope_label,
+    scope_label, status_tone, target_line, transport_tag, ui_resource_uri,
 };
 use claudius_transport::Response;
 use serde_json::{Value, json};
 
 fn server(scope: &str, name: &str, config: Value) -> ConfiguredServer {
-    ConfiguredServer {
-        scope: scope.into(),
-        name: name.into(),
-        config,
-        warnings: Vec::new(),
-    }
+    ConfiguredServer::new(scope, name, config)
 }
 
 fn status(v: Value) -> LiveStatus {
@@ -94,15 +92,15 @@ fn the_transport_tag_reads_type_then_command() {
         transport_tag(&json!({"type": "stdio", "command": "npx"})),
         "stdio"
     );
-    // `type: "ws"` with a command is still stdio; an empty command is "?".
-    assert_eq!(
-        transport_tag(&json!({"type": "ws", "command": "x"})),
-        "stdio"
-    );
+    // `type: "ws"` is recognized as ws (CC 2.1.349); an empty command is "?".
+    assert_eq!(transport_tag(&json!({"type": "ws", "command": "x"})), "ws");
     assert_eq!(transport_tag(&json!({"command": ""})), "?");
     assert_eq!(transport_tag(&json!({"type": "stdio"})), "?");
     assert_eq!(transport_tag(&json!({"type": "HTTP", "url": "u"})), "?");
     assert_eq!(transport_tag(&Value::Null), "?");
+    // Malformed non-object configs don't crash.
+    assert_eq!(transport_tag(&json!("npx foo")), "?");
+    assert_eq!(transport_tag(&json!(["a"])), "?");
 }
 
 #[test]
@@ -115,19 +113,21 @@ fn the_target_is_the_url_or_the_command_line() {
         target_line(&json!({"command": "npx", "args": ["-y", "pkg"]})),
         "npx -y pkg"
     );
-    // `"url" in cfg && cfg.url`: an empty url falls through.
+    // An empty url falls through.
     assert_eq!(target_line(&json!({"url": "", "command": "c"})), "c");
-    // `null` / `undefined` items join empty; numbers as JS prints them.
+    // Only string args are kept (CC 2.1.349).
     assert_eq!(
         target_line(&json!({"command": "run", "args": [null, 1.0, true, "a"]})),
-        "run  1 true a"
+        "run a"
     );
     assert_eq!(target_line(&json!({"args": ["a"]})), "a");
     assert_eq!(target_line(&json!({"command": null})), "");
     assert_eq!(target_line(&json!({"command": ""})), "");
     assert_eq!(target_line(&json!({"command": "  x  "})), "x");
-    // Not an array: no args (the TS would throw on `.join`).
+    // Not an array: no args; malformed non-object configs return empty.
     assert_eq!(target_line(&json!({"command": "c", "args": "a b"})), "c");
+    assert_eq!(target_line(&json!("npx foo")), "");
+    assert_eq!(target_line(&Value::Null), "");
     assert_eq!(types::collapse_whitespace("uvx  a\t b"), "uvx a b");
 }
 
@@ -544,7 +544,7 @@ fn encodings_match_the_browser() {
 fn the_list_answer_is_read_as_use_mcp_reads_it() {
     assert_eq!(
         read_list(&response(400, r#"{"error":"unknown cwd"}"#)),
-        Err("HTTP 400".into())
+        Err("unknown cwd".into())
     );
     assert_eq!(read_list(&response(500, "")), Err("HTTP 500".into()));
     assert_eq!(
@@ -585,10 +585,12 @@ fn list_with(names: &[(&str, &str)]) -> McpList {
             .iter()
             .map(|(n, _)| server("project", n, json!({"command": "c"})))
             .collect(),
+        config_file_errors: Vec::new(),
         status: names
             .iter()
             .map(|(n, s)| status(json!({"name": n, "status": s})))
             .collect(),
+        has_status: true,
         status_error: None,
     }
 }
@@ -728,7 +730,7 @@ fn save_checks_then_posts_then_closes_on_ok() {
     assert_eq!(config, json!({"type": "stdio", "command": "npx"}));
     // A second Save while one is in flight does nothing.
     assert!(p.submit(&t).is_empty());
-    let outs = p.upsert_settled(form, true);
+    let outs = p.upsert_settled(form, Ok(()));
     assert!(matches!(outs[0], Out::List { .. }));
     assert!(p.loading);
     assert!(!p.show_add);
@@ -736,7 +738,7 @@ fn save_checks_then_posts_then_closes_on_ok() {
 }
 
 #[test]
-fn a_failed_save_leaves_the_form_open_without_an_error() {
+fn a_failed_save_leaves_the_form_open_with_the_error() {
     let mut p = live_page(&[]);
     p.toggle_add();
     p.set_transport(Transport::Sse);
@@ -746,10 +748,16 @@ fn a_failed_save_leaves_the_form_open_without_an_error() {
         panic!()
     };
     assert_eq!(scope, Scope::User);
-    assert!(p.upsert_settled(form, false).is_empty());
+    assert!(
+        p.upsert_settled(form, Err("flat .mcp.json not supported".into()))
+            .is_empty()
+    );
     assert!(p.show_add);
     assert!(!p.form.submitting);
-    assert_eq!(p.form.error, None);
+    assert_eq!(
+        p.form.error.as_deref(),
+        Some("flat .mcp.json not supported")
+    );
     // What was chosen stays.
     assert_eq!(p.form.transport, Transport::Sse);
     assert_eq!(p.form.scope, Scope::User);
@@ -779,15 +787,17 @@ fn closing_the_form_drops_it_and_a_late_reply_leaves_a_new_one_alone() {
     };
     assert_ne!(new_form, form);
     // The old save failing leaves the new form, and its save, as they are.
-    p.upsert_settled(form, false);
+    p.upsert_settled(form, Err("old error".into()));
     assert!(p.show_add);
     assert!(p.form.bare_elicitation);
     assert!(p.form.submitting);
-    // Its own failing re-enables it.
-    p.upsert_settled(new_form, false);
+    assert_eq!(p.form.error, None);
+    // Its own failing re-enables it and shows the error.
+    p.upsert_settled(new_form, Err("new error".into()));
     assert!(p.show_add);
     assert!(!p.form.submitting);
     assert!(p.form.bare_elicitation);
+    assert_eq!(p.form.error.as_deref(), Some("new error"));
     // Cancel closes and resets.
     p.cancel_add();
     assert!(!p.show_add);
@@ -797,7 +807,7 @@ fn closing_the_form_drops_it_and_a_late_reply_leaves_a_new_one_alone() {
 }
 
 #[test]
-fn reconnect_and_toggle_refresh_later_when_ok() {
+fn reconnect_and_toggle_refresh_later() {
     let mut p = live_page(&[("a", "failed"), ("d", "disabled"), ("c", "connected")]);
     assert_eq!(
         p.reconnect("a"),
@@ -806,8 +816,15 @@ fn reconnect_and_toggle_refresh_later_when_ok() {
             session: "s".into()
         }]
     );
-    assert_eq!(p.reconnect_settled(true), [Out::RefreshIn { ms: 800 }]);
-    assert!(p.reconnect_settled(false).is_empty());
+    assert_eq!(
+        p.reconnect_settled("a", Ok(())),
+        [Out::RefreshIn { ms: 800 }]
+    );
+    // A failed reconnect still refreshes 800ms later (CC 2.1.330).
+    assert_eq!(
+        p.reconnect_settled("a", Err("spawn npx ENOENT".into())),
+        [Out::RefreshIn { ms: 800 }]
+    );
     assert_eq!(
         p.toggle("d"),
         [Out::Toggle {
@@ -849,7 +866,10 @@ fn reconnect_all_retries_the_failed_and_the_unauthenticated() {
     assert!(p.reconnecting_all);
     // Disabled while it runs.
     assert!(p.reconnect_all().is_empty());
-    assert_eq!(p.reconnect_all_settled(), [Out::RefreshIn { ms: 800 }]);
+    assert_eq!(
+        p.reconnect_all_settled(HashMap::new()),
+        [Out::RefreshIn { ms: 800 }]
+    );
     assert!(!p.reconnecting_all);
     // Nothing to retry: nothing sent.
     let mut q = live_page(&[("b", "connected")]);
@@ -859,7 +879,7 @@ fn reconnect_all_retries_the_failed_and_the_unauthenticated() {
 }
 
 #[test]
-fn remove_asks_then_deletes_then_refreshes() {
+fn remove_asks_then_deletes_then_refreshes_or_records_error() {
     let mut p = live_page(&[("a", "connected")]);
     p.ask_remove("project", "a");
     assert_eq!(
@@ -878,8 +898,13 @@ fn remove_asks_then_deletes_then_refreshes() {
         }]
     );
     assert!(p.answer_remove(true).is_empty());
-    assert!(matches!(p.remove_settled(true)[0], Out::List { .. }));
-    assert!(p.remove_settled(false).is_empty());
+    assert!(
+        p.remove_settled("a", Err("permission denied".into()))
+            .is_empty()
+    );
+    assert_eq!(p.remove_error("a"), Some("permission denied"));
+    assert!(matches!(p.remove_settled("a", Ok(()))[0], Out::List { .. }));
+    assert_eq!(p.remove_error("a"), None);
 }
 
 #[test]
@@ -997,5 +1022,315 @@ fn a_new_root_looks_the_session_up_and_reads_the_list_again() {
             cwd: "/w".into(),
             name: "a".into()
         }]
+    );
+}
+
+// ---- U50b parity rules -------------------------------------------------------
+
+#[test]
+fn read_error_extracts_body_error_or_falls_back_to_http_status() {
+    assert_eq!(
+        read_error(&response(409, r#"{"error":"flat .mcp.json"}"#)),
+        "flat .mcp.json"
+    );
+    assert_eq!(read_error(&response(409, r#"{"error":""}"#)), "HTTP 409");
+    assert_eq!(read_error(&response(500, "not json")), "HTTP 500");
+    assert_eq!(
+        read_list(&response(409, r#"{"error":"broken"}"#)),
+        Err("broken".into())
+    );
+    assert_eq!(
+        read_list(&response(503, "<html>err</html>")),
+        Err("HTTP 503".into())
+    );
+}
+
+#[test]
+fn mcp_list_from_json_reads_config_file_errors_and_optional_server_flags() {
+    let list = McpList::from_json(&json!({
+        "configured": [
+            {
+                "scope": "project",
+                "name": "bad",
+                "config": "npx foo",
+                "configErrors": ["entry must be an object"],
+                "rejected": true,
+                "pendingApproval": true,
+                "source": "claude-json"
+            },
+            {
+                "scope": "user",
+                "name": "plain",
+                "config": {"command": "npx"}
+            }
+        ],
+        "configFileErrors": [
+            {"displayPath": ".mcp.json", "reason": "Unexpected token"}
+        ],
+        "status": null,
+        "statusError": null
+    }));
+    assert_eq!(
+        list.config_file_errors,
+        [McpConfigFileError {
+            display_path: ".mcp.json".into(),
+            reason: "Unexpected token".into(),
+        }]
+    );
+    assert!(!list.has_status);
+    assert_eq!(
+        list.configured[0].config_errors,
+        ["entry must be an object"]
+    );
+    assert!(list.configured[0].rejected);
+    assert!(list.configured[0].pending_approval);
+    assert_eq!(list.configured[0].source.as_deref(), Some("claude-json"));
+    // Missing optional fields default cleanly.
+    assert!(list.configured[1].config_errors.is_empty());
+    assert!(!list.configured[1].rejected);
+    assert!(!list.configured[1].pending_approval);
+    assert_eq!(list.configured[1].source, None);
+}
+
+#[test]
+fn row_scope_labels_and_remove_hints_cover_all_sources() {
+    assert_eq!(row_scope_label("plugin:foo:bar", "user", None), "Plugin");
+    assert_eq!(
+        row_scope_label("cli-user", "user", Some("claude-json")),
+        "User (~/.claude.json)"
+    );
+    assert_eq!(
+        row_scope_label("cli-local", "local", Some("claude-json")),
+        "Local (~/.claude.json)"
+    );
+    assert_eq!(row_scope_label("c", "claudeai", None), "claude.ai");
+    assert_eq!(row_scope_label("d", "dynamic", None), "Dynamic");
+    assert_eq!(row_scope_label("m", "managed", None), "Managed");
+    assert_eq!(row_scope_label("e", "enterprise", None), "Enterprise");
+    assert_eq!(row_scope_label("s", "sdk", None), "SDK");
+    assert_eq!(row_scope_label("a", "agent", None), "Agent");
+    assert_eq!(row_scope_label("x", "custom", None), "custom");
+
+    let claude_ai = mcp_remove_hint("claude.ai Linear", "user");
+    assert_eq!(claude_ai.label, "Remove on claude.ai");
+    assert_eq!(
+        claude_ai.href,
+        Some("https://claude.ai/customize/connectors")
+    );
+    assert!(claude_ai.title.contains("Disable it"));
+
+    let by_scope = mcp_remove_hint("linear", "claudeai");
+    assert_eq!(by_scope.label, "Remove on claude.ai");
+
+    let plugin = mcp_remove_hint("plugin:my-plug:srv", "user");
+    assert_eq!(plugin.label, "Manage in Plugins");
+    assert_eq!(plugin.href, Some("/plugins"));
+    assert!(plugin.title.contains("my-plug"));
+
+    let plugin_empty = mcp_remove_hint("plugin::srv", "user");
+    assert!(plugin_empty.title.contains("a plugin"));
+
+    let cli = mcp_remove_hint("my-srv", "user");
+    assert_eq!(cli.label, "Not removable here");
+    assert_eq!(cli.href, None);
+    assert!(cli.title.contains("claude mcp remove \"my-srv\" -s user"));
+
+    let dynamic = mcp_remove_hint("claudius_goal", "dynamic");
+    assert_eq!(dynamic.label, "Not removable here");
+    assert_eq!(dynamic.href, None);
+    assert!(dynamic.title.contains("Dynamic configuration"));
+}
+
+#[test]
+fn merge_marks_editable_only_for_files_claudius_writes() {
+    let mut cli = server("user", "cli", json!({"command": "c"}));
+    cli.source = Some("claude-json".into());
+    let rows = merge(
+        &[server("project", "proj", json!({"command": "c"})), cli],
+        &[status(
+            json!({"name": "sdk-srv", "status": "connected", "scope": "dynamic"}),
+        )],
+    );
+    let by_name: HashMap<&str, bool> = rows
+        .iter()
+        .map(|r| (r.server.name.as_str(), r.editable))
+        .collect();
+    assert!(by_name["proj"]);
+    assert!(!by_name["cli"]);
+    assert!(!by_name["sdk-srv"]);
+}
+
+#[test]
+fn reconnect_outcome_distinguishes_pre_press_status_from_refreshed_outcome() {
+    let failed = status(json!({"name": "docs", "status": "failed", "error": "boom"}));
+    let auth = status(json!({"name": "linear", "status": "needs-auth"}));
+    let ok = status(json!({"name": "docs", "status": "connected"}));
+
+    // No attempt: never shows cause.
+    assert_eq!(
+        reconnect_outcome(None, Some(&failed), 1),
+        ReconnectOutcome {
+            still_failing: false,
+            show_cause: false,
+        }
+    );
+
+    // Same generation as press, no call error: pre-press status is not mistaken for outcome.
+    let attempt = ReconnectAttempt {
+        before_generation: 1,
+        error: None,
+    };
+    assert_eq!(
+        reconnect_outcome(Some(&attempt), Some(&failed), 1),
+        ReconnectOutcome {
+            still_failing: false,
+            show_cause: false,
+        }
+    );
+
+    // Refreshed generation still failed or needs-auth: opens with cause.
+    assert_eq!(
+        reconnect_outcome(Some(&attempt), Some(&failed), 2),
+        ReconnectOutcome {
+            still_failing: true,
+            show_cause: true,
+        }
+    );
+    assert_eq!(
+        reconnect_outcome(Some(&attempt), Some(&auth), 2),
+        ReconnectOutcome {
+            still_failing: true,
+            show_cause: true,
+        }
+    );
+
+    // Refreshed generation connected: does not stay failing.
+    assert_eq!(
+        reconnect_outcome(Some(&attempt), Some(&ok), 2),
+        ReconnectOutcome {
+            still_failing: false,
+            show_cause: false,
+        }
+    );
+
+    // Call error opens immediately even before refresh.
+    let err_attempt = ReconnectAttempt {
+        before_generation: 1,
+        error: Some("spawn npx ENOENT".into()),
+    };
+    assert_eq!(
+        reconnect_outcome(Some(&err_attempt), Some(&failed), 1),
+        ReconnectOutcome {
+            still_failing: false,
+            show_cause: true,
+        }
+    );
+}
+
+#[test]
+fn page_reconnect_opens_row_on_failure_and_collapsing_dismisses_cause() {
+    let mut p = live_page(&[("docs", "failed"), ("linear", "needs-auth")]);
+    assert!(!p.is_open("docs"));
+
+    // Pressing Reconnect does not immediately open based on the pre-press failed status.
+    p.reconnect("docs");
+    assert!(!p.is_open("docs"));
+
+    // A reconnect call error opens the row immediately.
+    p.reconnect_settled("docs", Err("spawn npx ENOENT".into()));
+    assert!(p.is_open("docs"));
+
+    // Collapsing dismisses the reconnect attempt.
+    p.toggle_row("docs");
+    assert!(!p.is_open("docs"));
+    assert!(p.reconnect_attempt("docs").is_none());
+
+    // Reconnect succeeds at HTTP level, then refreshed list still says needs-auth -> opens.
+    p.reconnect("linear");
+    p.reconnect_settled("linear", Ok(()));
+    assert!(!p.is_open("linear"));
+    let outs = p.refresh();
+    let Out::List { generation, .. } = outs[0] else {
+        panic!()
+    };
+    p.list_settled(
+        generation,
+        Ok(list_with(&[("docs", "failed"), ("linear", "needs-auth")])),
+    );
+    assert!(p.is_open("linear"));
+    assert!(!p.is_open("docs"));
+}
+
+#[test]
+fn status_loaded_tracks_whether_live_status_matches_current_session() {
+    let (mut p, _) = McpPage::mount("/w");
+    assert!(!p.status_loaded());
+    let outs = p.sessions_settled(1, Ok(json!([{"id": "s1", "cwd": "/w"}])));
+    let Out::List { generation, .. } = outs[0] else {
+        panic!()
+    };
+    assert!(!p.status_loaded());
+    // status: null in response -> not loaded.
+    p.list_settled(
+        generation,
+        Ok(McpList {
+            has_status: false,
+            ..McpList::default()
+        }),
+    );
+    assert!(!p.status_loaded());
+    // status: [] in response -> loaded.
+    let outs = p.refresh();
+    let Out::List { generation, .. } = outs[0] else {
+        panic!()
+    };
+    p.list_settled(
+        generation,
+        Ok(McpList {
+            has_status: true,
+            ..McpList::default()
+        }),
+    );
+    assert!(p.status_loaded());
+}
+
+#[test]
+fn raw_config_redacts_header_and_env_values_only() {
+    let cfg = json!({
+        "type": "http",
+        "url": "https://example.com/mcp?token=keep",
+        "headersHelper": "echo secret",
+        "headers": {
+            "Authorization": "Bearer super-secret",
+            "X-Api-Key": "sk-123"
+        },
+        "env": {
+            "GITHUB_TOKEN": "ghp_secret",
+            "EMPTY": ""
+        }
+    });
+    let redacted = redact_mcp_config_secrets(&cfg);
+    assert_eq!(redacted["url"], "https://example.com/mcp?token=keep");
+    assert_eq!(redacted["headersHelper"], "echo secret");
+    assert_eq!(redacted["headers"]["Authorization"], MCP_REDACTED);
+    assert_eq!(redacted["headers"]["X-Api-Key"], MCP_REDACTED);
+    assert_eq!(redacted["env"]["GITHUB_TOKEN"], MCP_REDACTED);
+    assert_eq!(redacted["env"]["EMPTY"], MCP_REDACTED);
+
+    let rendered = raw_config(&cfg);
+    assert!(rendered.contains("[REDACTED]"));
+    assert!(!rendered.contains("super-secret"));
+    assert!(!rendered.contains("ghp_secret"));
+    assert!(rendered.contains("Authorization"));
+    assert!(rendered.contains("GITHUB_TOKEN"));
+
+    // Non-object configs and non-object headers/env pass through safely.
+    assert_eq!(
+        redact_mcp_config_secrets(&json!("npx foo")),
+        json!("npx foo")
+    );
+    assert_eq!(
+        redact_mcp_config_secrets(&json!({"headers": ["a"], "env": null})),
+        json!({"headers": ["a"], "env": null})
     );
 }

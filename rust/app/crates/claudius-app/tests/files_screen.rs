@@ -114,6 +114,7 @@ fn files(path: Option<&str>) -> Route {
         page: WorkspacePage::Files {
             root: None,
             path: path.map(str::to_owned),
+            line: None,
         },
     }
 }
@@ -172,4 +173,24 @@ fn a_deep_link_opens_its_file() {
     assert!(ui.drawn("files-editor-rust"));
     assert!(ui.drawn("files-row-src/main.rs"));
     assert_eq!(ui.route(), files(Some("src/main.rs")));
+}
+
+#[test]
+fn a_deep_link_with_line_highlights_the_linked_line() {
+    let mut app = app();
+    let mut ui = open(&mut app);
+    ui.open_url(&format!("/{W1}/files?path=src%2Fmain.rs&line=2"));
+    assert!(ui.drawn("files-editor-rust"));
+    assert!(ui.drawn("files-highlighted-line-band"));
+    assert_eq!(
+        ui.route(),
+        Route::Workspace {
+            id: W1.into(),
+            page: WorkspacePage::Files {
+                root: None,
+                path: Some("src/main.rs".into()),
+                line: Some(2),
+            },
+        }
+    );
 }

@@ -73,6 +73,7 @@ fn route(workspace: bool) -> RouteInfo {
         workspace: workspace.then(|| (WS.into(), ROOT.into())),
         root: None,
         path: None,
+        line: None,
         last_open: None,
         theme: ThemeName::Dark,
     }

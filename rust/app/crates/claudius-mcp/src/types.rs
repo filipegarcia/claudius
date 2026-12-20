@@ -60,6 +60,147 @@ pub fn scope_label(scope: &str) -> Option<&'static str> {
     }
 }
 
+/// `CLI_SCOPE_LABELS[scope]`: servers `claude mcp add` wrote to `~/.claude.json`.
+pub fn cli_scope_label(scope: &str) -> Option<&'static str> {
+    match scope {
+        "user" => Some("User (~/.claude.json)"),
+        "project" => Some("Project (.mcp.json)"),
+        "local" => Some("Local (~/.claude.json)"),
+        _ => None,
+    }
+}
+
+/// `MCP_OTHER_SCOPE_LABELS[scope]`: labels for servers that don't come from a
+/// file Claudius edits (CC 2.1.330).
+pub fn other_scope_label(scope: &str) -> Option<&'static str> {
+    match scope {
+        "claudeai" => Some("claude.ai"),
+        "dynamic" => Some("Dynamic"),
+        "managed" => Some("Managed"),
+        "enterprise" => Some("Enterprise"),
+        "sdk" => Some("SDK"),
+        "agent" => Some("Agent"),
+        _ => None,
+    }
+}
+
+/// The scope label shown on a row (`ServerRow`, page.tsx:396).
+pub fn row_scope_label<'a>(name: &str, scope: &'a str, source: Option<&str>) -> &'a str {
+    if name.starts_with("plugin:") {
+        return "Plugin";
+    }
+    if source == Some("claude-json") {
+        return cli_scope_label(scope).unwrap_or(scope);
+    }
+    scope_label(scope)
+        .or_else(|| other_scope_label(scope))
+        .unwrap_or(scope)
+}
+
+/// Where a non-editable server is managed, shown instead of a dead Remove
+/// button (`mcpRemoveHint`, useMcp.ts:77, CC 2.1.330).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoveHint {
+    pub label: &'static str,
+    pub title: String,
+    pub href: Option<&'static str>,
+}
+
+/// `mcpRemoveHint(name, scope)` (useMcp.ts:77).
+pub fn mcp_remove_hint(name: &str, scope: &str) -> RemoveHint {
+    if scope == "claudeai" || name.starts_with("claude.ai ") {
+        return RemoveHint {
+            label: "Remove on claude.ai",
+            title: "A claude.ai connector, which Claude Code can't remove. To stop using it here, Disable it. To remove it from your account, go to claude.ai/customize/connectors.".into(),
+            href: Some("https://claude.ai/customize/connectors"),
+        };
+    }
+    if name.starts_with("plugin:") {
+        let plugin = name
+            .split(':')
+            .nth(1)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("a plugin");
+        return RemoveHint {
+            label: "Manage in Plugins",
+            title: format!(
+                "From the plugin {plugin} — disable or uninstall the plugin to remove it."
+            ),
+            href: Some("/plugins"),
+        };
+    }
+    if matches!(scope, "user" | "project" | "local") {
+        return RemoveHint {
+            label: "Not removable here",
+            title: format!(
+                "Not in a config file Claudius edits. Remove it from a terminal with: claude mcp remove \"{name}\" -s {scope}"
+            ),
+            href: None,
+        };
+    }
+    let scope_name = other_scope_label(scope).unwrap_or(scope);
+    RemoveHint {
+        label: "Not removable here",
+        title: format!("Comes from {scope_name} configuration, not a file Claudius edits."),
+        href: None,
+    }
+}
+
+/// CC 2.1.349 — an MCP config file that didn't parse; its servers are missing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpConfigFileError {
+    pub display_path: String,
+    pub reason: String,
+}
+
+impl McpConfigFileError {
+    pub fn from_json(v: &Value) -> McpConfigFileError {
+        McpConfigFileError {
+            display_path: key_text(v.get("displayPath")),
+            reason: key_text(v.get("reason")),
+        }
+    }
+}
+
+/// CC 2.1.330 — one Reconnect press on a /mcp row: the `status_generation`
+/// seen at the press (so a refreshed status can be told apart) and the call's
+/// error.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReconnectAttempt {
+    pub before_generation: u64,
+    pub error: Option<String>,
+}
+
+/// Outcome of `reconnect_outcome` (useMcp.ts:119).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReconnectOutcome {
+    pub still_failing: bool,
+    pub show_cause: bool,
+}
+
+/// `reconnectOutcome(attempt, status)` (useMcp.ts:119): `still_failing` is
+/// true once a refreshed status (`status_generation != before_generation`)
+/// still reports `failed` or `needs-auth`; `show_cause` is true when that
+/// holds or the reconnect call itself failed.
+pub fn reconnect_outcome(
+    attempt: Option<&ReconnectAttempt>,
+    status: Option<&LiveStatus>,
+    status_generation: u64,
+) -> ReconnectOutcome {
+    let Some(attempt) = attempt else {
+        return ReconnectOutcome {
+            still_failing: false,
+            show_cause: false,
+        };
+    };
+    let still_failing = status_generation != attempt.before_generation
+        && status.is_some_and(LiveStatus::needs_reconnect);
+    ReconnectOutcome {
+        still_failing,
+        show_cause: attempt.error.is_some() || still_failing,
+    }
+}
+
 /// `confirm(\`Remove MCP server "${name}" from ${SCOPE_LABELS[scope]}?\`)`:
 /// an unnamed scope prints `undefined`, as the template literal does.
 pub fn remove_message(name: &str, scope: &str) -> String {
@@ -79,19 +220,49 @@ pub struct ConfiguredServer {
     pub config: Value,
     /// `warnings ?? []`.
     pub warnings: Vec<String>,
+    /// Project server listed in `disabledMcpjsonServers` (CC 2.1.327).
+    pub rejected: bool,
+    /// Project server no settings file approves (CC 2.1.352).
+    pub pending_approval: bool,
+    /// `"claude-json"` for servers from `~/.claude.json` (read-only).
+    pub source: Option<String>,
+    /// Why the engine won't load this entry (CC 2.1.349).
+    pub config_errors: Vec<String>,
 }
 
 impl ConfiguredServer {
+    /// A basic configured server with no warnings, errors, or flags.
+    pub fn new(scope: impl Into<String>, name: impl Into<String>, config: Value) -> Self {
+        ConfiguredServer {
+            scope: scope.into(),
+            name: name.into(),
+            config,
+            warnings: Vec::new(),
+            rejected: false,
+            pending_approval: false,
+            source: None,
+            config_errors: Vec::new(),
+        }
+    }
+
     /// One `configured[]` entry. `name` is the Map key the page merges by.
     pub fn from_json(v: &Value) -> ConfiguredServer {
+        let string_list = |k: &str| match v.get(k) {
+            Some(Value::Array(items)) => items.iter().map(|w| js::to_string(Some(w))).collect(),
+            _ => Vec::new(),
+        };
         ConfiguredServer {
             scope: key_text(v.get("scope")),
             name: key_text(v.get("name")),
             config: v.get("config").cloned().unwrap_or(Value::Null),
-            warnings: match v.get("warnings") {
-                Some(Value::Array(items)) => items.iter().map(|w| js::to_string(Some(w))).collect(),
-                _ => Vec::new(),
-            },
+            warnings: string_list("warnings"),
+            rejected: v.get("rejected").and_then(Value::as_bool).unwrap_or(false),
+            pending_approval: v
+                .get("pendingApproval")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            source: v.get("source").and_then(Value::as_str).map(str::to_owned),
+            config_errors: string_list("configErrors"),
         }
     }
 }
@@ -246,34 +417,43 @@ pub fn status_tone(status: &Value) -> Option<Tone> {
     }
 }
 
-/// `ServerRow`'s transport tag: `http` / `sse` by `type`, else `stdio` when
-/// there is a (truthy) `command`, else `?`.
+/// `ServerRow`'s transport tag (page.tsx:345): `http` / `sse` / `ws` by
+/// `type`, else `stdio` when `command` is a non-empty string, else `?`.
+/// Safe on malformed non-object configs (CC 2.1.349).
 pub fn transport_tag(config: &Value) -> String {
-    match config.get("type") {
-        Some(Value::String(t)) if t == "http" || t == "sse" => t.clone(),
-        _ if config.get("command").is_some_and(js::truthy) => "stdio".into(),
+    let Some(obj) = config.as_object() else {
+        return "?".into();
+    };
+    match obj.get("type") {
+        Some(Value::String(t)) if matches!(t.as_str(), "http" | "sse" | "ws") => t.clone(),
+        _ if obj
+            .get("command")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty()) =>
+        {
+            "stdio".into()
+        }
         _ => "?".into(),
     }
 }
 
-/// `ServerRow`'s target line: the (truthy) `url`, else
-/// `` `${command ?? ""} ${(args ?? []).join(" ")}`.trim() ``; empty draws
-/// nothing. `args` that isn't an array reads as none (the TS throws).
+/// `ServerRow`'s target line (page.tsx:351): the non-empty string `url`, else
+/// `` `${command} ${args.join(" ")}`.trim() `` (keeping only string args);
+/// empty draws nothing. Safe on malformed non-object configs (CC 2.1.349).
 pub fn target_line(config: &Value) -> String {
-    if let Some(url) = config.get("url").filter(|u| js::truthy(u)) {
-        return react_text(url);
-    }
-    let command = match config.get("command") {
-        None | Some(Value::Null) => String::new(),
-        Some(c) => js::to_string(Some(c)),
+    let Some(obj) = config.as_object() else {
+        return String::new();
     };
-    let args = match config.get("args") {
+    if let Some(Value::String(url)) = obj.get("url")
+        && !url.is_empty()
+    {
+        return url.clone();
+    }
+    let command = obj.get("command").and_then(Value::as_str).unwrap_or("");
+    let args = match obj.get("args") {
         Some(Value::Array(items)) => items
             .iter()
-            .map(|a| match a {
-                Value::Null => String::new(),
-                a => js::to_string(Some(a)),
-            })
+            .filter_map(Value::as_str)
             .collect::<Vec<_>>()
             .join(" "),
         _ => String::new(),
@@ -290,10 +470,36 @@ pub fn collapse_whitespace(s: &str) -> String {
         .join(" ")
 }
 
+/// Placeholder for redacted secret header / env values (CC 2.1.346,
+/// `lib/shared/mcp-redact.ts`).
+pub const MCP_REDACTED: &str = "[REDACTED]";
+
+/// `redactMcpConfigSecrets(config)` (`lib/shared/mcp-redact.ts`): replaces
+/// every value under plain-object `headers` and `env` with `"[REDACTED]"`,
+/// keeping keys and leaving all other fields (`headersHelper`, `url`,
+/// `command`, `args`, etc.) untouched. Non-objects pass through unchanged.
+pub fn redact_mcp_config_secrets(config: &Value) -> Value {
+    let Some(obj) = config.as_object() else {
+        return config.clone();
+    };
+    let mut out = obj.clone();
+    for field in ["headers", "env"] {
+        if let Some(Value::Object(record)) = obj.get(field) {
+            let mut redacted = Map::with_capacity(record.len());
+            for k in record.keys() {
+                redacted.insert(k.clone(), Value::String(MCP_REDACTED.into()));
+            }
+            out.insert(field.into(), Value::Object(redacted));
+        }
+    }
+    Value::Object(out)
+}
+
 /// `JSON.stringify(server.config, null, 2)`, the "Raw config" block
-/// (`undefined` for a missing config prints nothing).
+/// (`undefined` for a missing config prints nothing), with `headers` and `env`
+/// values redacted to `"[REDACTED]"` (CC 2.1.346).
 pub fn raw_config(config: &Value) -> String {
-    js::stringify_pretty(config)
+    js::stringify_pretty(&redact_mcp_config_secrets(config))
 }
 
 /// A value as a React child prints it: a string as is, a number as JS
@@ -323,14 +529,19 @@ fn key_text(v: Option<&Value>) -> String {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct McpList {
     pub configured: Vec<ConfiguredServer>,
+    /// Unparseable MCP config files (CC 2.1.349).
+    pub config_file_errors: Vec<McpConfigFileError>,
     /// `d.status ?? []`.
     pub status: Vec<LiveStatus>,
+    /// Whether `d.status` was non-null (a live status list was returned for
+    /// the requested session, CC 2.1.327).
+    pub has_status: bool,
     /// `d.statusError`, shown when it is a non-empty string.
     pub status_error: Option<String>,
 }
 
 impl McpList {
-    /// The answer's body (`{cwd, configured, status, statusError}`).
+    /// The answer's body (`{cwd, configured, configFileErrors, status, statusError}`).
     pub fn from_json(d: &Value) -> McpList {
         let empty = Map::new();
         let o = d.as_object().unwrap_or(&empty);
@@ -343,7 +554,12 @@ impl McpList {
                 .iter()
                 .map(ConfiguredServer::from_json)
                 .collect(),
+            config_file_errors: list("configFileErrors")
+                .iter()
+                .map(McpConfigFileError::from_json)
+                .collect(),
             status: list("status").iter().map(LiveStatus::from_json).collect(),
+            has_status: o.get("status").is_some_and(|v| !v.is_null()),
             // The route writes a string or `null`.
             status_error: match o.get("statusError") {
                 Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
@@ -359,9 +575,12 @@ impl McpList {
 pub struct Row {
     pub server: ConfiguredServer,
     pub status: Option<LiveStatus>,
+    /// Whether the server is in a file Claudius edits (`configured` minus
+    /// `source == "claude-json"`, CC 2.1.330).
+    pub editable: bool,
 }
 
-/// The page's `merged` (page.tsx:93): the configured servers by name (a
+/// The page's `merged` (page.tsx:123): the configured servers by name (a
 /// later one of the same name replaces the earlier), each given its live
 /// status; a status with no configured server becomes a row of its own;
 /// sorted by `localeCompare` of the name (stable).
@@ -370,6 +589,7 @@ pub fn merge(configured: &[ConfiguredServer], status: &[LiveStatus]) -> Vec<Row>
     let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for s in configured {
         let row = Row {
+            editable: s.source.as_deref() != Some("claude-json"),
             server: s.clone(),
             status: None,
         };
@@ -392,13 +612,13 @@ pub fn merge(configured: &[ConfiguredServer], status: &[LiveStatus]) -> Vec<Row>
                 };
                 index.insert(st.name.clone(), rows.len());
                 rows.push(Row {
-                    server: ConfiguredServer {
+                    server: ConfiguredServer::new(
                         scope,
-                        name: st.name.clone(),
-                        config: serde_json::json!({"command": ""}),
-                        warnings: Vec::new(),
-                    },
+                        st.name.clone(),
+                        serde_json::json!({"command": ""}),
+                    ),
                     status: Some(st.clone()),
+                    editable: false,
                 });
             }
         }

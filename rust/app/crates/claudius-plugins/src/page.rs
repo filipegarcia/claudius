@@ -98,10 +98,40 @@ pub enum After {
         form: u64,
     },
     /// An add that answered ok: `setName("")` and `setRef("")`
-    /// (page.tsx:1148-1149), when that section is still the mounted one.
+    /// (page.tsx:1313-1314), when that section is still the mounted one.
     MarketAdded {
         mount: u64,
     },
+    /// A marketplace removal's follow-up refresh finished (CC 2.1.330):
+    /// clears the in-flight double-click guard (`.finally(() => setRemoving(...))`).
+    MarketRemoved {
+        target: Target,
+        mount: u64,
+    },
+}
+
+/// What a marketplace Remove `confirm()` will execute when confirmed (CC 2.1.330).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PendingRemove {
+    Extra {
+        name: String,
+        mount: u64,
+    },
+    Policy {
+        list: Policy,
+        index: usize,
+        expected: SourceView,
+        mount: u64,
+    },
+}
+
+/// The open `confirm()` before removing a marketplace or policy entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MarketConfirm {
+    pub message: String,
+    pub scope: Scope,
+    pub cwd: String,
+    pub action: PendingRemove,
 }
 
 /// The Marketplaces section's own state (`ExtraList`'s and the two
@@ -124,6 +154,12 @@ pub struct Markets {
     pub strict_error: Option<String>,
     /// The blocked list's error.
     pub blocked_error: Option<String>,
+    /// CC 2.1.330 — the extra marketplace whose Remove is in flight.
+    pub removing_extra: Option<String>,
+    /// CC 2.1.330 — a Remove in flight on the allowed policy list.
+    pub removing_strict: bool,
+    /// CC 2.1.330 — a Remove in flight on the blocked policy list.
+    pub removing_blocked: bool,
 }
 
 /// One mounted `PluginOptionsForm`: an open row's.
@@ -246,11 +282,17 @@ pub struct PluginsPage {
     toggle_error_parse: Option<String>,
     // usePlugins' state.
     pub scopes: Vec<ScopeView>,
+    /// CC 2.1.335 — plugin id → true/false decided by managed settings.
+    pub managed_plugins: BTreeMap<String, bool>,
     pub installed: Vec<InstalledPlugin>,
+    /// CC 2.1.349 — `installed` came from a live session's reload.
+    pub installed_live: bool,
     pub installed_error: Option<String>,
     pub plugin_errors: Vec<PluginLoadError>,
     pub available: Vec<AvailablePlugin>,
     pub available_loading: bool,
+    /// CC 2.1.331 — why the Discover list failed to load, if it did.
+    pub available_error: Option<String>,
     pub loading: bool,
     pub error: Option<String>,
     // InstallSection's.
@@ -271,9 +313,11 @@ pub struct PluginsPage {
     forms: BTreeMap<String, Form>,
     next_form: u64,
     /// The Marketplaces section (`None` while the active scope isn't
-    /// listed: page.tsx:265).
+    /// listed: page.tsx:297).
     markets: Option<Markets>,
     next_market: u64,
+    /// CC 2.1.330 — open confirmation dialog before removing a marketplace.
+    pub confirm: Option<MarketConfirm>,
 }
 
 impl PluginsPage {
@@ -288,11 +332,14 @@ impl PluginsPage {
             toggle_error: None,
             toggle_error_parse: None,
             scopes: Vec::new(),
+            managed_plugins: BTreeMap::new(),
             installed: Vec::new(),
+            installed_live: false,
             installed_error: None,
             plugin_errors: Vec::new(),
             available: Vec::new(),
             available_loading: true,
+            available_error: None,
             loading: true,
             error: None,
             draft: String::new(),
@@ -308,6 +355,7 @@ impl PluginsPage {
             next_form: 0,
             markets: None,
             next_market: 0,
+            confirm: None,
         };
         let mut outs = vec![Out::Sessions {
             ticket: page.lookup,
@@ -430,10 +478,27 @@ impl PluginsPage {
                     m.reference.clear();
                 }
             }
+            After::MarketRemoved { target, mount } => {
+                self.clear_removing(target, mount);
+            }
         }
         self.reconcile_toggle_error();
         self.reconcile_markets();
         Vec::new()
+    }
+
+    /// Clears the in-flight Remove guard for `target` on `mount`.
+    fn clear_removing(&mut self, target: Target, mount: u64) {
+        if let Some(m) = self.markets.as_mut()
+            && m.mount == mount
+        {
+            match target {
+                Target::RemoveExtra => m.removing_extra = None,
+                Target::Policy(Policy::Strict) => m.removing_strict = false,
+                Target::Policy(Policy::Blocked) => m.removing_blocked = false,
+                Target::Add => {}
+            }
+        }
     }
 
     /// A list read of this root landed: its data, or its error.
@@ -441,7 +506,9 @@ impl PluginsPage {
         match reply {
             Ok(l) => {
                 self.scopes = l.scopes;
+                self.managed_plugins = l.managed_plugins;
                 self.installed = l.installed;
+                self.installed_live = l.installed_live;
                 self.installed_error = l.installed_error;
                 self.plugin_errors = l.plugin_errors;
                 // A row that left the list unmounts (page.tsx:244-246),
@@ -474,19 +541,42 @@ impl PluginsPage {
         vec![Out::Available]
     }
 
-    /// The catalog answered: its plugins, or `[]` on any error
-    /// (usePlugins.ts:84-91).
+    /// The catalog answered (usePlugins.ts:91-112, CC 2.1.331): its plugins
+    /// with `available_error` cleared, or `[]` keeping the error reason.
     pub fn available_settled(&mut self, reply: Result<Vec<AvailablePlugin>, String>) -> Vec<Out> {
-        self.available = reply.unwrap_or_default();
+        match reply {
+            Ok(plugins) => {
+                self.available = plugins;
+                self.available_error = None;
+            }
+            Err(e) => {
+                self.available.clear();
+                self.available_error = Some(e);
+            }
+        }
         self.available_loading = false;
         Vec::new()
     }
 
     // ---- what the page shows ------------------------------------------------------
 
-    /// `merged` (page.tsx:90).
+    /// `merged` (page.tsx:100-130).
     pub fn rows(&self) -> Vec<Row> {
-        types::merged(&self.installed, &self.scopes)
+        types::merged_with_managed(&self.installed, &self.scopes, &self.managed_plugins)
+    }
+
+    /// CC 2.1.335 — the org's managed-settings decision for `id`, if any.
+    pub fn org_decision(&self, id: &str) -> Option<bool> {
+        self.managed_plugins.get(id).copied()
+    }
+
+    /// CC 2.1.335 — derived row state given file scopes and org decision.
+    pub fn row_state(&self, row: &Row) -> types::PluginRowState {
+        types::plugin_row_state(
+            self.enabled_here(&row.id),
+            &row.enabled_in,
+            self.org_decision(&row.id),
+        )
     }
 
     /// The scope the tabs show (page.tsx:116).
@@ -570,28 +660,45 @@ impl PluginsPage {
         types::filter_available(&self.available, &self.query, self.category.as_deref())
     }
 
-    /// The catalog's count line (page.tsx:505).
+    /// The catalog's count line (page.tsx:540, CC 2.1.331).
     pub fn catalog_count(&self) -> String {
         if self.available_loading {
             "loading\u{2026}".into()
+        } else if self.available_error.is_some() {
+            "couldn't load".into()
         } else {
             format!("{} of {}", self.filtered().len(), self.available.len())
         }
     }
 
-    /// Whether a catalog entry is in the installed list (page.tsx:566).
-    pub fn is_installed_ref(&self, r: &str) -> bool {
-        types::installed_refs(&self.rows()).iter().any(|i| i == r)
+    /// CC 2.1.349 — refs the Available list treats as installed (hides Install).
+    pub fn installed_refs(&self) -> BTreeSet<String> {
+        types::installed_plugin_refs(
+            self.installed_live,
+            &self.installed,
+            &self.scopes,
+            &self.managed_plugins,
+            &self.plugin_errors,
+        )
     }
 
-    /// "enabled here" for a row (page.tsx:249).
+    /// Whether a catalog entry is treated as installed (page.tsx:619).
+    pub fn is_installed_ref(&self, r: &str) -> bool {
+        self.installed_refs().contains(r)
+    }
+
+    /// "enabled here" for a row (page.tsx:278).
     pub fn enabled_here(&self, id: &str) -> bool {
         self.active()
             .is_some_and(|s| s.state_of(id) == types::EnabledState::On)
     }
 
-    /// The version-list note of a row (page.tsx:806).
+    /// The version-list note of a row (page.tsx:867): never shown when the
+    /// org decides this plugin.
     pub fn version_note(&self, row: &Row) -> Option<types::VersionListNote> {
+        if !self.row_state(row).allow_version_note {
+            return None;
+        }
         types::version_list_note(&row.version_list_in, &row.enabled_in, self.scope)
     }
 
@@ -706,21 +813,35 @@ impl PluginsPage {
         }
     }
 
-    /// A number or text option's field lost focus with `text` in it
-    /// (page.tsx:1002, :1014): sent whether or not it changed.
+    /// A number, array or text option's field lost focus with `text` in it
+    /// (page.tsx:1115-1166, CC 2.1.334): skips the write when the text
+    /// matches the current value so untouched fields (including list options)
+    /// are preserved without writing.
     pub fn blur_option(&mut self, id: &str, name: &str, text: &str) -> Vec<Out> {
         match self.option(id, name) {
-            Some((_, Control::Number { .. })) => {
+            Some((_, Control::Number { text: current })) => {
+                if text == current {
+                    return Vec::new();
+                }
                 self.send_option(id, name, options::number_value(text))
             }
-            Some((_, Control::Text { .. })) => {
+            Some((_, Control::Array { text: current })) => {
+                if text == current {
+                    return Vec::new();
+                }
+                self.send_option(id, name, options::parse_array_option_input(text))
+            }
+            Some((_, Control::Text { text: current })) => {
+                if text == current {
+                    return Vec::new();
+                }
                 self.send_option(id, name, options::text_value(text))
             }
             _ => Vec::new(),
         }
     }
 
-    /// An option edit answered (usePlugins.ts:175-180, page.tsx:929-930):
+    /// An option edit answered (usePlugins.ts:203-208, page.tsx:1042-1043):
     /// ok re-reads, then clears the form's error; a refusal is the form's
     /// error, when the form that sent it is still mounted.
     pub fn option_settled(&mut self, plugin_id: &str, form: u64, reply: Reply) -> Vec<Out> {
@@ -736,7 +857,7 @@ impl PluginsPage {
                     },
                 )
             }
-            Reply::Failed(e) => {
+            Reply::Failed(e) | Reply::Conflict(e) => {
                 if let Some(f) = self.forms.get_mut(plugin_id)
                     && f.key == form
                 {
@@ -762,7 +883,10 @@ impl PluginsPage {
                     ..Markets::default()
                 });
             }
-            (false, true) => self.markets = None,
+            (false, true) => {
+                self.markets = None;
+                self.confirm = None;
+            }
             _ => {}
         }
     }
@@ -888,48 +1012,168 @@ impl PluginsPage {
         self.send_market(op, mount)
     }
 
-    /// An extra row's Remove (page.tsx:1169-1176): the error cleared,
-    /// `remove-extra` by the row's name.
-    pub fn remove_extra_marketplace(&mut self, name: &str) -> Vec<Out> {
-        let Some(m) = self.markets.as_mut() else {
-            return Vec::new();
-        };
-        m.error = None;
-        let mount = m.mount;
-        self.send_market(
-            Op::RemoveExtra {
-                name: name.to_owned(),
-            },
-            mount,
-        )
+    /// Whether an extra marketplace removal is currently in flight (CC 2.1.330).
+    pub fn is_removing_extra(&self) -> bool {
+        self.markets
+            .as_ref()
+            .is_some_and(|m| m.removing_extra.is_some())
     }
 
-    /// A policy row's Remove (page.tsx:1289-1294): that list's error
-    /// cleared, `remove-policy` by the row's index.
-    pub fn remove_policy_marketplace(&mut self, list: Policy, index: usize) -> Vec<Out> {
-        let Some(m) = self.markets.as_mut() else {
+    /// Whether a policy removal is currently in flight for `list` (CC 2.1.330).
+    pub fn is_removing_policy(&self, list: Policy) -> bool {
+        self.markets.as_ref().is_some_and(|m| match list {
+            Policy::Strict => m.removing_strict,
+            Policy::Blocked => m.removing_blocked,
+        })
+    }
+
+    /// An extra row's Remove (page.tsx:1334-1349, CC 2.1.330): asks `confirm()`
+    /// first, and ignores clicks while a removal is in flight.
+    pub fn remove_extra_marketplace(&mut self, name: &str) -> Vec<Out> {
+        let Some(m) = self.markets.as_ref() else {
             return Vec::new();
         };
-        match list {
-            Policy::Strict => m.strict_error = None,
-            Policy::Blocked => m.blocked_error = None,
+        if m.removing_extra.is_some() {
+            return Vec::new();
         }
         let mount = m.mount;
-        self.send_market(Op::RemovePolicy { list, index }, mount)
+        let label = self
+            .extra_marketplaces()
+            .into_iter()
+            .find(|e| e.name == name)
+            .map(|e| e.source.label)
+            .unwrap_or_default();
+        self.confirm = Some(MarketConfirm {
+            message: marketplaces::confirm_remove_extra(name, &label),
+            scope: self.scope,
+            cwd: self.cwd.clone(),
+            action: PendingRemove::Extra {
+                name: name.to_owned(),
+                mount,
+            },
+        });
+        Vec::new()
     }
 
-    /// A marketplace change answered (usePlugins.ts:135-140): ok re-reads
-    /// (and an add then clears its fields); a refusal is the error of the
-    /// component that sent it, when it is still the mounted one.
+    /// A policy row's Remove (page.tsx:1471-1482, CC 2.1.330): asks `confirm()`
+    /// first, snapshots the redacted entry for `expected`, and ignores clicks
+    /// while a removal on that list is in flight.
+    pub fn remove_policy_marketplace(&mut self, list: Policy, index: usize) -> Vec<Out> {
+        let Some(m) = self.markets.as_ref() else {
+            return Vec::new();
+        };
+        if match list {
+            Policy::Strict => m.removing_strict,
+            Policy::Blocked => m.removing_blocked,
+        } {
+            return Vec::new();
+        }
+        let mount = m.mount;
+        let Some(entry) = self.policy_marketplaces(list).into_iter().nth(index) else {
+            return Vec::new();
+        };
+        self.confirm = Some(MarketConfirm {
+            message: marketplaces::confirm_remove_policy(list, &entry),
+            scope: self.scope,
+            cwd: self.cwd.clone(),
+            action: PendingRemove::Policy {
+                list,
+                index,
+                expected: entry,
+                mount,
+            },
+        });
+        Vec::new()
+    }
+
+    /// The marketplace Remove `confirm()`'s answer (CC 2.1.330).
+    pub fn answer_remove(&mut self, ok: bool) -> Vec<Out> {
+        let Some(c) = self.confirm.take() else {
+            return Vec::new();
+        };
+        if !ok {
+            return Vec::new();
+        }
+        let Some(m) = self.markets.as_mut() else {
+            return Vec::new();
+        };
+        match c.action {
+            PendingRemove::Extra { name, mount } => {
+                if m.mount != mount || m.removing_extra.is_some() {
+                    return Vec::new();
+                }
+                m.error = None;
+                m.removing_extra = Some(name.clone());
+                vec![Out::Marketplace {
+                    scope: c.scope,
+                    cwd: c.cwd,
+                    op: Op::RemoveExtra { name },
+                    mount,
+                }]
+            }
+            PendingRemove::Policy {
+                list,
+                index,
+                expected,
+                mount,
+            } => {
+                if m.mount != mount {
+                    return Vec::new();
+                }
+                let busy = match list {
+                    Policy::Strict => &mut m.removing_strict,
+                    Policy::Blocked => &mut m.removing_blocked,
+                };
+                if *busy {
+                    return Vec::new();
+                }
+                *busy = true;
+                match list {
+                    Policy::Strict => m.strict_error = None,
+                    Policy::Blocked => m.blocked_error = None,
+                }
+                vec![Out::Marketplace {
+                    scope: c.scope,
+                    cwd: c.cwd,
+                    op: Op::RemovePolicy {
+                        list,
+                        index,
+                        expected,
+                    },
+                    mount,
+                }]
+            }
+        }
+    }
+
+    /// A marketplace change answered (usePlugins.ts:154-163, CC 2.1.330):
+    /// ok re-reads (clearing add fields or the remove guard once settled);
+    /// 409 Conflict shows the error AND reloads the list (clearing the guard
+    /// once settled); other refusals show the error and clear the guard now.
     pub fn marketplace_settled(&mut self, target: Target, mount: u64, reply: Reply) -> Vec<Out> {
         match reply {
             Reply::Ok => {
                 let (cwd, sid) = (self.cwd.clone(), self.session_id.clone());
                 let after = match target {
                     Target::Add => After::MarketAdded { mount },
-                    Target::RemoveExtra | Target::Policy(_) => After::Nothing,
+                    Target::RemoveExtra | Target::Policy(_) => {
+                        After::MarketRemoved { target, mount }
+                    }
                 };
                 self.refresh_with(cwd, sid, after)
+            }
+            Reply::Conflict(e) => {
+                if let Some(m) = self.markets.as_mut()
+                    && m.mount == mount
+                {
+                    match target {
+                        Target::Add | Target::RemoveExtra => m.error = Some(e),
+                        Target::Policy(Policy::Strict) => m.strict_error = Some(e),
+                        Target::Policy(Policy::Blocked) => m.blocked_error = Some(e),
+                    }
+                }
+                let (cwd, sid) = (self.cwd.clone(), self.session_id.clone());
+                self.refresh_with(cwd, sid, After::MarketRemoved { target, mount })
             }
             Reply::Failed(e) => {
                 if let Some(m) = self.markets.as_mut()
@@ -941,9 +1185,13 @@ impl PluginsPage {
                         Target::Policy(Policy::Blocked) => m.blocked_error = Some(e),
                     }
                 }
+                self.clear_removing(target, mount);
                 Vec::new()
             }
-            Reply::Rejected(_) => Vec::new(),
+            Reply::Rejected(_) => {
+                self.clear_removing(target, mount);
+                Vec::new()
+            }
         }
     }
 
@@ -978,9 +1226,12 @@ impl PluginsPage {
         }
     }
 
-    /// A row's "enabled here" box (page.tsx:850): the other state, in the
-    /// active scope.
+    /// A row's "enabled here" box (page.tsx:948): the other state, in the
+    /// active scope. Locked (no-op) when managed settings decide this plugin.
     pub fn toggle(&mut self, id: &str) -> Vec<Out> {
+        if self.org_decision(id).is_some() {
+            return Vec::new();
+        }
         let enabled = !self.enabled_here(id);
         vec![Out::Toggle {
             scope: self.scope,
@@ -990,14 +1241,14 @@ impl PluginsPage {
         }]
     }
 
-    /// A toggle answered (page.tsx:253-254, usePlugins.ts:112-118).
+    /// A toggle answered (page.tsx:285-286, usePlugins.ts:133-138).
     pub fn toggle_settled(&mut self, reply: Reply) -> Vec<Out> {
         match reply {
             Reply::Ok => {
                 let (cwd, sid) = (self.cwd.clone(), self.session_id.clone());
                 self.refresh_with(cwd, sid, After::Toggled)
             }
-            Reply::Failed(e) => {
+            Reply::Failed(e) | Reply::Conflict(e) => {
                 self.toggle_error = Some(e);
                 Vec::new()
             }
@@ -1125,7 +1376,7 @@ impl PluginsPage {
                         self.draft.clear();
                         self.marketplace_source.clear();
                     }
-                    Reply::Failed(e) => {
+                    Reply::Failed(e) | Reply::Conflict(e) => {
                         self.status = Some(Status { ok: false, msg: e });
                     }
                     Reply::Rejected(_) => {}

@@ -20,7 +20,7 @@ use claudius_mcp::fixture::{
 };
 use claudius_mcp::form::Transport;
 use claudius_mcp::page::McpPage;
-use claudius_mcp::types::{ConfiguredServer, Scope};
+use claudius_mcp::types::{ConfiguredServer, McpConfigFileError, Scope};
 use claudius_mcp::view::{Field, FormSelect, McpEvent, McpScreen};
 use gpui::{
     AppContext as _, Entity, Modifiers, TestAppContext, TestDispatcher, VisualTestContext,
@@ -158,7 +158,8 @@ fn mounting_reads_the_sessions_then_the_list_with_the_session() {
     assert!(!ui.drawn("mcp-loading"));
     assert!(!ui.drawn("mcp-no-session"));
     assert!(!ui.drawn("mcp-empty"));
-    // Every row, its status badge; the live-only SDK server too.
+    // Every row, its status badge; configured servers have Remove, while the
+    // live-only SDK server shows a management hint instead of a dead Remove.
     for name in [
         "claudius_goal",
         "docs",
@@ -170,7 +171,12 @@ fn mounting_reads_the_sessions_then_the_list_with_the_session() {
     ] {
         assert!(ui.drawn(&format!("mcp-row-{name}")), "{name}");
         assert!(ui.drawn(&format!("mcp-status-badge-{name}")), "{name}");
-        assert!(ui.drawn(&format!("mcp-remove-{name}")), "{name}");
+        if name == "claudius_goal" {
+            assert!(!ui.drawn("mcp-remove-claudius_goal"));
+            assert!(ui.drawn("mcp-remove-hint-claudius_goal"));
+        } else {
+            assert!(ui.drawn(&format!("mcp-remove-{name}")), "{name}");
+        }
     }
     // The source badges (SDK 0.3.274), the reconnect / toggle buttons:
     // a disabled server has no Reconnect.
@@ -455,8 +461,8 @@ fn a_failed_save_keeps_the_form_with_save_enabled() {
     ui.click("mcp-form-save");
     assert!(ui.drawn("mcp-form"));
     assert!(!ui.page(|p| p.form.submitting));
-    // The TS shows no error, and doesn't re-read.
-    assert!(!ui.drawn("mcp-form-error"));
+    // CC 2.1.327 — a failed save shows the error in the form, and doesn't re-read.
+    assert!(ui.drawn("mcp-form-error"));
     assert_eq!(ui.lists(), lists);
     // What was typed stays; Save works again.
     let texts = ui.cx.read(|cx| ui.screen.read(cx).texts(cx));
@@ -508,19 +514,14 @@ fn remove_asks_first_then_deletes() {
     );
     assert!(matches!(calls[1], Call::List { .. }));
     assert!(!ui.data.servers().iter().any(|s| s.name == "linear"));
-    // A live-only row's scope is the CLI's: the route refuses it, nothing
-    // changes and nothing is read again.
-    ui.data.clear_calls();
-    ui.click("mcp-remove-claudius_goal");
+    // A live-only row has no Remove button, only a management hint (CC 2.1.330).
+    assert!(!ui.drawn("mcp-remove-claudius_goal"));
+    assert!(ui.drawn("mcp-remove-hint-claudius_goal"));
+    // A failed remove shows the error on that row.
+    ui.data.set_remove_error(Some("file is read-only"));
+    ui.click("mcp-remove-github");
     ui.click("mcp-confirm-ok");
-    assert_eq!(
-        ui.data.calls(),
-        [Call::Remove {
-            scope: "dynamic".into(),
-            cwd: DEMO_CWD.into(),
-            name: "claudius_goal".into()
-        }]
-    );
+    assert!(ui.drawn("mcp-remove-error-github"));
 }
 
 #[test]
@@ -538,11 +539,17 @@ fn reconnect_refreshes_800ms_later() {
     assert_eq!(ui.lists(), lists);
     ui.advance(1);
     assert_eq!(ui.lists(), lists + 1);
-    // A refused reconnect doesn't refresh.
-    ui.data.set_reconnect_ok(false);
+    // After refresh, docs is still failed so its row stays open with cause.
+    assert!(ui.drawn("mcp-details-docs"));
+    // A refused reconnect also refreshes 800ms later and shows the call error.
+    ui.click("mcp-row-docs");
+    assert!(!ui.drawn("mcp-details-docs"));
+    ui.data.set_reconnect_error(Some("spawn npx ENOENT"));
     ui.click("mcp-reconnect-docs");
-    ui.advance(2000);
-    assert_eq!(ui.lists(), lists + 1);
+    assert!(ui.drawn("mcp-details-docs"));
+    assert!(ui.drawn("mcp-reconnect-error-docs"));
+    ui.advance(800);
+    assert_eq!(ui.lists(), lists + 2);
 }
 
 #[test]
@@ -695,12 +702,7 @@ fn leaving_the_route_unmounts_and_drops_late_answers() {
 fn a_configured_server_list_with_duplicates_shows_one_row_per_name() {
     let mut app = app();
     let data = FixtureMcpData::empty();
-    let s = |scope: &str| ConfiguredServer {
-        scope: scope.into(),
-        name: "same".into(),
-        config: json!({"command": scope}),
-        warnings: vec![],
-    };
+    let s = |scope: &str| ConfiguredServer::new(scope, "same", json!({"command": scope}));
     data.set_servers(vec![s("user"), s("project")]);
     let mut ui = open(&mut app, data);
     assert!(ui.drawn("mcp-row-same"));
@@ -1145,4 +1147,136 @@ fn a_sessions_reply_for_a_root_the_page_left_is_dropped() {
     });
     assert!(!ui.drawn("mcp-no-session"));
     assert!(ui.drawn("mcp-status-badge-github"));
+}
+
+// ---- U50b parity view tests -------------------------------------------------
+
+#[test]
+fn add_form_displays_backend_error_on_refused_flat_mcp_json() {
+    let mut app = app();
+    let data = FixtureMcpData::empty();
+    data.set_upsert_error(Some(
+        ".mcp.json lists servers at the top level; wrap them in {\"mcpServers\": {...}}",
+    ));
+    let mut ui = open(&mut app, data);
+    ui.click("mcp-add");
+    ui.fill(Field::Name, "my-srv");
+    ui.fill(Field::Command, "npx");
+    ui.click("mcp-form-save");
+    assert!(ui.drawn("mcp-form"));
+    assert!(ui.drawn("mcp-form-error"));
+    assert_eq!(
+        ui.page(|p| p.form.error.clone()).as_deref(),
+        Some(".mcp.json lists servers at the top level; wrap them in {\"mcpServers\": {...}}")
+    );
+}
+
+#[test]
+fn config_file_errors_and_broken_entry_badges_hide_not_loaded_hint() {
+    let mut app = app();
+    let data = FixtureMcpData::empty();
+    data.set_sessions(json!([{"id": DEMO_SESSION, "cwd": DEMO_CWD}]));
+    data.set_config_file_errors(vec![McpConfigFileError {
+        display_path: ".mcp.json".into(),
+        reason: "Unexpected token }".into(),
+    }]);
+    let mut broken = ConfiguredServer::new("user", "broken", json!({"url": "https://x"}));
+    broken.config_errors = vec!["missing type".into()];
+    data.set_servers(vec![broken]);
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("mcp-config-file-error"));
+    assert!(ui.drawn("mcp-config-error-badge-broken"));
+    assert!(ui.drawn("mcp-config-error-hint-broken"));
+    // d6a76b0e: a row with a config error does NOT also show "start a new chat".
+    assert!(!ui.drawn("mcp-not-loaded-hint-broken"));
+}
+
+#[test]
+fn non_editable_servers_show_management_hints_and_navigate_links() {
+    let mut app = app();
+    let data = FixtureMcpData::empty();
+    data.set_sessions(json!([{"id": DEMO_SESSION, "cwd": DEMO_CWD}]));
+    let mut cli = ConfiguredServer::new("user", "cli_srv", json!({"command": "npx"}));
+    cli.source = Some("claude-json".into());
+    data.set_servers(vec![cli]);
+    data.set_status(vec![
+        json!({"name": "claude.ai Linear", "status": "connected", "scope": "claudeai"}),
+        json!({"name": "plugin:demo:srv", "status": "connected", "scope": "user"}),
+    ]);
+    let mut ui = open(&mut app, data);
+    assert!(!ui.drawn("mcp-remove-cli_srv"));
+    assert!(ui.drawn("mcp-remove-hint-cli_srv"));
+    assert!(!ui.drawn("mcp-remove-claude.ai Linear"));
+    assert!(ui.drawn("mcp-remove-hint-claude.ai Linear"));
+    assert!(!ui.drawn("mcp-remove-plugin:demo:srv"));
+    assert!(ui.drawn("mcp-remove-hint-plugin:demo:srv"));
+
+    ui.click("mcp-remove-hint-claude.ai Linear");
+    ui.click("mcp-remove-hint-plugin:demo:srv");
+    assert_eq!(
+        *ui.events.lock().unwrap(),
+        [
+            McpEvent::Navigate("https://claude.ai/customize/connectors".into()),
+            McpEvent::Navigate("/plugins".into()),
+        ]
+    );
+}
+
+#[test]
+fn reconnect_all_opens_failed_and_needs_auth_rows_with_causes() {
+    let mut app = app();
+    let data = FixtureMcpData::demo();
+    data.set_reconnect_error_for("docs", Some("spawn npx ENOENT"));
+    let mut ui = open(&mut app, data);
+    assert!(!ui.drawn("mcp-details-docs"));
+    assert!(!ui.drawn("mcp-details-linear"));
+
+    ui.click("mcp-reconnect-all");
+    // docs had a reconnect call error -> opens immediately with error.
+    assert!(ui.drawn("mcp-details-docs"));
+    assert!(ui.drawn("mcp-reconnect-error-docs"));
+    // linear had no call error yet -> stays closed until refresh arrives.
+    assert!(!ui.drawn("mcp-details-linear"));
+
+    ui.advance(800);
+    // After refresh, linear still has status needs-auth -> opens with still-failing notice.
+    assert!(ui.drawn("mcp-details-linear"));
+    assert!(ui.drawn("mcp-reconnect-still-failing-linear"));
+
+    // Collapsing linear dismisses its reconnect cause.
+    ui.click("mcp-row-linear");
+    assert!(!ui.drawn("mcp-details-linear"));
+}
+
+#[test]
+fn pending_approval_and_rejected_project_servers_show_hints_and_settings_links() {
+    let mut app = app();
+    let data = FixtureMcpData::empty();
+    data.set_sessions(json!([{"id": DEMO_SESSION, "cwd": DEMO_CWD}]));
+    let mut rejected = ConfiguredServer::new("project", "rej", json!({"command": "npx"}));
+    rejected.rejected = true;
+    let mut pending = ConfiguredServer::new("project", "pend", json!({"command": "npx"}));
+    pending.pending_approval = true;
+    let plain = ConfiguredServer::new("project", "plain", json!({"command": "npx"}));
+    data.set_servers(vec![rejected, pending, plain]);
+    let mut ui = open(&mut app, data);
+
+    assert!(ui.drawn("mcp-rejected-hint-rej"));
+    assert!(!ui.drawn("mcp-not-loaded-hint-rej"));
+    assert!(ui.drawn("mcp-not-loaded-hint-pend"));
+    assert!(ui.drawn("mcp-pending-hint-pend"));
+    assert!(ui.drawn("mcp-not-loaded-hint-plain"));
+    assert!(!ui.drawn("mcp-pending-hint-plain"));
+
+    ui.click("mcp-rejected-settings-rej");
+    ui.click("mcp-pending-settings-pend");
+    ui.click("mcp-not-loaded-settings-plain");
+    assert_eq!(
+        *ui.events.lock().unwrap(),
+        [
+            McpEvent::Navigate("/settings#mcp".into()),
+            McpEvent::Navigate("/settings#mcp".into()),
+            McpEvent::Navigate("/settings#mcp".into()),
+        ]
+    );
 }

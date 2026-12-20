@@ -175,7 +175,8 @@ fn nav_and_history_shortcuts() {
             W1,
             WorkspacePage::Files {
                 root: None,
-                path: None
+                path: None,
+                line: None,
             }
         )
     );

@@ -1,8 +1,10 @@
 //! One session's page (`app/[workspaceId]/sessions/[id]/page.tsx`) without
 //! GPUI: its metadata and transcript (`info` + `transcript`, as one
 //! `Promise.all`), the header's title and rename box, and its actions
-//! (resume, fork, rewind, export, raw, delete) with their errors.
+//! (resume, fork, rewind, copy conversation, export, raw, delete) with their
+//! errors.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -14,6 +16,48 @@ use super::list::resume_href;
 use super::search::{self, js_trim};
 use super::transcript::{self, Row};
 use crate::route::encode_uri_component;
+
+/// How long "Copied" / "Couldn't copy" shows before resetting to "Copy"
+/// (`app/[workspaceId]/sessions/[id]/page.tsx`: house-style 1500 ms timer).
+pub const COPY_RESET_MS: u64 = 1500;
+
+/// Default tooltip for the "Copy" button.
+pub const COPY_TOOLTIP: &str =
+    "Copy the whole conversation as plain text (the same text Export downloads)";
+
+/// Fallback failure explanation when no specific error message is available.
+pub const COPY_FAILED_FALLBACK: &str = "Couldn't copy — the conversation couldn't be copied to the clipboard. Use Export to download it instead.";
+
+/// "Copy conversation" button state (`app/[workspaceId]/sessions/[id]/page.tsx`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CopyState {
+    #[default]
+    Idle,
+    Copying,
+    Copied,
+    Failed,
+}
+
+impl CopyState {
+    /// Button label shown on screen and announced via `aria-live="polite"`.
+    pub fn label(self) -> &'static str {
+        match self {
+            CopyState::Idle => "Copy",
+            CopyState::Copying => "Copying…",
+            CopyState::Copied => "Copied",
+            CopyState::Failed => "Couldn't copy",
+        }
+    }
+}
+
+fn format_copy_failure(why: &str) -> String {
+    let trimmed = why.trim();
+    if trimmed.is_empty() {
+        COPY_FAILED_FALLBACK.to_owned()
+    } else {
+        format!("Couldn't copy — {trimmed}. Use Export to download it instead.")
+    }
+}
 
 /// What an answer is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,6 +76,8 @@ pub enum DetailCall {
     },
     Delete,
     Export,
+    /// "Copy": fetches the same plain-text export to write to the clipboard.
+    Copy,
 }
 
 /// Work for the screen.
@@ -45,6 +91,12 @@ pub enum DetailEffect {
         filename: String,
         text: String,
     },
+    /// The export's text: write it to the clipboard, then report via
+    /// [`SessionDetail::copied`].
+    Copy(String),
+    /// Reset [`CopyState::Copied`] / [`CopyState::Failed`] back to
+    /// [`CopyState::Idle`] after [`COPY_RESET_MS`].
+    ScheduleCopyReset,
 }
 
 #[derive(Clone, Debug)]
@@ -67,6 +119,8 @@ pub struct SessionDetail {
     show_raw: bool,
     confirm_delete: bool,
     notice: Option<String>,
+    copy_state: CopyState,
+    copy_error: Option<String>,
     seq: u64,
     info_reply: Option<Result<Reply, String>>,
     transcript_reply: Option<Result<Reply, String>>,
@@ -91,6 +145,8 @@ impl SessionDetail {
             show_raw: false,
             confirm_delete: false,
             notice: None,
+            copy_state: CopyState::Idle,
+            copy_error: None,
             seq: 0,
             info_reply: None,
             transcript_reply: None,
@@ -129,6 +185,25 @@ impl SessionDetail {
 
     pub fn notice(&self) -> Option<&str> {
         self.notice.as_deref()
+    }
+
+    pub fn copy_state(&self) -> CopyState {
+        self.copy_state
+    }
+
+    /// Explanation of the last failed copy, while in [`CopyState::Failed`].
+    pub fn copy_error(&self) -> Option<&str> {
+        self.copy_error.as_deref()
+    }
+
+    /// Tooltip for the "Copy" button: describes what it copies, or explains why
+    /// the last attempt failed.
+    pub fn copy_tooltip(&self) -> Cow<'_, str> {
+        if self.copy_state == CopyState::Failed {
+            Cow::Borrowed(self.copy_error.as_deref().unwrap_or(COPY_FAILED_FALLBACK))
+        } else {
+            Cow::Borrowed(COPY_TOOLTIP)
+        }
     }
 
     pub fn renaming(&self) -> bool {
@@ -348,6 +423,48 @@ impl SessionDetail {
         )]
     }
 
+    /// "Copy": fetches the same plain-text transcript as Export and puts it on
+    /// the clipboard. Ignored while a copy is already in flight.
+    pub fn copy_conversation(&mut self) -> Vec<DetailEffect> {
+        if self.copy_state == CopyState::Copying {
+            return Vec::new();
+        }
+        self.copy_state = CopyState::Copying;
+        self.copy_error = None;
+        vec![DetailEffect::Send(
+            DetailCall::Copy,
+            SessionsRequest::Export {
+                id: self.id.clone(),
+                dir: self.dir.clone(),
+            },
+        )]
+    }
+
+    /// The clipboard write succeeded or failed; schedules the house-style
+    /// confirmation reset timer ([`COPY_RESET_MS`]).
+    pub fn copied(&mut self, result: Result<(), String>) -> Vec<DetailEffect> {
+        match result {
+            Ok(()) => {
+                self.copy_state = CopyState::Copied;
+                self.copy_error = None;
+            }
+            Err(why) => {
+                self.copy_state = CopyState::Failed;
+                self.copy_error = Some(format_copy_failure(&why));
+            }
+        }
+        vec![DetailEffect::ScheduleCopyReset]
+    }
+
+    /// Resets the "Copied" / "Couldn't copy" state back to "Copy" once the
+    /// confirmation timer fires.
+    pub fn copy_reset(&mut self) {
+        if self.copy_state != CopyState::Copying {
+            self.copy_state = CopyState::Idle;
+            self.copy_error = None;
+        }
+    }
+
     /// "Export".
     pub fn export(&mut self) -> Vec<DetailEffect> {
         self.notice = None;
@@ -465,6 +582,16 @@ impl SessionDetail {
                     };
                     self.error = Some(format!("Export failed: {why}"));
                     Vec::new()
+                }
+            },
+            DetailCall::Copy => match reply {
+                Ok(r) if r.ok() => vec![DetailEffect::Copy(r.body)],
+                other => {
+                    let why = match &other {
+                        Ok(r) if !r.body.is_empty() && r.parse().is_err() => r.body.clone(),
+                        _ => action_result(&other).err().unwrap_or_default(),
+                    };
+                    self.copied(Err(why))
                 }
             },
         }

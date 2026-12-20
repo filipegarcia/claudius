@@ -65,12 +65,12 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     };
     let state = shell.state();
     let route = state.route();
-    let (on_files, root, path) = match route {
+    let (on_files, root, path, line) = match route {
         Route::Workspace {
-            page: WorkspacePage::Files { root, path },
+            page: WorkspacePage::Files { root, path, line },
             ..
-        } => (true, root.clone(), path.clone()),
-        _ => (false, None, None),
+        } => (true, root.clone(), path.clone(), *line),
+        _ => (false, None, None, None),
     };
     let workspace = route.workspace().and_then(|id| {
         state
@@ -88,6 +88,7 @@ pub(crate) fn sync(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
         workspace,
         root,
         path,
+        line,
         last_open,
         theme: shell.theme,
     };

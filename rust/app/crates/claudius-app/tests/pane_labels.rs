@@ -750,6 +750,7 @@ fn every_named_region_the_shell_draws_is_boxed() {
             page(P::Files {
                 root: None,
                 path: None,
+                line: None,
             }),
             "files-main",
         ),

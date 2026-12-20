@@ -25,11 +25,23 @@ use serde_json::{Map, Value};
 
 use crate::types::{ClaudeMdRead, Listing, MemoryType, Resolved, RuleScope, Scope, ScopeFile};
 
+/// A file's contents and (for auto-memory, CC 2.1.347) its `modifiedMs` mtime.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileRead {
+    pub content: String,
+    /// Concurrency token from `GET /api/memory/auto?…&file=`; `None` for rules
+    /// or older servers that don't include `modifiedMs`.
+    pub modified_ms: Option<f64>,
+}
+
 /// A write's answer, as the page reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reply<T = ()> {
     /// `res.ok` (a create's: the reply's `name`, when a string).
     Ok(T),
+    /// `{ ok: false, status: 409, code: "stale", error }` (CC 2.1.347): the
+    /// file changed on disk since it was opened.
+    Stale(String),
     /// `{ ok: false, status, error }`: `err.error ?? "HTTP <status>"`.
     Failed { status: u16, error: String },
     /// The call threw (an uncaught fetch rejection, `null.error`, a bad
@@ -61,13 +73,15 @@ pub enum NewFile {
 }
 
 /// An update's body.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Patch {
-    /// EditMemoryForm's changed fields (page.tsx:635-638), in that order.
+    /// EditMemoryForm's changed fields (page.tsx:635-638), in that order, plus
+    /// the mtime token from `read` (CC 2.1.347).
     Memory {
         type_: Option<MemoryType>,
         description: Option<String>,
         body: Option<String>,
+        expected_modified_ms: Option<f64>,
     },
     /// EditRuleForm's body (page.tsx:987).
     Rule { body: String },
@@ -78,7 +92,7 @@ pub trait MemoryData: Send + Sync + 'static {
     fn claude_md(&self, cwd: &str) -> BoxFuture<'static, Result<ClaudeMdRead, String>>;
     fn save_claude_md(&self, scope: Scope, cwd: &str, content: &str) -> BoxFuture<'static, Reply>;
     fn list(&self, kind: Kind, cwd: &str) -> BoxFuture<'static, Result<Listing, String>>;
-    fn read(&self, kind: Kind, cwd: &str, name: &str) -> BoxFuture<'static, Option<String>>;
+    fn read(&self, kind: Kind, cwd: &str, name: &str) -> BoxFuture<'static, Option<FileRead>>;
     fn create(
         &self,
         kind: Kind,
@@ -234,6 +248,7 @@ pub mod request {
                 type_,
                 description,
                 body: text,
+                expected_modified_ms,
             } => {
                 if let Some(t) = type_ {
                     body.insert("type".into(), t.as_str().into());
@@ -243,6 +258,12 @@ pub mod request {
                 }
                 if let Some(b) = text {
                     body.insert("body".into(), b.as_str().into());
+                }
+                if let Some(ms) = expected_modified_ms
+                    && ms.is_finite()
+                    && let Some(n) = serde_json::Number::from_f64(*ms)
+                {
+                    body.insert("expectedModifiedMs".into(), Value::Number(n));
                 }
             }
             Patch::Rule { body: text } => {
@@ -298,23 +319,34 @@ pub fn read_list(res: &Response) -> Result<Listing, String> {
     Ok(Listing::from_json(&res_json(res)?))
 }
 
-/// `readFile`'s read (useAutoMemory.ts:52-54): `data.content`, `None`
-/// when not ok or when the body doesn't parse (the TS throws, the page's
+/// `readFile`'s read (useAutoMemory.ts:53-62): `{ content, modifiedMs }`,
+/// `None` when not ok or when the body doesn't parse (the TS throws, the page's
 /// `then` never runs).
-pub fn read_content(res: &Response) -> Option<String> {
+pub fn read_file(res: &Response) -> Option<FileRead> {
     if !res.ok() {
         return None;
     }
-    res_json(res)
-        .ok()?
-        .get("content")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
+    let v = res_json(res).ok()?;
+    let content = v.get("content").and_then(Value::as_str)?.to_owned();
+    let modified_ms = v
+        .get("modifiedMs")
+        .and_then(Value::as_f64)
+        .filter(|ms| ms.is_finite());
+    Some(FileRead {
+        content,
+        modified_ms,
+    })
 }
 
-/// A refused write (useAutoMemory.ts:75-77):
+/// `readFile`'s content only (legacy helper for tests).
+pub fn read_content(res: &Response) -> Option<String> {
+    read_file(res).map(|r| r.content)
+}
+
+/// A refused write (useAutoMemory.ts:75-77, :111-119):
 /// `(await res.json().catch(() => ({}))).error ?? "HTTP <status>"`; a
-/// `null` body throws reading `.error`.
+/// `null` body throws reading `.error`. `409` with `code: "stale"` maps to
+/// [`Reply::Stale`] (CC 2.1.347).
 pub fn read_failure<T>(res: &Response) -> Reply<T> {
     let status = res.status;
     let fallback = || format!("HTTP {status}");
@@ -322,13 +354,17 @@ pub fn read_failure<T>(res: &Response) -> Reply<T> {
         Ok(Value::Null) => {
             Reply::Rejected("Cannot read properties of null (reading 'error')".into())
         }
-        Ok(Value::Object(m)) => Reply::Failed {
-            status,
-            error: match m.get("error") {
+        Ok(Value::Object(m)) => {
+            let error = match m.get("error") {
                 None | Some(Value::Null) => fallback(),
                 e => js::to_string(e),
-            },
-        },
+            };
+            if status == 409 && m.get("code").and_then(Value::as_str) == Some("stale") {
+                Reply::Stale(error)
+            } else {
+                Reply::Failed { status, error }
+            }
+        }
         _ => Reply::Failed {
             status,
             error: fallback(),
@@ -423,9 +459,9 @@ impl MemoryData for TransportMemoryData {
         async move { read_list(&res.await?) }.boxed()
     }
 
-    fn read(&self, kind: Kind, cwd: &str, name: &str) -> BoxFuture<'static, Option<String>> {
+    fn read(&self, kind: Kind, cwd: &str, name: &str) -> BoxFuture<'static, Option<FileRead>> {
         let res = self.send(request::read(kind, cwd, name));
-        async move { read_content(&res.await.ok()?) }.boxed()
+        async move { read_file(&res.await.ok()?) }.boxed()
     }
 
     fn create(

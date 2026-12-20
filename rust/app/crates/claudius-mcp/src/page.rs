@@ -22,12 +22,14 @@
 //!   useMcp.ts:58-91), with the session it has until the lookup finds
 //!   another, the read in flight dropped (its abort).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
 use crate::form::{AddForm, Texts, Transport};
-use crate::types::{self, LiveStatus, McpList, Row, Scope};
+use crate::types::{
+    self, LiveStatus, McpConfigFileError, McpList, ReconnectAttempt, ReconnectOutcome, Row, Scope,
+};
 
 /// What the page asks its host to do.
 #[derive(Clone, Debug, PartialEq)]
@@ -96,7 +98,16 @@ pub struct McpPage {
     session_id: Option<String>,
     sessions_generation: u64,
     list_generation: u64,
+    /// The `sessionId` sent with `list_generation`.
+    list_session: Option<String>,
+    /// Which session `status` was actually read from (CC 2.1.327).
+    status_session_id: Option<String>,
+    /// Bumped on every successful list read so `reconnect_outcome` can tell a
+    /// refreshed status apart from the one seen when Reconnect was pressed.
+    status_generation: u64,
     pub configured: Vec<types::ConfiguredServer>,
+    /// Unparseable MCP config files (CC 2.1.349).
+    pub config_file_errors: Vec<McpConfigFileError>,
     pub status: Vec<LiveStatus>,
     pub status_error: Option<String>,
     /// `useState(true)`.
@@ -112,6 +123,10 @@ pub struct McpPage {
     open: HashSet<String>,
     /// The rows whose "Raw config" `<details>` is open.
     raw_open: HashSet<String>,
+    /// The last failed Remove per server, shown on its row (CC 2.1.330).
+    remove_errors: HashMap<String, String>,
+    /// Pending / settled Reconnect attempts per server (CC 2.1.330).
+    reconnects: HashMap<String, ReconnectAttempt>,
     pub confirm: Option<Confirm>,
 }
 
@@ -124,7 +139,11 @@ impl McpPage {
             session_id: None,
             sessions_generation: 1,
             list_generation: 1,
+            list_session: None,
+            status_session_id: None,
+            status_generation: 0,
             configured: Vec::new(),
+            config_file_errors: Vec::new(),
             status: Vec::new(),
             status_error: None,
             loading: true,
@@ -135,6 +154,8 @@ impl McpPage {
             reconnecting_all: false,
             open: HashSet::new(),
             raw_open: HashSet::new(),
+            remove_errors: HashMap::new(),
+            reconnects: HashMap::new(),
             confirm: None,
         };
         let outs = vec![
@@ -180,6 +201,31 @@ impl McpPage {
         self.session_id.as_deref()
     }
 
+    /// True once `status` holds the live list for the current `session_id`
+    /// (`statusLoaded`, useMcp.ts:313, CC 2.1.327).
+    pub fn status_loaded(&self) -> bool {
+        self.session_id.is_some() && self.status_session_id == self.session_id
+    }
+
+    /// The last failed Remove error for `name`, if any (CC 2.1.330).
+    pub fn remove_error(&self, name: &str) -> Option<&str> {
+        self.remove_errors.get(name).map(String::as_str)
+    }
+
+    /// The recorded Reconnect attempt for `name`, if any (CC 2.1.330).
+    pub fn reconnect_attempt(&self, name: &str) -> Option<&ReconnectAttempt> {
+        self.reconnects.get(name)
+    }
+
+    fn status_for(&self, name: &str) -> Option<&LiveStatus> {
+        self.status.iter().rev().find(|s| s.name == name)
+    }
+
+    /// `reconnectOutcome` for `name` against its live status (CC 2.1.330).
+    pub fn reconnect_outcome(&self, name: &str, status: Option<&LiveStatus>) -> ReconnectOutcome {
+        types::reconnect_outcome(self.reconnects.get(name), status, self.status_generation)
+    }
+
     /// `merged`: the rows in their order.
     pub fn rows(&self) -> Vec<Row> {
         types::merge(&self.configured, &self.status)
@@ -195,8 +241,13 @@ impl McpPage {
         self.session_id.is_some() && self.needs_reconnect_count() > 0
     }
 
+    /// Whether the row is expanded (either manually opened or auto-opened by
+    /// a Reconnect failure / still-failing status, page.tsx:334).
     pub fn is_open(&self, name: &str) -> bool {
         self.open.contains(name)
+            || self
+                .reconnect_outcome(name, self.status_for(name))
+                .show_cause
     }
 
     pub fn is_raw_open(&self, name: &str) -> bool {
@@ -205,6 +256,7 @@ impl McpPage {
 
     fn list(&mut self) -> Out {
         self.list_generation += 1;
+        self.list_session = self.session_id.clone();
         Out::List {
             generation: self.list_generation,
             cwd: self.cwd.clone(),
@@ -235,8 +287,15 @@ impl McpPage {
         match reply {
             Ok(d) => {
                 self.configured = d.configured;
+                self.config_file_errors = d.config_file_errors;
                 self.status = d.status;
                 self.status_error = d.status_error;
+                self.status_session_id = if d.has_status {
+                    self.list_session.clone()
+                } else {
+                    None
+                };
+                self.status_generation += 1;
                 self.error = None;
             }
             Err(e) => self.error = Some(e),
@@ -257,6 +316,12 @@ impl McpPage {
     /// The header's "Chat" link.
     pub fn chat_link(&self) -> Vec<Out> {
         vec![Out::Navigate("/".into())]
+    }
+
+    /// Any `<Link href>` or external link on the page (`/settings#mcp`,
+    /// `/plugins`, `https://claude.ai/customize/connectors`).
+    pub fn navigate(&self, url: &str) -> Vec<Out> {
+        vec![Out::Navigate(url.to_owned())]
     }
 
     /// The header's "Add": shows or hides the form (hiding drops what was
@@ -329,17 +394,25 @@ impl McpPage {
         }
     }
 
-    /// The save answered (`res.ok`; a rejected fetch is `false`).
-    pub fn upsert_settled(&mut self, form: u64, ok: bool) -> Vec<Out> {
+    /// The save answered (`Ok(())` on success, `Err(msg)` on failure — e.g.
+    /// 409 when `.mcp.json` lists servers at the top level, CC 2.1.327).
+    pub fn upsert_settled(&mut self, form: u64, reply: Result<(), String>) -> Vec<Out> {
         let mut outs = Vec::new();
-        if ok {
-            outs = self.refresh();
-            self.show_add = false;
-        }
+        let err = match reply {
+            Ok(()) => {
+                outs = self.refresh();
+                self.show_add = false;
+                None
+            }
+            Err(e) => Some(e),
+        };
         // `finally { setSubmitting(false) }` on that form instance.
         if form == self.form_generation {
             if self.show_add {
                 self.form.submitting = false;
+                if let Some(e) = err {
+                    self.form.error = Some(e);
+                }
             } else {
                 self.form = AddForm::default();
             }
@@ -348,12 +421,20 @@ impl McpPage {
     }
 
     /// A row's header: expands or collapses it (collapsing closes its
-    /// "Raw config").
+    /// "Raw config" and dismisses any Reconnect cause, page.tsx:361).
     pub fn toggle_row(&mut self, name: &str) {
-        if !self.open.remove(name) {
-            self.open.insert(name.to_owned());
-        } else {
+        let show_cause = self
+            .reconnect_outcome(name, self.status_for(name))
+            .show_cause;
+        let is_open = self.open.contains(name) || show_cause;
+        if is_open {
+            self.open.remove(name);
             self.raw_open.remove(name);
+            if show_cause {
+                self.reconnects.remove(name);
+            }
+        } else {
+            self.open.insert(name.to_owned());
         }
     }
 
@@ -367,20 +448,31 @@ impl McpPage {
     /// A row's Reconnect.
     pub fn reconnect(&mut self, name: &str) -> Vec<Out> {
         match &self.session_id {
-            Some(session) => vec![Out::Reconnect {
-                name: name.to_owned(),
-                session: session.clone(),
-            }],
+            Some(session) => {
+                self.reconnects.insert(
+                    name.to_owned(),
+                    ReconnectAttempt {
+                        before_generation: self.status_generation,
+                        error: None,
+                    },
+                );
+                vec![Out::Reconnect {
+                    name: name.to_owned(),
+                    session: session.clone(),
+                }]
+            }
             None => Vec::new(),
         }
     }
 
-    pub fn reconnect_settled(&mut self, ok: bool) -> Vec<Out> {
-        if ok {
-            vec![Out::RefreshIn { ms: 800 }]
-        } else {
-            Vec::new()
+    pub fn reconnect_settled(&mut self, name: &str, reply: Result<(), String>) -> Vec<Out> {
+        if let Err(e) = reply
+            && let Some(attempt) = self.reconnects.get_mut(name)
+        {
+            attempt.error = Some(e);
         }
+        // Refresh either way: a failed reconnect can still change the status.
+        vec![Out::RefreshIn { ms: 800 }]
     }
 
     /// The header's "Reconnect all": every failed / needs-auth server.
@@ -400,12 +492,26 @@ impl McpPage {
         if names.is_empty() {
             return Vec::new();
         }
+        for n in &names {
+            self.reconnects.insert(
+                n.clone(),
+                ReconnectAttempt {
+                    before_generation: self.status_generation,
+                    error: None,
+                },
+            );
+        }
         self.reconnecting_all = true;
         vec![Out::ReconnectAll { names, session }]
     }
 
-    pub fn reconnect_all_settled(&mut self) -> Vec<Out> {
+    pub fn reconnect_all_settled(&mut self, errors: HashMap<String, String>) -> Vec<Out> {
         self.reconnecting_all = false;
+        for (name, err) in errors {
+            if let Some(attempt) = self.reconnects.get_mut(&name) {
+                attempt.error = Some(err);
+            }
+        }
         vec![Out::RefreshIn { ms: 800 }]
     }
 
@@ -459,8 +565,17 @@ impl McpPage {
         }]
     }
 
-    pub fn remove_settled(&mut self, ok: bool) -> Vec<Out> {
-        if ok { self.refresh() } else { Vec::new() }
+    pub fn remove_settled(&mut self, name: &str, reply: Result<(), String>) -> Vec<Out> {
+        match reply {
+            Ok(()) => {
+                self.remove_errors.remove(name);
+                self.refresh()
+            }
+            Err(e) => {
+                self.remove_errors.insert(name.to_owned(), e);
+                Vec::new()
+            }
+        }
     }
 }
 

@@ -140,7 +140,7 @@ fn a_cards_path_opens_the_files_route_in_the_routes_workspace() {
     match route(&shell, cx) {
         Route::Workspace {
             id,
-            page: WorkspacePage::Files { root, path },
+            page: WorkspacePage::Files { root, path, .. },
         } => {
             assert_eq!(id, WS);
             assert_eq!(root, None);

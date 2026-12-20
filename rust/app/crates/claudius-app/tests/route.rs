@@ -63,14 +63,17 @@ fn every_route() -> Vec<Route> {
         page(WorkspacePage::Files {
             root: None,
             path: None,
+            line: None,
         }),
         page(WorkspacePage::Files {
             root: Some("extra 1".into()),
             path: Some("src/app & co/é.rs".into()),
+            line: None,
         }),
         page(WorkspacePage::Files {
             root: None,
             path: Some("README.md".into()),
+            line: Some(42),
         }),
         page(WorkspacePage::Git),
         page(WorkspacePage::GitFile {
@@ -152,6 +155,7 @@ fn urls_format_as_the_react_links() {
         page(WorkspacePage::Files {
             root: Some("r".into()),
             path: Some("src/app".into()),
+            line: None,
         })
         .path(),
         format!("/{A}/files?path=src%2Fapp&root=r")
@@ -203,6 +207,7 @@ fn parse_reads_queries_and_drops_what_no_page_has() {
         Some(page(WorkspacePage::Files {
             root: Some("r".into()),
             path: Some("a b".into()),
+            line: None,
         }))
     );
     // An unknown mode is dropped; an empty session is none.
@@ -278,6 +283,7 @@ fn r2_a_bare_scoped_path_joins_the_active_workspace() {
             WorkspacePage::Files {
                 root: None,
                 path: Some("src".into()),
+                line: None,
             }
         )
     );
@@ -376,12 +382,14 @@ fn route_memory_keeps_the_pathname_only() {
     let p = WorkspacePage::Files {
         root: Some("r".into()),
         path: Some("x".into()),
+        line: None,
     };
     assert_eq!(
         p.without_query(),
         WorkspacePage::Files {
             root: None,
             path: None,
+            line: None,
         }
     );
     assert_eq!(p.inner_pathname(), "/files");

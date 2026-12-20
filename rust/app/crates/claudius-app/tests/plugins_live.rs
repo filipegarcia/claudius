@@ -643,8 +643,10 @@ fn the_plugins_page_runs_over_the_in_process_engine() {
         rt.block_on(plugins.marketplace(Scope::User, cwd, &wild)),
         Reply::Failed("GitHub source needs an owner/repo (no wildcard).".into())
     );
-    // Remove: the emptied key leaves the file.
+    // Remove: asks confirm(), then the emptied key leaves the file.
     click(cx, "marketplace-remove-0");
+    assert!(cx.debug_bounds("plugins-confirm").is_some());
+    click(cx, "plugins-confirm-ok");
     wait_for("the marketplace gone from the user file", LIMIT, || {
         read_json(&user_settings)
             .get("extraKnownMarketplaces")
@@ -673,6 +675,8 @@ fn the_plugins_page_runs_over_the_in_process_engine() {
         .then_some(())
     });
     click(cx, "marketplace-policy-remove-blocked-0");
+    assert!(cx.debug_bounds("plugins-confirm").is_some());
+    click(cx, "plugins-confirm-ok");
     wait_for("the first blocked source gone", LIMIT, || {
         (read_json(&project_settings)["blockedMarketplaces"]
             == json!([{"source": "url", "url": "https://x.example/m.json",

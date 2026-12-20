@@ -7,7 +7,9 @@ use chrono::Utc;
 use claudius_app::sessions::data::{
     Reply, SessionsChange, SessionsData, SessionsRequest, action_result, fork_result,
 };
-use claudius_app::sessions::detail::{DetailCall, DetailEffect, SessionDetail};
+use claudius_app::sessions::detail::{
+    COPY_RESET_MS, COPY_TOOLTIP, CopyState, DetailCall, DetailEffect, SessionDetail,
+};
 use claudius_app::sessions::fixture::FixtureSessionsData;
 use claudius_app::sessions::search;
 use claudius_app::sessions::transcript::{self, Block, COMPACT_SUMMARY_PREFIX, Row};
@@ -27,6 +29,8 @@ struct Harness {
     data: FixtureSessionsData,
     opened: Vec<String>,
     saved: Vec<(String, String)>,
+    copied: Vec<String>,
+    copy_resets_scheduled: usize,
 }
 
 impl Harness {
@@ -40,6 +44,8 @@ impl Harness {
             data,
             opened: Vec::new(),
             saved: Vec::new(),
+            copied: Vec::new(),
+            copy_resets_scheduled: 0,
         };
         h.act(SessionDetail::load);
         h
@@ -55,6 +61,12 @@ impl Harness {
                 }
                 DetailEffect::Open(url) => self.opened.push(url),
                 DetailEffect::Save { filename, text } => self.saved.push((filename, text)),
+                DetailEffect::Copy(text) => {
+                    self.copied.push(text);
+                    let more = self.detail.copied(Ok(()));
+                    self.run(more);
+                }
+                DetailEffect::ScheduleCopyReset => self.copy_resets_scheduled += 1,
             }
         }
     }
@@ -752,5 +764,110 @@ fn the_fixture_rebases_its_clock_and_pushes_changes() {
     assert!(FixtureSessionsData::from_json("{").is_err());
     assert!(
         FixtureSessionsData::from_path(std::path::Path::new("/nonexistent/sessions.json")).is_err()
+    );
+}
+
+#[test]
+fn copy_conversation_fetches_export_copies_and_resets() {
+    assert_eq!(COPY_RESET_MS, 1500);
+    let mut h = Harness::new(SHELL, Some(ROOT));
+    h.data.clear_requests();
+
+    assert_eq!(h.detail.copy_state(), CopyState::Idle);
+    assert_eq!(h.detail.copy_state().label(), "Copy");
+    assert_eq!(h.detail.copy_tooltip(), COPY_TOOLTIP);
+    assert_eq!(h.detail.copy_error(), None);
+
+    // Clicking while already copying is a no-op (button is disabled).
+    let effects = h.detail.copy_conversation();
+    assert_eq!(h.detail.copy_state(), CopyState::Copying);
+    assert_eq!(h.detail.copy_state().label(), "Copying…");
+    assert!(h.detail.copy_conversation().is_empty());
+
+    // Complete the export request and clipboard write.
+    h.run(effects);
+    assert_eq!(
+        h.urls(),
+        [format!("/api/sessions/export/{SHELL}?dir={ROOT_Q}")]
+    );
+    assert_eq!(h.copied.len(), 1);
+    assert!(h.copied[0].starts_with("User: Port the Next.js"));
+    assert_eq!(h.detail.copy_state(), CopyState::Copied);
+    assert_eq!(h.detail.copy_state().label(), "Copied");
+    assert_eq!(h.detail.copy_error(), None);
+    assert_eq!(h.detail.error(), None);
+    assert_eq!(h.copy_resets_scheduled, 1);
+
+    // Export produces the exact same text.
+    h.act(SessionDetail::export);
+    assert_eq!(h.saved.len(), 1);
+    assert_eq!(h.saved[0].1, h.copied[0]);
+
+    // Timer fires -> back to Idle.
+    h.detail.copy_reset();
+    assert_eq!(h.detail.copy_state(), CopyState::Idle);
+    assert_eq!(h.detail.copy_state().label(), "Copy");
+    assert_eq!(h.detail.copy_tooltip(), COPY_TOOLTIP);
+}
+
+#[test]
+fn copy_conversation_failure_explains_and_resets() {
+    let mut h = Harness::new(SHELL, Some(ROOT));
+    h.data.clear_requests();
+
+    // 1. Server 500 with plain-text body.
+    h.data.answer_next(
+        |r| matches!(r, SessionsRequest::Export { .. }),
+        Ok(Reply {
+            status: 500,
+            body: "failed to export session".into(),
+            filename: None,
+        }),
+    );
+    h.act(SessionDetail::copy_conversation);
+    assert_eq!(h.detail.copy_state(), CopyState::Failed);
+    assert_eq!(h.detail.copy_state().label(), "Couldn't copy");
+    assert_eq!(h.detail.error(), None);
+    assert_eq!(h.copy_resets_scheduled, 1);
+    let explanation = h.detail.copy_error().expect("failure explanation");
+    assert!(
+        explanation.contains("failed to export session"),
+        "{explanation}"
+    );
+    assert!(
+        explanation.contains("Use Export to download it instead."),
+        "{explanation}"
+    );
+    assert_eq!(h.detail.copy_tooltip(), explanation);
+
+    h.detail.copy_reset();
+    assert_eq!(h.detail.copy_state(), CopyState::Idle);
+    assert_eq!(h.detail.copy_error(), None);
+
+    // 2. Transport error.
+    h.data.answer_next(
+        |r| matches!(r, SessionsRequest::Export { .. }),
+        Err("connection refused".into()),
+    );
+    h.act(SessionDetail::copy_conversation);
+    assert_eq!(h.detail.copy_state(), CopyState::Failed);
+    assert!(
+        h.detail
+            .copy_error()
+            .unwrap()
+            .contains("connection refused")
+    );
+    assert_eq!(h.copy_resets_scheduled, 2);
+
+    // 3. Clipboard write failure reported via `copied(Err(..))`.
+    h.detail.copy_reset();
+    let fx = h.detail.copied(Err("clipboard unavailable".into()));
+    assert_eq!(fx, [DetailEffect::ScheduleCopyReset]);
+    assert_eq!(h.detail.copy_state(), CopyState::Failed);
+    assert!(
+        h.detail
+            .copy_error()
+            .unwrap()
+            .contains("clipboard unavailable")
     );
 }

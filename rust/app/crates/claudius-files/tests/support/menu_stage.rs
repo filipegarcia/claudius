@@ -119,6 +119,7 @@ pub fn stage(theme: ThemeName) -> Stage {
                     workspace: Some(("w1".into(), "/Users/demo/src/claudius".into())),
                     root: None,
                     path: Some("src/main.rs".into()),
+                    line: None,
                     last_open: None,
                     theme,
                 };

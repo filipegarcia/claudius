@@ -11,7 +11,7 @@ use claudius_core::js_string;
 use futures::channel::oneshot;
 use futures::future::{BoxFuture, FutureExt as _};
 
-use crate::data::{Kind, MemoryData, NewFile, Patch, Reply};
+use crate::data::{FileRead, Kind, MemoryData, NewFile, Patch, Reply};
 use crate::types::{
     self, ClaudeMdRead, Listing, MdFile, MemoryType, Resolved, ResolvedScope, RuleScope, Scope,
     ScopeFile, Segment, is_valid_filename, parse_frontmatter,
@@ -58,7 +58,7 @@ pub fn scope_path(scope: Scope) -> String {
 }
 
 /// A request the page made.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     ClaudeMd {
         cwd: String,
@@ -153,6 +153,13 @@ pub fn missing(scope: Scope) -> ScopeFile {
         content: String::new(),
         read_only: false,
         using_agents_fallback: false,
+        display_path: None,
+        stranded_defaults: Vec::new(),
+        config_dir_display: None,
+        config_dir_tilde: None,
+        editable: None,
+        read_only_reason: None,
+        encoding_label: None,
     }
 }
 
@@ -590,7 +597,7 @@ impl MemoryData for FixtureMemoryData {
         )
     }
 
-    fn read(&self, kind: Kind, cwd: &str, name: &str) -> BoxFuture<'static, Option<String>> {
+    fn read(&self, kind: Kind, cwd: &str, name: &str) -> BoxFuture<'static, Option<FileRead>> {
         let n = name.to_owned();
         self.later(
             Gate::Read,
@@ -607,7 +614,10 @@ impl MemoryData for FixtureMemoryData {
                     .get(&kind)?
                     .iter()
                     .find(|f| f.file.name == n)
-                    .map(|f| f.content.clone())
+                    .map(|f| FileRead {
+                        content: f.content.clone(),
+                        modified_ms: Some(f.file.modified_ms),
+                    })
             },
         )
     }
@@ -703,7 +713,13 @@ impl MemoryData for FixtureMemoryData {
                         type_,
                         description,
                         body,
+                        expected_modified_ms,
                     } => {
+                        if let Some(expected) = expected_modified_ms
+                            && f.file.modified_ms != expected
+                        {
+                            return Reply::Stale(types::STALE_MEMORY_ERROR.into());
+                        }
                         let Some(old) = parse_frontmatter(&f.content) else {
                             return refused(400, "unparseable frontmatter");
                         };

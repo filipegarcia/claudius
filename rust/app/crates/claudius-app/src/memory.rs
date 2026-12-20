@@ -12,6 +12,7 @@
 
 use std::sync::Arc;
 
+use claudius_memory::types::CONFIG_DIR_NOTICE_STORAGE_KEY;
 use claudius_memory::{MemoryData, MemoryEvent, MemoryScreen, RouteInfo};
 use gpui_kit::{AnyElement, AppContext as _, Context, Entity, IntoElement, Subscription};
 
@@ -27,11 +28,22 @@ pub(crate) struct MemorySlot {
 impl Shell {
     /// Puts the Memory page on `/<ws>/memory`, over `data`.
     pub fn set_memory_data(&mut self, data: Arc<dyn MemoryData>, cx: &mut Context<Self>) {
-        let screen = cx.new(|cx| MemoryScreen::new(data, cx));
+        let dismissed = self
+            .store
+            .get(CONFIG_DIR_NOTICE_STORAGE_KEY)
+            .map(str::to_owned);
+        let screen = cx.new(|cx| {
+            let mut s = MemoryScreen::new(data, cx);
+            s.set_dismissed_config_dir(dismissed, cx);
+            s
+        });
         let sub = cx.subscribe(
             &screen,
             |this: &mut Shell, _, ev: &MemoryEvent, cx| match ev {
                 MemoryEvent::Navigate(url) => this.open_url(url, cx),
+                MemoryEvent::DismissConfigDirNotice(dir) => {
+                    this.store.set(CONFIG_DIR_NOTICE_STORAGE_KEY, dir);
+                }
             },
         );
         self.memory = MemorySlot {
@@ -67,7 +79,14 @@ pub(crate) fn sync(shell: &mut Shell, cx: &mut Context<Shell>) {
         _ => None,
     };
     let theme = shell.theme;
-    screen.update(cx, |s, cx| s.sync(route, theme, cx));
+    let dismissed = shell
+        .store
+        .get(CONFIG_DIR_NOTICE_STORAGE_KEY)
+        .map(str::to_owned);
+    screen.update(cx, |s, cx| {
+        s.set_dismissed_config_dir(dismissed, cx);
+        s.sync(route, theme, cx);
+    });
 }
 
 /// The content area on the Memory route, when the shell has the screen.

@@ -188,9 +188,10 @@ fn drift_the_files_editor_paints_on_the_palette_background() {
         eprintln!("no {}: skipped", tsx.display());
         return;
     };
-    // The loading <pre> and the Shiki host, and no other background but the
-    // band behind a linked line (`files-highlighted-line-band`, CC 2.1.335),
-    // which the native editor doesn't draw yet (R14z5).
+    // The loading <pre> and the Shiki host paint on `var(--background)`, and
+    // the only other background is the linked-line band (`bg-[var(--accent)]/15`,
+    // `files-highlighted-line-band`, CC 2.1.335), which the native Files editor
+    // paints the same way.
     assert_eq!(src.matches("bg-[var(--background)]").count(), 2);
     assert_eq!(src.matches("bg-[var(--accent)]/15").count(), 1);
     assert_eq!(src.matches("bg-").count(), 3);

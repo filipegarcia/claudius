@@ -106,6 +106,13 @@ impl RuleScope {
     }
 }
 
+/// `CLAUDE_CONFIG_DIR` starting with `~`, which isn't expanded (CC 2.1.352).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigDirTilde {
+    pub value: String,
+    pub suggested: Option<String>,
+}
+
 /// A `ScopeFile` (useClaudeMd.ts:7) as the page reads it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScopeFile {
@@ -120,12 +127,49 @@ pub struct ScopeFile {
     pub read_only: bool,
     /// Truthy `usingAgentsFallback`.
     pub using_agents_fallback: bool,
+    /// `~`-abbreviated path, "user" scope only (CC 2.1.334).
+    pub display_path: Option<String>,
+    /// `~/.claude` instruction files ignored because `CLAUDE_CONFIG_DIR` points
+    /// elsewhere (CC 2.1.349).
+    pub stranded_defaults: Vec<String>,
+    /// With `stranded_defaults`: the `~`-relative config folder in use (CC 2.1.349).
+    pub config_dir_display: Option<String>,
+    /// Set when `CLAUDE_CONFIG_DIR` starts with `~` (CC 2.1.352).
+    pub config_dir_tilde: Option<ConfigDirTilde>,
+    /// `Some(false)` when the file opens read-only (encoding or `~` config dir).
+    pub editable: Option<bool>,
+    /// Why the file opened read-only when `editable == Some(false)`.
+    pub read_only_reason: Option<String>,
+    /// Encoding label for the fallback read-only notice when `read_only_reason`
+    /// is absent.
+    pub encoding_label: Option<String>,
 }
 
 impl ScopeFile {
     /// One entry of the reply's `scopes`; `None` for an unknown scope (the
     /// page's `find`s never match it).
     pub fn from_json(v: &Value) -> Option<ScopeFile> {
+        let stranded_defaults = v
+            .get("strandedDefaults")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let config_dir_tilde = v
+            .get("configDirTilde")
+            .and_then(Value::as_object)
+            .and_then(|o| {
+                let value = o.get("value")?.as_str()?.to_owned();
+                let suggested = o
+                    .get("suggested")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                Some(ConfigDirTilde { value, suggested })
+            });
         Some(ScopeFile {
             scope: Scope::parse(v.get("scope")?.as_str()?)?,
             path: v.get("path").and_then(Value::as_str).map(str::to_owned),
@@ -137,6 +181,46 @@ impl ScopeFile {
                 .to_owned(),
             read_only: matches!(v.get("writable"), Some(Value::Bool(false))),
             using_agents_fallback: v.get("usingAgentsFallback").is_some_and(js::truthy),
+            display_path: v
+                .get("displayPath")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            stranded_defaults,
+            config_dir_display: v
+                .get("configDirDisplay")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            config_dir_tilde,
+            editable: v.get("editable").and_then(Value::as_bool),
+            read_only_reason: v
+                .get("readOnlyReason")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            encoding_label: v
+                .get("encodingLabel")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        })
+    }
+
+    /// `displayPath ?? path` (CC 2.1.334).
+    pub fn shown_path(&self) -> Option<&str> {
+        self.display_path.as_deref().or(self.path.as_deref())
+    }
+
+    /// Whether the editor is locked read-only (encoding or `~` `CLAUDE_CONFIG_DIR`).
+    pub fn is_locked(&self) -> bool {
+        self.editable == Some(false)
+            || (self.scope == Scope::User && self.config_dir_tilde.is_some())
+    }
+
+    /// The config folder label for the stranded-defaults notice (CC 2.1.349).
+    pub fn config_dir_label(&self) -> Option<String> {
+        self.config_dir_display.clone().or_else(|| {
+            self.display_path
+                .as_deref()
+                .and_then(|p| p.strip_suffix("/CLAUDE.md"))
+                .map(str::to_owned)
         })
     }
 }
@@ -557,4 +641,48 @@ pub const NAME_LOCKED_TITLE: &str = "Identity is locked. Rename via delete + cre
 /// The delete `confirm()` (page.tsx:386, :859).
 pub fn delete_message(name: &str) -> String {
     format!("Delete {name}? This cannot be undone.")
+}
+
+/// The `localStorage` key for the one-time `CLAUDE_CONFIG_DIR` notice
+/// (`lib/client/useConfigDirNotice.ts`).
+pub const CONFIG_DIR_NOTICE_STORAGE_KEY: &str = "claudius.memory.configDirNoticeDismissed";
+
+/// The tooltip on the stranded-defaults notice's dismiss button (CC 2.1.349).
+pub const DISMISS_CONFIG_DIR_TITLE: &str = "Don't show this again for this config folder";
+
+/// The stale-save conflict copy (`lib/server/auto-memory.ts`, CC 2.1.347).
+pub const STALE_MEMORY_ERROR: &str = "This memory changed on disk since you opened it. Reload to get the latest (your unsaved edits will be discarded).";
+
+/// The confirm-before-Reload prompt when the edit form is dirty (CC 2.1.347).
+pub const RELOAD_CONFIRM_MESSAGE: &str = "Discard your edits and load the version on disk?";
+
+/// Why the user `CLAUDE.md` opens read-only under a `~` `CLAUDE_CONFIG_DIR`
+/// (`lib/server/claudemd.ts`, CC 2.1.352).
+pub const TILDE_READ_ONLY_REASON: &str = "Read-only: CLAUDE_CONFIG_DIR starts with ~, so this isn't the file Claude Code loads. Set it to a full path and restart Claudius to edit it here.";
+
+/// Copy for the `CLAUDE_CONFIG_DIR` stranded-defaults notice (CC 2.1.349).
+pub fn stranded_notice_text(stranded: &[String], config_dir_label: &str) -> String {
+    let paths = stranded.join(" and ");
+    let verb = if stranded.len() > 1 {
+        "aren't"
+    } else {
+        "isn't"
+    };
+    let pronoun = if stranded.len() > 1 { "them" } else { "it" };
+    format!(
+        "{paths} {verb} loaded any more: CLAUDE_CONFIG_DIR points Claude Code at {config_dir_label}, so it reads user instructions from there. Move or link {pronoun} into that folder to keep using {pronoun}."
+    )
+}
+
+/// Copy for the `~` `CLAUDE_CONFIG_DIR` notice (CC 2.1.352).
+pub fn tilde_notice_text(tilde: &ConfigDirTilde) -> String {
+    let suggested = tilde
+        .suggested
+        .as_deref()
+        .map(|s| format!(", such as {s}"))
+        .unwrap_or_default();
+    format!(
+        "CLAUDE_CONFIG_DIR is {}, and the ~ isn't expanded: Claude Code reads a {} folder inside each project instead of your home folder, so every project gets its own settings and instructions, and this file isn't the one it loads. Set it to a full path{suggested}, then restart Claudius.",
+        tilde.value, tilde.value
+    )
 }

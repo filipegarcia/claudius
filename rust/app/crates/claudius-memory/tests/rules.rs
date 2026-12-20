@@ -7,8 +7,8 @@
 
 use chrono::{TimeZone as _, Utc};
 use claudius_memory::data::{
-    Kind, NewFile, Patch, Reply, read_claude_md, read_content, read_created, read_list, read_reply,
-    rejection_message, request, search_params,
+    FileRead, Kind, NewFile, Patch, Reply, read_claude_md, read_content, read_created, read_file,
+    read_list, read_reply, rejection_message, request, search_params,
 };
 use claudius_memory::page::{Field, MemoryPage, Out, Section};
 use claudius_memory::types::{
@@ -37,6 +37,13 @@ fn file(scope: Scope, exists: bool, content: &str) -> ScopeFile {
         content: content.into(),
         read_only: false,
         using_agents_fallback: false,
+        display_path: None,
+        stranded_defaults: Vec::new(),
+        config_dir_display: None,
+        config_dir_tilde: None,
+        editable: None,
+        read_only_reason: None,
+        encoding_label: None,
     }
 }
 
@@ -109,6 +116,15 @@ fn loaded() -> MemoryPage {
 
 /// The one `Read` in `outs`, answered with `content`.
 fn answer_read(p: &mut MemoryPage, outs: Vec<Out>, content: Option<&str>) {
+    answer_read_ms(p, outs, content, None);
+}
+
+fn answer_read_ms(
+    p: &mut MemoryPage,
+    outs: Vec<Out>,
+    content: Option<&str>,
+    modified_ms: Option<f64>,
+) {
     let mut n = 0;
     for o in outs {
         if let Out::Read {
@@ -127,7 +143,10 @@ fn answer_read(p: &mut MemoryPage, outs: Vec<Out>, content: Option<&str>) {
                 &cwd,
                 &name,
                 reload_key,
-                content.map(str::to_owned),
+                content.map(|c| FileRead {
+                    content: c.to_owned(),
+                    modified_ms,
+                }),
             );
         }
     }
@@ -426,6 +445,7 @@ fn the_auto_memory_requests_encode_every_param() {
             type_: Some(MemoryType::Project),
             description: None,
             body: Some("b".into()),
+            expected_modified_ms: None,
         },
     );
     assert_eq!(r.method, "PATCH");
@@ -442,6 +462,7 @@ fn the_auto_memory_requests_encode_every_param() {
             type_: None,
             description: Some("d".into()),
             body: None,
+            expected_modified_ms: None,
         },
     );
     assert_eq!(
@@ -916,7 +937,17 @@ fn opening_a_file_reads_it_and_seeds_the_form() {
     let Out::Read { mount, .. } = outs[0].clone() else {
         panic!()
     };
-    p.read_settled(Section::Auto, mount, CWD, "other.md", 0, Some("x".into()));
+    p.read_settled(
+        Section::Auto,
+        mount,
+        CWD,
+        "other.md",
+        0,
+        Some(FileRead {
+            content: "x".into(),
+            modified_ms: None,
+        }),
+    );
     assert_eq!(p.auto.content, None);
     // A failed read stays on Loading….
     p.read_settled(Section::Auto, mount, CWD, "user_role.md", 0, None);
@@ -927,7 +958,10 @@ fn opening_a_file_reads_it_and_seeds_the_form() {
         CWD,
         "user_role.md",
         0,
-        Some(MEMORY.into()),
+        Some(FileRead {
+            content: MEMORY.into(),
+            modified_ms: None,
+        }),
     );
     let e = p.auto.edit.clone().unwrap();
     assert_eq!(e.filename, "user_role.md");
@@ -995,7 +1029,8 @@ fn the_memory_edit_form_sends_only_the_changed_fields() {
         Patch::Memory {
             type_: None,
             description: Some("new desc".into()),
-            body: Some("new body".into())
+            body: Some("new body".into()),
+            expected_modified_ms: None,
         }
     );
     assert!(p.auto.edit.as_ref().unwrap().submitting);
@@ -1042,7 +1077,10 @@ fn the_memory_edit_form_sends_only_the_changed_fields() {
         CWD,
         "user_role.md",
         0,
-        Some(MEMORY.into()),
+        Some(FileRead {
+            content: MEMORY.into(),
+            modified_ms: None,
+        }),
     );
     assert_eq!(p.auto.content, None);
     answer_read(
@@ -1083,7 +1121,8 @@ fn a_type_change_alone_is_patched() {
         Patch::Memory {
             type_: Some(MemoryType::Reference),
             description: None,
-            body: None
+            body: None,
+            expected_modified_ms: None,
         }
     );
 }
@@ -1605,7 +1644,10 @@ fn a_new_root_reads_every_section_again_and_keeps_its_state() {
         CWD,
         "user_role.md",
         0,
-        Some("stale".into()),
+        Some(FileRead {
+            content: "stale".into(),
+            modified_ms: None,
+        }),
     );
     assert_eq!(p.auto, read);
 
@@ -1631,7 +1673,10 @@ fn a_new_root_reads_every_section_again_and_keeps_its_state() {
         "/v",
         "user_role.md",
         0,
-        Some(moved.into()),
+        Some(FileRead {
+            content: moved.into(),
+            modified_ms: None,
+        }),
     );
     let e = p.auto.edit.as_ref().unwrap();
     assert_eq!(
@@ -1654,4 +1699,330 @@ fn a_new_root_reads_every_section_again_and_keeps_its_state() {
             if cwd == CWD && filename == "user_role.md"),
         "{outs:?}"
     );
+}
+
+// ---- U50a: stale save, CLAUDE_CONFIG_DIR naming, stranded & tilde notices ---
+
+#[test]
+fn auto_memory_read_and_patch_carry_mtime_and_parse_stale_409() {
+    let r = read_file(&res(
+        200,
+        r#"{"name":"a.md","content":"hi","modifiedMs":1734212345678.5}"#,
+    ))
+    .unwrap();
+    assert_eq!(r.content, "hi");
+    assert_eq!(r.modified_ms, Some(1734212345678.5));
+
+    // Backwards-compatible when server omits modifiedMs.
+    let r = read_file(&res(200, r#"{"name":"a.md","content":"hi"}"#)).unwrap();
+    assert_eq!(r.content, "hi");
+    assert_eq!(r.modified_ms, None);
+
+    // PATCH includes expectedModifiedMs when present.
+    let req = request::update(
+        Kind::Auto,
+        "/w",
+        "f.md",
+        &Patch::Memory {
+            type_: None,
+            description: None,
+            body: Some("b".into()),
+            expected_modified_ms: Some(12345.0),
+        },
+    );
+    assert_eq!(
+        String::from_utf8(req.body.unwrap().to_vec()).unwrap(),
+        r#"{"body":"b","expectedModifiedMs":12345}"#
+    );
+
+    // 409 with code "stale" maps to Reply::Stale; other 409s stay Reply::Failed.
+    assert_eq!(
+        read_reply(&res(409, r#"{"error":"changed on disk","code":"stale"}"#)),
+        Reply::Stale("changed on disk".into())
+    );
+    assert_eq!(
+        read_reply(&res(409, r#"{"error":"file already exists"}"#)),
+        Reply::Failed {
+            status: 409,
+            error: "file already exists".into(),
+        }
+    );
+}
+
+#[test]
+fn stale_save_shows_conflict_and_confirms_before_reload_when_dirty() {
+    let mut p = loaded();
+    let outs = p.select_file(Section::Auto, "user_role.md");
+    answer_read_ms(&mut p, outs, Some(MEMORY), Some(1000.0));
+    assert_eq!(p.auto.modified_ms, Some(1000.0));
+
+    p.set_edit_field(Section::Auto, Field::Body, "draft edit\n");
+    let outs = p.submit_edit(Section::Auto);
+    let Out::Update {
+        section,
+        mount,
+        form,
+        patch,
+        ..
+    } = outs[0].clone()
+    else {
+        panic!("expected Update");
+    };
+    assert_eq!(
+        patch,
+        Patch::Memory {
+            type_: None,
+            description: None,
+            body: Some("draft edit\n".into()),
+            expected_modified_ms: Some(1000.0),
+        }
+    );
+
+    // 409 stale sets conflict (not error) and preserves the dirty draft.
+    let outs = p.update_settled(
+        section,
+        mount,
+        form,
+        Reply::Stale(types::STALE_MEMORY_ERROR.into()),
+    );
+    assert!(outs.is_empty());
+    let e = p.auto.edit.as_ref().unwrap();
+    assert_eq!(e.conflict.as_deref(), Some(types::STALE_MEMORY_ERROR));
+    assert_eq!(e.error, None);
+    assert!(e.dirty(Section::Auto));
+
+    // Reload while dirty opens a confirm dialog instead of reloading immediately.
+    let outs = p.ask_reload_conflict();
+    assert!(outs.is_empty());
+    let c = p.confirm.clone().unwrap();
+    assert_eq!(c.kind, claudius_memory::page::ConfirmKind::Reload);
+    assert_eq!(c.message, types::RELOAD_CONFIRM_MESSAGE);
+
+    // Cancelling keeps draft and conflict.
+    assert!(p.answer_confirm(false).is_empty());
+    assert!(p.confirm.is_none());
+    assert_eq!(
+        p.auto.edit.as_ref().unwrap().conflict.as_deref(),
+        Some(types::STALE_MEMORY_ERROR)
+    );
+
+    // Confirming clears content/edit/modified_ms, bumps reload_key, re-reads file & list.
+    assert!(p.ask_reload_conflict().is_empty());
+    let outs = p.answer_confirm(true);
+    assert_eq!(p.auto.content, None);
+    assert_eq!(p.auto.modified_ms, None);
+    assert!(p.auto.edit.is_none());
+    assert_eq!(p.auto.reload_key, 1);
+    assert!(outs.iter().any(|o| matches!(
+        o,
+        Out::Read {
+            section: Section::Auto,
+            reload_key: 1,
+            name,
+            ..
+        } if name == "user_role.md"
+    )));
+    assert!(outs.iter().any(|o| matches!(
+        o,
+        Out::List {
+            section: Section::Auto,
+            ..
+        }
+    )));
+
+    // A late read from reload_key 0 is dropped and does not clobber modified_ms.
+    p.read_settled(
+        Section::Auto,
+        mount,
+        CWD,
+        "user_role.md",
+        0,
+        Some(FileRead {
+            content: MEMORY.into(),
+            modified_ms: Some(1000.0),
+        }),
+    );
+    assert_eq!(p.auto.content, None);
+    assert_eq!(p.auto.modified_ms, None);
+
+    // Fresh read lands.
+    let fresh = "---\nname: role\ndescription: senior\ntype: feedback\n---\n\nfrom disk\n";
+    answer_read_ms(&mut p, outs, Some(fresh), Some(2000.0));
+    assert_eq!(p.auto.modified_ms, Some(2000.0));
+    assert_eq!(p.auto.edit.as_ref().unwrap().body, "from disk\n");
+
+    // Reload when NOT dirty reloads immediately without a confirm dialog.
+    p.auto.edit.as_mut().unwrap().conflict = Some("stale".into());
+    let outs = p.ask_reload_conflict();
+    assert!(p.confirm.is_none());
+    assert_eq!(p.auto.reload_key, 2);
+    assert!(!outs.is_empty());
+    answer_read_ms(&mut p, outs, Some(fresh), Some(3000.0));
+
+    // Delete clears conflict.
+    p.auto.edit.as_mut().unwrap().conflict = Some("stale".into());
+    p.ask_delete(Section::Auto);
+    assert_eq!(p.auto.edit.as_ref().unwrap().conflict, None);
+    assert!(p.confirm.is_some());
+}
+
+#[test]
+fn scope_file_json_parses_config_dir_fields_and_defaults_cleanly() {
+    let f = ScopeFile::from_json(&json!({
+        "scope": "user",
+        "path": "/Users/demo/.claude-work/CLAUDE.md",
+        "displayPath": "~/.claude-work/CLAUDE.md",
+        "exists": true,
+        "content": "hi",
+        "writable": true,
+        "strandedDefaults": ["~/.claude/CLAUDE.md", "~/.claude/rules"],
+        "configDirDisplay": "~/.claude-work",
+        "configDirTilde": {
+            "value": "~/claude-work",
+            "suggested": "/Users/demo/claude-work"
+        },
+        "editable": false,
+        "readOnlyReason": "Read-only: tilde"
+    }))
+    .unwrap();
+    assert_eq!(f.display_path.as_deref(), Some("~/.claude-work/CLAUDE.md"));
+    assert_eq!(f.shown_path(), Some("~/.claude-work/CLAUDE.md"));
+    assert_eq!(
+        f.stranded_defaults,
+        vec!["~/.claude/CLAUDE.md", "~/.claude/rules"]
+    );
+    assert_eq!(f.config_dir_display.as_deref(), Some("~/.claude-work"));
+    assert_eq!(
+        f.config_dir_tilde,
+        Some(types::ConfigDirTilde {
+            value: "~/claude-work".into(),
+            suggested: Some("/Users/demo/claude-work".into()),
+        })
+    );
+    assert_eq!(f.editable, Some(false));
+    assert_eq!(f.read_only_reason.as_deref(), Some("Read-only: tilde"));
+    assert!(f.is_locked());
+
+    // Minimal payload without optional fields still parses cleanly.
+    let minimal = ScopeFile::from_json(&json!({
+        "scope": "user",
+        "path": "/Users/demo/.claude/CLAUDE.md",
+        "exists": false,
+        "content": ""
+    }))
+    .unwrap();
+    assert_eq!(minimal.display_path, None);
+    assert_eq!(minimal.shown_path(), Some("/Users/demo/.claude/CLAUDE.md"));
+    assert!(minimal.stranded_defaults.is_empty());
+    assert_eq!(minimal.config_dir_tilde, None);
+    assert!(!minimal.is_locked());
+}
+
+#[test]
+fn user_tab_names_claude_config_dir_and_handles_stranded_notice_dismissal() {
+    let mut p = loaded();
+    let outs = p.set_ia_scope(IaScope::Account);
+    let Out::ReadClaudeMd { mount, read, .. } = outs[0] else {
+        panic!()
+    };
+    let mut user = file(Scope::User, true, "work notes");
+    user.path = Some("/Users/demo/.claude-work/CLAUDE.md".into());
+    user.display_path = Some("~/.claude-work/CLAUDE.md".into());
+    user.config_dir_display = Some("~/.claude-work".into());
+    user.stranded_defaults = vec!["~/.claude/CLAUDE.md".into(), "~/.claude/rules".into()];
+    p.claude_md_settled(
+        mount,
+        read,
+        Ok(ClaudeMdRead {
+            scopes: vec![user],
+            resolved: None,
+        }),
+    );
+
+    assert_eq!(
+        p.claude_md.scope_hint(Scope::User),
+        "~/.claude-work/CLAUDE.md"
+    );
+    assert_eq!(
+        p.claude_md.active_path_display(),
+        "~/.claude-work/CLAUDE.md"
+    );
+
+    let notice = p.stranded_config_dir_notice().unwrap();
+    assert!(notice.contains("~/.claude/CLAUDE.md and ~/.claude/rules aren't loaded any more"));
+    assert!(notice.contains("~/.claude-work"));
+    assert!(notice.contains("Move or link them"));
+
+    // Hidden in Resolved view.
+    p.toggle_resolved();
+    assert_eq!(p.stranded_config_dir_notice(), None);
+    p.toggle_resolved();
+    assert!(p.stranded_config_dir_notice().is_some());
+
+    // Dismiss emits Out::DismissConfigDirNotice and hides for this folder.
+    let outs = p.dismiss_config_dir_notice();
+    assert_eq!(
+        outs,
+        vec![Out::DismissConfigDirNotice("~/.claude-work".into())]
+    );
+    assert_eq!(p.stranded_config_dir_notice(), None);
+
+    // Pointing CLAUDE_CONFIG_DIR to a different folder brings the notice back.
+    let mut other_user = file(Scope::User, true, "other notes");
+    other_user.display_path = Some("~/.claude-other/CLAUDE.md".into());
+    other_user.config_dir_display = Some("~/.claude-other".into());
+    other_user.stranded_defaults = vec!["~/.claude/CLAUDE.md".into()];
+    p.claude_md.scopes = vec![other_user];
+    let notice = p.stranded_config_dir_notice().unwrap();
+    assert!(notice.contains("~/.claude/CLAUDE.md isn't loaded any more"));
+    assert!(notice.contains("~/.claude-other"));
+    assert!(notice.contains("Move or link it"));
+}
+
+#[test]
+fn config_dir_tilde_warns_and_locks_user_editor() {
+    let mut p = loaded();
+    let outs = p.set_ia_scope(IaScope::Account);
+    let Out::ReadClaudeMd { mount, read, .. } = outs[0] else {
+        panic!()
+    };
+    let mut user = file(Scope::User, true, "original");
+    user.config_dir_tilde = Some(types::ConfigDirTilde {
+        value: "~/claude-work".into(),
+        suggested: Some("/Users/demo/claude-work".into()),
+    });
+    user.editable = Some(false);
+    user.read_only_reason = Some(types::TILDE_READ_ONLY_REASON.into());
+    user.stranded_defaults = vec!["~/.claude/CLAUDE.md".into()];
+    p.claude_md_settled(
+        mount,
+        read,
+        Ok(ClaudeMdRead {
+            scopes: vec![user],
+            resolved: None,
+        }),
+    );
+
+    let tilde = p.claude_md.config_dir_tilde_notice().unwrap();
+    assert!(tilde.contains("CLAUDE_CONFIG_DIR is ~/claude-work"));
+    assert!(tilde.contains("isn't expanded"));
+    assert!(tilde.contains("/Users/demo/claude-work"));
+    // Stranded notice stays off when tilde warning is active.
+    assert_eq!(p.stranded_config_dir_notice(), None);
+    // Editor is read-only locked.
+    assert!(p.claude_md.encoding_locked());
+    assert_eq!(
+        p.claude_md.encoding_notice().as_deref(),
+        Some(types::TILDE_READ_ONLY_REASON)
+    );
+    p.edit_draft("changed");
+    assert_eq!(p.claude_md.draft, "original");
+    assert!(!p.claude_md.dirty);
+    assert!(!p.claude_md.can_save());
+    assert!(p.save_claude_md().is_empty());
+
+    // Hidden in Resolved view.
+    p.toggle_resolved();
+    assert_eq!(p.claude_md.config_dir_tilde_notice(), None);
+    assert_eq!(p.claude_md.encoding_notice(), None);
 }

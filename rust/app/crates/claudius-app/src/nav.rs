@@ -70,6 +70,7 @@ pub fn items() -> Vec<NavItem> {
             P::Files {
                 root: None,
                 path: None,
+                line: None,
             },
         ),
         item("Memory", IconName::BookText, "nav.memory", P::Memory),

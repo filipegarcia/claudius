@@ -49,6 +49,7 @@ use std::time::Duration;
 use claudius_a11y::{
     A11yExt as _, A11yExtra, FocusScroll as _, Invalid, Live, Pressable as _, Role, scroll,
 };
+use claudius_dialog::{Ids as DialogIds, PageDialog, Spec as DialogSpec};
 use claudius_gpui_theme::clamp::clamped_text;
 use claudius_gpui_theme::tracking::{TRACKING_WIDE, tracked};
 use claudius_gpui_theme::{ThemeName, fonts, hsla, icons};
@@ -128,11 +129,13 @@ impl Inputs {
 /// An option of an options form: the row's id and the option's name.
 type OptionKey = (String, String);
 
-/// A number or text option's field, made when its form mounts
+/// A number, array or text option's field, made when its form mounts
 /// ([`crate::page::Form::key`]) with the value of that moment
-/// (`defaultValue`), and never set again.
+/// (`defaultValue`). Array fields also remount when the formatted effective
+/// value changes (`key={`${o.name}:${formatArrayOption(val)}`}`, page.tsx:1136).
 struct OptionInput {
     form: u64,
+    array_key: Option<String>,
     state: Entity<InputState>,
     _blur: Subscription,
 }
@@ -157,6 +160,8 @@ pub struct PluginsScreen {
     /// The marketplace add form's github / url select.
     market_select: Option<PageSelect>,
     market_select_open: bool,
+    /// CC 2.1.330 — marketplace Remove `confirm()` dialog.
+    confirm_dialog: Option<PageDialog>,
 }
 
 /// The install form's marketplace source field's `title` (page.tsx:372):
@@ -219,17 +224,19 @@ impl PluginsScreen {
             select_open: None,
             market_select: None,
             market_select_open: false,
+            confirm_dialog: None,
         }
     }
 
     /// The options forms' fields and selects go with their page (and the
-    /// marketplace form's select).
+    /// marketplace form's select and confirm dialog).
     fn drop_options(&mut self) {
         self.option_inputs.clear();
         self.option_selects.clear();
         self.select_open = None;
         self.market_select = None;
         self.market_select_open = false;
+        self.confirm_dialog = None;
     }
 
     /// The active workspace's root (`None` off the page, or while the
@@ -639,6 +646,23 @@ impl PluginsScreen {
     pub fn market_select(&self) -> Option<&PageSelect> {
         self.market_select.as_ref()
     }
+
+    /// Syncs the marketplace Remove `confirm()` dialog with `page.confirm`.
+    fn ensure_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let spec = self
+            .page()
+            .and_then(|p| p.confirm.as_ref())
+            .map(|c| DialogSpec::confirm(c.message.clone(), DialogIds::page("plugins", "confirm")));
+        claudius_dialog::sync(&mut self.confirm_dialog, spec, window, cx);
+    }
+
+    /// Renders the marketplace Remove `confirm()` dialog, when open.
+    fn confirm(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = self.confirm_dialog.as_ref()?;
+        Some(d.render(self.theme, cx, |this: &mut Self, answer, _, cx| {
+            this.act(|p| p.answer_remove(answer.ok()), cx)
+        }))
+    }
 }
 
 impl PluginsScreen {
@@ -646,8 +670,14 @@ impl PluginsScreen {
     /// mounted now: a field is made with its form (`defaultValue`) and
     /// dropped with it; a select follows the page's value.
     fn ensure_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // (key, form, first text, the "(default)" placeholder)
-        let mut fields: Vec<(OptionKey, u64, String, bool)> = Vec::new();
+        struct FieldSpec {
+            key: OptionKey,
+            form: u64,
+            text: String,
+            placeholder: Option<&'static str>,
+            array_key: Option<String>,
+        }
+        let mut fields: Vec<FieldSpec> = Vec::new();
         // (key, form, the options' text, the selected one, the label)
         let mut selects: Vec<(OptionKey, u64, Vec<String>, usize, String)> = Vec::new();
         if let Some(p) = self.page() {
@@ -658,8 +688,30 @@ impl PluginsScreen {
                 for row in form.rows {
                     let key = (id.clone(), row.name);
                     match row.control {
-                        Control::Number { text } => fields.push((key, form.key, text, false)),
-                        Control::Text { text } => fields.push((key, form.key, text, true)),
+                        Control::Number { text } => fields.push(FieldSpec {
+                            key,
+                            form: form.key,
+                            text,
+                            placeholder: None,
+                            array_key: None,
+                        }),
+                        Control::Array { text } => {
+                            let arr_key = text.clone();
+                            fields.push(FieldSpec {
+                                key,
+                                form: form.key,
+                                text,
+                                placeholder: Some(options::ARRAY_PLACEHOLDER),
+                                array_key: Some(arr_key),
+                            });
+                        }
+                        Control::Text { text } => fields.push(FieldSpec {
+                            key,
+                            form: form.key,
+                            text,
+                            placeholder: Some(options::DEFAULT_LABEL),
+                            array_key: None,
+                        }),
                         Control::Select { labels, selected } => {
                             selects.push((key, form.key, labels, selected, row.label))
                         }
@@ -671,22 +723,29 @@ impl PluginsScreen {
         self.option_inputs.retain(|k, v| {
             fields
                 .iter()
-                .any(|(key, form, ..)| key == k && *form == v.form)
+                .any(|f| &f.key == k && f.form == v.form && f.array_key == v.array_key)
         });
-        for (key, form, text, placeholder) in fields {
+        for FieldSpec {
+            key,
+            form,
+            text,
+            placeholder,
+            array_key,
+        } in fields
+        {
             if self.option_inputs.contains_key(&key) {
                 continue;
             }
             let state = cx.new(|cx| {
                 let s = InputState::new(window, cx).default_value(text);
-                if placeholder {
-                    s.placeholder(options::DEFAULT_LABEL)
+                if let Some(ph) = placeholder {
+                    s.placeholder(ph)
                 } else {
                     s
                 }
             });
             let (id, name) = key.clone();
-            // `onBlur`: the field's text, changed or not.
+            // `onBlur`: the field's text (unchanged-value guard lives in `blur_option`).
             let blur = cx.subscribe(
                 &state,
                 move |this: &mut Self, input, ev: &InputEvent, cx| {
@@ -700,6 +759,7 @@ impl PluginsScreen {
                 key,
                 OptionInput {
                     form,
+                    array_key,
                     state,
                     _blur: blur,
                 },
@@ -866,6 +926,23 @@ impl PluginsScreen {
                         .flex_none()
                         .w(px(160.))
                         .children(drawn)
+                        .into_any_element()
+                }
+                Control::Array { .. } => {
+                    let input = self.option_inputs.get(&key).map(|i| i.state.clone());
+                    div()
+                        .flex()
+                        .flex_none()
+                        .w(px(160.))
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(option_field(&selector, &row.label, input, c, cx))
+                        .child(
+                            tag(format!("plugin-option-{}-hint-{id}", row.name))
+                                .text_size(px(10.))
+                                .text_color(muted)
+                                .child(options::ARRAY_HINT),
+                        )
                         .into_any_element()
                 }
                 Control::Number { .. } | Control::Text { .. } => {
@@ -1222,16 +1299,19 @@ fn key(s: &str) -> String {
     s.to_owned()
 }
 
-/// A row head's name: the `<button>`'s text (page.tsx:810-845), its flex
+/// A row head's name: the `<button>`'s text (page.tsx:876-934), its flex
 /// children joined by a space as a browser joins them: the title, the
-/// version badge, the source line, the scopes' badges and "configured but
-/// not installed".
-pub fn head_name(row: &Row) -> String {
+/// version badge, the source line, the org badge, the scopes' badges and
+/// "configured but not installed".
+pub fn head_name(row: &Row, state: &types::PluginRowState) -> String {
     let mut parts = vec![row.title().to_owned()];
     parts.extend(row.version_badge());
     parts.extend(row.source_line().map(str::to_owned));
-    parts.extend(row.enabled_in.iter().map(|s| s.label().to_owned()));
-    if row.configured_not_installed() {
+    if let Some(badge) = &state.org_badge {
+        parts.push(badge.label.to_owned());
+    }
+    parts.extend(state.enabled_badges.iter().map(|s| s.label().to_owned()));
+    if row.installed.is_none() && state.effective_on {
         parts.push("configured but not installed".into());
     }
     parts.join(" ")
@@ -1244,6 +1324,7 @@ impl Render for PluginsScreen {
         self.ensure_inputs(window, cx);
         self.ensure_options(window, cx);
         self.ensure_market_select(cx);
+        self.ensure_confirm(window, cx);
         let c = Colors::of(self.theme);
         let root = div()
             .id("plugins-screen")
@@ -1281,13 +1362,13 @@ impl Render for PluginsScreen {
         }
         inner = inner
             .child(self.install_section(p, &c, cx))
-            .child(self.available_section(p, &rows, &c, window, cx))
+            .child(self.available_section(p, &c, window, cx))
             .children(load_errors(p, &c))
             .child(self.installed_section(p, &rows, &c, cx))
             .children(self.marketplaces_section(p, &c, cx));
         // A control or field Tab focuses is scrolled into view (U22k2d1),
         // as a browser does in the TS's `overflow-y-auto` body
-        // (page.tsx:192).
+        // (page.tsx:222).
         let body_scroll = scroll::area_handle("plugins-body-scroll", window, cx);
         let body = div()
             .id("plugins-body")
@@ -1297,7 +1378,8 @@ impl Render for PluginsScreen {
             .overflow_y_scroll()
             .scroll_focus_into_view(&body_scroll)
             .child(inner);
-        root.child(header).child(tabs).child(body)
+        let confirm = self.confirm(cx);
+        root.child(header).child(tabs).child(body).children(confirm)
     }
 }
 
@@ -1825,11 +1907,10 @@ impl PluginsScreen {
             .child(help)
     }
 
-    /// `AvailableSection` (page.tsx:464).
+    /// `AvailableSection` (page.tsx:496).
     fn available_section(
         &self,
         p: &PluginsPage,
-        rows: &[Row],
         c: &Colors,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1972,8 +2053,34 @@ impl PluginsScreen {
                     .a11y(),
             );
         }
-        let installed = types::installed_refs(rows);
-        let body = if p.available.is_empty() && !p.available_loading {
+        let installed = p.installed_refs();
+        let filtered = p.filtered();
+        let body = if let Some(err) = p.available_error.as_deref()
+            && !p.available_loading
+        {
+            let msg = types::available_error_text(err);
+            let red3 = h(step("red-300"));
+            hit("plugins-available-error")
+                .role(Role::Alert)
+                .aria_label(msg.clone())
+                .px(px(16.))
+                .py(px(32.))
+                .flex()
+                .items_start()
+                .justify_center()
+                .gap(px(6.))
+                .text_size(px(14.))
+                .text_color(red3)
+                .child(
+                    div()
+                        .flex_none()
+                        .mt(px(2.))
+                        .child(icon("AlertTriangle", 16., red3)),
+                )
+                .child(msg)
+                .a11y_live(Live::Assertive)
+                .into_any_element()
+        } else if p.available.is_empty() && !p.available_loading {
             tag("plugin-catalog-empty")
                 .px(px(16.))
                 .py(px(32.))
@@ -1983,8 +2090,21 @@ impl PluginsScreen {
                 .text_color(muted)
                 .child("No marketplaces cached yet. Add one in the Marketplaces section below, then refresh.")
                 .into_any_element()
+        } else if filtered.is_empty() && !p.available_loading {
+            tag("plugins-available-no-match")
+                .px(px(16.))
+                .py(px(32.))
+                .flex()
+                .justify_center()
+                .text_size(px(14.))
+                .text_color(muted)
+                .child(types::available_no_match_text(
+                    &p.query,
+                    p.category.as_deref(),
+                ))
+                .into_any_element()
         } else {
-            // `max-h-[480px] overflow-y-auto` (page.tsx:563): a row's
+            // `max-h-[480px] overflow-y-auto` (page.tsx:616): a row's
             // button Tab focuses is scrolled into the list, then the list
             // into the page (U22k2d1). The handle lives while the list is
             // drawn.
@@ -1997,8 +2117,8 @@ impl PluginsScreen {
                 .max_h(px(480.))
                 .overflow_y_scroll()
                 .scroll_focus_into_view(&list_scroll);
-            for (i, e) in p.filtered().into_iter().enumerate() {
-                let here = installed.iter().any(|r| *r == e.install_ref());
+            for (i, e) in filtered.into_iter().enumerate() {
+                let here = installed.contains(&e.install_ref());
                 list = list.child(self.catalog_row(p, e, here, i > 0, c, cx));
             }
             list.into_any_element()
@@ -2257,12 +2377,12 @@ impl PluginsScreen {
         }
     }
 
-    /// `PluginRow` (page.tsx:781).
+    /// `PluginRow` (page.tsx:834).
     fn plugin_row(&self, p: &PluginsPage, row: &Row, c: &Colors, cx: &mut Context<Self>) -> Div {
         let muted = h(c.muted);
         let k = key(&row.id);
         let open = p.open.contains(&row.id);
-        let here = p.enabled_here(&row.id);
+        let rs = p.row_state(row);
         let note = p.version_note(row);
         let emerald = |d: Div| {
             d.rounded(px(6.))
@@ -2322,16 +2442,53 @@ impl PluginsScreen {
                     .child(src.to_owned()),
             );
         }
-        if !row.enabled_in.is_empty() {
+        if let Some(badge) = &rs.org_badge {
+            // CC 2.1.335 — sky for Required, amber (not red) for Disabled.
+            let (border, bg, fg, ic) = if badge.decision {
+                (
+                    a(step("sky-500"), 30.),
+                    a(step("sky-500"), 10.),
+                    h(step("sky-200")),
+                    "ShieldCheck",
+                )
+            } else {
+                (
+                    a(step("amber-500"), 30.),
+                    a(step("amber-500"), 10.),
+                    h(step("amber-200")),
+                    "ShieldAlert",
+                )
+            };
+            button = button.child(
+                hit(format!("plugin-org-badge-{k}"))
+                    .ml(px(8.))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(4.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(border)
+                    .bg(bg)
+                    .px(px(6.))
+                    .py(px(2.))
+                    .text_size(px(10.))
+                    .text_color(fg)
+                    .tooltip(tooltip(badge.title))
+                    .child(icon(ic, 12., fg))
+                    .child(badge.label),
+            );
+        }
+        if !rs.enabled_badges.is_empty() {
             let mut badges = div().ml(px(8.)).flex().gap(px(4.));
-            for s in &row.enabled_in {
+            for s in &rs.enabled_badges {
                 badges = badges.child(
                     emerald(tag(format!("plugin-scope-badge-{k}-{}", s.as_str()))).child(s.label()),
                 );
             }
             button = button.child(badges);
         }
-        if row.configured_not_installed() {
+        if row.installed.is_none() && rs.effective_on {
             button = button.child(
                 tag(format!("plugin-not-installed-{k}"))
                     .ml(px(8.))
@@ -2348,7 +2505,37 @@ impl PluginsScreen {
         }
         let toggle_id = row.id.clone();
         let open_id = row.id.clone();
-        let head_name = head_name(row);
+        let head_name = head_name(row, &rs);
+        let toggle_label = rs.toggle_label();
+        let toggle_el = hit(format!("plugin-toggle-{k}"))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .text_size(px(11.))
+            .when(!rs.toggle_disabled, |d| d.cursor_pointer())
+            .when(rs.toggle_disabled, |d| d.opacity(0.6))
+            .when_some(rs.org_badge.as_ref(), |d, badge| {
+                d.tooltip(tooltip(badge.title))
+                    .aria_description(badge.label)
+            })
+            .child(checkbox(rs.checked, c))
+            .child(toggle_label)
+            .map(|d| {
+                if rs.toggle_disabled {
+                    d.role(Role::CheckBox)
+                        .aria_label(toggle_label)
+                        .toggle(rs.checked)
+                } else {
+                    d.pressable(Role::CheckBox, toggle_label, c.accent)
+                        .toggle(rs.checked)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let id = toggle_id.clone();
+                            this.act(move |p| p.toggle(&id), cx)
+                        }))
+                }
+            })
+            .a11y_disabled(rs.toggle_disabled);
         let head = div()
             .flex()
             .items_center()
@@ -2357,7 +2544,7 @@ impl PluginsScreen {
             .py(px(8.))
             .child(
                 button
-                    // page.tsx:810-845: a `<button>` named by its text; the
+                    // page.tsx:876-934: a `<button>` named by its text; the
                     // TS gives it no `aria-expanded`.
                     .pressable(Role::Button, head_name, c.accent)
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -2372,26 +2559,7 @@ impl PluginsScreen {
                     }))
                     .a11y(),
             )
-            .child(
-                hit(format!("plugin-toggle-{k}"))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(6.))
-                    .cursor_pointer()
-                    .text_size(px(11.))
-                    .child(checkbox(here, c))
-                    .child("enabled here")
-                    // page.tsx:846-854: the checkbox in its `<label>`, named
-                    // by the label's text.
-                    .pressable(Role::CheckBox, "enabled here", c.accent)
-                    .toggle(here)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let id = toggle_id.clone();
-                        this.act(move |p| p.toggle(&id), cx)
-                    }))
-                    .a11y(),
-            );
+            .child(toggle_el);
         let note_el = note.map(|n| {
             let amber4 = h(step("amber-400"));
             tag(format!("plugin-version-list-note-{k}"))
@@ -2569,9 +2737,9 @@ fn market_row(selector: String, c: &Colors) -> Div {
 }
 
 /// A row's Remove (`rounded p-0.5 text-[var(--muted)] hover:bg-[var(--panel)]
-/// hover:text-red-400`, the X at 12 px), before its role and its click
-/// (the call site makes it the pressable, where the ratchet reads it).
-fn remove_button(selector: String, c: &Colors) -> Stateful<Div> {
+/// hover:text-red-400 disabled:opacity-40`, the X at 12 px), before its role
+/// and its click (the call site makes it the pressable, where the ratchet reads it).
+fn remove_button(selector: String, enabled: bool, c: &Colors) -> Stateful<Div> {
     let panel = h(c.panel);
     let red = h(step("red-400"));
     let mark = match icons::icon("X") {
@@ -2584,8 +2752,11 @@ fn remove_button(selector: String, c: &Colors) -> Stateful<Div> {
         .rounded(px(4.))
         .p(px(2.))
         .text_color(h(c.muted))
-        .cursor_pointer()
-        .hover(move |d| d.bg(panel).text_color(red))
+        .when(enabled, |d| {
+            d.cursor_pointer()
+                .hover(move |d| d.bg(panel).text_color(red))
+        })
+        .when(!enabled, |d| d.opacity(0.4))
         .tooltip(tooltip(marketplaces::REMOVE_TITLE))
         .child(mark)
 }
@@ -2644,9 +2815,10 @@ impl PluginsScreen {
         )
     }
 
-    /// `ExtraList` (page.tsx:1121): the named rows, then the add form or
+    /// `ExtraList` (page.tsx:1276): the named rows, then the add form or
     /// the legacy line, the two lint lines and the trust note.
     fn extra_list(&self, p: &PluginsPage, c: &Colors, cx: &mut Context<Self>) -> Div {
+        let can_remove = !p.is_removing_extra();
         let mut list = div().flex().flex_col().gap(px(4.));
         for (i, m) in p.extra_marketplaces().into_iter().enumerate() {
             let row = format!("marketplace-extra-{i}");
@@ -2663,13 +2835,19 @@ impl PluginsScreen {
                     )
                     .child(source_row(&row, &m.source, c))
                     .child(
-                        remove_button(format!("marketplace-remove-{i}"), c)
-                            .pressable(Role::Button, marketplaces::REMOVE_TITLE, c.accent)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let name = name.clone();
-                                this.act(move |p| p.remove_extra_marketplace(&name), cx)
-                            }))
-                            .a11y(),
+                        remove_button(format!("marketplace-remove-{i}"), can_remove, c)
+                            .map(|d| {
+                                if can_remove {
+                                    d.pressable(Role::Button, marketplaces::REMOVE_TITLE, c.accent)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let name = name.clone();
+                                            this.act(move |p| p.remove_extra_marketplace(&name), cx)
+                                        }))
+                                } else {
+                                    d.role(Role::Button).aria_label(marketplaces::REMOVE_TITLE)
+                                }
+                            })
+                            .a11y_disabled(!can_remove),
                     ),
             );
         }
@@ -2780,6 +2958,7 @@ impl PluginsScreen {
     ) -> Div {
         let entries = p.policy_marketplaces(list);
         let key = list.as_str();
+        let can_remove = !p.is_removing_policy(list);
         let body = if entries.is_empty() {
             tag(format!("marketplace-policy-{key}-none"))
                 .text_size(px(10.))
@@ -2794,12 +2973,25 @@ impl PluginsScreen {
                     market_row(row.clone(), c)
                         .child(source_row(&row, e, c))
                         .child(
-                            remove_button(format!("marketplace-policy-remove-{key}-{i}"), c)
-                                .pressable(Role::Button, marketplaces::REMOVE_TITLE, c.accent)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.act(move |p| p.remove_policy_marketplace(list, i), cx)
-                                }))
-                                .a11y(),
+                            remove_button(
+                                format!("marketplace-policy-remove-{key}-{i}"),
+                                can_remove,
+                                c,
+                            )
+                            .map(|d| {
+                                if can_remove {
+                                    d.pressable(Role::Button, marketplaces::REMOVE_TITLE, c.accent)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.act(
+                                                move |p| p.remove_policy_marketplace(list, i),
+                                                cx,
+                                            )
+                                        }))
+                                } else {
+                                    d.role(Role::Button).aria_label(marketplaces::REMOVE_TITLE)
+                                }
+                            })
+                            .a11y_disabled(!can_remove),
                         ),
                 );
             }

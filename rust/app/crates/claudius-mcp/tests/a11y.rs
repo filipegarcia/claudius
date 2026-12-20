@@ -234,10 +234,10 @@ fn a_row_s_toggle_is_named_by_its_text_and_says_whether_it_is_open() {
             "sentry",
             "sentry [sse] disabled Local (.claude/settings.local.json) local",
         ),
-        // A live-only row: no config (`?`), no scope label.
+        // A live-only row: no config (`?`), dynamic scope label ("Dynamic", CC 2.1.330).
         (
             "claudius_goal",
-            "claudius_goal [?] connected sdk \u{b7} 1 tools",
+            "claudius_goal [?] connected Dynamic sdk \u{b7} 1 tools",
         ),
     ] {
         let row = ui.find(&format!("mcp-row-{name}"));
@@ -399,8 +399,8 @@ fn tab_visits_the_header_then_each_row_in_the_dom_s_order() {
         let mut ui = nth_stop(4, key);
         assert!(ui.page(|p| p.show_add), "{key}");
         assert!(ui.data.calls().is_empty());
-        // The first row (claudius_goal): its toggle, Reconnect, Disable,
-        // the trash (:236, :275, :284, :299).
+        // The first row (claudius_goal, live-only): its toggle, Reconnect,
+        // Disable — no Remove button (CC 2.1.330).
         let mut ui = nth_stop(5, key);
         assert!(ui.page(|p| p.is_open("claudius_goal")), "{key}");
         assert!(ui.data.calls().is_empty());
@@ -417,17 +417,17 @@ fn tab_visits_the_header_then_each_row_in_the_dom_s_order() {
             "{key}"
         );
         assert!(ui.page(|p| p.confirm.is_none()));
+        // The second row (docs): its toggle is stop 8, its Remove is stop 11.
         let mut ui = nth_stop(8, key);
+        assert!(ui.page(|p| p.is_open("docs")), "{key}");
+        assert!(!ui.page(|p| p.is_open("claudius_goal")));
+        let mut ui = nth_stop(11, key);
         assert_eq!(
             ui.page(|p| p.confirm.as_ref().map(|q| q.name.clone())),
-            Some("claudius_goal".into()),
+            Some("docs".into()),
             "{key}"
         );
         assert!(ui.data.calls().is_empty());
-        // The second row's toggle.
-        let mut ui = nth_stop(9, key);
-        assert!(ui.page(|p| p.is_open("docs")), "{key}");
-        assert!(!ui.page(|p| p.is_open("claudius_goal")));
     }
 }
 
@@ -689,4 +689,38 @@ fn tab_scrolls_the_focused_single_line_field_into_the_page() {
         "the field Tab focused: {texts:?}"
     );
     assert!(!texts.name.contains('x') && !texts.command.contains('x') && !texts.env.contains('x'));
+}
+
+#[test]
+fn remove_hint_and_approval_settings_links_are_accessible_links() {
+    let mut app = app();
+    let data = FixtureMcpData::empty();
+    data.set_sessions(serde_json::json!([{"id": DEMO_SESSION, "cwd": DEMO_CWD}]));
+    let mut pending = claudius_mcp::types::ConfiguredServer::new(
+        "project",
+        "pend",
+        serde_json::json!({"command": "npx"}),
+    );
+    pending.pending_approval = true;
+    data.set_servers(vec![pending]);
+    data.set_status(vec![
+        serde_json::json!({"name": "claude.ai Linear", "status": "connected", "scope": "claudeai"}),
+        serde_json::json!({"name": "plugin:demo:srv", "status": "connected", "scope": "user"}),
+    ]);
+    let mut ui = open(&mut app, data);
+    control(
+        &ui.find("mcp-remove-hint-claude.ai Linear"),
+        Role::Link,
+        "Remove on claude.ai",
+    );
+    control(
+        &ui.find("mcp-remove-hint-plugin:demo:srv"),
+        Role::Link,
+        "Manage in Plugins",
+    );
+    control(
+        &ui.find("mcp-pending-settings-pend"),
+        Role::Link,
+        "Settings",
+    );
 }

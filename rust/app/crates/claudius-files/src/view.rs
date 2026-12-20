@@ -20,6 +20,8 @@
 //! place of the pane. A binary image shows its picture (the route's
 //! `serve=1`, as the chat's previews) where the TS shows the placeholder.
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -32,15 +34,16 @@ use claudius_theme::{Rgba, Theme as Tokens, color, tailwind};
 use gpui_kit::component::Icon;
 use gpui_kit::component::input::{
     Editor, EditorState, Escape as InputEscape, Input, InputEvent, InputState, Position,
+    RopeExt as _,
 };
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Div, ElementId, Entity, EventEmitter,
-    FocusHandle, Focusable, FontWeight, Hsla, Image, ImageFormat, InteractiveElement, IntoElement,
-    KeyBinding, MouseButton, ParentElement as _, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled, Subscription, Window, anchored, deferred, div, img,
-    point, px,
+    AnyElement, App, AppContext as _, Bounds, ClickEvent, ContentMask, Context, Div, ElementId,
+    Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, Image, ImageFormat,
+    InteractiveElement, IntoElement, KeyBinding, MouseButton, ParentElement as _, Pixels, Render,
+    ScrollHandle, StatefulInteractiveElement as _, Styled, Subscription, Window, anchored, canvas,
+    deferred, div, fill, img, point, px, size,
 };
 
 use claudius_dialog::{Ids, Look, PageDialog, Spec};
@@ -105,9 +108,21 @@ pub struct RouteInfo {
     pub workspace: Option<(String, String)>,
     pub root: Option<String>,
     pub path: Option<String>,
+    /// CC 2.1.335: optional 1-based `?line=` from a chat `path:line` link.
+    pub line: Option<u32>,
     /// `localStorage`'s last-open entry for the workspace.
     pub last_open: Option<String>,
     pub theme: ThemeName,
+}
+
+/// Painted geometry and colors of the linked-line band
+/// (`files-highlighted-line-band`, CC 2.1.335), exposed for tests.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HighlightBandLayout {
+    pub bounds: Bounds<Pixels>,
+    pub border_width: Pixels,
+    pub fill: Hsla,
+    pub border: Hsla,
 }
 
 /// The palette's colors.
@@ -264,6 +279,11 @@ pub struct FilesScreen {
     /// into view (U22k2), as a browser does in the TS's `overflow-y-auto`
     /// aside.
     aside_scroll: ScrollHandle,
+    /// CC 2.1.335 (`HighlightedEditor.tsx:53`): `root:path:line` we last
+    /// centered in view — scroll once per link, not on every resize/redraw.
+    highlight_scrolled: Rc<RefCell<Option<String>>>,
+    /// The linked-line band's last painted geometry, for tests.
+    highlight_band: Rc<Cell<Option<HighlightBandLayout>>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -332,6 +352,8 @@ impl FilesScreen {
             folder_shown: false,
             editor_sub: None,
             aside_scroll: ScrollHandle::new(),
+            highlight_scrolled: Rc::new(RefCell::new(None)),
+            highlight_band: Rc::new(Cell::new(None)),
             _subscriptions: subs,
         }
     }
@@ -339,6 +361,11 @@ impl FilesScreen {
     /// The aside's (the tree's) scroll handle.
     pub fn aside_scroll(&self) -> &ScrollHandle {
         &self.aside_scroll
+    }
+
+    /// The linked-line band's last painted geometry, if drawn (CC 2.1.335).
+    pub fn highlight_band(&self) -> Option<HighlightBandLayout> {
+        self.highlight_band.get()
     }
 
     /// The page's state.
@@ -372,6 +399,8 @@ impl FilesScreen {
                 self.editor = None;
                 self.editor_sub = None;
                 self.image = None;
+                *self.highlight_scrolled.borrow_mut() = None;
+                self.highlight_band.set(None);
                 cx.notify();
             }
             return;
@@ -387,18 +416,24 @@ impl FilesScreen {
             self.editor = None;
             self.editor_sub = None;
             self.image = None;
+            *self.highlight_scrolled.borrow_mut() = None;
+            self.highlight_band.set(None);
             self.search.update(cx, |s, cx| s.set_value("", window, cx));
-            let fx = self.page.mount(
+            let fx = self.page.mount_with_line(
                 info.workspace,
                 info.root,
                 info.path,
+                info.line,
                 info.last_open.as_deref(),
             );
             self.run(fx, cx);
             return;
         }
-        if self.page.url_root != info.root || self.page.url_path != info.path {
-            let fx = self.page.set_url(info.root, info.path);
+        if self.page.url_root != info.root
+            || self.page.url_path != info.path
+            || self.page.url_line != info.line
+        {
+            let fx = self.page.set_url_with_line(info.root, info.path, info.line);
             self.run(fx, cx);
         }
     }
@@ -507,6 +542,10 @@ impl FilesScreen {
         } else if self.page.open.is_none() {
             self.editor = None;
             self.editor_sub = None;
+        }
+        if self.page.highlight_line().is_none() || self.editor.is_none() {
+            *self.highlight_scrolled.borrow_mut() = None;
+            self.highlight_band.set(None);
         }
         if let (Some(editor), Some(line)) = (self.editor.clone(), self.page.pending_line.take()) {
             editor.update(cx, |s, cx| {
@@ -619,8 +658,8 @@ impl FilesScreen {
         let sub = cx.subscribe(&editor, |this: &mut Self, ed, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
                 let v = ed.read(cx).value().to_string();
-                this.page.edit(&v);
-                cx.notify();
+                let fx = this.page.edit(&v);
+                this.run(fx, cx);
             }
         });
         self.editor = Some(editor);
@@ -734,8 +773,8 @@ impl FilesScreen {
         if let Some(e) = &self.editor {
             e.update(cx, |s, cx| s.set_value(text.to_owned(), window, cx));
         }
-        self.page.edit(text);
-        cx.notify();
+        let fx = self.page.edit(text);
+        self.run(fx, cx);
     }
 
     /// The dialog's text field (tests).
@@ -1589,9 +1628,108 @@ impl FilesScreen {
                 .child(tab_text(self.page.draft.clone()))
                 .into_any_element(),
         };
+        let band = match (&self.editor, self.page.highlight_line(), &self.page.open) {
+            (Some(editor), Some(line), Some(open)) => {
+                let editor = editor.clone();
+                let link_key = format!("{}:{}:{line}", open.root, open.rel_path);
+                let fill_color = alpha(c.accent_raw, 15.);
+                let border_color = c.accent;
+                let scrolled_for = self.highlight_scrolled.clone();
+                let last_layout = self.highlight_band.clone();
+                Some(
+                    div()
+                        .debug_selector(sel("files-highlighted-line-band"))
+                        .absolute()
+                        .inset_0()
+                        .child(
+                            canvas(
+                                move |bounds, _window, cx| {
+                                    let (line_height, input_bounds, scroll_offset, row_range) = {
+                                        let state = editor.read(cx);
+                                        let Some(lh) = state.line_height() else {
+                                            last_layout.set(None);
+                                            return None;
+                                        };
+                                        let buffer_line = line.saturating_sub(1) as usize;
+                                        if buffer_line >= state.text().lines_len() {
+                                            last_layout.set(None);
+                                            return None;
+                                        }
+                                        let Some(rows) = state
+                                            .display_map()
+                                            .buffer_line_to_display_row_range(buffer_line)
+                                            .filter(|r| !r.is_empty())
+                                        else {
+                                            last_layout.set(None);
+                                            return None;
+                                        };
+                                        (lh, state.input_bounds(), state.scroll_offset(), rows)
+                                    };
+                                    let content_top = line_height * row_range.start as f32;
+                                    let band_height =
+                                        line_height * (row_range.end - row_range.start) as f32;
+                                    // CC 2.1.335 (HighlightedEditor.tsx:82-86): scroll
+                                    // the target line to the middle once per link.
+                                    let should_scroll =
+                                        scrolled_for.borrow().as_deref() != Some(link_key.as_str());
+                                    if should_scroll && input_bounds.size.height > px(0.) {
+                                        *scrolled_for.borrow_mut() = Some(link_key.clone());
+                                        let target_scroll_top = (content_top
+                                            - (input_bounds.size.height - band_height) / 2.)
+                                            .max(px(0.));
+                                        let target_offset =
+                                            point(scroll_offset.x, -target_scroll_top);
+                                        editor.update(cx, |state, cx| {
+                                            state.set_scroll_offset(target_offset, cx);
+                                        });
+                                    }
+                                    let band_top =
+                                        input_bounds.origin.y + scroll_offset.y + content_top;
+                                    let band_bounds = Bounds::new(
+                                        point(bounds.origin.x, band_top),
+                                        size(bounds.size.width, band_height),
+                                    );
+                                    let layout = HighlightBandLayout {
+                                        bounds: band_bounds,
+                                        border_width: px(2.),
+                                        fill: fill_color,
+                                        border: border_color,
+                                    };
+                                    last_layout.set(Some(layout));
+                                    Some(layout)
+                                },
+                                move |bounds, layout, window, _cx| {
+                                    let Some(layout) = layout else {
+                                        return;
+                                    };
+                                    window.with_content_mask(
+                                        Some(ContentMask { bounds }),
+                                        |window| {
+                                            window.paint_quad(fill(layout.bounds, layout.fill));
+                                            window.paint_quad(fill(
+                                                Bounds::new(
+                                                    layout.bounds.origin,
+                                                    size(
+                                                        layout.border_width,
+                                                        layout.bounds.size.height,
+                                                    ),
+                                                ),
+                                                layout.border,
+                                            ));
+                                        },
+                                    );
+                                },
+                            )
+                            .size_full(),
+                        ),
+                )
+            }
+            _ => None,
+        };
         div()
             .id("files-editor")
             .debug_selector(sel(format!("files-editor-{lang}")))
+            .relative()
             .flex_1()
             .min_h_0()
             .overflow_hidden()
@@ -1601,6 +1739,7 @@ impl FilesScreen {
                 this.editor_key(ev, cx);
             }))
             .child(body)
+            .when_some(band, |d, band| d.child(band))
             .into_any_element()
     }
 

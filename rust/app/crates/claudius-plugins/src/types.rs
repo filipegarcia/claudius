@@ -4,6 +4,8 @@
 //! `lintPluginRef`, `plugin-trust.ts`, `parse-init.ts`'s
 //! `describeManagedLock`).
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use claudius_agent::js;
 use claudius_core::plugins::{PluginLoadError, PluginManagedLock};
 use serde_json::{Map, Value};
@@ -135,11 +137,15 @@ pub struct AvailablePlugin {
     pub installs: Option<f64>,
 }
 
-/// What `GET /api/plugins` answers (usePlugins.ts:55).
+/// What `GET /api/plugins` answers (usePlugins.ts:63).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Listing {
     pub scopes: Vec<ScopeView>,
+    /// CC 2.1.335 — plugin id → true (required by org) / false (disabled by org).
+    pub managed_plugins: BTreeMap<String, bool>,
     pub installed: Vec<InstalledPlugin>,
+    /// CC 2.1.349 — true only when `installed` came from a live session's reload.
+    pub installed_live: bool,
     pub installed_error: Option<String>,
     pub plugin_errors: Vec<PluginLoadError>,
 }
@@ -293,8 +299,8 @@ impl AvailablePlugin {
     }
 }
 
-/// `res.json()` of `GET /api/plugins` (usePlugins.ts:55-65): the scopes,
-/// the live installed list, its error and the load errors.
+/// `res.json()` of `GET /api/plugins` (usePlugins.ts:63-76): the scopes,
+/// managed plugin decisions, the live installed list, its error and the load errors.
 pub fn listing_from_json(v: &Value) -> Listing {
     Listing {
         scopes: v
@@ -302,11 +308,21 @@ pub fn listing_from_json(v: &Value) -> Listing {
             .and_then(Value::as_array)
             .map(|a| a.iter().filter_map(ScopeView::from_json).collect())
             .unwrap_or_default(),
+        managed_plugins: v
+            .get("managedPlugins")
+            .and_then(Value::as_object)
+            .map(|m| {
+                m.iter()
+                    .filter_map(|(k, v)| v.as_bool().map(|b| (k.clone(), b)))
+                    .collect()
+            })
+            .unwrap_or_default(),
         installed: v
             .get("installed")
             .and_then(Value::as_array)
             .map(|a| a.iter().map(InstalledPlugin::from_json).collect())
             .unwrap_or_default(),
+        installed_live: v.get("installedLive") == Some(&Value::Bool(true)),
         installed_error: match v.get("installedError") {
             None | Some(Value::Null) => None,
             e => Some(js::to_string(e)),
@@ -461,9 +477,20 @@ impl Row {
     }
 }
 
-/// `merged` (page.tsx:90): the live installed plugins by id, joined by
+/// `merged` (page.tsx:100): the live installed plugins by id, joined by
 /// every scope's non-off entries, sorted by `localeCompare` of the id.
 pub fn merged(installed: &[InstalledPlugin], scopes: &[ScopeView]) -> Vec<Row> {
+    merged_with_managed(installed, scopes, &BTreeMap::new())
+}
+
+/// `merged` with managed plugin decisions (CC 2.1.335, page.tsx:100-130):
+/// a plugin the org requires gets a row even when nothing else mentions it;
+/// an org-disabled one only badges a row that already exists.
+pub fn merged_with_managed(
+    installed: &[InstalledPlugin],
+    scopes: &[ScopeView],
+    managed_plugins: &BTreeMap<String, bool>,
+) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     for inst in installed {
         let id = inst.id().to_owned();
@@ -503,16 +530,191 @@ pub fn merged(installed: &[InstalledPlugin], scopes: &[ScopeView]) -> Vec<Row> {
             }
         }
     }
+    for (pid, &decision) in managed_plugins {
+        if decision && !rows.iter().any(|r| &r.id == pid) {
+            rows.push(Row {
+                id: pid.clone(),
+                installed: None,
+                enabled_in: Vec::new(),
+                version_list_in: Vec::new(),
+            });
+        }
+    }
     rows.sort_by(|a, b| claudius_core::collate::locale_compare(&a.id, &b.id));
     rows
 }
 
-/// `installedRefs` (page.tsx:214): the merged ids holding an `@`.
+/// `installedRefs` (legacy): the merged ids holding an `@`.
 pub fn installed_refs(rows: &[Row]) -> Vec<String> {
     rows.iter()
         .filter(|r| r.id.contains('@'))
         .map(|r| r.id.clone())
         .collect()
+}
+
+// ---- managed-plugins.ts (CC 2.1.335) -----------------------------------------------
+
+pub const ORG_REQUIRED_LABEL: &str = "Required by organization";
+pub const ORG_DISABLED_LABEL: &str = "Disabled by organization";
+
+/// Tooltip on the disabled toggle for an org-decided plugin (managed-plugins.ts:54).
+pub fn org_decision_tooltip(decision: bool) -> &'static str {
+    if decision {
+        "Your organization's managed settings require this plugin, so it stays on whatever this scope says."
+    } else {
+        "Your organization's managed settings disable this plugin, so it stays off whatever this scope says."
+    }
+}
+
+/// The 409 message for an org-decided plugin toggle (managed-plugins.ts:61).
+pub fn org_decision_toggle_error(plugin_id: &str, decision: bool) -> String {
+    if decision {
+        format!(
+            "{plugin_id} is required by your organization's managed settings, so it can't be turned off here. The settings file was not changed."
+        )
+    } else {
+        format!(
+            "{plugin_id} is disabled by your organization's managed settings, so it can't be turned on here. The settings file was not changed."
+        )
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrgBadge {
+    pub decision: bool,
+    pub label: &'static str,
+    pub title: &'static str,
+}
+
+/// `PluginRowState` (managed-plugins.ts:67): what a plugin row shows, given
+/// the file-scope state and the org's decision.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginRowState {
+    pub checked: bool,
+    pub toggle_disabled: bool,
+    pub enabled_badges: Vec<Scope>,
+    pub allow_version_note: bool,
+    pub effective_on: bool,
+    pub org_badge: Option<OrgBadge>,
+}
+
+impl PluginRowState {
+    /// The toggle's label (page.tsx:954-958).
+    pub fn toggle_label(&self) -> &'static str {
+        match &self.org_badge {
+            Some(_) if self.checked => "on (organization)",
+            Some(_) => "off (organization)",
+            None => "enabled here",
+        }
+    }
+}
+
+/// `pluginRowState` (managed-plugins.ts:82).
+pub fn plugin_row_state(
+    enabled_in_scope: bool,
+    enabled_in: &[Scope],
+    org_decision: Option<bool>,
+) -> PluginRowState {
+    match org_decision {
+        None => PluginRowState {
+            checked: enabled_in_scope,
+            toggle_disabled: false,
+            enabled_badges: enabled_in.to_vec(),
+            allow_version_note: true,
+            effective_on: !enabled_in.is_empty(),
+            org_badge: None,
+        },
+        Some(decision) => PluginRowState {
+            checked: decision,
+            toggle_disabled: true,
+            enabled_badges: if decision {
+                enabled_in.to_vec()
+            } else {
+                Vec::new()
+            },
+            allow_version_note: false,
+            effective_on: decision,
+            org_badge: Some(OrgBadge {
+                decision,
+                label: if decision {
+                    ORG_REQUIRED_LABEL
+                } else {
+                    ORG_DISABLED_LABEL
+                },
+                title: org_decision_tooltip(decision),
+            }),
+        },
+    }
+}
+
+// ---- plugin-install-state.ts (CC 2.1.349) ------------------------------------------
+
+/// `installedPluginRefs` (plugin-install-state.ts:33): which plugin refs
+/// (`name@marketplace`) the Available list treats as installed (hides Install).
+///
+/// With a live loaded list (`live`), a ref counts as installed when:
+/// - the engine actually loaded it,
+/// - it is explicitly switched off (`false` / version-list) in some scope or
+///   disabled by the org, or
+/// - it failed to load (`plugin_errors`).
+///
+/// Merely enabling it (or the org requiring it) no longer counts.
+///
+/// Without a live list, anything a settings scope or the org mentions counts.
+pub fn installed_plugin_refs(
+    live: bool,
+    loaded: &[InstalledPlugin],
+    scopes: &[ScopeView],
+    managed_plugins: &BTreeMap<String, bool>,
+    plugin_errors: &[PluginLoadError],
+) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut add = |id: &str| {
+        if id.contains('@') {
+            out.insert(id.to_owned());
+        }
+    };
+    for p in loaded {
+        add(p.id());
+    }
+    for s in scopes {
+        for (id, value) in &s.enabled_plugins {
+            let state = enabled_plugin_state(Some(value));
+            if !live || state != EnabledState::On {
+                add(id);
+            }
+        }
+    }
+    for (id, &decision) in managed_plugins {
+        if !live || !decision {
+            add(id);
+        }
+    }
+    for e in plugin_errors {
+        add(&e.plugin);
+    }
+    out
+}
+
+// ---- Discover load-failure & empty-search states (CC 2.1.331) ----------------------
+
+/// The Discover load-failure line (page.tsx:603).
+pub fn available_error_text(error: &str) -> String {
+    format!("Couldn't load the available plugins: {error}. Refresh to try again.")
+}
+
+/// The Discover no-match line (page.tsx:611-613).
+pub fn available_no_match_text(query: &str, category: Option<&str>) -> String {
+    let q = js::trim(query);
+    let cat = category.filter(|c| !c.is_empty());
+    if !q.is_empty() {
+        match cat {
+            Some(c) => format!("No plugins match \"{q}\" in {c}."),
+            None => format!("No plugins match \"{q}\"."),
+        }
+    } else {
+        format!("No plugins in {}.", cat.unwrap_or("this list"))
+    }
 }
 
 // ---- the catalog (page.tsx:483-497) ----------------------------------------------

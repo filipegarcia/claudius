@@ -257,7 +257,8 @@ fn a_tile_lights_on_its_exact_page() {
             A,
             WorkspacePage::Files {
                 root: Some("r".into()),
-                path: None
+                path: None,
+                line: None,
             }
         )
     ));

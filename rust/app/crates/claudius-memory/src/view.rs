@@ -107,6 +107,9 @@ use crate::types::{
 pub enum MemoryEvent {
     /// `<Link href>` (the header's "Chat").
     Navigate(String),
+    /// Persist dismissal of the `CLAUDE_CONFIG_DIR` stranded-defaults notice
+    /// (`useConfigDirNotice.ts`, CC 2.1.349).
+    DismissConfigDirNotice(String),
 }
 
 /// The memory-type `<select>`s: the create form's (page.tsx:478) and the
@@ -328,6 +331,8 @@ pub struct MemoryScreen {
     /// The type select whose list is open (the browser's state, not the
     /// page's).
     type_open: Option<TypeSelect>,
+    /// Persisted dismissal for `CLAUDE_CONFIG_DIR` stranded-defaults notice.
+    dismissed_config_dir: Option<String>,
 }
 
 impl EventEmitter<MemoryEvent> for MemoryScreen {}
@@ -341,7 +346,21 @@ impl MemoryScreen {
             generation: 0,
             inputs: None,
             type_open: None,
+            dismissed_config_dir: None,
         }
+    }
+
+    /// Syncs the persisted `CLAUDE_CONFIG_DIR` notice dismissal from the host's
+    /// local storage (`useConfigDirNotice.ts`, CC 2.1.349).
+    pub fn set_dismissed_config_dir(&mut self, dir: Option<String>, cx: &mut Context<Self>) {
+        if self.dismissed_config_dir == dir {
+            return;
+        }
+        self.dismissed_config_dir = dir.clone();
+        if let Some(m) = self.mounted.as_mut() {
+            m.page.set_dismissed_config_dir(dir);
+        }
+        cx.notify();
     }
 
     /// The route's workspace and its root (`None` off the page): mounts the
@@ -387,7 +406,8 @@ impl MemoryScreen {
                     return;
                 }
                 self.generation += 1;
-                let (page, outs) = MemoryPage::mount(&route.cwd);
+                let (mut page, outs) = MemoryPage::mount(&route.cwd);
+                page.set_dismissed_config_dir(self.dismissed_config_dir.clone());
                 self.mounted = Some(Mounted {
                     workspace: route.workspace,
                     page,
@@ -515,6 +535,10 @@ impl MemoryScreen {
                 } => spawn!(data.delete(kind, &cwd, &filename), |p, reply| p
                     .delete_settled(section, mount, form, reply)),
                 Out::Navigate(url) => cx.emit(MemoryEvent::Navigate(url)),
+                Out::DismissConfigDirNotice(dir) => {
+                    self.dismissed_config_dir = Some(dir.clone());
+                    cx.emit(MemoryEvent::DismissConfigDirNotice(dir));
+                }
             }
         }
     }
@@ -1318,6 +1342,7 @@ impl MemoryScreen {
         for &s in p.ia_scope.claude_md_scopes() {
             let on = cm.active == s;
             let exists = cm.file(s).is_some_and(|f| f.exists);
+            let hint = cm.scope_hint(s);
             tabs = tabs.child(
                 hit(format!("claudemd-tab-{}", s.as_str()))
                     .flex()
@@ -1342,7 +1367,7 @@ impl MemoryScreen {
                         d.text_color(muted)
                             .hover(move |d| d.bg(panel_2).text_color(fg))
                     })
-                    .tooltip(tooltip(types::scope_hint(s).into()))
+                    .tooltip(tooltip(hint.clone()))
                     .child(types::scope_label(s))
                     .child(
                         tag(format!(
@@ -1366,7 +1391,7 @@ impl MemoryScreen {
                     // page.tsx:126-144: named by its text (the dot is an
                     // empty `<span>`), its `title` the description.
                     .pressable(Role::Button, types::scope_label(s), c.accent)
-                    .aria_description(types::scope_hint(s))
+                    .aria_description(hint)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.update_page(|p| p.select_scope(s), cx)
                     }))
@@ -1448,6 +1473,7 @@ impl MemoryScreen {
                 ),
         );
         let file = cm.active_file();
+        let active_full_path = file.and_then(|f| f.path.clone());
         // page.tsx:168: `border-b px-3 py-1 font-mono text-[11px]`, the path
         // on a 16.5 px line: 25.5 px, 28 with the 19 px badge (U13f6).
         let path_bar = tag("claudemd-path-bar")
@@ -1465,10 +1491,12 @@ impl MemoryScreen {
             .line_height(px(LINE_11))
             .text_color(muted)
             .child(
-                tag("claudemd-path").min_w_0().flex_1().truncate().child(
-                    file.and_then(|f| f.path.clone())
-                        .unwrap_or_else(|| types::DASH.into()),
-                ),
+                hit("claudemd-path")
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .when_some(active_full_path, |d, full| d.tooltip(tooltip(full)))
+                    .child(cm.active_path_display()),
             )
             .when(file.is_some_and(|f| f.using_agents_fallback), |d| {
                 d.child(
@@ -1493,6 +1521,26 @@ impl MemoryScreen {
             });
         // page.tsx:187: `border-b px-3 py-1.5 text-[11px]`: 29.5 px
         // (U13f6).
+        let amber_bar = |selector: &'static str| {
+            tag(selector)
+                .flex()
+                .flex_none()
+                .items_start()
+                .gap(px(6.))
+                .border_b_1()
+                .border_color(a(step("amber-500"), 30.))
+                .bg(a(step("amber-500"), 10.))
+                .px(px(12.))
+                .py(px(6.))
+                .text_size(px(11.))
+                .line_height(px(LINE_11))
+                .text_color(h(step("amber-100")))
+                .child(div().flex_none().mt(px(1.)).child(icon(
+                    "AlertTriangle",
+                    14.,
+                    h(step("amber-400")),
+                )))
+        };
         let notice = cm.read_only_notice().map(|text| {
             tag("claudemd-readonly-notice")
                 .flex()
@@ -1509,6 +1557,40 @@ impl MemoryScreen {
                 .text_color(h(step("amber-100")))
                 .child(icon("AlertTriangle", 14., h(step("amber-400"))))
                 .child(text)
+        });
+        let tilde_notice = cm.config_dir_tilde_notice().map(|text| {
+            amber_bar("claudemd-config-dir-tilde-notice")
+                .id("claudemd-config-dir-tilde-notice")
+                .role(Role::Status)
+                .aria_value(text.clone())
+                .child(div().min_w_0().flex_1().child(text))
+                .a11y()
+        });
+        let config_dir_notice = p.stranded_config_dir_notice().map(|text| {
+            amber_bar("claudemd-config-dir-notice")
+                .id("claudemd-config-dir-notice")
+                .role(Role::Status)
+                .aria_value(text.clone())
+                .child(div().min_w_0().flex_1().child(text))
+                .child(
+                    hit("claudemd-config-dir-notice-dismiss")
+                        .flex_none()
+                        .rounded(px(4.))
+                        .p(px(2.))
+                        .cursor_pointer()
+                        .hover(|d| d.bg(a(step("amber-500"), 20.)))
+                        .tooltip(tooltip(types::DISMISS_CONFIG_DIR_TITLE.into()))
+                        .child(icon("X", 12., h(step("amber-300"))))
+                        .pressable(Role::Button, "Dismiss", c.accent)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.act(MemoryPage::dismiss_config_dir_notice, cx)
+                        }))
+                        .a11y(),
+                )
+                .a11y()
+        });
+        let encoding_notice = cm.encoding_notice().map(|text| {
+            amber_bar("claudemd-encoding-notice").child(div().min_w_0().flex_1().child(text))
         });
         let content: AnyElement = if cm.loading {
             tag("claudemd-loading")
@@ -1563,6 +1645,9 @@ impl MemoryScreen {
                 d.child(error_bar("claudemd-error", e))
             })
             .children(notice)
+            .children(tilde_notice)
+            .children(config_dir_notice)
+            .children(encoding_notice)
             .when_some(cm.save_error.clone(), |d, e| {
                 // page.tsx:193-201: `role="alert"`.
                 d.child(
@@ -2514,6 +2599,56 @@ impl MemoryScreen {
         d.when_some(e.error.clone(), |d, err| {
             d.child(form_error(format!("{sp}-edit-error"), err))
         })
+        .when_some(e.conflict.clone(), |d, conflict| {
+            d.child(
+                tag("memory-save-conflict")
+                    .id("memory-save-conflict")
+                    .role(Role::Alert)
+                    .aria_value(conflict.clone())
+                    .a11y_live(Live::Assertive)
+                    .mt(px(8.))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(a(step("amber-500"), 30.))
+                    .bg(a(step("amber-500"), 10.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .text_size(px(11.))
+                    .line_height(px(LINE_11))
+                    .text_color(h(step("amber-200")))
+                    .child(div().flex_none().child(icon(
+                        "AlertTriangle",
+                        14.,
+                        h(step("amber-400")),
+                    )))
+                    .child(div().min_w_0().flex_1().child(conflict))
+                    .child(
+                        hit("memory-save-conflict-reload")
+                            .flex_none()
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(a(step("amber-500"), 40.))
+                            .px(px(8.))
+                            .py(px(2.))
+                            .text_size(px(11.))
+                            .line_height(px(LINE_11))
+                            .text_color(h(step("amber-200")))
+                            .cursor_pointer()
+                            .hover(|d| d.bg(a(step("amber-500"), 20.)))
+                            .child("Reload")
+                            .pressable(Role::Button, "Reload", c.accent)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.act(MemoryPage::ask_reload_conflict, cx)
+                            }))
+                            .a11y(),
+                    )
+                    .a11y(),
+            )
+        })
         .child(
             div()
                 .mt(px(12.))
@@ -2560,12 +2695,13 @@ impl MemoryScreen {
         )
     }
 
-    /// The delete `confirm()`, over the page (`claudius-dialog`).
+    /// The `confirm()` over the page (`claudius-dialog`): delete or
+    /// reload-after-conflict.
     fn confirm(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let d = self.inputs.as_ref()?.dialog.as_ref()?;
         Some(d.render(self.theme, cx, |this: &mut Self, answer, _, cx| {
             let ok = answer.ok();
-            this.act(|p| p.answer_delete(ok), cx)
+            this.act(|p| p.answer_confirm(ok), cx)
         }))
     }
 }

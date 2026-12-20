@@ -57,10 +57,11 @@ pub enum WorkspacePage {
     Cost,
     Database,
     Docker,
-    /// `/files?path=<p>&root=<id>`.
+    /// `/files?path=<p>&root=<id>&line=<n>`.
     Files {
         root: Option<String>,
         path: Option<String>,
+        line: Option<u32>,
     },
     Git,
     /// `/git/file?path=<p>&mode=staged|worktree|untracked`.
@@ -178,6 +179,7 @@ const PLAIN: [(&str, WorkspacePage); 19] = [
         WorkspacePage::Files {
             root: None,
             path: None,
+            line: None,
         },
     ),
 ];
@@ -224,17 +226,29 @@ impl WorkspacePage {
     /// `/git/file?path=a.rs&mode=staged`.
     pub fn inner_path(&self) -> String {
         let mut out = self.inner_pathname();
+        let line_s;
         let query: Vec<(&str, &str)> = match self {
             WorkspacePage::Chat { session } => session
                 .as_deref()
                 .map(|s| vec![("session", s)])
                 .unwrap_or_default(),
-            // `?path=` then `&root=`, as the page writes it (files/page.tsx:163,
-            // :267; `root` only off the primary root, which the page omits).
-            WorkspacePage::Files { root, path } => [("path", path), ("root", root)]
-                .into_iter()
-                .filter_map(|(k, v)| v.as_deref().map(|v| (k, v)))
-                .collect(),
+            // `?path=` then `&root=` then `&line=`, as the page writes it
+            // (files/page.tsx:178-181; `root` only off the primary root, which
+            // the page omits).
+            WorkspacePage::Files { root, path, line } => {
+                let mut q = Vec::new();
+                if let Some(p) = path.as_deref() {
+                    q.push(("path", p));
+                }
+                if let Some(r) = root.as_deref() {
+                    q.push(("root", r));
+                }
+                if let Some(l) = line {
+                    line_s = l.to_string();
+                    q.push(("line", line_s.as_str()));
+                }
+                q
+            }
             WorkspacePage::GitFile { path, mode } => {
                 let mut q = vec![("path", path.as_str())];
                 if let Some(m) = mode {
@@ -278,6 +292,7 @@ impl WorkspacePage {
             WorkspacePage::Files { .. } => WorkspacePage::Files {
                 root: None,
                 path: None,
+                line: None,
             },
             WorkspacePage::GitFile { .. } => WorkspacePage::GitFile {
                 path: String::new(),
@@ -325,7 +340,13 @@ impl WorkspacePage {
         let opt = |v: &Option<String>| v.clone().unwrap_or_else(|| "(none)".into());
         match self {
             WorkspacePage::Chat { session } => vec![("session", opt(session))],
-            WorkspacePage::Files { root, path } => vec![("root", opt(root)), ("path", opt(path))],
+            WorkspacePage::Files { root, path, line } => {
+                let mut out = vec![("root", opt(root)), ("path", opt(path))];
+                if let Some(l) = line {
+                    out.push(("line", l.to_string()));
+                }
+                out
+            }
             WorkspacePage::GitFile { path, mode } => {
                 vec![("path", path.clone()), ("mode", opt(mode))]
             }
@@ -343,6 +364,7 @@ impl WorkspacePage {
             ["files"] => WorkspacePage::Files {
                 root: q("root"),
                 path: q("path"),
+                line: claudius_files::rules::parse_line_param(q("line").as_deref()),
             },
             ["git", "file"] => WorkspacePage::GitFile {
                 path: q("path").unwrap_or_default(),

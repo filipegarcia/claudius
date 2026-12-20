@@ -32,16 +32,10 @@ pub type McpFuture<T> = BoxFuture<'static, Result<T, String>>;
 pub trait McpData: Send + Sync + 'static {
     fn sessions(&self) -> McpFuture<Value>;
     fn list(&self, cwd: &str, session: Option<&str>) -> McpFuture<McpList>;
-    fn upsert(
-        &self,
-        scope: Scope,
-        cwd: &str,
-        name: &str,
-        config: &Value,
-    ) -> BoxFuture<'static, bool>;
+    fn upsert(&self, scope: Scope, cwd: &str, name: &str, config: &Value) -> McpFuture<()>;
     /// `scope` as the row has it (a live-only row's can be any string).
-    fn remove(&self, scope: &str, cwd: &str, name: &str) -> BoxFuture<'static, bool>;
-    fn reconnect(&self, name: &str, session: &str) -> BoxFuture<'static, bool>;
+    fn remove(&self, scope: &str, cwd: &str, name: &str) -> McpFuture<()>;
+    fn reconnect(&self, name: &str, session: &str) -> McpFuture<()>;
     fn toggle(&self, name: &str, session: &str, enabled: bool) -> BoxFuture<'static, bool>;
 }
 
@@ -164,12 +158,24 @@ pub fn res_json(res: &Response) -> Result<Value, String> {
     js::json_parse(text)
 }
 
-/// `useMcp`'s read of `GET /api/mcp`: `HTTP <status>` when not ok, else
-/// the JSON (its `SyntaxError`'s message when it isn't); a `null` body
-/// throws reading `.configured`.
+/// `typeof body?.error === "string" && body.error ? body.error : "HTTP <status>"`
+/// (useMcp.ts:157, :205, :226, :252, :287).
+pub fn read_error(res: &Response) -> String {
+    if let Ok(Value::Object(map)) = res_json(res)
+        && let Some(Value::String(s)) = map.get("error")
+        && !s.is_empty()
+    {
+        return s.clone();
+    }
+    format!("HTTP {}", res.status)
+}
+
+/// `useMcp`'s read of `GET /api/mcp`: the body's `error` or `HTTP <status>`
+/// when not ok, else the JSON (its `SyntaxError`'s message when it isn't); a
+/// `null` body throws reading `.configured`.
 pub fn read_list(res: &Response) -> Result<McpList, String> {
     if !res.ok() {
-        return Err(format!("HTTP {}", res.status));
+        return Err(read_error(res));
     }
     let d = res_json(res)?;
     if d.is_null() {
@@ -215,6 +221,15 @@ impl TransportMcpData {
         let res = self.send(req);
         async move { res.await.is_ok_and(|r| r.ok()) }.boxed()
     }
+
+    fn unit(&self, req: Request) -> McpFuture<()> {
+        let res = self.send(req);
+        async move {
+            let r = res.await?;
+            if r.ok() { Ok(()) } else { Err(read_error(&r)) }
+        }
+        .boxed()
+    }
 }
 
 impl McpData for TransportMcpData {
@@ -228,22 +243,16 @@ impl McpData for TransportMcpData {
         async move { read_list(&res.await?) }.boxed()
     }
 
-    fn upsert(
-        &self,
-        scope: Scope,
-        cwd: &str,
-        name: &str,
-        config: &Value,
-    ) -> BoxFuture<'static, bool> {
-        self.ok(request::upsert(scope, cwd, name, config))
+    fn upsert(&self, scope: Scope, cwd: &str, name: &str, config: &Value) -> McpFuture<()> {
+        self.unit(request::upsert(scope, cwd, name, config))
     }
 
-    fn remove(&self, scope: &str, cwd: &str, name: &str) -> BoxFuture<'static, bool> {
-        self.ok(request::remove(scope, cwd, name))
+    fn remove(&self, scope: &str, cwd: &str, name: &str) -> McpFuture<()> {
+        self.unit(request::remove(scope, cwd, name))
     }
 
-    fn reconnect(&self, name: &str, session: &str) -> BoxFuture<'static, bool> {
-        self.ok(request::reconnect(name, session))
+    fn reconnect(&self, name: &str, session: &str) -> McpFuture<()> {
+        self.unit(request::reconnect(name, session))
     }
 
     fn toggle(&self, name: &str, session: &str, enabled: bool) -> BoxFuture<'static, bool> {

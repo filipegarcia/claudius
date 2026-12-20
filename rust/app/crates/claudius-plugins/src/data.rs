@@ -35,7 +35,10 @@ use crate::types::{
 pub enum Reply {
     /// `res.ok`.
     Ok,
-    /// Not ok: `err?.error ?? \`HTTP ${res.status}\``.
+    /// HTTP 409 Conflict (CC 2.1.330 — e.g. stale policy list on Remove;
+    /// marketplaceOp reloads the list).
+    Conflict(String),
+    /// Not ok (non-409): `err?.error ?? \`HTTP ${res.status}\``.
     Failed(String),
     /// The fetch rejected: the TS doesn't catch it (the handler's promise
     /// rejects, the page changes nothing). Its message.
@@ -196,9 +199,14 @@ pub mod request {
             Op::RemoveExtra { name } => {
                 body.insert("name".into(), name.as_str().into());
             }
-            Op::RemovePolicy { list, index } => {
+            Op::RemovePolicy {
+                list,
+                index,
+                expected,
+            } => {
                 body.insert("list".into(), list.as_str().into());
                 body.insert("index".into(), (*index).into());
+                body.insert("expected".into(), expected.to_expected_json());
             }
         }
         post_json("/api/plugins".into(), body)
@@ -245,11 +253,18 @@ pub fn read_list(res: &Response) -> Result<Listing, String> {
     Ok(listing_from_json(&res_json(res)?))
 }
 
-/// `refreshAvailable`'s read (usePlugins.ts:82-84): `HTTP <status>` when
-/// not ok, else `d.plugins ?? []`.
+/// `refreshAvailable`'s read (usePlugins.ts:95-99, CC 2.1.331): reads
+/// `body.error` when non-empty string, else `HTTP <status>`; on ok,
+/// `d.plugins ?? []`.
 pub fn read_available(res: &Response) -> Result<Vec<AvailablePlugin>, String> {
     if !res.ok() {
-        return Err(format!("HTTP {}", res.status));
+        let error = res_json(res).ok().and_then(|v| {
+            v.get("error")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        });
+        return Err(error.unwrap_or_else(|| format!("HTTP {}", res.status)));
     }
     Ok(available_from_json(&res_json(res)?))
 }
@@ -260,17 +275,24 @@ pub fn read_sessions(res: &Response) -> Result<Option<Vec<SessionRow>>, String> 
     Ok(sessions_from_json(&res_json(res)?))
 }
 
-/// A write's answer (usePlugins.ts:113-118): ok, or
+/// A write's answer (usePlugins.ts:137-138, :160-162): ok, 409 Conflict, or
 /// `(await res.json().catch(() => null))?.error ?? \`HTTP ${res.status}\``.
 pub fn read_reply(res: &Response) -> Reply {
     if res.ok() {
         return Reply::Ok;
     }
-    let error = res_json(res).ok().and_then(|v| match v.get("error") {
-        None | Some(Value::Null) => None,
-        e => Some(js::to_string(e)),
-    });
-    Reply::Failed(error.unwrap_or_else(|| format!("HTTP {}", res.status)))
+    let error = res_json(res)
+        .ok()
+        .and_then(|v| match v.get("error") {
+            None | Some(Value::Null) => None,
+            e => Some(js::to_string(e)),
+        })
+        .unwrap_or_else(|| format!("HTTP {}", res.status));
+    if res.status == 409 {
+        Reply::Conflict(error)
+    } else {
+        Reply::Failed(error)
+    }
 }
 
 /// A rejected fetch's `err.message`: the transport's page text without its

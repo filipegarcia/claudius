@@ -98,6 +98,7 @@ fn run_detail(detail: &mut SessionDetail, data: &dyn SessionsData, fx: Vec<Detai
             }
             DetailEffect::Open(url) => out.opened.push(url),
             DetailEffect::Save { filename, text } => out.saved.push((filename, text)),
+            DetailEffect::Copy(_) | DetailEffect::ScheduleCopyReset => {}
         }
     }
     out

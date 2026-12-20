@@ -155,6 +155,21 @@ pub fn serve_url(ws: &str, root: &str, rel: &str) -> String {
     )
 }
 
+/// Largest line number a `?line=` link may carry (`lib/client/file-paths.ts:163`).
+pub const MAX_LINE: u32 = 10_000_000;
+
+/// CC 2.1.335 (`lib/client/file-paths.ts:210`): the `?line=` query value as a
+/// 1-based line number, or `None` when absent or not an integer in
+/// `1..=MAX_LINE`.
+pub fn parse_line_param(raw: Option<&str>) -> Option<u32> {
+    let digits = raw?.trim();
+    if digits.is_empty() || digits.len() > 8 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let n: u32 = digits.parse().ok()?;
+    (1..=MAX_LINE).contains(&n).then_some(n)
+}
+
 /// page.tsx:163-164 / :267-268 the page's own URL after a pick or a rename:
 /// `<pathname>?path=<enc>` plus `&root=<enc>` off the primary root.
 pub fn page_url(pathname: &str, rel: &str, root: &str) -> String {
@@ -164,6 +179,16 @@ pub fn page_url(pathname: &str, rel: &str, root: &str) -> String {
         format!("&root={}", enc(root))
     };
     format!("{pathname}?path={}{root_q}", enc(rel))
+}
+
+/// CC 2.1.335 (page.tsx:178-181): [`page_url`] plus `&line=<n>` when a deep
+/// link named a valid 1-based line.
+pub fn page_url_with_line(pathname: &str, rel: &str, root: &str, line: Option<u32>) -> String {
+    let base = page_url(pathname, rel, root);
+    match line.filter(|&n| (1..=MAX_LINE).contains(&n)) {
+        Some(n) => format!("{base}&line={n}"),
+        None => base,
+    }
 }
 
 // ---- labels ----------------------------------------------------------------

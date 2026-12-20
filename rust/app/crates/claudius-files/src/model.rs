@@ -106,10 +106,12 @@ pub enum Call {
         seq: u64,
     },
     /// `onPick`, then (find in folder) the line to put the caret on;
+    /// `highlight`: the deep-link `?line=` to highlight (CC 2.1.335);
     /// `created`: the create's own pick, which `busy` waits on.
     Pick {
         mount: u64,
         line: Option<u32>,
+        highlight: Option<u32>,
         created: bool,
     },
     Save {
@@ -467,6 +469,15 @@ pub enum Pane {
     Text,
 }
 
+/// CC 2.1.335 (page.tsx:96): the 1-based line a chat link named (`?line=N`),
+/// tied to the file it was opened with so picking another file drops it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkedLine {
+    pub root: String,
+    pub rel_path: String,
+    pub line: u32,
+}
+
 /// The page.
 #[derive(Clone, Debug)]
 pub struct FilesPage {
@@ -474,9 +485,10 @@ pub struct FilesPage {
     pub workspace: Option<(String, String)>,
     /// The page's pathname (`/<id>/files`).
     pub pathname: String,
-    /// `searchParams`' `root` and `path`.
+    /// `searchParams`' `root`, `path` and `line`.
     pub url_root: Option<String>,
     pub url_path: Option<String>,
+    pub url_line: Option<u32>,
     pub roots: Option<Vec<WorkspaceRoot>>,
     pub open_groups: HashMap<String, bool>,
     pub open: Option<FileContent>,
@@ -496,6 +508,8 @@ pub struct FilesPage {
     /// The line to put the caret on once the open file shows (a find in
     /// folder hit), 1-based.
     pub pending_line: Option<u32>,
+    /// CC 2.1.335: the linked line (`?line=N`) to highlight and center.
+    pub linked_line: Option<LinkedLine>,
     /// The image preview's bytes and content type.
     pub image: Option<(Vec<u8>, String)>,
     /// The last-open memory as read when the page mounted.
@@ -518,6 +532,7 @@ impl FilesPage {
             pathname: String::new(),
             url_root: None,
             url_path: None,
+            url_line: None,
             roots: None,
             open_groups: HashMap::from([("primary".to_owned(), true)]),
             open: None,
@@ -534,6 +549,7 @@ impl FilesPage {
             folder_find: None,
             open_seq: 0,
             pending_line: None,
+            linked_line: None,
             image: None,
             last_open: None,
             mount: 0,
@@ -556,6 +572,19 @@ impl FilesPage {
         url_path: Option<String>,
         stored_last_open: Option<&str>,
     ) -> Vec<Effect> {
+        self.mount_with_line(workspace, url_root, url_path, None, stored_last_open)
+    }
+
+    /// Mounts the page like [`Self::mount`], carrying an optional 1-based
+    /// `?line=` deep link (CC 2.1.335).
+    pub fn mount_with_line(
+        &mut self,
+        workspace: Option<(String, String)>,
+        url_root: Option<String>,
+        url_path: Option<String>,
+        url_line: Option<u32>,
+        stored_last_open: Option<&str>,
+    ) -> Vec<Effect> {
         let mount = self.mount + 1;
         let next_tree = self.next_tree;
         *self = FilesPage::new();
@@ -568,6 +597,7 @@ impl FilesPage {
         self.workspace = workspace;
         self.url_root = url_root;
         self.url_path = url_path;
+        self.url_line = url_line.filter(|&l| (1..=rules::MAX_LINE).contains(&l));
         self.last_open = stored_last_open.and_then(|s| last_open::parse(Some(s)));
         let mut fx = Vec::new();
         if self.workspace.is_some() {
@@ -581,9 +611,28 @@ impl FilesPage {
     /// The URL moved (a replace this page asked for, or a link): only the
     /// selection fallback reads it after the mount.
     pub fn set_url(&mut self, url_root: Option<String>, url_path: Option<String>) -> Vec<Effect> {
+        self.set_url_with_line(url_root, url_path, None)
+    }
+
+    /// Like [`Self::set_url`], preserving `?line=`.
+    pub fn set_url_with_line(
+        &mut self,
+        url_root: Option<String>,
+        url_path: Option<String>,
+        url_line: Option<u32>,
+    ) -> Vec<Effect> {
         self.url_root = url_root;
         self.url_path = url_path;
+        self.url_line = url_line.filter(|&l| (1..=rules::MAX_LINE).contains(&l));
         self.sync_trees()
+    }
+
+    /// CC 2.1.335 (page.tsx:227-230): highlight the linked line only while its
+    /// file is the open one.
+    pub fn highlight_line(&self) -> Option<u32> {
+        let open = self.open.as_ref()?;
+        let linked = self.linked_line.as_ref()?;
+        (linked.root == open.root && linked.rel_path == open.rel_path).then_some(linked.line)
     }
 
     /// The `extra:<n>` roots (page.tsx:125).
@@ -725,15 +774,16 @@ impl FilesPage {
         if self.workspace.is_none() {
             return Vec::new();
         }
-        let (path, root) = match (&self.url_path, &self.last_open) {
+        let (path, root, highlight) = match (&self.url_path, &self.last_open) {
             (Some(p), _) if !p.is_empty() => (
                 p.clone(),
                 self.url_root.clone().unwrap_or_else(|| "primary".into()),
+                self.url_line,
             ),
-            (None, Some(last)) => (last.rel_path.clone(), last.root.clone()),
+            (None, Some(last)) => (last.rel_path.clone(), last.root.clone(), None),
             _ => return Vec::new(),
         };
-        let mut fx = self.pick_path(&root, &path, None);
+        let mut fx = self.pick_path_with_highlight(&root, &path, None, highlight);
         if root != "primary" {
             self.open_groups.insert(root, true);
             fx.extend(self.sync_trees());
@@ -851,6 +901,16 @@ impl FilesPage {
     }
 
     fn pick_path(&mut self, root: &str, rel: &str, line: Option<u32>) -> Vec<Effect> {
+        self.pick_path_with_highlight(root, rel, line, None)
+    }
+
+    fn pick_path_with_highlight(
+        &mut self,
+        root: &str,
+        rel: &str,
+        line: Option<u32>,
+        highlight: Option<u32>,
+    ) -> Vec<Effect> {
         if self.workspace.is_none() {
             return Vec::new();
         }
@@ -859,6 +919,7 @@ impl FilesPage {
             Call::Pick {
                 mount: self.mount,
                 line,
+                highlight,
                 created: false,
             },
             Request::Read {
@@ -868,7 +929,12 @@ impl FilesPage {
         )]
     }
 
-    fn picked(&mut self, file: FilesResult<FileContent>, line: Option<u32>) -> Vec<Effect> {
+    fn picked(
+        &mut self,
+        file: FilesResult<FileContent>,
+        line: Option<u32>,
+        highlight: Option<u32>,
+    ) -> Vec<Effect> {
         match file {
             Err(e) => {
                 self.error = Some(e);
@@ -888,8 +954,19 @@ impl FilesPage {
                 self.dirty = false;
                 self.open_seq += 1;
                 self.pending_line = line;
+                let highlight = highlight.filter(|&l| (1..=rules::MAX_LINE).contains(&l));
+                self.linked_line = highlight.map(|l| LinkedLine {
+                    root: file.root.clone(),
+                    rel_path: file.rel_path.clone(),
+                    line: l,
+                });
                 self.image = None;
-                let url = rules::page_url(&self.pathname, &file.rel_path, &file.root);
+                let url = rules::page_url_with_line(
+                    &self.pathname,
+                    &file.rel_path,
+                    &file.root,
+                    highlight,
+                );
                 let mut fx = vec![Effect::ReplaceUrl(url)];
                 if let Some(ws) = self.ws() {
                     fx.push(Effect::Store {
@@ -923,15 +1000,29 @@ impl FilesPage {
 
     // ---- the editor ------------------------------------------------------
 
-    /// page.tsx:565-568 the editor's change.
-    pub fn edit(&mut self, next: &str) {
-        let Some(open) = &self.open else { return };
+    /// page.tsx:605-615 the editor's change: drops any active `?line=`
+    /// highlight and strips `&line=` from the URL on the first edit.
+    pub fn edit(&mut self, next: &str) -> Vec<Effect> {
+        let Some(open) = &self.open else {
+            return Vec::new();
+        };
         self.dirty = next != open.content;
         self.draft = next.to_owned();
         if let Some(f) = &mut self.find {
             let matches = rules::find_matches(&self.draft, &f.query, f.case_sensitive);
             Self::clamp_find(f, &matches);
         }
+        if self.highlight_line().is_some() {
+            let root = open.root.clone();
+            let rel_path = open.rel_path.clone();
+            self.linked_line = None;
+            return vec![Effect::ReplaceUrl(rules::page_url(
+                &self.pathname,
+                &rel_path,
+                &root,
+            ))];
+        }
+        Vec::new()
     }
 
     /// page.tsx:199 the open file can't be written back.
@@ -1503,6 +1594,7 @@ impl FilesPage {
                 Call::Pick {
                     mount,
                     line,
+                    highlight,
                     created,
                 },
                 Answer::File(r),
@@ -1514,7 +1606,7 @@ impl FilesPage {
                     // page.tsx:305-313 `await onPick(...)` then `finally`.
                     self.busy = None;
                 }
-                self.picked(r, line)
+                self.picked(r, line, highlight)
             }
             (Call::Save { mount }, Answer::Done(r)) => {
                 if mount != self.mount {
@@ -1543,6 +1635,7 @@ impl FilesPage {
                         self.draft.clear();
                         self.dirty = false;
                         self.find = None;
+                        self.linked_line = None;
                         self.image = None;
                         let mut fx = Vec::new();
                         if let Some(ws) = self.ws() {
@@ -1572,6 +1665,7 @@ impl FilesPage {
                         };
                         open.rel_path = next.clone();
                         let root = open.root.clone();
+                        self.linked_line = None;
                         let mut fx = vec![Effect::ReplaceUrl(rules::page_url(
                             &self.pathname,
                             &next,
@@ -1618,6 +1712,7 @@ impl FilesPage {
                                 Call::Pick {
                                     mount,
                                     line: None,
+                                    highlight: None,
                                     created: true,
                                 },
                                 Request::Read { root, rel: path },

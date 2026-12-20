@@ -1541,7 +1541,8 @@ fn workspace_route_memory_flow() {
             &ws_b,
             WorkspacePage::Files {
                 root: None,
-                path: None
+                path: None,
+                line: None,
             }
         )
     );

@@ -446,6 +446,7 @@ fn a_memory_file_opens_edits_and_saves() {
     ui.click("auto-edit-type-reference");
     ui.type_into(Slot::AutoEditBody, "Rust and GPUI.\n");
     ui.data.clear_calls();
+    let expected_ms = ui.page(|p| p.auto.modified_ms);
     ui.click("auto-edit-save");
     assert_eq!(
         ui.data.calls()[0],
@@ -457,6 +458,7 @@ fn a_memory_file_opens_edits_and_saves() {
                 type_: Some(MemoryType::Reference),
                 description: None,
                 body: Some("Rust and GPUI.\n".into()),
+                expected_modified_ms: expected_ms,
             }
         }
     );
@@ -2000,4 +2002,139 @@ fn the_header_and_its_scope_toggle_are_on_the_ts_s_lines() {
 
     wrong.append(&mut b.wrong);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+// ---- U50a: stale save conflict, CLAUDE_CONFIG_DIR naming, stranded & tilde --
+
+#[test]
+fn stale_memory_save_shows_conflict_banner_and_confirms_reload() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureMemoryData::demo());
+    ui.click("auto-row-user_role.md");
+    assert!(ui.drawn("auto-edit"));
+
+    // Simulate Claude rewriting the file on disk after the editor opened it.
+    let updated_on_disk = claudius_memory::fixture::memory_md(
+        "user_role",
+        "senior engineer, prefers terse answers",
+        MemoryType::User,
+        "2026-12-14T22:00:00.000Z",
+        "Rewritten on disk by Claude.\n",
+    );
+    ui.data.put_file(
+        Kind::Auto,
+        "user_role.md",
+        &updated_on_disk,
+        claudius_memory::types::now_ms() + 10_000.0,
+    );
+
+    // Editing and saving fails with 409 stale -> conflict banner with Reload.
+    ui.type_into(Slot::AutoEditBody, "Local unsaved edit.\n");
+    ui.click("auto-edit-save");
+    assert!(ui.drawn("memory-save-conflict"));
+    assert!(ui.drawn("memory-save-conflict-reload"));
+    assert!(!ui.drawn("auto-edit-error"));
+
+    // Clicking Reload while dirty opens the confirm dialog.
+    ui.click("memory-save-conflict-reload");
+    assert!(ui.drawn("memory-confirm"));
+    // Cancelling keeps the draft and conflict banner.
+    ui.click("memory-confirm-cancel");
+    assert!(!ui.drawn("memory-confirm"));
+    assert!(ui.drawn("memory-save-conflict"));
+    assert_eq!(
+        ui.field(Slot::AutoEditBody).as_deref(),
+        Some("Local unsaved edit.\n")
+    );
+
+    // Confirming reloads the version on disk and clears the conflict.
+    ui.click("memory-save-conflict-reload");
+    assert!(ui.drawn("memory-confirm"));
+    ui.click("memory-confirm-ok");
+    assert!(!ui.drawn("memory-confirm"));
+    assert!(!ui.drawn("memory-save-conflict"));
+    assert_eq!(
+        ui.field(Slot::AutoEditBody).as_deref(),
+        Some("Rewritten on disk by Claude.\n")
+    );
+}
+
+#[test]
+fn user_tab_shows_config_dir_path_and_dismissible_stranded_notice() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let mut scopes = data.scopes();
+    scopes[0].path = Some("/Users/demo/.claude-work/CLAUDE.md".into());
+    scopes[0].display_path = Some("~/.claude-work/CLAUDE.md".into());
+    scopes[0].config_dir_display = Some("~/.claude-work".into());
+    scopes[0].stranded_defaults = vec!["~/.claude/CLAUDE.md".into(), "~/.claude/rules".into()];
+    data.set_scopes(scopes);
+
+    let mut ui = open(&mut app, data);
+    // Not shown on Workspace tab.
+    assert!(!ui.drawn("claudemd-config-dir-notice"));
+
+    // Switch to Account -> User tab shows the notice and custom display path.
+    ui.click("memory-scope-account");
+    assert!(ui.drawn("claudemd-config-dir-notice"));
+    assert!(ui.drawn("claudemd-config-dir-notice-dismiss"));
+    assert!(!ui.drawn("claudemd-config-dir-tilde-notice"));
+    ui.page(|p| {
+        assert_eq!(
+            p.claude_md.active_path_display(),
+            "~/.claude-work/CLAUDE.md"
+        );
+        assert_eq!(
+            p.claude_md.scope_hint(Scope::User),
+            "~/.claude-work/CLAUDE.md"
+        );
+    });
+
+    // Dismissing hides the notice and emits the persistence event.
+    ui.click("claudemd-config-dir-notice-dismiss");
+    assert!(!ui.drawn("claudemd-config-dir-notice"));
+    assert!(
+        ui.events
+            .lock()
+            .unwrap()
+            .contains(&MemoryEvent::DismissConfigDirNotice(
+                "~/.claude-work".into()
+            ))
+    );
+
+    // Toggling Workspace -> Account keeps it dismissed for the same folder.
+    ui.click("memory-scope-workspace");
+    ui.click("memory-scope-account");
+    assert!(!ui.drawn("claudemd-config-dir-notice"));
+}
+
+#[test]
+fn config_dir_tilde_shows_warning_and_locks_user_editor() {
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let mut scopes = data.scopes();
+    scopes[0].config_dir_tilde = Some(claudius_memory::types::ConfigDirTilde {
+        value: "~/claude-work".into(),
+        suggested: Some("/Users/demo/claude-work".into()),
+    });
+    scopes[0].editable = Some(false);
+    scopes[0].read_only_reason = Some(claudius_memory::types::TILDE_READ_ONLY_REASON.into());
+    scopes[0].stranded_defaults = vec!["~/.claude/CLAUDE.md".into()];
+    data.set_scopes(scopes);
+
+    let mut ui = open(&mut app, data);
+    assert!(!ui.drawn("claudemd-config-dir-tilde-notice"));
+
+    ui.click("memory-scope-account");
+    assert!(ui.drawn("claudemd-config-dir-tilde-notice"));
+    assert!(ui.drawn("claudemd-encoding-notice"));
+    assert!(!ui.drawn("claudemd-config-dir-notice"));
+
+    let before = ui.page(|p| p.claude_md.draft.clone());
+    ui.type_into(Slot::ClaudeMd, "should not stick");
+    ui.page(|p| {
+        assert_eq!(p.claude_md.draft, before);
+        assert!(!p.claude_md.dirty);
+        assert!(!p.claude_md.can_save());
+    });
 }

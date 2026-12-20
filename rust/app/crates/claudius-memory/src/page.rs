@@ -47,7 +47,7 @@
 use claudius_agent::js;
 use claudius_core::js_string;
 
-use crate::data::{Kind, NewFile, Patch, Reply};
+use crate::data::{FileRead, Kind, NewFile, Patch, Reply};
 use crate::types::{
     self, ClaudeMdRead, IaScope, Listing, MEMORY_INDEX, MdFile, MemoryType, Parsed, Resolved,
     Scope, ScopeFile, is_valid_filename, parse_frontmatter,
@@ -124,6 +124,33 @@ impl ClaudeMd {
         }
     }
 
+    /// The tab's tooltip / description (CC 2.1.334): names the resolved user
+    /// file (`displayPath ?? path`) when loaded, falling back to the literal.
+    pub fn scope_hint(&self, scope: Scope) -> String {
+        if scope == Scope::User {
+            return self
+                .file(Scope::User)
+                .and_then(ScopeFile::shown_path)
+                .unwrap_or_else(|| types::scope_hint(Scope::User))
+                .to_owned();
+        }
+        types::scope_hint(scope).to_owned()
+    }
+
+    /// The path bar's displayed path (`displayPath ?? path ?? "—"`) (CC 2.1.334).
+    pub fn active_path_display(&self) -> String {
+        self.active_file()
+            .and_then(ScopeFile::shown_path)
+            .unwrap_or(types::DASH)
+            .to_owned()
+    }
+
+    /// Whether the active file is locked read-only (unsupported encoding or
+    /// `~` `CLAUDE_CONFIG_DIR`, CC 2.1.335 / CC 2.1.352).
+    pub fn encoding_locked(&self) -> bool {
+        self.active_file().is_some_and(ScopeFile::is_locked)
+    }
+
     /// The read-only notice over the editor (page.tsx:184-191): the file's
     /// or, when it doesn't exist yet, its folder's.
     pub fn read_only_notice(&self) -> Option<&'static str> {
@@ -138,9 +165,40 @@ impl ClaudeMd {
         })
     }
 
-    /// Save's `disabled={!dirty || saving}` (page.tsx:160).
+    /// Warning when `CLAUDE_CONFIG_DIR` starts with `~` (User tab only,
+    /// not dismissible, CC 2.1.352).
+    pub fn config_dir_tilde_notice(&self) -> Option<String> {
+        if self.active != Scope::User || self.show_resolved {
+            return None;
+        }
+        self.active_file()?
+            .config_dir_tilde
+            .as_ref()
+            .map(types::tilde_notice_text)
+    }
+
+    /// Notice explaining why the editor opened read-only (unsupported encoding
+    /// or `~` `CLAUDE_CONFIG_DIR`, CC 2.1.335 / CC 2.1.352).
+    pub fn encoding_notice(&self) -> Option<String> {
+        if !self.encoding_locked() || self.show_resolved {
+            return None;
+        }
+        let f = self.active_file()?;
+        Some(f.read_only_reason.clone().unwrap_or_else(|| {
+            if f.scope == Scope::User && f.config_dir_tilde.is_some() {
+                types::TILDE_READ_ONLY_REASON.to_owned()
+            } else {
+                format!(
+                    "This file's encoding ({}) can't be saved without converting it, so it opens read-only.",
+                    f.encoding_label.as_deref().unwrap_or("unknown")
+                )
+            }
+        }))
+    }
+
+    /// Save's `disabled={!dirty || saving || encodingLocked}` (page.tsx:160).
     pub fn can_save(&self) -> bool {
-        self.dirty && !self.saving
+        self.dirty && !self.saving && !self.encoding_locked()
     }
 
     /// `resolved?.totalChars ?? 0` (page.tsx:118).
@@ -246,6 +304,9 @@ pub struct EditForm {
     pub submitting: bool,
     pub deleting: bool,
     pub error: Option<String>,
+    /// CC 2.1.347 — save refused because the file changed on disk since it was
+    /// opened. Shown with a Reload action instead of `error`.
+    pub conflict: Option<String>,
 }
 
 impl EditForm {
@@ -271,6 +332,7 @@ impl EditForm {
             submitting: false,
             deleting: false,
             error: None,
+            conflict: None,
         }
     }
 
@@ -295,8 +357,9 @@ impl EditForm {
         !self.deleting && !self.submitting
     }
 
-    /// The changed fields (page.tsx:635-639).
-    fn patch(&self, section: Section) -> Option<Patch> {
+    /// The changed fields (page.tsx:635-639), plus `expected_modified_ms` for
+    /// auto-memory saves (CC 2.1.347).
+    fn patch(&self, section: Section, expected_modified_ms: Option<f64>) -> Option<Patch> {
         match (section, &self.parsed) {
             (Section::Rules, _) => Some(Patch::Rule {
                 body: self.body.clone(),
@@ -313,6 +376,7 @@ impl EditForm {
                     type_,
                     description,
                     body,
+                    expected_modified_ms,
                 })
             }
             (Section::Auto, None) => None,
@@ -334,6 +398,8 @@ pub struct Files {
     pub active: Option<String>,
     /// The open file's text; `None` while it loads.
     pub content: Option<String>,
+    /// The open auto-memory file's mtime when loaded (CC 2.1.347).
+    pub modified_ms: Option<f64>,
     pub reload_key: u64,
     pub create: Option<CreateForm>,
     pub edit: Option<EditForm>,
@@ -351,6 +417,7 @@ impl Files {
             error: None,
             active: None,
             content: None,
+            modified_ms: None,
             reload_key: 0,
             create: None,
             edit: None,
@@ -368,9 +435,17 @@ impl Files {
     }
 }
 
+/// What action a `confirm()` dialog guards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfirmKind {
+    Delete,
+    Reload,
+}
+
 /// The `confirm()` over the page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Confirm {
+    pub kind: ConfirmKind,
     pub section: Section,
     pub mount: u64,
     pub form: u64,
@@ -443,6 +518,9 @@ pub enum Out {
     },
     /// `<Link href="/">` (the header's "Chat").
     Navigate(String),
+    /// Persist dismissal of the `CLAUDE_CONFIG_DIR` stranded-defaults notice
+    /// for this config folder (`useConfigDirNotice.ts`, CC 2.1.349).
+    DismissConfigDirNotice(String),
 }
 
 /// The page's state (see the module docs).
@@ -455,6 +533,9 @@ pub struct MemoryPage {
     pub auto: Files,
     pub rules: Files,
     pub confirm: Option<Confirm>,
+    /// The `configDirDisplay` value for which the stranded-defaults notice was
+    /// dismissed (`useConfigDirNotice.ts`).
+    pub dismissed_config_dir: Option<String>,
     ids: u64,
 }
 
@@ -471,6 +552,7 @@ impl MemoryPage {
             auto: Files::new(Kind::Auto, 2),
             rules: Files::new(Kind::Rules(ia.rule_scope()), 3),
             confirm: None,
+            dismissed_config_dir: None,
             ids: 3,
         };
         let mut outs = page.read_claude_md();
@@ -613,8 +695,51 @@ impl MemoryPage {
         self.claude_md.show_resolved = !self.claude_md.show_resolved;
     }
 
-    /// The textarea's `onChange` (page.tsx:210).
+    /// Syncs the persisted `CLAUDE_CONFIG_DIR` notice dismissal (`useConfigDirNotice.ts`).
+    pub fn set_dismissed_config_dir(&mut self, dir: Option<String>) {
+        self.dismissed_config_dir = dir;
+    }
+
+    /// The `~`-relative config folder label for the User scope (CC 2.1.349).
+    pub fn config_dir_label(&self) -> Option<String> {
+        self.claude_md
+            .file(Scope::User)
+            .and_then(ScopeFile::config_dir_label)
+    }
+
+    /// Notice when `CLAUDE_CONFIG_DIR` strands `~/.claude` instructions (User
+    /// tab only, one-time dismissible per config folder, suppressed when the
+    /// `~` warning is active, CC 2.1.349 / CC 2.1.352).
+    pub fn stranded_config_dir_notice(&self) -> Option<String> {
+        if self.claude_md.active != Scope::User || self.claude_md.show_resolved {
+            return None;
+        }
+        let user = self.claude_md.file(Scope::User)?;
+        if user.config_dir_tilde.is_some() || user.stranded_defaults.is_empty() {
+            return None;
+        }
+        let label = user.config_dir_label().unwrap_or_default();
+        if !label.is_empty() && self.dismissed_config_dir.as_deref() == Some(label.as_str()) {
+            return None;
+        }
+        Some(types::stranded_notice_text(&user.stranded_defaults, &label))
+    }
+
+    /// Dismisses the stranded-defaults notice for the current config folder
+    /// (CC 2.1.349).
+    pub fn dismiss_config_dir_notice(&mut self) -> Vec<Out> {
+        let Some(dir) = self.config_dir_label() else {
+            return Vec::new();
+        };
+        self.dismissed_config_dir = Some(dir.clone());
+        vec![Out::DismissConfigDirNotice(dir)]
+    }
+
+    /// The textarea's `onChange` (page.tsx:210). Ignored when read-only locked.
     pub fn edit_draft(&mut self, text: &str) {
+        if self.claude_md.encoding_locked() {
+            return;
+        }
         self.claude_md.draft = text.to_owned();
         self.claude_md.dirty = true;
     }
@@ -657,7 +782,7 @@ impl MemoryPage {
                 self.claude_md.dirty = false;
                 self.refresh_claude_md()
             }
-            Reply::Failed { error, .. } => {
+            Reply::Stale(error) | Reply::Failed { error, .. } => {
                 self.claude_md.save_error = Some(error);
                 Vec::new()
             }
@@ -767,14 +892,15 @@ impl MemoryPage {
             return Vec::new();
         }
         f.content = None;
+        f.modified_ms = None;
         f.edit = None;
         f.active = Some(name.to_owned());
         self.read_active(section)
     }
 
-    /// A read over `cwd` landed: its text, and the edit form seeded from
-    /// it. A read for a file no longer open, or before the last save, is
-    /// dropped (TS: whichever lands last wins), and so is one over a root
+    /// A read over `cwd` landed: its text (and mtime for auto-memory), and the
+    /// edit form seeded from it. A read for a file no longer open, or before
+    /// the last save/reload, is dropped (CC 2.1.347), and so is one over a root
     /// the page has left (U21p6i4).
     ///
     /// A read that lands while the file shows (a new root's, U21p6i4) is
@@ -788,7 +914,7 @@ impl MemoryPage {
         cwd: &str,
         name: &str,
         reload_key: u64,
-        content: Option<String>,
+        read: Option<FileRead>,
     ) -> Vec<Out> {
         let id = self.next_id();
         if cwd != self.cwd {
@@ -798,11 +924,17 @@ impl MemoryPage {
         if f.mount != mount || f.active.as_deref() != Some(name) || f.reload_key != reload_key {
             return Vec::new();
         }
-        let Some(raw) = content else {
+        let Some(FileRead {
+            content: raw,
+            modified_ms,
+        }) = read
+        else {
             f.content = None;
+            f.modified_ms = None;
             f.edit = None;
             return Vec::new();
         };
+        f.modified_ms = modified_ms;
         let shown = f.content.is_some();
         match f.edit.as_mut().filter(|_| shown) {
             Some(e) => {
@@ -948,6 +1080,7 @@ impl MemoryPage {
                 let changed = name != f.active;
                 if changed {
                     f.content = None;
+                    f.modified_ms = None;
                     f.edit = None;
                 }
                 f.active = name;
@@ -956,6 +1089,12 @@ impl MemoryPage {
                     outs.extend(self.read_active(section));
                 }
                 outs
+            }
+            Reply::Stale(error) => {
+                if let Some(c) = f.create.as_mut().filter(|c| c.id == form) {
+                    c.error = Some(format!("409: {error}"));
+                }
+                Vec::new()
             }
             Reply::Failed { status, error } => {
                 if let Some(c) = f.create.as_mut().filter(|c| c.id == form) {
@@ -992,7 +1131,8 @@ impl MemoryPage {
     pub fn submit_edit(&mut self, section: Section) -> Vec<Out> {
         let cwd = self.cwd.clone();
         let f = self.files_mut(section);
-        let (kind, mount, ready) = (f.kind, f.mount, f.ready(&cwd));
+        let (kind, mount, ready, expected_modified_ms) =
+            (f.kind, f.mount, f.ready(&cwd), f.modified_ms);
         let Some(e) = f.edit.as_mut() else {
             return Vec::new();
         };
@@ -1000,7 +1140,8 @@ impl MemoryPage {
             return Vec::new();
         }
         e.error = None;
-        let Some(patch) = e.patch(section) else {
+        e.conflict = None;
+        let Some(patch) = e.patch(section, expected_modified_ms) else {
             return Vec::new();
         };
         if !ready {
@@ -1024,7 +1165,8 @@ impl MemoryPage {
     }
 
     /// The update answered (page.tsx:375-383, :849-856): ok clears the
-    /// shown text and reads it again (the hook re-reads the list too).
+    /// shown text and reads it again (the hook re-reads the list too); a 409
+    /// `stale` refusal shows the conflict banner with Reload (CC 2.1.347).
     pub fn update_settled(
         &mut self,
         section: Section,
@@ -1042,11 +1184,18 @@ impl MemoryPage {
         match reply {
             Reply::Ok(()) => {
                 f.content = None;
+                f.modified_ms = None;
                 f.edit = None;
                 f.reload_key += 1;
                 let mut outs = self.refresh_list(section);
                 outs.extend(self.read_active(section));
                 outs
+            }
+            Reply::Stale(error) => {
+                if let Some(e) = f.edit.as_mut().filter(|e| e.id == form) {
+                    e.conflict = Some(error);
+                }
+                Vec::new()
             }
             Reply::Failed { status, error } => {
                 if let Some(e) = f.edit.as_mut().filter(|e| e.id == form) {
@@ -1058,55 +1207,109 @@ impl MemoryPage {
         }
     }
 
+    // -- conflict reload (CC 2.1.347)
+
+    fn reload_auto_file(&mut self) -> Vec<Out> {
+        let f = &mut self.auto;
+        f.content = None;
+        f.modified_ms = None;
+        f.edit = None;
+        f.reload_key += 1;
+        let mut outs = self.read_active(Section::Auto);
+        outs.extend(self.refresh_list(Section::Auto));
+        outs
+    }
+
+    /// Reload from the stale-save conflict banner (CC 2.1.347): asks for
+    /// confirmation first when the form has unsaved edits, else reloads at once.
+    pub fn ask_reload_conflict(&mut self) -> Vec<Out> {
+        let f = &self.auto;
+        let Some(e) = f.edit.as_ref() else {
+            return Vec::new();
+        };
+        if e.dirty(Section::Auto) {
+            self.confirm = Some(Confirm {
+                kind: ConfirmKind::Reload,
+                section: Section::Auto,
+                mount: f.mount,
+                form: e.id,
+                filename: e.filename.clone(),
+                message: types::RELOAD_CONFIRM_MESSAGE.into(),
+                cwd: self.cwd.clone(),
+            });
+            Vec::new()
+        } else {
+            self.reload_auto_file()
+        }
+    }
+
     // -- delete
 
-    /// Delete (page.tsx:385, :858): the `confirm()`.
+    /// Delete (page.tsx:385, :858): clears any conflict/error and opens `confirm()`.
     pub fn ask_delete(&mut self, section: Section) {
-        let f = self.files(section);
-        let Some(e) = f.edit.as_ref().filter(|e| e.can_delete()) else {
-            return;
-        };
+        let cwd = self.cwd.clone();
+        let f = self.files_mut(section);
         let Some(active) = f.active.clone() else {
             return;
         };
+        let Some(e) = f.edit.as_mut().filter(|e| e.can_delete()) else {
+            return;
+        };
+        e.error = None;
+        e.conflict = None;
         self.confirm = Some(Confirm {
+            kind: ConfirmKind::Delete,
             section,
             mount: f.mount,
             form: e.id,
             message: types::delete_message(&active),
             filename: active,
-            cwd: self.cwd.clone(),
+            cwd,
         });
     }
 
-    /// The `confirm()`'s answer: the delete goes to the root it was asked
-    /// over.
-    pub fn answer_delete(&mut self, ok: bool) -> Vec<Out> {
+    /// The `confirm()`'s answer (delete or reload-after-conflict).
+    pub fn answer_confirm(&mut self, ok: bool) -> Vec<Out> {
         let Some(c) = self.confirm.take() else {
             return Vec::new();
         };
         if !ok {
             return Vec::new();
         }
-        let cwd = c.cwd;
-        let f = self.files_mut(c.section);
-        if f.mount != c.mount {
-            return Vec::new();
+        match c.kind {
+            ConfirmKind::Reload => {
+                if self.auto.mount != c.mount {
+                    return Vec::new();
+                }
+                self.reload_auto_file()
+            }
+            ConfirmKind::Delete => {
+                let cwd = c.cwd;
+                let f = self.files_mut(c.section);
+                if f.mount != c.mount {
+                    return Vec::new();
+                }
+                if !f.ready(&cwd) {
+                    return Vec::new();
+                }
+                if let Some(e) = f.edit.as_mut().filter(|e| e.id == c.form) {
+                    e.deleting = true;
+                }
+                vec![Out::Delete {
+                    section: c.section,
+                    mount: c.mount,
+                    form: c.form,
+                    kind: f.kind,
+                    cwd,
+                    filename: c.filename,
+                }]
+            }
         }
-        if !f.ready(&cwd) {
-            return Vec::new();
-        }
-        if let Some(e) = f.edit.as_mut().filter(|e| e.id == c.form) {
-            e.deleting = true;
-        }
-        vec![Out::Delete {
-            section: c.section,
-            mount: c.mount,
-            form: c.form,
-            kind: f.kind,
-            cwd,
-            filename: c.filename,
-        }]
+    }
+
+    /// Alias for [`MemoryPage::answer_confirm`] (kept for existing callers).
+    pub fn answer_delete(&mut self, ok: bool) -> Vec<Out> {
+        self.answer_confirm(ok)
     }
 
     /// The delete answered (page.tsx:387-391): ok closes the file (the
@@ -1129,10 +1332,11 @@ impl MemoryPage {
             Reply::Ok(()) => {
                 f.active = None;
                 f.content = None;
+                f.modified_ms = None;
                 f.edit = None;
                 self.refresh_list(section)
             }
-            Reply::Failed { .. } | Reply::Rejected(_) => Vec::new(),
+            Reply::Stale(_) | Reply::Failed { .. } | Reply::Rejected(_) => Vec::new(),
         }
     }
 }

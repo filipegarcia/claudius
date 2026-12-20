@@ -1256,3 +1256,58 @@ fn tab_reaches_a_sideways_resolved_segment_pre_and_its_keys_scroll_it() {
     assert_eq!(ui.below("claudemd-resolved", head), 0.);
     assert_eq!(ui.focused(), seg, "the keys leave the focus on it");
 }
+
+#[test]
+fn u50a_conflict_banner_and_config_dir_notices_are_accessible() {
+    // 1. Stale-save conflict alert + Reload button.
+    let mut app = app();
+    let data = FixtureMemoryData::demo();
+    let mut ui = open(&mut app, data);
+    ui.click("auto-row-user_role.md");
+    ui.data
+        .set_update_reply(Some(Reply::Stale(types::STALE_MEMORY_ERROR.into())));
+    ui.type_into(Slot::AutoEditBody, "edited\n");
+    ui.click("auto-edit-save");
+
+    let conflict = ui.find("memory-save-conflict");
+    assert_eq!(conflict.role(), Some(Role::Alert));
+    assert_eq!(conflict.live(), Some(Live::Assertive));
+    assert_eq!(conflict.value(), Some(types::STALE_MEMORY_ERROR));
+    ui.button("memory-save-conflict-reload", "Reload");
+
+    // 2. Stranded CLAUDE_CONFIG_DIR status notice + Dismiss button + User tab hint.
+    let mut app = self::app();
+    let data = FixtureMemoryData::demo();
+    let mut scopes = data.scopes();
+    scopes[0].display_path = Some("~/.claude-work/CLAUDE.md".into());
+    scopes[0].config_dir_display = Some("~/.claude-work".into());
+    scopes[0].stranded_defaults = vec!["~/.claude/CLAUDE.md".into()];
+    data.set_scopes(scopes);
+    let mut ui = open(&mut app, data);
+    ui.click("memory-scope-account");
+
+    let user_tab = ui.find("claudemd-tab-user");
+    assert_eq!(user_tab.description(), Some("~/.claude-work/CLAUDE.md"));
+    let notice = ui.find("claudemd-config-dir-notice");
+    assert_eq!(notice.role(), Some(Role::Status));
+    ui.button("claudemd-config-dir-notice-dismiss", "Dismiss");
+
+    // 3. Tilde CLAUDE_CONFIG_DIR status notice (not dismissible) + disabled Save.
+    let mut app = self::app();
+    let data = FixtureMemoryData::demo();
+    let mut scopes = data.scopes();
+    scopes[0].config_dir_tilde = Some(types::ConfigDirTilde {
+        value: "~/claude-work".into(),
+        suggested: Some("/Users/demo/claude-work".into()),
+    });
+    scopes[0].editable = Some(false);
+    scopes[0].read_only_reason = Some(types::TILDE_READ_ONLY_REASON.into());
+    data.set_scopes(scopes);
+    let mut ui = open(&mut app, data);
+    ui.click("memory-scope-account");
+
+    let tilde = ui.find("claudemd-config-dir-tilde-notice");
+    assert_eq!(tilde.role(), Some(Role::Status));
+    assert!(!ui.drawn("claudemd-config-dir-notice-dismiss"));
+    ui.disabled_button("claudemd-save", "Save");
+}

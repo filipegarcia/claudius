@@ -10,11 +10,12 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use claudius_a11y::{Role, Toggled, probe};
+use claudius_a11y::{Live, Role, Toggled, probe};
 use claudius_app::data::{DataFuture, ShellData};
 use claudius_app::fixture::FixtureShellData;
 use claudius_app::route::{Route, WorkspacePage};
 use claudius_app::sessions::data::{Reply, SessionsChange, SessionsData, SessionsRequest};
+use claudius_app::sessions::detail::{COPY_RESET_MS, CopyState};
 use claudius_app::sessions::fixture::FixtureSessionsData;
 use claudius_app::sessions::view::SessionsScreen;
 use claudius_app::shell::{Appearance, Shell};
@@ -621,6 +622,7 @@ fn the_session_page_draws_its_header_and_transcript() {
         "session-rename",
         "session-resume",
         "session-fork",
+        "session-copy-conversation",
         "session-export",
         "session-raw",
         "session-delete",
@@ -889,6 +891,10 @@ impl Held {
     fn take(&self) -> Vec<futures::channel::oneshot::Sender<()>> {
         std::mem::take(&mut *self.gates.lock().unwrap())
     }
+
+    fn take_count_pending(&self) -> usize {
+        self.gates.lock().unwrap().len()
+    }
 }
 
 impl SessionsData for Held {
@@ -1074,6 +1080,7 @@ fn sessions_detail_controls_have_roles_names_and_keyboard_activation() {
     check(&mut ui, "session-rename", Role::Button, "Rename");
     check(&mut ui, "session-resume", Role::Button, "Resume");
     check(&mut ui, "session-fork", Role::Button, "Fork");
+    check(&mut ui, "session-copy-conversation", Role::Button, "Copy");
     check(&mut ui, "session-export", Role::Button, "Export");
     check(&mut ui, "session-raw", Role::Button, "Raw");
     check(&mut ui, "session-delete", Role::Button, "Delete");
@@ -1282,4 +1289,172 @@ fn u34_delete_rename_and_fork_failures_show_alerts_and_clear_on_retry() {
         ui.screen(|s| s.detail().unwrap().error().map(str::to_owned)),
         Some("Fork failed".into())
     );
+}
+
+#[test]
+fn copy_conversation_writes_clipboard_shows_confirmation_and_resets() {
+    probe::enable();
+    let mut app = app();
+    let data = Arc::new(FixtureSessionsData::builtin());
+    let held = Held::new(data.clone(), |r| {
+        matches!(r, SessionsRequest::Export { .. })
+    });
+    let mut ui = open_with(&mut app, ThemeName::Dark, data, held.clone());
+    ui.open(&format!("/{W1}/sessions/{SHELL}?dir={ROOT_Q}"));
+    ui.data.clear_requests();
+
+    // Button is placed right beside Export (to its left) with accessible role,
+    // name, and polite live region.
+    let copy_bounds = ui
+        .cx
+        .debug_bounds("session-copy-conversation")
+        .expect("copy button bounds");
+    let export_bounds = ui
+        .cx
+        .debug_bounds("session-export")
+        .expect("export button bounds");
+    assert!(
+        copy_bounds.right() <= export_bounds.left(),
+        "Copy should sit beside (left of) Export: copy={copy_bounds:?} export={export_bounds:?}"
+    );
+    let node = ui
+        .cx
+        .update(|window, _| probe::find(window, "session-copy-conversation"))
+        .expect("copy button a11y node");
+    assert_eq!(node.role(), Some(Role::Button));
+    assert_eq!(node.name(), Some("Copy"));
+    assert_eq!(node.live(), Some(Live::Polite));
+    assert!(!node.disabled());
+
+    // Clicking while export is in flight enters Copying… and disables the button.
+    ui.click("session-copy-conversation");
+    assert_eq!(
+        ui.screen(|s| s.detail().unwrap().copy_state()),
+        CopyState::Copying
+    );
+    let copying_node = ui
+        .cx
+        .update(|window, _| probe::find(window, "session-copy-conversation"))
+        .expect("copying button a11y node");
+    assert_eq!(copying_node.name(), Some("Copying…"));
+    assert!(copying_node.disabled());
+
+    // A second click while in flight does not send a duplicate export request.
+    ui.click("session-copy-conversation");
+    assert_eq!(held.take_count_pending(), 1);
+
+    // Release the held export -> writes plain-text transcript to clipboard and
+    // shows "Copied".
+    for tx in held.take() {
+        let _ = tx.send(());
+    }
+    ui.settle();
+
+    assert_eq!(
+        ui.data.requests(),
+        [SessionsRequest::Export {
+            id: SHELL.into(),
+            dir: Some(ROOT.into()),
+        }]
+    );
+    let clip = ui
+        .cx
+        .update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+    assert!(
+        clip.as_deref()
+            .is_some_and(|t| t.starts_with("User: Port the Next.js")),
+        "unexpected clipboard text: {clip:?}"
+    );
+    assert_eq!(
+        ui.screen(|s| s.detail().unwrap().copy_state()),
+        CopyState::Copied
+    );
+    let copied_node = ui
+        .cx
+        .update(|window, _| probe::find(window, "session-copy-conversation"))
+        .expect("copied button a11y node");
+    assert_eq!(copied_node.name(), Some("Copied"));
+    assert!(!copied_node.disabled());
+
+    // Still "Copied" before the 1500 ms house-style timer elapses.
+    ui.cx
+        .executor()
+        .advance_clock(Duration::from_millis(COPY_RESET_MS - 500));
+    ui.settle();
+    assert_eq!(
+        ui.screen(|s| s.detail().unwrap().copy_state()),
+        CopyState::Copied
+    );
+
+    // Resets back to "Copy" once the 1500 ms timer fires.
+    ui.cx.executor().advance_clock(Duration::from_millis(600));
+    ui.settle();
+    assert_eq!(
+        ui.screen(|s| s.detail().unwrap().copy_state()),
+        CopyState::Idle
+    );
+    let reset_node = ui
+        .cx
+        .update(|window, _| probe::find(window, "session-copy-conversation"))
+        .expect("reset button a11y node");
+    assert_eq!(reset_node.name(), Some("Copy"));
+}
+
+#[test]
+fn copy_conversation_failure_shows_explanation_and_resets() {
+    probe::enable();
+    let mut app = app();
+    let mut ui = on_session(&mut app);
+
+    ui.data.answer_next(
+        |r| matches!(r, SessionsRequest::Export { .. }),
+        Ok(Reply {
+            status: 500,
+            body: "failed to export session".into(),
+            filename: None,
+        }),
+    );
+    ui.click("session-copy-conversation");
+
+    assert_eq!(
+        ui.screen(|s| s.detail().unwrap().copy_state()),
+        CopyState::Failed
+    );
+    assert!(
+        !ui.drawn("session-detail-error"),
+        "copy failure is shown on the Copy button, not the header error banner"
+    );
+    let failed_node = ui
+        .cx
+        .update(|window, _| probe::find(window, "session-copy-conversation"))
+        .expect("failed copy button a11y node");
+    assert_eq!(failed_node.role(), Some(Role::Button));
+    assert_eq!(failed_node.name(), Some("Couldn't copy"));
+    assert_eq!(failed_node.live(), Some(Live::Polite));
+    let explanation = failed_node
+        .value()
+        .expect("failure explanation on aria value");
+    assert!(
+        explanation.contains("failed to export session"),
+        "{explanation}"
+    );
+    assert!(
+        explanation.contains("Use Export to download it instead."),
+        "{explanation}"
+    );
+
+    // Resets to "Copy" after 1500 ms.
+    ui.cx
+        .executor()
+        .advance_clock(Duration::from_millis(COPY_RESET_MS + 100));
+    ui.settle();
+    assert_eq!(
+        ui.screen(|s| s.detail().unwrap().copy_state()),
+        CopyState::Idle
+    );
+    let reset_node = ui
+        .cx
+        .update(|window, _| probe::find(window, "session-copy-conversation"))
+        .expect("reset copy button a11y node");
+    assert_eq!(reset_node.name(), Some("Copy"));
 }

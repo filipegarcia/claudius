@@ -325,9 +325,9 @@ impl McpScreen {
                 } => {
                     let fut = data.upsert(scope, &cwd, &name, &config);
                     cx.spawn(async move |this, cx| {
-                        let ok = fut.await;
+                        let reply = fut.await;
                         this.update(cx, |this, cx| {
-                            back(this, generation, cx, |p| p.upsert_settled(form, ok))
+                            back(this, generation, cx, |p| p.upsert_settled(form, reply))
                         })
                         .ok();
                     })
@@ -336,9 +336,9 @@ impl McpScreen {
                 Out::Remove { scope, cwd, name } => {
                     let fut = data.remove(&scope, &cwd, &name);
                     cx.spawn(async move |this, cx| {
-                        let ok = fut.await;
+                        let reply = fut.await;
                         this.update(cx, |this, cx| {
-                            back(this, generation, cx, |p| p.remove_settled(ok))
+                            back(this, generation, cx, |p| p.remove_settled(&name, reply))
                         })
                         .ok();
                     })
@@ -347,21 +347,34 @@ impl McpScreen {
                 Out::Reconnect { name, session } => {
                     let fut = data.reconnect(&name, &session);
                     cx.spawn(async move |this, cx| {
-                        let ok = fut.await;
+                        let reply = fut.await;
                         this.update(cx, |this, cx| {
-                            back(this, generation, cx, |p| p.reconnect_settled(ok))
+                            back(this, generation, cx, |p| p.reconnect_settled(&name, reply))
                         })
                         .ok();
                     })
                     .detach();
                 }
                 Out::ReconnectAll { names, session } => {
-                    // `Promise.all`, each failure caught.
-                    let futs: Vec<_> = names.iter().map(|n| data.reconnect(n, &session)).collect();
+                    // `Promise.all`, each failure recorded for its row (CC 2.1.330).
+                    let futs: Vec<_> = names
+                        .iter()
+                        .map(|n| {
+                            let name = n.clone();
+                            let fut = data.reconnect(n, &session);
+                            async move { (name, fut.await) }
+                        })
+                        .collect();
                     cx.spawn(async move |this, cx| {
-                        futures::future::join_all(futs).await;
+                        let results = futures::future::join_all(futs).await;
+                        let mut errors = std::collections::HashMap::new();
+                        for (name, res) in results {
+                            if let Err(err) = res {
+                                errors.insert(name, err);
+                            }
+                        }
                         this.update(cx, |this, cx| {
-                            back(this, generation, cx, McpPage::reconnect_all_settled)
+                            back(this, generation, cx, |p| p.reconnect_all_settled(errors))
                         })
                         .ok();
                     })
@@ -730,9 +743,10 @@ fn chip_button(id: impl Into<String>, c: &Colors) -> Stateful<Div> {
 }
 
 /// A colored box (`rounded-md border border-<c>-500/30 bg-<c>-500/10`).
-fn tone_box(selector: &'static str, palette: &str, text: String) -> Div {
+fn tone_box(selector: impl Into<String>, palette: &str, text: String) -> Div {
+    let sel: String = selector.into();
     div()
-        .debug_selector(move || selector.into())
+        .debug_selector(move || sel.clone())
         .mb(px(8.))
         .rounded(px(6.))
         .border_1()
@@ -847,6 +861,36 @@ impl Render for McpScreen {
             .py(px(24.));
         if p.show_add {
             inner = inner.child(self.form(p, &c, cx));
+        }
+        if !p.config_file_errors.is_empty() {
+            let mut banner = div()
+                .debug_selector(|| "mcp-config-file-error".into())
+                .mb(px(12.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(a(step("red-500"), 30.))
+                .bg(a(step("red-500"), 10.))
+                .px(px(12.))
+                .py(px(8.))
+                .text_size(px(12.))
+                .text_color(h(step("red-200")))
+                .flex()
+                .flex_col()
+                .gap(px(4.));
+            for e in &p.config_file_errors {
+                banner = banner.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(6.))
+                        .child(icon("AlertTriangle", 14., h(step("red-400"))))
+                        .child(div().flex_1().min_w_0().child(format!(
+                            "{} couldn't be read ({}). The servers in this file aren't loaded until it's fixed.",
+                            e.display_path, e.reason
+                        ))),
+                );
+            }
+            inner = inner.child(banner);
         }
         if p.session_id().is_none() {
             inner = inner.child(
@@ -1085,6 +1129,27 @@ impl McpScreen {
                     .text_color(muted)
                     .child(format!("[{transport}]")),
             );
+        if !server.config_errors.is_empty() {
+            said.push("config error".into());
+            let sel = format!("mcp-config-error-badge-{name}");
+            let title = server.config_errors.join("; ");
+            toggle = toggle.child(
+                div()
+                    .id(SharedString::from(sel.clone()))
+                    .debug_selector(move || sel.clone())
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(a(step("red-500"), 30.))
+                    .bg(a(step("red-500"), 10.))
+                    .px(px(6.))
+                    .py(px(2.))
+                    .font_family(fonts::MONO)
+                    .text_size(px(10.))
+                    .text_color(h(step("red-300")))
+                    .tooltip(tooltip(title))
+                    .child(upper("config error")),
+            );
+        }
         if let Some(st) = status {
             let (border, bg, fg) = match types::status_tone(&st.status) {
                 Some(Tone::Palette(p)) => (
@@ -1114,13 +1179,17 @@ impl McpScreen {
                     .child(upper(&types::react_text(&st.status))),
             );
         }
-        said.extend(types::scope_label(&server.scope).map(str::to_owned));
+        let scope_text =
+            types::row_scope_label(&server.name, &server.scope, server.source.as_deref());
+        if !scope_text.is_empty() {
+            said.push(scope_text.to_owned());
+        }
         toggle = toggle.child(
             div()
                 .ml(px(8.))
                 .text_size(px(10.))
                 .text_color(muted)
-                .child(types::scope_label(&server.scope).unwrap_or("")),
+                .child(scope_text.to_owned()),
         );
         if let Some((source, sdk)) = status.and_then(|s| s.source_badge()) {
             let (border, bg, fg) = if sdk {
@@ -1237,33 +1306,71 @@ impl McpScreen {
                 .a11y();
             buttons = buttons.child(toggle_button);
         }
-        let red = step("red-500");
-        let (scope, n) = (server.scope.clone(), name.clone());
-        buttons = buttons.child(
-            hit(format!("mcp-remove-{name}"))
-                .flex()
-                .flex_none()
-                .items_center()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(a(red, 30.))
-                .bg(a(red, 10.))
-                .px(px(8.))
-                .py(px(2.))
-                .cursor_pointer()
-                .hover(move |d| d.bg(a(red, 20.)))
-                .tooltip(tooltip("Remove from config".into()))
-                .child(icon("Trash2", 12., h(step("red-300"))))
-                // page.tsx:299-305: an icon button, named by its `title`.
-                .pressable(Role::Button, "Remove from config", c.accent)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let (scope, n) = (scope.clone(), n.clone());
-                    this.act(move |p| p.ask_remove(&scope, &n), cx)
-                }))
-                .a11y(),
-        );
+        if row.editable {
+            let red = step("red-500");
+            let (scope, n) = (server.scope.clone(), name.clone());
+            buttons = buttons.child(
+                hit(format!("mcp-remove-{name}"))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(a(red, 30.))
+                    .bg(a(red, 10.))
+                    .px(px(8.))
+                    .py(px(2.))
+                    .cursor_pointer()
+                    .hover(move |d| d.bg(a(red, 20.)))
+                    .tooltip(tooltip("Remove from config".into()))
+                    .child(icon("Trash2", 12., h(step("red-300"))))
+                    // page.tsx:442-449: an icon button, named by its `title`.
+                    .pressable(Role::Button, "Remove from config", c.accent)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let (scope, n) = (scope.clone(), n.clone());
+                        this.act(move |p| p.ask_remove(&scope, &n), cx)
+                    }))
+                    .a11y(),
+            );
+        } else {
+            // CC 2.1.330 — not in a file Claudius edits: say where it's
+            // managed instead of a Remove that does nothing.
+            let hint = types::mcp_remove_hint(&server.name, &server.scope);
+            let sel = format!("mcp-remove-hint-{name}");
+            let fg = h(c.foreground);
+            if let Some(href) = hint.href {
+                buttons = buttons.child(
+                    hit(sel)
+                        .px(px(4.))
+                        .text_size(px(11.))
+                        .text_color(muted)
+                        .underline()
+                        .cursor_pointer()
+                        .hover(move |d| d.text_color(fg))
+                        .tooltip(tooltip(hint.title.clone()))
+                        .child(hint.label)
+                        .pressable(Role::Link, hint.label, c.accent)
+                        .aria_description(hint.title)
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.act(|p| p.navigate(href), cx)),
+                        )
+                        .a11y(),
+                );
+            } else {
+                buttons = buttons.child(
+                    div()
+                        .id(SharedString::from(sel.clone()))
+                        .debug_selector(move || sel.clone())
+                        .px(px(4.))
+                        .text_size(px(11.))
+                        .text_color(muted)
+                        .tooltip(tooltip(hint.title))
+                        .child(hint.label),
+                );
+            }
+        }
 
-        let item = div()
+        let mut item = div()
             .debug_selector({
                 let sel = format!("mcp-item-{name}");
                 move || sel.clone()
@@ -1283,6 +1390,113 @@ impl McpScreen {
                     .child(toggle)
                     .child(buttons),
             );
+        if let Some(err) = p.remove_error(&name) {
+            let sel = format!("mcp-remove-error-{name}");
+            item = item.child(
+                div()
+                    .debug_selector(move || sel.clone())
+                    .mx(px(12.))
+                    .mb(px(8.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(a(step("red-500"), 30.))
+                    .bg(a(step("red-500"), 10.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .text_size(px(11.))
+                    .text_color(h(step("red-300")))
+                    .child(format!("Couldn't remove: {err}")),
+            );
+        }
+        let settings_link = |id: String, cx: &mut Context<Self>| {
+            let fg = h(c.foreground);
+            hit(id)
+                .text_color(muted)
+                .underline()
+                .cursor_pointer()
+                .hover(move |d| d.text_color(fg))
+                .child("Settings")
+                .pressable(Role::Link, "Settings", c.accent)
+                .on_click(
+                    cx.listener(|this, _, _, cx| this.act(|p| p.navigate("/settings#mcp"), cx)),
+                )
+                .a11y()
+        };
+        if server.rejected && status.is_none() {
+            // CC 2.1.327 / 2.1.352 — project server in `disabledMcpjsonServers`.
+            let sel = format!("mcp-rejected-hint-{name}");
+            item = item.child(
+                div()
+                    .debug_selector(move || sel.clone())
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x(px(3.))
+                    .mt(px(-4.))
+                    .pr(px(12.))
+                    .pb(px(8.))
+                    .pl(px(56.))
+                    .text_size(px(11.))
+                    .text_color(muted)
+                    .child("Rejected in")
+                    .child(settings_link(format!("mcp-rejected-settings-{name}"), cx))
+                    .child("(disabledMcpjsonServers). To use it, remove its name from that list, then start a new chat."),
+            );
+        } else if !server.config_errors.is_empty() && status.is_none() {
+            // CC 2.1.349 — malformed entry skipped by engine; do not also show
+            // "start a new chat to connect it" (d6a76b0e).
+            let sel = format!("mcp-config-error-hint-{name}");
+            item = item.child(
+                div()
+                    .debug_selector(move || sel.clone())
+                    .mt(px(-4.))
+                    .pr(px(12.))
+                    .pb(px(8.))
+                    .pl(px(56.))
+                    .text_size(px(11.))
+                    .text_color(h(step("red-300")))
+                    .child(format!("Not loaded — {}.", server.config_errors.join("; "))),
+            );
+        } else if p.status_loaded() && status.is_none() {
+            // CC 2.1.327 / 2.1.352 — configured server missing from live session.
+            let sel = format!("mcp-not-loaded-hint-{name}");
+            let mut hint_row = div()
+                .debug_selector(move || sel.clone())
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_x(px(3.))
+                .mt(px(-4.))
+                .pr(px(12.))
+                .pb(px(8.))
+                .pl(px(56.))
+                .text_size(px(11.))
+                .text_color(muted);
+            if server.pending_approval {
+                let pending_sel = format!("mcp-pending-hint-{name}");
+                hint_row = hint_row.child(
+                    div()
+                        .debug_selector(move || pending_sel.clone())
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_x(px(3.))
+                        .child("Pending approval — project .mcp.json servers start only once approved. Add it to enabledMcpjsonServers (or turn on enableAllProjectMcpServers) under MCP in")
+                        .child(settings_link(format!("mcp-pending-settings-{name}"), cx))
+                        .child(", then start a new chat."),
+                );
+            } else {
+                hint_row =
+                    hint_row.child("Not loaded in this session. Start a new chat to connect it.");
+                if server.scope == "project" {
+                    hint_row = hint_row
+                        .child("If it still doesn't load, approve it under MCP in")
+                        .child(settings_link(format!("mcp-not-loaded-settings-{name}"), cx))
+                        .child(".");
+                }
+            }
+            item = item.child(hint_row);
+        }
         if !open {
             return item;
         }
@@ -1320,8 +1534,30 @@ impl McpScreen {
                     .child(types::collapse_whitespace(&target)),
             );
         }
-        if let Some(e) = status.and_then(|s| s.error_text()) {
-            d = d.child(tone_box("mcp-server-error", "red", e));
+        if let Some(err) = p.reconnect_attempt(&name).and_then(|r| r.error.as_deref()) {
+            d = d.child(tone_box(
+                format!("mcp-reconnect-error-{name}"),
+                "red",
+                format!("Reconnect failed: {err}"),
+            ));
+        }
+        let status_error = status.and_then(|s| s.error_text());
+        if let Some(e) = &status_error {
+            d = d.child(tone_box("mcp-server-error", "red", e.clone()));
+        }
+        let outcome = p.reconnect_outcome(&name, status);
+        if outcome.still_failing && status_error.is_none() {
+            let needs_auth = status.and_then(|s| s.status_str()) == Some("needs-auth");
+            d = d.child(tone_box(
+                format!("mcp-reconnect-still-failing-{name}"),
+                if needs_auth { "amber" } else { "red" },
+                if needs_auth {
+                    "Still needs sign-in — this server won't connect until you authenticate it."
+                        .into()
+                } else {
+                    "Still failing to connect, and the server gave no reason.".into()
+                },
+            ));
         }
         if !server.warnings.is_empty() {
             d = d.child(tone_box(

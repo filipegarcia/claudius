@@ -615,9 +615,13 @@ fn tab_walks_the_marketplaces_section_in_dom_order_and_presses_remove_and_add() 
 
     // 14 kind select, 15 source input (left empty so Add stays disabled),
     // 16 skips disabled Add and lands on Allowed's Remove.
+    let strict_0 = ui.page(|p| p.policy_marketplaces(Policy::Strict)[0].clone());
     ui.tab(3);
     ui.data.clear_calls();
     ui.press("space");
+    assert!(ui.drawn("plugins-confirm"));
+    assert!(ui.data.calls().is_empty());
+    ui.press("enter");
     assert_eq!(
         ui.data.calls().first(),
         Some(&Call::Marketplace {
@@ -626,6 +630,7 @@ fn tab_walks_the_marketplaces_section_in_dom_order_and_presses_remove_and_add() 
             op: Op::RemovePolicy {
                 list: Policy::Strict,
                 index: 0,
+                expected: strict_0,
             },
         })
     );
@@ -657,6 +662,8 @@ fn tab_walks_the_marketplaces_section_in_dom_order_and_presses_remove_and_add() 
     ui.tab(1);
     ui.data.clear_calls();
     ui.press("space");
+    assert!(ui.drawn("plugins-confirm"));
+    ui.press("enter");
     assert_eq!(
         ui.data.calls().first(),
         Some(&Call::Marketplace {
@@ -670,9 +677,12 @@ fn tab_walks_the_marketplaces_section_in_dom_order_and_presses_remove_and_add() 
 
     // With Add disabled again and Allowed empty, one Tab from the source input
     // reaches Blocked's Remove.
+    let blocked_0 = ui.page(|p| p.policy_marketplaces(Policy::Blocked)[0].clone());
     ui.click("marketplace-source-input");
     ui.tab(1);
     ui.data.clear_calls();
+    ui.press("enter");
+    assert!(ui.drawn("plugins-confirm"));
     ui.press("enter");
     assert_eq!(
         ui.data.calls().first(),
@@ -682,6 +692,7 @@ fn tab_walks_the_marketplaces_section_in_dom_order_and_presses_remove_and_add() 
             op: Op::RemovePolicy {
                 list: Policy::Blocked,
                 index: 0,
+                expected: blocked_0,
             },
         })
     );
@@ -872,6 +883,8 @@ fn tab_scrolls_the_focused_control_into_the_body() {
     assert!(ui.shown_at_end("plugins-body", "marketplace-remove-0"));
     ui.data.clear_calls();
     ui.press("enter");
+    assert!(ui.drawn("plugins-confirm"));
+    ui.press("enter");
     assert_eq!(
         ui.data.calls().first(),
         Some(&Call::Marketplace {
@@ -1032,4 +1045,50 @@ fn tab_scrolls_the_focused_install_into_the_catalog_list() {
         }],
         "the Install Tab focused"
     );
+}
+
+// ---- U50c parity a11y tests --------------------------------------------------------
+
+#[test]
+fn org_decided_toggle_is_disabled_checkbox_described_by_badge_and_discover_error_is_alert() {
+    use std::collections::BTreeMap;
+
+    let mut app = app();
+    let data = FixturePluginsData::demo();
+    data.set_managed_plugins(BTreeMap::from([(FRONTEND.to_owned(), true)]));
+    data.fail_available(Some("EACCES: permission denied"));
+    let mut ui = open(&mut app, data);
+
+    // Org-decided toggle: Role::CheckBox, named "on (organization)", described by
+    // "Required by organization", checked, and disabled (not in Tab order).
+    let toggle = ui.node(&format!("plugin-toggle-{FRONTEND}"));
+    assert_eq!(toggle.role(), Some(Role::CheckBox));
+    assert_eq!(toggle.name(), Some("on (organization)"));
+    assert_eq!(toggle.description(), Some("Required by organization"));
+    assert_eq!(toggle.toggled(), Some(Toggled::True));
+    assert!(toggle.disabled());
+
+    // Discover load error: Role::Alert with Live::Assertive named by the error text.
+    let err = ui.node("plugins-available-error");
+    assert_eq!(err.role(), Some(Role::Alert));
+    assert_eq!(err.live(), Some(Live::Assertive));
+    assert_eq!(
+        err.name(),
+        Some(
+            "Couldn't load the available plugins: EACCES: permission denied. Refresh to try again."
+        )
+    );
+}
+
+#[test]
+fn marketplace_remove_confirm_escape_cancels() {
+    let mut app = app();
+    let mut ui = open(&mut app, one_market());
+    ui.data.clear_calls();
+    ui.click("marketplace-remove-0");
+    let dialog = ui.node("plugins-confirm");
+    assert_eq!(dialog.role(), Some(Role::AlertDialog));
+    ui.press("escape");
+    assert!(!ui.drawn("plugins-confirm"));
+    assert!(ui.data.calls().is_empty());
 }
