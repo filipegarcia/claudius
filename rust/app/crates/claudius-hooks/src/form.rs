@@ -79,8 +79,10 @@ impl Toggle {
     }
 }
 
-/// The `onFailure: block` toggle's tooltip (page.tsx:716).
+/// The `onFailure: block` toggle's tooltip for command/http (page.tsx:787).
 pub const BLOCK_ON_FAILURE_TITLE: &str = "If the hook can't start, times out, or exits with an unexpected code, block the action instead of letting it through. Needs Claude Code 2.1.295 or later; older engines ignore it.";
+/// The `onFailure: block` toggle's tooltip for `mcp_tool` (page.tsx:838).
+pub const BLOCK_ON_FAILURE_MCP_TOOL_TITLE: &str = "If the server isn't connected or signed in, or the call times out, errors or answers with invalid JSON, block the action. Needs Claude Code 2.1.328 or later; older engines ignore it.";
 
 /// The form's text fields, as typed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -91,8 +93,9 @@ pub struct Texts {
     pub headers: String,
     pub prompt: String,
     pub model: String,
+    pub server: String,
     pub tool: String,
-    pub args: String,
+    pub input: String,
     pub timeout: String,
     pub if_rule: String,
 }
@@ -139,11 +142,11 @@ impl AddForm {
         }
     }
 
-    /// The Event select's `onChange` (page.tsx:544): an `agent` handler
-    /// falls back to `command` on an event that won't run it.
+    /// The Event select's `onChange` (page.tsx:590): a `prompt` or `agent`
+    /// handler falls back to `command` on an event that won't run it.
     pub fn set_event(&mut self, event: &'static str) {
         self.event = event;
-        if self.handler == HandlerType::Agent && !types::agent_handler_allowed(event) {
+        if !types::handler_type_allowed(self.handler, event) {
             self.handler = HandlerType::Command;
         }
         self.open_select = None;
@@ -201,15 +204,15 @@ impl AddForm {
     }
 
     /// Whether the `command` / `http` row (timeout and four toggles) shows
-    /// (page.tsx:693).
+    /// (page.tsx:764).
     pub fn shows_on_failure_row(&self) -> bool {
-        types::handler_supports_on_failure(self.handler.as_str())
+        matches!(self.handler, HandlerType::Command | HandlerType::Http)
     }
 
-    /// Whether a timeout field is on the form (the command / http row's,
-    /// or the prompt / agent row's, page.tsx:741); `mcp_tool` has none.
+    /// Whether a timeout field is on the form (every handler type takes one,
+    /// page.tsx:769, :812).
     pub fn shows_timeout(&self) -> bool {
-        self.handler != HandlerType::McpTool
+        true
     }
 
     /// The timeout field's placeholder (page.tsx:704, :749).
@@ -270,6 +273,13 @@ impl AddForm {
                 if js::trim(&t.prompt).is_empty() {
                     return Err(Stop::Error("prompt required".into()));
                 }
+                if self.handler == HandlerType::Prompt && !types::prompt_handler_allowed(self.event)
+                {
+                    return Err(Stop::Error(format!(
+                        "prompt hooks don't run on {} \u{2014} use command or http",
+                        self.event
+                    )));
+                }
                 if self.handler == HandlerType::Agent && !types::agent_handler_allowed(self.event) {
                     return Err(Stop::Error(format!(
                         "agent hooks don't run on {} \u{2014} use command or http",
@@ -293,18 +303,34 @@ impl AddForm {
                 }
             }
             HandlerType::McpTool => {
+                let server = js::trim(&t.server);
+                if server.is_empty() {
+                    return Err(Stop::Error("server required".into()));
+                }
                 let tool = js::trim(&t.tool);
                 if tool.is_empty() {
                     return Err(Stop::Error("tool required".into()));
                 }
-                let args =
-                    parse_args(&t.args).map_err(|e| Stop::Error(format!("arguments: {e}")))?;
+                if tool.starts_with("mcp__") {
+                    return Err(Stop::Error(
+                        "tool is the tool's own name on the server (e.g. notify), not mcp__server__tool"
+                            .into(),
+                    ));
+                }
+                let input = parse_args(&t.input).map_err(|e| Stop::Error(format!("input: {e}")))?;
+                put(&mut h, "server", server.into());
                 put(&mut h, "tool", tool.into());
-                if !args.is_empty() {
-                    put(&mut h, "arguments", Value::Object(args));
+                if !input.is_empty() {
+                    put(&mut h, "input", Value::Object(input));
+                }
+                if let Some(n) = timeout {
+                    put(&mut h, "timeout", number(n));
                 }
                 if self.once {
                     put(&mut h, "once", true.into());
+                }
+                if self.block_on_failure {
+                    put(&mut h, "onFailure", "block".into());
                 }
             }
         }

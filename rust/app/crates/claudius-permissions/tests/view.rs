@@ -630,6 +630,69 @@ fn a_refused_rule_keeps_its_draft_and_a_saved_invalid_rule_gets_a_red_icon() {
 }
 
 #[test]
+fn mcp_parameter_rules_load_in_deny_and_ask_and_are_refused_in_allow() {
+    const RULE: &str = "mcp__github__create_pull_request(repo:acme*)";
+    let mut app = app();
+    let data = FixturePermissionsData::demo();
+    // Saved MCP parameter rules: valid in deny/ask (no red skipped icon),
+    // invalid in allow (red skipped icon).
+    data.hand_add(Scope::Project, "deny", RULE);
+    data.hand_add(Scope::Project, "ask", RULE);
+    data.hand_add(Scope::Project, "allow", RULE);
+    let mut ui = open(&mut app, data);
+    // Project demo has 2 deny, 2 ask, 4 allow before hand_add.
+    assert!(!ui.drawn("permission-rule-skipped-icon-deny-2"));
+    assert!(!ui.drawn("permission-rule-skipped-icon-ask-2"));
+    assert!(ui.drawn("permission-rule-skipped-icon-allow-4"));
+
+    // Submitting an MCP parameter rule in allow is refused and keeps the draft.
+    ui.data.clear_calls();
+    ui.type_into("permission-rule-input-allow", "mcp__srv__tool(param:val)");
+    ui.click("permission-rule-add-allow");
+    assert!(ui.saves().is_empty());
+    assert!(ui.drawn("permission-rule-refused-allow"));
+    assert_eq!(
+        ui.page(|p| p.draft(RuleKind::Allow).to_owned()),
+        "mcp__srv__tool(param:val)"
+    );
+
+    // Server-level parenthesised MCP rule is refused in deny too.
+    ui.type_into("permission-rule-input-deny", "mcp__srv(param:val)");
+    ui.click("permission-rule-add-deny");
+    assert!(ui.saves().is_empty());
+    assert!(ui.drawn("permission-rule-refused-deny"));
+
+    // One named MCP tool's parameter rule succeeds in deny and ask.
+    ui.type_into("permission-rule-input-deny", "mcp__srv__tool(param:val)");
+    assert!(!ui.drawn("permission-rule-refused-deny"));
+    ui.click("permission-rule-add-deny");
+    assert_eq!(
+        ui.saves(),
+        [Save::Rule {
+            scope: Scope::Project,
+            kind: RuleKind::Deny,
+            delta: Delta::Add("mcp__srv__tool(param:val)".into()),
+        }]
+    );
+    assert_eq!(ui.page(|p| p.draft(RuleKind::Deny).to_owned()), "");
+    assert!(!ui.drawn("permission-rule-skipped-icon-deny-3"));
+
+    ui.data.clear_calls();
+    ui.type_into("permission-rule-input-ask", "mcp__srv__tool(param:val)");
+    ui.click("permission-rule-add-ask");
+    assert_eq!(
+        ui.saves(),
+        [Save::Rule {
+            scope: Scope::Project,
+            kind: RuleKind::Ask,
+            delta: Delta::Add("mcp__srv__tool(param:val)".into()),
+        }]
+    );
+    assert_eq!(ui.page(|p| p.draft(RuleKind::Ask).to_owned()), "");
+    assert!(!ui.drawn("permission-rule-skipped-icon-ask-3"));
+}
+
+#[test]
 fn reset_asks_then_clears_and_rereads() {
     let mut app = app();
     let mut ui = open(&mut app, FixturePermissionsData::demo());

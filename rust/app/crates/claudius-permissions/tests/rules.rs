@@ -1212,5 +1212,63 @@ fn labels() {
         ]
     );
     assert_eq!(Tab::AutoMode.label(), "Auto mode");
-    assert_eq!(SYNTAX_HINTS.len(), 7);
+    assert_eq!(SYNTAX_HINTS.len(), 8);
+    assert_eq!(
+        SYNTAX_HINTS[7],
+        (
+            "mcp__server__tool(param:value)",
+            "deny/ask on one MCP parameter"
+        )
+    );
+}
+
+#[test]
+fn submit_accepts_mcp_parameter_rules_in_deny_and_ask_and_refuses_in_allow() {
+    const RULE: &str = "mcp__github__create_pull_request(repo:acme*)";
+    const MCP_PARAM_ERR: &str = "Parentheses in an MCP rule work only in deny and ask rules on one tool, as in mcp__server__tool(param:value)";
+    let mut p = mounted();
+
+    // Allow refuses parenthesised MCP rules with the CC 2.1.352 single reason.
+    p.set_draft(RuleKind::Allow, RULE);
+    assert_eq!(p.submit(RuleKind::Allow), []);
+    assert_eq!(p.draft(RuleKind::Allow), RULE);
+    let refusal = p.refusal(RuleKind::Allow).expect("allow refusal");
+    assert_eq!(refusal.error, MCP_PARAM_ERR);
+    assert!(
+        refusal
+            .suggestion
+            .as_deref()
+            .is_some_and(|s| s.contains("without parentheses"))
+    );
+
+    // Server-level and wildcard-tool parenthesised MCP rules are refused in deny/ask too.
+    p.set_draft(RuleKind::Deny, "mcp__github(repo:acme*)");
+    assert_eq!(p.submit(RuleKind::Deny), []);
+    assert_eq!(
+        p.refusal(RuleKind::Deny).map(|r| r.error.as_str()),
+        Some(MCP_PARAM_ERR)
+    );
+    p.set_draft(RuleKind::Ask, "mcp__github__*(repo:acme*)");
+    assert_eq!(p.submit(RuleKind::Ask), []);
+    assert_eq!(
+        p.refusal(RuleKind::Ask).map(|r| r.error.as_str()),
+        Some(MCP_PARAM_ERR)
+    );
+
+    // Deny and ask accept one named MCP tool's parameter rule.
+    for kind in [RuleKind::Deny, RuleKind::Ask] {
+        p.set_draft(kind, RULE);
+        assert_eq!(p.refusal(kind), None);
+        assert_eq!(
+            p.submit(kind),
+            [Out::Save(Save::Rule {
+                scope: Scope::Project,
+                kind,
+                delta: Delta::Add(RULE.into()),
+            })]
+        );
+        assert_eq!(p.draft(kind), "");
+        assert_eq!(p.refusal(kind), None);
+        assert!(p.list(kind).iter().any(|r| r == RULE));
+    }
 }

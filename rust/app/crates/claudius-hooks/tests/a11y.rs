@@ -353,7 +353,7 @@ fn the_add_form_s_selects_are_named_by_their_labels() {
         (method.role(), method.name()),
         (Some(Role::ComboBox), Some("Method"))
     );
-    // page.tsx:582-588: the hint under the select is in the label too.
+    // page.tsx:631-643: the hint under the select is in the label too.
     ui.click("hook-form-event");
     assert_eq!(ui.find("hook-form-event").expanded(), Some(true));
     ui.click("hook-form-event-option-PermissionRequest");
@@ -363,6 +363,18 @@ fn the_add_form_s_selects_are_named_by_their_labels() {
             "Handler type agent handlers can't run on PermissionRequest \u{2014} use command or http."
         )
     );
+    ui.click("hook-form-event");
+    ui.click("hook-form-event-option-PreSkillShellCommand");
+    assert_eq!(
+        ui.find("hook-form-type").name(),
+        Some(
+            "Handler type prompt and agent handlers can't run on PreSkillShellCommand \u{2014} use command or http."
+        )
+    );
+    ui.click("hook-form-event");
+    ui.keys("i enter");
+    assert_eq!(ui.page(|p| p.form.as_ref().unwrap().event), "Interrupt");
+    assert_eq!(ui.find("hook-form-type").name(), Some("Handler type"));
 }
 
 #[test]
@@ -669,10 +681,12 @@ fn form_fields(kind: &str) -> Vec<(Role, &'static str)> {
         // page.tsx:639, :657.
         "prompt" => &[(AREA, "Prompt"), MODEL, TIMEOUT],
         "agent" => &[(AREA, "What to verify"), MODEL, TIMEOUT],
-        // page.tsx:673, :681: no timeout for an MCP tool.
+        // page.tsx:728-758, :813: server, tool, input and timeout for an MCP tool.
         "mcp_tool" => &[
-            (LINE, "MCP tool (mcp__server__tool)"),
-            (AREA, "Arguments (JSON)"),
+            (LINE, "Server (an already-configured MCP server)"),
+            (LINE, "Tool (its name on that server)"),
+            (AREA, "Input (JSON)"),
+            TIMEOUT,
         ],
         _ => unreachable!(),
     };
@@ -730,7 +744,7 @@ fn laps_both_ways(kind: &str) {
         (
             texts.headers.as_str(),
             texts.prompt.as_str(),
-            texts.args.as_str()
+            texts.input.as_str()
         ),
         ("", "", ""),
         "{kind}"
@@ -858,5 +872,41 @@ fn tab_scrolls_the_focused_textarea_into_the_page() {
     assert!(
         texts.headers.ends_with('x'),
         "the textarea Tab focused: {texts:?}"
+    );
+}
+
+#[test]
+fn pre_skill_shell_command_interrupt_and_mcp_tool_on_failure_a11y() {
+    let mut app = app();
+    let mut ui = with_form(&mut app, "mcp_tool");
+    // PreSkillShellCommand (can block) and Interrupt (cannot block) rows.
+    let pre_skill = ui.find("hook-event-PreSkillShellCommand");
+    assert_eq!(pre_skill.role(), Some(Role::Button));
+    assert!(pre_skill.name().is_some_and(
+        |n| n.starts_with("PreSkillShellCommand \u{2014} ") && n.ends_with(" can block 0")
+    ));
+    let interrupt = ui.find("hook-event-Interrupt");
+    assert_eq!(interrupt.role(), Some(Role::Button));
+    assert!(
+        interrupt
+            .name()
+            .is_some_and(|n| n.starts_with("Interrupt \u{2014} ") && !n.contains("can block"))
+    );
+    // mcp_tool exposes once and onFailure: block checkboxes, without async.
+    assert!(!ui.drawn("hook-form-toggle-async"));
+    let on_fail = ui.find("hook-form-toggle-onfailure-block");
+    assert_eq!(
+        (on_fail.role(), on_fail.name(), on_fail.toggled()),
+        (
+            Some(Role::CheckBox),
+            Some("onFailure: block"),
+            Some(Toggled::False)
+        )
+    );
+    assert!(on_fail.focusable() && on_fail.clickable());
+    ui.click("hook-form-toggle-onfailure-block");
+    assert_eq!(
+        ui.find("hook-form-toggle-onfailure-block").toggled(),
+        Some(Toggled::True)
     );
 }

@@ -361,7 +361,7 @@ fn the_add_form_checks_then_posts_the_group() {
     // The Event select: its list, a pick.
     ui.click("hook-form-event");
     assert!(ui.drawn("hook-form-event-list"));
-    ui.click("hook-form-event-option-Stop");
+    ui.keys("s t enter");
     assert!(!ui.drawn("hook-form-event-list"));
     assert_eq!(ui.page(|p| p.form.as_ref().unwrap().event), "Stop");
     ui.click("hook-form-toggle-onfailure-block");
@@ -413,7 +413,7 @@ fn the_handler_type_select_follows_the_event() {
         ui.page(|p| p.form.as_ref().unwrap().handler),
         HandlerType::Command
     );
-    assert!(ui.drawn("hook-form-agent-hint"));
+    assert!(ui.drawn("hook-handler-types-hint"));
     ui.click("hook-form-type");
     assert!(!ui.drawn("hook-form-type-option-agent"));
     ui.click("hook-form-type-option-http");
@@ -522,14 +522,17 @@ fn mcp_tool_and_prompt_fields() {
     ui.click("hooks-add");
     ui.click("hook-form-type");
     ui.click("hook-form-type-option-mcp_tool");
+    assert!(ui.drawn("hook-form-server"));
     assert!(ui.drawn("hook-form-tool"));
-    assert!(ui.drawn("hook-form-args"));
-    assert!(!ui.drawn("hook-form-timeout"));
+    assert!(ui.drawn("hook-form-input"));
+    assert!(ui.drawn("hook-form-timeout"));
     assert!(ui.drawn("hook-form-toggle-once"));
+    assert!(ui.drawn("hook-form-toggle-onfailure-block"));
+    assert!(!ui.drawn("hook-form-toggle-async"));
     ui.click("hook-form-save");
     assert_eq!(
         ui.page(|p| p.form.as_ref().unwrap().error.clone()),
-        Some("tool required".into())
+        Some("server required".into())
     );
     ui.click("hook-form-type");
     ui.click("hook-form-type-option-prompt");
@@ -552,6 +555,116 @@ fn mcp_tool_and_prompt_fields() {
             cwd: DEMO_CWD.into(),
             event: "PostToolUse".into(),
             group: json!({"hooks": [{"type": "prompt", "prompt": "Be brief", "model": "sonnet", "continueOnBlock": true}]}),
+        }
+    );
+}
+
+#[test]
+fn pre_skill_shell_command_and_interrupt_rows_and_form() {
+    let mut app = app();
+    let data = FixtureHooksData::empty();
+    data.set_scopes(vec![scoped(
+        SettingsScope::Project,
+        false,
+        json!({
+            "PreSkillShellCommand": [
+                {"matcher": "Bash", "hooks": [{"type": "prompt", "prompt": "Allow?"}]}
+            ],
+            "Interrupt": [
+                {"hooks": [{"type": "command", "command": "./on-interrupt.sh"}]}
+            ]
+        }),
+    )]);
+    let mut ui = open(&mut app, data);
+    assert!(ui.drawn("hook-row-PreSkillShellCommand"));
+    assert!(ui.drawn("hook-can-block-PreSkillShellCommand"));
+    assert!(ui.drawn("hook-row-Interrupt"));
+    assert!(!ui.drawn("hook-can-block-Interrupt"));
+    // Disallowed prompt badge on PreSkillShellCommand.
+    ui.click("hook-event-PreSkillShellCommand");
+    assert!(ui.drawn("hook-handler-disallowed-PreSkillShellCommand-0-0"));
+    // Interrupt opens with its command hook.
+    ui.click("hook-event-Interrupt");
+    assert!(ui.drawn("hook-handler-Interrupt-0-0"));
+    // Add form: prompt coerces to command on PreSkillShellCommand, and neither
+    // prompt nor agent is offered.
+    ui.click("hooks-add");
+    ui.click("hook-form-type");
+    ui.click("hook-form-type-option-prompt");
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().handler),
+        HandlerType::Prompt
+    );
+    ui.click("hook-form-event");
+    ui.click("hook-form-event-option-PreSkillShellCommand");
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().handler),
+        HandlerType::Command
+    );
+    assert!(ui.drawn("hook-handler-types-hint"));
+    ui.click("hook-form-type");
+    assert!(!ui.drawn("hook-form-type-option-prompt"));
+    assert!(!ui.drawn("hook-form-type-option-agent"));
+    assert!(ui.drawn("hook-form-type-option-command"));
+    assert!(ui.drawn("hook-form-type-option-http"));
+    assert!(ui.drawn("hook-form-type-option-mcp_tool"));
+    // Interrupt allows all 5 handler types and clears the hint.
+    ui.click("hook-form-event");
+    ui.keys("i enter");
+    assert_eq!(ui.page(|p| p.form.as_ref().unwrap().event), "Interrupt");
+    assert!(!ui.drawn("hook-handler-types-hint"));
+    ui.click("hook-form-type");
+    assert!(ui.drawn("hook-form-type-option-prompt"));
+    assert!(ui.drawn("hook-form-type-option-agent"));
+}
+
+#[test]
+fn mcp_tool_form_saves_sdk_shape_and_on_failure_hints() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixtureHooksData::demo());
+    // Legacy mcp_tool in demo() is flagged on Notification.
+    ui.click("hook-event-Notification");
+    assert!(ui.drawn("hook-mcp-tool-legacy-Notification-0-0"));
+    // Add form: mcp_tool on PostToolUse with onFailure: block shows the note.
+    ui.click("hooks-add");
+    ui.click("hook-form-type");
+    ui.click("hook-form-type-option-mcp_tool");
+    assert!(!ui.drawn("hook-mcp-onfailure-note"));
+    assert!(!ui.drawn("hook-onfailure-event-hint"));
+    ui.click("hook-form-toggle-onfailure-block");
+    assert!(ui.drawn("hook-mcp-onfailure-note"));
+    assert!(!ui.drawn("hook-onfailure-event-hint"));
+    // On SessionStart, mcp_tool onFailure: block switches to the ignored-event hint.
+    ui.click("hook-form-event");
+    ui.click("hook-form-event-option-SessionStart");
+    assert!(ui.drawn("hook-onfailure-event-hint"));
+    assert!(!ui.drawn("hook-mcp-onfailure-note"));
+    // Back to PreToolUse: note returns.
+    ui.click("hook-form-event");
+    ui.click("hook-form-event-option-PreToolUse");
+    assert!(ui.drawn("hook-mcp-onfailure-note"));
+    // Refuses mcp__server__tool pasted into Tool.
+    ui.fill(Field::Server, "slack");
+    ui.fill(Field::Tool, "mcp__slack__notify");
+    ui.click("hook-form-save");
+    assert_eq!(
+        ui.page(|p| p.form.as_ref().unwrap().error.clone()),
+        Some(
+            "tool is the tool's own name on the server (e.g. notify), not mcp__server__tool".into()
+        )
+    );
+    // Valid SDK shape posts with server, tool, input, timeout, onFailure: block.
+    ui.fill(Field::Tool, "notify");
+    ui.fill(Field::Input, r#"{"channel":"alerts"}"#);
+    ui.fill(Field::Timeout, "20");
+    ui.click("hook-form-save");
+    assert_eq!(
+        ui.data.calls()[1],
+        Call::Add {
+            scope: SettingsScope::Project,
+            cwd: DEMO_CWD.into(),
+            event: "PreToolUse".into(),
+            group: json!({"hooks": [{"type": "mcp_tool", "server": "slack", "tool": "notify", "input": {"channel": "alerts"}, "timeout": 20, "onFailure": "block"}]}),
         }
     );
 }
@@ -1113,11 +1226,11 @@ fn the_textareas_corners_drag_their_heights() {
     assert_eq!(ui.area_line(), Some(16.));
     ui.drag_by("hook-form-headers-resize", 20.);
     assert_eq!(ui.height("hook-form-headers"), 66.);
-    // mcp_tool: Arguments (:682, `rows={2}`), new.
+    // mcp_tool: Input (:748, `rows={2}`), new.
     ui.handler("mcp_tool");
-    assert_eq!(ui.height("hook-form-args"), 46.);
-    ui.drag_by("hook-form-args-resize", 4.);
-    assert_eq!(ui.height("hook-form-args"), 50.);
+    assert_eq!(ui.height("hook-form-input"), 46.);
+    ui.drag_by("hook-form-input-resize", 4.);
+    assert_eq!(ui.height("hook-form-input"), 50.);
     // command draws none; back to prompt: new.
     ui.handler("command");
     assert!(!ui.drawn("hook-form-prompt"));

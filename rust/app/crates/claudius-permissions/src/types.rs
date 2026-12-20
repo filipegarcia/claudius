@@ -135,8 +135,8 @@ impl Tab {
     }
 }
 
-/// `SYNTAX_HINTS` (page.tsx:33).
-pub const SYNTAX_HINTS: [(&str, &str); 7] = [
+/// `SYNTAX_HINTS` (page.tsx:35).
+pub const SYNTAX_HINTS: [(&str, &str); 8] = [
     ("Bash", "all Bash commands"),
     ("Bash(npm run *)", "wildcard match"),
     ("Read", "all reads"),
@@ -144,6 +144,11 @@ pub const SYNTAX_HINTS: [(&str, &str); 7] = [
     ("Edit(./src/**/*.ts)", "edits to TS files"),
     ("WebFetch(domain:example.com)", "domain whitelist"),
     ("mcp__server__tool", "specific MCP tool"),
+    // CC 2.1.352 — deny/ask rules on one MCP tool's parameter.
+    (
+        "mcp__server__tool(param:value)",
+        "deny/ask on one MCP parameter",
+    ),
 ];
 
 /// One scope's rules and flags (usePermissions.ts:8-19).

@@ -178,9 +178,48 @@ const fn spec(
 
 use HookCategory as C;
 
-/// `HOOK_EVENTS` (hook-events.ts:55), in its order (the page lists each
+/// `HOOK_EVENT_NAMES` (`lib/shared/hook-events.ts`).
+pub const HOOK_EVENT_NAMES: [&str; 35] = [
+    "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "PostToolBatch",
+    "Notification",
+    "UserPromptSubmit",
+    "UserPromptExpansion",
+    "SessionStart",
+    "SessionEnd",
+    "Stop",
+    "StopFailure",
+    "Interrupt",
+    "SubagentStart",
+    "SubagentStop",
+    "PreCompact",
+    "PostCompact",
+    "PreModelSwitch",
+    "PostModelSwitch",
+    "PermissionRequest",
+    "PermissionDenied",
+    "Setup",
+    "TeammateIdle",
+    "TaskCreated",
+    "TaskCompleted",
+    "Elicitation",
+    "ElicitationResult",
+    "ConfigChange",
+    "WorktreeCreate",
+    "WorktreeRemove",
+    "InstructionsLoaded",
+    "CwdChanged",
+    "FileChanged",
+    "DirectoryAdded",
+    "MessageDisplay",
+    "PreSkillShellCommand",
+];
+
+/// `HOOK_EVENTS` (hook-events.ts:56), in its order (the page lists each
 /// category's events in it, and the form's Event select offers them in it).
-pub const HOOK_EVENTS: [HookEventSpec; 33] = [
+pub const HOOK_EVENTS: [HookEventSpec; 35] = [
     spec(
         "PreToolUse",
         C::Tool,
@@ -208,6 +247,13 @@ pub const HOOK_EVENTS: [HookEventSpec; 33] = [
         "After a batch of tool calls in one assistant turn.",
         None,
         false,
+    ),
+    spec(
+        "PreSkillShellCommand",
+        C::Tool,
+        "Before a skill or slash command runs an inline shell command as it loads. Can deny (deny, ask and defer all block it). Claude Code 2.1.331 and older show a dialog at start for a settings file naming it.",
+        Some("Bash | PowerShell"),
+        true,
     ),
     spec(
         "PermissionRequest",
@@ -255,6 +301,13 @@ pub const HOOK_EVENTS: [HookEventSpec; 33] = [
         "StopFailure",
         C::Session,
         "When the assistant fails mid-turn (timeout/error).",
+        None,
+        false,
+    ),
+    spec(
+        "Interrupt",
+        C::Session,
+        "When an interrupt ends the main conversation's turn (Esc, Ctrl+C, a denied permission, a rewind). Input says who stopped it (source: user | session | system), why (reason) and how it arrived (via). Doesn't fire where the work goes on by itself or Claude Code is exiting. Output is ignored.",
         None,
         false,
     ),
@@ -419,9 +472,32 @@ pub fn event_spec(name: &str) -> Option<&'static HookEventSpec> {
     HOOK_EVENTS.iter().find(|s| s.name == name)
 }
 
-/// `agentHandlerAllowed(event)` (hook-events.ts:212).
+/// `AGENT_HANDLER_DISALLOWED_EVENTS` (hook-events.ts:219): events on which
+/// the engine refuses to run an `agent` handler.
+pub const AGENT_HANDLER_DISALLOWED_EVENTS: [&str; 2] =
+    ["PermissionRequest", "PreSkillShellCommand"];
+
+/// `PROMPT_HANDLER_DISALLOWED_EVENTS` (hook-events.ts:227): events on which
+/// the engine refuses to run a `prompt` handler (SDK 0.3.332).
+pub const PROMPT_HANDLER_DISALLOWED_EVENTS: [&str; 1] = ["PreSkillShellCommand"];
+
+/// `agentHandlerAllowed(event)` (hook-events.ts:267).
 pub fn agent_handler_allowed(event: &str) -> bool {
-    core_hooks::agent_handler_allowed(event)
+    !AGENT_HANDLER_DISALLOWED_EVENTS.contains(&event)
+}
+
+/// `promptHandlerAllowed(event)` (hook-events.ts:272).
+pub fn prompt_handler_allowed(event: &str) -> bool {
+    !PROMPT_HANDLER_DISALLOWED_EVENTS.contains(&event)
+}
+
+/// `handlerTypeAllowed(type, event)` (hook-events.ts:277).
+pub fn handler_type_allowed(t: HandlerType, event: &str) -> bool {
+    match t {
+        HandlerType::Agent => agent_handler_allowed(event),
+        HandlerType::Prompt => prompt_handler_allowed(event),
+        _ => true,
+    }
 }
 
 /// `HandlerType` (hook-events.ts:146).
@@ -456,10 +532,13 @@ impl HandlerType {
         }
     }
 
-    /// The form's "Handler type" options for `event` (page.tsx:574-580):
-    /// `agent` only where the engine runs it.
+    /// The form's "Handler type" options for `event` (page.tsx:621-629):
+    /// `prompt` and `agent` only where the engine runs them.
     pub fn options(event: &str) -> Vec<HandlerType> {
-        let mut out = vec![HandlerType::Command, HandlerType::Http, HandlerType::Prompt];
+        let mut out = vec![HandlerType::Command, HandlerType::Http];
+        if prompt_handler_allowed(event) {
+            out.push(HandlerType::Prompt);
+        }
         if agent_handler_allowed(event) {
             out.push(HandlerType::Agent);
         }
@@ -468,15 +547,34 @@ impl HandlerType {
     }
 }
 
-/// `handlerSupportsOnFailure(type)` (hook-events.ts:217): `command` and
-/// `http` only.
+/// `handlerSupportsOnFailure(type)` (hook-events.ts:289): `command`,
+/// `http`, and `mcp_tool` (CC 2.1.328).
 pub fn handler_supports_on_failure(t: &str) -> bool {
-    t == "command" || t == "http"
+    t == "command" || t == "http" || t == "mcp_tool"
 }
 
-/// `ON_FAILURE_IGNORED_EVENTS` (hook-events.ts:235).
+/// `ON_FAILURE_IGNORED_EVENTS` (hook-events.ts:305).
 pub const ON_FAILURE_IGNORED_EVENTS: [&str; 4] =
     ["Stop", "SubagentStop", "TaskCompleted", "TeammateIdle"];
+
+/// `MCP_TOOL_ON_FAILURE_IGNORED_EVENTS` (hook-events.ts:317, CC 2.1.328).
+pub const MCP_TOOL_ON_FAILURE_IGNORED_EVENTS: [&str; 6] = [
+    "Setup",
+    "SessionStart",
+    "Stop",
+    "SubagentStop",
+    "TaskCompleted",
+    "TeammateIdle",
+];
+
+/// `onFailureIgnoredEvents(type)` (hook-events.ts:324).
+pub fn on_failure_ignored_events(t: &str) -> &'static [&'static str] {
+    if t == "mcp_tool" {
+        &MCP_TOOL_ON_FAILURE_IGNORED_EVENTS
+    } else {
+        &ON_FAILURE_IGNORED_EVENTS
+    }
+}
 
 /// `OnFailureIgnoredReason` (hook-events.ts:243).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -517,7 +615,7 @@ pub fn on_failure_block_ignored_reason(
             return Some(OnFailureIgnored::AsyncRewake);
         }
     }
-    if event.is_some_and(|e| ON_FAILURE_IGNORED_EVENTS.contains(&e)) {
+    if event.is_some_and(|e| on_failure_ignored_events(t).contains(&e)) {
         return Some(OnFailureIgnored::Event);
     }
     None
@@ -540,9 +638,22 @@ pub fn is_legacy_agent_hook(h: &Value) -> bool {
     core_hooks::is_legacy_agent_hook(h)
 }
 
-/// `legacyAgentHookName(h)` (hook-events.ts:206).
+/// `legacyAgentHookName(h)` (hook-events.ts:246).
 pub fn legacy_agent_hook_name(h: &Value) -> Option<&str> {
     core_hooks::legacy_agent_hook_name(h)
+}
+
+/// `isLegacyMcpToolHook(h)` (hook-events.ts:260, CC 2.1.328): an `mcp_tool`
+/// hook saved without a string `server` or with the old `arguments` key.
+pub fn is_legacy_mcp_tool_hook(h: &Value) -> bool {
+    match h {
+        Value::Object(map) => {
+            map.get("type").and_then(Value::as_str) == Some("mcp_tool")
+                && (!matches!(map.get("server"), Some(Value::String(_)))
+                    || map.contains_key("arguments"))
+        }
+        _ => false,
+    }
 }
 
 /// What React prints for `{value}`: a string as is, a number as JS prints
@@ -728,16 +839,23 @@ impl Piece {
     }
 }
 
-/// The legacy agent badge's tooltip (page.tsx:301).
+/// The legacy agent badge's tooltip (page.tsx:303).
 pub const LEGACY_AGENT_TITLE: &str = "Saved in an old shape ({agent: name}) with no prompt \u{2014} Claude Code skips it when loading settings, so it never runs. Remove it and add it again with what to verify.";
-/// The disallowed agent badge's tooltip (page.tsx:317).
-pub const AGENT_DISALLOWED_TITLE: &str =
-    "The engine won't run an agent hook on this event \u{2014} use command or http";
-/// The `onFailure=block` flag's tooltip (page.tsx:356).
+/// The disallowed handler badge's tooltip (page.tsx:324).
+pub fn handler_disallowed_title(t: &str) -> String {
+    format!("The engine won't run a {t} hook on this event \u{2014} use command or http")
+}
+/// The legacy `mcp_tool` (no server) badge's tooltip (page.tsx:341).
+pub const LEGACY_MCP_NO_SERVER_TITLE: &str = "Saved in an old shape with no server \u{2014} Claude Code skips it when loading settings, so it never runs. Remove it and add it again with its server and tool.";
+/// The legacy `mcp_tool` (`arguments` key) badge's tooltip (page.tsx:342).
+pub const LEGACY_MCP_ARGUMENTS_TITLE: &str = "Saved with an \"arguments\" key Claude Code doesn't read (it reads \"input\") \u{2014} the tool is called without them. Remove it and add it again.";
+/// The `onFailure=block` flag's tooltip for command/http (page.tsx:386).
 pub const ON_FAILURE_TITLE: &str =
     "If this hook can't start, times out, or exits with an unexpected code, the action is blocked";
+/// The `onFailure=block` flag's tooltip for `mcp_tool` (page.tsx:385).
+pub const ON_FAILURE_MCP_TOOL_TITLE: &str = "If the server isn't connected or signed in, or the call times out, errors or answers with invalid JSON, the action is blocked";
 /// The ignored `onFailure` badge's tooltip for a background hook
-/// (page.tsx:347).
+/// (page.tsx:374).
 pub const ON_FAILURE_ASYNC_TITLE: &str = "A background hook can't block the action \u{2014} it has already proceeded by the time the hook fails";
 
 /// A truthy `key` on an object handler (`"key" in h && h.key`).
@@ -796,14 +914,37 @@ pub fn handler_pieces(event: &str, h: &Value) -> Vec<Piece> {
             Piece::new(PieceKind::Muted, format!("model={model}")).test_id("hook-model-badge"),
         );
     }
-    if t == "agent" && !legacy && !agent_handler_allowed(event) {
+    if matches!(t, "agent" | "prompt")
+        && !legacy
+        && !HandlerType::parse(t).is_some_and(|ht| handler_type_allowed(ht, event))
+    {
         out.push(
             Piece::new(PieceKind::Warn, format!("won't run on {event}"))
-                .title(AGENT_DISALLOWED_TITLE),
+                .title(handler_disallowed_title(t))
+                .test_id("hook-handler-disallowed"),
         );
     }
     if t == "mcp_tool" {
-        out.push(Piece::new(PieceKind::Text, react_text(h.get("tool"))));
+        let text = match h.get("server") {
+            Some(Value::String(server)) => {
+                format!("{server} \u{b7} {}", react_text(h.get("tool")))
+            }
+            _ => react_text(h.get("tool")),
+        };
+        out.push(Piece::new(PieceKind::Text, text));
+    }
+    if is_legacy_mcp_tool_hook(h) {
+        let no_server = !matches!(h.get("server"), Some(Value::String(_)));
+        let (text, title) = if no_server {
+            ("won't run \u{2014} no server", LEGACY_MCP_NO_SERVER_TITLE)
+        } else {
+            ("arguments ignored", LEGACY_MCP_ARGUMENTS_TITLE)
+        };
+        out.push(
+            Piece::new(PieceKind::Warn, text)
+                .title(title)
+                .test_id("hook-mcp-tool-legacy"),
+        );
     }
     if let Some(timeout) = h.get("timeout").filter(|v| !v.is_null()) {
         out.push(Piece::new(
@@ -838,7 +979,11 @@ pub fn handler_pieces(event: &str, h: &Value) -> Vec<Piece> {
                 .title(ON_FAILURE_ASYNC_TITLE)
                 .test_id("hook-onfailure-ignored"),
             None => Piece::new(PieceKind::Muted, "onFailure=block")
-                .title(ON_FAILURE_TITLE)
+                .title(if t == "mcp_tool" {
+                    ON_FAILURE_MCP_TOOL_TITLE
+                } else {
+                    ON_FAILURE_TITLE
+                })
                 .test_id("hook-onfailure-badge"),
         });
     }

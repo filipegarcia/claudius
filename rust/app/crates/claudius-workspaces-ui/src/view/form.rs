@@ -1645,6 +1645,48 @@ impl WorkspaceForm {
                     )),
             );
         let sandbox_extra = m.sandbox.then(|| {
+            let logins_disabled = m.sandbox_no_fs;
+            let logins_on = m.toggle(Toggle::SandboxLogins);
+            let logins_text = "Let sandboxed commands read saved logins";
+            let logins_note = if logins_disabled {
+                "Already readable without filesystem isolation."
+            } else {
+                "For git over SSH and cloud CLIs: exposes ~/.ssh, ~/.aws, gcloud, GnuPG and Claude's own sign-in."
+            };
+            let logins_row = hit("workspace-sandbox-saved-logins")
+                .mt(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(px(12.))
+                .when(logins_disabled, |d| d.opacity(0.6))
+                .when(!logins_disabled, |d| d.cursor_pointer())
+                .child(checkbox(logins_on, c))
+                .child(div().flex_none().child(logins_text))
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_size(px(10.))
+                        .text_color(muted)
+                        .child(logins_note),
+                )
+                .map(|d| {
+                    let name = format!("{logins_text} {logins_note}");
+                    if logins_disabled {
+                        d.role(Role::CheckBox)
+                            .aria_label(name)
+                            .toggle(logins_on)
+                    } else {
+                        d.pressable(Role::CheckBox, name, c.accent)
+                            .toggle(logins_on)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let next = !this.model.toggle(Toggle::SandboxLogins);
+                                this.model.set_toggle(Toggle::SandboxLogins, next);
+                                cx.notify();
+                            }))
+                    }
+                })
+                .a11y_disabled(logins_disabled);
             div()
                 .ml(px(20.))
                 .child(check(
@@ -1654,6 +1696,7 @@ impl WorkspaceForm {
                     "Keeps network egress control; commands see the real filesystem.",
                     cx,
                 ))
+                .child(logins_row)
                 .child(
                     div()
                         .mt(px(8.))

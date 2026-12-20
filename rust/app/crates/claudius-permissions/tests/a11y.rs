@@ -431,6 +431,42 @@ fn auto_mode_save_error_and_rule_refusal_are_alerts() {
 }
 
 #[test]
+fn mcp_parameter_rule_refusal_alert_uses_the_2_1_352_reason() {
+    let mut app = app();
+    let mut ui = open(&mut app, FixturePermissionsData::demo());
+
+    // Allow column refuses parenthesised MCP rule with the 2.1.352 single reason.
+    ui.type_into(
+        "permission-rule-input-allow",
+        "mcp__github__create_pull_request(repo:acme*)",
+    );
+    ui.click("permission-rule-add-allow");
+    let refused = ui.find("permission-rule-refused-allow");
+    assert_eq!(refused.role(), Some(Role::Alert));
+    assert_eq!(refused.live(), Some(Live::Assertive));
+    assert!(
+        refused.value().is_some_and(|v| v.contains(
+            "Parentheses in an MCP rule work only in deny and ask rules on one tool, as in mcp__server__tool(param:value)"
+        )),
+        "{:?}",
+        refused.value()
+    );
+    assert_eq!(
+        ui.find("permission-rule-input-allow").invalid(),
+        Some(Invalid::True)
+    );
+
+    // Deny column accepts the same rule without raising an alert or aria-invalid.
+    ui.type_into(
+        "permission-rule-input-deny",
+        "mcp__github__create_pull_request(repo:acme*)",
+    );
+    ui.click("permission-rule-add-deny");
+    assert!(!ui.drawn("permission-rule-refused-deny"));
+    assert_eq!(ui.find("permission-rule-input-deny").invalid(), None);
+}
+
+#[test]
 fn the_auto_mode_tab_s_reset_and_checkboxes() {
     let mut app = app();
     let mut ui = open(&mut app, FixturePermissionsData::demo());

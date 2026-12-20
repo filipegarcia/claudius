@@ -77,8 +77,9 @@ pub enum Field {
     Headers,
     Prompt,
     Model,
+    Server,
     Tool,
-    Args,
+    Input,
     Timeout,
     If,
 }
@@ -112,8 +113,9 @@ struct FormInputs {
     headers: Entity<TextareaState>,
     prompt: Entity<TextareaState>,
     model: Entity<InputState>,
+    server: Entity<InputState>,
     tool: Entity<InputState>,
-    args: Entity<TextareaState>,
+    input: Entity<TextareaState>,
     timeout: Entity<InputState>,
     if_rule: Entity<InputState>,
     /// The placeholders that follow the form's choices, as last set.
@@ -251,13 +253,13 @@ impl HooksScreen {
             .map_or(default, |f| f.area.1.height(0, default))
     }
 
-    /// The form's textarea (Headers, the prompt or Arguments, as the handler
+    /// The form's textarea (Headers, the prompt or Input, as the handler
     /// type has it), for tests.
     pub fn area_editor(&self) -> Option<&Entity<TextareaState>> {
         let f = self.inputs.as_ref()?.form.as_ref()?;
         Some(match self.shown_area()? {
             HandlerType::Http => &f.headers,
-            HandlerType::McpTool => &f.args,
+            HandlerType::McpTool => &f.input,
             _ => &f.prompt,
         })
     }
@@ -414,11 +416,11 @@ impl HooksScreen {
         };
         let text = text.to_owned();
         match field {
-            Field::Headers | Field::Prompt | Field::Args => {
+            Field::Headers | Field::Prompt | Field::Input => {
                 let e = match field {
                     Field::Headers => &f.headers,
                     Field::Prompt => &f.prompt,
-                    _ => &f.args,
+                    _ => &f.input,
                 };
                 e.update(cx, |s, cx| s.set_value(text, window, cx));
             }
@@ -428,6 +430,7 @@ impl HooksScreen {
                     Field::Command => &f.command,
                     Field::Url => &f.url,
                     Field::Model => &f.model,
+                    Field::Server => &f.server,
                     Field::Tool => &f.tool,
                     Field::Timeout => &f.timeout,
                     _ => &f.if_rule,
@@ -452,8 +455,9 @@ impl HooksScreen {
             headers: area(&f.headers),
             prompt: area(&f.prompt),
             model: line(&f.model),
+            server: line(&f.server),
             tool: line(&f.tool),
-            args: area(&f.args),
+            input: area(&f.input),
             timeout: line(&f.timeout),
             if_rule: line(&f.if_rule),
         }
@@ -582,21 +586,24 @@ impl HooksScreen {
             let headers = area(2, "{\"Authorization\":\"Bearer \u{2026}\"}", window, cx);
             let prompt = area(3, placeholders.1, window, cx);
             let model = line(placeholders.2, window, cx);
-            let tool = line("mcp__myserver__notify", window, cx);
-            let args = area(2, "{\"channel\":\"alerts\"}", window, cx);
+            let server = line("myserver", window, cx);
+            let tool = line("notify", window, cx);
+            let input = area(2, "{\"path\":\"${tool_input.file_path}\"}", window, cx);
             let timeout = line(placeholders.3, window, cx);
             let if_rule = line("(always)", window, cx);
             // Enter in a one-line field submits the form.
-            let subscriptions = [&matcher, &command, &url, &model, &tool, &timeout, &if_rule]
-                .into_iter()
-                .map(|input| {
-                    cx.subscribe(input, |this: &mut Self, _, ev: &InputEvent, cx| {
-                        if let InputEvent::PressEnter { .. } = ev {
-                            this.submit(cx);
-                        }
-                    })
+            let subscriptions = [
+                &matcher, &command, &url, &model, &server, &tool, &timeout, &if_rule,
+            ]
+            .into_iter()
+            .map(|input| {
+                cx.subscribe(input, |this: &mut Self, _, ev: &InputEvent, cx| {
+                    if let InputEvent::PressEnter { .. } = ev {
+                        this.submit(cx);
+                    }
                 })
-                .collect();
+            })
+            .collect();
             inputs.form = Some(FormInputs {
                 form: form.generation,
                 matcher,
@@ -605,8 +612,9 @@ impl HooksScreen {
                 headers,
                 prompt,
                 model,
+                server,
                 tool,
-                args,
+                input,
                 timeout,
                 if_rule,
                 placeholders,
@@ -681,9 +689,17 @@ fn select_specs(f: &AddForm) -> [Option<select::Spec>; 3] {
 fn select_label(f: &AddForm, s: Select) -> String {
     match s {
         Select::Event => "Event".into(),
-        Select::Type if types::agent_handler_allowed(f.event) => "Handler type".into(),
-        Select::Type => format!(
+        Select::Type
+            if types::agent_handler_allowed(f.event) && types::prompt_handler_allowed(f.event) =>
+        {
+            "Handler type".into()
+        }
+        Select::Type if types::prompt_handler_allowed(f.event) => format!(
             "Handler type agent handlers can't run on {} \u{2014} use command or http.",
+            f.event
+        ),
+        Select::Type => format!(
+            "Handler type prompt and agent handlers can't run on {} \u{2014} use command or http.",
             f.event
         ),
         Select::Method => "Method".into(),
@@ -1622,7 +1638,12 @@ impl HooksScreen {
             .child(checkbox(on, c))
             .child(div().min_w_0().truncate().child(t.label()))
             .when(t == Toggle::BlockOnFailure, |d| {
-                d.tooltip(tooltip(form::BLOCK_ON_FAILURE_TITLE.into()))
+                let title = if f.handler == HandlerType::McpTool {
+                    form::BLOCK_ON_FAILURE_MCP_TOOL_TITLE
+                } else {
+                    form::BLOCK_ON_FAILURE_TITLE
+                };
+                d.tooltip(tooltip(title.into()))
             })
             // page.tsx:819-832: a checkbox in a `<label>`, named by the
             // label's text; the label is the click target here. (The
@@ -1690,17 +1711,24 @@ impl HooksScreen {
         let code = |s: &str| div().font_family(fonts::MONO).child(s.to_owned());
         let type_field = {
             let mut d = div().flex().flex_col().child(self.select(Select::Type, cx));
-            if !types::agent_handler_allowed(f.event) {
+            if !types::agent_handler_allowed(f.event) || !types::prompt_handler_allowed(f.event) {
+                let mut hint = div()
+                    .debug_selector(|| "hook-handler-types-hint".into())
+                    .mt(px(4.))
+                    .flex()
+                    .flex_wrap()
+                    .text_size(px(11.))
+                    .text_color(muted);
+                if types::prompt_handler_allowed(f.event) {
+                    hint = hint.child(code("agent"));
+                } else {
+                    hint = hint
+                        .child(code("prompt"))
+                        .child("\u{a0}and\u{a0}")
+                        .child(code("agent"));
+                }
                 d = d.child(
-                    div()
-                        .debug_selector(|| "hook-form-agent-hint".into())
-                        .mt(px(4.))
-                        .flex()
-                        .flex_wrap()
-                        .text_size(px(11.))
-                        .text_color(muted)
-                        .child(code("agent"))
-                        .child("\u{a0}handlers can't run on\u{a0}")
+                    hint.child("\u{a0}handlers can't run on\u{a0}")
                         .child(code(f.event))
                         .child("\u{a0}\u{2014} use\u{a0}")
                         .child(code("command"))
@@ -1801,14 +1829,30 @@ impl HooksScreen {
                 .flex()
                 .flex_col()
                 .gap(px(8.))
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(8.))
+                        .child(field(
+                            "Server (an already-configured MCP server)",
+                            line(
+                                "server",
+                                &i.server,
+                                true,
+                                "Server (an already-configured MCP server)",
+                            ),
+                            c,
+                        ))
+                        .child(field(
+                            "Tool (its name on that server)",
+                            line("tool", &i.tool, true, "Tool (its name on that server)"),
+                            c,
+                        )),
+                )
                 .child(field(
-                    "MCP tool (mcp__server__tool)",
-                    line("tool", &i.tool, true, "MCP tool (mcp__server__tool)"),
-                    c,
-                ))
-                .child(field(
-                    "Arguments (JSON)",
-                    area("args", &i.args, true, "Arguments (JSON)", cx),
+                    "Input (JSON)",
+                    area("input", &i.input, true, "Input (JSON)", cx),
                     c,
                 )),
         };
@@ -1866,23 +1910,54 @@ impl HooksScreen {
             }
             Some(d)
         } else {
-            let prompt_like = matches!(f.handler, HandlerType::Prompt | HandlerType::Agent);
-            let mut row = div().mt(px(12.)).flex().gap(px(8.));
-            if prompt_like {
-                row = row.child(timeout(c));
+            let mut row = div()
+                .flex()
+                .gap(px(8.))
+                .child(timeout(c))
+                .child(self.toggle_field(f, Toggle::Once, c, cx));
+            row = match f.handler {
+                HandlerType::Prompt => {
+                    row.child(self.toggle_field(f, Toggle::ContinueOnBlock, c, cx))
+                }
+                HandlerType::McpTool => {
+                    row.child(self.toggle_field(f, Toggle::BlockOnFailure, c, cx))
+                }
+                // The grid's empty third column (agent).
+                _ => row.child(div().flex_1()),
+            };
+            let mut d = div().mt(px(12.)).flex().flex_col().gap(px(8.)).child(row);
+            if f.handler == HandlerType::McpTool && f.block_on_failure {
+                if f.on_failure_ignored() == Some(OnFailureIgnored::Event) {
+                    d = d.child(
+                        div()
+                            .debug_selector(|| "hook-onfailure-event-hint".into())
+                            .flex()
+                            .flex_wrap()
+                            .text_size(px(11.))
+                            .text_color(amber)
+                            .child("Claude Code ignores\u{a0}")
+                            .child(code("onFailure: block"))
+                            .child("\u{a0}on\u{a0}")
+                            .child(code(f.event))
+                            .child("\u{a0}\u{2014} a failure here is reported but never blocks."),
+                    );
+                } else {
+                    d = d.child(
+                        div()
+                            .debug_selector(|| "hook-mcp-onfailure-note".into())
+                            .flex()
+                            .flex_wrap()
+                            .text_size(px(11.))
+                            .text_color(muted)
+                            .child("With\u{a0}")
+                            .child(code("block"))
+                            .child(", the tool must answer with a hook's JSON output,\u{a0}")
+                            .child(code("{}"))
+                            .child("\u{a0}or nothing \u{2014} plain text or an image also counts as a failure (except on PreCompact and WorktreeCreate, where text is the answer)."),
+                    );
+                }
             }
-            row = row.child(self.toggle_field(f, Toggle::Once, c, cx));
-            if f.handler == HandlerType::Prompt {
-                row = row.child(self.toggle_field(f, Toggle::ContinueOnBlock, c, cx));
-            }
-            // The grid's empty third column.
-            if f.handler != HandlerType::Prompt {
-                row = row.child(div().flex_1());
-            }
-            if !prompt_like {
-                row = row.child(div().flex_1());
-            }
-            Some(row)
+            Some(d)
         };
         let (panel, panel_2) = (h(c.panel), h(c.panel_2));
         let red = step("red-300");

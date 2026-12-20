@@ -11,10 +11,12 @@ use claudius_hooks::form::{
 };
 use claudius_hooks::page::{Confirm, HooksPage, Out};
 use claudius_hooks::types::{
-    self, HOOK_EVENTS, HandlerType, HookCategory, IaScope, ON_FAILURE_IGNORED_EVENTS,
-    OnFailureIgnored, PieceKind, ScopedHooks, SettingsScope, entry_len, handler_blocks_on_failure,
-    handler_pieces, handler_supports_on_failure, matcher_text, on_failure_block_ignored_reason,
-    react_text, scopes_from_json, slice16,
+    self, HOOK_EVENT_NAMES, HOOK_EVENTS, HandlerType, HookCategory, IaScope,
+    MCP_TOOL_ON_FAILURE_IGNORED_EVENTS, ON_FAILURE_IGNORED_EVENTS, OnFailureIgnored, PieceKind,
+    ScopedHooks, SettingsScope, entry_len, handler_blocks_on_failure, handler_pieces,
+    handler_supports_on_failure, handler_type_allowed, is_legacy_mcp_tool_hook, matcher_text,
+    on_failure_block_ignored_reason, on_failure_ignored_events, prompt_handler_allowed, react_text,
+    scopes_from_json, slice16,
 };
 use claudius_transport::Response;
 use serde_json::{Value, json};
@@ -26,10 +28,13 @@ const CWD: &str = "/w";
 #[test]
 fn hook_events_and_the_engine_names_stay_in_sync() {
     let mut a: Vec<&str> = HOOK_EVENTS.iter().map(|s| s.name).collect();
-    let mut b: Vec<&str> = claudius_core::hooks::HOOK_EVENT_NAMES.to_vec();
+    let mut b: Vec<&str> = HOOK_EVENT_NAMES.to_vec();
     a.sort_unstable();
     b.sort_unstable();
     assert_eq!(a, b);
+    for name in claudius_core::hooks::HOOK_EVENT_NAMES {
+        assert!(a.contains(&name), "missing core event {name}");
+    }
 }
 
 #[test]
@@ -71,6 +76,23 @@ fn the_sdk_additions_have_their_rows() {
     assert_eq!(spec("PreModelSwitch").category, HookCategory::Model);
     assert_eq!(spec("PostModelSwitch").category, HookCategory::Model);
     assert!(spec("PreModelSwitch").can_block);
+    // SDK 0.3.332 — PreSkillShellCommand.
+    assert_eq!(spec("PreSkillShellCommand").category, HookCategory::Tool);
+    assert!(spec("PreSkillShellCommand").can_block);
+    assert_eq!(
+        spec("PreSkillShellCommand").matcher_hint,
+        Some("Bash | PowerShell")
+    );
+    assert!(
+        spec("PreSkillShellCommand")
+            .description
+            .contains("inline shell command")
+    );
+    // SDK 0.3.335 — Interrupt.
+    assert_eq!(spec("Interrupt").category, HookCategory::Session);
+    assert!(!spec("Interrupt").can_block);
+    assert_eq!(spec("Interrupt").matcher_hint, None);
+    assert!(spec("Interrupt").description.contains("Output is ignored."));
     let blocking: Vec<&str> = HOOK_EVENTS
         .iter()
         .filter(|s| s.can_block)
@@ -80,6 +102,7 @@ fn the_sdk_additions_have_their_rows() {
         blocking,
         [
             "PreToolUse",
+            "PreSkillShellCommand",
             "PermissionRequest",
             "Stop",
             "UserPromptSubmit",
@@ -93,14 +116,42 @@ fn the_sdk_additions_have_their_rows() {
     );
     assert_eq!(spec("Notification").matcher_hint, None);
     assert_eq!(HOOK_EVENTS[0].name, "PreToolUse");
-    assert_eq!(HOOK_EVENTS[32].name, "Notification");
+    assert_eq!(HOOK_EVENTS[34].name, "Notification");
 }
 
 #[test]
-fn agent_handlers_are_refused_on_permission_request_only() {
+fn agent_and_prompt_handlers_are_refused_on_disallowed_events() {
     assert!(!types::agent_handler_allowed("PermissionRequest"));
-    for e in ["PreToolUse", "SessionStart", "Stop"] {
+    assert!(!types::agent_handler_allowed("PreSkillShellCommand"));
+    assert!(prompt_handler_allowed("PermissionRequest"));
+    assert!(!prompt_handler_allowed("PreSkillShellCommand"));
+    for e in ["PreToolUse", "SessionStart", "Stop", "Interrupt"] {
         assert!(types::agent_handler_allowed(e));
+        assert!(prompt_handler_allowed(e));
+    }
+    assert!(!handler_type_allowed(
+        HandlerType::Agent,
+        "PermissionRequest"
+    ));
+    assert!(handler_type_allowed(
+        HandlerType::Prompt,
+        "PermissionRequest"
+    ));
+    assert!(!handler_type_allowed(
+        HandlerType::Agent,
+        "PreSkillShellCommand"
+    ));
+    assert!(!handler_type_allowed(
+        HandlerType::Prompt,
+        "PreSkillShellCommand"
+    ));
+    for t in [
+        HandlerType::Command,
+        HandlerType::Http,
+        HandlerType::McpTool,
+    ] {
+        assert!(handler_type_allowed(t, "PermissionRequest"));
+        assert!(handler_type_allowed(t, "PreSkillShellCommand"));
     }
     let names = |e: &str| -> Vec<&str> {
         HandlerType::options(e)
@@ -116,10 +167,41 @@ fn agent_handlers_are_refused_on_permission_request_only() {
         names("PermissionRequest"),
         ["command", "http", "prompt", "mcp_tool"]
     );
+    assert_eq!(
+        names("PreSkillShellCommand"),
+        ["command", "http", "mcp_tool"]
+    );
+    assert_eq!(
+        names("Interrupt"),
+        ["command", "http", "prompt", "agent", "mcp_tool"]
+    );
     for t in ["command", "http", "prompt", "agent", "mcp_tool"] {
         assert_eq!(HandlerType::parse(t).unwrap().as_str(), t);
     }
     assert_eq!(HandlerType::parse("x"), None);
+}
+
+#[test]
+fn legacy_mcp_tool_hooks_are_flagged() {
+    assert!(is_legacy_mcp_tool_hook(
+        &json!({"type": "mcp_tool", "tool": "mcp__slack__post", "arguments": {"channel": "alerts"}})
+    ));
+    assert!(is_legacy_mcp_tool_hook(
+        &json!({"type": "mcp_tool", "tool": "post"})
+    ));
+    assert!(is_legacy_mcp_tool_hook(
+        &json!({"type": "mcp_tool", "server": "slack", "tool": "post", "arguments": {}})
+    ));
+    assert!(!is_legacy_mcp_tool_hook(
+        &json!({"type": "mcp_tool", "server": "slack", "tool": "post"})
+    ));
+    assert!(!is_legacy_mcp_tool_hook(
+        &json!({"type": "mcp_tool", "server": "slack", "tool": "post", "input": {"channel": "alerts"}})
+    ));
+    assert!(!is_legacy_mcp_tool_hook(
+        &json!({"type": "command", "command": "x"})
+    ));
+    assert!(!is_legacy_mcp_tool_hook(&Value::Null));
 }
 
 #[test]
@@ -150,21 +232,25 @@ fn legacy_agent_hooks_are_flagged() {
 // ---- onFailure (hooks-onfailure-block.test.ts) ---------------------------------
 
 #[test]
-fn only_command_and_http_support_on_failure() {
+fn command_http_and_mcp_tool_support_on_failure() {
     assert!(handler_supports_on_failure("command"));
     assert!(handler_supports_on_failure("http"));
-    for t in ["prompt", "agent", "mcp_tool"] {
+    assert!(handler_supports_on_failure("mcp_tool"));
+    for t in ["prompt", "agent"] {
         assert!(!handler_supports_on_failure(t));
     }
 }
 
 #[test]
-fn handler_blocks_on_failure_reads_the_flag_on_command_and_http() {
+fn handler_blocks_on_failure_reads_the_flag_on_supported_types() {
     assert!(handler_blocks_on_failure(
         &json!({"type": "command", "command": "x", "onFailure": "block"})
     ));
     assert!(handler_blocks_on_failure(
         &json!({"type": "http", "url": "https://h", "onFailure": "block"})
+    ));
+    assert!(handler_blocks_on_failure(
+        &json!({"type": "mcp_tool", "server": "s", "tool": "t", "onFailure": "block"})
     ));
     assert!(!handler_blocks_on_failure(
         &json!({"type": "command", "command": "x"})
@@ -191,12 +277,33 @@ fn the_ignored_reason_follows_the_engine() {
     );
     assert_eq!(r("command", None, true, false, false), None);
     assert_eq!(r("command", None, false, true, false), None);
-    // An http hook's block holds even when async.
+    // An http or mcp_tool hook's block holds even when async flags are set.
     assert_eq!(r("http", None, true, true, false), None);
     assert_eq!(r("http", None, true, false, true), None);
+    assert_eq!(r("mcp_tool", None, true, true, false), None);
+    assert_eq!(r("mcp_tool", None, true, false, true), None);
     assert_eq!(
         ON_FAILURE_IGNORED_EVENTS,
         ["Stop", "SubagentStop", "TaskCompleted", "TeammateIdle"]
+    );
+    assert_eq!(
+        MCP_TOOL_ON_FAILURE_IGNORED_EVENTS,
+        [
+            "Setup",
+            "SessionStart",
+            "Stop",
+            "SubagentStop",
+            "TaskCompleted",
+            "TeammateIdle"
+        ]
+    );
+    assert_eq!(
+        on_failure_ignored_events("command"),
+        &ON_FAILURE_IGNORED_EVENTS
+    );
+    assert_eq!(
+        on_failure_ignored_events("mcp_tool"),
+        &MCP_TOOL_ON_FAILURE_IGNORED_EVENTS
     );
     for e in ON_FAILURE_IGNORED_EVENTS {
         assert_eq!(
@@ -207,9 +314,23 @@ fn the_ignored_reason_follows_the_engine() {
             r("http", Some(e), true, false, false),
             Some(OnFailureIgnored::Event)
         );
+        assert_eq!(
+            r("mcp_tool", Some(e), true, false, false),
+            Some(OnFailureIgnored::Event)
+        );
         assert_eq!(r("command", Some(e), false, false, false), None);
     }
+    // CC 2.1.328 — mcp_tool also ignores onFailure on Setup and SessionStart.
+    for e in ["Setup", "SessionStart"] {
+        assert_eq!(r("command", Some(e), true, false, false), None);
+        assert_eq!(r("http", Some(e), true, false, false), None);
+        assert_eq!(
+            r("mcp_tool", Some(e), true, false, false),
+            Some(OnFailureIgnored::Event)
+        );
+    }
     assert_eq!(r("command", Some("PreToolUse"), true, false, false), None);
+    assert_eq!(r("mcp_tool", Some("PreToolUse"), true, false, false), None);
     // A background command hook reports its async reason first.
     assert_eq!(
         r("command", Some("Stop"), true, true, false),
@@ -352,9 +473,62 @@ fn http_prompt_agent_and_mcp_tool_lines() {
             (PieceKind::Warn, "won't run on PermissionRequest"),
         ]
     );
-    assert_eq!(p[3].title.as_deref(), Some(types::AGENT_DISALLOWED_TITLE));
+    assert_eq!(p[3].test_id, Some("hook-handler-disallowed"));
+    assert_eq!(
+        p[3].title.as_deref(),
+        Some(types::handler_disallowed_title("agent").as_str())
+    );
+    // SDK 0.3.332 — prompt and agent handlers on PreSkillShellCommand are flagged.
+    let p = handler_pieces(
+        "PreSkillShellCommand",
+        &json!({"type": "prompt", "prompt": "Check"}),
+    );
+    assert_eq!(
+        texts(&p),
+        [
+            (PieceKind::Type, "[prompt]"),
+            (PieceKind::Text, "Check"),
+            (PieceKind::Warn, "won't run on PreSkillShellCommand"),
+        ]
+    );
+    assert_eq!(p[2].test_id, Some("hook-handler-disallowed"));
+    assert_eq!(
+        p[2].title.as_deref(),
+        Some(types::handler_disallowed_title("prompt").as_str())
+    );
     assert!(handler_pieces("Stop", &json!({"type": "agent", "prompt": "Check"})).len() == 2);
 
+    // CC 2.1.328 — SDK shape mcp_tool with server, tool, timeout, onFailure=block.
+    let p = handler_pieces(
+        "PreToolUse",
+        &json!({"type": "mcp_tool", "server": "slack", "tool": "post", "timeout": 15, "once": true, "onFailure": "block"}),
+    );
+    assert_eq!(
+        texts(&p),
+        [
+            (PieceKind::Type, "[mcp_tool]"),
+            (PieceKind::Text, "slack \u{b7} post"),
+            (PieceKind::Muted, "timeout=15s"),
+            (PieceKind::Muted, "once"),
+            (PieceKind::Muted, "onFailure=block"),
+        ]
+    );
+    assert_eq!(p[4].test_id, Some("hook-onfailure-badge"));
+    assert_eq!(
+        p[4].title.as_deref(),
+        Some(types::ON_FAILURE_MCP_TOOL_TITLE)
+    );
+
+    // mcp_tool onFailure ignored on SessionStart / Setup.
+    let p = handler_pieces(
+        "SessionStart",
+        &json!({"type": "mcp_tool", "server": "slack", "tool": "post", "onFailure": "block"}),
+    );
+    assert_eq!(p.last().unwrap().kind, PieceKind::Warn);
+    assert_eq!(p.last().unwrap().text, "onFailure ignored on SessionStart");
+    assert_eq!(p.last().unwrap().test_id, Some("hook-onfailure-ignored"));
+
+    // Legacy mcp_tool shapes: no server, and old `arguments` key.
     let p = handler_pieces(
         "Notification",
         &json!({"type": "mcp_tool", "tool": "mcp__s__t", "once": true}),
@@ -364,8 +538,32 @@ fn http_prompt_agent_and_mcp_tool_lines() {
         [
             (PieceKind::Type, "[mcp_tool]"),
             (PieceKind::Text, "mcp__s__t"),
+            (PieceKind::Warn, "won't run \u{2014} no server"),
             (PieceKind::Muted, "once"),
         ]
+    );
+    assert_eq!(p[2].test_id, Some("hook-mcp-tool-legacy"));
+    assert_eq!(
+        p[2].title.as_deref(),
+        Some(types::LEGACY_MCP_NO_SERVER_TITLE)
+    );
+
+    let p = handler_pieces(
+        "Notification",
+        &json!({"type": "mcp_tool", "server": "slack", "tool": "post", "arguments": {"a": 1}}),
+    );
+    assert_eq!(
+        texts(&p),
+        [
+            (PieceKind::Type, "[mcp_tool]"),
+            (PieceKind::Text, "slack \u{b7} post"),
+            (PieceKind::Warn, "arguments ignored"),
+        ]
+    );
+    assert_eq!(p[2].test_id, Some("hook-mcp-tool-legacy"));
+    assert_eq!(
+        p[2].title.as_deref(),
+        Some(types::LEGACY_MCP_ARGUMENTS_TITLE)
     );
 }
 
@@ -700,6 +898,23 @@ fn prompt_and_agent_hooks_keep_the_prompt_as_typed() {
     f.set_handler(HandlerType::Prompt);
     f.set_event("PermissionRequest");
     assert_eq!(f.handler, HandlerType::Prompt);
+    // SDK 0.3.332 — PreSkillShellCommand coerces both prompt and agent back to command.
+    f.set_event("PreSkillShellCommand");
+    assert_eq!(f.handler, HandlerType::Command);
+    f.handler = HandlerType::Prompt;
+    assert_eq!(
+        f.validate(&t(|t| t.prompt = "Verify".into())),
+        Err(Stop::Error(
+            "prompt hooks don't run on PreSkillShellCommand \u{2014} use command or http".into()
+        ))
+    );
+    f.handler = HandlerType::Agent;
+    assert_eq!(
+        f.validate(&t(|t| t.prompt = "Verify".into())),
+        Err(Stop::Error(
+            "agent hooks don't run on PreSkillShellCommand \u{2014} use command or http".into()
+        ))
+    );
     let mut f = AddForm::new(1);
     f.set_handler(HandlerType::Agent);
     f.set_event("Stop");
@@ -708,46 +923,75 @@ fn prompt_and_agent_hooks_keep_the_prompt_as_typed() {
 }
 
 #[test]
-fn an_mcp_tool_hook_takes_object_arguments_as_parsed() {
+fn an_mcp_tool_hook_saves_in_the_sdk_shape_with_block_on_failure() {
     let mut f = AddForm::new(1);
     f.set_handler(HandlerType::McpTool);
-    assert!(!f.shows_timeout());
+    assert!(f.shows_timeout());
+    assert!(!f.shows_on_failure_row());
     assert_eq!(
         f.validate(&Texts::default()),
+        Err(Stop::Error("server required".into()))
+    );
+    assert_eq!(
+        f.validate(&t(|t| t.server = "myserver".into())),
         Err(Stop::Error("tool required".into()))
     );
     assert_eq!(
         f.validate(&t(|t| {
-            t.tool = "x".into();
-            t.args = "null".into();
+            t.server = "myserver".into();
+            t.tool = "mcp__myserver__notify".into();
         })),
-        Err(Stop::Error("arguments: must be a JSON object".into()))
+        Err(Stop::Error(
+            "tool is the tool's own name on the server (e.g. notify), not mcp__server__tool".into()
+        ))
+    );
+    assert_eq!(
+        f.validate(&t(|t| {
+            t.server = "myserver".into();
+            t.tool = "notify".into();
+            t.input = "null".into();
+        })),
+        Err(Stop::Error("input: must be a JSON object".into()))
+    );
+    assert_eq!(
+        f.validate(&t(|t| {
+            t.server = "myserver".into();
+            t.tool = "notify".into();
+            t.timeout = "-1".into();
+        })),
+        Err(Stop::Validity(
+            "Value must be greater than or equal to 0.".into()
+        ))
     );
     f.toggle(Toggle::Once);
     f.toggle(Toggle::Async);
-    // The timeout field isn't on the form: its text isn't checked or sent.
+    f.toggle(Toggle::BlockOnFailure);
     assert_eq!(
         ok(
             &f,
             &t(|t| {
-                t.tool = " mcp__s__t ".into();
-                t.args = r#"{"b": {"z": 1, "1": 2.0}, "__proto__": 1}"#.into();
-                t.timeout = "-1".into();
+                t.server = " slack ".into();
+                t.tool = " notify ".into();
+                t.input = r#"{"b": {"z": 1, "1": 2.0}, "__proto__": 1}"#.into();
+                t.timeout = "15".into();
+                t.if_rule = "Bash(*)".into();
             })
         )
         .1,
-        r#"{"hooks":[{"type":"mcp_tool","tool":"mcp__s__t","arguments":{"b":{"1":2,"z":1},"__proto__":1},"once":true}]}"#
+        r#"{"hooks":[{"type":"mcp_tool","server":"slack","tool":"notify","input":{"b":{"1":2,"z":1},"__proto__":1},"timeout":15,"once":true,"onFailure":"block","if":"Bash(*)"}]}"#
     );
+    f.toggle(Toggle::BlockOnFailure);
     assert_eq!(
         ok(
             &f,
             &t(|t| {
-                t.tool = "x".into();
-                t.args = " {} ".into();
+                t.server = "slack".into();
+                t.tool = "notify".into();
+                t.input = " {} ".into();
             })
         )
         .1,
-        r#"{"hooks":[{"type":"mcp_tool","tool":"x","once":true}]}"#
+        r#"{"hooks":[{"type":"mcp_tool","server":"slack","tool":"notify","once":true}]}"#
     );
 }
 
@@ -949,7 +1193,7 @@ fn the_search_keeps_label_matches_whole_and_drops_empty_categories() {
             .iter()
             .map(|c| c.visible.len())
             .sum::<usize>(),
-        33
+        35
     );
     p.set_query("  COMPACT ");
     assert_eq!(p.q(), "compact");

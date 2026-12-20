@@ -19,7 +19,7 @@ use claudius_gpui_theme::ThemeName;
 use claudius_workspaces_ui::fixture::{
     DEMO_FLOW_ID, FIELDS_REQUIRED, FixtureWorkspacesData, sample_workspace,
 };
-use claudius_workspaces_ui::form::{Field, IconKind};
+use claudius_workspaces_ui::form::{Field, IconKind, Toggle};
 use claudius_workspaces_ui::move_sessions::MoveSessionsPreview;
 use claudius_workspaces_ui::types::WorkspaceInfo;
 use claudius_workspaces_ui::view::Colors;
@@ -663,6 +663,48 @@ fn the_model_list_and_advanced() {
     assert!(ui.read(|f| f.model().restricted));
     ui.click("ws-form-advanced");
     assert!(!ui.drawn("ws-form-sandbox"));
+}
+
+#[test]
+fn sandbox_saved_logins_toggles_disables_without_fs_and_saves() {
+    let mut app = app();
+    let app = &mut app;
+    let data = FixtureWorkspacesData::demo();
+    let mut ui = form(app, data.clone(), None);
+    ui.click("ws-form-advanced");
+    assert!(!ui.drawn("workspace-sandbox-saved-logins"));
+    ui.click("ws-form-sandbox");
+    assert!(ui.drawn("workspace-sandbox-saved-logins"));
+    assert!(!ui.read(|f| f.model().toggle(Toggle::SandboxLogins)));
+
+    // Enable saved logins.
+    ui.click("workspace-sandbox-saved-logins");
+    assert!(ui.read(|f| f.model().toggle(Toggle::SandboxLogins)));
+
+    // Skip filesystem isolation disables saved logins and unchecks it; clicking does nothing.
+    ui.click("ws-form-sandbox-nofs");
+    assert!(!ui.read(|f| f.model().toggle(Toggle::SandboxLogins)));
+    ui.click("workspace-sandbox-saved-logins");
+    assert!(!ui.read(|f| f.model().toggle(Toggle::SandboxLogins)));
+
+    // Re-enabling filesystem isolation restores saved logins.
+    ui.click("ws-form-sandbox-nofs");
+    assert!(ui.read(|f| f.model().toggle(Toggle::SandboxLogins)));
+
+    // Saving sends sandboxAllowSavedLogins: true.
+    ui.with(|f, w, cx| {
+        f.type_into(Field::Name, "Logins", w, cx);
+        f.type_into(Field::RootPath, "/Users/demo/projects/claudius", w, cx);
+    });
+    ui.click("ws-form-save");
+    let created = ui.body_of("POST /api/workspaces");
+    assert_eq!(created["defaults"]["sandboxEnabled"], json!(true));
+    assert_eq!(created["defaults"]["sandboxAllowSavedLogins"], json!(true));
+    assert!(
+        created["defaults"]
+            .get("sandboxFilesystemDisabled")
+            .is_none()
+    );
 }
 
 #[test]

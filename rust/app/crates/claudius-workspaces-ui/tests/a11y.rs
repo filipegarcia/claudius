@@ -528,10 +528,27 @@ fn the_advanced_checkboxes_are_named_by_their_labels_and_say_whether_they_are_ch
         assert_eq!(b.toggled(), Some(Toggled::False), "{id}");
         assert!(b.focusable() && b.clickable(), "{id}");
     }
-    // Sandbox on shows its two nested ones.
+    // Sandbox on shows its nested options.
     assert!(!ui.found("ws-form-sandbox-nofs"));
+    assert!(!ui.found("workspace-sandbox-saved-logins"));
     ui.click("ws-form-sandbox");
     assert_eq!(ui.find("ws-form-sandbox").toggled(), Some(Toggled::True));
+    // Saved logins starts enabled and toggles cleanly.
+    let logins_enabled_name = "Let sandboxed commands read saved logins For git over SSH and cloud CLIs: exposes ~/.ssh, ~/.aws, gcloud, GnuPG and Claude's own sign-in.";
+    let logins_disabled_name =
+        "Let sandboxed commands read saved logins Already readable without filesystem isolation.";
+    let logins = ui.find("workspace-sandbox-saved-logins");
+    assert_eq!(
+        (logins.role(), logins.name()),
+        (Some(Role::CheckBox), Some(logins_enabled_name))
+    );
+    assert_eq!(logins.toggled(), Some(Toggled::False));
+    assert!(logins.focusable() && logins.clickable() && !logins.disabled());
+    ui.click("workspace-sandbox-saved-logins");
+    assert_eq!(
+        ui.find("workspace-sandbox-saved-logins").toggled(),
+        Some(Toggled::True)
+    );
     let nested = [
         (
             "ws-form-sandbox-nofs",
@@ -553,6 +570,21 @@ fn the_advanced_checkboxes_are_named_by_their_labels_and_say_whether_they_are_ch
         ui.click(id);
         assert_eq!(ui.find(id).toggled(), Some(Toggled::True), "{id}");
     }
+    // With Skip filesystem isolation on, saved logins is disabled, unchecked,
+    // out of the tab order, and explains why.
+    let logins = ui.find("workspace-sandbox-saved-logins");
+    assert_eq!(
+        (logins.role(), logins.name()),
+        (Some(Role::CheckBox), Some(logins_disabled_name))
+    );
+    assert_eq!(logins.toggled(), Some(Toggled::False));
+    assert!(logins.disabled() && !logins.focusable() && !logins.clickable());
+    // Turning Skip filesystem isolation back off re-enables saved logins.
+    ui.click("ws-form-sandbox-nofs");
+    let logins = ui.find("workspace-sandbox-saved-logins");
+    assert_eq!(logins.name(), Some(logins_enabled_name));
+    assert_eq!(logins.toggled(), Some(Toggled::True));
+    assert!(!logins.disabled() && logins.focusable() && logins.clickable());
     ui.click("workspace-restricted-mode");
     assert_eq!(
         ui.find("workspace-restricted-mode").toggled(),

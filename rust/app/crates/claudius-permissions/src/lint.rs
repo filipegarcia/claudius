@@ -615,6 +615,16 @@ pub fn validate_permission_rule(rule: &str, kind: RuleKind) -> PermissionRuleChe
     if let Some(mcp) = parse_mcp_tool_name(&tool_name) {
         if matches!(shape, RuleShape::Call { .. }) {
             let non_empty_tool = mcp.tool_name.filter(|t| !t.is_empty());
+            // CC 2.1.352 — "Added support in settings files for deny and ask
+            // rules on one parameter of an MCP tool, such as
+            // `mcp__github__create_pull_request(repo:acme*)`". The engine now
+            // loads a parenthesised MCP rule when it is a deny or ask rule on
+            // one named tool (no `*` in the tool name, not a server-level
+            // rule). Every other parenthesised MCP rule (allow rules included)
+            // gets the engine's one refusal.
+            if kind != RuleKind::Allow && non_empty_tool.is_some_and(|t| !t.contains('*')) {
+                return PermissionRuleCheck::Valid;
+            }
             let for_nested_server = non_empty_tool
                 .filter(|t| !t.contains('*'))
                 .map(|_| format!("{tool_name}__*"));
@@ -639,7 +649,7 @@ pub fn validate_permission_rule(rule: &str, kind: RuleKind) -> PermissionRuleChe
                 examples.push(nested);
             }
             return PermissionRuleCheck::Invalid {
-                error: "MCP rules do not support patterns in parentheses".into(),
+                error: "Parentheses in an MCP rule work only in deny and ask rules on one tool, as in mcp__server__tool(param:value)".into(),
                 suggestion: Some(suggestion),
                 examples,
             };

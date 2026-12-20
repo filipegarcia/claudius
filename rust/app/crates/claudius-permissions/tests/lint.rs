@@ -327,7 +327,8 @@ fn icon_titles_and_warning_texts() {
 
 #[test]
 fn validate_permission_rule_refusals() {
-    let refused: [(&str, RuleKind, &str); 18] = [
+    const MCP_PARAM_ERR: &str = "Parentheses in an MCP rule work only in deny and ask rules on one tool, as in mcp__server__tool(param:value)";
+    let refused: [(&str, RuleKind, &str); 20] = [
         ("   ", RuleKind::Deny, "Permission rule cannot be empty"),
         (
             "Bash(foo) bar",
@@ -342,16 +343,12 @@ fn validate_permission_rule_refusals() {
         ("Bash)", RuleKind::Ask, "Malformed Tool(content) rule"),
         ("()", RuleKind::Deny, "Empty parentheses with no tool name"),
         ("Bash()", RuleKind::Deny, "Empty parentheses"),
-        (
-            "mcp__srv__tool(x)",
-            RuleKind::Deny,
-            "MCP rules do not support patterns in parentheses",
-        ),
-        (
-            "mcp__srv(x)",
-            RuleKind::Allow,
-            "MCP rules do not support patterns in parentheses",
-        ),
+        // CC 2.1.352 — allow rules, server-level rules, and wildcard-tool MCP
+        // rules with parentheses all get the engine's single refusal reason.
+        ("mcp__srv__tool(x)", RuleKind::Allow, MCP_PARAM_ERR),
+        ("mcp__srv(x)", RuleKind::Deny, MCP_PARAM_ERR),
+        ("mcp__srv(x)", RuleKind::Allow, MCP_PARAM_ERR),
+        ("mcp__srv__*(x)", RuleKind::Ask, MCP_PARAM_ERR),
         (
             "rm -rf",
             RuleKind::Deny,
@@ -436,13 +433,91 @@ fn validate_permission_rule_refusals() {
         None
     );
 
-    // MCP nested server suggestion and non-file-tool ambiguous paren.
-    let mcp = validate_permission_rule("mcp__srv__tool(x)", RuleKind::Deny);
+    // MCP nested server suggestion (on an allow rule) and non-file-tool ambiguous paren.
+    let mcp = validate_permission_rule("mcp__srv__tool(x)", RuleKind::Allow);
     let msg = permission_rule_refusal_message(&mcp).unwrap();
     assert!(msg.contains("mcp__srv__tool__*"), "{msg}");
     let bash_paren = validate_permission_rule("Bash(C:\\tools\\(x86) *)", RuleKind::Allow);
     let msg = permission_rule_refusal_message(&bash_paren).unwrap();
     assert!(msg.contains("Double a backslash"), "{msg}");
+}
+
+#[test]
+fn validate_permission_rule_mcp_param_rules() {
+    const MCP_PARAM_ERR: &str = "Parentheses in an MCP rule work only in deny and ask rules on one tool, as in mcp__server__tool(param:value)";
+    // CC 2.1.352: deny and ask rules on one named MCP tool's parameter load.
+    for kind in [RuleKind::Deny, RuleKind::Ask] {
+        assert_eq!(
+            validate_permission_rule("mcp__github__create_pull_request(repo:acme*)", kind),
+            PermissionRuleCheck::Valid,
+            "{kind:?}"
+        );
+        assert_eq!(
+            validate_permission_rule("mcp__srv__tool(x)", kind),
+            PermissionRuleCheck::Valid,
+            "{kind:?}"
+        );
+    }
+
+    // Allow rule on one MCP tool's parameter is still refused with the 2.1.352 reason.
+    match validate_permission_rule(
+        "mcp__github__create_pull_request(repo:acme*)",
+        RuleKind::Allow,
+    ) {
+        PermissionRuleCheck::Invalid {
+            error,
+            suggestion,
+            examples,
+        } => {
+            assert_eq!(error, MCP_PARAM_ERR);
+            let s = suggestion.unwrap();
+            assert!(s.contains("without parentheses"), "{s}");
+            assert!(s.contains("mcp__github__create_pull_request__*"), "{s}");
+            assert!(examples.contains(&"mcp__github__create_pull_request".to_owned()));
+        }
+        PermissionRuleCheck::Valid => panic!("allow MCP parameter rule must be refused"),
+    }
+
+    // Server-level, wildcard-tool, and empty-tool MCP rules with parentheses
+    // are refused in every kind with the same single 2.1.352 reason.
+    for (rule, kind) in [
+        ("mcp__github(repo:acme*)", RuleKind::Deny),
+        ("mcp__github(repo:acme*)", RuleKind::Ask),
+        ("mcp__github__*(repo:acme*)", RuleKind::Ask),
+        ("mcp__github__create_*(repo:acme*)", RuleKind::Deny),
+        ("mcp__github__(repo:acme*)", RuleKind::Deny),
+    ] {
+        match validate_permission_rule(rule, kind) {
+            PermissionRuleCheck::Invalid {
+                error, suggestion, ..
+            } => {
+                assert_eq!(error, MCP_PARAM_ERR, "{rule} ({kind:?})");
+                assert!(
+                    suggestion
+                        .as_deref()
+                        .is_some_and(|s| s.contains("without parentheses")),
+                    "{rule} ({kind:?}): {suggestion:?}"
+                );
+            }
+            PermissionRuleCheck::Valid => panic!("expected refusal for {rule} ({kind:?})"),
+        }
+    }
+
+    // Empty parentheses still hit the empty-parentheses check first.
+    match validate_permission_rule("mcp__github__create_pull_request()", RuleKind::Deny) {
+        PermissionRuleCheck::Invalid { error, .. } => assert_eq!(error, "Empty parentheses"),
+        PermissionRuleCheck::Valid => panic!("empty parens must be refused"),
+    }
+
+    // Plain MCP rules are unchanged.
+    assert_eq!(
+        validate_permission_rule("mcp__github__create_pull_request", RuleKind::Allow),
+        PermissionRuleCheck::Valid
+    );
+    assert_eq!(
+        validate_permission_rule("mcp__github", RuleKind::Deny),
+        PermissionRuleCheck::Valid
+    );
 }
 
 #[test]

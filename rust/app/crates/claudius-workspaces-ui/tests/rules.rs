@@ -263,6 +263,8 @@ fn has_advanced_saved_reads_each_key_truthily() {
         json!({"maxBudgetUsd": 0, "fallbackModel": "", "persistSession": true})
     ));
     assert!(!t(json!({"additionalDirectories": []})));
+    // CC 2.1.341 (93cf4f1d): only meaningful with sandboxEnabled.
+    assert!(!t(json!({"sandboxAllowSavedLogins": true})));
     for k in [
         json!({"maxBudgetUsd": 1}),
         json!({"fallbackModel": "h"}),
@@ -364,18 +366,58 @@ fn a_saved_agent_off_the_list_stays_selectable() {
 
 #[test]
 fn turning_the_sandbox_off_clears_its_nested_options() {
-    // WorkspaceForm.tsx:618-628.
+    // WorkspaceForm.tsx:642-647.
     let (mut f, _) = FormModel::new(None);
     f.set_toggle(Toggle::Sandbox, true);
+    f.set_toggle(Toggle::SandboxLogins, true);
     f.set_toggle(Toggle::SandboxNoFs, true);
     f.set_toggle(Toggle::SandboxStrict, true);
-    assert!(f.toggle(Toggle::SandboxNoFs) && f.toggle(Toggle::SandboxStrict));
+    assert!(
+        f.toggle(Toggle::SandboxNoFs)
+            && f.toggle(Toggle::SandboxStrict)
+            && !f.toggle(Toggle::SandboxLogins)
+    );
     f.set_toggle(Toggle::Sandbox, false);
-    assert!(!f.toggle(Toggle::SandboxNoFs) && !f.toggle(Toggle::SandboxStrict));
+    assert!(
+        !f.toggle(Toggle::SandboxNoFs) && !f.toggle(Toggle::SandboxStrict) && !f.sandbox_logins
+    );
     for t in [Toggle::OneM, Toggle::Ephemeral, Toggle::Restricted] {
         f.set_toggle(t, true);
         assert!(f.toggle(t));
     }
+}
+
+#[test]
+fn sandbox_saved_logins_hydrates_saves_and_is_moot_without_fs_isolation() {
+    // CC 2.1.341 (5d32c47e, 93cf4f1d).
+    let d = json!({"sandboxEnabled": true, "sandboxAllowSavedLogins": true});
+    let (mut f, _) = FormModel::new(Some(ws(
+        json!({"kind": "letter", "letter": "Q", "color": "#5588dd"}),
+        Some(d),
+    )));
+    assert!(f.sandbox && f.sandbox_logins && f.toggle(Toggle::SandboxLogins));
+    assert_eq!(f.build_defaults()["sandboxAllowSavedLogins"], json!(true));
+
+    // Disabling filesystem isolation makes saved logins moot: unchecked, ignored, omitted on save.
+    f.set_toggle(Toggle::SandboxNoFs, true);
+    assert!(!f.toggle(Toggle::SandboxLogins));
+    let built = f.build_defaults();
+    assert_eq!(built["sandboxFilesystemDisabled"], json!(true));
+    assert!(built.get("sandboxAllowSavedLogins").is_none());
+
+    // Toggling SandboxLogins while SandboxNoFs is on is a no-op.
+    f.set_toggle(Toggle::SandboxLogins, false);
+    assert!(f.sandbox_logins);
+
+    // Re-enabling filesystem isolation restores the preserved logins choice.
+    f.set_toggle(Toggle::SandboxNoFs, false);
+    assert!(f.toggle(Toggle::SandboxLogins));
+    assert_eq!(f.build_defaults()["sandboxAllowSavedLogins"], json!(true));
+
+    // Turning the sandbox off clears sandbox_logins and drops the key.
+    f.set_toggle(Toggle::Sandbox, false);
+    assert!(!f.sandbox_logins);
+    assert!(f.build_defaults().get("sandboxAllowSavedLogins").is_none());
 }
 
 #[test]
