@@ -1,16 +1,55 @@
 {
  "totals": {
-  "expected": 465,
-  "unexpected": 1,
+  "expected": 535,
   "skipped": 7
  },
- "failures": [
+ "baseline": {
+  "expected": 535,
+  "skipped": 7
+ },
+ "exceptions": [
   {
-   "file": "cc-parity-2.1.222-diff-raw-content.spec.ts",
-   "title": "Git diff view ignores workspace textconv drivers (CC 2.1.222 parity) \u203a a deleted file's diff shows the real removed line, not the textconv driver's output",
-   "cat": "pre-existing",
-   "error": "Error: expect(locator).toBeVisible() failed",
-   "api": []
+   "file": "customization-showcase.spec.ts",
+   "title": "customization showcase screenshots \u203a customization-clippy",
+   "ts": "skipped",
+   "rust": "skipped"
+  },
+  {
+   "file": "customization-showcase.spec.ts",
+   "title": "customization showcase screenshots \u203a customization-doom-hud",
+   "ts": "skipped",
+   "rust": "skipped"
+  },
+  {
+   "file": "customization-showcase.spec.ts",
+   "title": "customization showcase screenshots \u203a customization-konami",
+   "ts": "skipped",
+   "rust": "skipped"
+  },
+  {
+   "file": "mcp-integration.spec.ts",
+   "title": "MCP integration \u2014 server-everything reference server \u203a project-scope .mcp.json gets picked up at session start",
+   "ts": "skipped",
+   "rust": "skipped"
+  },
+  {
+   "file": "mcp-integration.spec.ts",
+   "title": "MCP integration \u2014 server-everything reference server \u203a spawns, completes handshake, and exposes tools in a live session",
+   "ts": "skipped",
+   "rust": "skipped"
+  },
+  {
+   "file": "notifications-multi-tab.spec.ts",
+   "title": "Notifications: multi-tab + workspace switching \u203a workspace switch: per-workspace tile badges + cross-workspace drawer total",
+   "ts": "skipped",
+   "rust": "skipped"
+  },
+  {
+   "file": "voice-dictation.spec.ts",
+   "title": "Voice dictation (live) \u203a mic button transcribes injected audio into the composer",
+   "ts": "skipped",
+   "rust": "skipped"
   }
- ]
+ ],
+ "failures": []
 }

@@ -483,7 +483,9 @@ misses methods its TS route exports (axum would answer 405 instead of falling th
   - Transport (I24): `claudius-server/tests/unread_body.rs` pins the drain layer on the real binary: after an early 405 from axum or `heartbeat::other_method`, a keep-alive connection serves the next request and a `Connection: close` one ends with a FIN once the body is in; the 1 MiB / 5 s bounds; `Expect: 100-continue` untouched; proxied requests reach Next unchanged. It also pins `common::read_response` against a local resetting server (a reset after a complete response is its end; before, a failure). Server tests share `tests/common`'s transport: one write per request, `free_port` refusing a port a leaked listener holds, `wait_healthy` reporting a lost bind with the server's stderr, and the fake CLI built once per process.
 - **Live check, 2026-10-25:** the unchanged React UI ran through the Rust front door against the real `claude` binary. It sent a prompt and rendered the reply, replayed the transcript after a reload, and completed a permission card (Allow once → Bash ran → turn finished). The page load made no 4xx/5xx API calls.
 - Clippy is clean.
-- **Parity e2e, latest (2026-11-23, after N03b)** (`rust/parity/e2e-status.md`): **465 passed, 1 failed, 7 skipped** of 473 on Rust (230 spec files, 11.2 min), and **465 / 1 / 7** on TS over the same tree (17.0 min). The one failure on each is `cc-parity-2.1.222-diff-raw-content` (`pre-existing`, TODO I25). S34's run just before it: Rust 459 / 2 / 7 of 468. Live smoke (I05, S34) on the real CLI: the API half passed 7 runs out of 7, the UI half 6 out of 7 (the one miss is I37).
+- **Parity e2e, latest (I38, 2026-12-20)** on `8e26dc1b` with Node 22. Both Chromium runs passed 535 of 542 tests, with identical skips and no failures or flakes (TS 23.5 min, Rust 14.7 min). I25 passed on both (diff raw content 1, customizations drawer 6, What's new 2). The November inventory retained all 230 files and gained 37 CC parity specs, 4 SDK specs and `transcript-find-older`. Of 273 spec files on disk, the marketing project alone runs `site-screenshots.spec.ts`.
+  - Skip ownership follows the specs. Customization showcase owns three opt-in preview screenshots, MCP integration owns two existing fixmes, multi-tab notifications needs a second workspace and voice dictation requires a separately authorized live run. N07 still covers the static export.
+- **Parity e2e (2026-11-23, after N03b)** (`rust/parity/e2e-status.md`): **465 passed, 1 failed, 7 skipped** of 473 on Rust (230 spec files, 11.2 min), and **465 / 1 / 7** on TS over the same tree (17.0 min). The one failure on each is `cc-parity-2.1.222-diff-raw-content` (`pre-existing`, TODO I25). S34's run just before it: Rust 459 / 2 / 7 of 468. Live smoke (I05, S34) on the real CLI: the API half passed 7 runs out of 7, the UI half 6 out of 7 (the one miss is I37).
 - **I25 focused rerun (2026-12-15)**. All nine Chromium tests for deleted-file diffs, the customizations drawer and What’s New passed on each backend with Node 22. The generated full-suite report above still reflects the November run.
 - **Performance (2026-11-23)**: production Next 16.4.6 against the release `claudius`, run one at a time on the same data (35 real transcripts, 245 MB, the largest 107 MB; a clone of the repo). The report is `rust/target/par/status/perf-2026-11-23.html`.
 - **Perf harness and baselines (F01, 2026-12-05)**: `rust/scripts/perf/` (synthetic world by default, `--transcripts <dir>` for real data) and `rust/parity/perf.md` (baseline A: 23 Nov real data, TS against Rust; baseline B: the synthetic world, Rust only). The synthetic world reproduces the real one's memory profile step by step.
@@ -1820,15 +1822,16 @@ a shared isolated HOME. It shares `.next-e2e` with the normal e2e run, so don't 
 `test:e2e:rust` runs Playwright through two wrappers. **Wrap any other e2e command the same way.**
 - `rust/scripts/keep-tree.sh`: many specs write PNGs into `docs/` and `site/screenshots/` unconditionally. After the run, this restores every path there that was clean before it, and leaves already-dirty paths alone.
 - `rust/scripts/clean-env.sh`: strips a parent Claude session's env (`CLAUDE_*`, `CLAUDECODE`, `__NEXT_PRIVATE_*`, `NODE_ENV`, `CLAUDIUS_PACKAGED/ELECTRON`) and sets `CLAUDIUS_UPDATER_DISABLED=1`. An inherited `CLAUDE_CONFIG_DIR` points the e2e servers' CLIs and SDK listing at the **real** `~/.claude`. That writes transcripts into the user's project dirs and breaks `workspace-move-sessions` on both backends (found by I12). `playwright.rust.config.ts` also pins `CLAUDE_CONFIG_DIR` to the e2e HOME.
-Results live in `rust/parity/e2e-status.md`. To refresh them:
+Results live in `rust/parity/e2e-status.md`. For a full comparison, use a clean checkout outside system temp roots (the local-image denial fixture writes inside the checkout). Keep Cargo builds and parallel clones outside it because customization bootstrap copies them into its source mirror. Run sequentially on one revision with Node 22 and Bun. The reporter checks matching test identities with `--full`. Omit that flag for a scoped TS comparison of failing files.
 
 ```sh
-# env: node@22 + bun + node_modules/.bin on PATH (the wrappers clean the rest)
+mkdir -p /tmp/p
+export CARGO_TARGET_DIR=/tmp/p/target CLAUDIUS_RS_BIN=/tmp/p/target/debug/claudius
 PLAYWRIGHT_JSON_OUTPUT_NAME=/tmp/p/rust.json bun run test:e2e:rust -- --reporter=list,json
-# TS baseline over just the failing files; --output keeps the Rust traces in test-results/
+# Keep the Rust traces in test-results/
 rust/scripts/keep-tree.sh rust/scripts/clean-env.sh env NEXT_DIST_DIR=.next-e2e PLAYWRIGHT_JSON_OUTPUT_NAME=/tmp/p/ts.json \
-  playwright test --project=chromium --reporter=list,json --output /tmp/p/ts-results $(cat rust/parity/failing-specs.txt)
-python3 rust/scripts/parity-report.py /tmp/p/rust.json --baseline /tmp/p/ts.json
+  bun run test:e2e -- --reporter=list,json --output /tmp/p/ts-results
+python3 rust/scripts/parity-report.py /tmp/p/rust.json --baseline /tmp/p/ts.json --full
 ```
 
 The report reads each failure's trace (`test-results/**/trace.zip`) to find the `/api` error behind it. It caches those errors in `rust/parity/e2e-status.json`, so a rerun after the traces are gone keeps the categories.

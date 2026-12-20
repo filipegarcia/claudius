@@ -2,7 +2,7 @@
 """Turn a Playwright JSON report from the Rust parity run into
 rust/parity/e2e-status.md.
 
-    python3 rust/scripts/parity-report.py RUST_JSON [--baseline TS_JSON] [--out PATH]
+    python3 rust/scripts/parity-report.py RUST_JSON [--baseline TS_JSON] [--full] [--out PATH]
 
 RUST_JSON   `PLAYWRIGHT_JSON_OUTPUT_NAME` output of `bun run test:e2e:rust -- --reporter=list,json`
             (wrap the TS baseline run in rust/scripts/keep-tree.sh and
@@ -67,6 +67,8 @@ def load(path):
     for suite in data.get("suites", []):
         for file, title, test in walk_tests(suite):
             key = (file, title)
+            if key in out:
+                raise ValueError(f"duplicate test in {path}: {key}")
             out[key] = test
     return data, out
 
@@ -141,10 +143,18 @@ def main() -> int:
     ap.add_argument("rust_json")
     ap.add_argument("--baseline")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "..", "parity", "e2e-status.md"))
+    ap.add_argument("--full", action="store_true", help="require the same complete inventory on both backends")
     args = ap.parse_args()
+    if args.full and not args.baseline:
+        ap.error("--full requires --baseline")
 
     data, tests = load(args.rust_json)
     base = load(args.baseline)[1] if args.baseline else None
+    if args.full and tests.keys() != base.keys():
+        ap.error(f"test inventories differ: Rust only {sorted(tests.keys() - base.keys())}, "
+                 f"TS only {sorted(base.keys() - tests.keys())}")
+    if not tests:
+        ap.error("empty Playwright inventory")
     json_out = os.path.splitext(args.out)[0] + ".json"
     cache = {}
     if os.path.exists(json_out):
@@ -184,6 +194,27 @@ def main() -> int:
         f"- Baseline (TS backend) comparison: {'yes' if base is not None else 'no'}",
         "",
     ]
+    comparison = {}
+    if base is not None and tests.keys() == base.keys():
+        counts = Counter(t["status"] for t in base.values())
+        exceptions = [
+            {"file": file, "title": title, "ts": base[file, title]["status"], "rust": test["status"]}
+            for (file, title), test in sorted(tests.items())
+            if test["status"] != "expected" or base[file, title]["status"] != "expected"
+        ]
+        comparison = {"baseline": dict(counts), "exceptions": exceptions}
+        lines += [
+            f"Both backends collected the same {len(tests)} tests. TS had {counts['expected']} passed, "
+            f"{counts['unexpected']} failed, {counts['flaky']} flaky and {counts['skipped']} skipped.",
+            "",
+        ]
+        if exceptions:
+            lines += ["## Tests that failed, flaked or skipped on either backend", "",
+                      "| Spec | Test | TS | Rust |", "|---|---|---|---|"]
+            for row in exceptions:
+                title = row["title"].replace("|", "\\|")
+                lines.append(f"| `{row['file']}` | {title} | {row['ts']} | {row['rust']} |")
+            lines.append("")
     if failures:
         lines += ["## Failure categories", "", "| Category | Tests |", "|---|---|"]
         for cat, n in cats.most_common():
@@ -211,7 +242,7 @@ def main() -> int:
     with open(args.out, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
     with open(json_out, "w", encoding="utf-8") as f:
-        json.dump({"totals": dict(totals), "failures": [{**x, "api": [list(e) for e in x["api"]]} for x in failures]}, f, indent=1)
+        json.dump({"totals": dict(totals), **comparison, "failures": failures}, f, indent=1)
         f.write("\n")
     print(f"wrote {os.path.relpath(args.out)}: {totals['expected']} passed, {totals['unexpected']} failed, "
           f"{totals['flaky']} flaky, {totals['skipped']} skipped · " + ", ".join(f"{k}={v}" for k, v in cats.most_common()))
