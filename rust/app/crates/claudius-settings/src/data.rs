@@ -149,7 +149,8 @@ pub fn read_progress(res: &Response) -> Result<Value, String> {
     Ok(body)
 }
 
-/// The save's answer: `Ok` when the route said `ok`, else its `error`.
+/// The save's answer: `Ok` when the route said `ok`, else its non-empty
+/// `error` string, or `"save failed: <status>"` (CC 2.1.327, `useSettings.ts`).
 pub fn read_save(res: &Response) -> Result<(), String> {
     if res.ok() {
         return Ok(());
@@ -157,8 +158,19 @@ pub fn read_save(res: &Response) -> Result<(), String> {
     let text = res.text();
     let error = serde_json::from_str::<Value>(&text)
         .ok()
-        .and_then(|b| b.get("error").and_then(Value::as_str).map(str::to_owned));
-    Err(error.unwrap_or_else(|| format!("the settings route answered {}", res.status)))
+        .and_then(|b| b.get("error").and_then(Value::as_str).map(str::to_owned))
+        .filter(|s| !s.is_empty());
+    Err(error.unwrap_or_else(|| format!("save failed: {}", res.status)))
+}
+
+/// Formats a transport-level save rejection naming the settings file
+/// (CC 2.1.327, `useSettings.ts`).
+pub fn format_transport_save_error(scope: Scope, path: Option<&str>, err: &str) -> String {
+    let target = path
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("the {} settings file", scope.as_str()));
+    format!("Not saved: couldn't reach Claudius to update {target} ({err}).")
 }
 
 /// Reads the route's `{ scope, settings }` answer: its `settings`. A
@@ -183,8 +195,15 @@ impl SettingsData for TransportSettingsData {
     }
 
     fn save_patch(&self, scope: Scope, cwd: &str, patch: SettingsPatch) -> SettingsFuture<()> {
+        let path = crate::override_note::default_scope_path(scope, cwd);
         let res = self.send(patch_request(scope, cwd, &patch));
-        async move { read_save(&res.await?) }.boxed()
+        async move {
+            let res = res
+                .await
+                .map_err(|err| format_transport_save_error(scope, Some(&path), &err))?;
+            read_save(&res)
+        }
+        .boxed()
     }
 
     fn resolve_import(
@@ -238,8 +257,15 @@ impl SettingsData for TransportSettingsData {
     }
 
     fn save(&self, scope: Scope, cwd: &str, settings: Value) -> SettingsFuture<()> {
+        let path = crate::override_note::default_scope_path(scope, cwd);
         let res = self.send(save_request(scope, cwd, &settings));
-        async move { read_save(&res.await?) }.boxed()
+        async move {
+            let res = res
+                .await
+                .map_err(|err| format_transport_save_error(scope, Some(&path), &err))?;
+            read_save(&res)
+        }
+        .boxed()
     }
 }
 

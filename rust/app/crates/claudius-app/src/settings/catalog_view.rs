@@ -489,6 +489,10 @@ impl SettingsScreen {
             ))
             .child(desc(meta.desc, c))
             .child(control)
+            .children(super::override_note_el(
+                meta.key,
+                self.override_note_text(scope, meta.key),
+            ))
             .into_any_element()
     }
 
@@ -622,6 +626,10 @@ impl SettingsScreen {
         let mut field = field_box("autoCompactWindow", c)
             .child(field_head("autoCompactWindow", None, set, c))
             .child(desc(auto_compact::description(), c))
+            .children(super::override_note_el(
+                "autoCompactWindow",
+                self.override_note_text(scope, "autoCompactWindow"),
+            ))
             .child(input_of(self, scope, "acw:top"));
         // The top input's note: its typed text is ignored, or the file holds
         // a non-number; else an out-of-range number.
@@ -829,29 +837,34 @@ impl SettingsScreen {
                     ),
             );
         }
-        field_box("modelPicker", c)
+        let mut box_el = field_box("modelPicker", c)
             .p(px(12.))
             .child(field_head("modelPicker", None, !entries.is_empty(), c))
             .child(desc("Curate the /model picker with an ordered, labeled list of models (any id spelling, including Vertex/Bedrock ids).", c))
-            .child(modes)
-            .child(list)
-            .child(
-                small_button("model-picker-add-entry".into(), "+ Add model", c)
-                    .self_start()
-                    .pressable(Role::Button, "+ Add model", c.accent)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.edit_model_picker(scope, cx, |next| {
-                            let mut items = next
-                                .get("entries")
-                                .and_then(Value::as_array)
-                                .cloned()
-                                .unwrap_or_default();
-                            items.push(serde_json::json!({ "id": "" }));
-                            next.insert("entries".into(), Value::Array(items));
-                        });
-                    }))
-                    .a11y(),
-            )
+            .child(modes);
+        if claudius_settings::model_picker::is_replace_empty_for_editor(value) {
+            box_el = box_el.child(amber_note(
+                "model-picker-replace-empty-warning",
+                claudius_settings::model_picker::MODEL_PICKER_REPLACE_EMPTY_WARNING.to_owned(),
+            ));
+        }
+        box_el.child(list).child(
+            small_button("model-picker-add-entry".into(), "+ Add model", c)
+                .self_start()
+                .pressable(Role::Button, "+ Add model", c.accent)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.edit_model_picker(scope, cx, |next| {
+                        let mut items = next
+                            .get("entries")
+                            .and_then(Value::as_array)
+                            .cloned()
+                            .unwrap_or_default();
+                        items.push(serde_json::json!({ "id": "" }));
+                        next.insert("entries".into(), Value::Array(items));
+                    });
+                }))
+                .a11y(),
+        )
     }
 
     /// `ModelPricingCatalogField` (page.tsx:1986): the pricing multiplier
@@ -1379,7 +1392,12 @@ impl SettingsScreen {
         c: &Colors,
         cx: &mut Context<SettingsScreen>,
     ) -> Stateful<Div> {
-        attribution_box(self.attribution_control(scope, value, c, cx), value, c)
+        attribution_box(
+            self.attribution_control(scope, value, c, cx),
+            value,
+            super::override_note_el("attribution", self.override_note_text(scope, "attribution")),
+            c,
+        )
     }
 
     fn attribution_control(
@@ -1416,7 +1434,12 @@ impl SettingsScreen {
 }
 
 /// The attribution field's box around its control.
-fn attribution_box(control: AnyElement, value: Option<&Value>, c: &Colors) -> Stateful<Div> {
+fn attribution_box(
+    control: AnyElement,
+    value: Option<&Value>,
+    note: Option<AnyElement>,
+    c: &Colors,
+) -> Stateful<Div> {
     field_box("attribution", c)
         .child(field_head("attribution", None, value.is_some(), c))
         .child(desc(
@@ -1424,4 +1447,5 @@ fn attribution_box(control: AnyElement, value: Option<&Value>, c: &Colors) -> St
             c,
         ))
         .child(control)
+        .children(note)
 }

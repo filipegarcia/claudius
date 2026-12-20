@@ -11,12 +11,15 @@
 
 pub mod advisor;
 pub mod auto_compact;
+pub mod auto_memory;
 pub mod catalog;
 pub mod data;
 pub mod fixture;
 pub mod header;
 pub mod import;
+pub mod model_picker;
 pub mod other;
+pub mod override_note;
 pub mod save;
 pub mod search;
 

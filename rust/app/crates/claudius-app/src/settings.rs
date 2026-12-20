@@ -24,7 +24,8 @@ use claudius_settings::catalog;
 use claudius_settings::other::NewKeyType;
 use claudius_settings::save::{Baselines, SavePlan};
 use claudius_settings::search::{MemoryRows, ModelUiRows, Visibility};
-use claudius_settings::{Scope, SettingsData};
+use claudius_settings::{Scope, SettingsData, auto_memory, model_picker, override_note};
+use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
@@ -777,6 +778,11 @@ impl SettingsScreen {
         if self.raw_error.as_ref().is_some_and(|(s, _)| *s == scope) {
             self.raw_error = None;
         }
+        let next = if self.show_raw {
+            next
+        } else {
+            model_picker::drop_blank_model_picker_rows(&next)
+        };
         let plan = self.baselines.plan(scope, &next);
         self.drafts.remove(&scope);
         self.raw_dirty.remove(&scope);
@@ -902,10 +908,47 @@ impl SettingsScreen {
         }
     }
 
+    /// All loaded scopes' settings (excluding failed reads).
+    fn loaded_scope_values(&self) -> Vec<(Scope, &Value)> {
+        self.loaded
+            .iter()
+            .filter_map(|(s, r)| r.as_ref().ok().map(|v| (*s, v)))
+            .collect()
+    }
+
+    /// CC 2.1.327 — precedence note when a higher-precedence scope also sets
+    /// `key` to a scalar.
+    pub(super) fn override_note_text(&self, scope: Scope, key: &str) -> Option<String> {
+        let paths: Vec<(Scope, String, &Value)> = self
+            .loaded
+            .iter()
+            .filter_map(|(s, r)| {
+                r.as_ref()
+                    .ok()
+                    .map(|v| (*s, override_note::default_scope_path(*s, &self.cwd), v))
+            })
+            .collect();
+        let scopes: Vec<override_note::ScopeSettings<'_>> = paths
+            .iter()
+            .map(|(s, p, v)| override_note::ScopeSettings {
+                scope: *s,
+                path: p.as_str(),
+                settings: v,
+            })
+            .collect();
+        override_note::setting_overridden_by(key, scope, &scopes)
+            .map(|o| override_note::setting_override_note(&o))
+    }
+
     /// Turns a Memory flag on or off in the draft.
     fn commit_flag(&mut self, scope: Scope, key: &str, on: bool, cx: &mut Context<Self>) {
         let next = self.draft_of(scope).and_then(|s| {
-            if DEFAULT_ON_KEYS.contains(&key) {
+            if key == "autoMemoryEnabled" {
+                let scope_values = self.loaded_scope_values();
+                let inherited = auto_memory::effective_auto_memory(scope, &scope_values, None);
+                let val = auto_memory::auto_memory_value_for(on, inherited);
+                catalog::update_key(&s, key, val)
+            } else if DEFAULT_ON_KEYS.contains(&key) {
                 set_default_on(&s, key, on)
             } else if key == "queueDispatchMode" {
                 set_asap(&s, key, on)
@@ -1313,9 +1356,24 @@ impl Render for SettingsScreen {
         if let Some(notice) = self.notice.clone() {
             page = page.child(
                 div()
+                    .id("settings-save-error")
+                    .debug_selector(|| "settings-save-error".into())
+                    .role(Role::Alert)
+                    .aria_label(notice.clone())
+                    .flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(catalog_view::tint("red-500", 0.3))
+                    .bg(catalog_view::tint("red-500", 0.1))
                     .text_size(px(12.))
-                    .text_color(c.muted)
-                    .child(SharedString::from(notice)),
+                    .text_color(Colors::step("red-300"))
+                    .test_text(notice.clone())
+                    .child(SharedString::from(notice))
+                    .a11y(),
             );
         }
         page = page.child(self.scope_tabs(&c, cx));
@@ -1705,6 +1763,23 @@ fn context_suffix(value: u8) -> String {
     }
 }
 
+/// CC 2.1.327 — amber precedence note under a row when a higher-precedence
+/// settings file also sets its key.
+pub(super) fn override_note_el(key: &str, text: Option<String>) -> Option<gpui_kit::AnyElement> {
+    let text = SharedString::from(text?);
+    let selector = format!("setting-override-{key}");
+    Some(
+        div()
+            .debug_selector(move || selector.clone())
+            .mt(px(4.))
+            .text_size(px(10.))
+            .text_color(catalog_view::tint("amber-300", 0.9))
+            .test_text(text.clone())
+            .child(text)
+            .into_any_element(),
+    )
+}
+
 /// A switch row: the label and its description, and On or Off. A click
 /// flips the flag in the draft. Tests find the row as `flag-<key>` and its
 /// state as `flag-<key>-on` or `flag-<key>-off`.
@@ -1714,6 +1789,20 @@ fn flag_row(
     label: &str,
     description: &str,
     on: bool,
+    c: &Colors,
+    cx: &mut Context<SettingsScreen>,
+) -> impl IntoElement + use<> {
+    flag_row_with_note(scope, key, label, description, on, None, c, cx)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn flag_row_with_note(
+    scope: Scope,
+    key: &'static str,
+    label: &str,
+    description: &str,
+    on: bool,
+    note: Option<String>,
     c: &Colors,
     cx: &mut Context<SettingsScreen>,
 ) -> impl IntoElement + use<> {
@@ -1747,7 +1836,8 @@ fn flag_row(
                         .text_size(px(11.))
                         .text_color(c.muted)
                         .child(SharedString::from(description.to_owned())),
-                ),
+                )
+                .children(override_note_el(key, note)),
         )
         .child(
             div()
@@ -1769,6 +1859,15 @@ fn flag_row(
 
 /// The React page's `Field`: an uppercase label over its control.
 fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
+    field_with_note(label, None, control, c)
+}
+
+fn field_with_note(
+    label: &str,
+    note: Option<gpui_kit::AnyElement>,
+    control: impl IntoElement,
+    c: &Colors,
+) -> Div {
     div()
         .flex()
         .flex_col()
@@ -1780,6 +1879,7 @@ fn field(label: &str, control: impl IntoElement, c: &Colors) -> Div {
                 .child(tracked(label.to_uppercase(), TRACKING_WIDE)),
         )
         .child(control)
+        .children(note)
 }
 
 impl SettingsScreen {
@@ -2680,7 +2780,7 @@ impl SettingsScreen {
                 scope,
                 "promptSuggestionEnabled",
                 "promptSuggestionEnabled",
-                "Show AI-predicted follow-up prompts as clickable chips under the composer after each turn. On by default.",
+                "Show AI-predicted follow-up prompts as clickable chips under the composer after each turn. On by default. After 8 turns in a row with no action by you (such as turns for finished background tasks), suggestions thin out; set CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true to get one after every turn.",
                 default_on("promptSuggestionEnabled"),
                 c,
                 cx,
@@ -2805,30 +2905,42 @@ impl SettingsScreen {
         };
         let mut card = card_plain(c).child(section_title("Memory", None, c));
         if rows.auto_memory {
-            card = card.child(flag_row(
+            let scope_values = self.loaded_scope_values();
+            let on = auto_memory::effective_auto_memory(
+                scope,
+                &scope_values,
+                draft.get("autoMemoryEnabled"),
+            );
+            card = card.child(flag_row_with_note(
                 scope,
                 "autoMemoryEnabled",
                 "autoMemoryEnabled",
                 "Enable auto-memory for this project. When false, Claude will not read from or write to the auto-memory directory.",
-                flag("autoMemoryEnabled"),
+                on,
+                self.override_note_text(scope, "autoMemoryEnabled"),
                 c,
                 cx,
             ));
         }
         if rows.auto_dream {
-            card = card.child(flag_row(
+            card = card.child(flag_row_with_note(
                 scope,
                 "autoDreamEnabled",
                 "autoDreamEnabled",
                 "Enable background memory consolidation (auto-dream). When set, overrides the server-side default.",
                 flag("autoDreamEnabled"),
+                self.override_note_text(scope, "autoDreamEnabled"),
                 c,
                 cx,
             ));
         }
         if rows.auto_memory_directory {
-            card = card.child(field(
+            card = card.child(field_with_note(
                 "autoMemoryDirectory",
+                override_note_el(
+                    "autoMemoryDirectory",
+                    self.override_note_text(scope, "autoMemoryDirectory"),
+                ),
                 text_of("autoMemoryDirectory", "autoMemoryDirectory"),
                 c,
             ));
@@ -2878,11 +2990,17 @@ impl SettingsScreen {
             c,
         ));
         if rows.model {
-            card = card.child(field("Model", text_of("model", "Model"), c));
+            card = card.child(field_with_note(
+                "Model",
+                override_note_el("model", self.override_note_text(scope, "model")),
+                text_of("model", "Model"),
+                c,
+            ));
         }
         if rows.cli_theme {
-            card = card.child(field(
+            card = card.child(field_with_note(
                 "Theme (CLI rendering)",
+                override_note_el("theme", self.override_note_text(scope, "theme")),
                 self.choice_row(
                     scope,
                     "theme",
@@ -2895,8 +3013,9 @@ impl SettingsScreen {
             ));
         }
         if rows.output_style {
-            card = card.child(field(
+            card = card.child(field_with_note(
                 "Output style",
+                override_note_el("outputStyle", self.override_note_text(scope, "outputStyle")),
                 self.choice_row(
                     scope,
                     "outputStyle",
