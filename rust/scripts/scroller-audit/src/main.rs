@@ -2,7 +2,8 @@
 //! Run cargo run --locked from this directory. The TSV includes wrapped sites
 //! as controls. Review candidates in context: this follows receiver chains and
 //! FluentBuilder closure tails by method name (without type resolution),
-//! not bindings, helper returns, macro expansion or runtime containment.
+//! plus single-use immutable names within a straight-line block. It does
+//! not resolve captures, helper returns, macros or runtime containment.
 //! Editor diagnostics on stderr describe direct receiver chains only. A
 //! readonly editor can still take focus. Keep its wrapper status in the TSV.
 //! All cfg branches are included except plain #[cfg(test)] modules.
@@ -26,6 +27,7 @@ struct EditorOptions {
 
 #[derive(Default)]
 struct Audit {
+    uses: BTreeMap<String, Context>,
     editor: EditorOptions,
     editors: Vec<(usize, EditorOptions)>,
     context: Context,
@@ -33,20 +35,46 @@ struct Audit {
 }
 
 impl Audit {
-    // Only the final expression supplies the value returned to the builder.
-    fn wrapped_block(&mut self, block: &syn::Block) {
+    // Walk backwards so a use supplies the context for its initializer.
+    // Keep block scopes separate and restore source order for diagnostics.
+    fn block(&mut self, block: &syn::Block, tail: Context) {
         let outer = self.context;
-        self.context = Context::default();
-        if let Some((syn::Stmt::Expr(tail, None), preceding)) = block.stmts.split_last() {
-            for stmt in preceding {
-                self.visit_stmt(stmt);
+        let uses = std::mem::take(&mut self.uses);
+        let sites = self.sites.len();
+        let editors = self.editors.len();
+        for (index, stmt) in block.stmts.iter().rev().enumerate() {
+            let start = self.sites.len();
+            let editor_start = self.editors.len();
+            self.context = Context::default();
+            match stmt {
+                syn::Stmt::Local(local) => {
+                    let mut pat = &local.pat;
+                    if let syn::Pat::Type(typed) = pat {
+                        pat = &typed.pat;
+                    }
+                    if let syn::Pat::Ident(binding) = pat
+                        && binding.subpat.is_none()
+                    {
+                        let usage = self.uses.remove(&binding.ident.to_string());
+                        if binding.mutability.is_none() && binding.by_ref.is_none() {
+                            self.context = usage.unwrap_or_default();
+                        }
+                    } else {
+                        // A destructuring pattern may shadow any earlier name.
+                        self.uses.clear();
+                    }
+                }
+                syn::Stmt::Expr(_, None) if index == 0 => self.context = tail,
+                _ => {}
             }
-            self.context = outer;
-            self.visit_expr(tail);
-        } else {
-            self.visit_block(block);
-            self.context = outer;
+            self.visit_stmt(stmt);
+            self.sites[start..].reverse();
+            self.editors[editor_start..].reverse();
         }
+        self.sites[sites..].reverse();
+        self.editors[editors..].reverse();
+        self.context = outer;
+        self.uses = uses;
     }
 
     fn record(&mut self, id: &syn::Ident, status: &'static str) {
@@ -72,12 +100,27 @@ impl<'ast> Visit<'ast> for Audit {
         }
     }
 
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        self.block(block, Context::default());
+    }
+
     fn visit_expr(&mut self, expr: &'ast Expr) {
         let outer = self.context;
+        // Parameters and arm patterns may shadow the enclosing bindings.
+        let scope = matches!(expr, Expr::Closure(_) | Expr::Match(_))
+            .then(|| std::mem::take(&mut self.uses));
         // Walk from the outermost setter inward. Only the receiver can
         // supply this editor, never a setter argument or a nested child.
         let options = std::mem::take(&mut self.editor);
         match expr {
+            Expr::Path(path) => {
+                if let Some(id) = path.path.get_ident() {
+                    self.uses
+                        .entry(id.to_string())
+                        .and_modify(|usage| *usage = Context::default())
+                        .or_insert(outer);
+                }
+            }
             Expr::MethodCall(call) => {
                 let id = &call.method;
                 let method = id.to_string();
@@ -134,19 +177,21 @@ impl<'ast> Visit<'ast> for Audit {
                         && let Expr::Closure(callback) = arg
                     {
                         self.context.wrapped = true;
+                        let uses = std::mem::take(&mut self.uses);
                         self.visit_expr(&callback.body);
+                        self.uses = uses;
                     } else {
                         self.context.wrapped = false;
                         self.visit_expr(arg);
                     }
                 }
             }
-            Expr::Block(b) if outer.wrapped || outer.in_field => self.wrapped_block(&b.block),
+            Expr::Block(b) if outer.wrapped || outer.in_field => self.block(&b.block, outer),
             Expr::If(branch) if outer.wrapped || outer.in_field => {
                 self.context = Context::default();
                 self.visit_expr(&branch.cond);
                 self.context = outer;
-                self.wrapped_block(&branch.then_branch);
+                self.block(&branch.then_branch, outer);
                 if let Some((_, other)) = &branch.else_branch {
                     self.visit_expr(other);
                 }
@@ -210,6 +255,9 @@ impl<'ast> Visit<'ast> for Audit {
                 self.context.wrapped = false;
                 visit_expr(self, expr);
             }
+        }
+        if let Some(uses) = scope {
+            self.uses = uses;
         }
         self.context = outer;
     }
@@ -277,6 +325,38 @@ mod tests {
         audit.visit_file(&syn::parse_file(source).unwrap());
         audit.sites.into_iter().map(|s| s.2).collect()
     }
+    #[test]
+    fn local_wrappers_follow_receivers_and_layout_children() {
+        assert_eq!(
+            statuses(
+                "fn f(){
+            let field = div().child(Input::new(i));
+            let alias = field;
+            body.child(scroll::field(alias));
+            let button = d.pressable().child(b.pressable());
+            button.a11y();
+        }"
+            ),
+            ["wrapped", "wrapped", "review"]
+        );
+    }
+
+    #[test]
+    fn ambiguous_mutable_and_shadowed_names_stay_local() {
+        assert_eq!(
+            statuses(
+                "fn f(){
+            let a = Input::new(i); use_again(a); scroll::field(a);
+            let mut b = Input::new(i); scroll::field(b);
+            let c = Input::new(i); let c = Input::new(j); scroll::field(c);
+            let d = Input::new(i); { scroll::field(d); }
+            let e = Input::new(i); run(|e| scroll::field(e));
+        }"
+            ),
+            ["review", "review", "review", "wrapped", "review", "review"]
+        );
+    }
+
     #[test]
     fn wrappers_do_not_cross_children_or_siblings() {
         assert_eq!(
