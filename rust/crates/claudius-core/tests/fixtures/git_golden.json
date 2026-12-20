@@ -3726,7 +3726,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"diff\":\"diff --git a/a.txt b/a.txt\\nindex 7898192..9ad2ebb 100644\\n--- a/a.txt\\n+++ b/a.txt\\n@@ -1 +1,2 @@\\n a\\n+a2\\ndiff --git a/am.txt b/am.txt\\nindex d5f7fc3..dba9e9f 100644\\n--- a/am.txt\\n+++ b/am.txt\\n@@ -1 +1,2 @@\\n added\\n+then modified\\ndiff --git a/cr.txt b/cr.txt\\nindex b9bca01..84aee4e 100644\\n--- a/cr.txt\\n+++ b/cr.txt\\n@@ -1 +1 @@\\n-plain\\n+plain\\rBinary files are text here\\ndiff --git a/crlf.txt b/crlf.txt\\nindex c30dea8..57213eb 100644\\n--- a/crlf.txt\\n+++ b/crlf.txt\\n@@ -1,2 +1,2 @@\\n a\\r\\n-b\\r\\n+B\\r\\ndiff --git a/keep.txt b/keep.txt\\ndeleted file mode 100644\\nindex 3581838..0000000\\n--- a/keep.txt\\n+++ /dev/null\\n@@ -1,8 +0,0 @@\\n-line of text that is long enough for copy detection to see it\\n-line of text that is long enough for copy detection to see it\\n-line of text that is long enough for copy detection to see it\\n-line of text that is long enough for copy detection to see it\\n-line of text that is long enough for copy detection to see it\\n-line of text that is long enough for copy detection to see it\\n-line of text that is long enough for copy detection to see it\\n-line of text that is long enough for copy detection to see it\\ndiff --git a/kept.txt b/kept.txt\\nnew file mode 100644\\nindex 0000000..3581838\\n--- /dev/null\\n+++ b/kept.txt\\n@@ -0,0 +1,8 @@\\n+line of text that is long enough for copy detection to see it\\n+line of text that is long enough for copy detection to see it\\n+line of text that is long enough for copy detection to see it\\n+line of text that is long enough for copy detection to see it\\n+line of text that is long enough for copy detection to see it\\n+line of text that is long enough for copy detection to see it\\n+line of text that is long enough for copy detection to see it\\n+line of text that is long enough for copy detection to see it\\ndiff --git a/latin1.txt b/latin1.txt\\nindex 8558139..a5f55ce 100644\\n--- a/latin1.txt\\n+++ b/latin1.txt\\n@@ -1 +1,2 @@\\n-cafe\\t\\n\\\\ No newline at end of file\\n+caf�\\n+na�ve\\ndiff --git a/ls.txt b/ls.txt\\nindex b9bca01..1d2de51 100644\\n--- a/ls.txt\\n+++ b/ls.txt\\n@@ -1 +1 @@\\n-plain\\n+plain Binary files are text here\\ndiff --git a/mm.txt b/mm.txt\\nindex 1191247..01e79c3 100644\\n--- a/mm.txt\\n+++ b/mm.txt\\n@@ -1,2 +1,3 @@\\n 1\\n 2\\n+3\\ndiff --git a/nonl.txt b/nonl.txt\\nindex 20cbb4d..0f92a3f 100644\\n--- a/nonl.txt\\n+++ b/nonl.txt\\n@@ -1 +1 @@\\n-no newline\\n\\\\ No newline at end of file\\n+no newline, still\\n\\\\ No newline at end of file\\ndiff --git a/typechange.txt b/typechange.txt\\ndeleted file mode 100644\\nindex 718f4d2..0000000\\n--- a/typechange.txt\\n+++ /dev/null\\n@@ -1 +0,0 @@\\n-t\\ndiff --git a/typechange.txt b/typechange.txt\\nnew file mode 120000\\nindex 0000000..8d14cbf\\n--- /dev/null\\n+++ b/typechange.txt\\n@@ -0,0 +1 @@\\n+a.txt\\n\\\\ No newline at end of file\\n\",\"binary\":true}"
+    "body": "{\"diff\":\"\",\"binary\":false}"
    }
   },
   {
@@ -3738,7 +3738,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"diff\":\"diff --git a/a.txt b/a.txt\\nindex 7898192..9ad2ebb 100644\\n--- a/a.txt\\n+++ b/a.txt\\n@@ -1 +1,2 @@\\n a\\n+a2\\n\",\"binary\":false}"
+    "body": "{\"diff\":\"\",\"binary\":false}"
    }
   },
   {
@@ -3750,7 +3750,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"diff\":\"diff --git a/am.txt b/am.txt\\nindex d5f7fc3..dba9e9f 100644\\n--- a/am.txt\\n+++ b/am.txt\\n@@ -1 +1,2 @@\\n added\\n+then modified\\ndiff --git a/bin.dat b/bin.dat\\ndeleted file mode 100644\\nindex 93f6515..0000000\\nBinary files a/bin.dat and /dev/null differ\\ndiff --git a/cr.txt b/cr.txt\\nindex b9bca01..84aee4e 100644\\n--- a/cr.txt\\n+++ b/cr.txt\\n@@ -1 +1 @@\\n-plain\\n+plain\\rBinary files are text here\\ndiff --git a/crlf.txt b/crlf.txt\\nindex c30dea8..57213eb 100644\\n--- a/crlf.txt\\n+++ b/crlf.txt\\n@@ -1,2 +1,2 @@\\n a\\r\\n-b\\r\\n+B\\r\\ndiff --git a/keep.txt b/keep.txt\\ndeleted file mode 100644\\nindex 3581838..0000000\\n--- a/keep.txt\\n+++ /dev/null\\n@@ -1,8 +0,0 @@\\n-line of text that is long enough for copy detection to see it\\n-line of text that is long enough for copy detection to see it\\n-line of text that is long enough for copy detection to see it\\n-line of text that is long enough for copy detection to see it\\n-line of text that is long enough for copy detection to see it\\n-line of text that is long enough for copy detection to see it\\n-line of text that is long enough for copy detection to see it\\n-line of text that is long enough for copy detection to see it\\ndiff --git a/kept.txt b/kept.txt\\nnew file mode 100644\\nindex 0000000..3581838\\n--- /dev/null\\n+++ b/kept.txt\\n@@ -0,0 +1,8 @@\\n+line of text that is long enough for copy detection to see it\\n+line of text that is long enough for copy detection to see it\\n+line of text that is long enough for copy detection to see it\\n+line of text that is long enough for copy detection to see it\\n+line of text that is long enough for copy detection to see it\\n+line of text that is long enough for copy detection to see it\\n+line of text that is long enough for copy detection to see it\\n+line of text that is long enough for copy detection to see it\\ndiff --git a/latin1.txt b/latin1.txt\\nindex 8558139..a5f55ce 100644\\n--- a/latin1.txt\\n+++ b/latin1.txt\\n@@ -1 +1,2 @@\\n-cafe\\t\\n\\\\ No newline at end of file\\n+caf�\\n+na�ve\\ndiff --git a/ls.txt b/ls.txt\\nindex b9bca01..1d2de51 100644\\n--- a/ls.txt\\n+++ b/ls.txt\\n@@ -1 +1 @@\\n-plain\\n+plain Binary files are text here\\ndiff --git a/mm.txt b/mm.txt\\nindex 1191247..01e79c3 100644\\n--- a/mm.txt\\n+++ b/mm.txt\\n@@ -1,2 +1,3 @@\\n 1\\n 2\\n+3\\ndiff --git a/mode.sh b/mode.sh\\nold mode 100644\\nnew mode 100755\\ndiff --git a/nonl.txt b/nonl.txt\\nindex 20cbb4d..0f92a3f 100644\\n--- a/nonl.txt\\n+++ b/nonl.txt\\n@@ -1 +1 @@\\n-no newline\\n\\\\ No newline at end of file\\n+no newline, still\\n\\\\ No newline at end of file\\ndiff --git a/typechange.txt b/typechange.txt\\ndeleted file mode 100644\\nindex 718f4d2..0000000\\n--- a/typechange.txt\\n+++ /dev/null\\n@@ -1 +0,0 @@\\n-t\\ndiff --git a/typechange.txt b/typechange.txt\\nnew file mode 120000\\nindex 0000000..8d14cbf\\n--- /dev/null\\n+++ b/typechange.txt\\n@@ -0,0 +1 @@\\n+a.txt\\n\\\\ No newline at end of file\\n\",\"binary\":true}"
+    "body": "{\"diff\":\"\",\"binary\":false}"
    }
   },
   {
@@ -3786,7 +3786,7 @@
    "got": {
     "status": 500,
     "type": "application/json",
-    "body": "{\"error\":\"git diff-files exited 128: fatal: ../../plain/f.txt: '../../plain/f.txt' is outside repository at '$ROOT/repos/basic'\",\"code\":\"git-failed\"}"
+    "body": "{\"error\":\"git diff-files exited 128: fatal: :(literal)../../plain/f.txt: '../../plain/f.txt' is outside repository at '$ROOT/repos/basic'\",\"code\":\"git-failed\"}"
    }
   },
   {
@@ -3798,7 +3798,7 @@
    "got": {
     "status": 500,
     "type": "application/json",
-    "body": "{\"error\":\"git diff exited 128: fatal: $ROOT/plain/f.txt: '$ROOT/plain/f.txt' is outside repository at '$ROOT/repos/basic'\",\"code\":\"git-failed\"}"
+    "body": "{\"error\":\"git diff exited 128: fatal: :(literal)$ROOT/plain/f.txt: '$ROOT/plain/f.txt' is outside repository at '$ROOT/repos/basic'\",\"code\":\"git-failed\"}"
    }
   },
   {
@@ -4045,7 +4045,7 @@
    "got": {
     "status": 500,
     "type": "application/json",
-    "body": "{\"error\":\"The argument 'args[5]' must be a string without null bytes. Received 'a\\\\x00b'\",\"code\":\"git-failed\"}"
+    "body": "{\"error\":\"The argument 'args[5]' must be a string without null bytes. Received ':(literal)a\\\\x00b'\",\"code\":\"git-failed\"}"
    }
   },
   {
@@ -4057,7 +4057,7 @@
    "got": {
     "status": 500,
     "type": "application/json",
-    "body": "{\"error\":\"The argument 'args[5]' must be a string without null bytes. Received \\\"it's\\\\x00\\\"\",\"code\":\"git-failed\"}"
+    "body": "{\"error\":\"The argument 'args[5]' must be a string without null bytes. Received \\\":(literal)it's\\\\x00\\\"\",\"code\":\"git-failed\"}"
    }
   },
   {
@@ -4661,9 +4661,9 @@
    "id": "wks_nope",
    "query": "",
    "got": {
-    "status": 404,
+    "status": 400,
     "type": "application/json",
-    "body": "{\"error\":\"workspace not found\"}"
+    "body": "{\"error\":\"path required\"}"
    }
   },
   {

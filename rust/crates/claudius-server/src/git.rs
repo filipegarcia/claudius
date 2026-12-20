@@ -13,7 +13,8 @@
 //! * `status`: the status, or `{isRepo: false, files: []}` outside a work
 //!   tree; git missing or failing is 500 `{error, code}`.
 //! * `diff?path&mode`: 400 without a path or with a mode other than
-//!   `worktree` / `staged` / `untracked`; `{diff, binary}`, or 500
+//!   `worktree` / `staged` / `untracked`, checked before the workspace is
+//!   looked up (CC 2.1.352's route order); `{diff, binary}`, or 500
 //!   `{error, code}` (outside a work tree too).
 //! * `show?path&ref`: 400 without a path, without a ref (`ref=` is the
 //!   index), or for a path starting with `..` or holding a NUL;
@@ -127,10 +128,6 @@ async fn status(Path(id): Path<String>) -> Response {
 }
 
 async fn diff(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
-    let ws = match workspace(&id, "diff") {
-        Ok(ws) => ws,
-        Err(r) => return *r,
-    };
     let q = query.as_deref();
     let path = search_param(q, "path").unwrap_or_default();
     let mode = search_param(q, "mode");
@@ -143,6 +140,10 @@ async fn diff(Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
             StatusCode::BAD_REQUEST,
             &format!("mode must be one of {}", modes.join(", ")),
         );
+    };
+    let ws = match workspace(&id, "diff") {
+        Ok(ws) => ws,
+        Err(r) => return *r,
     };
     match git::get_diff(&ws.root_path, &path, mode).await {
         Ok(d) => json_text(StatusCode::OK, &d.to_json()),

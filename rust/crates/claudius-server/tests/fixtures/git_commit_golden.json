@@ -1168,12 +1168,12 @@
       "add",
       "-A",
       "--",
-      "mod.txt",
-      "new.txt",
-      "del.txt",
-      "mod.txt",
-      "café.txt",
-      "space name.txt",
+      ":(literal)mod.txt",
+      ":(literal)new.txt",
+      ":(literal)del.txt",
+      ":(literal)mod.txt",
+      ":(literal)café.txt",
+      ":(literal)space name.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
@@ -1230,8 +1230,8 @@
       "restore",
       "--staged",
       "--",
-      "mod.txt",
-      "new.txt",
+      ":(literal)mod.txt",
+      ":(literal)new.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
@@ -1273,7 +1273,7 @@
    "got": {
     "status": 500,
     "type": "application/json",
-    "body": "{\"error\":\"git restore exited 1: error: pathspec 'ghost.txt' did not match any file(s) known to git\",\"code\":\"git-failed\"}",
+    "body": "{\"error\":\"git restore exited 1: error: pathspec ':(literal)ghost.txt' did not match any file(s) known to git\",\"code\":\"git-failed\"}",
     "calls": [
      [
       "git",
@@ -1288,7 +1288,7 @@
       "restore",
       "--staged",
       "--",
-      "ghost.txt",
+      ":(literal)ghost.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
@@ -1368,7 +1368,7 @@
       "add",
       "-A",
       "--",
-      "dir/new2.txt",
+      ":(literal)dir/new2.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
@@ -1453,7 +1453,7 @@
       "add",
       "-A",
       "--",
-      "mod.txt",
+      ":(literal)mod.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
@@ -1533,7 +1533,7 @@
       "reset",
       "HEAD",
       "--",
-      "staged.txt",
+      ":(literal)staged.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -1541,8 +1541,8 @@
       "$ROOT/repos/a",
       "checkout",
       "--",
-      "staged.txt",
-      "mod.txt",
+      ":(literal)staged.txt",
+      ":(literal)mod.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -1551,8 +1551,8 @@
       "clean",
       "-fd",
       "--",
-      "staged.txt",
-      "mod.txt",
+      ":(literal)staged.txt",
+      ":(literal)mod.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
@@ -1685,8 +1685,8 @@
       "reset",
       "HEAD",
       "--",
-      "added.txt",
-      "staged.txt",
+      ":(literal)added.txt",
+      ":(literal)staged.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -1694,8 +1694,8 @@
       "$ROOT/repos/a",
       "checkout",
       "--",
-      "keep.txt",
-      "staged.txt",
+      ":(literal)keep.txt",
+      ":(literal)staged.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -1704,11 +1704,11 @@
       "clean",
       "-fd",
       "--",
-      "keep.txt",
-      "added.txt",
-      "junk.txt",
-      "staged.txt",
-      "ghost.txt",
+      ":(literal)keep.txt",
+      ":(literal)added.txt",
+      ":(literal)junk.txt",
+      ":(literal)staged.txt",
+      ":(literal)ghost.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
@@ -1803,7 +1803,7 @@
       "reset",
       "HEAD",
       "--",
-      "del.txt",
+      ":(literal)del.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -1811,7 +1811,7 @@
       "$ROOT/repos/a",
       "checkout",
       "--",
-      "del.txt",
+      ":(literal)del.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -1820,7 +1820,7 @@
       "clean",
       "-fd",
       "--",
-      "del.txt",
+      ":(literal)del.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
@@ -2108,7 +2108,7 @@
       "rm",
       "-f",
       "--",
-      "mod.txt",
+      ":(literal)mod.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
@@ -2198,7 +2198,7 @@
       "add",
       "-A",
       "--",
-      "x.txt",
+      ":(literal)x.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
@@ -2278,7 +2278,7 @@
       "reset",
       "HEAD",
       "--",
-      "x.txt",
+      ":(literal)x.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -2287,8 +2287,8 @@
       "clean",
       "-fd",
       "--",
-      "x.txt",
-      "y.txt",
+      ":(literal)x.txt",
+      ":(literal)y.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
@@ -2380,7 +2380,7 @@
       "add",
       "-A",
       "--",
-      "server-cwd.txt",
+      ":(literal)server-cwd.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
@@ -2437,7 +2437,7 @@
       "restore",
       "--staged",
       "--",
-      "server-cwd.txt",
+      ":(literal)server-cwd.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ]
@@ -2775,7 +2775,7 @@
       "add",
       "-A",
       "--",
-      "new.txt",
+      ":(literal)new.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -3028,7 +3028,7 @@
       "add",
       "-A",
       "--",
-      "keep.txt",
+      ":(literal)keep.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -3137,7 +3137,7 @@
       "add",
       "-A",
       "--",
-      "keep.txt",
+      ":(literal)keep.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -3303,7 +3303,7 @@
       "add",
       "-A",
       "--",
-      "keep.txt",
+      ":(literal)keep.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -3412,7 +3412,7 @@
       "add",
       "-A",
       "--",
-      "keep.txt",
+      ":(literal)keep.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -3521,7 +3521,7 @@
       "add",
       "-A",
       "--",
-      "keep.txt",
+      ":(literal)keep.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -3622,7 +3622,7 @@
       "add",
       "-A",
       "--",
-      "root.txt",
+      ":(literal)root.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -3741,7 +3741,7 @@
       "add",
       "-A",
       "--",
-      "h.txt",
+      ":(literal)h.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -5233,7 +5233,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "clean.txt",
+      ":(literal)clean.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -5295,7 +5295,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "ghost.js",
+      ":(literal)ghost.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -5316,7 +5316,7 @@
    "got": {
     "status": 500,
     "type": "application/json",
-    "body": "{\"error\":\"git diff-index exited 128: fatal: ../outside.js: '../outside.js' is outside repository at '$ROOT/repos/m'\",\"code\":\"git-failed\"}",
+    "body": "{\"error\":\"git diff-index exited 128: fatal: :(literal)../outside.js: '../outside.js' is outside repository at '$ROOT/repos/m'\",\"code\":\"git-failed\"}",
     "calls": [
      [
       "git",
@@ -5357,7 +5357,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "../outside.js",
+      ":(literal)../outside.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -5378,7 +5378,7 @@
    "got": {
     "status": 500,
     "type": "application/json",
-    "body": "{\"error\":\"The argument 'args[6]' must be a string without null bytes. Received 'a\\\\x00b'\",\"code\":\"git-failed\"}",
+    "body": "{\"error\":\"The argument 'args[6]' must be a string without null bytes. Received ':(literal)a\\\\x00b'\",\"code\":\"git-failed\"}",
     "calls": [
      [
       "git",
@@ -5469,7 +5469,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "--output=x",
+      ":(literal)--output=x",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -5544,7 +5544,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "z.txt",
+      ":(literal)z.txt",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -5606,7 +5606,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -5720,7 +5720,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "bin.dat",
+      ":(literal)bin.dat",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [
@@ -5839,7 +5839,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -5946,7 +5946,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -6053,7 +6053,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -6160,7 +6160,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -6267,7 +6267,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -6374,7 +6374,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -6481,7 +6481,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -6588,7 +6588,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -6695,7 +6695,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -6802,7 +6802,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -6909,7 +6909,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -7016,7 +7016,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -7123,7 +7123,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -7230,7 +7230,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -7337,7 +7337,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ]
     ],
@@ -7565,7 +7565,7 @@
       "--no-textconv",
       "HEAD",
       "--",
-      "app.js",
+      ":(literal)app.js",
       "env GIT_OPTIONAL_LOCKS=0"
      ],
      [

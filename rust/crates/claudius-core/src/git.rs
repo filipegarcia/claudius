@@ -9,8 +9,11 @@
 //! * the child inherits the server's environment plus `GIT_OPTIONAL_LOCKS=0`
 //!   ([`GIT_ENV`], CC 2.1.314: `git status` no longer refreshes the index
 //!   under `index.lock` while the agent runs its own `git add`; commands that
-//!   must lock still do). Nothing else changes (no `LANG` / `LC_ALL` or pager
-//!   switches; stdout is a pipe, so git never pages). The `execFileP` probes
+//!   must lock still do), less the pathspec switches ([`GIT_ENV_REMOVED`],
+//!   CC 2.1.337: every path is passed as [`literal_pathspec`], which an
+//!   inherited `GIT_LITERAL_PATHSPECS=1` would read as part of the name).
+//!   Nothing else changes (no `LANG` / `LC_ALL` or pager switches; stdout is
+//!   a pipe, so git never pages). The `execFileP` probes
 //!   (`--version`, `rev-parse --show-toplevel`, `config --get
 //!   remote.origin.url`, `show-ref`) don't set it, as in TS. The child gets
 //!   a stdin pipe that stays open until it exits, unless `input` is written
@@ -37,7 +40,8 @@
 //! commit-message and branch-against-worktree diffs are `diff-index -p`.
 //!
 //! User input never reaches git as an option: `diff` passes the path after
-//! `--`. `show` has no `--` in TS (`git show <ref>:<path>`), so a ref that
+//! `--`. Every path after `--` is `:(literal)<path>` ([`literal_pathspec`],
+//! CC 2.1.337), so `a[1].txt` names only that file and not `a1.txt` too. `show` has no `--` in TS (`git show <ref>:<path>`), so a ref that
 //! starts with `-` would be parsed as an option (`--output=<file>` writes a
 //! file); here it is refused with the message git gives an unknown option.
 //! The other branch commands take no `--` (in TS or here): every name and
@@ -73,6 +77,28 @@ const READ_CHUNK: usize = 64 * 1024;
 /// and `diffNoIndex` (CC 2.1.314): no optional index refresh under
 /// `index.lock`.
 pub const GIT_ENV: &[(&str, &str)] = &[("GIT_OPTIONAL_LOCKS", "0")];
+/// What `gitEnv()` deletes from the server's environment for the same runs
+/// (CC 2.1.337): the switches that change how git parses a pathspec. Every
+/// path is passed as [`literal_pathspec`], which `GIT_LITERAL_PATHSPECS=1`
+/// would read as part of the name. Nothing is added that hooks would
+/// inherit.
+pub const GIT_ENV_REMOVED: &[&str] = &[
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+];
+
+/// `literalPathspec(path)` (CC 2.1.337): `:(literal)<path>`. git reads a
+/// plain pathspec after `--` as a glob, so `a[1].txt` also matched `a1.txt`
+/// and `b*.txt` matched `bb.txt`: the diff showed other files' hunks, and
+/// stage / discard / delete acted on them too (`clean -fd -- a[1].txt`
+/// deleted an untracked `a1.txt`). Per path rather than
+/// `GIT_LITERAL_PATHSPECS=1`, which git hands down to hooks. Not for `diff
+/// --no-index` (file paths, not pathspecs) or `show <rev>:<path>`.
+pub fn literal_pathspec(path: &str) -> String {
+    format!(":(literal){path}")
+}
 
 /// `GitError.code`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -364,22 +390,31 @@ async fn run(
     timeout: Duration,
     max_buffer: usize,
 ) -> Result<Run, String> {
-    run_env(program, args, cwd, input, timeout, max_buffer, &[]).await
-}
-
-/// [`run`] with `env: {...process.env, ...env}`.
-async fn run_env(
-    program: &str,
-    args: &[&str],
-    cwd: Option<&Path>,
-    input: Option<&str>,
-    timeout: Duration,
-    max_buffer: usize,
-    env: &[(&str, &str)],
-) -> Result<Run, String> {
-    spawn_run_env(program, args, cwd, input, timeout, max_buffer, env)
+    spawn_run_with(program, args, cwd, input, timeout, max_buffer, &[], &[])
         .await
         .map_err(|e| e.message)
+}
+
+/// [`run`] under `gitEnv()`: `{...process.env, ...GIT_ENV}` without
+/// [`GIT_ENV_REMOVED`].
+async fn run_git_env(
+    args: &[&str],
+    cwd: &Path,
+    input: Option<&str>,
+    timeout: Duration,
+) -> Result<Run, String> {
+    spawn_run_with(
+        "git",
+        args,
+        Some(cwd),
+        input,
+        timeout,
+        MAX_BUFFER,
+        GIT_ENV,
+        GIT_ENV_REMOVED,
+    )
+    .await
+    .map_err(|e| e.message)
 }
 
 /// [`run`], with the thrown error's `code` too.
@@ -404,14 +439,31 @@ pub(crate) async fn spawn_run_env(
     max_buffer: usize,
     env: &[(&str, &str)],
 ) -> Result<Run, SpawnError> {
+    spawn_run_with(program, args, cwd, input, timeout, max_buffer, env, &[]).await
+}
+
+/// [`spawn_run_env`], with `removed` deleted from the environment too.
+#[allow(clippy::too_many_arguments)]
+async fn spawn_run_with(
+    program: &str,
+    args: &[&str],
+    cwd: Option<&Path>,
+    input: Option<&str>,
+    timeout: Duration,
+    max_buffer: usize,
+    env: &[(&str, &str)],
+    removed: &[&str],
+) -> Result<Run, SpawnError> {
     validate_spawn(args, cwd).map_err(|message| SpawnError {
         message,
         code: Some("ERR_INVALID_ARG_VALUE".into()),
     })?;
     let mut cmd = tokio::process::Command::new(program);
-    cmd.args(args)
-        .envs(env.iter().copied())
-        .stdin(Stdio::piped())
+    cmd.args(args).envs(env.iter().copied());
+    for name in removed {
+        cmd.env_remove(name);
+    }
+    cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // Node passes an empty cwd as none: the child runs in the server's.
@@ -521,21 +573,14 @@ fn terminate(child: &mut tokio::process::Child, _pid: Option<u32>) {
     let _ = child.start_kill();
 }
 
-/// TS `git(args, cwd, opts)`: under [`GIT_ENV`]; resolves on exit 0;
-/// otherwise a [`GitFailure`] carrying both streams.
+/// TS `git(args, cwd, opts)`: under [`GIT_ENV`] without
+/// [`GIT_ENV_REMOVED`]; resolves on exit 0; otherwise a [`GitFailure`]
+/// carrying both streams.
 pub async fn git(args: &[&str], cwd: &Path, opts: GitOpts<'_>) -> Result<GitOutput, ExecError> {
     let timeout = Duration::from_millis(opts.timeout_ms.unwrap_or(TIMEOUT_MS));
-    let run = run_env(
-        "git",
-        args,
-        Some(cwd),
-        opts.input,
-        timeout,
-        MAX_BUFFER,
-        GIT_ENV,
-    )
-    .await
-    .map_err(ExecError::Thrown)?;
+    let run = run_git_env(args, cwd, opts.input, timeout)
+        .await
+        .map_err(ExecError::Thrown)?;
     failure_of(args, run)
 }
 
@@ -922,6 +967,7 @@ pub async fn get_diff(cwd: &str, path: &str, mode: DiffMode) -> Result<Diff, Git
     if mode == DiffMode::Untracked {
         return diff_no_index(&root, path).await.map_err(GitError::failed);
     }
+    let path = literal_pathspec(path);
     let args: &[&str] = if mode == DiffMode::Staged {
         &[
             "diff",
@@ -929,7 +975,7 @@ pub async fn get_diff(cwd: &str, path: &str, mode: DiffMode) -> Result<Diff, Git
             "--no-color",
             "--no-textconv",
             "--",
-            path,
+            &path,
         ]
     } else {
         &[
@@ -938,7 +984,7 @@ pub async fn get_diff(cwd: &str, path: &str, mode: DiffMode) -> Result<Diff, Git
             "--no-color",
             "--no-textconv",
             "--",
-            path,
+            &path,
         ]
     };
     match git(args, Path::new(&root), GitOpts::default()).await {
@@ -947,7 +993,7 @@ pub async fn get_diff(cwd: &str, path: &str, mode: DiffMode) -> Result<Diff, Git
     }
 }
 
-/// `diffNoIndex`: under [`GIT_ENV`] too. Exit 1 ("they differ", and also
+/// `diffNoIndex`: under `gitEnv()` too ([`GIT_ENV`], [`GIT_ENV_REMOVED`]). Exit 1 ("they differ", and also
 /// "could not access") is a success like 0; any other exit rejects with
 /// stderr, or `git diff --no-index exited <code>` (`null` when a signal
 /// killed it).
@@ -961,14 +1007,11 @@ pub async fn diff_no_index(root: &str, path: &str) -> Result<Diff, String> {
         "/dev/null",
         path,
     ];
-    let run = run_env(
-        "git",
+    let run = run_git_env(
         &args,
-        Some(Path::new(root)),
+        Path::new(root),
         None,
         Duration::from_millis(TIMEOUT_MS),
-        MAX_BUFFER,
-        GIT_ENV,
     )
     .await?;
     match run.exit {
@@ -1732,12 +1775,16 @@ async fn collect_failure(args: &[&str], root: &str, errors: &mut Vec<String>) {
     }
 }
 
-/// `["<verb>", ..., "--", ...paths]`.
-fn with_paths<'a>(head: &[&'a str], paths: &[&'a str]) -> Vec<&'a str> {
-    let mut args = head.to_vec();
-    args.push("--");
-    args.extend_from_slice(paths);
-    args
+/// `["<verb>", ..., "--", ...paths.map(literalPathspec)]`.
+fn with_paths(head: &[&str], paths: &[&str]) -> Vec<String> {
+    let head = head.iter().chain(&["--"]).map(|s| s.to_string());
+    head.chain(paths.iter().map(|p| literal_pathspec(p)))
+        .collect()
+}
+
+/// `args` as the `&[&str]` [`git`] takes.
+fn strs(args: &[String]) -> Vec<&str> {
+    args.iter().map(String::as_str).collect()
 }
 
 /// `stagePaths(cwd, paths, op)`: no paths is done before anything runs.
@@ -1774,7 +1821,7 @@ pub async fn stage_paths(cwd: &str, paths: &[String], op: StageOp) -> Result<(),
                 return Ok(());
             }
             git(
-                &with_paths(&["add", "-A"], &to_stage),
+                &strs(&with_paths(&["add", "-A"], &to_stage)),
                 Path::new(&root),
                 GitOpts::default(),
             )
@@ -1783,7 +1830,7 @@ pub async fn stage_paths(cwd: &str, paths: &[String], op: StageOp) -> Result<(),
         }
         StageOp::Unstage => {
             git(
-                &with_paths(&["restore", "--staged"], &all),
+                &strs(&with_paths(&["restore", "--staged"], &all)),
                 Path::new(&root),
                 GitOpts::default(),
             )
@@ -1806,16 +1853,18 @@ pub async fn stage_paths(cwd: &str, paths: &[String], op: StageOp) -> Result<(),
             let mut errors = vec![];
             if !to_unstage.is_empty() {
                 collect_failure(
-                    &with_paths(&["reset", "HEAD"], &to_unstage),
+                    &strs(&with_paths(&["reset", "HEAD"], &to_unstage)),
                     &root,
                     &mut errors,
                 )
                 .await;
             }
             if !in_head.is_empty() {
-                collect_failure(&with_paths(&["checkout"], &in_head), &root, &mut errors).await;
+                let args = with_paths(&["checkout"], &in_head);
+                collect_failure(&strs(&args), &root, &mut errors).await;
             }
-            collect_failure(&with_paths(&["clean", "-fd"], &all), &root, &mut errors).await;
+            let args = with_paths(&["clean", "-fd"], &all);
+            collect_failure(&strs(&args), &root, &mut errors).await;
             if !errors.is_empty() {
                 return Err(GitError::failed(errors.join("; ")));
             }
@@ -1834,7 +1883,8 @@ pub async fn stage_paths(cwd: &str, paths: &[String], op: StageOp) -> Result<(),
             }
             let mut errors = vec![];
             if !tracked.is_empty() {
-                collect_failure(&with_paths(&["rm", "-f"], &tracked), &root, &mut errors).await;
+                let args = with_paths(&["rm", "-f"], &tracked);
+                collect_failure(&strs(&args), &root, &mut errors).await;
             }
             for p in untracked {
                 // `unlink(join(root, p))`: `p` is a path git listed, relative
@@ -1891,7 +1941,7 @@ pub async fn get_diff_for_commit(cwd: &str, paths: &[String]) -> Result<String, 
             &["diff-index", "-p", "--no-color", "--no-textconv", "HEAD"],
             &tracked,
         );
-        let out = git(&args, Path::new(&root), GitOpts::default())
+        let out = git(&strs(&args), Path::new(&root), GitOpts::default())
             .await
             .map_err(|e| GitError::failed(e.message()))?;
         if !out.stdout.is_empty() {
