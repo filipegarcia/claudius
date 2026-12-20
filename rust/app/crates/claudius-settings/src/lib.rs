@@ -13,6 +13,7 @@ pub mod advisor;
 pub mod auto_compact;
 pub mod auto_memory;
 pub mod catalog;
+pub mod chat;
 pub mod data;
 pub mod fixture;
 pub mod header;

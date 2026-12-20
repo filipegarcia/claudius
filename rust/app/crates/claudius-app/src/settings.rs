@@ -24,7 +24,7 @@ use claudius_settings::catalog;
 use claudius_settings::other::NewKeyType;
 use claudius_settings::save::{Baselines, SavePlan};
 use claudius_settings::search::{MemoryRows, ModelUiRows, Visibility};
-use claudius_settings::{Scope, SettingsData, auto_memory, model_picker, override_note};
+use claudius_settings::{Scope, SettingsData, auto_memory, chat, model_picker, override_note};
 use gpui_kit::base::TestTextExt as _;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -2895,10 +2895,10 @@ impl SettingsScreen {
             .child(section_title("Chat", None, c))
             .child(flag_row(
                 scope,
-                "promptSuggestionEnabled",
-                "promptSuggestionEnabled",
-                "Show AI-predicted follow-up prompts as clickable chips under the composer after each turn. On by default. After 8 turns in a row with no action by you (such as turns for finished background tasks), suggestions thin out; set CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true to get one after every turn.",
-                default_on("promptSuggestionEnabled"),
+                chat::PROMPT_SUGGESTION_KEY,
+                chat::PROMPT_SUGGESTION_LABEL,
+                chat::PROMPT_SUGGESTION_DESCRIPTION,
+                chat::is_prompt_suggestion_enabled(draft),
                 c,
                 cx,
             ))
