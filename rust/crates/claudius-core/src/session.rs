@@ -2884,10 +2884,12 @@ impl Session {
                 .await;
         }
         // `{...current, outputStyle: name}`: an existing key keeps its place.
-        let mut current =
-            settings::read_settings(Scope::Local, &self.cwd).map_err(|e| e.to_string())?;
-        current.insert("outputStyle".into(), json!(name));
-        settings::write_settings(Scope::Local, &self.cwd, &current).map_err(|e| e.to_string())?;
+        settings::with_settings_lock(Scope::Local, &self.cwd, || {
+            let mut current =
+                settings::read_settings(Scope::Local, &self.cwd).map_err(|e| e.to_string())?;
+            current.insert("outputStyle".into(), json!(name));
+            settings::write_settings(Scope::Local, &self.cwd, &current).map_err(|e| e.to_string())
+        })?;
         Ok(name.to_owned())
     }
 

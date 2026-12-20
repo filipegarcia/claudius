@@ -35,10 +35,12 @@
 //! `tests/workspace_relocate_golden.rs` and, through the route,
 //! `claudius-server/tests/workspace_relocate.rs`.
 
-use std::io::{self, Write};
+use std::collections::{HashMap, HashSet};
+use std::io::{self, BufRead, BufReader, Write};
+use std::sync::atomic::{AtomicU8, Ordering};
 
-use rusqlite::Connection;
 use rusqlite::types::ValueRef;
+use rusqlite::{Connection, params_from_iter};
 use serde_json::{Map, Value, json};
 
 use crate::asset_list::Cell;
@@ -51,11 +53,17 @@ use crate::{js_num, js_string, node_path, paths};
 
 const DB_FILE: &str = ".claudius.db";
 
+/// The SDK reads the `relocated` stamp from this much of the transcript tail.
+const TAIL_BYTES: u64 = 64 * 1024;
+
 /// What a relocation did (`RelocateResult`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RelocateResult {
     /// Transcripts moved into the new folder (and stamped).
     pub moved: u64,
+    /// CC 2.1.352 parity — transcripts in the old project dir that belong to a
+    /// similar-path sibling project (`my_app` when moving `my-app`), left there.
+    pub skipped: u64,
     /// `(sessionId, error)` per transcript that didn't make it.
     pub failed: Vec<(String, String)>,
     /// Moving the assets or merging the database failed.
@@ -63,10 +71,11 @@ pub struct RelocateResult {
 }
 
 impl RelocateResult {
-    /// The TS object, in its key order: `{moved, failed, dataError?}`.
+    /// The TS object, in its key order: `{moved, skipped, failed, dataError?}`.
     pub fn to_json(&self) -> Map<String, Value> {
         let mut m = Map::new();
         m.insert("moved".into(), json!(self.moved));
+        m.insert("skipped".into(), json!(self.skipped));
         m.insert(
             "failed".into(),
             Value::Array(
@@ -161,11 +170,265 @@ fn is_enoent(e: &io::Error) -> bool {
     node_fs::code(e).as_deref() == Some("ENOENT")
 }
 
+/// Platform override for case-insensitive path matching in tests
+/// (`__setRelocatePlatformForTest`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelocatePlatform {
+    Darwin,
+    Win32,
+    Linux,
+}
+
+static PLATFORM_OVERRIDE: AtomicU8 = AtomicU8::new(0);
+
+/// Override the platform used to decide case-insensitive path ownership
+/// (`None` restores the native platform).
+pub fn set_relocate_platform_for_test(platform: Option<RelocatePlatform>) {
+    let v = match platform {
+        None => 0,
+        Some(RelocatePlatform::Darwin) => 1,
+        Some(RelocatePlatform::Win32) => 2,
+        Some(RelocatePlatform::Linux) => 3,
+    };
+    PLATFORM_OVERRIDE.store(v, Ordering::Relaxed);
+}
+
+fn case_insensitive_paths() -> bool {
+    match PLATFORM_OVERRIDE.load(Ordering::Relaxed) {
+        1 | 2 => true,
+        3 => false,
+        _ => cfg!(any(target_os = "macos", target_os = "windows")),
+    }
+}
+
+fn canonical_path(p: &str) -> String {
+    let abs = node_path::resolve(&[p]);
+    std::fs::canonicalize(js_string::lossy(&abs).as_ref())
+        .ok()
+        .and_then(|c| c.to_str().map(str::to_owned))
+        .unwrap_or(abs)
+}
+
+/// Whether two recorded roots name the same folder. Resolved through symlinks
+/// when they exist; on macOS / Windows a case-only difference is the same
+/// folder (as the SDK matches transcripts case-insensitively there too).
+fn same_root(a: &str, b: &str) -> bool {
+    if node_path::resolve(&[a]) == node_path::resolve(&[b]) {
+        return true;
+    }
+    let ca = canonical_path(a);
+    let cb = canonical_path(b);
+    if ca == cb {
+        return true;
+    }
+    case_insensitive_paths() && ca.to_lowercase() == cb.to_lowercase()
+}
+
+/// CC 2.1.352 parity — the root a transcript belongs to, as the SDK sees it:
+/// the last `{"type":"relocated"}` stamp in the tail wins, otherwise the first
+/// line that records a `cwd`. `None` when nothing is recorded.
+fn recorded_transcript_cwd(file: &str) -> Result<Option<String>, Thrown> {
+    let base = projects_base();
+    if !file.starts_with(&format!("{base}/")) {
+        return Err(Thrown::PathInjection("transcript escapes base".into()));
+    }
+    if let Some(stamped) = tail_relocated_cwd(file)? {
+        return Ok(Some(stamped));
+    }
+    head_cwd(file)
+}
+
+fn tail_relocated_cwd(file: &str) -> Result<Option<String>, Thrown> {
+    let base = projects_base();
+    if !file.starts_with(&format!("{base}/")) {
+        return Err(Thrown::PathInjection("transcript escapes base".into()));
+    }
+    let fh = std::fs::File::open(file).map_err(|e| FsError::new(&e, "open", Some(file), None))?;
+    let size = fh
+        .metadata()
+        .map_err(|e| FsError::new(&e, "fstat", None, None))?
+        .len();
+    let offset = size.saturating_sub(TAIL_BYTES);
+    let want = (size - offset) as usize;
+    let mut buf = vec![0u8; want];
+    let mut read_total = 0;
+    while read_total < want {
+        let n = read_at(&fh, &mut buf[read_total..], offset + read_total as u64)
+            .map_err(|e| FsError::new(&e, "read", None, None))?;
+        if n == 0 {
+            break;
+        }
+        read_total += n;
+    }
+    buf.truncate(read_total);
+    // Mid-file start: drop the partial first line (also avoids decoding a
+    // split multibyte character).
+    let slice = if offset > 0 {
+        match buf.iter().position(|&b| b == b'\n') {
+            Some(nl) => &buf[nl + 1..],
+            None => &[][..],
+        }
+    } else {
+        &buf[..]
+    };
+    let text = String::from_utf8_lossy(slice);
+    for line in text.split('\n').rev() {
+        if !line.contains("\"relocated\"") {
+            continue;
+        }
+        if let Ok(Value::Object(e)) = js_string::parse(line)
+            && e.get("type").and_then(Value::as_str) == Some("relocated")
+            && let Some(cwd) = e.get("relocatedCwd").and_then(Value::as_str)
+        {
+            return Ok(Some(cwd.to_owned()));
+        }
+    }
+    Ok(None)
+}
+
+fn head_cwd(file: &str) -> Result<Option<String>, Thrown> {
+    let base = projects_base();
+    if !file.starts_with(&format!("{base}/")) {
+        return Err(Thrown::PathInjection("transcript escapes base".into()));
+    }
+    let fh = std::fs::File::open(file).map_err(|e| FsError::new(&e, "open", Some(file), None))?;
+    let mut reader = BufReader::new(fh);
+    let mut raw = Vec::new();
+    loop {
+        raw.clear();
+        let n = reader
+            .read_until(b'\n', &mut raw)
+            .map_err(|e| FsError::new(&e, "read", None, None))?;
+        if n == 0 {
+            break;
+        }
+        while matches!(raw.last(), Some(b'\n' | b'\r')) {
+            raw.pop();
+        }
+        let line = String::from_utf8_lossy(&raw);
+        if !line.contains("\"cwd\"") {
+            continue;
+        }
+        if let Ok(Value::Object(e)) = js_string::parse(&line)
+            && let Some(cwd) = e.get("cwd").and_then(Value::as_str)
+        {
+            return Ok(Some(cwd.to_owned()));
+        }
+    }
+    Ok(None)
+}
+
+/// CC 2.1.352 parity — whether the transcript at `file` belongs to `root`
+/// rather than to another project whose path encodes to the same dir. When
+/// the transcript records no cwd, `fallback_cwd` (the session's `sessions.cwd`
+/// row, if any) decides; with neither it counts as ours (the pre-fix
+/// behaviour).
+fn transcript_belongs_to(
+    file: &str,
+    root: &str,
+    fallback_cwd: Option<&str>,
+) -> Result<bool, Thrown> {
+    let cwd = recorded_transcript_cwd(file)?.or_else(|| fallback_cwd.map(str::to_owned));
+    Ok(match cwd {
+        None => true,
+        Some(c) => same_root(&c, root),
+    })
+}
+
+/// `sessions.id → cwd` from a workspace DB (empty for a pre-v2 DB).
+fn session_cwds(conn: &Connection) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let Ok(mut st) = conn.prepare("SELECT id, cwd FROM sessions") else {
+        return out;
+    };
+    let Ok(mut rows) = st.query([]) else {
+        return out;
+    };
+    while let Ok(Some(r)) = rows.next() {
+        if let (Ok(ValueRef::Text(id)), Ok(ValueRef::Text(cwd))) = (r.get_ref(0), r.get_ref(1)) {
+            out.insert(
+                String::from_utf8_lossy(id).into_owned(),
+                String::from_utf8_lossy(cwd).into_owned(),
+            );
+        }
+    }
+    out
+}
+
+/// CC 2.1.352 parity — classify every distinct `cwd` recorded in the DB
+/// against `root`:
+///   - `aliases`: other spellings of `root` itself (a case-only difference on
+///     macOS / Windows, a symlink) — their rows are ours
+///   - `similar`: a sibling root that encodes to the same project dir but is
+///     a different folder (`my_app` next to `my-app`). Catches siblings that
+///     only have DB state (a DB-only session, a commit draft) and no
+///     transcript on disk.
+fn classify_db_cwds(conn: &Connection, root: &str) -> rusqlite::Result<(Vec<String>, bool)> {
+    let encoded = paths::encode_project_dir(root);
+    let ci = case_insensitive_paths();
+    let encoded_lower = ci.then(|| encoded.to_lowercase());
+    let same_encoding = |cwd: &str| {
+        let e = paths::encode_project_dir(cwd);
+        match &encoded_lower {
+            Some(el) => e.to_lowercase() == *el,
+            None => e == encoded,
+        }
+    };
+    let tables: Vec<String> = conn
+        .prepare(
+            "SELECT name FROM sqlite_master
+             WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+        )?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut cwds = Vec::new();
+    let mut seen = HashSet::new();
+    let root_param = JsText::new(root);
+    for name in tables {
+        let has_cwd = conn
+            .prepare("SELECT 1 FROM pragma_table_info(?, 'main') WHERE name = 'cwd'")?
+            .exists([&name])?;
+        if !has_cwd {
+            continue;
+        }
+        let t = quote_ident(&name);
+        let mut st = conn.prepare(&format!(
+            "SELECT DISTINCT cwd FROM {t} WHERE cwd IS NOT NULL AND cwd <> ?"
+        ))?;
+        let mut rows = st.query([&root_param])?;
+        while let Some(r) = rows.next()? {
+            if let ValueRef::Text(b) = r.get_ref(0)? {
+                let s = String::from_utf8_lossy(b).into_owned();
+                if seen.insert(s.clone()) {
+                    cwds.push(s);
+                }
+            }
+        }
+    }
+    let mut aliases = Vec::new();
+    let mut similar = false;
+    for cwd in cwds {
+        if !same_encoding(&cwd) {
+            continue;
+        }
+        if same_root(&cwd, root) {
+            aliases.push(cwd);
+        } else {
+            similar = true;
+        }
+    }
+    Ok((aliases, similar))
+}
+
 /// `listWorkspaceSessionIds(root, opts)`: every transcript id in the root's
 /// folder, then the `sessions` rows recorded for the root (read-only; a
 /// database that can't be opened, has no such table or no `title` column
 /// adds nothing). A missing folder is empty; any other `readdir` failure
 /// throws.
+///
+/// CC 2.1.352 parity — transcripts belonging to a similar-path sibling
+/// project (`my_app` when counting `my-app`) are skipped; unreadable ones
+/// count as ours.
 ///
 /// With `is_live` (CC 2.1.309, the move-sessions preview) a row is counted
 /// only when history shows it
@@ -179,8 +442,9 @@ pub fn list_workspace_session_ids(
     is_live: Option<&dyn Fn(&str) -> bool>,
 ) -> Result<Vec<SessionKey>, Thrown> {
     let base = projects_base();
+    let inside = format!("{base}/");
     let dir = node_path::resolve(&[&base, &paths::encode_project_dir(root)]);
-    if !dir.starts_with(&format!("{base}/")) {
+    if !dir.starts_with(&inside) {
         return Err(Thrown::PathInjection("project dir escapes base".into()));
     }
     let names = match node_fs::readdir(&dir) {
@@ -188,18 +452,42 @@ pub fn list_workspace_session_ids(
         Err(e) if is_enoent(&e) => return Ok(vec![]),
         Err(e) => return Err(FsError::new(&e, "scandir", Some(&dir), None).into()),
     };
+    let db = if names.iter().any(|n| n == DB_FILE) {
+        db::open_db(root, Mode::ReadOnly).ok()
+    } else {
+        None
+    };
+    let db_cwds = db
+        .as_ref()
+        .and_then(|d| d.with(|conn| Ok(session_cwds(conn))).ok())
+        .unwrap_or_default();
     let mut ids = Vec::new();
     for name in &names {
-        if let Some(id) = session_id_of(name) {
-            add(&mut ids, SessionKey::Str(id.to_owned()));
+        let Some(id) = session_id_of(name) else {
+            continue;
+        };
+        let file = node_path::resolve(&[&dir, name]);
+        if !file.starts_with(&inside) {
+            continue;
         }
+        let belongs =
+            transcript_belongs_to(&file, root, db_cwds.get(id).map(String::as_str)).unwrap_or(true);
+        if !belongs {
+            continue;
+        }
+        add(&mut ids, SessionKey::Str(id.to_owned()));
     }
-    if names.iter().any(|n| n == DB_FILE)
-        && let Ok(db) = db::open_db(root, Mode::ReadOnly)
-    {
+    if let Some(db) = db {
         let rows = db.with(|conn| {
-            let mut st = conn.prepare("SELECT id, title FROM sessions WHERE cwd = ?")?;
-            let mut rows = st.query([JsText::new(root)])?;
+            let (aliases, _) = classify_db_cwds(conn, root)?;
+            let mut owned = Vec::with_capacity(1 + aliases.len());
+            owned.push(root.to_owned());
+            owned.extend(aliases);
+            let placeholders = vec!["?"; owned.len()].join(", ");
+            let mut st = conn.prepare(&format!(
+                "SELECT id, title FROM sessions WHERE cwd IN ({placeholders})"
+            ))?;
+            let mut rows = st.query(params_from_iter(owned.iter().map(JsText::new)))?;
             let mut out = Vec::new();
             while let Some(r) = rows.next()? {
                 out.push((SessionKey::of(r.get_ref(0)?), Cell::read(r.get_ref(1)?)));
@@ -263,15 +551,62 @@ pub fn relocate_workspace_sessions(
         node_fs::mkdir_recursive(&to_dir, 0o777)?;
     }
 
+    // CC 2.1.352 parity — read the source DB up front: `sessions.cwd` is the
+    // fallback owner for a transcript that records no cwd, and rows recorded
+    // for a similar-path sibling make the DB (and assets) shared. A DB we
+    // can't read here surfaces as a dataError from the merge below.
+    let mut db_cwds = HashMap::new();
+    let mut db_aliases = Vec::new();
+    let mut similar_rows = false;
+    if names.iter().any(|n| n == DB_FILE) {
+        db::close_db(from_root);
+        if let Ok(src_db) = db::open_db(from_root, Mode::ReadWrite) {
+            let _ = src_db.with(|conn| {
+                db_cwds = session_cwds(conn);
+                if let Ok((aliases, similar)) = classify_db_cwds(conn, from_root) {
+                    db_aliases = aliases;
+                    similar_rows = similar;
+                }
+                Ok(())
+            });
+        }
+        db::close_db(from_root);
+    }
+
+    // CC 2.1.352 parity — transcripts of a similar-path sibling project that
+    // share this encoded dir (`my_app` when moving `my-app`) are left alone:
+    // not moved, not stamped, and they keep the shared DB/assets in place.
+    let mut owned = Vec::new();
     for name in &names {
         let Some(session_id) = session_id_of(name) else {
             continue;
         };
         let src = node_path::resolve(&[&from_dir, name]);
         let dst = node_path::resolve(&[&to_dir, name]);
-        if !dst.starts_with(&inside) {
+        if !src.starts_with(&inside) || !dst.starts_with(&inside) {
             continue;
         }
+        // Unreadable → treat as ours (the pre-fix behaviour).
+        let belongs =
+            transcript_belongs_to(&src, from_root, db_cwds.get(session_id).map(String::as_str))
+                .unwrap_or(true);
+        if !belongs {
+            result.skipped += 1;
+            continue;
+        }
+        owned.push((session_id, src, dst));
+    }
+    let shared = result.skipped > 0 || similar_rows;
+
+    let mut moved_ids = Vec::new();
+    let mut excluded_ids = Vec::new();
+    for (session_id, src, dst) in owned {
+        if !src.starts_with(&inside) || !dst.starts_with(&inside) {
+            continue;
+        }
+        // Whether the transcript now lives in the new folder — its DB rows
+        // follow it there even if stamping then fails.
+        let mut landed = same_dir;
         let moved = (|| -> Result<(), Thrown> {
             if !same_dir {
                 if path_exists(&dst)? {
@@ -282,6 +617,7 @@ pub fn relocate_workspace_sessions(
                     }));
                 }
                 node_fs::rename(&src, &dst)?;
+                landed = true;
                 let src_sidecar = node_path::resolve(&[&from_dir, session_id]);
                 if path_exists(&src_sidecar)? {
                     move_dir_merging(&src_sidecar, &node_path::resolve(&[&to_dir, session_id]))?;
@@ -295,13 +631,23 @@ pub fn relocate_workspace_sessions(
                 .failed
                 .push((session_id.to_owned(), e.message().to_owned())),
         }
+        if landed {
+            moved_ids.push(session_id.to_owned());
+        } else {
+            excluded_ids.push(session_id.to_owned());
+        }
     }
 
     if !same_dir && names.iter().any(|n| n == "assets") {
-        let moved = move_dir_merging(
-            &node_path::resolve(&[&from_dir, "assets"]),
-            &node_path::resolve(&[&to_dir, "assets"]),
-        );
+        let src_assets = node_path::resolve(&[&from_dir, "assets"]);
+        let dst_assets = node_path::resolve(&[&to_dir, "assets"]);
+        let moved = if shared {
+            // CC 2.1.352 parity — the sibling's sessions may reference the same
+            // content-addressed files; copy rather than move when they share.
+            copy_dir_merging(&src_assets, &dst_assets)
+        } else {
+            move_dir_merging(&src_assets, &dst_assets)
+        };
         if let Err(e) = moved {
             // The sessions are fine; their images stay behind.
             result.data_error = Some(format!("assets: {}", e.message()));
@@ -312,10 +658,17 @@ pub fn relocate_workspace_sessions(
         let merged = if same_dir {
             rekey_in_place(from_root, to_root)
         } else {
+            // CC 2.1.352 parity — a DB shared with a sibling is copied row by
+            // row (only fromRoot's rows) and never unlinked.
             merge_db(
                 from_root,
                 to_root,
                 &node_path::resolve(&[&from_dir, DB_FILE]),
+                shared.then_some(SharedMerge {
+                    moved_ids,
+                    excluded_ids,
+                    aliases: db_aliases,
+                }),
             )
         };
         if let Err(msg) = merged {
@@ -328,7 +681,8 @@ pub fn relocate_workspace_sessions(
 
     // Tidy up an emptied folder; anything left in it (memory, failed
     // transcripts) keeps it, since `rmdir` refuses a non-empty one.
-    if !same_dir {
+    // CC 2.1.352 parity — and never when a sibling's transcripts remain.
+    if !same_dir && !shared {
         let _ = std::fs::remove_dir(&from_dir);
     }
     Ok(result)
@@ -356,6 +710,18 @@ fn move_dir_merging(src: &str, dst: &str) -> Result<(), Thrown> {
     }
     cp::cp(src, dst)?;
     node_fs::rm_recursive(src, true)?;
+    Ok(())
+}
+
+/// CC 2.1.352 parity — copy a directory into the destination, leaving the
+/// source intact. Used for the content-addressed `assets/` store when another
+/// project's transcripts share the source dir and may still reference it.
+fn copy_dir_merging(src: &str, dst: &str) -> Result<(), Thrown> {
+    let base = projects_base();
+    if !dst.starts_with(&format!("{base}/")) {
+        return Err(Thrown::PathInjection("destination escapes base".into()));
+    }
+    cp::cp(src, dst)?;
     Ok(())
 }
 
@@ -416,9 +782,13 @@ fn quote_ident(name: &str) -> String {
 }
 
 /// `rekeyCwdColumns`: every table of `main` with a `cwd` column moves its
-/// `from_root` rows to `to_root`; a key conflict keeps the row already
+/// `from_roots` rows to `to_root`; a key conflict keeps the row already
 /// there.
-fn rekey_cwd_columns(conn: &Connection, from_root: &str, to_root: &str) -> rusqlite::Result<()> {
+fn rekey_cwd_columns(
+    conn: &Connection,
+    from_roots: &[String],
+    to_root: &str,
+) -> rusqlite::Result<()> {
     let tables: Vec<String> = conn
         .prepare(
             "SELECT name FROM sqlite_master
@@ -426,7 +796,7 @@ fn rekey_cwd_columns(conn: &Connection, from_root: &str, to_root: &str) -> rusql
         )?
         .query_map([], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
-    let (from, to) = (JsText::new(from_root), JsText::new(to_root));
+    let to = JsText::new(to_root);
     for name in tables {
         let has_cwd = conn
             .prepare("SELECT 1 FROM pragma_table_info(?, 'main') WHERE name = 'cwd'")?
@@ -435,11 +805,14 @@ fn rekey_cwd_columns(conn: &Connection, from_root: &str, to_root: &str) -> rusql
             continue;
         }
         let t = quote_ident(&name);
-        conn.execute(
-            &format!("UPDATE OR IGNORE {t} SET cwd = ? WHERE cwd = ?"),
-            (&to, &from),
-        )?;
-        conn.execute(&format!("DELETE FROM {t} WHERE cwd = ?"), [&from])?;
+        for from_root in from_roots {
+            let from = JsText::new(from_root);
+            conn.execute(
+                &format!("UPDATE OR IGNORE {t} SET cwd = ? WHERE cwd = ?"),
+                (&to, &from),
+            )?;
+            conn.execute(&format!("DELETE FROM {t} WHERE cwd = ?"), [&from])?;
+        }
     }
     Ok(())
 }
@@ -449,14 +822,30 @@ fn rekey_in_place(from_root: &str, to_root: &str) -> Result<(), String> {
     let db = db::open_db(to_root, Mode::ReadWrite).map_err(|e| e.to_string())?;
     db.with_mut(|conn| {
         let tx = conn.transaction()?;
-        rekey_cwd_columns(&tx, from_root, to_root)?;
+        rekey_cwd_columns(&tx, &[from_root.to_owned()], to_root)?;
         tx.commit()
     })
     .map_err(|e| db::sqlite_message(&e))
 }
 
-/// `mergeDb(fromRoot, toRoot, fromDbFile)`.
-fn merge_db(from_root: &str, to_root: &str, from_db_file: &str) -> Result<(), String> {
+/// CC 2.1.352 parity — what a shared-DB merge needs to carry only `from_root`'s
+/// rows. `None` = the DB is ours alone: blind merge + unlink (pre-fix path).
+struct SharedMerge {
+    /// Session ids whose transcript landed in the new project dir.
+    moved_ids: Vec<String>,
+    /// Session ids whose transcript stayed behind (move failed) — never carried.
+    excluded_ids: Vec<String>,
+    /// Other spellings of `from_root` recorded in the DB (case-only, symlink).
+    aliases: Vec<String>,
+}
+
+/// `mergeDb(fromRoot, toRoot, fromDbFile, shared)`.
+fn merge_db(
+    from_root: &str,
+    to_root: &str,
+    from_db_file: &str,
+    shared: Option<SharedMerge>,
+) -> Result<(), String> {
     // Bring the source schema up to date, then let go of it before its
     // file is deleted.
     db::close_db(from_root);
@@ -469,14 +858,23 @@ fn merge_db(from_root: &str, to_root: &str, from_db_file: &str) -> Result<(), St
             "ATTACH DATABASE ? AS reloc_src",
             [js_string::lossy(from_db_file).as_ref()],
         )?;
-        let copied = copy_attached(conn, from_root, to_root);
-        // `finally { DETACH }`: its own failure wins over the copy's.
+        let copied = copy_attached(conn, from_root, to_root, shared.as_ref());
+        // `finally`: clean up temp tables and detach; its own failure wins.
+        if shared.is_some() {
+            conn.execute_batch(
+                "DROP TABLE IF EXISTS temp.reloc_ids; DROP TABLE IF EXISTS temp.reloc_excluded;",
+            )?;
+        }
         conn.execute_batch("DETACH DATABASE reloc_src")?;
         copied
     })
     .map_err(|e| db::sqlite_message(&e))?;
     drop(dst);
 
+    // CC 2.1.352 parity — a shared DB still holds the sibling's rows.
+    if shared.is_some() {
+        return Ok(());
+    }
     for suffix in ["", "-wal", "-shm"] {
         let file = format!("{from_db_file}{suffix}");
         match std::fs::remove_file(&file) {
@@ -488,54 +886,195 @@ fn merge_db(from_root: &str, to_root: &str, from_db_file: &str) -> Result<(), St
     Ok(())
 }
 
-/// The transaction in `mergeDb`: every `reloc_src` table this schema
+/// The transaction(s) in `mergeDb`: every `reloc_src` table this schema
 /// knows, copied over the shared columns (the destination keeps its own
 /// rows on a conflict and numbers a lone `INTEGER` primary key itself),
-/// then the re-key.
-fn copy_attached(conn: &mut Connection, from_root: &str, to_root: &str) -> rusqlite::Result<()> {
-    let tx = conn.transaction()?;
-    // asset_uses → assets is a real foreign key: checked at COMMIT.
-    tx.execute_batch("PRAGMA defer_foreign_keys = ON")?;
-    let tables: Vec<String> = tx
-        .prepare(
-            "SELECT name FROM reloc_src.sqlite_master
-            WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_meta'",
-        )?
-        .query_map([], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    for name in tables {
-        let dst_cols: Vec<(String, String, i64)> = tx
-            .prepare("SELECT name, type, pk FROM pragma_table_info(?, 'main')")?
-            .query_map([&name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-            .collect::<Result<_, _>>()?;
-        if dst_cols.is_empty() {
-            continue; // unknown to this schema
+/// then the re-key. When `shared` is `Some`, only `from_root`'s rows move
+/// (and workspace-wide state + referenced assets are copied and kept),
+/// with source deletes running in a second transaction after the copy
+/// commits.
+fn copy_attached(
+    conn: &mut Connection,
+    from_root: &str,
+    to_root: &str,
+    shared: Option<&SharedMerge>,
+) -> rusqlite::Result<()> {
+    let mut source_deletes: Vec<(String, Vec<String>)> = Vec::new();
+    {
+        let tx = conn.transaction()?;
+        // asset_uses → assets is a real foreign key: checked at COMMIT.
+        tx.execute_batch("PRAGMA defer_foreign_keys = ON")?;
+        let mut owned_cwds = Vec::with_capacity(1 + shared.map_or(0, |s| s.aliases.len()));
+        owned_cwds.push(from_root.to_owned());
+        if let Some(sh) = shared {
+            owned_cwds.extend(sh.aliases.iter().cloned());
         }
-        let src_cols: Vec<String> = tx
-            .prepare("SELECT name FROM pragma_table_info(?, 'reloc_src')")?
-            .query_map([&name], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
-        let pk: Vec<&(String, String, i64)> = dst_cols.iter().filter(|c| c.2 > 0).collect();
-        let rowid_alias = match pk.as_slice() {
-            [only] if js_string::to_upper(&only.1) == "INTEGER" => Some(only.0.as_str()),
-            _ => None,
-        };
-        let cols: Vec<String> = dst_cols
-            .iter()
-            .filter(|c| Some(c.0.as_str()) != rowid_alias && src_cols.contains(&c.0))
-            .map(|c| quote_ident(&c.0))
-            .collect();
-        if cols.is_empty() {
-            continue;
+        let cwd_in = format!("cwd IN ({})", vec!["?"; owned_cwds.len()].join(", "));
+        if let Some(sh) = shared {
+            // Moved transcripts plus DB-only sessions recorded for fromRoot,
+            // minus any whose transcript failed to move.
+            tx.execute_batch(
+                "CREATE TEMP TABLE IF NOT EXISTS reloc_ids (id TEXT PRIMARY KEY);
+                 DELETE FROM temp.reloc_ids;",
+            )?;
+            {
+                let mut ins = tx.prepare("INSERT OR IGNORE INTO temp.reloc_ids (id) VALUES (?)")?;
+                for id in &sh.moved_ids {
+                    ins.execute([JsText::new(id)])?;
+                }
+            }
+            let has_sessions = tx
+                .prepare(
+                    "SELECT 1 FROM reloc_src.sqlite_master WHERE type = 'table' AND name = 'sessions'",
+                )?
+                .exists([])?;
+            if has_sessions {
+                tx.execute(
+                    &format!(
+                        "INSERT OR IGNORE INTO temp.reloc_ids (id) SELECT id FROM reloc_src.sessions WHERE {cwd_in}"
+                    ),
+                    params_from_iter(owned_cwds.iter().map(JsText::new)),
+                )?;
+            }
+            // A failed transcript stays behind, so its rows do too — even ones
+            // that would match by cwd (its own `sessions` row).
+            tx.execute_batch(
+                "CREATE TEMP TABLE IF NOT EXISTS reloc_excluded (id TEXT PRIMARY KEY);
+                 DELETE FROM temp.reloc_excluded;",
+            )?;
+            {
+                let mut ins =
+                    tx.prepare("INSERT OR IGNORE INTO temp.reloc_excluded (id) VALUES (?)")?;
+                for id in &sh.excluded_ids {
+                    ins.execute([JsText::new(id)])?;
+                }
+            }
+            tx.execute_batch(
+                "DELETE FROM temp.reloc_ids WHERE id IN (SELECT id FROM temp.reloc_excluded)",
+            )?;
         }
-        let list = cols.join(", ");
-        let t = quote_ident(&name);
-        tx.execute_batch(&format!(
-            "INSERT OR IGNORE INTO main.{t} ({list}) SELECT {list} FROM reloc_src.{t}"
-        ))?;
+        let tables: Vec<String> = tx
+            .prepare(
+                "SELECT name FROM reloc_src.sqlite_master
+                WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_meta'",
+            )?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let src_table_names: HashSet<String> = tables.iter().cloned().collect();
+        for name in tables {
+            let dst_cols: Vec<(String, String, i64)> = tx
+                .prepare("SELECT name, type, pk FROM pragma_table_info(?, 'main')")?
+                .query_map([&name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<_, _>>()?;
+            if dst_cols.is_empty() {
+                continue; // unknown to this schema
+            }
+            let src_cols: Vec<String> = tx
+                .prepare("SELECT name FROM pragma_table_info(?, 'reloc_src')")?
+                .query_map([&name], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            let pk: Vec<&(String, String, i64)> = dst_cols.iter().filter(|c| c.2 > 0).collect();
+            let rowid_alias = match pk.as_slice() {
+                [only] if js_string::to_upper(&only.1) == "INTEGER" => Some(only.0.as_str()),
+                _ => None,
+            };
+            let cols: Vec<String> = dst_cols
+                .iter()
+                .filter(|c| Some(c.0.as_str()) != rowid_alias && src_cols.contains(&c.0))
+                .map(|c| quote_ident(&c.0))
+                .collect();
+            if cols.is_empty() {
+                continue;
+            }
+            let list = cols.join(", ");
+            let t = quote_ident(&name);
+            if shared.is_none() {
+                tx.execute_batch(&format!(
+                    "INSERT OR IGNORE INTO main.{t} ({list}) SELECT {list} FROM reloc_src.{t}"
+                ))?;
+                continue;
+            }
+            // CC 2.1.352 parity — row-level copy.
+            let has_session = src_cols.iter().any(|c| c == "session_id");
+            let has_cwd = src_cols.iter().any(|c| c == "cwd");
+            if has_session || has_cwd {
+                let mut owned_conds = Vec::new();
+                let mut ownerless_conds = Vec::new();
+                let mut params: Vec<String> = Vec::new();
+                if has_session {
+                    owned_conds.push("session_id IN (SELECT id FROM temp.reloc_ids)".to_owned());
+                    ownerless_conds.push("session_id IS NULL");
+                }
+                if has_cwd {
+                    owned_conds.push(cwd_in.clone());
+                    params.extend(owned_cwds.iter().cloned());
+                    ownerless_conds.push("cwd IS NULL");
+                }
+                // The row's session: `session_id`, or the `sessions` row's own id.
+                let session_key = if has_session {
+                    Some("session_id")
+                } else if name == "sessions" && src_cols.iter().any(|c| c == "id") {
+                    Some("id")
+                } else {
+                    None
+                };
+                let where_clause = match session_key {
+                    Some(sk) => format!(
+                        "({}) AND ({sk} IS NULL OR {sk} NOT IN (SELECT id FROM temp.reloc_excluded))",
+                        owned_conds.join(" OR ")
+                    ),
+                    None => owned_conds.join(" OR "),
+                };
+                tx.execute(
+                    &format!(
+                        "INSERT OR IGNORE INTO main.{t} ({list}) SELECT {list} FROM reloc_src.{t} WHERE {where_clause}"
+                    ),
+                    params_from_iter(params.iter().map(JsText::new)),
+                )?;
+                source_deletes.push((
+                    format!("DELETE FROM reloc_src.{t} WHERE {where_clause}"),
+                    params,
+                ));
+                // Workspace-wide rows (a session-less notification): copy, keep.
+                tx.execute(
+                    &format!(
+                        "INSERT OR IGNORE INTO main.{t} ({list}) SELECT {list} FROM reloc_src.{t} WHERE {}",
+                        ownerless_conds.join(" AND ")
+                    ),
+                    [],
+                )?;
+                continue;
+            }
+            // Assets are content-addressed and may be shared with the sibling:
+            // copy the ones our sessions use, never remove them from the source.
+            if name == "assets" && src_table_names.contains("asset_uses") {
+                tx.execute(
+                    &format!(
+                        "INSERT OR IGNORE INTO main.{t} ({list}) SELECT {list} FROM reloc_src.{t} WHERE hash IN (SELECT asset_hash FROM reloc_src.asset_uses WHERE session_id IN (SELECT id FROM temp.reloc_ids))"
+                    ),
+                    [],
+                )?;
+                continue;
+            }
+            // Workspace-wide state (ui_state, db_agents, mcp_*): copy, keep.
+            tx.execute_batch(&format!(
+                "INSERT OR IGNORE INTO main.{t} ({list}) SELECT {list} FROM reloc_src.{t}"
+            ))?;
+        }
+        rekey_cwd_columns(&tx, &owned_cwds, to_root)?;
+        tx.commit()?;
     }
-    rekey_cwd_columns(&tx, from_root, to_root)?;
-    tx.commit()
+    // Second transaction, source file only. Runs after the copy committed —
+    // the assets filter above read reloc_src.asset_uses.
+    if !source_deletes.is_empty() {
+        let tx2 = conn.transaction()?;
+        tx2.execute_batch("PRAGMA defer_foreign_keys = ON")?;
+        for (sql, params) in source_deletes {
+            tx2.execute(&sql, params_from_iter(params.iter().map(JsText::new)))?;
+        }
+        tx2.commit()?;
+    }
+    Ok(())
 }
 
 /// File metadata as Node's `Stats` exposes it to `fs.cp`.
@@ -934,14 +1473,15 @@ mod tests {
         let mut r = RelocateResult::default();
         assert_eq!(
             Value::Object(r.to_json()).to_string(),
-            r#"{"moved":0,"failed":[]}"#
+            r#"{"moved":0,"skipped":0,"failed":[]}"#
         );
         r.moved = 2;
+        r.skipped = 1;
         r.failed.push(("x".into(), "boom".into()));
         r.data_error = Some("assets: no".into());
         assert_eq!(
             Value::Object(r.to_json()).to_string(),
-            r#"{"moved":2,"failed":[{"sessionId":"x","error":"boom"}],"dataError":"assets: no"}"#
+            r#"{"moved":2,"skipped":1,"failed":[{"sessionId":"x","error":"boom"}],"dataError":"assets: no"}"#
         );
     }
 }

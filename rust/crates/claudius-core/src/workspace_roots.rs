@@ -6,17 +6,18 @@
 //! A workspace is the store entry as JSON ([`crate::workspaces::get_raw`]),
 //! so its fields have whatever type the file holds. The roots are
 //! `primary` (`resolve(ws.rootPath)`), then each non-blank string of the
-//! workspace's `defaults.additionalDirectories`, then of the project
-//! `settings.json`'s `permissions.additionalDirectories`, each
-//! `path.resolve`d against the process cwd and deduped (the first source
-//! wins), with ids `extra:<n>` by position. Replayed against the TS
-//! through the routes: `claudius-server/tests/workspace_roots.rs` (`roots`
-//! and `reveal`, D02) and `workspaces.rs` (D01's `roots` requests).
+//! workspace's `defaults.additionalDirectories` (`path.resolve`d against the
+//! process cwd), then of the project `settings.json` and local
+//! `settings.local.json`'s `permissions.additionalDirectories` (relative
+//! entries resolved against `primary`), deduped (the first source wins),
+//! with ids `extra:<n>` by position. Replayed against the TS through the
+//! routes: `claudius-server/tests/workspace_roots.rs` (`roots` and `reveal`,
+//! D02) and `workspaces.rs` (D01's `roots` requests).
 //!
 //! CC 2.1.352's repos (`listWorkspaceRepos`, behind `GET …/git/repos`,
 //! R14z3) and the `?repo=<id>` lookup on `git/status` / `git/diff`
-//! (`resolveWorkspaceRepo`, R14t4) sit below; they read main's newer root
-//! list (local settings too, settings entries relative to the primary).
+//! (`resolveWorkspaceRepo`, R14t4) sit below, built over the same
+//! [`list_workspace_roots`].
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -37,6 +38,8 @@ pub enum RootSource {
     Workspace,
     /// The project-scope `settings.json`'s `permissions.additionalDirectories`.
     Settings,
+    /// The local-scope `.claude/settings.local.json`'s `permissions.additionalDirectories`.
+    LocalSettings,
 }
 
 impl RootSource {
@@ -45,6 +48,7 @@ impl RootSource {
             RootSource::Primary => "primary",
             RootSource::Workspace => "workspace",
             RootSource::Settings => "settings",
+            RootSource::LocalSettings => "local-settings",
         }
     }
 }
@@ -69,9 +73,12 @@ impl WorkspaceRoot {
 /// (`path.resolve`'s TypeError), and so does a workspace list that isn't
 /// iterable: `defaults.additionalDirectories` is walked when it is an
 /// array, or a string's code points, and anything else but `null` throws.
-/// The settings list counts only as an array, and any failure reading it
-/// (no file is `{}`; a directory, bad JSON, a `null` file, a primary `"/"`
-/// or one with a NUL that `assertWithin` rejects) just skips it.
+/// The settings lists (`.claude/settings.json`, then
+/// `.claude/settings.local.json`) count only as arrays, resolve relative
+/// entries against `primary`, and any failure reading either file (no file
+/// is `{}`; a directory, bad JSON, a `null` file, a primary `"/"` or one
+/// with a NUL that `assertWithin` rejects) just skips that file without
+/// dropping the other.
 pub fn list_workspace_roots(ws: &Value) -> anyhow::Result<Vec<WorkspaceRoot>> {
     let Some(root_path) = ws.get("rootPath").and_then(Value::as_str) else {
         bail!("The \"paths[0]\" argument must be of type string");
@@ -82,8 +89,12 @@ pub fn list_workspace_roots(ws: &Value) -> anyhow::Result<Vec<WorkspaceRoot>> {
         abs_path: primary.clone(),
         source: RootSource::Primary,
     }];
-    let mut seen = vec![primary.clone()];
-    let mut add = |raw: &Value, source: RootSource, out: &mut Vec<WorkspaceRoot>| {
+    let mut seen = HashSet::new();
+    seen.insert(primary.clone());
+    let mut add = |raw: &Value,
+                   resolve_base: Option<&str>,
+                   source: RootSource,
+                   out: &mut Vec<WorkspaceRoot>| {
         // `typeof raw !== "string" || !raw.trim()`.
         let Some(raw) = raw
             .as_str()
@@ -91,11 +102,13 @@ pub fn list_workspace_roots(ws: &Value) -> anyhow::Result<Vec<WorkspaceRoot>> {
         else {
             return;
         };
-        let abs = node_path::resolve(&[raw]);
-        if seen.contains(&abs) {
+        let abs = match resolve_base {
+            Some(base) => node_path::resolve(&[base, raw]),
+            None => node_path::resolve(&[raw]),
+        };
+        if !seen.insert(abs.clone()) {
             return;
         }
-        seen.push(abs.clone());
         out.push(WorkspaceRoot {
             id: format!("extra:{}", out.len() - 1),
             abs_path: abs,
@@ -112,40 +125,51 @@ pub fn list_workspace_roots(ws: &Value) -> anyhow::Result<Vec<WorkspaceRoot>> {
         None => {}
         Some(Value::Array(items)) => {
             for raw in items {
-                add(raw, RootSource::Workspace, &mut out);
+                add(raw, None, RootSource::Workspace, &mut out);
             }
         }
         Some(Value::String(s)) => {
             for raw in js_string::code_points(s) {
-                add(&Value::String(raw), RootSource::Workspace, &mut out);
+                add(&Value::String(raw), None, RootSource::Workspace, &mut out);
             }
         }
         Some(_) => bail!("fromWorkspace is not iterable"),
     }
-    for raw in &project_additional_dirs(&primary) {
-        add(raw, RootSource::Settings, &mut out);
+    // Project-scope settings.json (what `/add-dir` writes), then local-scope
+    // settings.local.json. Local comes last so existing `extra:<n>` ids stay
+    // put. Each file is read on its own: a malformed or missing one is skipped
+    // without dropping the roots the other file contributes.
+    for (rel, source) in [
+        (".claude/settings.json", RootSource::Settings),
+        (".claude/settings.local.json", RootSource::LocalSettings),
+    ] {
+        for raw in &settings_additional_dirs(&primary, rel) {
+            add(raw, Some(&primary), source, &mut out);
+        }
     }
     Ok(out)
 }
 
-/// `(await readSettings("project", primary)).permissions?.additionalDirectories`
+/// `(await readSettings(scope, primary)).permissions?.additionalDirectories`
 /// when it is an array; none where it isn't or the TS `try` catches. The
 /// file is parsed with [`js_string::parse`], so a lone-surrogate escape in
 /// an entry stays the lone surrogate TS resolves (`settings::read_settings`
 /// would make it U+FFFD).
-fn project_additional_dirs(primary: &str) -> Vec<Value> {
-    // `pathFor` → `assertWithin(primary, ".claude/settings.json")`.
+fn settings_additional_dirs(primary: &str, rel_settings: &str) -> Vec<Value> {
+    // `pathFor` → `assertWithin(primary, rel_settings)`.
     if primary.contains('\0') {
         return Vec::new();
     }
-    let target = node_path::resolve(&[primary, ".claude/settings.json"]);
+    let target = node_path::resolve(&[primary, rel_settings]);
     if !target.starts_with(&format!("{primary}/")) {
         return Vec::new();
     }
     let Ok(bytes) = std::fs::read(lossy(&target).as_ref()) else {
         return Vec::new();
     };
-    let Ok(settings) = js_string::parse(&String::from_utf8_lossy(&bytes)) else {
+    let text = String::from_utf8_lossy(&bytes);
+    let text = text.strip_prefix('\u{FEFF}').unwrap_or(&text);
+    let Ok(settings) = js_string::parse(text) else {
         return Vec::new();
     };
     match settings
@@ -234,6 +258,17 @@ impl RepoSource {
     }
 }
 
+impl From<RootSource> for RepoSource {
+    fn from(source: RootSource) -> Self {
+        match source {
+            RootSource::Primary => RepoSource::Primary,
+            RootSource::Workspace => RepoSource::Workspace,
+            RootSource::Settings => RepoSource::Settings,
+            RootSource::LocalSettings => RepoSource::LocalSettings,
+        }
+    }
+}
+
 /// One git work tree visible to a workspace session (`WorkspaceRepo`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceRepo {
@@ -253,91 +288,6 @@ impl WorkspaceRepo {
             "source": self.source.as_str(),
         })
     }
-}
-
-fn settings_additional_dirs(primary: &str, rel_settings: &str) -> Vec<Value> {
-    if primary.contains('\0') {
-        return Vec::new();
-    }
-    let target = node_path::resolve(&[primary, rel_settings]);
-    if !target.starts_with(&format!("{primary}/")) {
-        return Vec::new();
-    }
-    let Ok(bytes) = std::fs::read(lossy(&target).as_ref()) else {
-        return Vec::new();
-    };
-    let Ok(settings) = js_string::parse(&String::from_utf8_lossy(&bytes)) else {
-        return Vec::new();
-    };
-    match settings
-        .get("permissions")
-        .and_then(|p| p.get("additionalDirectories"))
-    {
-        Some(Value::Array(a)) => a.clone(),
-        _ => Vec::new(),
-    }
-}
-
-/// Roots list for repo discovery: primary → workspace defaults → project
-/// settings (`.claude/settings.json`) → local settings
-/// (`.claude/settings.local.json`), with relative settings entries resolved
-/// against `primary`, matching main's `listWorkspaceRoots`.
-fn list_roots_for_repos(ws: &Value) -> anyhow::Result<Vec<(String, String, RepoSource)>> {
-    let Some(root_path) = ws.get("rootPath").and_then(Value::as_str) else {
-        bail!("The \"paths[0]\" argument must be of type string");
-    };
-    let primary = node_path::resolve(&[root_path]);
-    let mut out = vec![("primary".to_owned(), primary.clone(), RepoSource::Primary)];
-    let mut seen = HashSet::new();
-    seen.insert(primary.clone());
-
-    let mut add = |raw: &Value, resolve_base: Option<&str>, source: RepoSource| {
-        let Some(raw) = raw
-            .as_str()
-            .filter(|s| !claudius_agent::js::trim(s).is_empty())
-        else {
-            return;
-        };
-        let abs = match resolve_base {
-            Some(base) => node_path::resolve(&[base, raw]),
-            None => node_path::resolve(&[raw]),
-        };
-        if !seen.insert(abs.clone()) {
-            return;
-        }
-        let id = format!("extra:{}", out.len() - 1);
-        out.push((id, abs, source));
-    };
-
-    let from_workspace = match ws.get("defaults") {
-        Some(Value::Object(d)) => d.get("additionalDirectories").filter(|v| !v.is_null()),
-        _ => None,
-    };
-    match from_workspace {
-        None => {}
-        Some(Value::Array(items)) => {
-            for raw in items {
-                add(raw, None, RepoSource::Workspace);
-            }
-        }
-        Some(Value::String(s)) => {
-            for raw in js_string::code_points(s) {
-                add(&Value::String(raw), None, RepoSource::Workspace);
-            }
-        }
-        Some(_) => bail!("fromWorkspace is not iterable"),
-    }
-
-    for (rel, source) in [
-        (".claude/settings.json", RepoSource::Settings),
-        (".claude/settings.local.json", RepoSource::LocalSettings),
-    ] {
-        for raw in &settings_additional_dirs(&primary, rel) {
-            add(raw, Some(&primary), source);
-        }
-    }
-
-    Ok(out)
 }
 
 /// `nestedRepoDirs(parent)`: the immediate child directories holding a
@@ -388,9 +338,9 @@ fn make_repo(id: String, source: RepoSource, top: &str) -> WorkspaceRepo {
 /// immediate nested child repos, plus additional roots' repos), deduped by
 /// toplevel and disambiguated by parent folder name on label collisions.
 pub async fn list_workspace_repos(ws: &Value) -> anyhow::Result<Vec<WorkspaceRepo>> {
-    let roots = list_roots_for_repos(ws)?;
+    let roots = list_workspace_roots(ws)?;
     let tops: Vec<Option<String>> =
-        join_all(roots.iter().map(|(_, abs, _)| git::get_repo_root(abs))).await;
+        join_all(roots.iter().map(|r| git::get_repo_root(&r.abs_path))).await;
 
     let mut out: Vec<WorkspaceRepo> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -407,7 +357,7 @@ pub async fn list_workspace_repos(ws: &Value) -> anyhow::Result<Vec<WorkspaceRep
     if let Some(primary_top) = tops[0].as_deref() {
         add("primary".into(), RepoSource::Primary, primary_top);
     } else {
-        let dirs: Vec<String> = nested_repo_dirs(&roots[0].1).collect();
+        let dirs: Vec<String> = nested_repo_dirs(&roots[0].abs_path).collect();
         let nested_tops: Vec<Option<String>> =
             join_all(dirs.iter().map(|d| git::get_repo_root(d))).await;
         let mut n = 0usize;
@@ -418,11 +368,11 @@ pub async fn list_workspace_repos(ws: &Value) -> anyhow::Result<Vec<WorkspaceRep
         }
     }
 
-    for ((id, _, source), top) in roots.iter().zip(tops.iter()).skip(1) {
+    for (root, top) in roots.iter().zip(tops.iter()).skip(1) {
         let Some(top) = top.as_deref() else {
             continue;
         };
-        add(repo_id_for_root(id), *source, top);
+        add(repo_id_for_root(&root.id), root.source.into(), top);
     }
 
     // Disambiguate colliding labels by prefixing the parent folder name.
@@ -464,7 +414,7 @@ fn nested_index(id: &str) -> Option<usize> {
 ///
 /// * `primary` → the workspace folder's toplevel.
 /// * `root:<n>` → matched against the ids built from the server's own
-///   root list ([`list_roots_for_repos`], so they are the ids `GET
+///   root list ([`list_workspace_roots`], so they are the ids `GET
 ///   git/repos` hands out), then that root's toplevel. A `root:<n>` the
 ///   list folded into an earlier tab still resolves, to the same toplevel.
 /// * `nested:<n>` → only when the workspace folder isn't a repo: its child
@@ -484,15 +434,15 @@ async fn resolve_repo_by_id(ws: &Value, id: &str) -> anyhow::Result<Option<Works
     }
     if id.starts_with("root:") {
         // The request value is only ever compared, never parsed.
-        let roots = list_roots_for_repos(ws)?;
-        let Some((_, abs, source)) = roots
+        let roots = list_workspace_roots(ws)?;
+        let Some(root) = roots
             .iter()
-            .find(|(root_id, _, _)| root_id != "primary" && repo_id_for_root(root_id) == id)
+            .find(|r| r.id != "primary" && repo_id_for_root(&r.id) == id)
         else {
             return Ok(None);
         };
-        let top = git::get_repo_root(abs).await;
-        return Ok(top.map(|top| make_repo(id.to_owned(), *source, &top)));
+        let top = git::get_repo_root(&root.abs_path).await;
+        return Ok(top.map(|top| make_repo(id.to_owned(), root.source.into(), &top)));
     }
     let Some(want) = nested_index(id) else {
         return Ok(None);
@@ -827,5 +777,112 @@ mod repos_tests {
         for id in ["primary", "root:0", "nested:0", "bogus"] {
             assert!(resolve_repo_by_id(&ws, id).await.is_err(), "{id}");
         }
+    }
+}
+
+#[cfg(test)]
+mod roots_tests {
+    use super::*;
+
+    #[test]
+    fn local_settings_appended_last_and_deduped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let proj = home.join("project");
+        let a = home.join("a");
+        let b = home.join("b");
+        let c = home.join("c");
+        let d = home.join("d");
+        std::fs::create_dir_all(proj.join(".claude")).unwrap();
+        std::fs::write(
+            proj.join(".claude/settings.json"),
+            json!({"permissions": {"additionalDirectories": [b.to_str().unwrap(), a.to_str().unwrap()]}})
+                .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            proj.join(".claude/settings.local.json"),
+            json!({"permissions": {"additionalDirectories": [c.to_str().unwrap(), b.to_str().unwrap(), d.to_str().unwrap()]}})
+                .to_string(),
+        )
+        .unwrap();
+
+        let ws = json!({
+            "rootPath": proj.to_str().unwrap(),
+            "defaults": { "additionalDirectories": [a.to_str().unwrap()] }
+        });
+        let roots = list_workspace_roots(&ws).unwrap();
+        let summary: Vec<(&str, &str, &str)> = roots
+            .iter()
+            .map(|r| (r.id.as_str(), r.source.as_str(), r.abs_path.as_str()))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("primary", "primary", proj.to_str().unwrap()),
+                ("extra:0", "workspace", a.to_str().unwrap()),
+                ("extra:1", "settings", b.to_str().unwrap()),
+                ("extra:2", "local-settings", c.to_str().unwrap()),
+                ("extra:3", "local-settings", d.to_str().unwrap()),
+            ]
+        );
+    }
+
+    #[test]
+    fn relative_settings_entries_resolve_against_primary() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let proj = home.join("project");
+        std::fs::create_dir_all(proj.join(".claude")).unwrap();
+        std::fs::write(
+            proj.join(".claude/settings.json"),
+            json!({"permissions": {"additionalDirectories": ["../shared-proj"]}}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            proj.join(".claude/settings.local.json"),
+            json!({"permissions": {"additionalDirectories": ["../shared-local"]}}).to_string(),
+        )
+        .unwrap();
+
+        let ws = json!({ "rootPath": proj.to_str().unwrap() });
+        let roots = list_workspace_roots(&ws).unwrap();
+        assert_eq!(roots.len(), 3);
+        assert_eq!(roots[1].source, RootSource::Settings);
+        assert_eq!(
+            roots[1].abs_path,
+            home.join("shared-proj").to_str().unwrap()
+        );
+        assert_eq!(roots[2].source, RootSource::LocalSettings);
+        assert_eq!(
+            roots[2].abs_path,
+            home.join("shared-local").to_str().unwrap()
+        );
+    }
+
+    #[test]
+    fn malformed_project_settings_does_not_drop_local_settings_and_bom_is_accepted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let proj = home.join("project");
+        let b = home.join("b");
+        std::fs::create_dir_all(proj.join(".claude")).unwrap();
+        std::fs::write(proj.join(".claude/settings.json"), "{ nope").unwrap();
+        std::fs::write(
+            proj.join(".claude/settings.local.json"),
+            format!(
+                "\u{FEFF}{}",
+                json!({"permissions": {"additionalDirectories": [b.to_str().unwrap()]}})
+            ),
+        )
+        .unwrap();
+
+        let ws = json!({ "rootPath": proj.to_str().unwrap() });
+        let roots = list_workspace_roots(&ws).unwrap();
+        assert_eq!(roots.len(), 2);
+        assert_eq!(roots[0].source, RootSource::Primary);
+        assert_eq!(roots[1].id, "extra:0");
+        assert_eq!(roots[1].source, RootSource::LocalSettings);
+        assert_eq!(roots[1].abs_path, b.to_str().unwrap());
     }
 }

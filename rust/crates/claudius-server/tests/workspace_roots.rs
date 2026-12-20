@@ -397,3 +397,105 @@ fn replays_the_ts_golden() {
     );
     assert_eq!(matched + skipped, requests);
 }
+
+#[test]
+fn roots_and_reveal_support_local_settings_and_relative_paths() {
+    let fx = fixture();
+    let rig = Rig::new();
+    for name in fx["launchers"].as_array().unwrap() {
+        rig.install(name.as_str().unwrap(), "fake", &fx);
+    }
+    let proj = PathBuf::from(format!("{}/proj", rig.root));
+    let shared_local = PathBuf::from(format!("{}/shared-local", rig.root));
+    let shared_proj = PathBuf::from(format!("{}/shared-proj", rig.root));
+    std::fs::create_dir_all(proj.join(".claude")).unwrap();
+    std::fs::create_dir_all(&shared_local).unwrap();
+    std::fs::create_dir_all(&shared_proj).unwrap();
+    std::fs::write(shared_local.join("note.txt"), "hi").unwrap();
+    std::fs::write(
+        proj.join(".claude/settings.json"),
+        json!({"permissions": {"additionalDirectories": ["../shared-proj"]}}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        proj.join(".claude/settings.local.json"),
+        json!({"permissions": {"additionalDirectories": ["../shared-local", "../shared-proj"]}})
+            .to_string(),
+    )
+    .unwrap();
+    let store_path = PathBuf::from(format!(
+        "{}/home/.claude/.claudius/workspaces.json",
+        rig.root
+    ));
+    std::fs::create_dir_all(store_path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &store_path,
+        json!({
+            "version": 1,
+            "workspaces": [{
+                "id": "wks_local_test",
+                "name": "LocalTest",
+                "rootPath": proj.to_str().unwrap(),
+                "icon": {"kind": "letter", "letter": "L", "color": "#d97757"},
+                "createdAt": 1,
+                "updatedAt": 1,
+                "lastOpenedAt": 1
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let server = rig.spawn(&fx);
+    let got = request(
+        server.port,
+        "GET",
+        "/api/workspaces/wks_local_test/roots",
+        None,
+    );
+    assert_eq!(got.status, 200);
+    let parsed: Value = serde_json::from_slice(&got.body).unwrap();
+    assert_eq!(
+        parsed,
+        json!({
+            "roots": [
+                {"id": "primary", "absPath": proj.to_str().unwrap(), "source": "primary"},
+                {"id": "extra:0", "absPath": shared_proj.to_str().unwrap(), "source": "settings"},
+                {"id": "extra:1", "absPath": shared_local.to_str().unwrap(), "source": "local-settings"},
+            ]
+        })
+    );
+
+    // Reveal a file inside the local-settings root (`extra:1`).
+    let rev_body = json!({"root": "extra:1", "relPath": "note.txt"}).to_string();
+    let rev = request(
+        server.port,
+        "POST",
+        "/api/workspaces/wks_local_test/reveal",
+        Some(rev_body.as_bytes()),
+    );
+    assert_eq!(rev.status, 200, "{}", String::from_utf8_lossy(&rev.body));
+    assert_eq!(String::from_utf8_lossy(&rev.body), r#"{"ok":true}"#);
+
+    // Malformed settings.json still leaves settings.local.json roots intact.
+    std::fs::write(proj.join(".claude/settings.json"), "{ invalid").unwrap();
+    let got2 = request(
+        server.port,
+        "GET",
+        "/api/workspaces/wks_local_test/roots",
+        None,
+    );
+    assert_eq!(got2.status, 200);
+    let parsed2: Value = serde_json::from_slice(&got2.body).unwrap();
+    assert_eq!(
+        parsed2,
+        json!({
+            "roots": [
+                {"id": "primary", "absPath": proj.to_str().unwrap(), "source": "primary"},
+                {"id": "extra:0", "absPath": shared_local.to_str().unwrap(), "source": "local-settings"},
+                {"id": "extra:1", "absPath": shared_proj.to_str().unwrap(), "source": "local-settings"},
+            ]
+        })
+    );
+    let _ = server.stop(Duration::from_secs(10));
+}

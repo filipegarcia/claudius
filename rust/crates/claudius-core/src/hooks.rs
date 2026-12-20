@@ -192,57 +192,63 @@ pub fn list_all(cwd: &str) -> Result<Vec<ScopedHooks>, Thrown> {
 /// `addGroup(scope, cwd, event, group)`: `group` appended to the event's
 /// list.
 pub fn add_group(scope: Scope, cwd: &str, event: &str, group: &Value) -> Result<(), Thrown> {
-    let mut settings = read_object(scope, cwd, "hooks")?;
-    let hooks = read_hooks(&settings);
-    let Ok(mut arr) = groups(&hooks, event)? else {
-        return Err(Thrown::type_error("arr.push is not a function"));
-    };
-    arr.push(group.clone());
-    let mut next_hooks = spread(&hooks);
-    next_hooks.insert(event.to_owned(), Value::Array(arr));
-    settings.insert("hooks".into(), Value::Object(next_hooks));
-    settings::write_settings(scope, cwd, &settings)?;
-    Ok(())
+    settings::with_settings_lock(scope, cwd, || {
+        let mut settings = read_object(scope, cwd, "hooks")?;
+        let hooks = read_hooks(&settings);
+        let Ok(mut arr) = groups(&hooks, event)? else {
+            return Err(Thrown::type_error("arr.push is not a function"));
+        };
+        arr.push(group.clone());
+        let mut next_hooks = spread(&hooks);
+        next_hooks.insert(event.to_owned(), Value::Array(arr));
+        settings.insert("hooks".into(), Value::Object(next_hooks));
+        settings::write_settings(scope, cwd, &settings)?;
+        Ok(())
+    })
 }
 
 /// `removeGroup(scope, cwd, event, index)`: whether there was a group at
 /// `index` (`splice` truncates a fractional one); an emptied event goes.
 pub fn remove_group(scope: Scope, cwd: &str, event: &str, index: f64) -> Result<bool, Thrown> {
-    let mut settings = read_object(scope, cwd, "hooks")?;
-    let hooks = read_hooks(&settings);
-    let arr = groups(&hooks, event)?;
-    let len = match &arr {
-        Ok(items) => items.len(),
-        Err(units) => units.len(),
-    };
-    // NaN passes both, and `splice` reads it as 0, as `as usize` does.
-    if index < 0.0 || index >= len as f64 {
-        return Ok(false);
-    }
-    let Ok(mut arr) = arr else {
-        return Err(Thrown::type_error("arr.splice is not a function"));
-    };
-    arr.remove(index.trunc() as usize);
-    let mut next_hooks = spread(&hooks);
-    if arr.is_empty() {
-        next_hooks.shift_remove(event);
-    } else {
-        next_hooks.insert(event.to_owned(), Value::Array(arr));
-    }
-    settings.insert("hooks".into(), Value::Object(next_hooks));
-    settings::write_settings(scope, cwd, &settings)?;
-    Ok(true)
+    settings::with_settings_lock(scope, cwd, || {
+        let mut settings = read_object(scope, cwd, "hooks")?;
+        let hooks = read_hooks(&settings);
+        let arr = groups(&hooks, event)?;
+        let len = match &arr {
+            Ok(items) => items.len(),
+            Err(units) => units.len(),
+        };
+        // NaN passes both, and `splice` reads it as 0, as `as usize` does.
+        if index < 0.0 || index >= len as f64 {
+            return Ok(false);
+        }
+        let Ok(mut arr) = arr else {
+            return Err(Thrown::type_error("arr.splice is not a function"));
+        };
+        arr.remove(index.trunc() as usize);
+        let mut next_hooks = spread(&hooks);
+        if arr.is_empty() {
+            next_hooks.shift_remove(event);
+        } else {
+            next_hooks.insert(event.to_owned(), Value::Array(arr));
+        }
+        settings.insert("hooks".into(), Value::Object(next_hooks));
+        settings::write_settings(scope, cwd, &settings)?;
+        Ok(true)
+    })
 }
 
 /// `setDisableAllHooks(scope, cwd, disabled)`: `true` sets the key, `false`
 /// removes it.
 pub fn set_disable_all_hooks(scope: Scope, cwd: &str, disabled: bool) -> Result<(), Thrown> {
-    let mut next = settings::read_settings(scope, cwd)?;
-    if disabled {
-        next.insert("disableAllHooks".into(), Value::Bool(true));
-    } else {
-        next.shift_remove("disableAllHooks");
-    }
-    settings::write_settings(scope, cwd, &next)?;
-    Ok(())
+    settings::with_settings_lock(scope, cwd, || {
+        let mut next = settings::read_settings(scope, cwd)?;
+        if disabled {
+            next.insert("disableAllHooks".into(), Value::Bool(true));
+        } else {
+            next.shift_remove("disableAllHooks");
+        }
+        settings::write_settings(scope, cwd, &next)?;
+        Ok(())
+    })
 }

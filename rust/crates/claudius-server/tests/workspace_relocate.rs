@@ -429,3 +429,102 @@ fn routes_match_the_ts() {
     );
     eprintln!("{groups} groups, {requests} requests replayed");
 }
+
+#[test]
+fn move_sessions_http_skips_similar_path_sibling() {
+    let w = World::new();
+    w.build(&["project", "r/my-app", "r/my_app", "r/moved"]);
+    let my_app = w.abs("$ROOT/r/my-app");
+    let my_underscore_app = w.abs("$ROOT/r/my_app");
+    let moved = w.abs("$ROOT/r/moved");
+
+    let store = json!({
+        "version": 1,
+        "workspaces": [{
+            "id": "wks_sim",
+            "name": "MyApp",
+            "rootPath": my_app,
+            "icon": {"kind": "letter", "letter": "M", "color": "#d97757"},
+            "createdAt": 1,
+            "updatedAt": 1,
+            "lastOpenedAt": 1
+        }]
+    });
+    std::fs::write(w.path(STORE), store.to_string()).unwrap();
+
+    let encoded = claudius_core::paths::encode_project_dir(&my_app);
+    assert_eq!(
+        encoded,
+        claudius_core::paths::encode_project_dir(&my_underscore_app)
+    );
+    let proj_dir = w.path(&format!("home/.claude/projects/{encoded}"));
+    std::fs::create_dir_all(&proj_dir).unwrap();
+
+    let mine = "11111111-1111-4111-8111-111111111111";
+    let theirs = "22222222-2222-4222-8222-222222222222";
+    let mine_line = json!({"type": "user", "cwd": my_app, "sessionId": mine}).to_string();
+    let theirs_line =
+        json!({"type": "user", "cwd": my_underscore_app, "sessionId": theirs}).to_string();
+    std::fs::write(
+        proj_dir.join(format!("{mine}.jsonl")),
+        format!("{mine_line}\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        proj_dir.join(format!("{theirs}.jsonl")),
+        format!("{theirs_line}\n"),
+    )
+    .unwrap();
+
+    let server = spawn(&w);
+    let port = server.port;
+
+    // Preview counts only my-app's session, not my_app's.
+    let (st, preview) = json_request(
+        port,
+        "GET",
+        "/api/workspaces/wks_sim/move-sessions",
+        &Value::Null,
+    );
+    assert_eq!(st, 200, "{preview}");
+    assert_eq!(preview["count"], 1);
+
+    // No-op move (to == rootPath) includes skipped: 0.
+    let (st, noop) = json_request(
+        port,
+        "POST",
+        "/api/workspaces/wks_sim/move-sessions",
+        &json!({"to": my_app}),
+    );
+    assert_eq!(st, 200, "{noop}");
+    assert_eq!(noop["moved"], 0);
+    assert_eq!(noop["skipped"], 0);
+    assert_eq!(noop["failed"], json!([]));
+
+    // Actual move reports moved: 1, skipped: 1 and leaves sibling's transcript untouched.
+    let (st, res) = json_request(
+        port,
+        "POST",
+        "/api/workspaces/wks_sim/move-sessions",
+        &json!({"to": moved}),
+    );
+    assert_eq!(st, 200, "{res}");
+    assert_eq!(res["moved"], 1);
+    assert_eq!(res["skipped"], 1);
+    assert_eq!(res["failed"], json!([]));
+    assert_eq!(res["workspace"]["rootPath"], moved);
+
+    assert!(!proj_dir.join(format!("{mine}.jsonl")).exists());
+    assert_eq!(
+        std::fs::read_to_string(proj_dir.join(format!("{theirs}.jsonl"))).unwrap(),
+        format!("{theirs_line}\n")
+    );
+    let dst_dir = w.path(&format!(
+        "home/.claude/projects/{}",
+        claudius_core::paths::encode_project_dir(&moved)
+    ));
+    assert!(dst_dir.join(format!("{mine}.jsonl")).exists());
+    assert!(!dst_dir.join(format!("{theirs}.jsonl")).exists());
+
+    drop(server);
+}

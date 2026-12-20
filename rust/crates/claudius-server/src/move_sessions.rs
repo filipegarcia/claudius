@@ -17,7 +17,7 @@
 //!   409 while a live session in the root isn't idle; otherwise every live
 //!   session there is ended, the sessions move (a throw is 500 `Moving
 //!   sessions failed: …`) and the root is updated:
-//!   `{workspace, moved, failed, dataError?}`.
+//!   `{workspace, moved, skipped, failed, dataError?}`.
 //!
 //! Bodies are read as `JSON.parse` reads them ([`js_string::parse`], lone
 //! surrogates kept) and answers written as `JSON.stringify` writes them.
@@ -201,7 +201,7 @@ async fn move_sessions(
     if strict_eq(Some(&to_value), root) {
         return json_text(
             StatusCode::OK,
-            &json!({"workspace": ws, "moved": 0, "failed": []}),
+            &json!({"workspace": ws, "moved": 0, "skipped": 0, "failed": []}),
         );
     }
 

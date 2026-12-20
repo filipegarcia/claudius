@@ -15,8 +15,11 @@
 //! that throws on `null` ([`read_settings_js`]). Replayed against the TS in
 //! `tests/settings_errors_golden.rs`.
 
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use claudius_agent::js;
 use serde_json::{Map, Value};
@@ -130,6 +133,12 @@ fn read_parsed_with(
         Err(e) => return Err(e.into()),
     };
     let text = String::from_utf8_lossy(&bytes);
+    // CC 2.1.331 — strip one leading U+FEFF and treat a whitespace-only file
+    // as `{}` (writes never emit a BOM). A malformed file still refuses.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    if js::trim(text).is_empty() {
+        return Ok((Value::Object(Map::new()), false));
+    }
     let units: Vec<u16> = text.encode_utf16().collect();
     let parse_error = |reason: Vec<u16>| SettingsError::Parse {
         path: path.to_string_lossy().into_owned(),
@@ -138,7 +147,7 @@ fn read_parsed_with(
     if let Some(message) = js::json_parse_error_utf16(&units) {
         return Err(parse_error(sanitize_json_parse_reason_utf16(&message)));
     }
-    match parse(&text) {
+    match parse(text) {
         Ok(v) => {
             let null = v.is_null()
                 && text
@@ -213,6 +222,76 @@ pub fn spread(value: &Value) -> Map<String, Value> {
 }
 
 static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+// ─── Per-file re-entrant settings lock (CC 2.1.330) ──────────────────────
+
+static SETTINGS_FILE_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+
+thread_local! {
+    static HELD_SETTINGS_LOCKS: RefCell<HashSet<PathBuf>> = RefCell::new(HashSet::new());
+}
+
+fn settings_file_locks() -> &'static Mutex<HashMap<PathBuf, Arc<Mutex<()>>>> {
+    SETTINGS_FILE_LOCKS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+struct HeldLockGuard(PathBuf);
+
+impl Drop for HeldLockGuard {
+    fn drop(&mut self) {
+        HELD_SETTINGS_LOCKS.with(|held| {
+            held.borrow_mut().remove(&self.0);
+        });
+    }
+}
+
+/// Run `f` holding `file`'s in-process settings lock (re-entrant on the same
+/// thread, CC 2.1.330).
+///
+/// Serializes read-modify-write sequences targeting the same settings file so
+/// concurrent saves don't drop each other's changes. A panic or error inside
+/// `f` releases the lock cleanly for subsequent callers.
+pub fn with_settings_file_lock<T>(file: impl AsRef<Path>, f: impl FnOnce() -> T) -> T {
+    let key = file.as_ref().to_path_buf();
+    let already_held = HELD_SETTINGS_LOCKS.with(|held| held.borrow().contains(&key));
+    if already_held {
+        return f();
+    }
+    let file_mutex = {
+        let mut map = settings_file_locks()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        Arc::clone(
+            map.entry(key.clone())
+                .or_insert_with(|| Arc::new(Mutex::new(()))),
+        )
+    };
+    let result = {
+        let _file_guard = file_mutex.lock().unwrap_or_else(|e| e.into_inner());
+        HELD_SETTINGS_LOCKS.with(|held| {
+            held.borrow_mut().insert(key.clone());
+        });
+        let _held_guard = HeldLockGuard(key.clone());
+        f()
+    };
+    {
+        let mut map = settings_file_locks()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if Arc::strong_count(&file_mutex) == 2
+            && map.get(&key).is_some_and(|m| Arc::ptr_eq(m, &file_mutex))
+        {
+            map.remove(&key);
+        }
+    }
+    result
+}
+
+/// Run a read-modify-write of one scope's settings file under its lock
+/// (`withSettingsLock`, CC 2.1.330).
+pub fn with_settings_lock<T>(scope: Scope, project_cwd: &str, f: impl FnOnce() -> T) -> T {
+    with_settings_file_lock(path_for(scope, project_cwd), f)
+}
 
 /// `writeSettings` — `JSON.stringify(next, null, 2)` + newline, atomic via
 /// tmp+rename (but written in place through a symlink, preserving the
@@ -300,26 +379,29 @@ pub fn try_persist_model_value_to_user_settings(
     cwd: &str,
     model: Option<&Value>,
 ) -> Result<(), String> {
-    let Some(mut current) = read_settings_js(Scope::User, cwd).map_err(|e| e.to_string())? else {
-        return Err(null_property_error("model"));
-    };
-    let desired = model.filter(|m| js::truthy(m));
-    let unchanged = match desired {
-        Some(m) => crate::workspaces::strict_eq(current.get("model"), m),
-        None => !current.contains_key("model"),
-    };
-    if unchanged {
-        return Ok(());
-    }
-    match desired {
-        Some(m) => {
-            current.insert("model".into(), m.clone());
+    with_settings_lock(Scope::User, cwd, || {
+        let Some(mut current) = read_settings_js(Scope::User, cwd).map_err(|e| e.to_string())?
+        else {
+            return Err(null_property_error("model"));
+        };
+        let desired = model.filter(|m| js::truthy(m));
+        let unchanged = match desired {
+            Some(m) => crate::workspaces::strict_eq(current.get("model"), m),
+            None => !current.contains_key("model"),
+        };
+        if unchanged {
+            return Ok(());
         }
-        None => {
-            current.shift_remove("model");
+        match desired {
+            Some(m) => {
+                current.insert("model".into(), m.clone());
+            }
+            None => {
+                current.shift_remove("model");
+            }
         }
-    }
-    write_settings(Scope::User, cwd, &current).map_err(|e| e.to_string())
+        write_settings(Scope::User, cwd, &current).map_err(|e| e.to_string())
+    })
 }
 
 /// Set (`Some`) or remove (`None`) `advisorModel` in the user settings file —
@@ -338,16 +420,18 @@ pub fn try_persist_advisor_to_user_settings(
     cwd: &str,
     advisor: Option<&str>,
 ) -> Result<(), String> {
-    let mut current = read_settings(Scope::User, cwd).map_err(|e| e.to_string())?;
-    match advisor {
-        Some(a) => {
-            current.insert("advisorModel".into(), Value::String(a.to_owned()));
+    with_settings_lock(Scope::User, cwd, || {
+        let mut current = read_settings(Scope::User, cwd).map_err(|e| e.to_string())?;
+        match advisor {
+            Some(a) => {
+                current.insert("advisorModel".into(), Value::String(a.to_owned()));
+            }
+            None => {
+                current.shift_remove("advisorModel");
+            }
         }
-        None => {
-            current.shift_remove("advisorModel");
-        }
-    }
-    write_settings(Scope::User, cwd, &current).map_err(|e| e.to_string())
+        write_settings(Scope::User, cwd, &current).map_err(|e| e.to_string())
+    })
 }
 
 /// Drop `advisorModel` from the user settings file if it's truthy — the
@@ -357,14 +441,17 @@ pub fn try_persist_advisor_to_user_settings(
 /// log it under its own TS tag (`[session.setModel]` vs
 /// `[session.advisor-compat]`).
 pub fn clear_user_advisor_model(cwd: &str) -> Result<(), String> {
-    let Some(mut current) = read_settings_js(Scope::User, cwd).map_err(|e| e.to_string())? else {
-        return Err(null_property_error("advisorModel"));
-    };
-    if !current.get("advisorModel").is_some_and(js::truthy) {
-        return Ok(());
-    }
-    current.shift_remove("advisorModel");
-    write_settings(Scope::User, cwd, &current).map_err(|e| e.to_string())
+    with_settings_lock(Scope::User, cwd, || {
+        let Some(mut current) = read_settings_js(Scope::User, cwd).map_err(|e| e.to_string())?
+        else {
+            return Err(null_property_error("advisorModel"));
+        };
+        if !current.get("advisorModel").is_some_and(js::truthy) {
+            return Ok(());
+        }
+        current.shift_remove("advisorModel");
+        write_settings(Scope::User, cwd, &current).map_err(|e| e.to_string())
+    })
 }
 
 /// The session start's clear of an advisor a Fable model can't use (CC
@@ -376,17 +463,19 @@ pub fn clear_user_advisor_model(cwd: &str) -> Result<(), String> {
 /// has none; a `null` file is `Object.hasOwn`'s `TypeError`. `Err` is what
 /// TS logs.
 pub fn drop_user_advisor_model(cwd: &str) -> Result<(), String> {
-    let (fresh, null) = read_settings_raw(Scope::User, cwd).map_err(|e| e.to_string())?;
-    if null {
-        return Err("Cannot convert undefined or null to object".into());
-    }
-    let Value::Object(mut fresh) = fresh else {
-        return Ok(());
-    };
-    if fresh.shift_remove("advisorModel").is_none() {
-        return Ok(());
-    }
-    write_settings(Scope::User, cwd, &fresh).map_err(|e| e.to_string())
+    with_settings_lock(Scope::User, cwd, || {
+        let (fresh, null) = read_settings_raw(Scope::User, cwd).map_err(|e| e.to_string())?;
+        if null {
+            return Err("Cannot convert undefined or null to object".into());
+        }
+        let Value::Object(mut fresh) = fresh else {
+            return Ok(());
+        };
+        if fresh.shift_remove("advisorModel").is_none() {
+            return Ok(());
+        }
+        write_settings(Scope::User, cwd, &fresh).map_err(|e| e.to_string())
+    })
 }
 
 // ─── The settings routes' helpers (D10) ──────────────────────────────────
@@ -512,15 +601,17 @@ fn patch_key(
     key: &str,
     patch: &Value,
 ) -> Result<Value, UpdateError> {
-    let current = read_settings_twin(scope, project_cwd)?;
-    let mut inner = spread_or_empty(get_twin(&current, key)?);
-    // `{...a, ...b}`: a key already there keeps its place.
-    inner.extend(spread_twin(patch));
-    let mut next = spread_twin(&current);
-    next.insert(key.to_owned(), Value::Object(inner));
-    let next = Value::Object(next);
-    write_settings_value(scope, project_cwd, &plain(&next))?;
-    Ok(next)
+    with_settings_lock(scope, project_cwd, || {
+        let current = read_settings_twin(scope, project_cwd)?;
+        let mut inner = spread_or_empty(get_twin(&current, key)?);
+        // `{...a, ...b}`: a key already there keeps its place.
+        inner.extend(spread_twin(patch));
+        let mut next = spread_twin(&current);
+        next.insert(key.to_owned(), Value::Object(inner));
+        let next = Value::Object(next);
+        write_settings_value(scope, project_cwd, &plain(&next))?;
+        Ok(next)
+    })
 }
 
 /// `updatePermissions(scope, cwd, patch)`: `patch` (an object or array)
@@ -548,15 +639,18 @@ pub fn update_permission_rule_list(
     add: &[String],
     remove: &[String],
 ) -> Result<Value, UpdateError> {
-    let current = read_settings_twin(scope, project_cwd)?;
-    let list = match get_twin(&current, "permissions")? {
-        Some(Value::Object(p)) => p.get(kind),
-        _ => None,
-    };
-    let list = settings_patch::apply_rule_delta(list, add, remove).map_err(UpdateError::Type)?;
-    let mut patch = Map::new();
-    patch.insert(kind.to_owned(), Value::Array(list));
-    update_permissions(scope, project_cwd, &Value::Object(patch))
+    with_settings_lock(scope, project_cwd, || {
+        let current = read_settings_twin(scope, project_cwd)?;
+        let list = match get_twin(&current, "permissions")? {
+            Some(Value::Object(p)) => p.get(kind),
+            _ => None,
+        };
+        let list =
+            settings_patch::apply_rule_delta(list, add, remove).map_err(UpdateError::Type)?;
+        let mut patch = Map::new();
+        patch.insert(kind.to_owned(), Value::Array(list));
+        update_permissions(scope, project_cwd, &Value::Object(patch))
+    })
 }
 
 /// `updateAutoMode(cwd, patch)`: `patch` spread over the user scope's
@@ -568,15 +662,17 @@ pub fn update_auto_mode(project_cwd: &str, patch: &Value) -> Result<Value, Updat
 /// `resetAutoMode(cwd)`: drop the user scope's `autoMode` key, writing only
 /// when `current.autoMode !== undefined`.
 pub fn reset_auto_mode(project_cwd: &str) -> Result<Value, UpdateError> {
-    let current = read_settings_twin(Scope::User, project_cwd)?;
-    if get_twin(&current, "autoMode")?.is_none() {
-        return Ok(current);
-    }
-    let mut next = spread_twin(&current);
-    next.shift_remove("autoMode");
-    let next = Value::Object(next);
-    write_settings_value(Scope::User, project_cwd, &plain(&next))?;
-    Ok(next)
+    with_settings_lock(Scope::User, project_cwd, || {
+        let current = read_settings_twin(Scope::User, project_cwd)?;
+        if get_twin(&current, "autoMode")?.is_none() {
+            return Ok(current);
+        }
+        let mut next = spread_twin(&current);
+        next.shift_remove("autoMode");
+        let next = Value::Object(next);
+        write_settings_value(Scope::User, project_cwd, &plain(&next))?;
+        Ok(next)
+    })
 }
 
 /// The SDK's four `skillOverrides[name]` literals.
@@ -597,22 +693,24 @@ pub fn update_skill_override(
     name: &str,
     value: &str,
 ) -> Result<Value, UpdateError> {
-    let current = read_settings_twin(Scope::Project, project_cwd)?;
-    let mut overrides = spread_or_empty(get_twin(&current, "skillOverrides")?);
-    if value == "on" {
-        overrides.shift_remove(name);
-    } else if name != "__proto__" || overrides.contains_key(name) {
-        overrides.insert(name.to_owned(), Value::String(value.to_owned()));
-    }
-    let mut next = spread_twin(&current);
-    if overrides.is_empty() {
-        next.shift_remove("skillOverrides");
-    } else {
-        next.insert("skillOverrides".into(), Value::Object(overrides));
-    }
-    let next = Value::Object(next);
-    write_settings_value(Scope::Project, project_cwd, &plain(&next))?;
-    Ok(next)
+    with_settings_lock(Scope::Project, project_cwd, || {
+        let current = read_settings_twin(Scope::Project, project_cwd)?;
+        let mut overrides = spread_or_empty(get_twin(&current, "skillOverrides")?);
+        if value == "on" {
+            overrides.shift_remove(name);
+        } else if name != "__proto__" || overrides.contains_key(name) {
+            overrides.insert(name.to_owned(), Value::String(value.to_owned()));
+        }
+        let mut next = spread_twin(&current);
+        if overrides.is_empty() {
+            next.shift_remove("skillOverrides");
+        } else {
+            next.insert("skillOverrides".into(), Value::Object(overrides));
+        }
+        let next = Value::Object(next);
+        write_settings_value(Scope::Project, project_cwd, &plain(&next))?;
+        Ok(next)
+    })
 }
 
 #[cfg(test)]
@@ -766,5 +864,108 @@ mod tests {
             SettingsError::PathInjection("x").name(),
             "PathInjectionError"
         );
+    }
+
+    #[test]
+    fn bom_and_empty_settings_read_as_valid() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path().to_str().unwrap();
+        let file = path_for(Scope::Project, cwd);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+
+        // Empty file reads as {}.
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(read_settings_value(Scope::Project, cwd).unwrap(), json!({}));
+
+        // Whitespace-only file reads as {}.
+        std::fs::write(&file, "  \n\t\r\n  ").unwrap();
+        assert_eq!(read_settings_value(Scope::Project, cwd).unwrap(), json!({}));
+
+        // Single UTF-8 BOM + whitespace reads as {}.
+        std::fs::write(&file, "\u{feff} \n").unwrap();
+        assert_eq!(read_settings_value(Scope::Project, cwd).unwrap(), json!({}));
+
+        // Single UTF-8 BOM + JSON object parses cleanly.
+        std::fs::write(&file, "\u{feff}{\"model\":\"opus\"}\n").unwrap();
+        assert_eq!(
+            read_settings_value(Scope::Project, cwd).unwrap(),
+            json!({"model": "opus"})
+        );
+
+        // Two leading BOMs + JSON still refuses (only one BOM is stripped).
+        std::fs::write(&file, "\u{feff}\u{feff}{}").unwrap();
+        assert!(matches!(
+            read_settings_value(Scope::Project, cwd),
+            Err(SettingsError::Parse { .. })
+        ));
+
+        // Malformed JSON still refuses.
+        std::fs::write(&file, "\u{feff}{ \"model\": ").unwrap();
+        assert!(matches!(
+            read_settings_value(Scope::Project, cwd),
+            Err(SettingsError::Parse { .. })
+        ));
+    }
+
+    #[test]
+    fn settings_lock_serializes_concurrent_writes_and_is_reentrant() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path().to_string_lossy().into_owned();
+
+        // Re-entrant nested hold on the same thread must not deadlock.
+        let nested = with_settings_lock(Scope::Project, &cwd, || {
+            update_permission_rule_list(
+                Scope::Project,
+                &cwd,
+                "deny",
+                &["Read(./secret)".into()],
+                &[],
+            )
+            .unwrap();
+            with_settings_lock(Scope::Project, &cwd, || {
+                read_settings(Scope::Project, &cwd).unwrap()
+            })
+        });
+        assert_eq!(nested["permissions"]["deny"], json!(["Read(./secret)"]));
+
+        // A panic inside the lock releases it cleanly for the next caller.
+        let lock_key = dir.path().join("panic-lock");
+        let panicked = std::panic::catch_unwind(|| {
+            with_settings_file_lock(&lock_key, || {
+                panic!("boom");
+            });
+        });
+        assert!(panicked.is_err());
+        let after = with_settings_file_lock(&lock_key, || "next");
+        assert_eq!(after, "next");
+
+        // Concurrent rule-list updates from 12 threads must not lose any entry.
+        const N: usize = 12;
+        std::thread::scope(|s| {
+            for i in 0..N {
+                let cwd = cwd.clone();
+                s.spawn(move || {
+                    update_permission_rule_list(
+                        Scope::Project,
+                        &cwd,
+                        "allow",
+                        &[format!("Bash(echo {i})")],
+                        &[],
+                    )
+                    .unwrap();
+                });
+            }
+        });
+        let allow = read_settings(Scope::Project, &cwd).unwrap()["permissions"]["allow"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(allow.len(), N);
+        for i in 0..N {
+            assert!(
+                allow.contains(&json!(format!("Bash(echo {i})"))),
+                "missing rule {i} in {allow:?}"
+            );
+        }
     }
 }

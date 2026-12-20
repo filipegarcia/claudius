@@ -239,7 +239,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p1\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"workspace\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"workspace\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/d2\",\"source\":\"workspace\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/d3\",\"source\":\"workspace\"},{\"id\":\"extra:4\",\"absPath\":\"$ROOT/\u00e9t\u00e9 \ud83d\ude00\",\"source\":\"workspace\"},{\"id\":\"extra:5\",\"absPath\":\"$ROOT/project/ $ROOT/d1 \",\"source\":\"workspace\"},{\"id\":\"extra:6\",\"absPath\":\"$ROOT/project/\u00a0$ROOT/d4\",\"source\":\"workspace\"},{\"id\":\"extra:7\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:8\",\"absPath\":\"$ROOT/project/rel2\",\"source\":\"settings\"}]}"
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p1\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d1\",\"source\":\"workspace\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"workspace\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/d2\",\"source\":\"workspace\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/d3\",\"source\":\"workspace\"},{\"id\":\"extra:4\",\"absPath\":\"$ROOT/\u00e9t\u00e9 \ud83d\ude00\",\"source\":\"workspace\"},{\"id\":\"extra:5\",\"absPath\":\"$ROOT/project/ $ROOT/d1 \",\"source\":\"workspace\"},{\"id\":\"extra:6\",\"absPath\":\"$ROOT/project/\u00a0$ROOT/d4\",\"source\":\"workspace\"},{\"id\":\"extra:7\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:8\",\"absPath\":\"$ROOT/p1/rel\",\"source\":\"settings\"},{\"id\":\"extra:9\",\"absPath\":\"$ROOT/p1/rel2\",\"source\":\"settings\"}]}"
    },
    "launched": []
   },
@@ -250,7 +250,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/p2\",\"source\":\"workspace\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/project\",\"source\":\"workspace\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/d3\",\"source\":\"settings\"}]}"
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/p2\",\"source\":\"workspace\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/project\",\"source\":\"workspace\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/d1\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/project/d3\",\"source\":\"settings\"}]}"
    },
    "launched": []
   },
@@ -328,7 +328,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p1\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/project/rel2\",\"source\":\"settings\"}]}"
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p1\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/p1/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/p1/rel2\",\"source\":\"settings\"}]}"
    },
    "launched": []
   },
@@ -339,7 +339,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p1\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/project/rel2\",\"source\":\"settings\"}]}"
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p1\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/p1/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/p1/rel2\",\"source\":\"settings\"}]}"
    },
    "launched": []
   },
@@ -350,7 +350,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p1\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/project/rel2\",\"source\":\"settings\"}]}"
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p1\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/p1/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/p1/rel2\",\"source\":\"settings\"}]}"
    },
    "launched": []
   },
@@ -361,7 +361,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p1\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/project/rel2\",\"source\":\"settings\"}]}"
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p1\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/p1/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/p1/rel2\",\"source\":\"settings\"}]}"
    },
    "launched": []
   },
@@ -545,7 +545,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/link-dir\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/project/rel2\",\"source\":\"settings\"},{\"id\":\"extra:4\",\"absPath\":\"$ROOT/p1\",\"source\":\"settings\"}]}"
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/link-dir\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/link-dir/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/link-dir/rel2\",\"source\":\"settings\"},{\"id\":\"extra:4\",\"absPath\":\"$ROOT/p1\",\"source\":\"settings\"}]}"
    },
    "launched": []
   },
@@ -603,7 +603,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p1\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/project/rel2\",\"source\":\"settings\"}]}"
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p1\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/p1/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/p1/rel2\",\"source\":\"settings\"}]}"
    },
    "launched": []
   },
@@ -755,7 +755,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"}]}"
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"/bom\",\"source\":\"settings\"}]}"
    },
    "launched": []
   },
@@ -990,7 +990,7 @@
    "got": {
     "status": 200,
     "type": "application/json",
-    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/project/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/project/rel2\",\"source\":\"settings\"},{\"id\":\"extra:4\",\"absPath\":\"$ROOT/p1\",\"source\":\"settings\"}]}"
+    "body": "{\"roots\":[{\"id\":\"primary\",\"absPath\":\"$ROOT/p3\",\"source\":\"primary\"},{\"id\":\"extra:0\",\"absPath\":\"$ROOT/d2\",\"source\":\"settings\"},{\"id\":\"extra:1\",\"absPath\":\"$ROOT/d5\",\"source\":\"settings\"},{\"id\":\"extra:2\",\"absPath\":\"$ROOT/p3/rel\",\"source\":\"settings\"},{\"id\":\"extra:3\",\"absPath\":\"$ROOT/p3/rel2\",\"source\":\"settings\"},{\"id\":\"extra:4\",\"absPath\":\"$ROOT/p1\",\"source\":\"settings\"}]}"
    },
    "launched": []
   },
@@ -2652,7 +2652,7 @@
    "got": {
     "status": 404,
     "type": "application/json",
-    "body": "{\"error\":\"unknown root\"}"
+    "body": "{\"error\":\"path not found on disk\"}"
    },
    "launched": []
   },

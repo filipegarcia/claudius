@@ -1045,7 +1045,7 @@ for (const s of LIMIT_STEPS) {
     const init = s.method === "GET" ? undefined : { method: s.method, headers: { "content-type": "application/json" }, body };
     try {
       const r = await limitsRoute[s.method](new Request(url, init));
-      got = { status: r.status, type: r.headers.get("content-type"), body: await r.text() };
+      got = { status: r.status, type: r.headers.get("content-type"), body: scrub(await r.text()) };
     } catch (e) {
       got = threw(e);
     }

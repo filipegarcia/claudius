@@ -57,6 +57,9 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use claudius_agent::js;
+use claudius_core::permission_rule_lint::{
+    PermissionRuleKind, permission_rule_refusal_message, validate_permission_rule,
+};
 use claudius_core::settings::{self, Scope, UpdateError};
 use claudius_core::{db_agents, log, settings_patch, trusted_cwd};
 use serde_json::{Map, Value, json};
@@ -233,18 +236,21 @@ async fn put_full(bytes: Bytes) -> Response {
     let Some(cwd) = trusted(text(&b, "cwd")) else {
         return unknown_cwd();
     };
+    // CC 2.1.327 — a save that didn't reach disk (the file doesn't load, or
+    // can't be written) returns a message naming the file instead of a bare 500.
     let written = match patch {
-        // CC 2.1.323: merged into a fresh read. A failed read or write is
-        // thrown (no `settingsSaveFailure` here yet).
-        Some(patch) => settings::read_settings_twin(scope, &cwd).and_then(|current| {
-            let next = settings_patch::apply_settings_patch(&current, &patch);
-            settings::write_settings_value(scope, &cwd, &settings::plain(&Value::Object(next)))
+        // CC 2.1.323 + CC 2.1.330: merged into a fresh read under the file's lock.
+        Some(patch) => settings::with_settings_lock(scope, &cwd, || {
+            settings::read_settings_twin(scope, &cwd).and_then(|current| {
+                let next = settings_patch::apply_settings_patch(&current, &patch);
+                settings::write_settings_value(scope, &cwd, &settings::plain(&Value::Object(next)))
+            })
         }),
         None => settings::write_settings_value(scope, &cwd, &settings::plain(&b["settings"])),
     };
     match written {
         Ok(()) => ok(&json!({ "ok": true })),
-        Err(e) => failed(ROUTE, e.name(), &e),
+        Err(e) => save_failed(ROUTE, scope, &cwd, &UpdateError::Settings(e)),
     }
 }
 
@@ -285,8 +291,38 @@ async fn post_permissions(bytes: Bytes) -> Response {
             None => return bad_request("invalid ruleDelta"),
         },
     };
-    if delta.is_none() && !is_object(b.get("patch")) {
-        return bad_request("patch required");
+    let mut adding: Vec<(PermissionRuleKind, String)> = Vec::new();
+    if let Some(d) = &delta {
+        let kind = PermissionRuleKind::parse(d.kind).expect("validated rule kind");
+        for r in &d.add {
+            adding.push((kind, r.clone()));
+        }
+    } else {
+        if !is_object(b.get("patch")) {
+            return bad_request("patch required");
+        }
+        let patch = &b["patch"];
+        for k in RULE_KINDS {
+            let field = patch.as_object().and_then(|m| m.get(k));
+            let Some(rules) = string_list(field) else {
+                return bad_request("invalid patch");
+            };
+            let kind = PermissionRuleKind::parse(k).expect("validated rule kind");
+            for r in rules {
+                adding.push((kind, r));
+            }
+        }
+    }
+    // CC 2.1.332 — refuse any rule the engine would skip at the next start
+    // (removals stay allowed so a bad rule already in the file can be deleted).
+    for (kind, rule) in &adding {
+        if let Some(reason) =
+            permission_rule_refusal_message(&validate_permission_rule(rule, *kind))
+        {
+            return bad_request(&format!(
+                "\"{rule}\" would be skipped at the next start: {reason}"
+            ));
+        }
     }
     let Some(cwd) = trusted(text(&b, "cwd")) else {
         return unknown_cwd();
@@ -371,12 +407,13 @@ async fn post_auto_mode(bytes: Bytes) -> Response {
     let Some(cwd) = trusted(text(&b, "cwd")) else {
         return unknown_cwd();
     };
+    // CC 2.1.327 — name ~/.claude/settings.json when the change couldn't be saved.
     match settings::update_auto_mode(&cwd, &b["patch"]) {
         Ok(next) => ok(&json!({
             "ok": true,
             "autoMode": settings::plain(&settings::or_empty(next.get("autoMode"))),
         })),
-        Err(e) => update_failed(ROUTE, &e),
+        Err(e) => save_failed(ROUTE, Scope::User, &cwd, &e),
     }
 }
 
@@ -387,7 +424,7 @@ async fn delete_auto_mode(RawQuery(query): RawQuery) -> Response {
     };
     match settings::reset_auto_mode(&cwd) {
         Ok(_) => ok(&json!({ "ok": true, "autoMode": {} })),
-        Err(e) => update_failed("settings/auto-mode", &e),
+        Err(e) => save_failed("settings/auto-mode", Scope::User, &cwd, &e),
     }
 }
 
@@ -485,47 +522,49 @@ fn save_additional_dirs(
     b: &Value,
     add: &[Value],
 ) -> Result<Vec<Value>, UpdateError> {
-    let current = settings::read_settings_twin(scope, cwd)?;
-    let permissions = settings::get_twin(&current, "permissions")?;
-    // `new Set(Array.isArray(settings.permissions?.additionalDirectories) ? … : [])`
-    let mut dirs = match permissions.and_then(|p| p.get("additionalDirectories")) {
-        Some(Value::Array(items)) => js::dedupe(items.clone()),
-        _ => Vec::new(),
-    };
-    for a in add {
-        if !dirs.iter().any(|d| same_value_zero(d, a)) {
-            dirs.push(a.clone());
+    settings::with_settings_lock(scope, cwd, || {
+        let current = settings::read_settings_twin(scope, cwd)?;
+        let permissions = settings::get_twin(&current, "permissions")?;
+        // `new Set(Array.isArray(settings.permissions?.additionalDirectories) ? … : [])`
+        let mut dirs = match permissions.and_then(|p| p.get("additionalDirectories")) {
+            Some(Value::Array(items)) => js::dedupe(items.clone()),
+            _ => Vec::new(),
+        };
+        for a in add {
+            if !dirs.iter().any(|d| same_value_zero(d, a)) {
+                dirs.push(a.clone());
+            }
         }
-    }
-    // `for (const r of body.remove ?? [])`: a string by code point.
-    let remove: Vec<Value> = match b.get("remove") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(items)) => items.clone(),
-        Some(v @ Value::String(s)) if db_agents::as_str(v).is_some() => {
-            s.chars().map(|c| Value::String(c.into())).collect()
+        // `for (const r of body.remove ?? [])`: a string by code point.
+        let remove: Vec<Value> = match b.get("remove") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(items)) => items.clone(),
+            Some(v @ Value::String(s)) if db_agents::as_str(v).is_some() => {
+                s.chars().map(|c| Value::String(c.into())).collect()
+            }
+            Some(v) => return Err(UpdateError::Type(not_iterable(v))),
+        };
+        for r in &remove {
+            if let Some(i) = dirs.iter().position(|d| same_value_zero(d, r)) {
+                dirs.remove(i);
+            }
         }
-        Some(v) => return Err(UpdateError::Type(not_iterable(v))),
-    };
-    for r in &remove {
-        if let Some(i) = dirs.iter().position(|d| same_value_zero(d, r)) {
-            dirs.remove(i);
+        let mut perms = settings::spread_or_empty(permissions);
+        if dirs.is_empty() {
+            // `additionalDirectories: undefined`, which JSON.stringify leaves out.
+            perms.shift_remove("additionalDirectories");
+        } else {
+            perms.insert("additionalDirectories".into(), Value::Array(dirs.clone()));
         }
-    }
-    let mut perms = settings::spread_or_empty(permissions);
-    if dirs.is_empty() {
-        // `additionalDirectories: undefined`, which JSON.stringify leaves out.
-        perms.shift_remove("additionalDirectories");
-    } else {
-        perms.insert("additionalDirectories".into(), Value::Array(dirs.clone()));
-    }
-    let drop_permissions = perms.values().all(Value::is_null);
-    let mut next = settings::spread_twin(&current);
-    next.insert("permissions".into(), Value::Object(perms));
-    if drop_permissions {
-        next.shift_remove("permissions");
-    }
-    settings::write_settings_value(scope, cwd, &settings::plain(&Value::Object(next)))?;
-    Ok(dirs)
+        let drop_permissions = perms.values().all(Value::is_null);
+        let mut next = settings::spread_twin(&current);
+        next.insert("permissions".into(), Value::Object(perms));
+        if drop_permissions {
+            next.shift_remove("permissions");
+        }
+        settings::write_settings_value(scope, cwd, &settings::plain(&Value::Object(next)))?;
+        Ok(dirs)
+    })
 }
 
 /// The project scope's `skillOverrides ?? {}`, for GET.
@@ -562,12 +601,13 @@ async fn post_skill_override(bytes: Bytes) -> Response {
         return unknown_cwd();
     };
     let value = value.and_then(Value::as_str).unwrap_or_default();
+    // CC 2.1.327 — name the file when the toggle couldn't be saved.
     match settings::update_skill_override(&cwd, name, value) {
         Ok(next) => ok(&json!({
             "ok": true,
             "skillOverrides": settings::plain(&settings::or_empty(next.get("skillOverrides"))),
         })),
-        Err(e) => update_failed(ROUTE, &e),
+        Err(e) => save_failed(ROUTE, Scope::Project, &cwd, &e),
     }
 }
 

@@ -331,9 +331,12 @@ fn merge_system(bundle: Option<&Value>) -> Result<(), Thrown> {
     let sys = sys.as_ref();
 
     if let Some(user) = member(sys, "userSettings")?.filter(|v| js::truthy(v)) {
-        let current = settings::read_settings_value(Scope::User, "").map_err(thrown)?;
-        let next = merge_deep(Some(&current), Some(user)).unwrap_or(Value::Null);
-        settings::write_settings_value(Scope::User, "", &next).map_err(thrown)?;
+        settings::with_settings_lock(Scope::User, "", || -> Result<(), Thrown> {
+            let current = settings::read_settings_value(Scope::User, "").map_err(thrown)?;
+            let next = merge_deep(Some(&current), Some(user)).unwrap_or(Value::Null);
+            settings::write_settings_value(Scope::User, "", &next).map_err(thrown)?;
+            Ok(())
+        })?;
     }
 
     if let Some(c) = member(sys, "customizeSettings")?.filter(|v| js::truthy(v)) {
@@ -740,9 +743,12 @@ fn commit_workspace(
         if !incoming.as_ref().is_some_and(js::truthy) || own_keys_len(incoming.as_ref()) == 0 {
             continue;
         }
-        let current = settings::read_settings_value(scope, root_path).map_err(thrown)?;
-        let next = merge_deep(Some(&current), incoming.as_ref()).unwrap_or(Value::Null);
-        settings::write_settings_value(scope, root_path, &next).map_err(thrown)?;
+        settings::with_settings_lock(scope, root_path, || -> Result<(), Thrown> {
+            let current = settings::read_settings_value(scope, root_path).map_err(thrown)?;
+            let next = merge_deep(Some(&current), incoming.as_ref()).unwrap_or(Value::Null);
+            settings::write_settings_value(scope, root_path, &next).map_err(thrown)?;
+            Ok(())
+        })?;
     }
 
     let mut entry = Map::new();

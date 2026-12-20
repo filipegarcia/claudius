@@ -797,6 +797,7 @@
      ],
      "result": {
       "moved": 3,
+      "skipped": 0,
       "failed": []
      },
      "changes": [
@@ -1514,6 +1515,7 @@
      ],
      "result": {
       "moved": 0,
+      "skipped": 0,
       "failed": []
      },
      "changes": []
@@ -1526,6 +1528,7 @@
      ],
      "result": {
       "moved": 0,
+      "skipped": 0,
       "failed": []
      },
      "changes": []
@@ -1633,6 +1636,7 @@
      ],
      "result": {
       "moved": 2,
+      "skipped": 0,
       "failed": []
      },
      "changes": [
@@ -2424,6 +2428,7 @@
      ],
      "result": {
       "moved": 1,
+      "skipped": 0,
       "failed": [
        {
         "sessionId": "aaaaaaa1-0000-4000-8000-000000000001",
@@ -2845,6 +2850,7 @@
      ],
      "result": {
       "moved": 0,
+      "skipped": 0,
       "failed": [
        {
         "sessionId": "aaaaaaa1-0000-4000-8000-000000000001",
@@ -3115,6 +3121,7 @@
      ],
      "result": {
       "moved": 4,
+      "skipped": 0,
       "failed": [
        {
         "sessionId": "aaaaaaa2-0000-4000-8000-000000000002",
@@ -3486,6 +3493,7 @@
      ],
      "result": {
       "moved": 3,
+      "skipped": 0,
       "failed": [
        {
         "sessionId": "BBBBBBBB-0000-4000-8000-00000000000B",
@@ -3951,6 +3959,7 @@
      ],
      "result": {
       "moved": 1,
+      "skipped": 0,
       "failed": [],
       "dataError": "assets: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory $ROOT/home/.claude/projects/-wsrel-assets-new/assets with non-directory $ROOT/home/.claude/projects/-wsrel-assets-old/assets) $ROOT/home/.claude/projects/-wsrel-assets-new/assets"
      },
@@ -4054,6 +4063,7 @@
      ],
      "result": {
       "moved": 1,
+      "skipped": 0,
       "failed": [],
       "dataError": "assets: Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory $ROOT/home/.claude/projects/-wsrel-both-new/assets with directory $ROOT/home/.claude/projects/-wsrel-both-old/assets) $ROOT/home/.claude/projects/-wsrel-both-new/assets; database: file is not a database"
      },
@@ -4172,6 +4182,7 @@
      ],
      "result": {
       "moved": 1,
+      "skipped": 0,
       "failed": []
      },
      "changes": [
@@ -4680,6 +4691,7 @@
      ],
      "result": {
       "moved": 1,
+      "skipped": 0,
       "failed": [],
       "dataError": "database: FOREIGN KEY constraint failed"
      },
@@ -5357,6 +5369,7 @@
      ],
      "result": {
       "moved": 1,
+      "skipped": 0,
       "failed": []
      },
      "changes": [
@@ -6424,6 +6437,7 @@
      ],
      "result": {
       "moved": 1,
+      "skipped": 0,
       "failed": [],
       "dataError": "database: unable to open database file"
      },
@@ -6457,6 +6471,7 @@
      ],
      "result": {
       "moved": 1,
+      "skipped": 0,
       "failed": [],
       "dataError": "database: file is not a database"
      },
@@ -6483,6 +6498,7 @@
      ],
      "result": {
       "moved": 1,
+      "skipped": 0,
       "failed": []
      },
      "changes": [
@@ -7317,8 +7333,6 @@
       "/wsrel/same/b/c"
      ],
      "result": [
-      "aaaaaaa1-0000-4000-8000-000000000001",
-      "aaaaaaa2-0000-4000-8000-000000000002",
       "eeeeeeea-0000-4000-8000-00000000000a"
      ],
      "changes": []
@@ -7331,6 +7345,7 @@
      ],
      "result": {
       "moved": 2,
+      "skipped": 0,
       "failed": []
      },
      "changes": [
@@ -7743,10 +7758,7 @@
       "list",
       "/wsrel/same/b-c"
      ],
-     "result": [
-      "aaaaaaa1-0000-4000-8000-000000000001",
-      "aaaaaaa2-0000-4000-8000-000000000002"
-     ],
+     "result": [],
      "changes": []
     },
     {
@@ -7804,6 +7816,7 @@
      ],
      "result": {
       "moved": 0,
+      "skipped": 0,
       "failed": []
      },
      "changes": [
@@ -7927,6 +7940,7 @@
      ],
      "result": {
       "moved": 0,
+      "skipped": 0,
       "failed": []
      },
      "changes": [
@@ -7951,6 +7965,7 @@
      ],
      "result": {
       "moved": 0,
+      "skipped": 0,
       "failed": []
      },
      "changes": [
@@ -8006,6 +8021,7 @@
      ],
      "result": {
       "moved": 0,
+      "skipped": 0,
       "failed": []
      },
      "changes": []
@@ -8018,6 +8034,7 @@
      ],
      "result": {
       "moved": 0,
+      "skipped": 0,
       "failed": []
      },
      "changes": []
@@ -8118,6 +8135,7 @@
      ],
      "result": {
       "moved": 1,
+      "skipped": 0,
       "failed": []
      },
      "changes": [
@@ -8154,6 +8172,7 @@
      ],
      "result": {
       "moved": 1,
+      "skipped": 0,
       "failed": []
      },
      "changes": [
@@ -11456,6 +11475,7 @@
      ],
      "result": {
       "moved": 1,
+      "skipped": 0,
       "failed": [
        {
         "sessionId": "aaaaaaa1-0000-4000-8000-000000000001",
@@ -11677,6 +11697,7 @@
      ],
      "result": {
       "moved": 0,
+      "skipped": 0,
       "failed": [
        {
         "sessionId": "aaaaaaa3-0000-4000-8000-000000000003",
@@ -11734,6 +11755,7 @@
      ],
      "result": {
       "moved": 0,
+      "skipped": 0,
       "failed": [
        {
         "sessionId": "aaaaaaa4-0000-4000-8000-000000000004",
@@ -11783,6 +11805,7 @@
      ],
      "result": {
       "moved": 0,
+      "skipped": 0,
       "failed": [
        {
         "sessionId": "aaaaaaa6-0000-4000-8000-000000000006",
@@ -11813,6 +11836,7 @@
      ],
      "result": {
       "moved": 0,
+      "skipped": 0,
       "failed": [
        {
         "sessionId": "aaaaaaa7-0000-4000-8000-000000000007",
@@ -12376,7 +12400,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/old\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":1,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/old\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":1,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"skipped\":0,\"failed\":[]}"
      },
      "changes": []
     },
@@ -12390,7 +12414,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/old\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":1,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/old\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":1,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"skipped\":0,\"failed\":[]}"
      },
      "changes": []
     },
@@ -12404,7 +12428,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/old\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":1,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/old\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":1,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"skipped\":0,\"failed\":[]}"
      },
      "changes": []
     },
@@ -12418,7 +12442,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/old\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":1,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/old\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":1,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"skipped\":0,\"failed\":[]}"
      },
      "changes": []
     },
@@ -12432,7 +12456,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/old\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":1,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/old\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":1,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"skipped\":0,\"failed\":[]}"
      },
      "changes": []
     },
@@ -12446,7 +12470,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/old\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":1,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/old\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":1,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"skipped\":0,\"failed\":[]}"
      },
      "changes": []
     },
@@ -12512,7 +12536,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/new\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307321121,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":2,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/new\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307321121,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":2,\"skipped\":0,\"failed\":[]}"
      },
      "changes": [
       [
@@ -13056,7 +13080,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_b\",\"name\":\"Beta\",\"rootPath\":\"$ROOT/r/new\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307325125,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_b\",\"name\":\"Beta\",\"rootPath\":\"$ROOT/r/new\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307325125,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"skipped\":0,\"failed\":[]}"
      },
      "changes": [
       [
@@ -13092,7 +13116,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/link\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307327127,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":2,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/link\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307327127,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":2,\"skipped\":0,\"failed\":[]}"
      },
      "changes": [
       [
@@ -13614,7 +13638,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/café 😀\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307329129,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":2,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/café 😀\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307329129,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":2,\"skipped\":0,\"failed\":[]}"
      },
      "changes": [
       [
@@ -14136,7 +14160,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_e\",\"name\":\"Echo\",\"rootPath\":\"$ROOT/r/old\",\"updatedAt\":978307331131},\"moved\":0,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_e\",\"name\":\"Echo\",\"rootPath\":\"$ROOT/r/old\",\"updatedAt\":978307331131},\"moved\":0,\"skipped\":0,\"failed\":[]}"
      },
      "changes": [
       [
@@ -14159,7 +14183,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/lone\\ud800\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307332132,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":2,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/lone\\ud800\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307332132,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":2,\"skipped\":0,\"failed\":[]}"
      },
      "changes": [
       [
@@ -14929,7 +14953,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_rel\",\"name\":\"Relative root\",\"rootPath\":\"$ROOT/r/new\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307350150,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":1,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_rel\",\"name\":\"Relative root\",\"rootPath\":\"$ROOT/r/new\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307350150,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":1,\"skipped\":0,\"failed\":[]}"
      },
      "changes": [
       [
@@ -15011,7 +15035,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks k\",\"name\":\"Spaced id\",\"rootPath\":\"$ROOT/r/new2\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307352152,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":1,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks k\",\"name\":\"Spaced id\",\"rootPath\":\"$ROOT/r/new2\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307352152,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":1,\"skipped\":0,\"failed\":[]}"
      },
      "changes": [
       [
@@ -15128,7 +15152,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/new\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307357157,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":1,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/new\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307357157,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":1,\"skipped\":0,\"failed\":[]}"
      },
      "changes": [
       [
@@ -15388,7 +15412,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/new\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307366166,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":1,\"failed\":[{\"sessionId\":\"aaaaaaa1-0000-4000-8000-000000000001\",\"error\":\"a transcript with this id already exists in the new folder\"},{\"sessionId\":\"aaaaaaa3-0000-4000-8000-000000000003\",\"error\":\"Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory $ROOT/home/.claude/projects/$EROOT-r-new/aaaaaaa3-0000-4000-8000-000000000003 with directory $ROOT/home/.claude/projects/$EROOT-r-old/aaaaaaa3-0000-4000-8000-000000000003) $ROOT/home/.claude/projects/$EROOT-r-new/aaaaaaa3-0000-4000-8000-000000000003\"}],\"dataError\":\"assets: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory $ROOT/home/.claude/projects/$EROOT-r-new/assets with non-directory $ROOT/home/.claude/projects/$EROOT-r-old/assets) $ROOT/home/.claude/projects/$EROOT-r-new/assets; database: file is not a database\"}"
+      "body": "{\"workspace\":{\"id\":\"wks_a\",\"name\":\"Alpha\",\"rootPath\":\"$ROOT/r/new\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307366166,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":1,\"skipped\":0,\"failed\":[{\"sessionId\":\"aaaaaaa1-0000-4000-8000-000000000001\",\"error\":\"a transcript with this id already exists in the new folder\"},{\"sessionId\":\"aaaaaaa3-0000-4000-8000-000000000003\",\"error\":\"Cannot overwrite non-directory with directory: cp returned EISDIR (cannot overwrite non-directory $ROOT/home/.claude/projects/$EROOT-r-new/aaaaaaa3-0000-4000-8000-000000000003 with directory $ROOT/home/.claude/projects/$EROOT-r-old/aaaaaaa3-0000-4000-8000-000000000003) $ROOT/home/.claude/projects/$EROOT-r-new/aaaaaaa3-0000-4000-8000-000000000003\"}],\"dataError\":\"assets: Cannot overwrite directory with non-directory: cp returned ENOTDIR (cannot overwrite directory $ROOT/home/.claude/projects/$EROOT-r-new/assets with non-directory $ROOT/home/.claude/projects/$EROOT-r-old/assets) $ROOT/home/.claude/projects/$EROOT-r-new/assets; database: file is not a database\"}"
      },
      "changes": [
       [
@@ -15434,7 +15458,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"rootPath\":\"$ROOT/r/new\",\"count\":3,\"busy\":0,\"sharedWith\":[]}"
+      "body": "{\"rootPath\":\"$ROOT/r/new\",\"count\":2,\"busy\":0,\"sharedWith\":[]}"
      },
      "changes": []
     }
@@ -16219,7 +16243,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_live\",\"name\":\"Live\",\"rootPath\":\"$ROOT/r/live\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":1,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_live\",\"name\":\"Live\",\"rootPath\":\"$ROOT/r/live\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":1,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":0,\"skipped\":0,\"failed\":[]}"
      },
      "changes": [],
      "live": [
@@ -16310,7 +16334,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"workspace\":{\"id\":\"wks_live\",\"name\":\"Live\",\"rootPath\":\"$ROOT/r/new\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307378178,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":1,\"failed\":[]}"
+      "body": "{\"workspace\":{\"id\":\"wks_live\",\"name\":\"Live\",\"rootPath\":\"$ROOT/r/new\",\"icon\":{\"kind\":\"letter\",\"letter\":\"W\",\"color\":\"#d97757\"},\"createdAt\":1,\"updatedAt\":978307378178,\"lastOpenedAt\":1,\"defaults\":{\"permissionMode\":\"auto\"}},\"moved\":1,\"skipped\":0,\"failed\":[]}"
      },
      "changes": [
       [

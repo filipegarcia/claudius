@@ -360,47 +360,49 @@ pub fn put_prefs(body: &Value) -> PrefsAnswer {
         Value::Array(_) => None,
         _ => return bad("invalid body"),
     };
-    let mut doc = match read_doc() {
-        Ok(d) => d,
-        Err(a) => return a,
-    };
-    // `"consent" in body`: an own key (the names aren't on any prototype).
-    let field = |k: &str| fields.and_then(|m| m.get(k));
-    if let Some(consent) = field("consent") {
-        let done = match consent {
-            Value::String(s) if s == "yes" || s == "no" => {
-                doc.set("communityConsent", consent.clone())
-            }
-            Value::Null => doc.delete("communityConsent"),
-            _ => return bad("consent must be 'yes', 'no', or null"),
+    settings::with_settings_lock(Scope::User, "", || {
+        let mut doc = match read_doc() {
+            Ok(d) => d,
+            Err(a) => return a,
         };
-        if let Err(m) = done {
-            return PrefsAnswer::Threw(m);
-        }
-    }
-    if let Some(nick) = field("nick") {
-        let done = match nick {
-            Value::String(s) if !s.is_empty() => {
-                // `body.nick.length > 64`: UTF-16 units.
-                if s.encode_utf16().count() > 64 {
-                    return bad("nick too long");
+        // `"consent" in body`: an own key (the names aren't on any prototype).
+        let field = |k: &str| fields.and_then(|m| m.get(k));
+        if let Some(consent) = field("consent") {
+            let done = match consent {
+                Value::String(s) if s == "yes" || s == "no" => {
+                    doc.set("communityConsent", consent.clone())
                 }
-                doc.set("communityNick", nick.clone())
+                Value::Null => doc.delete("communityConsent"),
+                _ => return bad("consent must be 'yes', 'no', or null"),
+            };
+            if let Err(m) = done {
+                return PrefsAnswer::Threw(m);
             }
-            Value::Null | Value::String(_) => doc.delete("communityNick"),
-            _ => return bad("nick must be a string or null"),
-        };
-        if let Err(m) = done {
-            return PrefsAnswer::Threw(m);
         }
-    }
-    if let Err(e) = settings::write_settings_value(Scope::User, "", &doc.json()) {
-        return PrefsAnswer::Threw(e.to_string());
-    }
-    match doc.prefs() {
-        Ok(p) => PrefsAnswer::Json(200, p),
-        Err(m) => PrefsAnswer::Threw(m),
-    }
+        if let Some(nick) = field("nick") {
+            let done = match nick {
+                Value::String(s) if !s.is_empty() => {
+                    // `body.nick.length > 64`: UTF-16 units.
+                    if s.encode_utf16().count() > 64 {
+                        return bad("nick too long");
+                    }
+                    doc.set("communityNick", nick.clone())
+                }
+                Value::Null | Value::String(_) => doc.delete("communityNick"),
+                _ => return bad("nick must be a string or null"),
+            };
+            if let Err(m) = done {
+                return PrefsAnswer::Threw(m);
+            }
+        }
+        if let Err(e) = settings::write_settings_value(Scope::User, "", &doc.json()) {
+            return PrefsAnswer::Threw(e.to_string());
+        }
+        match doc.prefs() {
+            Ok(p) => PrefsAnswer::Json(200, p),
+            Err(m) => PrefsAnswer::Threw(m),
+        }
+    })
 }
 
 #[cfg(test)]

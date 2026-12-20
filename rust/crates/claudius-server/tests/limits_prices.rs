@@ -213,7 +213,12 @@ fn limits_replays_the_ts_golden() {
         };
         let before = snap(&limits, &eproject);
         let day0 = today();
-        let got = request(server.port, method, &path, &body);
+        let mut got = request(server.port, method, &path, &body);
+        let root_text = world.home.parent().unwrap().display().to_string();
+        got.2 = got
+            .2
+            .replace(&eproject, "$EPROJECT")
+            .replace(&root_text, "$ROOT");
         let day1 = today();
         let changed = changes(&before, &snap(&limits, &eproject));
         if s["notExported"] == true {

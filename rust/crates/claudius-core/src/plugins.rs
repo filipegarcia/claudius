@@ -862,40 +862,44 @@ pub fn set_plugin_option_value(
     name: &str,
     value: Option<&Value>,
 ) -> Result<()> {
-    let settings = Settings::read(scope, cwd)?;
-    let mut next = settings.spread();
-    let configs = settings.get("pluginConfigs")?;
-    match set_plugin_option(configs, plugin_id, name, value) {
-        None => js_delete(&mut next, "pluginConfigs"),
-        Some(updated) => js_set(&mut next, "pluginConfigs", Value::Object(updated)),
-    }
-    settings::write_settings(scope, cwd, &next)?;
-    Ok(())
+    settings::with_settings_lock(scope, cwd, || {
+        let settings = Settings::read(scope, cwd)?;
+        let mut next = settings.spread();
+        let configs = settings.get("pluginConfigs")?;
+        match set_plugin_option(configs, plugin_id, name, value) {
+            None => js_delete(&mut next, "pluginConfigs"),
+            Some(updated) => js_set(&mut next, "pluginConfigs", Value::Object(updated)),
+        }
+        settings::write_settings(scope, cwd, &next)?;
+        Ok(())
+    })
 }
 
 /// `setEnabled(scope, cwd, pluginId, enabled)`: `enabledPlugins[pluginId]
 /// = true`, or delete it; an emptied map drops `enabledPlugins`. The key is
 /// `String(pluginId)`, which can throw.
 pub fn set_enabled(scope: Scope, cwd: &str, plugin_id: &Value, enabled: bool) -> Result<()> {
-    let settings = Settings::read(scope, cwd)?;
-    let mut ep = match settings.get("enabledPlugins")? {
-        Some(v @ (Value::Object(_) | Value::Array(_))) => settings::spread(v),
-        _ => Map::new(),
-    };
-    let key = property_key(plugin_id)?;
-    if enabled {
-        js_set(&mut ep, &key, Value::Bool(true));
-    } else {
-        js_delete(&mut ep, &key);
-    }
-    let mut next = settings.spread();
-    if ep.is_empty() {
-        js_delete(&mut next, "enabledPlugins");
-    } else {
-        next.insert("enabledPlugins".into(), Value::Object(ep));
-    }
-    settings::write_settings(scope, cwd, &next)?;
-    Ok(())
+    settings::with_settings_lock(scope, cwd, || {
+        let settings = Settings::read(scope, cwd)?;
+        let mut ep = match settings.get("enabledPlugins")? {
+            Some(v @ (Value::Object(_) | Value::Array(_))) => settings::spread(v),
+            _ => Map::new(),
+        };
+        let key = property_key(plugin_id)?;
+        if enabled {
+            js_set(&mut ep, &key, Value::Bool(true));
+        } else {
+            js_delete(&mut ep, &key);
+        }
+        let mut next = settings.spread();
+        if ep.is_empty() {
+            js_delete(&mut next, "enabledPlugins");
+        } else {
+            next.insert("enabledPlugins".into(), Value::Object(ep));
+        }
+        settings::write_settings(scope, cwd, &next)?;
+        Ok(())
+    })
 }
 
 /// One `listAvailable` row, with the install count it sorts by.
@@ -1038,35 +1042,39 @@ pub fn add_extra_marketplace(
     name: &str,
     source: &Value,
 ) -> Result<std::result::Result<(), String>> {
-    let settings = Settings::read(scope, cwd)?;
-    let raw = settings.aliased("extraKnownMarketplaces", "additionalMarketplaces")?;
-    let value = match add_extra_entry(raw, name, source) {
-        Ok(v) => v,
-        Err(why) => return Ok(Err(why)),
-    };
-    let mut next = settings.spread();
-    js_delete(&mut next, "additionalMarketplaces");
-    next.insert("extraKnownMarketplaces".into(), Value::Object(value));
-    settings::write_settings(scope, cwd, &next)?;
-    Ok(Ok(()))
+    settings::with_settings_lock(scope, cwd, || {
+        let settings = Settings::read(scope, cwd)?;
+        let raw = settings.aliased("extraKnownMarketplaces", "additionalMarketplaces")?;
+        let value = match add_extra_entry(raw, name, source) {
+            Ok(v) => v,
+            Err(why) => return Ok(Err(why)),
+        };
+        let mut next = settings.spread();
+        js_delete(&mut next, "additionalMarketplaces");
+        next.insert("extraKnownMarketplaces".into(), Value::Object(value));
+        settings::write_settings(scope, cwd, &next)?;
+        Ok(Ok(()))
+    })
 }
 
 /// `removeExtraMarketplace(scope, cwd, name)`: always rewrites the file,
 /// with the alias moved to the canonical key.
 pub fn remove_extra_marketplace(scope: Scope, cwd: &str, name: &str) -> Result<()> {
-    let settings = Settings::read(scope, cwd)?;
-    let raw = settings.aliased("extraKnownMarketplaces", "additionalMarketplaces")?;
-    let value = remove_extra_entry(raw, name);
-    let mut next = settings.spread();
-    js_delete(&mut next, "additionalMarketplaces");
-    match value {
-        None => js_delete(&mut next, "extraKnownMarketplaces"),
-        Some(v) => {
-            next.insert("extraKnownMarketplaces".into(), v);
+    settings::with_settings_lock(scope, cwd, || {
+        let settings = Settings::read(scope, cwd)?;
+        let raw = settings.aliased("extraKnownMarketplaces", "additionalMarketplaces")?;
+        let value = remove_extra_entry(raw, name);
+        let mut next = settings.spread();
+        js_delete(&mut next, "additionalMarketplaces");
+        match value {
+            None => js_delete(&mut next, "extraKnownMarketplaces"),
+            Some(v) => {
+                next.insert("extraKnownMarketplaces".into(), v);
+            }
         }
-    }
-    settings::write_settings(scope, cwd, &next)?;
-    Ok(())
+        settings::write_settings(scope, cwd, &next)?;
+        Ok(())
+    })
 }
 
 /// Which policy list `removePolicyMarketplaceEntry` edits.
@@ -1083,28 +1091,30 @@ pub fn remove_policy_marketplace_entry(
     list: PolicyList,
     index: f64,
 ) -> Result<()> {
-    let settings = Settings::read(scope, cwd)?;
-    let mut next = settings.spread();
-    let (key, value) = match list {
-        PolicyList::Strict => {
-            let raw = settings.aliased("strictKnownMarketplaces", "allowedMarketplaces")?;
-            let value = remove_policy_entry(raw, index);
-            js_delete(&mut next, "allowedMarketplaces");
-            ("strictKnownMarketplaces", value)
+    settings::with_settings_lock(scope, cwd, || {
+        let settings = Settings::read(scope, cwd)?;
+        let mut next = settings.spread();
+        let (key, value) = match list {
+            PolicyList::Strict => {
+                let raw = settings.aliased("strictKnownMarketplaces", "allowedMarketplaces")?;
+                let value = remove_policy_entry(raw, index);
+                js_delete(&mut next, "allowedMarketplaces");
+                ("strictKnownMarketplaces", value)
+            }
+            PolicyList::Blocked => (
+                "blockedMarketplaces",
+                remove_policy_entry(settings.get("blockedMarketplaces")?, index),
+            ),
+        };
+        match value {
+            None => js_delete(&mut next, key),
+            Some(v) => {
+                next.insert(key.into(), v);
+            }
         }
-        PolicyList::Blocked => (
-            "blockedMarketplaces",
-            remove_policy_entry(settings.get("blockedMarketplaces")?, index),
-        ),
-    };
-    match value {
-        None => js_delete(&mut next, key),
-        Some(v) => {
-            next.insert(key.into(), v);
-        }
-    }
-    settings::write_settings(scope, cwd, &next)?;
-    Ok(())
+        settings::write_settings(scope, cwd, &next)?;
+        Ok(())
+    })
 }
 
 #[cfg(test)]

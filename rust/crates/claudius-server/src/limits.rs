@@ -121,7 +121,17 @@ async fn put_limits(RawQuery(query): RawQuery, body: Bytes) -> Response {
                 next.insert(cap.into(), v);
             }
         }
-        answer(store::write_limits(&home(), &cwd, Value::Object(next)))
+        match store::write_limits(&home(), &cwd, Value::Object(next)) {
+            Ok(state) => json_text(StatusCode::OK, store::to_text(&state, false)),
+            Err(t) => {
+                tracing::error!(target: log::API, "[api/limits] PUT failed: {t}");
+                let message = store::error_message(&t);
+                error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &format!("Couldn't save limits: {message}"),
+                )
+            }
+        }
     })
     .await
 }

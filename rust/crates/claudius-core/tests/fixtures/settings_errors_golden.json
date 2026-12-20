@@ -4962,12 +4962,10 @@
    ],
    "cwd": "$ROOT/project",
    "scope": "user",
-   "throws": {
-    "name": "SettingsParseError",
-    "message": "$ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input",
-    "path": "$ROOT/home/.claude/settings.json",
-    "reason": "Unexpected end of JSON input",
-    "settingsParseError": true
+   "value": {
+    "type": "object",
+    "json": "{}",
+    "spread": "{}"
    },
    "after": [
     {
@@ -5009,12 +5007,10 @@
    ],
    "cwd": "$ROOT/project",
    "scope": "user",
-   "throws": {
-    "name": "SettingsParseError",
-    "message": "$ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input",
-    "path": "$ROOT/home/.claude/settings.json",
-    "reason": "Unexpected end of JSON input",
-    "settingsParseError": true
+   "value": {
+    "type": "object",
+    "json": "{}",
+    "spread": "{}"
    },
    "after": [
     {
@@ -6541,12 +6537,10 @@
    ],
    "cwd": "$ROOT/project",
    "scope": "user",
-   "throws": {
-    "name": "SettingsParseError",
-    "message": "$ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input",
-    "path": "$ROOT/home/.claude/settings.json",
-    "reason": "Unexpected end of JSON input",
-    "settingsParseError": true
+   "value": {
+    "type": "object",
+    "json": "{}",
+    "spread": "{}"
    },
    "after": [
     {
@@ -6588,12 +6582,10 @@
    ],
    "cwd": "$ROOT/project",
    "scope": "user",
-   "throws": {
-    "name": "SettingsParseError",
-    "message": "$ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input",
-    "path": "$ROOT/home/.claude/settings.json",
-    "reason": "Unexpected end of JSON input",
-    "settingsParseError": true
+   "value": {
+    "type": "object",
+    "json": "{}",
+    "spread": "{}"
    },
    "after": [
     {
@@ -9124,12 +9116,10 @@
    ],
    "cwd": "$ROOT/project",
    "scope": "user",
-   "throws": {
-    "name": "SettingsParseError",
-    "message": "$ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '",
-    "path": "$ROOT/home/.claude/settings.json",
-    "reason": "Unexpected token ' '",
-    "settingsParseError": true
+   "value": {
+    "type": "object",
+    "json": "{}",
+    "spread": "{}"
    },
    "after": [
     {
@@ -9218,12 +9208,10 @@
    ],
    "cwd": "$ROOT/project",
    "scope": "user",
-   "throws": {
-    "name": "SettingsParseError",
-    "message": "$ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '",
-    "path": "$ROOT/home/.claude/settings.json",
-    "reason": "Unexpected token ' '",
-    "settingsParseError": true
+   "value": {
+    "type": "null",
+    "json": "null",
+    "spread": "{}"
    },
    "after": [
     {
@@ -9265,12 +9253,10 @@
    ],
    "cwd": "$ROOT/project",
    "scope": "user",
-   "throws": {
-    "name": "SettingsParseError",
-    "message": "$ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '",
-    "path": "$ROOT/home/.claude/settings.json",
-    "reason": "Unexpected token ' '",
-    "settingsParseError": true
+   "value": {
+    "type": "object",
+    "json": "{}",
+    "spread": "{}"
    },
    "after": [
     {
@@ -14075,8 +14061,8 @@
    "cwd": "$ROOT/project",
    "logged": [],
    "returned": {
-    "ok": false,
-    "error": "$ROOT/project/.claude/settings.local.json doesn't load: Unexpected token ' '"
+    "ok": true,
+    "outputStyle": "concise"
    },
    "after": [
     {
@@ -14098,7 +14084,7 @@
      "path": "project/.claude/settings.local.json",
      "mode": 420,
      "type": "file",
-     "text": "﻿{\"a\":1}"
+     "text": "{\n  \"a\": 1,\n  \"outputStyle\": \"concise\"\n}\n"
     },
     {
      "path": "ext",
@@ -15130,18 +15116,7 @@
     }
    ],
    "cwd": "$ROOT/project",
-   "logged": [
-    [
-     "[session.persistModelToUserSettings] write failed",
-     {
-      "name": "SettingsParseError",
-      "message": "$ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '",
-      "path": "$ROOT/home/.claude/settings.json",
-      "reason": "Unexpected token ' '",
-      "settingsParseError": true
-     }
-    ]
-   ],
+   "logged": [],
    "after": [
     {
      "path": "home",
@@ -15157,7 +15132,7 @@
      "path": "home/.claude/settings.json",
      "mode": 420,
      "type": "file",
-     "text": "﻿{\"a\":1}"
+     "text": "{\n  \"a\": 1,\n  \"model\": \"opus\"\n}\n"
     },
     {
      "path": "project",
@@ -16178,18 +16153,7 @@
     }
    ],
    "cwd": "$ROOT/project",
-   "logged": [
-    [
-     "[session.persistModelToUserSettings] write failed",
-     {
-      "name": "SettingsParseError",
-      "message": "$ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '",
-      "path": "$ROOT/home/.claude/settings.json",
-      "reason": "Unexpected token ' '",
-      "settingsParseError": true
-     }
-    ]
-   ],
+   "logged": [],
    "after": [
     {
      "path": "home",
@@ -17214,18 +17178,7 @@
     }
    ],
    "cwd": "$ROOT/project",
-   "logged": [
-    [
-     "[session.persistModelToUserSettings] write failed",
-     {
-      "name": "SettingsParseError",
-      "message": "$ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '",
-      "path": "$ROOT/home/.claude/settings.json",
-      "reason": "Unexpected token ' '",
-      "settingsParseError": true
-     }
-    ]
-   ],
+   "logged": [],
    "after": [
     {
      "path": "home",
@@ -18283,18 +18236,7 @@
     }
    ],
    "cwd": "$ROOT/project",
-   "logged": [
-    [
-     "[session.advisor-compat] settings write failed",
-     {
-      "name": "SettingsParseError",
-      "message": "$ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '",
-      "path": "$ROOT/home/.claude/settings.json",
-      "reason": "Unexpected token ' '",
-      "settingsParseError": true
-     }
-    ]
-   ],
+   "logged": [],
    "broadcasts": [
     "advisor_disabled_on_model_change"
    ],
@@ -19377,18 +19319,7 @@
     }
    ],
    "cwd": "$ROOT/project",
-   "logged": [
-    [
-     "[api/sessions/advisor] settings write failed",
-     {
-      "name": "SettingsParseError",
-      "message": "$ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '",
-      "path": "$ROOT/home/.claude/settings.json",
-      "reason": "Unexpected token ' '",
-      "settingsParseError": true
-     }
-    ]
-   ],
+   "logged": [],
    "status": 200,
    "body": "{\"ok\":true,\"model\":\"claude-opus-4-8\"}",
    "after": [
@@ -19406,7 +19337,7 @@
      "path": "home/.claude/settings.json",
      "mode": 420,
      "type": "file",
-     "text": "﻿{\"a\":1}"
+     "text": "{\n  \"a\": 1,\n  \"advisorModel\": \"claude-opus-4-8\"\n}\n"
     },
     {
      "path": "project",
@@ -20472,18 +20403,7 @@
     }
    ],
    "cwd": "$ROOT/project",
-   "logged": [
-    [
-     "[api/sessions/advisor] settings write failed",
-     {
-      "name": "SettingsParseError",
-      "message": "$ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '",
-      "path": "$ROOT/home/.claude/settings.json",
-      "reason": "Unexpected token ' '",
-      "settingsParseError": true
-     }
-    ]
-   ],
+   "logged": [],
    "status": 200,
    "body": "{\"ok\":true,\"model\":null}",
    "after": [
@@ -20501,7 +20421,7 @@
      "path": "home/.claude/settings.json",
      "mode": 420,
      "type": "file",
-     "text": "﻿{\"a\":1}"
+     "text": "{\n  \"a\": 1\n}\n"
     },
     {
      "path": "project",

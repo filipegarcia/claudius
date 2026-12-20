@@ -3828,20 +3828,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"cwd undefined\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"who\":\"project\",\"permissions\":{\"allow\":[\"cwd undefined\"]}}}"
+      "body": "{\"error\":\"\\\"cwd undefined\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd undefined\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd undefined\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -3904,7 +3895,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd undefined\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\"\n  }\n}\n"
+        "text": "{\n  \"who\": \"project\",\n  \"skillOverrides\": {\n    \"sundefined\": \"off\"\n  }\n}\n"
        }
       ]
      ]
@@ -3938,20 +3929,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"cwd \\\"\\\"\"]},\"cwd\":\"\"}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"who\":\"project\",\"permissions\":{\"allow\":[\"cwd \\\"\\\"\"]},\"skillOverrides\":{\"sundefined\":\"off\"}}}"
+      "body": "{\"error\":\"\\\"cwd \\\"\\\"\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd \\\"\\\"\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd \\\"\\\"\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\"\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -4014,7 +3996,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd \\\"\\\"\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\"\n  }\n}\n"
+        "text": "{\n  \"who\": \"project\",\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\"\n  }\n}\n"
        }
       ]
      ]
@@ -4048,20 +4030,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"cwd \\\" \\\"\"]},\"cwd\":\" \"}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"who\":\"project\",\"permissions\":{\"allow\":[\"cwd \\\" \\\"\"]},\"skillOverrides\":{\"sundefined\":\"off\",\"s\\\"\\\"\":\"off\"}}}"
+      "body": "{\"error\":\"\\\"cwd \\\" \\\"\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd \\\" \\\"\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd \\\" \\\"\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\"\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -4124,7 +4097,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd \\\" \\\"\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\"\n  }\n}\n"
+        "text": "{\n  \"who\": \"project\",\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\"\n  }\n}\n"
        }
       ]
      ]
@@ -4158,20 +4131,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"cwd \\\"﻿\\\"\"]},\"cwd\":\"﻿\"}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"who\":\"project\",\"permissions\":{\"allow\":[\"cwd \\\"﻿\\\"\"]},\"skillOverrides\":{\"sundefined\":\"off\",\"s\\\"\\\"\":\"off\",\"s\\\" \\\"\":\"off\"}}}"
+      "body": "{\"error\":\"\\\"cwd \\\"﻿\\\"\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd \\\"﻿\\\"\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd \\\"﻿\\\"\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\"\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -4234,7 +4198,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd \\\"﻿\\\"\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\"\n  }\n}\n"
+        "text": "{\n  \"who\": \"project\",\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\"\n  }\n}\n"
        }
       ]
      ]
@@ -4261,7 +4225,7 @@
      "got": {
       "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"unknown cwd\"}"
+      "body": "{\"error\":\"\\\"cwd \\\"\\\"\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd \\\"\\\"\\\"\"}"
      },
      "changes": []
     },
@@ -4326,7 +4290,7 @@
      "got": {
       "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"unknown cwd\"}"
+      "body": "{\"error\":\"\\\"cwd \\\"$ROOT/untrusted\\\"\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd \\\"$ROOT/untrusted\\\"\\\"\"}"
      },
      "changes": []
     },
@@ -4391,7 +4355,7 @@
      "got": {
       "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"unknown cwd\"}"
+      "body": "{\"error\":\"\\\"cwd \\\"$ROOT/nowhere\\\"\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd \\\"$ROOT/nowhere\\\"\\\"\"}"
      },
      "changes": []
     },
@@ -4463,20 +4427,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"cwd \\\"$ROOT/ws\\\"\"]},\"cwd\":\"$ROOT/ws\"}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"where\":\"ws project\",\"permissions\":{\"allow\":[\"cwd \\\"$ROOT/ws\\\"\"]}}}"
+      "body": "{\"error\":\"\\\"cwd \\\"$ROOT/ws\\\"\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd \\\"$ROOT/ws\\\"\\\"\"}"
      },
-     "changes": [
-      [
-       "ws/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"where\": \"ws project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd \\\"$ROOT/ws\\\"\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -4539,7 +4494,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"where\": \"ws project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd \\\"$ROOT/ws\\\"\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"s\\\"$ROOT/ws\\\"\": \"off\"\n  }\n}\n"
+        "text": "{\n  \"where\": \"ws project\",\n  \"skillOverrides\": {\n    \"s\\\"$ROOT/ws\\\"\": \"off\"\n  }\n}\n"
        }
       ]
      ]
@@ -4573,20 +4528,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"cwd \\\"$ROOT/ws-extra\\\"\"]},\"cwd\":\"$ROOT/ws-extra\"}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"cwd \\\"$ROOT/ws-extra\\\"\"]}}}"
+      "body": "{\"error\":\"\\\"cwd \\\"$ROOT/ws-extra\\\"\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd \\\"$ROOT/ws-extra\\\"\\\"\"}"
      },
-     "changes": [
-      [
-       "ws-extra/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"cwd \\\"$ROOT/ws-extra\\\"\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -4649,7 +4595,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"cwd \\\"$ROOT/ws-extra\\\"\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"s\\\"$ROOT/ws-extra\\\"\": \"off\"\n  }\n}\n"
+        "text": "{\n  \"skillOverrides\": {\n    \"s\\\"$ROOT/ws-extra\\\"\": \"off\"\n  }\n}\n"
        }
       ]
      ]
@@ -4683,20 +4629,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"cwd \\\"$ROOT/project/\\\"\"]},\"cwd\":\"$ROOT/project/\"}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"who\":\"project\",\"permissions\":{\"allow\":[\"cwd \\\"$ROOT/project/\\\"\"]},\"skillOverrides\":{\"sundefined\":\"off\",\"s\\\"\\\"\":\"off\",\"s\\\" \\\"\":\"off\",\"s\\\"﻿\\\"\":\"off\"}}}"
+      "body": "{\"error\":\"\\\"cwd \\\"$ROOT/project/\\\"\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd \\\"$ROOT/project/\\\"\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd \\\"$ROOT/project/\\\"\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\"\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -4759,7 +4696,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd \\\"$ROOT/project/\\\"\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\"\n  }\n}\n"
+        "text": "{\n  \"who\": \"project\",\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\"\n  }\n}\n"
        }
       ]
      ]
@@ -4786,7 +4723,7 @@
      "got": {
       "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"unknown cwd\"}"
+      "body": "{\"error\":\"\\\"cwd \\\"ws\\\"\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd \\\"ws\\\"\\\"\"}"
      },
      "changes": []
     },
@@ -4858,20 +4795,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"cwd 5\"]},\"cwd\":5}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"who\":\"project\",\"permissions\":{\"allow\":[\"cwd 5\"]},\"skillOverrides\":{\"sundefined\":\"off\",\"s\\\"\\\"\":\"off\",\"s\\\" \\\"\":\"off\",\"s\\\"﻿\\\"\":\"off\",\"s\\\"$ROOT/project/\\\"\":\"off\"}}}"
+      "body": "{\"error\":\"\\\"cwd 5\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd 5\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd 5\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\"\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -4934,7 +4862,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd 5\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\"\n  }\n}\n"
+        "text": "{\n  \"who\": \"project\",\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\"\n  }\n}\n"
        }
       ]
      ]
@@ -4968,20 +4896,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"cwd null\"]},\"cwd\":null}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"who\":\"project\",\"permissions\":{\"allow\":[\"cwd null\"]},\"skillOverrides\":{\"sundefined\":\"off\",\"s\\\"\\\"\":\"off\",\"s\\\" \\\"\":\"off\",\"s\\\"﻿\\\"\":\"off\",\"s\\\"$ROOT/project/\\\"\":\"off\",\"s5\":\"off\"}}}"
+      "body": "{\"error\":\"\\\"cwd null\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd null\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd null\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\"\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -5044,7 +4963,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd null\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\"\n  }\n}\n"
+        "text": "{\n  \"who\": \"project\",\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\"\n  }\n}\n"
        }
       ]
      ]
@@ -5078,20 +4997,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"cwd true\"]},\"cwd\":true}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"who\":\"project\",\"permissions\":{\"allow\":[\"cwd true\"]},\"skillOverrides\":{\"sundefined\":\"off\",\"s\\\"\\\"\":\"off\",\"s\\\" \\\"\":\"off\",\"s\\\"﻿\\\"\":\"off\",\"s\\\"$ROOT/project/\\\"\":\"off\",\"s5\":\"off\",\"snull\":\"off\"}}}"
+      "body": "{\"error\":\"\\\"cwd true\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd true\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd true\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\"\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -5154,7 +5064,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd true\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\"\n  }\n}\n"
+        "text": "{\n  \"who\": \"project\",\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\"\n  }\n}\n"
        }
       ]
      ]
@@ -5188,20 +5098,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"cwd []\"]},\"cwd\":[]}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"who\":\"project\",\"permissions\":{\"allow\":[\"cwd []\"]},\"skillOverrides\":{\"sundefined\":\"off\",\"s\\\"\\\"\":\"off\",\"s\\\" \\\"\":\"off\",\"s\\\"﻿\\\"\":\"off\",\"s\\\"$ROOT/project/\\\"\":\"off\",\"s5\":\"off\",\"snull\":\"off\",\"strue\":\"off\"}}}"
+      "body": "{\"error\":\"\\\"cwd []\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd []\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd []\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\"\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -5264,7 +5165,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd []\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\",\n    \"s[]\": \"off\"\n  }\n}\n"
+        "text": "{\n  \"who\": \"project\",\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\",\n    \"s[]\": \"off\"\n  }\n}\n"
        }
       ]
      ]
@@ -5298,20 +5199,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"cwd {}\"]},\"cwd\":{}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"who\":\"project\",\"permissions\":{\"allow\":[\"cwd {}\"]},\"skillOverrides\":{\"sundefined\":\"off\",\"s\\\"\\\"\":\"off\",\"s\\\" \\\"\":\"off\",\"s\\\"﻿\\\"\":\"off\",\"s\\\"$ROOT/project/\\\"\":\"off\",\"s5\":\"off\",\"snull\":\"off\",\"strue\":\"off\",\"s[]\":\"off\"}}}"
+      "body": "{\"error\":\"\\\"cwd {}\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd {}\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd {}\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\",\n    \"s[]\": \"off\"\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -5374,7 +5266,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd {}\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\",\n    \"s[]\": \"off\",\n    \"s{}\": \"off\"\n  }\n}\n"
+        "text": "{\n  \"who\": \"project\",\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\",\n    \"s[]\": \"off\",\n    \"s{}\": \"off\"\n  }\n}\n"
        }
       ]
      ]
@@ -5408,20 +5300,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"cwd [\\\"$ROOT/ws\\\"]\"]},\"cwd\":[\"$ROOT/ws\"]}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"who\":\"project\",\"permissions\":{\"allow\":[\"cwd [\\\"$ROOT/ws\\\"]\"]},\"skillOverrides\":{\"sundefined\":\"off\",\"s\\\"\\\"\":\"off\",\"s\\\" \\\"\":\"off\",\"s\\\"﻿\\\"\":\"off\",\"s\\\"$ROOT/project/\\\"\":\"off\",\"s5\":\"off\",\"snull\":\"off\",\"strue\":\"off\",\"s[]\":\"off\",\"s{}\":\"off\"}}}"
+      "body": "{\"error\":\"\\\"cwd [\\\"$ROOT/ws\\\"]\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Cwd [\\\"$ROOT/ws\\\"]\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd [\\\"$ROOT/ws\\\"]\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\",\n    \"s[]\": \"off\",\n    \"s{}\": \"off\"\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -5484,7 +5367,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd [\\\"$ROOT/ws\\\"]\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\",\n    \"s[]\": \"off\",\n    \"s{}\": \"off\",\n    \"s[\\\"$ROOT/ws\\\"]\": \"off\"\n  }\n}\n"
+        "text": "{\n  \"who\": \"project\",\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\",\n    \"s[]\": \"off\",\n    \"s{}\": \"off\",\n    \"s[\\\"$ROOT/ws\\\"]\": \"off\"\n  }\n}\n"
        }
       ]
      ]
@@ -5528,7 +5411,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd [\\\"$ROOT/ws\\\"]\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\",\n    \"s[]\": \"off\",\n    \"s{}\": \"off\",\n    \"s[\\\"$ROOT/ws\\\"]\": \"off\",\n    \"inf\": \"off\"\n  }\n}\n"
+        "text": "{\n  \"who\": \"project\",\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\",\n    \"s[]\": \"off\",\n    \"s{}\": \"off\",\n    \"s[\\\"$ROOT/ws\\\"]\": \"off\",\n    \"inf\": \"off\"\n  }\n}\n"
        }
       ]
      ]
@@ -5541,7 +5424,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{\"who\":\"user\",\"autoMode\":{\"environment\":[\"cwd [\\\"$ROOT/ws\\\"]\"]}}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"settings\":{\"where\":\"ws project\",\"permissions\":{\"allow\":[\"cwd \\\"$ROOT/ws\\\"\"]},\"skillOverrides\":{\"s\\\"$ROOT/ws\\\"\":\"off\"}}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"settings\":{\"cwd\":\"$ROOT/ws\",\"permissions\":{\"additionalDirectories\":[\"/d/\\\"$ROOT/ws\\\"\"]}}}]}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{\"who\":\"user\",\"autoMode\":{\"environment\":[\"cwd [\\\"$ROOT/ws\\\"]\"]}}},{\"scope\":\"project\",\"path\":\"$ROOT/ws/.claude/settings.json\",\"settings\":{\"where\":\"ws project\",\"skillOverrides\":{\"s\\\"$ROOT/ws\\\"\":\"off\"}}},{\"scope\":\"local\",\"path\":\"$ROOT/ws/.claude/settings.local.json\",\"settings\":{\"cwd\":\"$ROOT/ws\",\"permissions\":{\"additionalDirectories\":[\"/d/\\\"$ROOT/ws\\\"\"]}}}]}"
      },
      "changes": []
     },
@@ -5553,7 +5436,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{\"who\":\"user\",\"autoMode\":{\"environment\":[\"cwd [\\\"$ROOT/ws\\\"]\"]}}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{\"who\":\"project\",\"permissions\":{\"allow\":[\"cwd [\\\"$ROOT/ws\\\"]\"]},\"skillOverrides\":{\"sundefined\":\"off\",\"s\\\"\\\"\":\"off\",\"s\\\" \\\"\":\"off\",\"s\\\"﻿\\\"\":\"off\",\"s\\\"$ROOT/project/\\\"\":\"off\",\"s5\":\"off\",\"snull\":\"off\",\"strue\":\"off\",\"s[]\":\"off\",\"s{}\":\"off\",\"s[\\\"$ROOT/ws\\\"]\":\"off\",\"inf\":\"off\"}}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{\"inf\":true}}]}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{\"who\":\"user\",\"autoMode\":{\"environment\":[\"cwd [\\\"$ROOT/ws\\\"]\"]}}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{\"who\":\"project\",\"skillOverrides\":{\"sundefined\":\"off\",\"s\\\"\\\"\":\"off\",\"s\\\" \\\"\":\"off\",\"s\\\"﻿\\\"\":\"off\",\"s\\\"$ROOT/project/\\\"\":\"off\",\"s5\":\"off\",\"snull\":\"off\",\"strue\":\"off\",\"s[]\":\"off\",\"s{}\":\"off\",\"s[\\\"$ROOT/ws\\\"]\":\"off\",\"inf\":\"off\"}}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{\"inf\":true}}]}"
      },
      "changes": []
     }
@@ -5583,7 +5466,7 @@
     "project/.claude/settings.json": {
      "kind": "file",
      "mode": 420,
-     "text": "{\n  \"who\": \"project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd [\\\"$ROOT/ws\\\"]\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\",\n    \"s[]\": \"off\",\n    \"s{}\": \"off\",\n    \"s[\\\"$ROOT/ws\\\"]\": \"off\",\n    \"inf\": \"off\"\n  }\n}\n"
+     "text": "{\n  \"who\": \"project\",\n  \"skillOverrides\": {\n    \"sundefined\": \"off\",\n    \"s\\\"\\\"\": \"off\",\n    \"s\\\" \\\"\": \"off\",\n    \"s\\\"﻿\\\"\": \"off\",\n    \"s\\\"$ROOT/project/\\\"\": \"off\",\n    \"s5\": \"off\",\n    \"snull\": \"off\",\n    \"strue\": \"off\",\n    \"s[]\": \"off\",\n    \"s{}\": \"off\",\n    \"s[\\\"$ROOT/ws\\\"]\": \"off\",\n    \"inf\": \"off\"\n  }\n}\n"
     },
     "project/.claude/settings.local.json": {
      "kind": "file",
@@ -5601,7 +5484,7 @@
     "ws/.claude/settings.json": {
      "kind": "file",
      "mode": 420,
-     "text": "{\n  \"where\": \"ws project\",\n  \"permissions\": {\n    \"allow\": [\n      \"cwd \\\"$ROOT/ws\\\"\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"s\\\"$ROOT/ws\\\"\": \"off\"\n  }\n}\n"
+     "text": "{\n  \"where\": \"ws project\",\n  \"skillOverrides\": {\n    \"s\\\"$ROOT/ws\\\"\": \"off\"\n  }\n}\n"
     },
     "ws/.claude/settings.local.json": {
      "kind": "file",
@@ -5619,7 +5502,7 @@
     "ws-extra/.claude/settings.json": {
      "kind": "file",
      "mode": 420,
-     "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"cwd \\\"$ROOT/ws-extra\\\"\"\n    ]\n  },\n  \"skillOverrides\": {\n    \"s\\\"$ROOT/ws-extra\\\"\": \"off\"\n  }\n}\n"
+     "text": "{\n  \"skillOverrides\": {\n    \"s\\\"$ROOT/ws-extra\\\"\": \"off\"\n  }\n}\n"
     },
     "ws-extra/.claude/settings.local.json": {
      "kind": "file",
@@ -8775,7 +8658,9 @@
       "body": "{\"patch\":{\"soft_deny\":[\"no prod\"]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'autoMode')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -8810,7 +8695,9 @@
       "url": "/api/settings/auto-mode"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'autoMode')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -9064,7 +8951,9 @@
       "body": "{\"name\":\"pdf\",\"value\":\"on\"}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'skillOverrides')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -9100,7 +8989,9 @@
       "body": "{\"name\":\"pdf\",\"value\":\"user-invocable-only\"}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'skillOverrides')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -9136,7 +9027,9 @@
       "body": "{\"name\":\"x\",\"value\":\"on\"}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'skillOverrides')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -9598,7 +9491,9 @@
       "body": "{\"patch\":{\"soft_deny\":[\"no prod\"]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'autoMode')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -9633,7 +9528,9 @@
       "url": "/api/settings/auto-mode"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'autoMode')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -9887,7 +9784,9 @@
       "body": "{\"name\":\"pdf\",\"value\":\"on\"}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'skillOverrides')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -9923,7 +9822,9 @@
       "body": "{\"name\":\"pdf\",\"value\":\"user-invocable-only\"}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'skillOverrides')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -9959,7 +9860,9 @@
       "body": "{\"name\":\"x\",\"value\":\"on\"}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'skillOverrides')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
      },
      "changes": []
     },
@@ -19803,7 +19706,9 @@
       "url": "/api/settings?scope=user"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scope\":\"user\",\"settings\":{}}"
      },
      "changes": []
     },
@@ -19813,7 +19718,9 @@
       "url": "/api/settings"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scopes\":[{\"scope\":\"user\",\"settings\":{}},{\"scope\":\"project\",\"settings\":{}},{\"scope\":\"local\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -19823,7 +19730,9 @@
       "url": "/api/settings/full"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -19833,7 +19742,9 @@
       "url": "/api/settings/permissions"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -19844,11 +19755,20 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git *)\"\n    ],\n    \"deny\": []\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -19882,11 +19802,20 @@
       "body": "{\"scope\":\"user\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/added\",\"/p\"]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"additionalDirectories\": [\n      \"/added\",\n      \"/p\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -19920,11 +19849,20 @@
       "body": "{\"scope\":\"user\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20004,7 +19942,9 @@
       "url": "/api/settings/auto-mode"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"autoMode\":{}}"
      },
      "changes": []
     },
@@ -20015,9 +19955,20 @@
       "body": "{\"patch\":{\"soft_deny\":[\"no prod\"]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"autoMode\":{\"soft_deny\":[\"no prod\"]}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"autoMode\": {\n    \"soft_deny\": [\n      \"no prod\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20050,7 +20001,9 @@
       "url": "/api/settings/auto-mode"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"autoMode\":{}}"
      },
      "changes": []
     },
@@ -20086,7 +20039,9 @@
       "url": "/api/settings?scope=project"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scope\":\"project\",\"settings\":{}}"
      },
      "changes": []
     },
@@ -20096,7 +20051,9 @@
       "url": "/api/settings"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scopes\":[{\"scope\":\"user\",\"settings\":{}},{\"scope\":\"project\",\"settings\":{}},{\"scope\":\"local\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -20106,7 +20063,9 @@
       "url": "/api/settings/full"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -20116,7 +20075,9 @@
       "url": "/api/settings/permissions"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -20127,11 +20088,20 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git *)\"\n    ],\n    \"deny\": []\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20165,11 +20135,20 @@
       "body": "{\"scope\":\"project\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/added\",\"/p\"]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"additionalDirectories\": [\n      \"/added\",\n      \"/p\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20203,11 +20182,20 @@
       "body": "{\"scope\":\"project\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20287,7 +20275,9 @@
       "url": "/api/settings/skill-overrides"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"skillOverrides\":{}}"
      },
      "changes": []
     },
@@ -20298,9 +20288,20 @@
       "body": "{\"name\":\"pdf\",\"value\":\"on\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"skillOverrides\":{}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20334,9 +20335,20 @@
       "body": "{\"name\":\"pdf\",\"value\":\"user-invocable-only\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"skillOverrides\":{\"pdf\":\"user-invocable-only\"}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"skillOverrides\": {\n    \"pdf\": \"user-invocable-only\"\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20370,9 +20382,20 @@
       "body": "{\"name\":\"x\",\"value\":\"on\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"skillOverrides\":{}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20406,7 +20429,9 @@
       "url": "/api/settings?scope=local"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scope\":\"local\",\"settings\":{}}"
      },
      "changes": []
     },
@@ -20416,7 +20441,9 @@
       "url": "/api/settings"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scopes\":[{\"scope\":\"user\",\"settings\":{}},{\"scope\":\"project\",\"settings\":{}},{\"scope\":\"local\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -20426,7 +20453,9 @@
       "url": "/api/settings/full"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -20436,7 +20465,9 @@
       "url": "/api/settings/permissions"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -20447,11 +20478,20 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git *)\"\n    ],\n    \"deny\": []\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20485,11 +20525,20 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/added\",\"/p\"]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"additionalDirectories\": [\n      \"/added\",\n      \"/p\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20523,11 +20572,20 @@
       "body": "{\"scope\":\"local\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20608,7 +20666,9 @@
       "url": "/api/settings?scope=user"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scope\":\"user\",\"settings\":{}}"
      },
      "changes": []
     },
@@ -20618,7 +20678,9 @@
       "url": "/api/settings"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scopes\":[{\"scope\":\"user\",\"settings\":{}},{\"scope\":\"project\",\"settings\":{}},{\"scope\":\"local\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -20628,7 +20690,9 @@
       "url": "/api/settings/full"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -20638,7 +20702,9 @@
       "url": "/api/settings/permissions"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -20649,11 +20715,20 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git *)\"\n    ],\n    \"deny\": []\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20687,11 +20762,20 @@
       "body": "{\"scope\":\"user\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/added\",\"/p\"]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"additionalDirectories\": [\n      \"/added\",\n      \"/p\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20725,11 +20809,20 @@
       "body": "{\"scope\":\"user\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20809,7 +20902,9 @@
       "url": "/api/settings/auto-mode"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"autoMode\":{}}"
      },
      "changes": []
     },
@@ -20820,9 +20915,20 @@
       "body": "{\"patch\":{\"soft_deny\":[\"no prod\"]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"autoMode\":{\"soft_deny\":[\"no prod\"]}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"autoMode\": {\n    \"soft_deny\": [\n      \"no prod\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20855,7 +20961,9 @@
       "url": "/api/settings/auto-mode"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"autoMode\":{}}"
      },
      "changes": []
     },
@@ -20891,7 +20999,9 @@
       "url": "/api/settings?scope=project"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scope\":\"project\",\"settings\":{}}"
      },
      "changes": []
     },
@@ -20901,7 +21011,9 @@
       "url": "/api/settings"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scopes\":[{\"scope\":\"user\",\"settings\":{}},{\"scope\":\"project\",\"settings\":{}},{\"scope\":\"local\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -20911,7 +21023,9 @@
       "url": "/api/settings/full"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -20921,7 +21035,9 @@
       "url": "/api/settings/permissions"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -20932,11 +21048,20 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git *)\"\n    ],\n    \"deny\": []\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -20970,11 +21095,20 @@
       "body": "{\"scope\":\"project\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/added\",\"/p\"]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"additionalDirectories\": [\n      \"/added\",\n      \"/p\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -21008,11 +21142,20 @@
       "body": "{\"scope\":\"project\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -21092,7 +21235,9 @@
       "url": "/api/settings/skill-overrides"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"skillOverrides\":{}}"
      },
      "changes": []
     },
@@ -21103,9 +21248,20 @@
       "body": "{\"name\":\"pdf\",\"value\":\"on\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"skillOverrides\":{}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -21139,9 +21295,20 @@
       "body": "{\"name\":\"pdf\",\"value\":\"user-invocable-only\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"skillOverrides\":{\"pdf\":\"user-invocable-only\"}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"skillOverrides\": {\n    \"pdf\": \"user-invocable-only\"\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -21175,9 +21342,20 @@
       "body": "{\"name\":\"x\",\"value\":\"on\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"skillOverrides\":{}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -21211,7 +21389,9 @@
       "url": "/api/settings?scope=local"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scope\":\"local\",\"settings\":{}}"
      },
      "changes": []
     },
@@ -21221,7 +21401,9 @@
       "url": "/api/settings"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scopes\":[{\"scope\":\"user\",\"settings\":{}},{\"scope\":\"project\",\"settings\":{}},{\"scope\":\"local\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -21231,7 +21413,9 @@
       "url": "/api/settings/full"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -21241,7 +21425,9 @@
       "url": "/api/settings/permissions"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -21252,11 +21438,20 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git *)\"\n    ],\n    \"deny\": []\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -21290,11 +21485,20 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/added\",\"/p\"]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"additionalDirectories\": [\n      \"/added\",\n      \"/p\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -21328,11 +21532,20 @@
       "body": "{\"scope\":\"local\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -21625,7 +21838,9 @@
       "body": "{\"patch\":{\"soft_deny\":[\"no prod\"]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -21660,7 +21875,9 @@
       "url": "/api/settings/auto-mode"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -21908,7 +22125,9 @@
       "body": "{\"name\":\"pdf\",\"value\":\"on\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -21944,7 +22163,9 @@
       "body": "{\"name\":\"pdf\",\"value\":\"user-invocable-only\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -21980,7 +22201,9 @@
       "body": "{\"name\":\"x\",\"value\":\"on\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -22430,7 +22653,9 @@
       "body": "{\"patch\":{\"soft_deny\":[\"no prod\"]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -22465,7 +22690,9 @@
       "url": "/api/settings/auto-mode"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -22713,7 +22940,9 @@
       "body": "{\"name\":\"pdf\",\"value\":\"on\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -22749,7 +22978,9 @@
       "body": "{\"name\":\"pdf\",\"value\":\"user-invocable-only\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -22785,7 +23016,9 @@
       "body": "{\"name\":\"x\",\"value\":\"on\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Expected ',' or '}' after property value in JSON at position 32 (line 1 column 33)). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -23023,7 +23256,9 @@
       "url": "/api/settings?scope=user"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scope\":\"user\",\"settings\":{}}"
      },
      "changes": []
     },
@@ -23033,7 +23268,9 @@
       "url": "/api/settings"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scopes\":[{\"scope\":\"user\",\"settings\":{}},{\"scope\":\"project\",\"settings\":{}},{\"scope\":\"local\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -23043,7 +23280,9 @@
       "url": "/api/settings/full"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -23053,7 +23292,9 @@
       "url": "/api/settings/permissions"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -23064,11 +23305,20 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git *)\"\n    ],\n    \"deny\": []\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -23102,11 +23352,20 @@
       "body": "{\"scope\":\"user\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/added\",\"/p\"]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"additionalDirectories\": [\n      \"/added\",\n      \"/p\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -23140,11 +23399,20 @@
       "body": "{\"scope\":\"user\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -23224,7 +23492,9 @@
       "url": "/api/settings/auto-mode"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"autoMode\":{}}"
      },
      "changes": []
     },
@@ -23235,9 +23505,20 @@
       "body": "{\"patch\":{\"soft_deny\":[\"no prod\"]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"autoMode\":{\"soft_deny\":[\"no prod\"]}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"autoMode\": {\n    \"soft_deny\": [\n      \"no prod\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -23270,7 +23551,9 @@
       "url": "/api/settings/auto-mode"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"autoMode\":{}}"
      },
      "changes": []
     },
@@ -23306,7 +23589,9 @@
       "url": "/api/settings?scope=project"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scope\":\"project\",\"settings\":{}}"
      },
      "changes": []
     },
@@ -23316,7 +23601,9 @@
       "url": "/api/settings"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scopes\":[{\"scope\":\"user\",\"settings\":{}},{\"scope\":\"project\",\"settings\":{}},{\"scope\":\"local\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -23326,7 +23613,9 @@
       "url": "/api/settings/full"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -23336,7 +23625,9 @@
       "url": "/api/settings/permissions"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -23347,11 +23638,20 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git *)\"\n    ],\n    \"deny\": []\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -23385,11 +23685,20 @@
       "body": "{\"scope\":\"project\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/added\",\"/p\"]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"additionalDirectories\": [\n      \"/added\",\n      \"/p\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -23423,11 +23732,20 @@
       "body": "{\"scope\":\"project\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -23507,7 +23825,9 @@
       "url": "/api/settings/skill-overrides"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"skillOverrides\":{}}"
      },
      "changes": []
     },
@@ -23518,9 +23838,20 @@
       "body": "{\"name\":\"pdf\",\"value\":\"on\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"skillOverrides\":{}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -23554,9 +23885,20 @@
       "body": "{\"name\":\"pdf\",\"value\":\"user-invocable-only\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"skillOverrides\":{\"pdf\":\"user-invocable-only\"}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"skillOverrides\": {\n    \"pdf\": \"user-invocable-only\"\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -23590,9 +23932,20 @@
       "body": "{\"name\":\"x\",\"value\":\"on\"}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true,\"skillOverrides\":{}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -23626,7 +23979,9 @@
       "url": "/api/settings?scope=local"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scope\":\"local\",\"settings\":{}}"
      },
      "changes": []
     },
@@ -23636,7 +23991,9 @@
       "url": "/api/settings"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"scopes\":[{\"scope\":\"user\",\"settings\":{}},{\"scope\":\"project\",\"settings\":{}},{\"scope\":\"local\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -23646,7 +24003,9 @@
       "url": "/api/settings/full"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"scopes\":[{\"scope\":\"user\",\"path\":\"$ROOT/home/.claude/settings.json\",\"settings\":{}},{\"scope\":\"project\",\"path\":\"$ROOT/project/.claude/settings.json\",\"settings\":{}},{\"scope\":\"local\",\"path\":\"$ROOT/project/.claude/settings.local.json\",\"settings\":{}}]}"
      },
      "changes": []
     },
@@ -23656,7 +24015,9 @@
       "url": "/api/settings/permissions"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/project/.claude/settings.local.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"user\":{},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -23667,11 +24028,20 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(git *)\"],\"deny\":[]}}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(git *)\"\n    ],\n    \"deny\": []\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -23705,11 +24075,20 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/added\",\"/p\"],\"remove\":[\"/a\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/added\",\"/p\"]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"additionalDirectories\": [\n      \"/added\",\n      \"/p\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -23743,11 +24122,20 @@
       "body": "{\"scope\":\"local\",\"remove\":[\"/p\",\"/added\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -42564,7 +42952,9 @@
       "body": "{\"scope\":\"local\",\"settings\":{\"dangling\":\"no dir\"}}"
      },
      "got": {
-      "threw": "Error: ENOENT: no such file or directory, open '$ROOT/project/.claude/settings.local.json'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — ENOENT.\"}"
      },
      "changes": []
     },
@@ -42607,7 +42997,9 @@
       "body": "{\"scope\":\"local\",\"settings\":{\"onto\":\"a folder\"}}"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, rename '$ROOT/project/.claude/.settings.local.json.tmp-$PID-$SEQ' -> '$ROOT/project/.claude/settings.local.json'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — is a directory (EISDIR).\"}"
      },
      "changes": []
     },
@@ -42627,7 +43019,9 @@
       "body": "{\"scope\":\"local\",\"settings\":{\"onto\":\"a full folder\"}}"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, rename '$ROOT/project/.claude/.settings.local.json.tmp-$PID-$SEQ' -> '$ROOT/project/.claude/settings.local.json'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — is a directory (EISDIR).\"}"
      },
      "changes": []
     },
@@ -42703,7 +43097,9 @@
       "body": "{\"scope\":\"local\",\"settings\":{\"in\":\"read-only dir\"}}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.claude/.settings.local.json.tmp-$PID-$SEQ'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
      },
      "changes": []
     },
@@ -42714,9 +43110,9 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -42755,7 +43151,9 @@
       "body": "{\"scope\":\"project\",\"settings\":{\"under\":\"a file\"}}"
      },
      "got": {
-      "threw": "Error: EEXIST: file already exists, mkdir '$ROOT/project/.claude'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — EEXIST.\"}"
      },
      "changes": []
     },
@@ -42766,7 +43164,9 @@
       "body": "{\"name\":\"a\",\"value\":\"off\"}"
      },
      "got": {
-      "threw": "Error: ENOTDIR: not a directory, open '$ROOT/project/.claude/settings.json'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — not a directory (ENOTDIR).\"}"
      },
      "changes": []
     },
@@ -42790,7 +43190,9 @@
       "body": "{\"scope\":\"project\",\"settings\":{\"mkdir\":\"refused\"}}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, mkdir '$ROOT/project/.claude'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — permission denied (EACCES).\"}"
      },
      "changes": []
     },
@@ -43541,20 +43943,11 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"allow\":null,\"deny\":[\"Write\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"0\":\"a\",\"1\":\"b\",\"allow\":null,\"deny\":[\"Write\"]}}}"
+      "body": "{\"error\":\"invalid patch\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"0\": \"a\",\n    \"1\": \"b\",\n    \"allow\": null,\n    \"deny\": [\n      \"Write\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -43565,7 +43958,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"0\":\"a\",\"1\":\"one\",\"allow\":null,\"deny\":[\"Write\"],\"ask\":[]}}}"
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"0\":\"a\",\"1\":\"one\",\"allow\":[\"Read\"],\"ask\":[]}}}"
      },
      "changes": [
       [
@@ -43573,7 +43966,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"0\": \"a\",\n    \"1\": \"one\",\n    \"allow\": null,\n    \"deny\": [\n      \"Write\"\n    ],\n    \"ask\": []\n  }\n}\n"
+        "text": "{\n  \"permissions\": {\n    \"0\": \"a\",\n    \"1\": \"one\",\n    \"allow\": [\n      \"Read\"\n    ],\n    \"ask\": []\n  }\n}\n"
        }
       ]
      ]
@@ -43598,20 +43991,11 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"allow\":1e400,\"deny\":[1e400]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"0\":\"a\",\"1\":\"one\",\"allow\":null,\"deny\":[null],\"ask\":[]}}}"
+      "body": "{\"error\":\"invalid patch\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"0\": \"a\",\n    \"1\": \"one\",\n    \"allow\": null,\n    \"deny\": [\n      null\n    ],\n    \"ask\": []\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -43621,7 +44005,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"user\":{\"0\":\"a\",\"1\":\"one\",\"allow\":null,\"deny\":[null],\"ask\":[]},\"project\":{},\"local\":{}}"
+      "body": "{\"user\":{\"0\":\"a\",\"1\":\"one\",\"allow\":[\"Read\"],\"ask\":[]},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -43641,20 +44025,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"b\"],\"ask\":[\"c\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"z\":1,\"permissions\":{\"deny\":[\"d\"],\"allow\":[\"b\"],\"ask\":[\"c\"]},\"a\":2}}"
+      "body": "{\"error\":\"\\\"b\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"B\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"z\": 1,\n  \"permissions\": {\n    \"deny\": [\n      \"d\"\n    ],\n    \"allow\": [\n      \"b\"\n    ],\n    \"ask\": [\n      \"c\"\n    ]\n  },\n  \"a\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -43665,7 +44040,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"z\":1,\"permissions\":{\"deny\":[\"d\"],\"allow\":[\"b\"],\"ask\":[\"c\"],\"constructor\":\"c\"},\"a\":2}}"
+      "body": "{\"ok\":true,\"settings\":{\"z\":1,\"permissions\":{\"deny\":[\"d\"],\"allow\":[\"a\"],\"constructor\":\"c\"},\"a\":2}}"
      },
      "changes": [
       [
@@ -43673,7 +44048,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"z\": 1,\n  \"permissions\": {\n    \"deny\": [\n      \"d\"\n    ],\n    \"allow\": [\n      \"b\"\n    ],\n    \"ask\": [\n      \"c\"\n    ],\n    \"constructor\": \"c\"\n  },\n  \"a\": 2\n}\n"
+        "text": "{\n  \"z\": 1,\n  \"permissions\": {\n    \"deny\": [\n      \"d\"\n    ],\n    \"allow\": [\n      \"a\"\n    ],\n    \"constructor\": \"c\"\n  },\n  \"a\": 2\n}\n"
        }
       ]
      ]
@@ -43687,7 +44062,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"z\":1,\"permissions\":{\"2\":\"two\",\"deny\":[\"d\"],\"allow\":[\"b\"],\"ask\":[\"c\"],\"constructor\":\"c\",\"__proto__\":[\"x\"]},\"a\":2}}"
+      "body": "{\"ok\":true,\"settings\":{\"z\":1,\"permissions\":{\"2\":\"two\",\"deny\":[\"d\"],\"allow\":[\"a\"],\"constructor\":\"c\",\"__proto__\":[\"x\"]},\"a\":2}}"
      },
      "changes": [
       [
@@ -43695,7 +44070,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"z\": 1,\n  \"permissions\": {\n    \"2\": \"two\",\n    \"deny\": [\n      \"d\"\n    ],\n    \"allow\": [\n      \"b\"\n    ],\n    \"ask\": [\n      \"c\"\n    ],\n    \"constructor\": \"c\",\n    \"__proto__\": [\n      \"x\"\n    ]\n  },\n  \"a\": 2\n}\n"
+        "text": "{\n  \"z\": 1,\n  \"permissions\": {\n    \"2\": \"two\",\n    \"deny\": [\n      \"d\"\n    ],\n    \"allow\": [\n      \"a\"\n    ],\n    \"constructor\": \"c\",\n    \"__proto__\": [\n      \"x\"\n    ]\n  },\n  \"a\": 2\n}\n"
        }
       ]
      ]
@@ -43709,7 +44084,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"z\":1,\"permissions\":{\"2\":\"two\",\"deny\":[\"d\"],\"allow\":[\"b\"],\"ask\":[\"c\"],\"constructor\":\"c\",\"__proto__\":[\"x\"],\"defaultMode\":\"acceptEdits\",\"blockReadsOutsideWorkingDirectories\":true,\"additionalDirectories\":[\"/x\"]},\"a\":2}}"
+      "body": "{\"ok\":true,\"settings\":{\"z\":1,\"permissions\":{\"2\":\"two\",\"deny\":[\"d\"],\"allow\":[\"a\"],\"constructor\":\"c\",\"__proto__\":[\"x\"],\"defaultMode\":\"acceptEdits\",\"blockReadsOutsideWorkingDirectories\":true,\"additionalDirectories\":[\"/x\"]},\"a\":2}}"
      },
      "changes": [
       [
@@ -43717,7 +44092,7 @@
        {
         "kind": "file",
         "mode": 420,
-        "text": "{\n  \"z\": 1,\n  \"permissions\": {\n    \"2\": \"two\",\n    \"deny\": [\n      \"d\"\n    ],\n    \"allow\": [\n      \"b\"\n    ],\n    \"ask\": [\n      \"c\"\n    ],\n    \"constructor\": \"c\",\n    \"__proto__\": [\n      \"x\"\n    ],\n    \"defaultMode\": \"acceptEdits\",\n    \"blockReadsOutsideWorkingDirectories\": true,\n    \"additionalDirectories\": [\n      \"/x\"\n    ]\n  },\n  \"a\": 2\n}\n"
+        "text": "{\n  \"z\": 1,\n  \"permissions\": {\n    \"2\": \"two\",\n    \"deny\": [\n      \"d\"\n    ],\n    \"allow\": [\n      \"a\"\n    ],\n    \"constructor\": \"c\",\n    \"__proto__\": [\n      \"x\"\n    ],\n    \"defaultMode\": \"acceptEdits\",\n    \"blockReadsOutsideWorkingDirectories\": true,\n    \"additionalDirectories\": [\n      \"/x\"\n    ]\n  },\n  \"a\": 2\n}\n"
        }
       ]
      ]
@@ -43729,20 +44104,11 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"allow\":[\"😀\"],\"allow\":[\"dup\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"z\":1,\"permissions\":{\"2\":\"two\",\"deny\":[\"d\"],\"allow\":[\"dup\"],\"ask\":[\"c\"],\"constructor\":\"c\",\"__proto__\":[\"x\"],\"defaultMode\":\"acceptEdits\",\"blockReadsOutsideWorkingDirectories\":true,\"additionalDirectories\":[\"/x\"]},\"a\":2}}"
+      "body": "{\"error\":\"\\\"dup\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Dup\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"z\": 1,\n  \"permissions\": {\n    \"2\": \"two\",\n    \"deny\": [\n      \"d\"\n    ],\n    \"allow\": [\n      \"dup\"\n    ],\n    \"ask\": [\n      \"c\"\n    ],\n    \"constructor\": \"c\",\n    \"__proto__\": [\n      \"x\"\n    ],\n    \"defaultMode\": \"acceptEdits\",\n    \"blockReadsOutsideWorkingDirectories\": true,\n    \"additionalDirectories\": [\n      \"/x\"\n    ]\n  },\n  \"a\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -43752,7 +44118,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"user\":{\"0\":\"a\",\"1\":\"one\",\"allow\":null,\"deny\":[null],\"ask\":[]},\"project\":{\"2\":\"two\",\"deny\":[\"d\"],\"allow\":[\"dup\"],\"ask\":[\"c\"],\"constructor\":\"c\",\"__proto__\":[\"x\"],\"defaultMode\":\"acceptEdits\",\"blockReadsOutsideWorkingDirectories\":true,\"additionalDirectories\":[\"/x\"]},\"local\":{}}"
+      "body": "{\"user\":{\"0\":\"a\",\"1\":\"one\",\"allow\":[\"Read\"],\"ask\":[]},\"project\":{\"2\":\"two\",\"deny\":[\"d\"],\"allow\":[\"a\"],\"constructor\":\"c\",\"__proto__\":[\"x\"],\"defaultMode\":\"acceptEdits\",\"blockReadsOutsideWorkingDirectories\":true,\"additionalDirectories\":[\"/x\"]},\"local\":{}}"
      },
      "changes": []
     },
@@ -43764,7 +44130,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"user\":{\"0\":\"a\",\"1\":\"one\",\"allow\":null,\"deny\":[null],\"ask\":[]},\"project\":{},\"local\":{}}"
+      "body": "{\"user\":{\"0\":\"a\",\"1\":\"one\",\"allow\":[\"Read\"],\"ask\":[]},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -43775,20 +44141,11 @@
       "body": "{\"scope\":\"local\",\"cwd\":\"$ROOT/ws\",\"patch\":{\"allow\":[\"ws\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"ws\"]}}}"
+      "body": "{\"error\":\"\\\"ws\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Ws\\\"\"}"
      },
-     "changes": [
-      [
-       "ws/.claude/settings.local.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"ws\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -43798,7 +44155,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"user\":{\"0\":\"a\",\"1\":\"one\",\"allow\":null,\"deny\":[null],\"ask\":[]},\"project\":{},\"local\":{\"allow\":[\"ws\"]}}"
+      "body": "{\"user\":{\"0\":\"a\",\"1\":\"one\",\"allow\":[\"Read\"],\"ask\":[]},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -43914,11 +44271,6 @@
      "kind": "file",
      "mode": 420,
      "text": "{\"where\":\"ws project\"}\n"
-    },
-    "ws/.claude/settings.local.json": {
-     "kind": "file",
-     "mode": 420,
-     "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"ws\"\n    ]\n  }\n}\n"
     },
     "ws-extra": {
      "kind": "dir",
@@ -49195,11 +49547,20 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(local)\"]}}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(local)\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "request": {
@@ -49208,11 +49569,20 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/local\"]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(local)\"\n    ],\n    \"additionalDirectories\": [\n      \"/local\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -49230,11 +49600,20 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"allow\":[\"Bash(local)\"]}}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(local)\"]}}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(local)\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "request": {
@@ -49243,11 +49622,20 @@
       "body": "{\"scope\":\"local\",\"add\":[\"/local\"]}"
      },
      "got": {
-      "status": 422,
+      "status": 200,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Unexpected token ' '). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"ok\":true,\"additionalDirectories\":[\"/local\"]}"
      },
-     "changes": []
+     "changes": [
+      [
+       "project/.claude/settings.local.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(local)\"\n    ],\n    \"additionalDirectories\": [\n      \"/local\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -51782,7 +52170,7 @@
      "got": {
       "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"unknown cwd\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -51795,7 +52183,7 @@
      "got": {
       "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"unknown cwd\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -51806,20 +52194,11 @@
       "body": "{\"scope\":\"user\",\"patch\":5,\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"from delta\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"keep\",\"from delta\"]}}}"
+      "body": "{\"error\":\"\\\"from delta\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"From delta\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"keep\",\n      \"from delta\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -51828,20 +52207,11 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"deny\":[\"from patch\"]},\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"from delta 2\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"keep\",\"from delta\",\"from delta 2\"]}}}"
+      "body": "{\"error\":\"\\\"from delta 2\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"From delta 2\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"keep\",\n      \"from delta\",\n      \"from delta 2\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -51876,20 +52246,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"first\"]},\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"second\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"keep\",\"from delta\",\"from delta 2\"],\"ask\":[\"second\"]}}}"
+      "body": "{\"error\":\"\\\"second\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Second\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"keep\",\n      \"from delta\",\n      \"from delta 2\"\n    ],\n    \"ask\": [\n      \"second\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -51898,20 +52259,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"a1\"],\"add\":[\"a2\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"keep\",\"from delta\",\"from delta 2\",\"a2\"],\"ask\":[\"second\"]}}}"
+      "body": "{\"error\":\"\\\"a2\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"A2\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"keep\",\n      \"from delta\",\n      \"from delta 2\",\n      \"a2\"\n    ],\n    \"ask\": [\n      \"second\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -51922,9 +52274,18 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"keep\",\"from delta\",\"from delta 2\",\"a2\"],\"ask\":[\"second\"]}}}"
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"keep\"]}}}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"keep\"\n    ]\n  }\n}\n"
+       }
+      ]
+     ]
     },
     {
      "request": {
@@ -51934,7 +52295,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"user\":{\"allow\":[\"keep\",\"from delta\",\"from delta 2\",\"a2\"],\"ask\":[\"second\"]},\"project\":{},\"local\":{}}"
+      "body": "{\"user\":{\"allow\":[\"keep\"]},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -52137,20 +52498,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"Bash(rm *)\",\"Read(😀)\",\"Bash(echo \\\"\\\\n\\\")\",\"\",\" \",\"__proto__\",\"constructor\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(ls)\",\"Read\"],\"ask\":[],\"deny\":[\"Bash(rm *)\",\"Read(😀)\",\"Bash(echo \\\"\\\\n\\\")\",\"\",\" \",\"__proto__\",\"constructor\"]}}}"
+      "body": "{\"error\":\"\\\"\\\" would be skipped at the next start: Permission rule cannot be empty\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls)\",\n      \"Read\"\n    ],\n    \"ask\": [],\n    \"deny\": [\n      \"Bash(rm *)\",\n      \"Read(😀)\",\n      \"Bash(echo \\\"\\\\n\\\")\",\n      \"\",\n      \" \",\n      \"__proto__\",\n      \"constructor\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -52161,18 +52513,9 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(ls)\",\"Read\"],\"ask\":[],\"deny\":[\"Bash(rm *)\",\"Read(😀)\",\"Bash(echo \\\"\\\\n\\\")\",\" \",\"constructor\"]}}}"
+      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"Bash(ls)\",\"Read\"],\"ask\":[],\"deny\":[]}}}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls)\",\n      \"Read\"\n    ],\n    \"ask\": [],\n    \"deny\": [\n      \"Bash(rm *)\",\n      \"Read(😀)\",\n      \"Bash(echo \\\"\\\\n\\\")\",\n      \" \",\n      \"constructor\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -52182,7 +52525,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"user\":{\"allow\":[\"Bash(ls)\",\"Read\"],\"ask\":[],\"deny\":[\"Bash(rm *)\",\"Read(😀)\",\"Bash(echo \\\"\\\\n\\\")\",\" \",\"constructor\"]},\"project\":{},\"local\":{}}"
+      "body": "{\"user\":{\"allow\":[\"Bash(ls)\",\"Read\"],\"ask\":[],\"deny\":[]},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -52203,20 +52546,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"b\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"z\":1,\"permissions\":{\"1\":\"o\",\"9\":\"n\",\"deny\":[\"d\"],\"allow\":[\"a\",\"b\"]},\"a\":2}}"
+      "body": "{\"error\":\"\\\"b\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"B\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"z\": 1,\n  \"permissions\": {\n    \"1\": \"o\",\n    \"9\": \"n\",\n    \"deny\": [\n      \"d\"\n    ],\n    \"allow\": [\n      \"a\",\n      \"b\"\n    ]\n  },\n  \"a\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -52225,20 +52559,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"c\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"z\":1,\"permissions\":{\"1\":\"o\",\"9\":\"n\",\"deny\":[\"d\"],\"allow\":[\"a\",\"b\"],\"ask\":[\"c\"]},\"a\":2}}"
+      "body": "{\"error\":\"\\\"c\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"C\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"z\": 1,\n  \"permissions\": {\n    \"1\": \"o\",\n    \"9\": \"n\",\n    \"deny\": [\n      \"d\"\n    ],\n    \"allow\": [\n      \"a\",\n      \"b\"\n    ],\n    \"ask\": [\n      \"c\"\n    ]\n  },\n  \"a\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -52256,20 +52581,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"d\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"z\":1,\"a\":2,\"permissions\":{\"deny\":[\"d\"]}}}"
+      "body": "{\"error\":\"\\\"d\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"D\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"z\": 1,\n  \"a\": 2,\n  \"permissions\": {\n    \"deny\": [\n      \"d\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -52319,20 +52635,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"x\"],\"deny\":[\"d\"]}}}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"x\"\n    ],\n    \"deny\": [\n      \"d\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -52385,9 +52692,9 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -52411,20 +52718,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":\"Bash\",\"deny\":[\"d\",\"y\"]}}}"
+      "body": "{\"error\":\"\\\"y\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Y\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": \"Bash\",\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -52442,9 +52740,9 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -52468,20 +52766,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":\"\",\"deny\":[\"d\",\"y\"]}}}"
+      "body": "{\"error\":\"\\\"y\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Y\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": \"\",\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -52499,9 +52788,9 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -52525,20 +52814,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":{},\"deny\":[\"d\",\"y\"]}}}"
+      "body": "{\"error\":\"\\\"y\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Y\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": {},\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -52556,9 +52836,9 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -52582,20 +52862,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":{\"0\":\"a\"},\"deny\":[\"d\",\"y\"]}}}"
+      "body": "{\"error\":\"\\\"y\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Y\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": {\n      \"0\": \"a\"\n    },\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -52613,9 +52884,9 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -52639,20 +52910,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":5,\"deny\":[\"d\",\"y\"]}}}"
+      "body": "{\"error\":\"\\\"y\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Y\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": 5,\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -52670,9 +52932,9 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -52696,20 +52958,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":0,\"deny\":[\"d\",\"y\"]}}}"
+      "body": "{\"error\":\"\\\"y\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Y\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": 0,\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -52727,9 +52980,9 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -52753,20 +53006,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":false,\"deny\":[\"d\",\"y\"]}}}"
+      "body": "{\"error\":\"\\\"y\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Y\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": false,\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -52784,9 +53028,9 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -52810,20 +53054,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":true,\"deny\":[\"d\",\"y\"]}}}"
+      "body": "{\"error\":\"\\\"y\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Y\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": true,\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -52841,9 +53076,9 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -52867,20 +53102,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"y\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":null,\"deny\":[\"d\",\"y\"]}}}"
+      "body": "{\"error\":\"\\\"y\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Y\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": null,\n    \"deny\": [\n      \"d\",\n      \"y\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [],
@@ -52902,20 +53128,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+      "body": "{\"error\":\"\\\"q\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Q\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -52933,20 +53150,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+      "body": "{\"error\":\"\\\"q\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Q\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -52964,20 +53172,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"0\":\"x\",\"1\":[\"y\"],\"ask\":[\"q\"]},\"b\":2}}"
+      "body": "{\"error\":\"\\\"q\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Q\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"0\": \"x\",\n    \"1\": [\n      \"y\"\n    ],\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -52995,20 +53194,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"0\":\"B\",\"1\":\"a\",\"2\":\"s\",\"3\":\"h\",\"ask\":[\"q\"]},\"b\":2}}"
+      "body": "{\"error\":\"\\\"q\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Q\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"0\": \"B\",\n    \"1\": \"a\",\n    \"2\": \"s\",\n    \"3\": \"h\",\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53026,20 +53216,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+      "body": "{\"error\":\"\\\"q\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Q\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53057,20 +53238,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+      "body": "{\"error\":\"\\\"q\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Q\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53088,20 +53260,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"0\":\"a\",\"ask\":[\"q\"]},\"b\":2}}"
+      "body": "{\"error\":\"\\\"q\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Q\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"0\": \"a\",\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53119,20 +53282,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+      "body": "{\"error\":\"\\\"q\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Q\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53150,20 +53304,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+      "body": "{\"error\":\"\\\"q\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Q\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53181,20 +53326,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+      "body": "{\"error\":\"\\\"q\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Q\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53212,20 +53348,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+      "body": "{\"error\":\"\\\"q\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Q\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53243,20 +53370,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"q\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"a\":1,\"permissions\":{\"ask\":[\"q\"]},\"b\":2}}"
+      "body": "{\"error\":\"\\\"q\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Q\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"a\": 1,\n  \"permissions\": {\n    \"ask\": [\n      \"q\"\n    ]\n  },\n  \"b\": 2\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [],
@@ -53278,9 +53396,9 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+      "body": "{\"error\":\"\\\"s\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"S\\\"\"}"
      },
      "changes": []
     },
@@ -53300,9 +53418,9 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't update $ROOT/home/.claude/settings.json.\"}"
+      "body": "{\"error\":\"\\\"s\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"S\\\"\"}"
      },
      "changes": []
     },
@@ -53322,20 +53440,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"0\":1,\"1\":{\"a\":2},\"permissions\":{\"allow\":[\"s\"]}}}"
+      "body": "{\"error\":\"\\\"s\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"S\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"0\": 1,\n  \"1\": {\n    \"a\": 2\n  },\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53353,20 +53462,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"s\"]}}}"
+      "body": "{\"error\":\"\\\"s\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"S\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53384,20 +53484,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"0\":\"a\",\"1\":\"b\",\"permissions\":{\"allow\":[\"s\"]}}}"
+      "body": "{\"error\":\"\\\"s\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"S\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"0\": \"a\",\n  \"1\": \"b\",\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53415,20 +53506,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"s\"]}}}"
+      "body": "{\"error\":\"\\\"s\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"S\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53446,20 +53528,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"s\"]}}}"
+      "body": "{\"error\":\"\\\"s\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"S\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53477,20 +53550,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"s\"]}}}"
+      "body": "{\"error\":\"\\\"s\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"S\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53508,20 +53572,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"s\"]}}}"
+      "body": "{\"error\":\"\\\"s\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"S\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53539,20 +53594,11 @@
       "body": "{\"scope\":\"user\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"s\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"s\"]}}}"
+      "body": "{\"error\":\"\\\"s\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"S\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"s\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -53795,27 +53841,11 @@
       "body": "{\"scope\":\"project\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"p\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"p\"]}}}"
+      "body": "{\"error\":\"\\\"p\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"P\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude",
-       {
-        "kind": "dir",
-        "mode": 493
-       }
-      ],
-      [
-       "project/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"p\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -53824,20 +53854,11 @@
       "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"l\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"ask\":[\"l\"]}}}"
+      "body": "{\"error\":\"\\\"l\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"L\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.local.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"ask\": [\n      \"l\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -53846,20 +53867,11 @@
       "body": "{\"scope\":\"local\",\"cwd\":\"$ROOT/ws\",\"ruleDelta\":{\"kind\":\"ask\",\"add\":[\"w\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"ask\":[\"w\"]}}}"
+      "body": "{\"error\":\"\\\"w\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"W\\\"\"}"
      },
-     "changes": [
-      [
-       "ws/.claude/settings.local.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"ask\": [\n      \"w\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -53868,20 +53880,11 @@
       "body": "{\"scope\":\"project\",\"cwd\":\"$ROOT/ws\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"w\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"where\":\"ws project\",\"permissions\":{\"deny\":[\"w\"]}}}"
+      "body": "{\"error\":\"\\\"w\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"W\\\"\"}"
      },
-     "changes": [
-      [
-       "ws/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"where\": \"ws project\",\n  \"permissions\": {\n    \"deny\": [\n      \"w\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -53890,20 +53893,11 @@
       "body": "{\"scope\":\"local\",\"cwd\":\"$ROOT/ws-extra\",\"ruleDelta\":{\"kind\":\"deny\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"where\":\"ws-extra local\",\"permissions\":{\"deny\":[\"x\"]}}}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
-     "changes": [
-      [
-       "ws-extra/.claude/settings.local.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"where\": \"ws-extra local\",\n  \"permissions\": {\n    \"deny\": [\n      \"x\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "request": {
@@ -53913,7 +53907,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"user\":{},\"project\":{\"allow\":[\"p\"]},\"local\":{\"ask\":[\"l\"]}}"
+      "body": "{\"user\":{},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -53925,7 +53919,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"user\":{},\"project\":{\"deny\":[\"w\"]},\"local\":{\"ask\":[\"w\"]}}"
+      "body": "{\"user\":{},\"project\":{},\"local\":{}}"
      },
      "changes": []
     },
@@ -53950,9 +53944,9 @@
       "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 422,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: $ROOT/project/.claude/settings.local.json doesn't load (Expected double-quoted property name in JSON at position 31 (line 1 column 32)). Fix the file, then try again. It was not changed.\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -54003,9 +53997,9 @@
       "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -54030,9 +54024,9 @@
       "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -54057,20 +54051,11 @@
       "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"read-only file\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"a\",\"read-only file\"]}}}"
+      "body": "{\"error\":\"\\\"read-only file\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Read-only file\\\"\"}"
      },
-     "changes": [
-      [
-       "project/.claude/settings.local.json",
-       {
-        "kind": "file",
-        "mode": 292,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"a\",\n      \"read-only file\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -54093,9 +54078,9 @@
       "body": "{\"scope\":\"project\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't update $ROOT/project/.claude/settings.json.\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -54140,9 +54125,9 @@
       "body": "{\"scope\":\"project\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — is a directory (EISDIR).\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -54170,9 +54155,9 @@
       "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — ELOOP.\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -54200,9 +54185,9 @@
       "body": "{\"scope\":\"local\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "status": 500,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — not a directory (ENOTDIR).\"}"
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -54231,7 +54216,9 @@
       "body": "{\"scope\":\"project\",\"cwd\":\"/\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"x\"]}}"
      },
      "got": {
-      "threw": "PathInjectionError: path escapes base directory"
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"\\\"x\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"X\\\"\"}"
      },
      "changes": []
     },
@@ -54255,20 +54242,11 @@
       "body": "{\"scope\":\"user\",\"cwd\":\"/\",\"ruleDelta\":{\"kind\":\"allow\",\"add\":[\"root user\"]}}"
      },
      "got": {
-      "status": 200,
+      "status": 400,
       "type": "application/json",
-      "body": "{\"ok\":true,\"settings\":{\"permissions\":{\"allow\":[\"root user\"]}}}"
+      "body": "{\"error\":\"\\\"root user\\\" would be skipped at the next start: Tool names must start with uppercase. Use \\\"Root user\\\"\"}"
      },
-     "changes": [
-      [
-       "home/.claude/settings.json",
-       {
-        "kind": "file",
-        "mode": 420,
-        "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"root user\"\n    ]\n  }\n}\n"
-       }
-      ]
-     ]
+     "changes": []
     },
     {
      "setup": [
@@ -54289,11 +54267,6 @@
      "kind": "dir",
      "mode": 493
     },
-    "home/.claude/settings.json": {
-     "kind": "file",
-     "mode": 420,
-     "text": "{\n  \"permissions\": {\n    \"allow\": [\n      \"root user\"\n    ]\n  }\n}\n"
-    },
     "project": {
      "kind": "dir",
      "mode": 493
@@ -54309,12 +54282,7 @@
     "ws/.claude/settings.json": {
      "kind": "file",
      "mode": 420,
-     "text": "{\n  \"where\": \"ws project\",\n  \"permissions\": {\n    \"deny\": [\n      \"w\"\n    ]\n  }\n}\n"
-    },
-    "ws/.claude/settings.local.json": {
-     "kind": "file",
-     "mode": 420,
-     "text": "{\n  \"permissions\": {\n    \"ask\": [\n      \"w\"\n    ]\n  }\n}\n"
+     "text": "{\"where\":\"ws project\"}\n"
     },
     "ws-extra": {
      "kind": "dir",
@@ -54327,7 +54295,7 @@
     "ws-extra/.claude/settings.local.json": {
      "kind": "file",
      "mode": 420,
-     "text": "{\n  \"where\": \"ws-extra local\",\n  \"permissions\": {\n    \"deny\": [\n      \"x\"\n    ]\n  }\n}\n"
+     "text": "{\"where\":\"ws-extra local\"}\n"
     },
     "untrusted": {
      "kind": "dir",
@@ -56057,7 +56025,9 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1}}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: $ROOT/home/.claude/settings.json doesn't load (Unexpected end of JSON input). Fix the file, then try again. It was not changed.\"}"
      },
      "changes": []
     },
@@ -56099,9 +56069,20 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1}}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -56119,9 +56100,20 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1}}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
      },
-     "changes": []
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"k\": 1\n}\n"
+       }
+      ]
+     ]
     },
     {
      "setup": [
@@ -56185,7 +56177,9 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1}}}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/home/.claude/settings.json'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/home/.claude/settings.json — permission denied (EACCES).\"}"
      },
      "changes": []
     },
@@ -56226,7 +56220,9 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1}}}"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, read"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/home/.claude/settings.json — is a directory (EISDIR).\"}"
      },
      "changes": []
     },
@@ -56250,7 +56246,9 @@
       "body": "{\"scope\":\"user\",\"patch\":{\"set\":{\"k\":1}}}"
      },
      "got": {
-      "threw": "Error: ELOOP: too many symbolic links encountered, open '$ROOT/home/.claude/settings.json'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/home/.claude/settings.json — ELOOP.\"}"
      },
      "changes": []
     },
@@ -56288,7 +56286,9 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"set\":{\"k\":1}}}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.claude/.settings.json.tmp-$PID-$SEQ'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — permission denied (EACCES).\"}"
      },
      "changes": []
     },
@@ -56317,7 +56317,9 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"set\":{\"k\":1}}}"
      },
      "got": {
-      "threw": "Error: ENOTDIR: not a directory, open '$ROOT/project/.claude/settings.json'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — not a directory (ENOTDIR).\"}"
      },
      "changes": []
     },
@@ -56341,7 +56343,9 @@
       "body": "{\"scope\":\"project\",\"patch\":{\"set\":{\"k\":1}}}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, mkdir '$ROOT/project/.claude'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.json — permission denied (EACCES).\"}"
      },
      "changes": []
     },
@@ -56463,7 +56467,9 @@
       "body": "{\"scope\":\"local\",\"patch\":{\"set\":{\"ro\":\"target\"}}}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.claude/settings.local.json'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Not saved: couldn't write $ROOT/project/.claude/settings.local.json — permission denied (EACCES).\"}"
      },
      "changes": []
     },

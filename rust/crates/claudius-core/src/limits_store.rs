@@ -35,6 +35,22 @@ pub const AUDIT_CAP: usize = 200;
 /// The message of what a call threw (the route answers Next's empty 500).
 pub type Thrown = String;
 
+/// Extract JS `err.message` from a [`Thrown`] string formatted as
+/// `"<ErrorName>: <message>"`.
+pub fn error_message(thrown: &str) -> &str {
+    for prefix in [
+        "Error: ",
+        "SyntaxError: ",
+        "TypeError: ",
+        "PathInjectionError: ",
+    ] {
+        if let Some(rest) = thrown.strip_prefix(prefix) {
+            return rest;
+        }
+    }
+    thrown
+}
+
 static LOCK: Mutex<()> = Mutex::new(());
 
 fn lock() -> MutexGuard<'static, ()> {
@@ -318,5 +334,26 @@ mod tests {
             ),
             "2-02-05"
         );
+    }
+
+    #[test]
+    fn error_message_strips_known_js_prefixes() {
+        assert_eq!(
+            error_message("Error: EACCES: permission denied, open '/x'"),
+            "EACCES: permission denied, open '/x'"
+        );
+        assert_eq!(
+            error_message("SyntaxError: Unexpected end of JSON input"),
+            "Unexpected end of JSON input"
+        );
+        assert_eq!(
+            error_message("TypeError: Cannot read properties of null (reading 'limits')"),
+            "Cannot read properties of null (reading 'limits')"
+        );
+        assert_eq!(
+            error_message("PathInjectionError: limits path escapes base directory"),
+            "limits path escapes base directory"
+        );
+        assert_eq!(error_message("plain message"), "plain message");
     }
 }

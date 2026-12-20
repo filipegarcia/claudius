@@ -1341,14 +1341,29 @@
   {
    "op": "get",
    "got": {
-    "threw": "$W/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"consent\":null,\"nick\":null}"
    }
   },
   {
    "op": "put",
    "body": "{\"consent\":\"yes\"}",
    "got": {
-    "threw": "$W/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"consent\":\"yes\",\"nick\":null}"
+   },
+   "tree": {
+    "home/.claude": {
+     "t": "d",
+     "m": "755"
+    },
+    "home/.claude/settings.json": {
+     "t": "f",
+     "m": "644",
+     "x": "{\n  \"communityConsent\": \"yes\"\n}\n"
+    }
    }
   },
   {
@@ -1407,14 +1422,29 @@
   {
    "op": "get",
    "got": {
-    "threw": "$W/home/.claude/settings.json doesn't load: Unexpected token ' '"
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"consent\":null,\"nick\":null}"
    }
   },
   {
    "op": "put",
    "body": "{}",
    "got": {
-    "threw": "$W/home/.claude/settings.json doesn't load: Unexpected token ' '"
+    "status": 200,
+    "type": "application/json",
+    "body": "{\"consent\":null,\"nick\":null}"
+   },
+   "tree": {
+    "home/.claude": {
+     "t": "d",
+     "m": "755"
+    },
+    "home/.claude/settings.json": {
+     "t": "f",
+     "m": "644",
+     "x": "{}\n"
+    }
    }
   },
   {
