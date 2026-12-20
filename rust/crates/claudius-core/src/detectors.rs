@@ -71,9 +71,22 @@ pub fn is_billing_error_signal(m: &Value) -> bool {
     is_assistant(m) && m.get("error").and_then(Value::as_str) == Some("billing_error")
 }
 
+/// CC 2.1.347 — a firewall / proxy / org-policy 403 refusal isn't a sign-in
+/// failure, even when tagged `authentication_failed`. Anchored on the CLI's
+/// exact phrase, never a bare "403" or bare "refused the request".
+pub fn is_request_refused_text(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .to_lowercase()
+            .contains("refused the request (http 403)")
+}
+
 /// `isAuthFailedErrorText`: "failed to authenticate", or a `401` / `403`
-/// next to "authenticat".
+/// next to "authenticat", excluding firewall/proxy/org-policy 403 refusals.
 pub fn is_auth_failed_error_text(text: &str) -> bool {
+    if text.is_empty() || is_request_refused_text(text) {
+        return false;
+    }
     let t = text.to_lowercase();
     t.contains("failed to authenticate")
         || ((t.contains("401") || t.contains("403")) && t.contains("authenticat"))
@@ -81,15 +94,21 @@ pub fn is_auth_failed_error_text(text: &str) -> bool {
 
 /// `isAuthFailedSignal`: an assistant message tagged
 /// `authentication_failed` / `cloud_credential_error`, or whose text is an
-/// authentication failure. `oauth_org_not_allowed` isn't one.
+/// authentication failure. `oauth_org_not_allowed` isn't one, nor is a
+/// firewall/proxy/org-policy 403 refusal (CC 2.1.347).
 pub fn is_auth_failed_signal(m: &Value) -> bool {
     if !is_assistant(m) {
+        return false;
+    }
+    let text = assistant_text(m);
+    // (0) CC 2.1.347 — refusal text wins over the `authentication_failed` tag.
+    if is_request_refused_text(&text) {
         return false;
     }
     matches!(
         m.get("error").and_then(Value::as_str),
         Some("authentication_failed" | "cloud_credential_error")
-    ) || is_auth_failed_error_text(&assistant_text(m))
+    ) || is_auth_failed_error_text(&text)
 }
 
 /// `isOAuthRevokedText`: "oauth token revoked", any case.
@@ -271,5 +290,34 @@ impl Nudges {
             ),
         ];
         evs.into_iter().flatten().collect()
+    }
+}
+
+#[cfg(test)]
+mod r14z19_tests {
+    use super::*;
+
+    #[test]
+    fn firewall_proxy_403_refusal_is_not_auth_failed() {
+        let refusal = "api.anthropic.com, or a proxy in front of it, refused the request (HTTP 403) · Fix: if you use a web proxy make sure it allows api.anthropic.com";
+        assert!(is_request_refused_text(refusal));
+        assert!(!is_auth_failed_error_text(refusal));
+        // Even when tagged `authentication_failed`, refusal text wins.
+        let msg = json!({
+            "type": "assistant",
+            "error": "authentication_failed",
+            "message": {"content": [{"type": "text", "text": refusal}]}
+        });
+        assert!(!is_auth_failed_signal(&msg));
+
+        // Real gateway/Bedrock 403 authentication error still triggers.
+        let real_403 = "API Error: 403 failed to authenticate with Bedrock gateway";
+        assert!(!is_request_refused_text(real_403));
+        assert!(is_auth_failed_error_text(real_403));
+        assert!(is_auth_failed_signal(&json!({
+            "type": "assistant",
+            "error": "authentication_failed",
+            "message": {"content": real_403}
+        })));
     }
 }

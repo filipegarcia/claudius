@@ -25,7 +25,7 @@
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::RawQuery;
+use axum::extract::{RawQuery, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -78,7 +78,7 @@ fn read_body(bytes: &[u8]) -> Option<Value> {
     }
 }
 
-async fn fork(body: Bytes) -> Response {
+async fn fork(State(app): State<AppState>, body: Bytes) -> Response {
     let Some(b) = read_body(&body) else {
         return thrown();
     };
@@ -122,6 +122,23 @@ async fn fork(body: Bytes) -> Response {
         // of a session that runs in a `/fork` worktree stays in that worktree,
         // instead of resuming on the main checkout its transcript starts in.
         inherit_fork_worktree(source_id, &id);
+    }
+    // CC 2.1.334 parity — carry the source session's main-thread agent into
+    // the fork's state bag. A loaded source is authoritative (cleared = None).
+    if let Some(source_id) = session_id.as_str() {
+        let source_agent = match app.mgr.get(source_id) {
+            Some(live) => live.agent(),
+            None => claudius_core::session_manager::persisted_fork_agent(source_id).flatten(),
+        };
+        if let Some(agent) = source_agent.filter(|a| !a.is_empty())
+            && let Some(state_cwd) = claudius_core::session_manager::fork_agent_state_cwd(&id)
+        {
+            let _ = claudius_core::sessions_db::merge_session_state(
+                &state_cwd,
+                &id,
+                claudius_core::session_manager::fork_agent_record(Some(&agent)),
+            );
+        }
     }
     let mut out = Map::new();
     out.insert("sessionId".into(), Value::String(id));

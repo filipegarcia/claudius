@@ -355,7 +355,18 @@ pub fn persist_model_to_user_settings(cwd: &str, model: Option<&str>) {
 /// [`persist_model_to_user_settings`] of the value `setModel` got as it came
 /// (`POST /:id/model` hands over any JSON value, U21c1a).
 pub fn persist_model_value_to_user_settings(cwd: &str, model: Option<&Value>) {
-    if let Err(e) = try_persist_model_value_to_user_settings(cwd, model) {
+    persist_model_value_to_user_settings_with_catalog(cwd, model, None);
+}
+
+/// [`persist_model_value_to_user_settings`] with an optional session model
+/// catalog so picking `"default"` keeps the saved model when the Default row
+/// already resolved to it, and otherwise deletes the key (CC 2.1.329).
+pub fn persist_model_value_to_user_settings_with_catalog(
+    cwd: &str,
+    model: Option<&Value>,
+    catalog: Option<&[Value]>,
+) {
+    if let Err(e) = try_persist_model_value_to_user_settings_with_catalog(cwd, model, catalog) {
         tracing::error!(target: crate::log::SESSION, "[session.persistModelToUserSettings] write failed: {e}");
     }
 }
@@ -379,11 +390,35 @@ pub fn try_persist_model_value_to_user_settings(
     cwd: &str,
     model: Option<&Value>,
 ) -> Result<(), String> {
+    try_persist_model_value_to_user_settings_with_catalog(cwd, model, None)
+}
+
+/// [`try_persist_model_value_to_user_settings`] with an optional session
+/// catalog for CC 2.1.329 (`savedModelAfterPick`).
+pub fn try_persist_model_value_to_user_settings_with_catalog(
+    cwd: &str,
+    model: Option<&Value>,
+    catalog: Option<&[Value]>,
+) -> Result<(), String> {
     with_settings_lock(Scope::User, cwd, || {
         let Some(mut current) = read_settings_js(Scope::User, cwd).map_err(|e| e.to_string())?
         else {
             return Err(null_property_error("model"));
         };
+        if model.and_then(Value::as_str) == Some("default") {
+            let saved = current.get("model").and_then(Value::as_str);
+            match crate::model_id::saved_model_after_pick(Some("default"), saved, catalog) {
+                None => return Ok(()),
+                Some(None) => {
+                    current.shift_remove("model");
+                    return write_settings(Scope::User, cwd, &current).map_err(|e| e.to_string());
+                }
+                Some(Some(m)) => {
+                    current.insert("model".into(), Value::String(m));
+                    return write_settings(Scope::User, cwd, &current).map_err(|e| e.to_string());
+                }
+            }
+        }
         let desired = model.filter(|m| js::truthy(m));
         let unchanged = match desired {
             Some(m) => crate::workspaces::strict_eq(current.get("model"), m),

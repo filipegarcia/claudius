@@ -109,6 +109,8 @@ pub struct SessionOptions {
     /// string ([`create_options`]).
     pub sandbox_network_allowed_domains: Option<Value>,
     pub sandbox_network_strict_allowlist: Option<bool>,
+    pub sandbox_allow_saved_logins: Option<bool>,
+    pub sandbox_allow_new_repositories: Option<bool>,
     #[serde(rename = "enable1mContext")]
     pub enable_1m_context: Option<bool>,
     pub persist_session: Option<bool>,
@@ -245,6 +247,9 @@ struct State {
     /// [`crate::resumed_transcript::find_resumed_transcript_path`] during
     /// `start()`. `None` for fresh sessions and when no candidate exists.
     resumed_transcript_file: Option<String>,
+    /// CC 2.1.327 — the "earlier messages couldn't be loaded" line placed
+    /// above the replayed history when the resumed JSONL is cut.
+    resume_gap: Option<ResumeGap>,
     turn_in_flight: bool,
     last_status: Option<(TurnStatus, usize)>,
 
@@ -1479,6 +1484,8 @@ pub fn build_query_env(
     let mut env: HashMap<String, String> = env_override
         .cloned()
         .unwrap_or_else(|| std::env::vars().collect());
+    // CC 2.1.331: drop the desktop host's ELECTRON_RUN_AS_NODE (see host_env.rs).
+    crate::host_env::scrub_host_env_in_place(&mut env);
     env.insert("CLAUDE_CODE_ENABLE_TODO_TOOLS".into(), "1".into());
     env.insert("CLAUDE_CODE_STARTUP_FAILURE_RESULTS".into(), "1".into());
     if restricted {
@@ -1537,14 +1544,14 @@ pub struct Session {
     permission_mode_chain: Mutex<Option<oneshot::Receiver<()>>>,
 }
 
-/// `SetPermissionModeResult` (CC 2.1.314): what a switch reports — the mode
-/// in use once it settled (coercions included) and, when the engine refused
-/// it, what was asked for and why. `POST /api/sessions/:id/mode` answers
-/// with it.
+/// `SetPermissionModeResult` (CC 2.1.314 / SDK 0.3.332): what a switch reports
+/// — the mode in use once it settled (coercions included), any refusal, and
+/// any engine substitution. `POST /api/sessions/:id/mode` answers with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetPermissionModeResult {
     pub mode: String,
     pub refused: Option<PermissionModeRefusal>,
+    pub substituted: Option<PermissionModeSubstitution>,
 }
 
 /// `PermissionModeRefusal`: the mode the engine refused (after the
@@ -1553,6 +1560,26 @@ pub struct SetPermissionModeResult {
 pub struct PermissionModeRefusal {
     pub requested: String,
     pub reason: String,
+}
+
+/// SDK 0.3.332: the engine took the switch but landed in another mode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PermissionModeSubstitution {
+    pub requested: String,
+}
+
+/// CC 2.1.327: cut-history notice for a resumed session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResumeGap {
+    pub uuid: String,
+    pub content: String,
+}
+
+/// Result of [`Session::interrupt_with`] (CC 2.1.346).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InterruptResult {
+    pub still_queued: Vec<String>,
+    pub cancelled_loop_wakeups: u64,
 }
 
 /// What `setModel` resolves to on success: `{ok: true, model}`, plus
@@ -1592,6 +1619,9 @@ impl SetPermissionModeResult {
         let mut out = json!({"mode": self.mode});
         if let Some(r) = &self.refused {
             out["refused"] = json!({"requested": r.requested, "reason": r.reason});
+        }
+        if let Some(s) = &self.substituted {
+            out["substituted"] = json!({"requested": s.requested});
         }
         out
     }
@@ -2399,13 +2429,76 @@ impl Session {
             "[sess-load] start.resume loaded historical"
         );
         let mut carried: Option<i64> = None;
+        // CC 2.1.327 — check whether the first loaded message's chain root
+        // names a parent missing from the JSONL.
+        let mut gap: Option<(ResumeGap, Option<i64>)> = None;
+        if let Some(first_uuid) = historical
+            .iter()
+            .find_map(|m| m.get("uuid").and_then(Value::as_str))
+            && let Some(links) = crate::session_manager::read_transcript_links(
+                &file.to_string_lossy(),
+                Some(&paths::sdk_projects_dir()),
+            )
+            && crate::session_manager::has_missing_parent_above(&links, first_uuid)
+        {
+            let mut earliest: Option<i64> = None;
+            let mut leading_undated: i64 = 0;
+            for m in &historical {
+                let t = m
+                    .get("timestamp")
+                    .and_then(Value::as_str)
+                    .and_then(crate::js_date::date_parse);
+                if let Some(t) = t {
+                    earliest = Some(earliest.map_or(t, |e| e.min(t)));
+                } else if earliest.is_none() {
+                    leading_undated += 1;
+                }
+            }
+            if let Some(ref mut e) = earliest
+                && leading_undated > 0
+            {
+                *e -= leading_undated + 1;
+                carried = Some(*e);
+            }
+            gap = Some((
+                ResumeGap {
+                    uuid: format!("resume-gap-{resume}"),
+                    content: crate::session_manager::RESUME_GAP_NOTICE.to_owned(),
+                },
+                earliest,
+            ));
+        }
         // CC 2.1.330 — read fork lineage once before the loop so copied
         // messages carry `forkedFrom` and their `/loop` calls are marked
         // inherited without yielding mid-replay.
         let forked = self.read_fork_lineage(resume);
         let loaded = historical.clone();
         self.with(|st| {
+            let has_gap = gap.is_some();
+            if let Some((rg, earliest)) = gap {
+                let mut ev = json!({
+                    "type": "sdk",
+                    "message": {
+                        "type": "system",
+                        "subtype": "informational",
+                        "level": "warning",
+                        "content": rg.content,
+                        "uuid": rg.uuid,
+                        "session_id": self.id,
+                    },
+                });
+                if let Some(a) = earliest {
+                    ev["at"] = json!(a);
+                }
+                st.resume_gap = Some(rg);
+                st.broadcast(ev);
+            }
             for m in historical {
+                // CC 2.1.332 — drop an engine copy of the line saved by an
+                // earlier resume when we already placed our own above history.
+                if has_gap && crate::session_manager::is_engine_resume_gap_notice(&m) {
+                    continue;
+                }
                 // `Date.parse(ts)` (S27c).
                 let parsed = m
                     .get("timestamp")
@@ -2879,6 +2972,9 @@ impl Session {
         // reads as no agent wherever it's spread).
         self.with(|st| st.agent = name.map(str::to_owned));
         self.broadcast(json!({"type": "agent_changed", "agent": name}));
+        // CC 2.1.334 — keep the agent record current so a resume (or a `/fork`
+        // of this session) gets the agent the user switched to or cleared.
+        crate::session_manager::record_session_agent(&self.id, name);
     }
 
     /// `submitFeedback(description, surface = "claudius", attachTranscript =
@@ -3077,6 +3173,13 @@ impl Session {
     }
 
     async fn on_message(&self, msg: Value) {
+        // CC 2.1.332 — drop the engine's duplicate resume-gap informational
+        // message when this session already shows its own row above history.
+        if self.with(|st| st.resume_gap.is_some())
+            && crate::session_manager::is_engine_resume_gap_notice(&msg)
+        {
+            return;
+        }
         // CC 2.1.323 — mark results of calls the user denied as
         // `user-rejected` (the engine stamps a host deny `permission-rule`).
         // Everything below, the broadcast and its buffered copy included,
@@ -3258,6 +3361,11 @@ impl Session {
     /// trailing `ready` (CC 2.1.301).
     pub fn resumed_transcript_path(&self) -> Option<String> {
         self.with(|st| st.resumed_transcript_path())
+    }
+
+    /// CC 2.1.327 — the cut-history notice for this resume, if any.
+    pub fn resume_gap_notice(&self) -> Option<ResumeGap> {
+        self.with(|st| st.resume_gap.clone())
     }
 
     /// `subscribe` plus events delivered right after the synchronous replay
@@ -3673,6 +3781,12 @@ impl Session {
         self.with(|st| st.queue.len())
     }
 
+    /// CC 2.1.352 — queued rows a drain may send (not held by a Stop).
+    pub fn unheld_queue_length(&self) -> usize {
+        self.load_queue_if_needed();
+        self.with(|st| st.queue.iter().filter(|r| !r.held_by_stop).count())
+    }
+
     pub fn queue_snapshot(&self) -> Vec<Value> {
         self.load_queue_if_needed();
         self.with(|st| st.queue.iter().map(QueuedRow::meta).collect())
@@ -3680,7 +3794,8 @@ impl Session {
 
     fn spawn_flush_queue(&self) {
         let me = self.arc();
-        tokio::spawn(async move { me.flush_queue_if_idle(false) });
+        // CC 2.1.352 — honour Stop holds on prompt-resolve drains too.
+        tokio::spawn(async move { me.flush_queue_if_idle(true) });
     }
 
     /// `drainQueueOnStart`: the drain at the end of `start()`, which leaves
@@ -4165,7 +4280,7 @@ impl Session {
                     "priorPlan".into(),
                     json!(edited.map(str::to_owned).unwrap_or_else(|| p.plan.clone())),
                 );
-                patch.extend(permission_mode_record(target_mode, crate::now_ms()));
+                patch.extend(permission_mode_record(target_mode, crate::now_ms(), false));
                 self.with(|st| {
                     // `permissionModeSeq++` with the merge under one lock: a
                     // switch awaiting the engine meanwhile then skips its
@@ -4263,15 +4378,66 @@ impl Session {
     /// (Send now / send-all). The status is read before any await, and a DB
     /// failure never stops the interrupt.
     pub async fn interrupt(&self) -> Vec<String> {
+        self.interrupt_with(false).await.still_queued
+    }
+
+    /// `interrupt({ userStop })` (CC 2.1.346): when `user_stop` is true (the
+    /// Stop button's route ONLY), sends `cancel_loop_wakeups: true` and cancels
+    /// live self-paced wake-ups + broadcasts `loop_wakeups_cancelled` when the
+    /// CLI reports `cancelled_loop_wakeups > 0`.
+    pub async fn interrupt_with(&self, user_stop: bool) -> InterruptResult {
         let Some(h) = self.handle() else {
-            return vec![];
+            return InterruptResult::default();
         };
+        // Taken before any await: only wake-ups armed up to the Stop are ended.
+        let stop_at = crate::now_ms();
         if self.with(|st| st.status() != TurnStatus::Idle)
             && queue_db::hold_all(&self.cwd, &self.id).is_ok()
         {
-            self.with(|st| st.queue.iter_mut().for_each(|r| r.held_by_stop = true));
+            let non_empty = self.with(|st| {
+                st.queue.iter_mut().for_each(|r| r.held_by_stop = true);
+                !st.queue.is_empty()
+            });
+            // CC 2.1.352 — let the queue strip say the rows are held.
+            if non_empty {
+                self.broadcast_queue();
+            }
         }
-        h.interrupt().await.unwrap_or_default()
+        let req = if user_stop {
+            json!({"subtype": "interrupt", "cancel_loop_wakeups": true})
+        } else {
+            json!({"subtype": "interrupt"})
+        };
+        let receipt = h.request(req).await.ok();
+        let still_queued = receipt
+            .as_ref()
+            .and_then(|r| r.get("still_queued"))
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let cancelled_loop_wakeups = if user_stop {
+            crate::session_loops::read_cancelled_loop_wakeups(receipt.as_ref())
+        } else {
+            0
+        };
+        if cancelled_loop_wakeups > 0 {
+            self.with(|st| {
+                st.loops.cancel_wakeups_up_to(stop_at);
+                st.broadcast(json!({
+                    "type": "loop_wakeups_cancelled",
+                    "at": stop_at,
+                    "count": cancelled_loop_wakeups,
+                }));
+            });
+        }
+        InterruptResult {
+            still_queued,
+            cancelled_loop_wakeups,
+        }
     }
 
     async fn model_catalog_info(&self, model: &str, models: Option<&Value>) -> Option<Value> {
@@ -4379,6 +4545,18 @@ impl Session {
         skip_auto_exit_reminder: bool,
     ) -> impl std::future::Future<Output = Result<SetPermissionModeResult, String>> + Send + 'static
     {
+        self.try_set_permission_mode_opts(mode, skip_auto_exit_reminder, false)
+    }
+
+    /// `setPermissionMode(mode, { skipAutoExitReminder, userPicked })`:
+    /// CC 2.1.352 — `user_picked` is true only for the mode selector route.
+    pub fn try_set_permission_mode_opts(
+        &self,
+        mode: &str,
+        skip_auto_exit_reminder: bool,
+        user_picked: bool,
+    ) -> impl std::future::Future<Output = Result<SetPermissionModeResult, String>> + Send + 'static
+    {
         let (settled, next) = oneshot::channel::<()>();
         let previous = self.permission_mode_chain.lock().unwrap().replace(next);
         let me = self.arc();
@@ -4389,7 +4567,7 @@ impl Session {
                 let _ = previous.await;
             }
             let result = me
-                .apply_permission_mode(mode, skip_auto_exit_reminder)
+                .apply_permission_mode(mode, skip_auto_exit_reminder, user_picked)
                 .await;
             drop(settled);
             result
@@ -4412,7 +4590,7 @@ impl Session {
         skip_auto_exit_reminder: bool,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = SetPermissionModeResult> + Send + '_>>
     {
-        Box::pin(self.apply_permission_mode(mode, skip_auto_exit_reminder))
+        Box::pin(self.apply_permission_mode(mode, skip_auto_exit_reminder, false))
     }
 
     /// `applyPermissionMode`: one switch, its turn in the chain come.
@@ -4420,6 +4598,7 @@ impl Session {
         &self,
         mut mode: String,
         skip_auto_exit_reminder: bool,
+        user_picked: bool,
     ) -> SetPermissionModeResult {
         if self.opts.restricted_mode == Some(true) && mode == "bypassPermissions" {
             mode = "default".into();
@@ -4459,28 +4638,60 @@ impl Session {
         // tab's pill ends on the mode in use. A dead or closing session
         // can't answer at all ("Query closed before response received"):
         // that isn't a refusal, so the pick is kept for the restart.
-        if let Some(h) = self.handle()
-            && let Err(e) = h.set_permission_mode(&mode).await
-        {
-            let reason = e.to_string();
-            if !self.is_dead() && !self.with(|st| st.done) && !is_transport_closed_error(&reason) {
-                // Only undo our own write: plan acceptance may have written
-                // the mode during the await. The check, the rollback and its
-                // broadcast under one lock, so it can't land in between.
-                let current = self.with(|st| {
-                    if st.permission_mode_seq == seq {
-                        st.permission_mode = prev.clone();
-                        st.broadcast(json!({"type": "mode_changed", "mode": prev}));
+        let mut substituted_from: Option<String> = None;
+        if let Some(h) = self.handle() {
+            match h
+                .request(json!({"subtype": "set_permission_mode", "mode": mode}))
+                .await
+            {
+                Ok(answer) => {
+                    // SDK 0.3.332: resolves with the mode now in effect, which
+                    // is not always the mode asked for.
+                    if let Some(effective) = answer
+                        .get("mode")
+                        .and_then(Value::as_str)
+                        .filter(|e| !e.is_empty() && *e != mode.as_str())
+                    {
+                        let updated = self.with(|st| {
+                            if st.permission_mode_seq == seq {
+                                st.permission_mode = effective.to_owned();
+                                true
+                            } else {
+                                false
+                            }
+                        });
+                        if updated {
+                            substituted_from = Some(mode);
+                            mode = effective.to_owned();
+                        }
                     }
-                    st.permission_mode.clone()
-                });
-                return SetPermissionModeResult {
-                    mode: current,
-                    refused: Some(PermissionModeRefusal {
-                        requested: mode,
-                        reason,
-                    }),
-                };
+                }
+                Err(e) => {
+                    let reason = e.to_string();
+                    if !self.is_dead()
+                        && !self.with(|st| st.done)
+                        && !is_transport_closed_error(&reason)
+                    {
+                        // Only undo our own write: plan acceptance may have written
+                        // the mode during the await. The check, the rollback and its
+                        // broadcast under one lock, so it can't land in between.
+                        let current = self.with(|st| {
+                            if st.permission_mode_seq == seq {
+                                st.permission_mode = prev.clone();
+                                st.broadcast(json!({"type": "mode_changed", "mode": prev}));
+                            }
+                            st.permission_mode.clone()
+                        });
+                        return SetPermissionModeResult {
+                            mode: current,
+                            refused: Some(PermissionModeRefusal {
+                                requested: mode,
+                                reason,
+                            }),
+                            substituted: None,
+                        };
+                    }
+                }
             }
         }
         // Reminders only once the engine took the switch: a refused switch
@@ -4512,7 +4723,7 @@ impl Session {
                 let _ = sessions_db::merge_session_state(
                     &self.cwd,
                     &self.id,
-                    permission_mode_record(&mode, crate::now_ms()),
+                    permission_mode_record(&mode, crate::now_ms(), user_picked),
                 );
             }
         });
@@ -4531,6 +4742,7 @@ impl Session {
         SetPermissionModeResult {
             mode: self.permission_mode(),
             refused: None,
+            substituted: substituted_from.map(|requested| PermissionModeSubstitution { requested }),
         }
     }
 
@@ -4559,16 +4771,25 @@ impl Session {
         source: &str,
     ) -> Result<ModelSwitched, SetModelError> {
         let previous = self.model_value();
+        let mut transport_gone = false;
         if let Some(h) = self.handle() {
             let mut req = json!({"subtype": "set_model"});
             if let Some(m) = &model {
                 req["model"] = m.clone();
             }
             if let Err(e) = h.request(req).await {
-                return Err(SetModelError::Refused {
-                    error: e.to_string(),
-                    model: previous,
-                });
+                let error = e.to_string();
+                // CC 2.1.331 — a dead or closing process can't answer, which
+                // isn't a refusal: keep the pick so the next restart uses it,
+                // and skip the catalog fetch below.
+                if !self.is_dead() && !self.with(|st| st.done) && !is_transport_closed_error(&error)
+                {
+                    return Err(SetModelError::Refused {
+                        error,
+                        model: previous,
+                    });
+                }
+                transport_gone = true;
             }
         }
         // `this.model = model`; the text form follows the create's reading
@@ -4585,11 +4806,31 @@ impl Session {
             model.as_ref(),
             title.as_deref(),
         );
-        settings::persist_model_value_to_user_settings(&self.cwd, model.as_ref());
-        let models = match self.handle() {
-            Some(h) => h.supported_models().await.ok(),
-            None => None,
+        let is_default_pick = model.as_ref().and_then(Value::as_str) == Some("default");
+        let mut models = if is_default_pick && !transport_gone {
+            match self.handle() {
+                Some(h) => h.supported_models().await.ok(),
+                None => None,
+            }
+        } else {
+            None
         };
+        let catalog = if is_default_pick {
+            models.as_ref().and_then(Value::as_array).map(Vec::as_slice)
+        } else {
+            None
+        };
+        settings::persist_model_value_to_user_settings_with_catalog(
+            &self.cwd,
+            model.as_ref(),
+            catalog,
+        );
+        if !is_default_pick && !transport_gone {
+            models = match self.handle() {
+                Some(h) => h.supported_models().await.ok(),
+                None => None,
+            };
+        }
         // `model && previousModel && model !== previousModel`, then each
         // looked up by `===`: two different non-empty strings.
         let id = model

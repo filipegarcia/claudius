@@ -21,16 +21,18 @@
 
 use axum::Router;
 use axum::body::Bytes;
+use axum::extract::RawQuery;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::get;
 use claudius_agent::js;
 use claudius_core::active_cwd::resolve_active_cwd;
-use claudius_core::{js_num, log, open_tabs, sessions_db};
+use claudius_core::{customizations, js_num, log, open_tabs, sessions_db, workspaces};
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
 use crate::body::{JsonBody, js_member, thrown};
+use crate::session_transcript::search_param;
 use crate::tri;
 use crate::workspaces::{COOKIE, COOKIE_CUST, cookie, json_text, request_cookies};
 
@@ -55,22 +57,70 @@ fn active_cwd(headers: &HeaderMap) -> Option<Value> {
     resolve_active_cwd(cookie(&cookies, COOKIE_CUST), cookie(&cookies, COOKIE)).cwd
 }
 
+/// Resolve the scope cwd: `?customizationId=` > `?workspaceId=` > active
+/// context cookie. Unknown id returns `Err(error_message)` (404).
+fn resolve_scope(headers: &HeaderMap, query: Option<&str>) -> Result<Option<Value>, &'static str> {
+    if let Some(cust_id) = search_param(query, "customizationId").filter(|s| !s.is_empty()) {
+        return match customizations::get_customization(&cust_id) {
+            Ok(Some(cust)) => {
+                let id = cust.get("id").and_then(Value::as_str).unwrap_or(&cust_id);
+                Ok(Some(Value::String(customizations::customization_src_dir(
+                    id,
+                ))))
+            }
+            _ => Err("unknown customization"),
+        };
+    }
+    if let Some(ws_id) = search_param(query, "workspaceId").filter(|s| !s.is_empty()) {
+        return match workspaces::get(&ws_id) {
+            Ok(Some(ws)) => Ok(Some(Value::String(ws.root_path))),
+            _ => Err("unknown workspace"),
+        };
+    }
+    Ok(active_cwd(headers))
+}
+
 fn strings(ids: &[String]) -> Value {
     Value::Array(ids.iter().cloned().map(Value::String).collect())
 }
 
-async fn get_tabs(headers: HeaderMap) -> Response {
-    let cwd = active_cwd(&headers);
+async fn get_tabs(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
+    let cwd = match resolve_scope(&headers, query.as_deref()) {
+        Ok(c) => c,
+        Err(msg) => return json_text(StatusCode::NOT_FOUND, &json!({"error": msg})),
+    };
     // `openDb` rejects a cwd that isn't a string, which every getter
     // catches: the defaults.
-    let (tabs, active_id, label_width, pinned) = match cwd.as_ref().and_then(Value::as_str) {
-        Some(cwd) => (
-            open_tabs::get_open_tabs(cwd),
-            open_tabs::get_active_tab(cwd),
-            open_tabs::get_tab_label_max_width(cwd),
-            open_tabs::get_pinned_tabs(cwd),
-        ),
-        None => (Vec::new(), None, None, Vec::new()),
+    let (saved_tabs, saved_active_id, label_width, saved_pinned) =
+        match cwd.as_ref().and_then(Value::as_str) {
+            Some(cwd) => (
+                open_tabs::get_open_tabs(cwd),
+                open_tabs::get_active_tab(cwd),
+                open_tabs::get_tab_label_max_width(cwd),
+                open_tabs::get_pinned_tabs(cwd),
+            ),
+            None => (Vec::new(), None, None, Vec::new()),
+        };
+    // Drop another workspace's sessions from the strip (read-time heal).
+    let (tabs, pinned, active_id) = match cwd.as_ref().and_then(Value::as_str) {
+        Some(cwd) if !saved_tabs.is_empty() => {
+            let foreign = open_tabs::foreign_tab_ids(cwd, &saved_tabs);
+            if foreign.is_empty() {
+                (saved_tabs, saved_pinned, saved_active_id)
+            } else {
+                let tabs = saved_tabs
+                    .into_iter()
+                    .filter(|id| !foreign.contains(id))
+                    .collect();
+                let pinned = saved_pinned
+                    .into_iter()
+                    .filter(|id| !foreign.contains(id))
+                    .collect();
+                let active_id = saved_active_id.filter(|id| !foreign.contains(id));
+                (tabs, pinned, active_id)
+            }
+        }
+        _ => (saved_tabs, saved_pinned, saved_active_id),
     };
     let mut titles = Map::new();
     // TS skips the lookup for an empty strip, which finds nothing anyway.
@@ -111,13 +161,16 @@ fn string_items(items: &[Value]) -> Vec<&str> {
     items.iter().filter_map(Value::as_str).collect()
 }
 
-async fn put_tabs(headers: HeaderMap, body: Bytes) -> Response {
+async fn put_tabs(headers: HeaderMap, RawQuery(query): RawQuery, body: Bytes) -> Response {
     // `try { body = await req.json() } catch { 400 }`. `1e400` is Infinity
     // there; `false` stands in for it, failing every check it fails.
     let Ok(b) = JsonBody::parse_js_overflow(&body, &Value::Bool(false)) else {
         return bad_request("invalid JSON");
     };
-    let cwd = active_cwd(&headers);
+    let cwd = match resolve_scope(&headers, query.as_deref()) {
+        Ok(c) => c,
+        Err(msg) => return json_text(StatusCode::NOT_FOUND, &json!({"error": msg})),
+    };
     // `openDb(cwd)` on a cwd that isn't a string rejects, uncaught.
     let write_cwd = || -> anyhow::Result<&str> {
         cwd.as_ref()

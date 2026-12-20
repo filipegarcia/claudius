@@ -55,6 +55,7 @@ fn persisted_of(v: &Value) -> Option<PersistedMode> {
     (!v.is_null()).then(|| PersistedMode {
         mode: v["mode"].as_str().unwrap().to_owned(),
         at: v["at"].as_f64().unwrap(),
+        user_picked: v.get("userPicked") == Some(&Value::Bool(true)),
     })
 }
 

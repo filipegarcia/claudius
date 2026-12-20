@@ -71,6 +71,9 @@ impl QueuedRow {
         if self.images.as_ref().is_some_and(|i| !i.is_empty()) {
             m.insert("hasImages".into(), json!(true));
         }
+        if self.held_by_stop {
+            m.insert("heldByStop".into(), json!(true));
+        }
         m.insert("createdAtMs".into(), json!(self.created_at_ms));
         Value::Object(m)
     }

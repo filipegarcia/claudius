@@ -178,7 +178,11 @@ async fn an_accepted_switch_is_recorded_with_its_time() {
     assert!(bag["permissionModeAt"].is_i64());
     assert_eq!(
         bag.keys().collect::<Vec<_>>(),
-        ["permissionMode", "permissionModeAt"]
+        [
+            "permissionMode",
+            "permissionModeAt",
+            "permissionModeUserPicked"
+        ]
     );
     // A later switch overwrites it.
     let t0 = now_ms();
@@ -276,7 +280,12 @@ async fn accepting_a_plan_records_accept_edits_with_the_prior_plan() {
     assert_eq!(bag["priorPlan"], "2. edited");
     assert_eq!(
         bag.keys().collect::<Vec<_>>(),
-        ["priorPlan", "permissionMode", "permissionModeAt"]
+        [
+            "priorPlan",
+            "permissionMode",
+            "permissionModeAt",
+            "permissionModeUserPicked"
+        ]
     );
     f.mgr.remove(&s.id).await;
 }
@@ -392,8 +401,12 @@ fn concurrent_merges_keep_each_others_keys() {
     let record = std::thread::spawn({
         let cwd = cwd.clone();
         move || {
-            sessions_db::merge_session_state(&cwd, "rev-merge", permission_mode_record("plan", 7))
-                .unwrap()
+            sessions_db::merge_session_state(
+                &cwd,
+                "rev-merge",
+                permission_mode_record("plan", 7, false),
+            )
+            .unwrap()
         }
     });
     for t in threads {
@@ -414,7 +427,8 @@ fn concurrent_merges_keep_each_others_keys() {
         read_permission_mode_record(&bag),
         Some(PersistedMode {
             mode: "plan".into(),
-            at: 7.0
+            at: 7.0,
+            user_picked: false,
         })
     );
 }

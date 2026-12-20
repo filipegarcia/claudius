@@ -239,7 +239,7 @@ fn js_truncate(s: &str, max: usize) -> String {
 
 /// `mergeSessionDefaults(body, defaults)` — request fields win.
 fn merge_defaults(body: &Map<String, Value>, defaults: &Map<String, Value>) -> Map<String, Value> {
-    const KEYS: [&str; 17] = [
+    const KEYS: [&str; 19] = [
         "model",
         "agent",
         "maxBudgetUsd",
@@ -250,6 +250,8 @@ fn merge_defaults(body: &Map<String, Value>, defaults: &Map<String, Value>) -> M
         "sandboxFilesystemDisabled",
         "sandboxNetworkAllowedDomains",
         "sandboxNetworkStrictAllowlist",
+        "sandboxAllowSavedLogins",
+        "sandboxAllowNewRepositories",
         "enable1mContext",
         "persistSession",
         "additionalDirectories",
@@ -310,6 +312,16 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
             .and_then(|i| i.cwd)
             .filter(|c| !c.is_empty());
     }
+    if cwd.is_none()
+        && let Some(ws_id) = body
+            .get("workspaceId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        && let Ok(Some(ws)) = workspaces::get(ws_id)
+    {
+        cwd = Some(ws.root_path.clone());
+        origin = Some(ws);
+    }
     if cwd.is_none() {
         let cust = cookie(&headers, "claudius.customization").filter(|id| {
             matches!(
@@ -349,8 +361,8 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     // the start — never a 400 (S27d).
     let merged = merge_defaults(&body, &defaults);
     let mut opts = create_options::from_create_body(&merged, &body);
-    // CC 2.1.292 / 2.1.317: a resume keeps plan mode (live, or the newer of
-    // the transcript's stamp and the recorded switch) unless the request
+    // CC 2.1.292 / 2.1.317 / 2.1.352: a resume keeps plan mode (or a
+    // user-picked Manual when the default isn't narrower) unless the request
     // names a mode itself.
     if let (Some(resume), Some(cwd)) = (&resume, &cwd)
         && body.get("permissionMode").is_none_or(Value::is_null)
@@ -358,6 +370,18 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
         opts.permission_mode =
             app.mgr
                 .resume_permission_mode(resume, cwd, opts.permission_mode.take());
+    }
+    // CC 2.1.334: a resumed `/fork` runs as the agent recorded for it unless
+    // the request names one; the workspace default applies when neither does.
+    if let Some(resume) = &resume
+        && !body.contains_key("agent")
+    {
+        let resolved =
+            claudius_core::session_manager::resume_agent(resume, None, opts.agent.as_deref());
+        if resolved != opts.agent {
+            opts.odd.agent = None;
+        }
+        opts.agent = resolved;
     }
     opts.cwd = cwd;
     opts.resume = resume;
@@ -567,7 +591,9 @@ async fn input(State(app): State<AppState>, Path(id): Path<String>, body: Bytes)
     let wait = !s.queue_dispatch_asap();
     // CC 2.1.347 — a docked non-blocking ask must not hold up the next send.
     let is_idle = s.is_idle_for_dispatch();
-    let queue_len = s.queue_length();
+    // CC 2.1.352 — rows held by a Stop don't count: a message sent after Stop
+    // starts the next turn, and its success sends the held rows after it.
+    let queue_len = s.unheld_queue_length();
     if force_queue || (wait && (!is_idle || queue_len > 0)) {
         return match s.enqueue_message(
             &text,
@@ -614,8 +640,14 @@ async fn interrupt(State(app): State<AppState>, Path(id): Path<String>) -> Respo
     let Some(s) = session(&app, &id) else {
         return not_found();
     };
-    let still = s.interrupt().await;
-    ok(json!({"ok": true, "stillQueued": still}))
+    // CC 2.1.346 — this is the Stop button: a user Stop also ends a self-paced
+    // `/loop` (its pending wake-up), so it doesn't re-arm after the Stop.
+    let res = s.interrupt_with(true).await;
+    ok(json!({
+        "ok": true,
+        "stillQueued": res.still_queued,
+        "cancelledLoopWakeups": res.cancelled_loop_wakeups,
+    }))
 }
 
 // ─────────────────────────────────── prompts ─────────────────────────────────
@@ -763,19 +795,27 @@ async fn mode_post(State(app): State<AppState>, Path(id): Path<String>, body: By
     };
     // CC 2.1.314: answer with the mode actually in use (coercions
     // included), and 409 with the engine's reason when it refused the
-    // switch.
-    let Ok(result) = s.try_set_permission_mode(mode, false).await else {
+    // switch. CC 2.1.352: a pick from the mode selector (`user_picked: true`).
+    let Ok(result) = s.try_set_permission_mode_opts(mode, false, true).await else {
         return crate::body::thrown();
     };
-    match result.refused {
-        Some(refused) => json(
+    if let Some(refused) = result.refused {
+        return json(
             StatusCode::CONFLICT,
             json!({"ok": false, "mode": result.mode, "refused": {
                 "requested": refused.requested, "reason": refused.reason,
             }}),
-        ),
-        None => ok(json!({"ok": true, "mode": result.mode})),
+        );
     }
+    // SDK 0.3.332: the engine took the switch but landed in another mode.
+    if let Some(sub) = result.substituted {
+        return ok(json!({
+            "ok": true,
+            "mode": result.mode,
+            "substituted": {"requested": sub.requested},
+        }));
+    }
+    ok(json!({"ok": true, "mode": result.mode}))
 }
 
 async fn mode_get(State(app): State<AppState>, Path(id): Path<String>) -> Response {
@@ -1237,19 +1277,18 @@ async fn recap(State(app): State<AppState>, Path(id): Path<String>, body: Bytes)
 /// `POST /:id/rewind`: `{userMessageId, dryRun?}` puts the live session's
 /// edited files back as they were at that user message (the CLI's file
 /// checkpoints), or with `dryRun: true` only reports what would change.
-/// 404 for an unknown session, before the body is read; a body `JSON.parse`
-/// refuses is a 503 with V8's message (the handler's catch); 400 without a
-/// non-empty string `userMessageId`; 503 `session not active` without a
-/// query, or the SDK's error; else 200 `{result}`, the CLI's reply as
-/// `JSON.parse` read it (`canRewind: false` is a 200 too).
+/// Validate body first (malformed JSON → 503 with V8's message; missing
+/// non-empty string `userMessageId` → 400), then restart a dead session
+/// (`restartIfDead`, CC 2.1.331: unknown → 404, failed/capped → 503); 503
+/// `session not active` without a query; 504 on timeout (`REWIND_ROUTE_TIMEOUT_MS`,
+/// CC 2.1.332); else 200 `{result}`.
 async fn rewind(State(app): State<AppState>, Path(id): Path<String>, body: Bytes) -> Response {
-    let Some(s) = session(&app, &id) else {
-        return not_found();
-    };
     let failed = |message: String| {
         tracing::error!(target: log::API, "[api/sessions/rewind] POST failed {message}");
         err(StatusCode::SERVICE_UNAVAILABLE, &message)
     };
+    // Validate before any restart below, so a malformed (or cross-origin)
+    // POST can't spawn an SDK child just to be told 400.
     let b = match JsonBody::parse_or_message(&body) {
         Ok(b) => b,
         Err(message) => return failed(message),
@@ -1257,14 +1296,34 @@ async fn rewind(State(app): State<AppState>, Path(id): Path<String>, body: Bytes
     let Some(user_message_id) = b["userMessageId"].as_str().filter(|m| !m.is_empty()) else {
         return err(StatusCode::BAD_REQUEST, "userMessageId required");
     };
+    // CC 2.1.331 — restart a dead session first (as the input route does).
+    let s = match app.mgr.restart_if_dead(&id, false).await {
+        Ok(live) => live.session,
+        Err(reason) => return dead_session(&reason),
+    };
     // The query itself, not `Session::rewind_files`: TS reads `session.query`.
     let Some(h) = s.query_handle() else {
         return err(StatusCode::SERVICE_UNAVAILABLE, "session not active");
     };
     let dry_run = b["dryRun"] == Value::Bool(true);
-    match h.rewind_files(user_message_id, Some(dry_run)).await {
-        Ok(result) => js_ok(&json!({"result": result})),
-        Err(e) => failed(e.to_string()),
+    let timeout_ms = app
+        .mgr
+        .rewind_timeout_ms_override
+        .lock()
+        .unwrap()
+        .unwrap_or(claudius_core::session_manager::REWIND_ROUTE_TIMEOUT_MS);
+    match tokio::time::timeout(
+        std::time::Duration::from_millis(timeout_ms),
+        h.rewind_files(user_message_id, Some(dry_run)),
+    )
+    .await
+    {
+        Err(_) => err(
+            StatusCode::GATEWAY_TIMEOUT,
+            claudius_core::session_manager::rewind_timeout_message(dry_run),
+        ),
+        Ok(Ok(result)) => js_ok(&json!({"result": result})),
+        Ok(Err(e)) => failed(e.to_string()),
     }
 }
 

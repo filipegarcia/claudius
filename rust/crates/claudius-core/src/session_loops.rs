@@ -152,6 +152,18 @@ pub fn is_schedule_wakeup_stop(input: Option<&Value>) -> bool {
     input.and_then(|i| i.get("stop")) == Some(&Value::Bool(true))
 }
 
+/// `readCancelledLoopWakeups(receipt)` (CC 2.1.346): numeric positive
+/// `cancelled_loop_wakeups` on the interrupt receipt, floored; `0` when
+/// absent or non-positive.
+pub fn read_cancelled_loop_wakeups(receipt: Option<&Value>) -> u64 {
+    receipt
+        .and_then(Value::as_object)
+        .and_then(|o| o.get("cancelled_loop_wakeups"))
+        .and_then(Value::as_f64)
+        .filter(|n| n.is_finite() && *n > 0.0)
+        .map_or(0, |n| n.floor() as u64)
+}
+
 /// `WAKEUP_STALE_GRACE_MS`: how long past its fire moment a wake-up still
 /// shows.
 pub const WAKEUP_STALE_GRACE_MS: f64 = 60_000.0;
@@ -260,13 +272,16 @@ impl LoopTracker {
     }
 
     /// Ends the live wake-ups armed at or before `observed_at` (a stop, or
-    /// a CronDelete that ended the loop).
-    fn cancel_wakeups_up_to(&mut self, observed_at: i64) {
+    /// a CronDelete that ended the loop). Returns how many entries flipped.
+    pub fn cancel_wakeups_up_to(&mut self, observed_at: i64) -> usize {
+        let mut n = 0;
         for v in self.loops.values_mut() {
             if v.kind == LoopKind::Wakeup && !v.cancelled && v.started_at <= observed_at {
                 v.cancelled = true;
+                n += 1;
             }
         }
+        n
     }
 
     /// `trackScheduledLoops(message, at)`, `observed_at` being `at` or now.
@@ -503,5 +518,28 @@ mod tests {
         assert_eq!(id("\u{17f}job a (b)"), Some(("a".into(), "b".into())));
         assert!(!says_session_only("\u{17f}ession-only"));
         assert!(says_session_only("SESSION ONLY"));
+    }
+
+    #[test]
+    fn read_cancelled_loop_wakeups_handles_receipts() {
+        assert_eq!(read_cancelled_loop_wakeups(None), 0);
+        assert_eq!(read_cancelled_loop_wakeups(Some(&json!(null))), 0);
+        assert_eq!(read_cancelled_loop_wakeups(Some(&json!({}))), 0);
+        assert_eq!(
+            read_cancelled_loop_wakeups(Some(&json!({"cancelled_loop_wakeups": 0}))),
+            0
+        );
+        assert_eq!(
+            read_cancelled_loop_wakeups(Some(&json!({"cancelled_loop_wakeups": -2}))),
+            0
+        );
+        assert_eq!(
+            read_cancelled_loop_wakeups(Some(&json!({"cancelled_loop_wakeups": 2.9}))),
+            2
+        );
+        assert_eq!(
+            read_cancelled_loop_wakeups(Some(&json!({"cancelled_loop_wakeups": "2"}))),
+            0
+        );
     }
 }

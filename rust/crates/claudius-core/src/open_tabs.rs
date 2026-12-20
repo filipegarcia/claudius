@@ -202,6 +202,40 @@ pub fn set_tab_label_max_width(cwd: &str, width: f64) -> anyhow::Result<()> {
     upsert(cwd, TAB_LABEL_MAX_WIDTH_KEY, &js::number_to_string(v))
 }
 
+/// `foreignTabIds(cwd, ids)`: saved tab ids that are sessions of a *different*
+/// registered workspace.
+///
+/// Heals strips an older build contaminated when the strip followed the shared
+/// cookie. Only ids positively indexed under another workspace's root are
+/// returned; unknown or brand-new ids are never dropped.
+pub fn foreign_tab_ids<S: AsRef<str>>(cwd: &str, ids: &[S]) -> std::collections::HashSet<String> {
+    let mut foreign = std::collections::HashSet::new();
+    if ids.is_empty() {
+        return foreign;
+    }
+    let want: std::collections::HashSet<&str> = ids.iter().map(AsRef::as_ref).collect();
+    let workspaces = crate::workspaces::list().unwrap_or_default();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    seen.insert(cwd.to_owned());
+    for ws in workspaces {
+        let root = ws.root_path;
+        if root.is_empty() || !seen.insert(root.clone()) {
+            continue;
+        }
+        let rows = crate::sessions_db::list_indexed_sessions(&root).unwrap_or_default();
+        for r in rows {
+            if let (crate::asset_list::Cell::Text(id), crate::asset_list::Cell::Text(row_cwd)) =
+                (r.id, r.cwd)
+                && want.contains(id.as_str())
+                && row_cwd == root
+            {
+                foreign.insert(id);
+            }
+        }
+    }
+    foreign
+}
+
 /// `removeSessionFromSavedTabs(id)` (CC 2.1.314): a deleted session left in a
 /// saved strip was resumed (as the active tab) on the next chat boot, which
 /// indexed it again as a live, almost empty entry. Drops `id` from every

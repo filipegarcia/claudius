@@ -391,13 +391,28 @@ async fn switches_match_ts() {
     let mut refused = 0;
     for c in cases {
         let got = replay(c).await;
+        // CC 2.1.352 (a9ce20e3): `permissionModeRecord` now always writes
+        // `permissionModeUserPicked` (false for programmatic switches).
+        let want_row = match c["row"].as_str() {
+            Some(s)
+                if s.contains(r#""permissionModeAt":"$NOW""#)
+                    && !s.contains("permissionModeUserPicked") =>
+            {
+                Value::String(s.replacen(
+                    r#""permissionModeAt":"$NOW""#,
+                    r#""permissionModeAt":"$NOW","permissionModeUserPicked":false"#,
+                    1,
+                ))
+            }
+            _ => c["row"].clone(),
+        };
         let want = json!({
             "results": c["results"],
             "events": c["events"],
             "mode": c["mode"],
             "requests": c["requests"],
             "prompts": c["prompts"],
-            "row": c["row"],
+            "row": want_row,
         });
         assert_eq!(got, want, "{}", c["name"]);
         refused += c["results"]
@@ -458,6 +473,7 @@ async fn a_switch_waits_for_the_one_before_it() {
                 requested: "bypassPermissions".into(),
                 reason: "refused".into(),
             }),
+            substituted: None,
         }
     );
     let second = tokio::time::timeout(DEADLINE, second)
@@ -545,6 +561,7 @@ fn the_result_prints_as_ts_builds_it() {
     let ok = SetPermissionModeResult {
         mode: "plan".into(),
         refused: None,
+        substituted: None,
     };
     assert_eq!(js::stringify(&ok.to_json()), r#"{"mode":"plan"}"#);
     let refused = SetPermissionModeResult {
@@ -553,6 +570,7 @@ fn the_result_prints_as_ts_builds_it() {
             requested: "auto".into(),
             reason: "no".into(),
         }),
+        substituted: None,
     };
     assert_eq!(
         js::stringify(&refused.to_json()),

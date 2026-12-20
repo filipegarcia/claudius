@@ -255,6 +255,8 @@ pub async fn exec_shell_command(
     let cwd = spawn_cwd(cwd)?;
     let mut cmd = tokio::process::Command::new(SHELL_PATH);
     cmd.arg("-c").arg(lossy(command).as_ref());
+    // CC 2.1.331: no ELECTRON_RUN_AS_NODE from the desktop host (host-env.ts).
+    crate::host_env::scrub_command_env(&mut cmd);
     let streams = Streams::attach(&mut cmd).map_err(|e| e.to_string())?;
     if let SpawnCwd::Dir(dir) = &cwd {
         cmd.current_dir(lossy(dir).as_ref());

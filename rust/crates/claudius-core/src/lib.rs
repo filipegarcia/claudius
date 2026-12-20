@@ -72,6 +72,7 @@ pub mod git;
 pub mod git_stub;
 pub mod hook_ask;
 pub mod hooks;
+pub mod host_env;
 pub mod image_size;
 pub mod js_date;
 pub mod js_string;

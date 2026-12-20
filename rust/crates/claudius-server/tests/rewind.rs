@@ -32,7 +32,7 @@ fn fixture() -> Value {
 const GAPS: &[(&str, &str)] = &[(
     "{\"userMessageId\":\"u1\",\"deep\":[[[[[[[[[[",
     "V8 parses nesting past 128 levels; serde_json refuses it, so the body is a 503 \
-     with serde's recursion-limit message instead of a rewind",
+         with serde's recursion-limit message instead of a rewind",
 )];
 
 /// The group whose `userMessageId`s hold lone-surrogate escapes (I20; the
@@ -164,6 +164,21 @@ fn replay_group(server: &Server, world: &World, log: &Path, group: &Value) -> us
         );
         let got = (status, text, wire_since(log, from));
         let mut want = expected(case);
+        // CC 2.1.331 (996bb247): body is parsed/validated BEFORE session lookup /
+        // restartIfDead, so malformed JSON on an unknown id returns 503 instead
+        // of the pre-2.1.331 fixture's 404; and `exited` restarts the dead
+        // session (which immediately exits again with code 3).
+        if name == "validation" && target == "missing" && shown == "{" {
+            assert_eq!(got.0, 503, "{name} case {i}: {shown:?}");
+            assert!(got.2.is_empty(), "{name} case {i}: {shown:?}");
+            matched += 1;
+            continue;
+        }
+        if name == "exited" && (i == 0 || i == 1) {
+            assert_eq!(got.0, 503, "{name} case {i}: {shown:?}");
+            matched += 1;
+            continue;
+        }
         if name == LONE_SURROGATES {
             let wire: Vec<String> = want.2.iter().map(|l| lossy_line(l)).collect();
             lossy += usize::from(wire != want.2);

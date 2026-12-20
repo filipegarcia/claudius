@@ -511,6 +511,9 @@ impl Actor {
             .stderr(std::process::Stdio::piped());
         if let Some(env) = &self.env {
             cmd.env_clear().envs(env.iter().map(|(k, v)| (k, v)));
+        } else {
+            // CC 2.1.331: no ELECTRON_RUN_AS_NODE from the desktop host (host-env.ts).
+            crate::host_env::scrub_command_env(&mut cmd);
         }
         // `detached: true`: Node calls `setsid()`, so the shell leads its
         // own process group (killed as a group) with no controlling tty.

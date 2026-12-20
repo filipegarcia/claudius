@@ -76,6 +76,8 @@ pub struct SessionManager {
     /// wall clock otherwise).
     #[allow(clippy::type_complexity)]
     pub dead_restart_clock: Mutex<Option<Arc<dyn Fn() -> i64 + Send + Sync>>>,
+    /// Override for [`REWIND_ROUTE_TIMEOUT_MS`] (tests).
+    pub rewind_timeout_ms_override: Mutex<Option<u64>>,
 }
 
 pub fn session_manager() -> &'static Arc<SessionManager> {
@@ -94,6 +96,19 @@ pub const MAX_DEAD_RESTARTS: u32 = 3;
 /// long without an attempt, so a session whose boot failure the user has
 /// since fixed can be restarted again without closing every tab first.
 pub const DEAD_RESTART_COOLDOWN_MS: i64 = 5 * 60_000;
+
+/// `REWIND_ROUTE_TIMEOUT_MS` (CC 2.1.332): how long `POST /:id/rewind` waits
+/// for `rewind_files` before returning 504.
+pub const REWIND_ROUTE_TIMEOUT_MS: u64 = 20_000;
+
+/// `rewindTimeoutMessage(dryRun)` (CC 2.1.332).
+pub fn rewind_timeout_message(dry_run: bool) -> &'static str {
+    if dry_run {
+        "Claude's process isn't responding, so the code changes couldn't be checked. Try again once it has started."
+    } else {
+        "Claude's process isn't responding. The restore may still be applied once it answers, so check your files before trying again."
+    }
+}
 
 /// Why [`SessionManager::restart_if_dead`] couldn't hand back a live
 /// session (`RestartIfDeadResult`'s `reason`).
@@ -573,12 +588,17 @@ impl SessionManager {
         let model = origin
             .and_then(|w| w.default_str("model"))
             .map(str::to_owned);
+        let default_agent = origin.and_then(|w| w.default_str("agent"));
         let permission_mode = self.resume_permission_mode(id, &cwd, default_mode);
+        // CC 2.1.334 parity — a reaped `/fork` keeps the agent it was branched
+        // under (recorded by the fork route) instead of the workspace default.
+        let agent = resume_agent(id, None, default_agent);
         let session = match self
             .create(SessionOptions {
                 resume: Some(id.to_owned()),
                 cwd: Some(cwd),
                 model,
+                agent,
                 permission_mode: permission_mode.clone(),
                 ..Default::default()
             })
@@ -600,31 +620,36 @@ impl SessionManager {
         Some(session)
     }
 
-    /// `resumePermissionMode` (CC 2.1.292): only `plan` survives a resume;
-    /// otherwise the workspace default (`fallback`) applies. Plan is the live
-    /// session's mode, or for a session that isn't live (reaped, or after a
-    /// restart) the newer of the transcript's last stamp and the switch the
-    /// session recorded in its state bag (CC 2.1.317,
-    /// [`pick_recorded_permission_mode`]), so a switch with no prompt after
-    /// it survives.
+    /// `resumePermissionMode` (CC 2.1.292 / 2.1.317 / 2.1.352): `plan` always
+    /// survives a resume; Manual (`default`) survives when the user picked it
+    /// from the mode selector (`user_picked`) and the workspace default isn't
+    /// narrower (`plan`, `dontAsk`); otherwise the workspace default
+    /// (`fallback`) applies.
     pub fn resume_permission_mode(
         &self,
         id: &str,
         cwd: &str,
         fallback: Option<String>,
     ) -> Option<String> {
+        let persisted = persisted_permission_mode(id, cwd);
         let was = match self.get(id) {
             Some(s) => Some(s.permission_mode()),
             None => pick_recorded_permission_mode(
                 last_recorded_permission_mode_at(id, cwd).as_ref(),
-                persisted_permission_mode(id, cwd).as_ref(),
+                persisted.as_ref(),
             ),
         };
         if was.as_deref() == Some("plan") {
-            Some("plan".into())
-        } else {
-            fallback
+            return Some("plan".into());
         }
+        let user_picked_manual = was.as_deref() == Some("default")
+            && persisted
+                .as_ref()
+                .is_some_and(|p| p.mode == "default" && p.user_picked);
+        if user_picked_manual && !matches!(fallback.as_deref(), Some("plan" | "dontAsk")) {
+            return Some("default".into());
+        }
+        fallback
     }
 }
 
@@ -685,4 +710,320 @@ pub fn last_recorded_permission_mode_at(id: &str, cwd: &str) -> Option<Transcrip
         }
     }
     last
+}
+
+// ────────────────────────── fork agent (CC 2.1.334) ──────────────────────────
+
+/// `forkAgentRecord(agent)` (`lib/shared/fork-agent.ts`): state-bag patch
+/// recording the agent a session should resume as; `null` records that the
+/// user explicitly cleared it.
+pub fn fork_agent_record(agent: Option<&str>) -> serde_json::Map<String, Value> {
+    let mut patch = serde_json::Map::new();
+    let val = match agent.filter(|a| !claudius_agent::js::trim(a).is_empty()) {
+        Some(a) => Value::String(a.to_owned()),
+        None => Value::Null,
+    };
+    patch.insert("agent".into(), val);
+    patch
+}
+
+/// `readForkAgentRecord(state)`: returns:
+/// - `Some(Some(name))` when a non-blank string agent was recorded
+/// - `Some(None)` when the agent was explicitly cleared (`null`)
+/// - `None` when nothing valid was recorded
+pub fn read_fork_agent_record(state: &serde_json::Map<String, Value>) -> Option<Option<String>> {
+    match state.get("agent")? {
+        Value::Null => Some(None),
+        Value::String(s) if !claudius_agent::js::trim(s).is_empty() => Some(Some(s.clone())),
+        _ => None,
+    }
+}
+
+/// `pickResumeAgent({ requested, recorded, fallback })`: precedence is
+/// explicit request > recorded (where `Some(None)` means explicitly cleared,
+/// beating workspace default) > workspace default.
+pub fn pick_resume_agent(
+    requested: Option<&str>,
+    recorded: Option<Option<&str>>,
+    fallback: Option<&str>,
+) -> Option<String> {
+    if let Some(req) = requested {
+        return Some(req.to_owned());
+    }
+    if let Some(rec) = recorded {
+        return rec.map(str::to_owned);
+    }
+    fallback.map(str::to_owned)
+}
+
+/// `forkAgentStateCwd(id)`: the cwd whose per-project DB holds a session's
+/// state bag for the agent carried across `/fork`.
+pub fn fork_agent_state_cwd(id: &str) -> Option<String> {
+    if let Some((_, Some(source_cwd))) = crate::trusted_cwd::fork_worktree_cwd(id)
+        && !source_cwd.is_empty()
+    {
+        return Some(source_cwd);
+    }
+    sessions_store::info(id, None)
+        .and_then(|i| i.cwd)
+        .filter(|c| !c.is_empty())
+}
+
+/// `persistedForkAgent(id)`: the agent recorded in a session's state bag.
+pub fn persisted_fork_agent(id: &str) -> Option<Option<String>> {
+    let cwd = fork_agent_state_cwd(id)?;
+    let state = crate::sessions_db::get_session_state(&cwd, id);
+    read_fork_agent_record(&state)
+}
+
+/// `resumeAgent(id, requested, fallback)` (CC 2.1.334).
+pub fn resume_agent(id: &str, requested: Option<&str>, fallback: Option<&str>) -> Option<String> {
+    let recorded = if requested.is_some() {
+        None
+    } else {
+        persisted_fork_agent(id)
+    };
+    pick_resume_agent(requested, recorded.as_ref().map(|r| r.as_deref()), fallback)
+}
+
+/// `recordSessionAgent(id, agent)`: keep a session's agent record current when
+/// the user switches or clears it (`Session::set_agent`). Best-effort.
+pub fn record_session_agent(id: &str, agent: Option<&str>) {
+    let Some(cwd) = fork_agent_state_cwd(id) else {
+        return;
+    };
+    let _ = crate::sessions_db::merge_session_state(&cwd, id, fork_agent_record(agent));
+}
+
+// ───────────────────── resume gap (CC 2.1.327 / 2.1.329) ─────────────────────
+
+const RESUME_GAP_TAIL: &str =
+    " weren't loaded. Claude won't see them, so repeat anything it still needs.";
+
+/// `RESUME_GAP_NOTICE`: the engine's sentence shown once at the top of a cut
+/// resumed history (CC 2.1.329).
+pub const RESUME_GAP_NOTICE: &str = "Earlier messages in this session weren't loaded. Claude won't see them, so repeat anything it still needs.";
+
+/// `resumeGapNotice(lead = "Earlier messages in this session")`.
+pub fn resume_gap_notice(lead: Option<&str>) -> String {
+    format!(
+        "{}{RESUME_GAP_TAIL}",
+        lead.unwrap_or("Earlier messages in this session")
+    )
+}
+
+/// `isEngineResumeGapNotice(msg)` (CC 2.1.332): true for the engine's own
+/// `system`/`informational` resume-gap line (in either wording) so a session
+/// already showing its own resume-gap row drops the duplicate.
+pub fn is_engine_resume_gap_notice(msg: &Value) -> bool {
+    let Some(m) = msg.as_object() else {
+        return false;
+    };
+    if m.get("type").and_then(Value::as_str) != Some("system")
+        || m.get("subtype").and_then(Value::as_str) != Some("informational")
+    {
+        return false;
+    }
+    let Some(content) = m.get("content").and_then(Value::as_str) else {
+        return false;
+    };
+    content.ends_with(RESUME_GAP_TAIL)
+        && (content.starts_with("Earlier messages in this session")
+            || content.starts_with("Messages in this session from before "))
+}
+
+#[derive(Clone, Debug)]
+struct LinkRow {
+    parent: Option<String>,
+    row_type: String,
+    sidechain: bool,
+    compact_summary: bool,
+    pos: usize,
+}
+
+/// Parent links of every uuid-bearing row in a session's JSONL, plus the file
+/// position of its first main-chain (non-sidechain) user/assistant row.
+#[derive(Clone, Debug)]
+pub struct TranscriptLinks {
+    rows: HashMap<String, LinkRow>,
+    first_turn_pos: usize,
+}
+
+fn is_chain_type(t: &str) -> bool {
+    matches!(
+        t,
+        "user" | "assistant" | "progress" | "system" | "attachment"
+    )
+}
+
+/// `readTranscriptLinks(file, projectsBase)`: build [`TranscriptLinks`] from a
+/// session's JSONL in one streaming pass. `None` when outside `projects_base`
+/// or unreadable.
+pub fn read_transcript_links(
+    file: &str,
+    projects_base: Option<&std::path::Path>,
+) -> Option<TranscriptLinks> {
+    let base = projects_base
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(crate::resumed_transcript::default_projects_base);
+    let target = paths::within(&base, file)?;
+    let f = std::fs::File::open(&target).ok()?;
+    let mut rows: HashMap<String, LinkRow> = HashMap::new();
+    let mut pos: usize = 0;
+    for line in crate::jsonl_lines::JsonlLines::new(f) {
+        let Ok(line) = line else { return None };
+        pos += 1;
+        if !line.contains("\"uuid\"") {
+            continue;
+        }
+        let Ok(entry) = claudius_agent::js::json_parse(&line) else {
+            continue;
+        };
+        let Some(uuid) = entry
+            .get("uuid")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let parent = entry
+            .get("parentUuid")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let row_type = entry
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let sidechain = entry.get("isSidechain") == Some(&Value::Bool(true));
+        let compact_summary = entry.get("isCompactSummary") == Some(&Value::Bool(true));
+        let first_pos = rows.get(uuid).map_or(pos, |r| r.pos);
+        rows.insert(
+            uuid.to_owned(),
+            LinkRow {
+                parent,
+                row_type,
+                sidechain,
+                compact_summary,
+                pos: first_pos,
+            },
+        );
+    }
+    let first_turn_pos = rows
+        .values()
+        .filter(|r| !r.sidechain && (r.row_type == "user" || r.row_type == "assistant"))
+        .map(|r| r.pos)
+        .min()
+        .unwrap_or(usize::MAX);
+    Some(TranscriptLinks {
+        rows,
+        first_turn_pos,
+    })
+}
+
+/// `hasMissingParentAbove(links, firstLoadedUuid)` (CC 2.1.327).
+pub fn has_missing_parent_above(links: &TranscriptLinks, first_loaded_uuid: &str) -> bool {
+    let Some(mut row) = links.rows.get(first_loaded_uuid) else {
+        return false;
+    };
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    seen.insert(first_loaded_uuid);
+    while let Some(parent) = row.parent.as_deref() {
+        let Some(next) = links.rows.get(parent) else {
+            break; // missing — `row` is the chain's root
+        };
+        if !is_chain_type(&next.row_type) || !seen.insert(parent) {
+            return false;
+        }
+        row = next;
+    }
+    if row.parent.is_none() || row.sidechain {
+        return false;
+    }
+    if row.row_type == "user" && row.compact_summary {
+        return false;
+    }
+    row.pos > links.first_turn_pos
+}
+
+/// `transcriptHasMissingParent(file, firstLoadedUuid, projectsBase)`.
+pub fn transcript_has_missing_parent(
+    file: &str,
+    first_loaded_uuid: &str,
+    projects_base: Option<&std::path::Path>,
+) -> bool {
+    read_transcript_links(file, projects_base)
+        .is_some_and(|links| has_missing_parent_above(&links, first_loaded_uuid))
+}
+
+#[cfg(test)]
+mod r14z19_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn fork_agent_record_and_precedence() {
+        let rec = fork_agent_record(Some("reviewer"));
+        assert_eq!(read_fork_agent_record(&rec), Some(Some("reviewer".into())));
+        let cleared = fork_agent_record(None);
+        assert_eq!(read_fork_agent_record(&cleared), Some(None));
+        let blank = fork_agent_record(Some("   "));
+        assert_eq!(read_fork_agent_record(&blank), Some(None));
+        assert_eq!(read_fork_agent_record(&serde_json::Map::new()), None);
+
+        // Precedence: requested > recorded (cleared beats fallback) > fallback.
+        assert_eq!(
+            pick_resume_agent(Some("req"), Some(Some("rec")), Some("fb")).as_deref(),
+            Some("req")
+        );
+        assert_eq!(
+            pick_resume_agent(None, Some(Some("rec")), Some("fb")).as_deref(),
+            Some("rec")
+        );
+        assert_eq!(pick_resume_agent(None, Some(None), Some("fb")), None);
+        assert_eq!(
+            pick_resume_agent(None, None, Some("fb")).as_deref(),
+            Some("fb")
+        );
+    }
+
+    #[test]
+    fn resume_gap_notice_and_missing_parent_detection() {
+        assert_eq!(resume_gap_notice(None), RESUME_GAP_NOTICE);
+        let dated = resume_gap_notice(Some("Messages in this session from before 10:00 AM"));
+        assert!(is_engine_resume_gap_notice(&json!({
+            "type": "system",
+            "subtype": "informational",
+            "content": RESUME_GAP_NOTICE,
+        })));
+        assert!(is_engine_resume_gap_notice(&json!({
+            "type": "system",
+            "subtype": "informational",
+            "content": dated,
+        })));
+        assert!(!is_engine_resume_gap_notice(&json!({
+            "type": "system",
+            "subtype": "informational",
+            "content": "something else",
+        })));
+
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = tmp.path().join("proj");
+        std::fs::create_dir_all(&proj).unwrap();
+        let file = proj.join("cut.jsonl");
+        let lines = [
+            json!({"uuid": "u1", "parentUuid": null, "type": "user"}),
+            json!({"uuid": "u2", "parentUuid": "missing-parent", "type": "user"}),
+            json!({"uuid": "a2", "parentUuid": "u2", "type": "assistant"}),
+        ];
+        let body: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(&file, body).unwrap();
+
+        let links = read_transcript_links(&file.to_string_lossy(), Some(tmp.path())).unwrap();
+        assert!(has_missing_parent_above(&links, "a2"));
+        assert!(has_missing_parent_above(&links, "u2"));
+        assert!(!has_missing_parent_above(&links, "u1"));
+        assert!(!has_missing_parent_above(&links, "unknown"));
+    }
 }

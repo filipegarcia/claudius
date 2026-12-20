@@ -56,6 +56,90 @@ pub fn strip_one_m_tag(model: &str) -> &str {
     }
 }
 
+/// `findModelEntry(models, current)` (`lib/shared/model-id.ts`): exact `value`
+/// match first; only when `current` carries `[1m]`, case-insensitive stripped
+/// `value` match, then `resolvedModel` match (preferring any non-`default` row).
+pub fn find_model_entry<'a>(
+    models: &'a [serde_json::Value],
+    current: &str,
+) -> Option<&'a serde_json::Value> {
+    if current.is_empty() {
+        return None;
+    }
+    fn val_of(m: &serde_json::Value) -> Option<&str> {
+        m.get("value").and_then(serde_json::Value::as_str)
+    }
+    if let Some(exact) = models.iter().find(|m| val_of(m) == Some(current)) {
+        return Some(exact);
+    }
+    if !ends_with_one_m_tag(js::trim(current)) {
+        return None;
+    }
+    let bare = strip_one_m_tag(current).to_lowercase();
+    if let Some(by_val) = models
+        .iter()
+        .find(|m| val_of(m).is_some_and(|v| strip_one_m_tag(v).to_lowercase() == bare))
+    {
+        return Some(by_val);
+    }
+    let by_resolved: Vec<&serde_json::Value> = models
+        .iter()
+        .filter(|m| {
+            m.get("resolvedModel")
+                .and_then(serde_json::Value::as_str)
+                .filter(|r| !r.is_empty())
+                .is_some_and(|r| strip_one_m_tag(r).to_lowercase() == bare)
+        })
+        .collect();
+    by_resolved
+        .iter()
+        .copied()
+        .find(|m| val_of(m) != Some("default"))
+        .or_else(|| by_resolved.first().copied())
+}
+
+/// `savedModelAfterPick(pick, saved, catalog)` (`lib/shared/default-model-pick.ts`,
+/// CC 2.1.329): what picking `pick` does to the user-settings `model` key.
+///
+/// Returns `None` to leave the file untouched, `Some(Some(s))` to write `s`,
+/// or `Some(None)` to delete the `model` key.
+pub fn saved_model_after_pick(
+    pick: Option<&str>,
+    saved: Option<&str>,
+    catalog: Option<&[serde_json::Value]>,
+) -> Option<Option<String>> {
+    if pick != Some("default") {
+        let desired = pick.filter(|p| !p.is_empty());
+        return if saved == desired {
+            None
+        } else {
+            Some(desired.map(str::to_owned))
+        };
+    }
+    let saved = saved.filter(|s| !s.is_empty())?;
+    if let Some(catalog) = catalog
+        && let Some(default_id) = catalog
+            .iter()
+            .find(|m| m.get("value").and_then(serde_json::Value::as_str) == Some("default"))
+            .and_then(|m| m.get("resolvedModel").and_then(serde_json::Value::as_str))
+            .filter(|id| !id.is_empty())
+    {
+        let non_default: Vec<serde_json::Value> = catalog
+            .iter()
+            .filter(|m| m.get("value").and_then(serde_json::Value::as_str) != Some("default"))
+            .cloned()
+            .collect();
+        let saved_id = find_model_entry(&non_default, saved)
+            .and_then(|row| row.get("resolvedModel").and_then(serde_json::Value::as_str))
+            .filter(|r| !r.is_empty())
+            .unwrap_or(saved);
+        if js::trim(saved_id).to_lowercase() == js::trim(default_id).to_lowercase() {
+            return None;
+        }
+    }
+    Some(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::normalize_dotted_model_version as n;
@@ -111,5 +195,50 @@ mod tests {
         ] {
             assert_eq!(n(kept), kept);
         }
+    }
+
+    #[test]
+    fn saved_model_after_pick_preserves_saved_when_default_matches() {
+        use super::saved_model_after_pick;
+        use serde_json::json;
+
+        let catalog = vec![
+            json!({"value": "default", "resolvedModel": "claude-sonnet-4-6"}),
+            json!({"value": "sonnet", "resolvedModel": "claude-sonnet-4-6"}),
+            json!({"value": "opus", "resolvedModel": "claude-opus-4-6"}),
+        ];
+        // Default row resolves to the saved model (alias or full id) → untouched (None).
+        assert_eq!(
+            saved_model_after_pick(Some("default"), Some("sonnet"), Some(&catalog)),
+            None
+        );
+        assert_eq!(
+            saved_model_after_pick(Some("default"), Some("claude-sonnet-4-6"), Some(&catalog)),
+            None
+        );
+        // Saved model differs from Default row → delete key (Some(None)).
+        assert_eq!(
+            saved_model_after_pick(Some("default"), Some("opus"), Some(&catalog)),
+            Some(None)
+        );
+        // No catalog → delete key (never write literal "default").
+        assert_eq!(
+            saved_model_after_pick(Some("default"), Some("sonnet"), None),
+            Some(None)
+        );
+        // Nothing saved → untouched.
+        assert_eq!(
+            saved_model_after_pick(Some("default"), None, Some(&catalog)),
+            None
+        );
+        // Explicit pick writes when different, untouched when same.
+        assert_eq!(
+            saved_model_after_pick(Some("opus"), Some("sonnet"), Some(&catalog)),
+            Some(Some("opus".into()))
+        );
+        assert_eq!(
+            saved_model_after_pick(Some("opus"), Some("opus"), Some(&catalog)),
+            None
+        );
     }
 }

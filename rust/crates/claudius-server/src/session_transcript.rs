@@ -123,6 +123,7 @@ pub async fn transcript(
     let before = search_param(query, "before").filter(|b| !b.is_empty());
     let limit = page_limit(search_param(query, "limit").as_deref());
     let dir = project_dir(&app, &id, query);
+    let resume_gap = app.mgr.get(&id).and_then(|s| s.resume_gap_notice());
     let page = tokio::task::spawn_blocking(move || {
         sessions_store::messages_page(&id, dir.as_deref(), true, before.as_deref(), limit)
     });
@@ -135,11 +136,21 @@ pub async fn transcript(
             r#"{"error":"before uuid not found"}"#.into(),
         );
     };
-    let mut body = String::with_capacity(messages.len() + 32);
+    let mut body = String::with_capacity(messages.len() + 128);
     body.push_str(r#"{"messages":["#);
     body.push_str(&messages);
     body.push_str(r#"],"hasMore":"#);
-    body.push_str(if has_more { "true}" } else { "false}" });
+    body.push_str(if has_more { "true" } else { "false" });
+    // CC 2.1.327 — the page that reaches the top of the history (`start === 0`,
+    // i.e. `!has_more`) carries the "earlier messages couldn't be loaded" line.
+    if !has_more && let Some(gap) = resume_gap {
+        body.push_str(r#","resumeGap":"#);
+        body.push_str(&js::stringify(&serde_json::json!({
+            "uuid": gap.uuid,
+            "content": gap.content,
+        })));
+    }
+    body.push('}');
     json_text(StatusCode::OK, body)
 }
 

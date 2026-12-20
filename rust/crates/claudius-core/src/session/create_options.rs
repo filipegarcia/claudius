@@ -156,6 +156,8 @@ pub fn from_create_body(merged: &Map<String, Value>, body: &Map<String, Value>) 
             .filter(|v| !v.is_null())
             .cloned(),
         sandbox_network_strict_allowlist: flag(merged.get("sandboxNetworkStrictAllowlist")),
+        sandbox_allow_saved_logins: flag(merged.get("sandboxAllowSavedLogins")),
+        sandbox_allow_new_repositories: flag(merged.get("sandboxAllowNewRepositories")),
         enable_1m_context: flag(merged.get("enable1mContext")),
         // `persistSession === false`: the one read that isn't truthiness.
         persist_session: (merged.get("persistSession") == Some(&Value::Bool(false)))
@@ -196,6 +198,12 @@ pub(super) fn sandbox(o: &SessionOptions) -> Option<Value> {
         json!({"enabled": true, "autoAllowBashIfSandboxed": true, "failIfUnavailable": false});
     if o.sandbox_filesystem_disabled == Some(true) {
         sb["filesystem"] = json!({"disabled": true});
+    }
+    if o.sandbox_allow_saved_logins == Some(true) {
+        sb["credentials"] = json!({"preset": "none"});
+    }
+    if o.sandbox_allow_new_repositories == Some(true) {
+        sb["allowNewRepositories"] = json!(true);
     }
     let domains = o
         .sandbox_network_allowed_domains
@@ -401,5 +409,13 @@ mod tests {
             json!({"strictAllowlist": true})
         );
         assert_eq!(sandbox(&opts(json!({"sandboxEnabled": 0}))), None);
+        let o = opts(json!({
+            "sandboxEnabled": true,
+            "sandboxAllowSavedLogins": true,
+            "sandboxAllowNewRepositories": true,
+        }));
+        let sb = sandbox(&o).unwrap();
+        assert_eq!(sb["credentials"], json!({"preset": "none"}));
+        assert_eq!(sb["allowNewRepositories"], json!(true));
     }
 }

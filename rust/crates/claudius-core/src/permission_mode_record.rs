@@ -28,14 +28,17 @@ pub struct TranscriptMode {
 pub struct PersistedMode {
     pub mode: String,
     pub at: f64,
+    pub user_picked: bool,
 }
 
-/// `permissionModeRecord(mode, now)`: the state-bag patch recording that the
-/// session switched to `mode` at `now` (epoch ms), keys in this order.
-pub fn permission_mode_record(mode: &str, now: i64) -> Map<String, Value> {
+/// `permissionModeRecord(mode, now, userPicked = false)`: the state-bag patch
+/// recording that the session switched to `mode` at `now` (epoch ms), keys in
+/// this order.
+pub fn permission_mode_record(mode: &str, now: i64, user_picked: bool) -> Map<String, Value> {
     let mut patch = Map::new();
     patch.insert("permissionMode".into(), json!(mode));
     patch.insert("permissionModeAt".into(), json!(now));
+    patch.insert("permissionModeUserPicked".into(), json!(user_picked));
     patch
 }
 
@@ -52,9 +55,11 @@ pub fn read_permission_mode_record(state: &Map<String, Value>) -> Option<Persist
         .get("permissionModeAt")?
         .as_f64()
         .filter(|a| a.is_finite())?;
+    let user_picked = state.get("permissionModeUserPicked") == Some(&Value::Bool(true));
     Some(PersistedMode {
         mode: mode.to_owned(),
         at,
+        user_picked,
     })
 }
 
@@ -107,6 +112,7 @@ mod tests {
         PersistedMode {
             mode: mode.into(),
             at,
+            user_picked: false,
         }
     }
 
@@ -187,12 +193,21 @@ mod tests {
 
     #[test]
     fn the_record_round_trips_and_malformed_bags_read_as_none() {
-        let rec = permission_mode_record("plan", T0 as i64);
+        let rec = permission_mode_record("plan", T0 as i64, false);
         assert_eq!(
             serde_json::to_string(&rec).unwrap(),
-            r#"{"permissionMode":"plan","permissionModeAt":1793700000000}"#
+            r#"{"permissionMode":"plan","permissionModeAt":1793700000000,"permissionModeUserPicked":false}"#
         );
         assert_eq!(read_permission_mode_record(&rec), Some(p("plan", T0)));
+        let picked = permission_mode_record("default", T0 as i64, true);
+        assert_eq!(
+            read_permission_mode_record(&picked),
+            Some(PersistedMode {
+                mode: "default".into(),
+                at: T0,
+                user_picked: true,
+            })
+        );
         assert_eq!(read_permission_mode_record(&Map::new()), None);
         // A missing stamp.
         assert_eq!(
