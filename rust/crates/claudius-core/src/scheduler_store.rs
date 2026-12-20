@@ -27,9 +27,12 @@ use claudius_agent::js;
 use serde_json::{Map, Value, json};
 
 use crate::scheduler::Clock;
+use crate::settings_load_error::sanitize_json_parse_reason;
 
 /// `MAX_RUNS_PER_JOB`.
 pub const MAX_RUNS_PER_JOB: usize = 200;
+/// `CLAIM_MAX_AGE_MS`: claim files older than 25 hours are swept.
+pub const CLAIM_MAX_AGE_MS: f64 = 25.0 * 60.0 * 60.0 * 1000.0;
 
 /// A JS value read off an object (`job.id`): `None` is `undefined`.
 pub type JsValue = Option<Value>;
@@ -63,6 +66,11 @@ pub enum StoreError {
     /// A job id whose run files would land outside the schedule root.
     #[error("Error: job id escapes the schedule root: {0}")]
     Escape(String),
+    /// CC 2.1.328 — `JobsFileShapeError`: `jobs.json` is unparseable JSON or
+    /// doesn't list its jobs under a `"jobs"` array, so every write path
+    /// refuses and leaves the file untouched.
+    #[error("JobsFileShapeError: {message}")]
+    JobsFileShape { path: PathBuf, message: String },
 }
 
 impl StoreError {
@@ -75,18 +83,35 @@ impl StoreError {
         }
     }
 
+    /// CC 2.1.328 — `JobsFileShapeError(path, reason)`.
+    pub fn jobs_file_shape(path: PathBuf, reason: Option<&str>) -> StoreError {
+        let reason = reason.unwrap_or("it doesn't list its jobs under a \"jobs\" array");
+        let message = format!(
+            "Couldn't read {}: {reason}. Nothing was saved; fix or move the file.",
+            path.display()
+        );
+        StoreError::JobsFileShape { path, message }
+    }
+
+    pub fn is_jobs_file_shape(&self) -> bool {
+        matches!(self, StoreError::JobsFileShape { .. })
+    }
+
     /// The JS error's `name`.
     pub fn name(&self) -> &str {
         match self {
             StoreError::Js { name, .. } => name,
             StoreError::Fs { .. } | StoreError::Escape(_) => "Error",
+            StoreError::JobsFileShape { .. } => "JobsFileShapeError",
         }
     }
 
     /// The JS error's `message`.
     pub fn message(&self) -> String {
         match self {
-            StoreError::Js { message, .. } | StoreError::Fs { message, .. } => message.clone(),
+            StoreError::Js { message, .. }
+            | StoreError::Fs { message, .. }
+            | StoreError::JobsFileShape { message, .. } => message.clone(),
             StoreError::Escape(id) => format!("job id escapes the schedule root: {id}"),
         }
     }
@@ -96,7 +121,7 @@ impl StoreError {
         match self {
             StoreError::Js { code, .. } => *code,
             StoreError::Fs { code, .. } => code.as_deref(),
-            StoreError::Escape(_) => None,
+            StoreError::Escape(_) | StoreError::JobsFileShape { .. } => None,
         }
     }
 
@@ -130,6 +155,10 @@ impl StoreError {
                 source: std::io::Error::other(message.clone()),
             },
             StoreError::Escape(id) => StoreError::Escape(id.clone()),
+            StoreError::JobsFileShape { path, message } => StoreError::JobsFileShape {
+                path: path.clone(),
+                message: message.clone(),
+            },
         }
     }
 }
@@ -365,27 +394,27 @@ impl SchedulerStore {
         })
     }
 
-    /// `listJobs()`: a missing file is `[]`; anything else that fails to
-    /// read or parse throws, and a parse that isn't `{jobs: [...]}` is `[]`
-    /// (`null` throws reading `jobs`).
+    /// `listJobs()`: a missing file is `[]`; an unreadable or unparseable file
+    /// or one without a `"jobs"` array throws [`StoreError::JobsFileShape`]
+    /// (CC 2.1.328) so no write path can silently overwrite the existing jobs.
     pub fn list_jobs(&self) -> Result<Vec<Value>, StoreError> {
-        let text = match read_text(&self.jobs_file()) {
+        let jobs_file = self.jobs_file();
+        let text = match read_text(&jobs_file) {
             Ok(t) => t,
             Err(e) if e.is_not_found() => return Ok(Vec::new()),
             Err(e) => return Err(e),
         };
-        let parsed = js::json_parse(&text).map_err(|message| StoreError::Js {
-            name: "SyntaxError",
-            message,
-            code: None,
+        let parsed = js::json_parse(&text).map_err(|message| {
+            let reason = format!(
+                "it isn't valid JSON ({})",
+                sanitize_json_parse_reason(&message)
+            );
+            StoreError::jobs_file_shape(jobs_file.clone(), Some(&reason))
         })?;
-        if parsed.is_null() {
-            return Err(StoreError::reading_null("jobs"));
+        match parsed.as_object().and_then(|o| o.get("jobs")) {
+            Some(Value::Array(jobs)) => Ok(jobs.clone()),
+            _ => Err(StoreError::jobs_file_shape(jobs_file, None)),
         }
-        Ok(match prop(&parsed, "jobs") {
-            Some(Value::Array(jobs)) => jobs,
-            _ => Vec::new(),
-        })
     }
 
     /// `writeJobs`: `{jobs}` pretty-printed to `jobs.json.<pid>.<now>.tmp`,
@@ -488,6 +517,58 @@ impl SchedulerStore {
             let _ = std::fs::remove_dir(&files.dir);
         }
         Ok(true)
+    }
+
+    /// `claimSlot(jobId, slotMs)` (CC 2.1.341): exclusive-create (`wx`)
+    /// `claim-<slotMs>` in the job's folder so at most one Claudius process
+    /// runs a given cron slot. Returns `false` on `EEXIST`, `true` on success
+    /// or any other error (best-effort, never blocks a job on odd filesystems).
+    /// Sweeps claim files older than [`CLAIM_MAX_AGE_MS`] as a side effect.
+    pub fn claim_slot(&self, job_id: &JsValue, slot_ms: f64) -> bool {
+        let Ok(files) = self.job_files(job_id) else {
+            return true;
+        };
+        let slot = slot_ms.trunc() as i64;
+        let file = files.dir.join(format!("claim-{slot}"));
+        if std::fs::create_dir_all(&files.dir).is_err() {
+            return true;
+        }
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&file)
+        {
+            Ok(mut f) => {
+                let _ = write!(f, "{}", std::process::id());
+                self.sweep_claims(&files.dir, slot_ms);
+                true
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
+            Err(_) => true,
+        }
+    }
+
+    fn sweep_claims(&self, dir: &Path, now_slot_ms: f64) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name_str) = name.to_str() else {
+                continue;
+            };
+            let Some(digits) = name_str.strip_prefix("claim-") else {
+                continue;
+            };
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+            if let Ok(ts) = digits.parse::<f64>()
+                && now_slot_ms - ts > CLAIM_MAX_AGE_MS
+            {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
     }
 
     /// `appendRun(run)`: one line onto the job's runs file (made with its
@@ -764,5 +845,55 @@ mod tests {
         assert!(!strict_eq(Some(&json!(true)), Some(&json!(false))));
         assert!(!strict_eq(Some(&json!({})), Some(&json!({}))));
         assert!(!strict_eq(Some(&json!([])), Some(&json!([]))));
+    }
+
+    #[test]
+    fn unreadable_or_bad_shape_jobs_json_is_preserved() {
+        let (_tmp, store) = store();
+        std::fs::create_dir_all(store.root()).unwrap();
+        let path = store.root().join("jobs.json");
+
+        // Invalid JSON -> JobsFileShapeError, save_job leaves file untouched.
+        std::fs::write(&path, "{broken").unwrap();
+        let err = store.list_jobs().unwrap_err();
+        assert!(err.is_jobs_file_shape());
+        assert_eq!(err.name(), "JobsFileShapeError");
+        assert!(err.message().contains("it isn't valid JSON"));
+        assert!(err.message().contains("Nothing was saved"));
+        assert!(store.save_job(json!({"id": "new"})).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{broken");
+
+        // Valid JSON without a jobs array -> JobsFileShapeError, file untouched.
+        for bad in ["{}", "null", "[]", r#"{"jobs":"oops"}"#] {
+            std::fs::write(&path, bad).unwrap();
+            let err = store.list_jobs().unwrap_err();
+            assert!(err.is_jobs_file_shape(), "{bad}");
+            assert!(
+                err.message()
+                    .contains("it doesn't list its jobs under a \"jobs\" array"),
+                "{bad}: {}",
+                err.message()
+            );
+            assert!(store.save_job(json!({"id": "new"})).is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), bad);
+        }
+    }
+
+    #[test]
+    fn claim_slot_is_exclusive_and_sweeps_old_claims() {
+        let (_tmp, store) = store();
+        let id = Some(json!("job-1"));
+        let slot = 1_700_000_000_000.0;
+        let old_slot = slot - CLAIM_MAX_AGE_MS - 1_000.0;
+
+        // First claim wins, second loses.
+        assert!(store.claim_slot(&id, old_slot));
+        assert!(!store.claim_slot(&id, old_slot));
+
+        // Claiming a newer slot succeeds and sweeps the expired claim file.
+        assert!(store.claim_slot(&id, slot));
+        let dir = store.root().join("jobs/job-1");
+        assert!(!dir.join(format!("claim-{}", old_slot as i64)).exists());
+        assert!(dir.join(format!("claim-{}", slot as i64)).exists());
     }
 }

@@ -24,6 +24,7 @@ use std::sync::OnceLock;
 
 use claudius_agent::js;
 use serde_json::{Value, json};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::node_path::{join, relative, resolve};
 use crate::paths;
@@ -173,6 +174,15 @@ pub fn home() -> &'static str {
     HOME.get_or_init(|| resolve(&[&paths::home_dir().to_string_lossy()]))
 }
 
+/// CC 2.1.331 — `ListResult` / `WalkResult`: the entries collected plus
+/// whether the walk stopped before covering the whole tree (entry cap reached
+/// with folders left, or folders past the depth limit not read).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListResult {
+    pub entries: Vec<FsEntry>,
+    pub truncated: bool,
+}
+
 /// `walk(root, { max, maxDepth })` with fs-list.ts's `HOME` and
 /// `process.platform` passed in. `Err` is the `readdir` error of `root`
 /// itself; a sub-directory's is swallowed.
@@ -182,8 +192,9 @@ fn walk(
     platform: &str,
     max: usize,
     max_depth: usize,
-) -> std::io::Result<Vec<FsEntry>> {
+) -> std::io::Result<ListResult> {
     let mut out: Vec<FsEntry> = Vec::new();
+    let mut truncated = false;
     let mut queue: VecDeque<(String, usize)> = VecDeque::from([(root.to_owned(), 0)]);
     while out.len() < max {
         let Some((abs, depth)) = queue.pop_front() else {
@@ -199,6 +210,7 @@ fn walk(
         };
         for ent in entries {
             if out.len() >= max {
+                truncated = true;
                 break;
             }
             if IGNORE.contains(&ent.name.as_str()) || ent.name.starts_with('.') {
@@ -228,6 +240,9 @@ fn walk(
                         if !crossing_into_protected {
                             queue.push_back((child_abs, depth + 1));
                         }
+                    } else {
+                        // Past the depth limit: this folder's contents are never searched.
+                        truncated = true;
                     }
                 }
                 DirentKind::File => out.push(FsEntry {
@@ -239,7 +254,14 @@ fn walk(
             }
         }
     }
-    Ok(out)
+    // Stopped at the entry cap with folders still queued.
+    if !queue.is_empty() {
+        truncated = true;
+    }
+    Ok(ListResult {
+        entries: out,
+        truncated,
+    })
 }
 
 /// `Array.prototype.slice(0, end)`'s end for a JS number `end`
@@ -260,11 +282,13 @@ fn index_of(hay: &[u16], needle: &[u16]) -> Option<usize> {
     (0..=hay.len() - needle.len()).find(|&i| hay[i..].starts_with(needle))
 }
 
-/// `score` for one lower-cased `relPath` against a non-empty lower-cased
-/// query (both UTF-16): prefix > substring > subsequence, then +10 000 when
-/// the part after the last `/` holds the query (for a directory that part
-/// is empty: its `relPath` ends in `/`). `None` when it doesn't match or
-/// scores ≤ 0.
+/// `score` for one NFC-normalized, lower-cased `relPath` against a non-empty
+/// NFC-normalized, lower-cased query (both UTF-16): prefix outranks substring
+/// outranks subsequence, then tiered filename credit (CC 2.1.347): exact name
+/// (+30 000), name without extension (+20 000), name prefix (+15 000), name
+/// contains (+10 000). A trailing `/` is stripped from both `hay` and `q`
+/// before computing `basename` so directories earn filename credit too.
+/// `None` when it doesn't match or scores ≤ 0.
 fn score(hay: &[u16], q: &[u16]) -> Option<f64> {
     let len = hay.len() as f64;
     let mut score = -1.0;
@@ -287,17 +311,31 @@ fn score(hay: &[u16], q: &[u16]) -> Option<f64> {
     if score <= 0.0 {
         return None;
     }
-    let slash = hay.iter().rposition(|&u| u == u16::from(b'/'));
-    let basename = slash.map_or(hay, |s| &hay[s + 1..]);
-    if index_of(basename, q).is_some() {
-        score += 10000.0;
+    let h = hay.strip_suffix(&[u16::from(b'/')]).unwrap_or(hay);
+    let q_name = q.strip_suffix(&[u16::from(b'/')]).unwrap_or(q);
+    let slash = h.iter().rposition(|&u| u == u16::from(b'/'));
+    let basename = slash.map_or(h, |s| &h[s + 1..]);
+    if !q_name.is_empty() {
+        let stem = match basename.iter().rposition(|&u| u == u16::from(b'.')) {
+            Some(dot) => &basename[..dot],
+            None => basename,
+        };
+        if basename == q_name {
+            score += 30000.0;
+        } else if stem == q_name {
+            score += 20000.0;
+        } else if basename.starts_with(q_name) {
+            score += 15000.0;
+        } else if index_of(basename, q_name).is_some() {
+            score += 10000.0;
+        }
     }
     Some(score)
 }
 
 /// `listFs({ cwd, query, limit })` with this process's `HOME` and platform.
 pub fn list_fs(cwd: &str, query: &str, limit: f64) -> std::io::Result<Vec<FsEntry>> {
-    list_fs_in(home(), crate::tcc_protected::platform(), cwd, query, limit)
+    Ok(search_fs(cwd, query, limit)?.entries)
 }
 
 /// [`list_fs`] with fs-list.ts's `HOME` and `process.platform` given.
@@ -308,27 +346,72 @@ pub fn list_fs_in(
     query: &str,
     limit: f64,
 ) -> std::io::Result<Vec<FsEntry>> {
+    Ok(search_fs_in(home, platform, cwd, query, limit)?.entries)
+}
+
+/// `searchFs({ cwd, query, limit })` with this process's `HOME` and platform.
+pub fn search_fs(cwd: &str, query: &str, limit: f64) -> std::io::Result<ListResult> {
+    search_fs_in(home(), crate::tcc_protected::platform(), cwd, query, limit)
+}
+
+/// [`search_fs`] with fs-list.ts's `HOME` and `process.platform` given.
+pub fn search_fs_in(
+    home: &str,
+    platform: &str,
+    cwd: &str,
+    query: &str,
+    limit: f64,
+) -> std::io::Result<ListResult> {
+    search_fs_with_caps(home, platform, cwd, query, limit, MAX_ENTRIES, MAX_DEPTH)
+}
+
+/// [`search_fs_in`] with explicit walk caps (`walkMax`, `walkMaxDepth`).
+pub fn search_fs_with_caps(
+    home: &str,
+    platform: &str,
+    cwd: &str,
+    query: &str,
+    limit: f64,
+    walk_max: usize,
+    walk_max_depth: usize,
+) -> std::io::Result<ListResult> {
     let root = resolve(&[cwd]);
     // Always walk broadly; `limit` only applies after scoring.
-    let mut all = walk(&root, home, platform, MAX_ENTRIES, MAX_DEPTH)?;
-    let q = js::trim(query).to_lowercase();
+    let Walked {
+        mut entries,
+        truncated,
+    } = walk(&root, home, platform, walk_max, walk_max_depth)?;
+    // CC 2.1.346 — compare query and candidate in NFC so an NFC query matches
+    // an NFD filename on macOS; the entry keeps its real on-disk name.
+    let q = js::trim(query).nfc().collect::<String>().to_lowercase();
     if q.is_empty() {
-        all.truncate(js_slice_end(all.len(), limit));
-        return Ok(all);
+        entries.truncate(js_slice_end(entries.len(), limit));
+        return Ok(ListResult { entries, truncated });
     }
     let q: Vec<u16> = q.encode_utf16().collect();
-    let mut scored: Vec<(FsEntry, f64)> = all
+    let mut scored: Vec<(FsEntry, f64)> = entries
         .into_iter()
         .filter_map(|e| {
-            let hay: Vec<u16> = e.rel_path.to_lowercase().encode_utf16().collect();
+            let hay: Vec<u16> = e
+                .rel_path
+                .nfc()
+                .collect::<String>()
+                .to_lowercase()
+                .encode_utf16()
+                .collect();
             score(&hay, &q).map(|s| (e, s))
         })
         .collect();
     // `(a, b) => b.score - a.score`, stable.
     scored.sort_by(|a, b| b.1.total_cmp(&a.1));
     let end = js_slice_end(scored.len(), limit);
-    Ok(scored.into_iter().take(end).map(|(e, _)| e).collect())
+    Ok(ListResult {
+        entries: scored.into_iter().take(end).map(|(e, _)| e).collect(),
+        truncated,
+    })
 }
+
+type Walked = ListResult;
 
 #[cfg(test)]
 mod tests {
@@ -347,14 +430,69 @@ mod tests {
     }
 
     #[test]
-    fn a_directory_never_gets_the_basename_bonus() {
+    fn basename_bonus_tiers_and_directories() {
         let u = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        // Stem match (basename without extension == query): +20000.
         assert_eq!(
             score(&u("src/config.ts"), &u("config")),
-            Some(500.0 - 4.0 - 0.13 + 10000.0)
+            Some(500.0 - 4.0 - 0.13 + 20000.0)
         );
-        assert_eq!(score(&u("config/"), &u("config")), Some(1000.0 - 7.0));
+        // Exact basename match (trailing `/` stripped from dir): +30000.
+        assert_eq!(
+            score(&u("config/"), &u("config")),
+            Some(1000.0 - 7.0 + 30000.0)
+        );
+        // Exact filename match outranks contains-in-basename.
+        assert!(
+            score(&u("src/session.ts"), &u("session.ts"))
+                > score(&u("src/use-session.ts"), &u("session.ts"))
+        );
         assert_eq!(score(&u("abc"), &u("ac")), Some(100.0 - 0.03));
         assert_eq!(score(&u("abc"), &u("ca")), None);
+    }
+
+    #[test]
+    fn search_fs_reports_truncated_on_entry_cap_and_depth_cap() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::write(root.join("a.txt"), "").unwrap();
+        std::fs::write(root.join("b.txt"), "").unwrap();
+        std::fs::create_dir_all(root.join("d1/d2")).unwrap();
+        std::fs::write(root.join("d1/d2/deep.txt"), "").unwrap();
+
+        let root_str = root.to_str().unwrap();
+        // Enough room for everything.
+        let full =
+            search_fs_with_caps("/nonexistent", "linux", root_str, "", 200.0, 100, 6).unwrap();
+        assert!(!full.truncated);
+
+        // Entry cap hit.
+        let capped =
+            search_fs_with_caps("/nonexistent", "linux", root_str, "", 200.0, 2, 6).unwrap();
+        assert!(capped.truncated);
+
+        // Depth cap hit (d1 is at depth 0 -> queued at depth 1, d2 is at depth 1 -> depth+1 == 2 >= max_depth 2).
+        let shallow =
+            search_fs_with_caps("/nonexistent", "linux", root_str, "", 200.0, 100, 2).unwrap();
+        assert!(shallow.truncated);
+    }
+
+    #[test]
+    fn search_fs_matches_nfc_query_against_nfd_filename() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        // NFD: "cafe\u{0301}.md"
+        let nfd = "cafe\u{0301}.md";
+        // NFC: "caf\u{00e9}"
+        let nfc_query = "caf\u{00e9}";
+        std::fs::write(root.join(nfd), "hi").unwrap();
+        let root_str = root.to_str().unwrap();
+        let res = search_fs_with_caps("/nonexistent", "linux", root_str, nfc_query, 200.0, 100, 6)
+            .unwrap();
+        assert_eq!(res.entries.len(), 1);
+        assert_eq!(
+            res.entries[0].rel_path.nfc().collect::<String>(),
+            "caf\u{00e9}.md"
+        );
     }
 }

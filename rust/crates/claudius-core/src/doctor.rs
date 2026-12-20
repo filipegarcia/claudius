@@ -34,7 +34,14 @@ use std::collections::HashMap;
 use indexmap::IndexSet;
 use serde_json::{Map, Value, json};
 
+use crate::accounts::AccountsStore;
+use crate::claude_config_dir;
 use crate::claudemd;
+use crate::config_file_problems::{
+    ConfigFileWorkspace, config_file_checks, list_config_file_problems,
+};
+use crate::doctor_macos::{self, MacosDoctorCheck};
+use crate::engine_env;
 use crate::exec_file::{self, ExecFileOptions};
 use crate::prompt_audit::{self, Report, SourceKind};
 use crate::rules::{self, RuleScope};
@@ -59,12 +66,14 @@ pub struct Host {
 }
 
 /// The env vars the report reads.
-pub const ENV_KEYS: [&str; 5] = [
+pub const ENV_KEYS: [&str; 7] = [
     "ANTHROPIC_API_KEY",
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
     "DISABLE_PROMPT_CACHING",
+    "CLAUDE_CONFIG_DIR",
+    "SHELL",
 ];
 
 impl Host {
@@ -334,12 +343,14 @@ fn claude_md_size_checks(home: &str) -> Result<Vec<Map<String, Value>>, Thrown> 
                 continue;
             };
             for rf in files {
-                let c = rules::read_rule(home, scope, &rf.name, Some(&root))
-                    .map_err(|e| Thrown(e.to_string()))?;
-                if let Some(c) = c {
-                    contents.push(c);
-                    source_count += 1;
-                }
+                // CC 2.1.345 — one unreadable rule (e.g. a link to a chmod-000
+                // file → EACCES) must not reject the whole GET /api/doctor nor
+                // drop the other rules from the size count: skip just that file.
+                let Ok(Some(c)) = rules::read_rule(home, scope, &rf.name, Some(&root)) else {
+                    continue;
+                };
+                contents.push(c);
+                source_count += 1;
             }
         }
         if contents.is_empty() {
@@ -572,18 +583,47 @@ fn ignored_project_env_checks() -> Result<Vec<Map<String, Value>>, Thrown> {
     Ok(checks)
 }
 
+/// CC 2.1.327 parity — broken agent/skill frontmatter, keybindings.json errors,
+/// and OpenTelemetry no-endpoint notice across every workspace.
+fn config_files_checks(home: &str) -> Vec<Map<String, Value>> {
+    let ws_list: Vec<ConfigFileWorkspace> = workspaces::list()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|ws| ConfigFileWorkspace {
+            id: ws.id,
+            name: ws.name,
+            root_path: ws.root_path,
+        })
+        .collect();
+    let env = engine_env::engine_env();
+    let problems = list_config_file_problems(home, &ws_list, Some(&env));
+    config_file_checks(&problems)
+        .into_iter()
+        .filter_map(|c| c.to_json().as_object().cloned())
+        .collect()
+}
+
 // ─────────────────────────────── GET ───────────────────────────────
 
 /// `GET /api/doctor`'s body, or what the handler throws.
 pub async fn report(host: &Host) -> Result<Value, Thrown> {
-    let (node, git) = tokio::join!(node_version(), git_version());
+    let (node, git, macos) = tokio::join!(
+        node_version(),
+        git_version(),
+        doctor_macos::macos_doctor_checks(&host.platform, host.env("SHELL"))
+    );
     let host = host.clone();
-    tokio::task::spawn_blocking(move || report_with(&host, node.as_deref(), git))
+    tokio::task::spawn_blocking(move || report_with(&host, node.as_deref(), git, macos))
         .await
         .map_err(|e| Thrown(format!("Error: {e}")))?
 }
 
-fn report_with(host: &Host, node: Option<&str>, git: Option<String>) -> Result<Value, Thrown> {
+fn report_with(
+    host: &Host,
+    node: Option<&str>,
+    git: Option<String>,
+    macos: Vec<MacosDoctorCheck>,
+) -> Result<Value, Thrown> {
     let mut checks: Vec<Map<String, Value>> = Vec::new();
     let (node_check, node) = node_check(node);
     checks.push(node_check);
@@ -674,9 +714,41 @@ fn report_with(host: &Host, node: Option<&str>, git: Option<String>) -> Result<V
         ));
     }
 
+    // CC 2.1.352 parity — warn when CLAUDE_CONFIG_DIR starts with ~, unless
+    // an account profile is active (its sessions get their own absolute dir).
+    if let Some(tilde) =
+        claude_config_dir::config_dir_tilde_with(&host.home, host.env("CLAUDE_CONFIG_DIR"))
+    {
+        let has_active_profile = AccountsStore::from_env()
+            .get_active_profile()
+            .ok()
+            .flatten()
+            .is_some();
+        if !has_active_profile {
+            let suggested = tilde
+                .suggested
+                .as_deref()
+                .map(|s| format!(" (e.g. {s})"))
+                .unwrap_or_default();
+            checks.push(check(
+                "config-dir-tilde".into(),
+                "CLAUDE_CONFIG_DIR",
+                "warn",
+                json!(format!(
+                    "{} starts with ~, which isn't expanded, so each project gets its own config folder. Set it to a full path{suggested} and restart Claudius.",
+                    tilde.value
+                )),
+            ));
+        }
+    }
+
+    // CC 2.1.352 parity — fseventsd memory + shell start time (darwin only).
+    checks.extend(macos.into_iter().map(|c| c.to_map()));
+
     checks.extend(claude_md_size_checks(&host.home)?);
     checks.extend(prompt_audit_checks(&host.home)?);
     checks.extend(ignored_project_env_checks()?);
+    checks.extend(config_files_checks(&host.home));
 
     Ok(json!({
         "runtime": {"node": node, "platform": host.platform, "arch": host.arch},

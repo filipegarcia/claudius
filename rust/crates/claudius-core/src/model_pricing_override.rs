@@ -153,19 +153,35 @@ pub fn effective_override_rates(pricing: &Value) -> Result<Option<Value>, Thrown
     {
         let mut out = serde_json::Map::new();
         for (key, r) in entries(o) {
-            // `{input: r.input, …}`: the four keys are always written, with
-            // `undefined` for the ones the entry doesn't have — and those
-            // `JSON.stringify` drops, so only the present ones go in here.
+            // SDK 0.3.334: `cacheWrite5m` / `cacheWrite1h` win; the legacy
+            // `cacheWrite` fills whichever is unset (`null` or missing). A 1h
+            // slot is only set when the row names one (or a legacy
+            // `cacheWrite`), so `cost_from_override_rate`'s 1h→5m fallback
+            // still covers a row with only `cacheWrite5m`.
             let mut rate = serde_json::Map::new();
             for (to, from) in [
                 ("input", "input"),
                 ("output", "output"),
                 ("cacheRead", "cacheRead"),
-                ("cacheWrite5m", "cacheWrite"),
             ] {
                 if let Some(v) = prop(&r, from)? {
                     rate.insert(to.to_owned(), v);
                 }
+            }
+            let legacy_cw = prop(&r, "cacheWrite")?;
+            let cw5m = match prop(&r, "cacheWrite5m")? {
+                Some(v) if !v.is_null() => Some(v),
+                _ => legacy_cw.clone(),
+            };
+            if let Some(v) = cw5m {
+                rate.insert("cacheWrite5m".to_owned(), v);
+            }
+            let cw1h = match prop(&r, "cacheWrite1h")? {
+                Some(v) if !v.is_null() => Some(v),
+                _ => legacy_cw,
+            };
+            if let Some(v) = cw1h {
+                rate.insert("cacheWrite1h".to_owned(), v);
             }
             out.insert(key, Value::Object(rate));
         }
@@ -396,5 +412,77 @@ mod tests {
             apply_model_pricing(1.0, "m", &tokens(0.0, None), Some(&p)),
             Err("TypeError: Cannot read properties of null (reading 'input')".into())
         );
+    }
+
+    #[test]
+    fn sdk_03334_cache_write_5m_and_1h_overrides() {
+        // Both cacheWrite5m and cacheWrite1h set: each prices its slice.
+        let p = json!({
+            "overrides": {
+                "m": {
+                    "input": 3,
+                    "output": 15,
+                    "cacheRead": 0.3,
+                    "cacheWrite5m": 3.75,
+                    "cacheWrite1h": 6.0,
+                    "longPrompt": {
+                        "input": 99,
+                        "output": 99,
+                        "cacheRead": 99,
+                        "abovePromptTokens": 200000,
+                        "cacheWrite5m": 99,
+                        "cacheWrite1h": 99
+                    }
+                }
+            }
+        });
+        let usd =
+            apply_model_pricing(0.0, "m", &tokens(1_000_000.0, Some(400_000.0)), Some(&p)).unwrap();
+        assert!((usd - (0.6 * 3.75 + 0.4 * 6.0)).abs() < 1e-12);
+
+        // Only cacheWrite5m set: 1h falls back to cacheWrite5m.
+        let p_5m_only = json!({
+            "overrides": {
+                "m": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite5m": 3.75 }
+            }
+        });
+        let usd = apply_model_pricing(
+            0.0,
+            "m",
+            &tokens(1_000_000.0, Some(500_000.0)),
+            Some(&p_5m_only),
+        )
+        .unwrap();
+        assert!((usd - 3.75).abs() < 1e-12);
+
+        // cacheWrite5m + legacy cacheWrite: cacheWrite fills unset cacheWrite1h.
+        let p_mixed = json!({
+            "overrides": {
+                "m": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite5m": 3.75, "cacheWrite": 8.0 }
+            }
+        });
+        let usd = apply_model_pricing(
+            0.0,
+            "m",
+            &tokens(1_000_000.0, Some(500_000.0)),
+            Some(&p_mixed),
+        )
+        .unwrap();
+        assert!((usd - (0.5 * 3.75 + 0.5 * 8.0)).abs() < 1e-12);
+
+        // Legacy cacheWrite only: prices both 5m and 1h.
+        let p_legacy = json!({
+            "overrides": {
+                "m": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 4.5 }
+            }
+        });
+        let usd = apply_model_pricing(
+            0.0,
+            "m",
+            &tokens(1_000_000.0, Some(500_000.0)),
+            Some(&p_legacy),
+        )
+        .unwrap();
+        assert!((usd - 4.5).abs() < 1e-12);
     }
 }

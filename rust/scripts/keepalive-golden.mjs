@@ -21,7 +21,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.CLAUDIUS_REPO || resolve(rustDir, "..");
 const out = join(rustDir, "crates/claudius-core/tests/fixtures/keepalive_golden.json");
 const ZONE = "America/New_York";
 

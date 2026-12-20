@@ -81,8 +81,8 @@ use crate::cron::{self, Zone};
 use crate::js_num;
 use crate::log::SCHEDULER as LOG;
 use crate::schedule_skip::{
-    RUN_ENDED_WITHOUT_RESULT, RUN_INTERRUPTED, SKIP_FOLDER_MISSING, SKIP_PREVIOUS_RUN,
-    run_note_text,
+    LastToolCalls, RUN_ENDED_WITHOUT_RESULT, RUN_INTERRUPTED, SKIP_FOLDER_MISSING,
+    SKIP_PREVIOUS_RUN, question_run_note, result_run_note, run_note_text, track_last_tool_calls,
 };
 use crate::scheduler_store::{JobPatch, JsValue, SchedulerStore, StoreError, prop, strict_eq};
 
@@ -426,26 +426,42 @@ struct Outcome {
     note: Option<Value>,
     /// `sawResult`: a stream that ends without one didn't finish.
     saw_result: bool,
+    /// CC 2.1.347 — tool calls in the latest main-thread assistant message
+    /// that made any, to tell whether a denied `AskUserQuestion` ended the run.
+    last_tool_calls: LastToolCalls,
 }
 
 impl Outcome {
-    /// A `result` message: sum its cost and tokens; a truthy subtype other
-    /// than `success` makes the run an error, noted with the subtype.
+    /// Fold an SDK message: track top-level assistant tool calls (CC 2.1.347),
+    /// and on `result`, sum cost/tokens and classify `needs_input` (CC 2.1.347)
+    /// or `error` (CC 2.1.337 `is_error` / non-success `subtype`).
     fn count(&mut self, msg: &Value) {
-        if msg.get("type").and_then(Value::as_str) != Some("result") {
-            return;
-        }
-        self.saw_result = true;
-        self.cost_usd += number(msg.get("total_cost_usd"));
-        let usage = msg.get("usage");
-        self.input_tokens += number(usage.and_then(|u| u.get("input_tokens")));
-        self.output_tokens += number(usage.and_then(|u| u.get("output_tokens")));
-        if let Some(subtype) = msg.get("subtype")
-            && js::truthy(subtype)
-            && subtype.as_str() != Some("success")
-        {
-            self.status = "error";
-            self.note = Some(subtype.clone());
+        match msg.get("type").and_then(Value::as_str) {
+            Some("assistant") => {
+                self.last_tool_calls =
+                    track_last_tool_calls(std::mem::take(&mut self.last_tool_calls), msg);
+            }
+            Some("result") => {
+                self.saw_result = true;
+                self.cost_usd += number(msg.get("total_cost_usd"));
+                let usage = msg.get("usage");
+                self.input_tokens += number(usage.and_then(|u| u.get("input_tokens")));
+                self.output_tokens += number(usage.and_then(|u| u.get("output_tokens")));
+                if let Some(question) = question_run_note(msg, &self.last_tool_calls) {
+                    self.status = "needs_input";
+                    self.note = Some(json!(question));
+                } else if let Some(failure) = result_run_note(msg) {
+                    self.status = "error";
+                    self.note = Some(json!(failure));
+                } else if let Some(subtype) = msg.get("subtype")
+                    && js::truthy(subtype)
+                    && subtype.as_str() != Some("success")
+                {
+                    self.status = "error";
+                    self.note = Some(subtype.clone());
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -515,20 +531,19 @@ impl Scheduler {
     /// `boot()`: once per scheduler, recover the runs an earlier process
     /// left behind, then arm every enabled job. A `null` entry throws in
     /// the arm loop (recovery skips it), after the jobs before it were
-    /// armed. A boot that threw is remembered and throws the same way
-    /// again, as TS's kept `bootPromise` rejects again.
+    /// armed. CC 2.1.328: a failed boot is NOT cached, so once `jobs.json`
+    /// is fixed the next caller retries and arms jobs without a restart.
     pub fn boot(self: &Arc<Self>) -> Result<(), StoreError> {
         let mut settled = lock(&self.boot_state);
-        match &*settled {
-            Some(Ok(())) => return Ok(()),
-            Some(Err(e)) => return Err(e.duplicate()),
-            None => {}
+        if matches!(&*settled, Some(Ok(()))) {
+            return Ok(());
         }
         let r = self.boot_once();
-        *settled = Some(match &r {
-            Ok(()) => Ok(()),
-            Err(e) => Err(e.duplicate()),
-        });
+        if r.is_ok() {
+            *settled = Some(Ok(()));
+        } else {
+            *settled = None;
+        }
         r
     }
 
@@ -689,6 +704,9 @@ impl Scheduler {
         if !enabled_job(job) {
             return Ok(());
         }
+        if std::env::var("CLAUDIUS_SCHEDULER_DISABLED").as_deref() == Ok("1") {
+            return Ok(());
+        }
         let Some(fire_at) = self.next_fire_after(job) else {
             return Ok(());
         };
@@ -757,7 +775,7 @@ impl Scheduler {
                 let key = key.to_owned();
                 tokio::spawn(async move {
                     let _firing = firing;
-                    if let Err(e) = this.fire(job, true).await {
+                    if let Err(e) = this.fire(job, true, Some(fire_at)).await {
                         tracing::error!(target: LOG, "[scheduler] fire failed {key} {e}");
                     }
                 });
@@ -801,14 +819,42 @@ impl Scheduler {
             return Ok(None);
         };
         let _firing = Firing::new(&self.fires);
-        self.fire(job, false).await.map(Some)
+        self.fire(job, false, None).await.map(Some)
     }
 
-    /// `fire(job, reArm)`: one run of the job.
-    async fn fire(self: &Arc<Self>, job: Value, re_arm: bool) -> Result<String, StoreError> {
+    /// `fire(job, reArm, slotMs)`: one run of the job. `slot_ms` is the cron
+    /// slot a timer fired for (`None` for Run now).
+    async fn fire(
+        self: &Arc<Self>,
+        job: Value,
+        re_arm: bool,
+        slot_ms: Option<f64>,
+    ) -> Result<String, StoreError> {
         let id = prop(&job, "id");
         let key = key_of(&id);
         let run_id = (self.run_id)(&id);
+
+        // CC 2.1.341 — one run per slot across every Claudius process sharing
+        // ~/.claude/claudius/schedule. A process that loses the claim records
+        // nothing and re-arms anchored on the slot itself.
+        if let Some(slot) = slot_ms
+            && !self.store.claim_slot(&id, slot)
+        {
+            if let Some(current) = self.store.get_job(&id)?
+                && enabled_job(&current)
+            {
+                let prev = prop(&current, "lastRunAt")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0);
+                let mut anchored = current;
+                if let Value::Object(obj) = &mut anchored {
+                    obj.insert("lastRunAt".into(), js_num(prev.max(slot)));
+                }
+                self.arm(&anchored)?;
+            }
+            return Ok(run_id);
+        }
+
         let mut record = Map::new();
         record.insert("id".into(), json!(run_id));
         if let Some(job_id) = &id {
@@ -866,6 +912,7 @@ impl Scheduler {
             status: "success",
             note: None,
             saw_result: false,
+            last_tool_calls: LastToolCalls::default(),
         };
         match self.run_query(&job, &run_id, &mut out).await {
             // CC 2.1.302 — a session that stopped without a final result
@@ -877,8 +924,17 @@ impl Scheduler {
             Ok(()) => {}
             Err(e) => {
                 let message = e.to_string();
-                out.status = "error";
-                out.note = Some(json!(message));
+                // CC 2.1.337 — after an `is_error` result the SDK also throws
+                // (CLI exits 1). Keep the result's reason; the exit message
+                // says less.
+                // CC 2.1.347 — likewise a run that already ended on a question
+                // stays `needs_input`.
+                if out.status != "needs_input" {
+                    if out.status != "error" || out.note.is_none() {
+                        out.note = Some(json!(message));
+                    }
+                    out.status = "error";
+                }
                 let ev = json!({"type": "error", "message": message});
                 out.transcript.push(ev.clone());
                 self.broadcast_run(&run_id, ev);
@@ -1219,6 +1275,7 @@ mod tests {
             status: "success",
             note: None,
             saw_result: false,
+            last_tool_calls: LastToolCalls::default(),
         };
         out.count(&json!({"type": "assistant", "total_cost_usd": 9, "subtype": "x"}));
         assert_eq!((out.cost_usd, out.status), (0.0, "success"));
@@ -1294,5 +1351,110 @@ mod tests {
         }
         assert_eq!(metrics.num_alive_tasks(), before);
         assert!(sched.debug_state().timers.is_empty());
+    }
+
+    #[test]
+    fn outcome_classifies_is_error_and_needs_input() {
+        // CC 2.1.337: subtype=success + is_error=true -> error with reason.
+        let mut out = Outcome {
+            transcript: Vec::new(),
+            cost_usd: 0.0,
+            input_tokens: 0.0,
+            output_tokens: 0.0,
+            status: "success",
+            note: None,
+            saw_result: false,
+            last_tool_calls: LastToolCalls::default(),
+        };
+        out.count(&json!({
+            "type": "result",
+            "subtype": "success",
+            "is_error": true,
+            "permission_denials": [{"tool_name": "Bash", "auto_mode_unchecked": true}]
+        }));
+        assert_eq!(out.status, "error");
+        assert_eq!(out.note, Some(json!("auto_mode_unchecked")));
+
+        // CC 2.1.347: ended on denied AskUserQuestion -> needs_input (even with is_error: true).
+        let mut q_out = Outcome {
+            transcript: Vec::new(),
+            cost_usd: 0.0,
+            input_tokens: 0.0,
+            output_tokens: 0.0,
+            status: "success",
+            note: None,
+            saw_result: false,
+            last_tool_calls: LastToolCalls::default(),
+        };
+        q_out.count(&json!({
+            "type": "assistant",
+            "message": {
+                "id": "m1",
+                "content": [{"type": "tool_use", "id": "tu-1", "name": "AskUserQuestion"}]
+            }
+        }));
+        q_out.count(&json!({
+            "type": "result",
+            "subtype": "success",
+            "is_error": true,
+            "permission_denials": [{
+                "tool_name": "AskUserQuestion",
+                "tool_use_id": "tu-1",
+                "tool_input": {"questions": [{"question": "Continue?"}]}
+            }]
+        }));
+        assert_eq!(q_out.status, "needs_input");
+        assert_eq!(
+            q_out.note,
+            Some(json!(
+                "Claude stopped on a question nobody was there to answer: Continue?"
+            ))
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn failed_boot_retries_once_jobs_file_is_fixed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("schedule");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("jobs.json"), "{broken").unwrap();
+        let sched = Scheduler::new(SchedulerConfig {
+            root: root.clone(),
+            clock: Arc::new(TokioClock::new(1_793_106_120_000.0)),
+            zone: Zone::Fixed(0),
+            ..Default::default()
+        });
+        assert!(sched.boot().unwrap_err().is_jobs_file_shape());
+
+        // Fix jobs.json; boot must now succeed and arm the job without restart.
+        std::fs::write(
+            root.join("jobs.json"),
+            r#"{"jobs":[{"id":"j","cron":"*/5 * * * *","prompt":"p","enabled":true}]}"#,
+        )
+        .unwrap();
+        sched.boot().unwrap();
+        assert_eq!(sched.debug_state().timers.len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn losing_slot_claim_skips_silently_and_rearms_for_next_slot() {
+        let (_tmp, sched, job) = pinned();
+        let slot = 1_793_106_300_000.0;
+        // Advance clock to the slot's fire time (3 minutes after pinned's base).
+        tokio::time::advance(Duration::from_secs(180)).await;
+        // Another process already claimed this slot.
+        assert!(sched.store().claim_slot(&Some(json!("j")), slot));
+        sched.fire(job, true, Some(slot)).await.unwrap();
+        // No run was recorded.
+        assert!(
+            sched
+                .store()
+                .list_runs(&Some(json!("j")), 50.0)
+                .unwrap()
+                .is_empty()
+        );
+        // Re-armed for the next slot (5 minutes later).
+        let stored = sched.store().get_job(&Some(json!("j"))).unwrap().unwrap();
+        assert_eq!(stored["nextRunAt"].as_f64(), Some(slot + 300_000.0));
     }
 }

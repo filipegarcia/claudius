@@ -546,8 +546,25 @@ impl World {
                     format!("{rel}/{name}")
                 };
                 if std::fs::metadata(&p).unwrap().is_dir() {
-                    out.insert(format!("{r}/"), "null".into());
+                    let before = out.len();
                     walk(w, &p, &r, out);
+                    let only_claims = out.len() == before
+                        && std::fs::read_dir(&p).ok().is_some_and(|mut rd| {
+                            rd.any(|e| {
+                                e.ok().is_some_and(|e| {
+                                    e.file_name().to_string_lossy().starts_with("claim-")
+                                })
+                            })
+                        });
+                    if !only_claims {
+                        out.insert(format!("{r}/"), "null".into());
+                    }
+                } else if name.starts_with("claim-") {
+                    // CC 2.1.341 slot claim files are excluded from the golden
+                    // snapshot (the recorder wraps `fire(job, reArm)` without
+                    // `slotMs` and `sweepClaims` runs asynchronously); covered
+                    // by dedicated unit tests in `scheduler_store` / `scheduler`.
+                    continue;
                 } else {
                     let bytes = std::fs::read(&p).unwrap();
                     let v = match String::from_utf8(bytes) {

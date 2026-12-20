@@ -52,7 +52,8 @@ fn json_text(body: &Value) -> Response {
 pub(crate) fn user_model_picker() -> Option<Value> {
     let bytes = std::fs::read(settings::path_for(Scope::User, "")).ok()?;
     let text = String::from_utf8_lossy(&bytes);
-    let text = replace_overflowing_numbers(&text, "1").map_or(text, Into::into);
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let text = replace_overflowing_numbers(text, "1").map_or(text.into(), std::borrow::Cow::Owned);
     match js::json_parse(&text).ok()? {
         Value::Object(mut m) => m.shift_remove("modelPicker"),
         _ => None,

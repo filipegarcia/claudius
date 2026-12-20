@@ -57,7 +57,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.CLAUDIUS_REPO || resolve(rustDir, "..");
 // `FS_GOLDEN_OUT` writes elsewhere (to compare two runs without touching the fixture).
 const out = process.env.FS_GOLDEN_OUT || join(rustDir, "crates/claudius-core/tests/fixtures/fs_list_golden.json");
 
@@ -88,9 +88,13 @@ if (!process.env.FS_GOLDEN_CHILD) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "fs-list-golden-")));
   let status = 1;
   try {
+    const nodeArgs =
+      Number(process.versions.node.split(".")[0]) < 24
+        ? ["--experimental-transform-types", "--no-warnings", fileURLToPath(import.meta.url)]
+        : ["--no-warnings", fileURLToPath(import.meta.url)];
     const r = spawnSync(
       process.execPath,
-      ["--experimental-transform-types", "--no-warnings", fileURLToPath(import.meta.url)],
+      nodeArgs,
       {
         cwd: repo,
         stdio: "inherit",
@@ -98,6 +102,7 @@ if (!process.env.FS_GOLDEN_CHILD) {
           PATH: process.env.PATH,
           HOME: join(root, "home"),
           CLAUDE_CONFIG_DIR: join(root, "config"),
+          ...(process.env.CLAUDIUS_REPO ? { CLAUDIUS_REPO: process.env.CLAUDIUS_REPO } : {}),
           FS_GOLDEN_CHILD: "1",
           FS_GOLDEN_ROOT: root,
           ...(process.env.FS_GOLDEN_OUT ? { FS_GOLDEN_OUT: process.env.FS_GOLDEN_OUT } : {}),

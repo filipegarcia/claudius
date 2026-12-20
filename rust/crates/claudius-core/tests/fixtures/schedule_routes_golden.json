@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.327",
+ "sdkVersion": "0.3.352",
  "tz": "America/New_York",
  "t0": 1793106120123,
  "pid": 777001,
@@ -12130,7 +12130,9 @@
      "url": "/api/schedule",
      "clock": 1793106122123,
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't read $ROOT/home/.claude/claudius/schedule/jobs.json: it isn't valid JSON (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Nothing was saved; fix or move the file.\"}"
      },
      "snap": {
       "files": {
@@ -12155,7 +12157,7 @@
      "url": "/api/schedule/b1",
      "clock": 1793106123123,
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "threw": "JobsFileShapeError: Couldn't read $ROOT/home/.claude/claudius/schedule/jobs.json: it isn't valid JSON (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Nothing was saved; fix or move the file."
      },
      "snap": {
       "files": {
@@ -12181,7 +12183,9 @@
      "body": "{\"name\":\"n\",\"cron\":\"0 0 29 2 *\",\"prompt\":\"p\"}",
      "clock": 1793106124123,
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't read $ROOT/home/.claude/claudius/schedule/jobs.json: it isn't valid JSON (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Nothing was saved; fix or move the file.\"}"
      },
      "snap": {
       "files": {
@@ -12207,7 +12211,7 @@
      "body": "{}",
      "clock": 1793106125123,
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "threw": "JobsFileShapeError: Couldn't read $ROOT/home/.claude/claudius/schedule/jobs.json: it isn't valid JSON (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Nothing was saved; fix or move the file."
      },
      "snap": {
       "files": {
@@ -12232,7 +12236,7 @@
      "url": "/api/schedule/b1",
      "clock": 1793106126123,
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "threw": "JobsFileShapeError: Couldn't read $ROOT/home/.claude/claudius/schedule/jobs.json: it isn't valid JSON (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Nothing was saved; fix or move the file."
      },
      "snap": {
       "files": {
@@ -12252,7 +12256,7 @@
      "url": "/api/schedule/b1/run-now",
      "clock": 1793106127123,
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "threw": "JobsFileShapeError: Couldn't read $ROOT/home/.claude/claudius/schedule/jobs.json: it isn't valid JSON (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Nothing was saved; fix or move the file."
      },
      "snap": {
       "files": {
@@ -12559,9 +12563,9 @@
      "url": "/api/schedule",
      "clock": 1793106141123,
      "got": {
-      "status": 200,
+      "status": 500,
       "type": "application/json",
-      "body": "{\"jobs\":[]}"
+      "body": "{\"error\":\"Couldn't read $ROOT/home/.claude/claudius/schedule/jobs.json: it doesn't list its jobs under a \\\"jobs\\\" array. Nothing was saved; fix or move the file.\"}"
      },
      "snap": {
       "files": {
@@ -12582,26 +12586,16 @@
      "body": "{\"name\":\"over five\",\"cron\":\"0 0 29 2 *\",\"prompt\":\"p\"}",
      "clock": 1793106142123,
      "got": {
-      "status": 201,
+      "status": 500,
       "type": "application/json",
-      "body": "{\"id\":\"00000000-0000-4000-8000-000000000003\",\"name\":\"over five\",\"cron\":\"0 0 29 2 *\",\"prompt\":\"p\",\"cwd\":\"$ROOT/project\",\"enabled\":true,\"createdAt\":1793106142123,\"updatedAt\":1793106142123}"
+      "body": "{\"error\":\"Couldn't read $ROOT/home/.claude/claudius/schedule/jobs.json: it doesn't list its jobs under a \\\"jobs\\\" array. Nothing was saved; fix or move the file.\"}"
      },
      "snap": {
       "files": {
-       "set": [
-        [
-         "schedule/jobs.json",
-         "{\n  \"jobs\": [\n    {\n      \"id\": \"00000000-0000-4000-8000-000000000003\",\n      \"name\": \"over five\",\n      \"cron\": \"0 0 29 2 *\",\n      \"prompt\": \"p\",\n      \"cwd\": \"$ROOT/project\",\n      \"enabled\": true,\n      \"createdAt\": 1793106142123,\n      \"updatedAt\": 1793106142123,\n      \"nextRunAt\": 1835413200000\n    }\n  ]\n}\n"
-        ]
-       ],
+       "set": [],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12623,12 +12617,7 @@
        ],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12641,21 +12630,14 @@
      "url": "/api/schedule/q",
      "clock": 1793106144123,
      "got": {
-      "status": 404,
-      "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "threw": "JobsFileShapeError: Couldn't read $ROOT/home/.claude/claudius/schedule/jobs.json: it doesn't list its jobs under a \"jobs\" array. Nothing was saved; fix or move the file."
      },
      "snap": {
       "files": {
        "set": [],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12677,12 +12659,7 @@
        ],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12695,19 +12672,16 @@
      "url": "/api/schedule",
      "clock": 1793106146123,
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'jobs')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't read $ROOT/home/.claude/claudius/schedule/jobs.json: it doesn't list its jobs under a \\\"jobs\\\" array. Nothing was saved; fix or move the file.\"}"
      },
      "snap": {
       "files": {
        "set": [],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12729,12 +12703,7 @@
        ],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12747,19 +12716,16 @@
      "url": "/api/schedule",
      "clock": 1793106148123,
      "got": {
-      "threw": "SyntaxError: Unexpected end of JSON input"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't read $ROOT/home/.claude/claudius/schedule/jobs.json: it isn't valid JSON (Unexpected end of JSON input). Nothing was saved; fix or move the file.\"}"
      },
      "snap": {
       "files": {
        "set": [],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12777,12 +12743,7 @@
         "schedule/jobs.json"
        ]
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12803,12 +12764,7 @@
        ],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12828,12 +12784,7 @@
        "set": [],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12854,12 +12805,7 @@
        "set": [],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12877,12 +12823,7 @@
         "schedule/jobs.json/"
        ]
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12904,12 +12845,7 @@
        ],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12931,12 +12867,7 @@
        "set": [],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12958,12 +12889,7 @@
        "set": [],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -12991,12 +12917,7 @@
        ],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -13018,12 +12939,7 @@
        "set": [],
        "del": []
       },
-      "timers": [
-       [
-        "\"00000000-0000-4000-8000-000000000003\"",
-        1793192542123
-       ]
-      ],
+      "timers": [],
       "cli": {
        "set": [],
        "del": []
@@ -13440,7 +13356,7 @@
    "boot": {
     "clock": 1793106120123,
     "result": {
-     "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+     "threw": "JobsFileShapeError: Couldn't read $ROOT/home/.claude/claudius/schedule/jobs.json: it isn't valid JSON (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Nothing was saved; fix or move the file."
     },
     "snap": {
      "files": {
@@ -13470,7 +13386,9 @@
      "url": "/api/schedule",
      "clock": 1793106121123,
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Couldn't read $ROOT/home/.claude/claudius/schedule/jobs.json: it isn't valid JSON (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Nothing was saved; fix or move the file.\"}"
      },
      "snap": {
       "files": {
@@ -13512,14 +13430,26 @@
      "url": "/api/schedule",
      "clock": 1793106123123,
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"jobs\":[{\"id\":\"late\",\"name\":\"job late\",\"cron\":\"0 0 29 2 *\",\"prompt\":\"[plain] late\",\"cwd\":\"$ROOT/project\",\"enabled\":true,\"createdAt\":1000,\"updatedAt\":2000}]}"
      },
      "snap": {
       "files": {
-       "set": [],
+       "set": [
+        [
+         "schedule/jobs.json",
+         "{\n  \"jobs\": [\n    {\n      \"id\": \"late\",\n      \"name\": \"job late\",\n      \"cron\": \"0 0 29 2 *\",\n      \"prompt\": \"[plain] late\",\n      \"cwd\": \"$ROOT/project\",\n      \"enabled\": true,\n      \"createdAt\": 1000,\n      \"updatedAt\": 2000,\n      \"nextRunAt\": 1835413200000\n    }\n  ]\n}\n"
+        ]
+       ],
        "del": []
       },
-      "timers": [],
+      "timers": [
+       [
+        "\"late\"",
+        1793192523123
+       ]
+      ],
       "cli": {
        "set": [],
        "del": []
@@ -13533,14 +13463,30 @@
      "body": "{\"name\":\"after boot\",\"cron\":\"0 0 29 2 *\",\"prompt\":\"p\"}",
      "clock": 1793106124123,
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 201,
+      "type": "application/json",
+      "body": "{\"id\":\"00000000-0000-4000-8000-000000000001\",\"name\":\"after boot\",\"cron\":\"0 0 29 2 *\",\"prompt\":\"p\",\"cwd\":\"$ROOT/project\",\"enabled\":true,\"createdAt\":1793106124123,\"updatedAt\":1793106124123}"
      },
      "snap": {
       "files": {
-       "set": [],
+       "set": [
+        [
+         "schedule/jobs.json",
+         "{\n  \"jobs\": [\n    {\n      \"id\": \"late\",\n      \"name\": \"job late\",\n      \"cron\": \"0 0 29 2 *\",\n      \"prompt\": \"[plain] late\",\n      \"cwd\": \"$ROOT/project\",\n      \"enabled\": true,\n      \"createdAt\": 1000,\n      \"updatedAt\": 2000,\n      \"nextRunAt\": 1835413200000\n    },\n    {\n      \"id\": \"00000000-0000-4000-8000-000000000001\",\n      \"name\": \"after boot\",\n      \"cron\": \"0 0 29 2 *\",\n      \"prompt\": \"p\",\n      \"cwd\": \"$ROOT/project\",\n      \"enabled\": true,\n      \"createdAt\": 1793106124123,\n      \"updatedAt\": 1793106124123,\n      \"nextRunAt\": 1835413200000\n    }\n  ]\n}\n"
+        ]
+       ],
        "del": []
       },
-      "timers": [],
+      "timers": [
+       [
+        "\"00000000-0000-4000-8000-000000000001\"",
+        1793192524123
+       ],
+       [
+        "\"late\"",
+        1793192523123
+       ]
+      ],
       "cli": {
        "set": [],
        "del": []
@@ -13554,14 +13500,30 @@
      "body": "{}",
      "clock": 1793106125123,
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"id\":\"late\",\"name\":\"job late\",\"cron\":\"0 0 29 2 *\",\"prompt\":\"[plain] late\",\"cwd\":\"$ROOT/project\",\"enabled\":true,\"createdAt\":1000,\"updatedAt\":1793106125123,\"nextRunAt\":1835413200000}"
      },
      "snap": {
       "files": {
-       "set": [],
+       "set": [
+        [
+         "schedule/jobs.json",
+         "{\n  \"jobs\": [\n    {\n      \"id\": \"late\",\n      \"name\": \"job late\",\n      \"cron\": \"0 0 29 2 *\",\n      \"prompt\": \"[plain] late\",\n      \"cwd\": \"$ROOT/project\",\n      \"enabled\": true,\n      \"createdAt\": 1000,\n      \"updatedAt\": 1793106125123,\n      \"nextRunAt\": 1835413200000\n    },\n    {\n      \"id\": \"00000000-0000-4000-8000-000000000001\",\n      \"name\": \"after boot\",\n      \"cron\": \"0 0 29 2 *\",\n      \"prompt\": \"p\",\n      \"cwd\": \"$ROOT/project\",\n      \"enabled\": true,\n      \"createdAt\": 1793106124123,\n      \"updatedAt\": 1793106124123,\n      \"nextRunAt\": 1835413200000\n    }\n  ]\n}\n"
+        ]
+       ],
        "del": []
       },
-      "timers": [],
+      "timers": [
+       [
+        "\"00000000-0000-4000-8000-000000000001\"",
+        1793192524123
+       ],
+       [
+        "\"late\"",
+        1793192525123
+       ]
+      ],
       "cli": {
        "set": [],
        "del": []
@@ -13574,14 +13536,25 @@
      "url": "/api/schedule",
      "clock": 1793106126123,
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"jobs\":[{\"id\":\"late\",\"name\":\"job late\",\"cron\":\"0 0 29 2 *\",\"prompt\":\"[plain] late\",\"cwd\":\"$ROOT/project\",\"enabled\":true,\"createdAt\":1000,\"updatedAt\":1793106125123,\"nextRunAt\":1835413200000},{\"id\":\"00000000-0000-4000-8000-000000000001\",\"name\":\"after boot\",\"cron\":\"0 0 29 2 *\",\"prompt\":\"p\",\"cwd\":\"$ROOT/project\",\"enabled\":true,\"createdAt\":1793106124123,\"updatedAt\":1793106124123,\"nextRunAt\":1835413200000}]}"
      },
      "snap": {
       "files": {
        "set": [],
        "del": []
       },
-      "timers": [],
+      "timers": [
+       [
+        "\"00000000-0000-4000-8000-000000000001\"",
+        1793192524123
+       ],
+       [
+        "\"late\"",
+        1793192525123
+       ]
+      ],
       "cli": {
        "set": [],
        "del": []

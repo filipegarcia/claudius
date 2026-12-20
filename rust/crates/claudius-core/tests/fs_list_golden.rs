@@ -20,7 +20,7 @@ use std::cmp::Ordering;
 
 use claudius_agent::js;
 use claudius_core::collate::locale_compare;
-use claudius_core::fs_list::{FsEntry, list_fs_in};
+use claudius_core::fs_list::{FsEntry, search_fs_in};
 use claudius_core::node_path;
 use claudius_core::tcc_protected::{categorize_tcc_path, is_hidden_home_subpath};
 use common_fs::{Tree, can_replay, check, fixture, got, probe_disk};
@@ -215,7 +215,7 @@ fn list_fs_matches_ts() {
                 let cwd = cwd.as_str();
                 let q = step["args"]["q"].as_str().unwrap();
                 let limit = js::to_number(step["args"]["limit"].as_str().unwrap());
-                let listed = list_fs_in(&home, platform, cwd, q, limit);
+                let listed = search_fs_in(&home, platform, cwd, q, limit);
                 if want["status"] != 200 {
                     // CC 2.1.301: a cwd the walk can't read fails it. The
                     // route's wording is pinned in claudius-server's
@@ -228,8 +228,11 @@ fn list_fs_matches_ts() {
                     }
                     continue;
                 }
-                let entries: Vec<Value> = listed.unwrap().iter().map(FsEntry::to_json).collect();
-                let text = tree.unsub(&js::stringify(&json!({ "cwd": cwd, "entries": entries })));
+                let result = listed.unwrap();
+                let entries: Vec<Value> = result.entries.iter().map(FsEntry::to_json).collect();
+                let text = tree.unsub(&js::stringify(
+                    &json!({ "cwd": cwd, "entries": entries, "truncated": result.truncated }),
+                ));
                 replayed += 1;
                 if let Err(e) = check(want, 200, Some("application/json"), &text) {
                     failures.push(format!("{} [{platform}] {}: {e}", s["name"], step["label"]));

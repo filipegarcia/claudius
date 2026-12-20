@@ -11,7 +11,7 @@
 //! (the CLI talks to the API), so the CLI binary is the boundary: tests
 //! point it at the fake CLI. No HTTPS client is involved.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -25,77 +25,164 @@ use crate::js_string::to_lower;
 /// The description of a curated row.
 pub const CURATED_DESCRIPTION: &str = "Curated model (modelPicker setting).";
 
-/// `applyModelPickerCuration(models, picker)`, with `picker` as
-/// `readSettings` hands it over (any JSON value; `None` is `undefined`).
+/// One normalized `modelPicker.options[]` row (`lib/shared/model-picker-settings.ts`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelPickerOption {
+    pub model: String,
+    pub label: Option<Value>,
+    pub description: Option<Value>,
+}
+
+/// Canonical (SDK) `modelPicker` shape produced by [`normalize_model_picker`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NormalizedModelPicker {
+    pub options: Vec<ModelPickerOption>,
+    pub replace_built_in_options: bool,
+}
+
+/// `normalizeModelPicker(value)` (`lib/shared/model-picker-settings.ts`):
+/// accepts the SDK's `{options, replaceBuiltInOptions}` shape and the legacy
+/// Claudius `{mode, entries}` shape. `options` wins when it is an array.
+pub fn normalize_model_picker(value: Option<&Value>) -> NormalizedModelPicker {
+    let Some(Value::Object(v)) = value else {
+        return NormalizedModelPicker::default();
+    };
+    let replace_flag = v.get("replaceBuiltInOptions") == Some(&Value::Bool(true));
+    if let Some(Value::Array(items)) = v.get("options") {
+        let options = items
+            .iter()
+            .filter_map(|o| {
+                let obj = o.as_object()?;
+                let model = obj.get("model")?.as_str()?.to_owned();
+                Some(ModelPickerOption {
+                    model,
+                    label: obj.get("label").cloned(),
+                    description: obj.get("description").cloned(),
+                })
+            })
+            .collect();
+        return NormalizedModelPicker {
+            options,
+            replace_built_in_options: replace_flag,
+        };
+    }
+    let options: Vec<ModelPickerOption> = v
+        .get("entries")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|e| {
+                    let obj = e.as_object()?;
+                    let id = obj.get("id")?.as_str()?.to_owned();
+                    let label = obj.get("label").filter(|l| js::truthy(l)).cloned();
+                    Some(ModelPickerOption {
+                        model: id,
+                        label,
+                        description: None,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let legacy_replace = v.get("mode").and_then(Value::as_str) == Some("replace")
+        && options.iter().any(|o| !js::trim(&o.model).is_empty());
+    NormalizedModelPicker {
+        options,
+        replace_built_in_options: replace_flag || legacy_replace,
+    }
+}
+
+/// `curatedPickerOptions(picker)`: drop blank `model` rows, keeping the rest verbatim.
+pub fn curated_picker_options(picker: NormalizedModelPicker) -> Vec<ModelPickerOption> {
+    picker
+        .options
+        .into_iter()
+        .filter(|o| !js::trim(&o.model).is_empty())
+        .collect()
+}
+
+fn trimmed_option_field<'a>(v: Option<&'a Value>, field: &str) -> Result<&'a str, String> {
+    match v {
+        None | Some(Value::Null) => Ok(""),
+        Some(Value::String(s)) => Ok(js::trim(s)),
+        Some(_) => Err(format!("o.{field}?.trim is not a function")),
+    }
+}
+
+/// `applyModelPickerCuration(models, picker)` (CC 2.1.345):
+/// reads the SDK `{options, replaceBuiltInOptions}` shape and the legacy
+/// `{mode, entries}` shape via [`normalize_model_picker`].
 ///
-/// No usable entry (an `id` that is a string with something left after JS
-/// `trim`) returns `models` as they are. Otherwise each entry becomes a
-/// `{value, displayName, description}` row (`displayName` is the trimmed
-/// `label`, else the `id`), and `mode: "replace"` returns only those, while
-/// any other mode appends the ones whose `id` no row already has as its
-/// `value`.
-///
-/// `Err` is the `TypeError` message V8 throws where the TS does: `entries`
-/// that is neither nullish nor an array (or a picker that is an array,
-/// whose `entries` is `Array.prototype.entries`), a `null` entry, a truthy
-/// `id` or a non-nullish `label` that isn't a string, and (when appending)
-/// a `null` row in `models`.
+/// - `replaceBuiltInOptions: true`: keeps any `value: "default"` row(s),
+///   followed by only the curated options in configured order (reusing an
+///   existing row's metadata when the model is already in `models`, retitled
+///   by `label`/`description` when given).
+/// - otherwise (append): appends curated options whose `model` isn't already
+///   present in `models` (deduping within `options` too).
 pub fn apply_model_picker_curation(
     models: Vec<Value>,
     picker: Option<&Value>,
 ) -> Result<Vec<Value>, String> {
-    // `picker?.entries?.filter((e) => e.id && e.id.trim().length > 0) ?? []`
-    let entries = match picker {
-        Some(Value::Array(_)) => return Err("picker?.entries?.filter is not a function".into()),
-        Some(Value::Object(p)) => p.get("entries"),
-        _ => None,
-    };
-    let entries: Vec<&Map<String, Value>> = match entries {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(items)) => {
-            let mut kept = Vec::new();
-            for e in items {
-                let id = match e {
-                    Value::Null => {
-                        return Err("Cannot read properties of null (reading 'id')".into());
-                    }
-                    Value::Object(m) => m.get("id"),
-                    _ => None,
-                };
-                match id {
-                    Some(Value::String(id)) if !js::trim(id).is_empty() => {
-                        kept.push(e.as_object().expect("an entry with an id is an object"));
-                    }
-                    Some(v) if js::truthy(v) && !v.is_string() => {
-                        return Err("e.id.trim is not a function".into());
-                    }
-                    _ => {}
+    let normalized = normalize_model_picker(picker);
+    let replace = normalized.replace_built_in_options;
+    let options = curated_picker_options(normalized);
+
+    if replace {
+        let mut by_value: HashMap<String, Value> = HashMap::new();
+        let mut defaults: Vec<Value> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        for m in models {
+            match &m {
+                Value::Null => {
+                    return Err("Cannot read properties of null (reading 'value')".into());
                 }
+                Value::Object(o) => {
+                    if let Some(Value::String(v)) = o.get("value") {
+                        let is_default = v == "default";
+                        by_value.insert(v.clone(), m.clone());
+                        if is_default {
+                            seen.insert(v.clone());
+                            defaults.push(m);
+                        }
+                    }
+                }
+                _ => {}
             }
-            kept
         }
-        Some(_) => return Err("picker?.entries?.filter is not a function".into()),
-    };
-    if entries.is_empty() {
+        let mut curated = Vec::with_capacity(options.len());
+        for o in options {
+            if !seen.insert(o.model.clone()) {
+                continue;
+            }
+            let label = trimmed_option_field(o.label.as_ref(), "label")?;
+            let description = trimmed_option_field(o.description.as_ref(), "description")?;
+            if let Some(existing) = by_value.get(&o.model) {
+                let mut row = existing.clone();
+                if let Value::Object(obj) = &mut row {
+                    if !label.is_empty() {
+                        obj.insert("displayName".into(), json!(label));
+                    }
+                    if !description.is_empty() {
+                        obj.insert("description".into(), json!(description));
+                    }
+                }
+                curated.push(row);
+            } else {
+                curated.push(json!({
+                    "value": o.model,
+                    "displayName": if label.is_empty() { o.model.as_str() } else { label },
+                    "description": if description.is_empty() { CURATED_DESCRIPTION } else { description },
+                }));
+            }
+        }
+        defaults.extend(curated);
+        return Ok(defaults);
+    }
+
+    if options.is_empty() {
         return Ok(models);
     }
-    let mut curated = Vec::with_capacity(entries.len());
-    for e in entries {
-        let id = e["id"].as_str().expect("kept entries have a string id");
-        // `e.label?.trim() || e.id`
-        let label = match e.get("label") {
-            None | Some(Value::Null) => "",
-            Some(Value::String(l)) => js::trim(l),
-            Some(_) => return Err("e.label?.trim is not a function".into()),
-        };
-        let display = if label.is_empty() { id } else { label };
-        curated
-            .push(json!({"value": id, "displayName": display, "description": CURATED_DESCRIPTION}));
-    }
-    if picker.and_then(|p| p.get("mode")).and_then(Value::as_str) == Some("replace") {
-        return Ok(curated);
-    }
-    // `new Set(models.map((m) => m.value))`: only string values can match.
     let mut existing = HashSet::new();
     for m in &models {
         match m {
@@ -109,11 +196,18 @@ pub fn apply_model_picker_curation(
         }
     }
     let mut out = models;
-    out.extend(
-        curated
-            .into_iter()
-            .filter(|c| !existing.contains(c["value"].as_str().unwrap_or_default())),
-    );
+    for o in options {
+        if !existing.insert(o.model.clone()) {
+            continue;
+        }
+        let label = trimmed_option_field(o.label.as_ref(), "label")?;
+        let description = trimmed_option_field(o.description.as_ref(), "description")?;
+        out.push(json!({
+            "value": o.model,
+            "displayName": if label.is_empty() { o.model.as_str() } else { label },
+            "description": if description.is_empty() { CURATED_DESCRIPTION } else { description },
+        }));
+    }
     Ok(out)
 }
 
@@ -946,5 +1040,65 @@ mod tests {
             "{got}"
         );
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn model_picker_curation_sdk_shape_and_legacy_fallback() {
+        let base = vec![
+            json!({"value": "default", "displayName": "Default", "description": "Default desc"}),
+            json!({"value": "sonnet", "displayName": "Sonnet", "description": "Sonnet desc", "supportsEffort": true}),
+            json!({"value": "opus", "displayName": "Opus", "description": "Opus desc"}),
+        ];
+
+        // CC 2.1.345: SDK shape with replaceBuiltInOptions keeps default + curated options
+        // and reuses existing row metadata (e.g. supportsEffort) while allowing label/description override.
+        let picker = json!({
+            "options": [
+                {"model": "opusplan", "label": "Opus Plan", "description": "Plan with Opus"},
+                {"model": "sonnet", "label": "My Sonnet"},
+                {"model": "opusplan"}
+            ],
+            "replaceBuiltInOptions": true
+        });
+        let got = apply_model_picker_curation(base.clone(), Some(&picker)).unwrap();
+        assert_eq!(got.len(), 3);
+        assert_eq!(got[0]["value"], "default");
+        assert_eq!(got[1]["value"], "opusplan");
+        assert_eq!(got[1]["displayName"], "Opus Plan");
+        assert_eq!(got[1]["description"], "Plan with Opus");
+        assert_eq!(got[2]["value"], "sonnet");
+        assert_eq!(got[2]["displayName"], "My Sonnet");
+        assert_eq!(got[2]["description"], "Sonnet desc");
+        assert_eq!(got[2]["supportsEffort"], true);
+
+        // SDK shape append mode: skips models already present and dedupes curated options.
+        let append_picker = json!({
+            "options": [
+                {"model": "sonnet", "label": "Ignored"},
+                {"model": "opusplan"},
+                {"model": "opusplan", "label": "Dup"}
+            ]
+        });
+        let got = apply_model_picker_curation(base.clone(), Some(&append_picker)).unwrap();
+        assert_eq!(got.len(), 4);
+        assert_eq!(got[3]["value"], "opusplan");
+        assert_eq!(got[3]["displayName"], "opusplan");
+        assert_eq!(got[3]["description"], CURATED_DESCRIPTION);
+
+        // Legacy {mode: "replace", entries: [...]} still works and keeps Default.
+        let legacy_replace = json!({
+            "mode": "replace",
+            "entries": [{"id": "opusplan", "label": "Legacy Opus Plan"}]
+        });
+        let got = apply_model_picker_curation(base.clone(), Some(&legacy_replace)).unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0]["value"], "default");
+        assert_eq!(got[1]["value"], "opusplan");
+        assert_eq!(got[1]["displayName"], "Legacy Opus Plan");
+
+        // Legacy {mode: "replace"} with no usable entries is a no-op.
+        let legacy_empty = json!({"mode": "replace", "entries": [{"id": "   "}]});
+        let got = apply_model_picker_curation(base.clone(), Some(&legacy_empty)).unwrap();
+        assert_eq!(got.len(), 3);
     }
 }

@@ -49,6 +49,7 @@ pub mod db_agents;
 pub mod detectors;
 pub mod docker;
 pub mod doctor;
+pub mod doctor_macos;
 pub mod effort;
 pub mod engine_env;
 pub mod errno_hint;

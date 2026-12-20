@@ -319,9 +319,7 @@ fn fallback_replays_the_ts_golden() {
     // A thrown curation is logged like Next logs it.
     let log = std::fs::read_to_string(&server.log).unwrap();
     assert!(
-        log.contains(
-            "[api/models] GET failed: TypeError: picker?.entries?.filter is not a function"
-        ),
+        log.contains("[api/models] GET failed: TypeError: o.label?.trim is not a function"),
         "{log}"
     );
 }

@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.327",
+ "sdkVersion": "0.3.352",
  "tz": "America/New_York",
  "pid": 777001,
  "script": {
@@ -1553,8 +1553,8 @@
      "op": "listJobs",
      "result": {
       "throws": {
-       "name": "TypeError",
-       "message": "Cannot read properties of null (reading 'jobs')"
+       "name": "JobsFileShapeError",
+       "message": "Couldn't read $TMP/home/.claude/claudius/schedule/jobs.json: it doesn't list its jobs under a \"jobs\" array. Nothing was saved; fix or move the file."
       }
      }
     },
@@ -1572,8 +1572,8 @@
      },
      "result": {
       "throws": {
-       "name": "TypeError",
-       "message": "Cannot read properties of null (reading 'jobs')"
+       "name": "JobsFileShapeError",
+       "message": "Couldn't read $TMP/home/.claude/claudius/schedule/jobs.json: it doesn't list its jobs under a \"jobs\" array. Nothing was saved; fix or move the file."
       }
      }
     },
@@ -1605,7 +1605,10 @@
     {
      "op": "listJobs",
      "result": {
-      "ok": []
+      "throws": {
+       "name": "JobsFileShapeError",
+       "message": "Couldn't read $TMP/home/.claude/claudius/schedule/jobs.json: it doesn't list its jobs under a \"jobs\" array. Nothing was saved; fix or move the file."
+      }
      }
     },
     {
@@ -1636,7 +1639,10 @@
     {
      "op": "listJobs",
      "result": {
-      "ok": []
+      "throws": {
+       "name": "JobsFileShapeError",
+       "message": "Couldn't read $TMP/home/.claude/claudius/schedule/jobs.json: it doesn't list its jobs under a \"jobs\" array. Nothing was saved; fix or move the file."
+      }
      }
     },
     {
@@ -1667,7 +1673,10 @@
     {
      "op": "listJobs",
      "result": {
-      "ok": []
+      "throws": {
+       "name": "JobsFileShapeError",
+       "message": "Couldn't read $TMP/home/.claude/claudius/schedule/jobs.json: it doesn't list its jobs under a \"jobs\" array. Nothing was saved; fix or move the file."
+      }
      }
     },
     {
@@ -1698,7 +1707,10 @@
     {
      "op": "listJobs",
      "result": {
-      "ok": []
+      "throws": {
+       "name": "JobsFileShapeError",
+       "message": "Couldn't read $TMP/home/.claude/claudius/schedule/jobs.json: it doesn't list its jobs under a \"jobs\" array. Nothing was saved; fix or move the file."
+      }
      }
     },
     {
@@ -1730,7 +1742,10 @@
      "op": "getJob",
      "id": "q",
      "result": {
-      "ok": null
+      "throws": {
+       "name": "JobsFileShapeError",
+       "message": "Couldn't read $TMP/home/.claude/claudius/schedule/jobs.json: it doesn't list its jobs under a \"jobs\" array. Nothing was saved; fix or move the file."
+      }
      }
     },
     {
@@ -1762,8 +1777,8 @@
      "op": "listJobs",
      "result": {
       "throws": {
-       "name": "SyntaxError",
-       "message": "Unexpected end of JSON input"
+       "name": "JobsFileShapeError",
+       "message": "Couldn't read $TMP/home/.claude/claudius/schedule/jobs.json: it isn't valid JSON (Unexpected end of JSON input). Nothing was saved; fix or move the file."
       }
      }
     },
@@ -1775,8 +1790,8 @@
      },
      "result": {
       "throws": {
-       "name": "SyntaxError",
-       "message": "Unexpected end of JSON input"
+       "name": "JobsFileShapeError",
+       "message": "Couldn't read $TMP/home/.claude/claudius/schedule/jobs.json: it isn't valid JSON (Unexpected end of JSON input). Nothing was saved; fix or move the file."
       }
      }
     },
@@ -1809,8 +1824,8 @@
      "op": "listJobs",
      "result": {
       "throws": {
-       "name": "SyntaxError",
-       "message": "Unexpected token '﻿', \"﻿{\"jobs\":[]}\" is not valid JSON"
+       "name": "JobsFileShapeError",
+       "message": "Couldn't read $TMP/home/.claude/claudius/schedule/jobs.json: it isn't valid JSON (Unexpected token ' '). Nothing was saved; fix or move the file."
       }
      }
     },
@@ -1843,8 +1858,8 @@
      "op": "listJobs",
      "result": {
       "throws": {
-       "name": "SyntaxError",
-       "message": "Unexpected end of JSON input"
+       "name": "JobsFileShapeError",
+       "message": "Couldn't read $TMP/home/.claude/claudius/schedule/jobs.json: it isn't valid JSON (Unexpected end of JSON input). Nothing was saved; fix or move the file."
       }
      }
     },
@@ -4255,8 +4270,8 @@
      "op": "boot",
      "result": {
       "throws": {
-       "name": "SyntaxError",
-       "message": "Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+       "name": "JobsFileShapeError",
+       "message": "Couldn't read $TMP/home/.claude/claudius/schedule/jobs.json: it isn't valid JSON (Expected property name or '}' in JSON at position 1 (line 1 column 2)). Nothing was saved; fix or move the file."
       }
      }
     },
@@ -4288,14 +4303,52 @@
     {
      "op": "boot",
      "result": {
-      "throws": {
-       "name": "SyntaxError",
-       "message": "Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "ok": "$undefined"
+     },
+     "snap": {
+      "files": {
+       "set": [
+        [
+         "claudius/schedule/jobs.json",
+         "{\n  \"jobs\": [\n    {\n      \"id\": \"a\",\n      \"name\": \"job a\",\n      \"cron\": \"*/5 * * * *\",\n      \"prompt\": \"[plain] A\",\n      \"cwd\": \"$TMP/cwd/a\",\n      \"enabled\": true,\n      \"createdAt\": 1793102520000,\n      \"updatedAt\": 1793102520000,\n      \"nextRunAt\": 1793106300000\n    }\n  ]\n}\n"
+        ]
+       ],
+       "del": []
+      },
+      "timers": [
+       [
+        "\"a\"",
+        1793106300000,
+        false
+       ]
+      ],
+      "inFlight": [],
+      "live": [],
+      "bus": [],
+      "subs": {},
+      "cli": {
+       "set": [],
+       "del": []
       }
      }
     },
     {
-     "op": "newScheduler"
+     "op": "newScheduler",
+     "snap": {
+      "files": {
+       "set": [],
+       "del": []
+      },
+      "timers": [],
+      "inFlight": [],
+      "live": [],
+      "bus": [],
+      "subs": {},
+      "cli": {
+       "set": [],
+       "del": []
+      }
+     }
     },
     {
      "op": "writeFile",
@@ -5531,7 +5584,7 @@
         ],
         [
          "claudius/schedule/jobs/errexit/runs.jsonl",
-         "{\"id\":\"errexit#1\",\"jobId\":\"errexit\",\"startedAt\":1793106120000,\"status\":\"error\",\"pid\":777001,\"transcript\":[{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"$TMP/cwd/errexit\",\"session_id\":\"fake-session\",\"model\":\"fake-model\",\"permissionMode\":\"auto\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"init-uuid\"}},{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"message\":{\"id\":\"msg_f\",\"role\":\"assistant\",\"model\":\"fake\",\"content\":[{\"type\":\"text\",\"text\":\"failing\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}},\"parent_tool_use_id\":null,\"session_id\":\"fake-session\",\"uuid\":\"asst-f\"}},{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"result\":\"\",\"duration_ms\":1,\"duration_api_ms\":1,\"num_turns\":1,\"total_cost_usd\":0,\"usage\":{\"input_tokens\":1,\"output_tokens\":1},\"session_id\":\"fake-session\",\"errors\":[\"bad thing\",\"  second  \"],\"uuid\":\"result-f\"}},{\"type\":\"error\",\"message\":\"Claude Code returned an error result: bad thing; second\"}],\"endedAt\":1793106120000,\"note\":\"Claude Code returned an error result: bad thing; second\",\"inputTokens\":1,\"outputTokens\":1}\n"
+         "{\"id\":\"errexit#1\",\"jobId\":\"errexit\",\"startedAt\":1793106120000,\"status\":\"error\",\"pid\":777001,\"transcript\":[{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"$TMP/cwd/errexit\",\"session_id\":\"fake-session\",\"model\":\"fake-model\",\"permissionMode\":\"auto\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"init-uuid\"}},{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"message\":{\"id\":\"msg_f\",\"role\":\"assistant\",\"model\":\"fake\",\"content\":[{\"type\":\"text\",\"text\":\"failing\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}},\"parent_tool_use_id\":null,\"session_id\":\"fake-session\",\"uuid\":\"asst-f\"}},{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"result\":\"\",\"duration_ms\":1,\"duration_api_ms\":1,\"num_turns\":1,\"total_cost_usd\":0,\"usage\":{\"input_tokens\":1,\"output_tokens\":1},\"session_id\":\"fake-session\",\"errors\":[\"bad thing\",\"  second  \"],\"uuid\":\"result-f\"}},{\"type\":\"error\",\"message\":\"Claude Code returned an error result: bad thing; second\"}],\"endedAt\":1793106120000,\"note\":\"error_during_execution\",\"inputTokens\":1,\"outputTokens\":1}\n"
         ],
         [
          "claudius/schedule/jobs.json",
@@ -5600,7 +5653,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: bad thing; second"
+         "note": "error_during_execution"
         }
        },
        {
@@ -5740,7 +5793,7 @@
         ],
         [
          "claudius/schedule/jobs/errok/runs.jsonl",
-         "{\"id\":\"errok#1\",\"jobId\":\"errok\",\"startedAt\":1793106120000,\"status\":\"error\",\"pid\":777001,\"transcript\":[{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"$TMP/cwd/errok\",\"session_id\":\"fake-session\",\"model\":\"fake-model\",\"permissionMode\":\"auto\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"init-uuid\"}},{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"message\":{\"id\":\"msg_h\",\"role\":\"assistant\",\"model\":\"fake\",\"content\":[{\"type\":\"text\",\"text\":\"half\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}},\"parent_tool_use_id\":null,\"session_id\":\"fake-session\",\"uuid\":\"asst-h\"}},{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"the result text\",\"duration_ms\":1,\"duration_api_ms\":1,\"num_turns\":1,\"total_cost_usd\":0,\"usage\":{\"input_tokens\":1,\"output_tokens\":1},\"session_id\":\"fake-session\",\"uuid\":\"result-h\"}},{\"type\":\"error\",\"message\":\"Claude Code returned an error result: the result text\"}],\"endedAt\":1793106120000,\"note\":\"Claude Code returned an error result: the result text\",\"inputTokens\":1,\"outputTokens\":1}\n"
+         "{\"id\":\"errok#1\",\"jobId\":\"errok\",\"startedAt\":1793106120000,\"status\":\"error\",\"pid\":777001,\"transcript\":[{\"type\":\"sdk\",\"message\":{\"type\":\"system\",\"subtype\":\"init\",\"cwd\":\"$TMP/cwd/errok\",\"session_id\":\"fake-session\",\"model\":\"fake-model\",\"permissionMode\":\"auto\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[],\"slash_commands\":[\"clear\",\"compact\"],\"apiKeySource\":\"none\",\"uuid\":\"init-uuid\"}},{\"type\":\"sdk\",\"message\":{\"type\":\"assistant\",\"message\":{\"id\":\"msg_h\",\"role\":\"assistant\",\"model\":\"fake\",\"content\":[{\"type\":\"text\",\"text\":\"half\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}},\"parent_tool_use_id\":null,\"session_id\":\"fake-session\",\"uuid\":\"asst-h\"}},{\"type\":\"sdk\",\"message\":{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"the result text\",\"duration_ms\":1,\"duration_api_ms\":1,\"num_turns\":1,\"total_cost_usd\":0,\"usage\":{\"input_tokens\":1,\"output_tokens\":1},\"session_id\":\"fake-session\",\"uuid\":\"result-h\"}},{\"type\":\"error\",\"message\":\"Claude Code returned an error result: the result text\"}],\"endedAt\":1793106120000,\"note\":\"the result text\",\"inputTokens\":1,\"outputTokens\":1}\n"
         ],
         [
          "claudius/schedule/jobs.json",
@@ -5815,7 +5868,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: bad thing; second"
+         "note": "error_during_execution"
         }
        },
        {
@@ -5825,7 +5878,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: the result text"
+         "note": "the result text"
         }
        },
        {
@@ -6046,7 +6099,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: bad thing; second"
+         "note": "error_during_execution"
         }
        },
        {
@@ -6056,7 +6109,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: the result text"
+         "note": "the result text"
         }
        },
        {
@@ -6294,7 +6347,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: bad thing; second"
+         "note": "error_during_execution"
         }
        },
        {
@@ -6304,7 +6357,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: the result text"
+         "note": "the result text"
         }
        },
        {
@@ -6557,7 +6610,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: bad thing; second"
+         "note": "error_during_execution"
         }
        },
        {
@@ -6567,7 +6620,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: the result text"
+         "note": "the result text"
         }
        },
        {
@@ -6831,7 +6884,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: bad thing; second"
+         "note": "error_during_execution"
         }
        },
        {
@@ -6841,7 +6894,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: the result text"
+         "note": "the result text"
         }
        },
        {
@@ -7078,7 +7131,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: bad thing; second"
+         "note": "error_during_execution"
         }
        },
        {
@@ -7088,7 +7141,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: the result text"
+         "note": "the result text"
         }
        },
        {
@@ -7382,7 +7435,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: bad thing; second"
+         "note": "error_during_execution"
         }
        },
        {
@@ -7392,7 +7445,7 @@
         "event": {
          "type": "run_finished",
          "status": "error",
-         "note": "Claude Code returned an error result: the result text"
+         "note": "the result text"
         }
        },
        {

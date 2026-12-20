@@ -293,13 +293,21 @@ async fn list_get(RawQuery(query): RawQuery) -> Response {
         } else {
             limit
         };
-        let entries: Vec<Value> = match fs_list::list_fs(&cwd, &q, limit) {
-            Ok(entries) => entries.iter().map(fs_list::FsEntry::to_json).collect(),
+        let result = match fs_list::search_fs(&cwd, &q, limit) {
+            Ok(result) => result,
             // The walk only fails on the root it was handed, so the path the
             // error names is the resolved cwd.
             Err(e) => return search_failed(&e, &resolve(&[&cwd])),
         };
-        json_text(StatusCode::OK, &json!({ "cwd": cwd, "entries": entries }))
+        let entries: Vec<Value> = result
+            .entries
+            .iter()
+            .map(fs_list::FsEntry::to_json)
+            .collect();
+        json_text(
+            StatusCode::OK,
+            &json!({ "cwd": cwd, "entries": entries, "truncated": result.truncated }),
+        )
     })
     .await
 }

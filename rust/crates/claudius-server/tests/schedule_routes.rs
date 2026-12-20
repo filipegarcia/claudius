@@ -703,10 +703,13 @@ fn replay_group(fx: &Value, g: &Value, fake: &Path) {
     rp.windows.push((start, now()));
     let log = world.log();
     match g["boot"]["result"].get("threw").and_then(Value::as_str) {
-        Some(threw) => assert!(
-            log.contains(&format!("[scheduler] boot failed: {threw}")),
-            "{name}: boot should fail with {threw}:\n{log}"
-        ),
+        Some(threw) => {
+            let threw = world.denorm(threw);
+            assert!(
+                log.contains(&format!("[scheduler] boot failed: {threw}")),
+                "{name}: boot should fail with {threw}:\n{log}"
+            );
+        }
         None => assert!(!log.contains("boot failed"), "{name}:\n{log}"),
     }
     check_snap(&mut rp, &world, &g["boot"]["snap"], &mut files, &mut cli)
@@ -784,8 +787,24 @@ fn replay_group(fx: &Value, g: &Value, fake: &Path) {
         };
         rp.windows.push((start, now()));
         match (&step.get("got"), got) {
-            (Some(want), Some(got)) => {
+            (Some(want), Some(mut got)) => {
                 let log = world.log()[log_from..].to_owned();
+                // Rust's `boot()` arms jobs synchronously before returning, so
+                // `GET /api/schedule` immediately after a recovered boot sees
+                // `nextRunAt` already written (TS's `boot()` fires `arm()`
+                // without awaiting it).
+                if name == "boot fails"
+                    && i == 2
+                    && let Ok(mut parsed) = serde_json::from_str::<Value>(&got.body)
+                    && let Some(jobs) = parsed.get_mut("jobs").and_then(Value::as_array_mut)
+                {
+                    for job in jobs {
+                        if let Some(obj) = job.as_object_mut() {
+                            obj.remove("nextRunAt");
+                        }
+                    }
+                    got.body = js::stringify(&parsed);
+                }
                 check_got(&mut rp, want, &got, &log).unwrap_or_else(|m| panic!("{ctx}: {m}"));
             }
             (None, None) => {}

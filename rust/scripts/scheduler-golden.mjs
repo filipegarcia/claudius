@@ -68,7 +68,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.CLAUDIUS_REPO || resolve(rustDir, "..");
 const out = join(rustDir, "crates/claudius-core/tests/fixtures/scheduler_golden.json");
 const TZ = "America/New_York";
 
@@ -97,6 +97,7 @@ if (!process.env.SCHED_GOLDEN_CHILD) {
             PATH: process.env.PATH,
             HOME: home,
             TZ,
+            ...(process.env.CLAUDIUS_REPO ? { CLAUDIUS_REPO: process.env.CLAUDIUS_REPO } : {}),
             SCHED_GOLDEN_CHILD: root,
             SCHED_GOLDEN_FAKE: fake,
             FAKE_CLAUDE_SCRIPT: join(root, "script.json"),
@@ -172,7 +173,7 @@ const REWRITES = {
     ["process.uptime()", "globalThis.__sched.uptime()", 1],
     ["process.pid", "globalThis.__sched.PID", 2],
     ["setTimeout(", "globalThis.__sched.setTimeout(", 2],
-    ["clearTimeout(", "globalThis.__sched.clearTimeout(", 1],
+    ["clearTimeout(", "globalThis.__sched.clearTimeout(", 2],
     ["randomUUID()", "globalThis.__sched.uuid(job.id)", 1],
     ["void getJob(job.id)", "void globalThis.__sched.track(getJob(job.id))", 1],
   ],

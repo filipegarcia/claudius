@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use axum::response::Response;
 use claudius_agent::js;
-use claudius_core::fs_list::{FsEntry, list_fs_in};
+use claudius_core::fs_list::{FsEntry, search_fs_in};
 use claudius_core::node_path::resolve;
 use claudius_core::tcc_protected::platform;
 use claudius_server::fs_routes::{dirs_get_in, dirs_post_in, search_failed};
@@ -238,12 +238,13 @@ fn replays_in_process() {
                         let a = &step["args"];
                         let cwd = tree.sub(a["cwd"].as_str().unwrap());
                         let limit = js::to_number(a["limit"].as_str().unwrap());
-                        match list_fs_in(&home, platform, &cwd, a["q"].as_str().unwrap(), limit) {
-                            Ok(listed) => {
+                        match search_fs_in(&home, platform, &cwd, a["q"].as_str().unwrap(), limit) {
+                            Ok(result) => {
                                 let entries: Vec<Value> =
-                                    listed.iter().map(FsEntry::to_json).collect();
-                                let body =
-                                    js::stringify(&json!({ "cwd": cwd, "entries": entries }));
+                                    result.entries.iter().map(FsEntry::to_json).collect();
+                                let body = js::stringify(
+                                    &json!({ "cwd": cwd, "entries": entries, "truncated": result.truncated }),
+                                );
                                 (200, Some("application/json".to_owned()), body)
                             }
                             // CC 2.1.301: the walk's own root couldn't be

@@ -205,6 +205,11 @@ async fn list_loops(State(app): State<AppState>) -> Response {
             let Value::Object(mut item) = l.to_json() else {
                 unreachable!("a loop is an object")
             };
+            // CC 2.1.330 — a fork's copy of its source session's loop runs in
+            // the source (listed under that session), not in the fork.
+            if item.get("inherited").and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
             item.insert("sessionId".into(), json!(s.id));
             item.insert("sessionTitle".into(), json!(title));
             loops.push((l.started_at, Value::Object(item)));

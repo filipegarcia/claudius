@@ -145,6 +145,26 @@ fn failed(route: &str, e: &StoreError) -> Response {
     threw(route, e)
 }
 
+/// CC 2.1.328: `JobsFileShapeError` is returned as JSON 500 `{error}` on
+/// `GET/POST /api/schedule` so the Schedule page can show the reason instead
+/// of Next's empty 500.
+fn failed_or_shape(route: &str, e: &StoreError) -> Response {
+    if e.is_jobs_file_shape() {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, &e.message());
+    }
+    failed(route, e)
+}
+
+/// `await scheduler.boot()` for `GET/POST /api/schedule`, returning a JSON 500
+/// for `JobsFileShapeError` (CC 2.1.328) and Next's empty 500 for other errors.
+fn boot_or_shape(route: &str) -> Result<&'static Arc<Scheduler>, Box<Response>> {
+    let sched = scheduler::scheduler();
+    match sched.boot() {
+        Ok(()) => Ok(sched),
+        Err(e) => Err(Box::new(failed_or_shape(route, &e))),
+    }
+}
+
 /// `await scheduler.boot()`: `None` where it threw (logged; the empty 500).
 fn boot(route: &str) -> Option<&'static Arc<Scheduler>> {
     let sched = scheduler::scheduler();
@@ -197,20 +217,22 @@ fn key(id: String) -> JsValue {
 /// `GET /api/schedule`.
 async fn list() -> Response {
     const ROUTE: &str = "schedule";
-    let Some(sched) = boot(ROUTE) else {
-        return thrown();
+    let sched = match boot_or_shape(ROUTE) {
+        Ok(sched) => sched,
+        Err(resp) => return *resp,
     };
     match sched.store().list_jobs() {
         Ok(jobs) => json_text(StatusCode::OK, &json!({ "jobs": jobs })),
-        Err(e) => failed(ROUTE, &e),
+        Err(e) => failed_or_shape(ROUTE, &e),
     }
 }
 
 /// `POST /api/schedule`.
 async fn create(body: Bytes) -> Response {
     const ROUTE: &str = "schedule";
-    let Some(sched) = boot(ROUTE) else {
-        return thrown();
+    let sched = match boot_or_shape(ROUTE) {
+        Ok(sched) => sched,
+        Err(resp) => return *resp,
     };
     let Some((b, checked)) = read_body(ROUTE, &body) else {
         return thrown();
@@ -270,10 +292,10 @@ async fn create(body: Bytes) -> Response {
     job.insert("updatedAt".into(), now);
     let job = Value::Object(job);
     if let Err(e) = sched.store().save_job(job.clone()) {
-        return failed(ROUTE, &e);
+        return failed_or_shape(ROUTE, &e);
     }
     if enabled && let Err(e) = sched.arm(&job) {
-        return failed(ROUTE, &e);
+        return failed_or_shape(ROUTE, &e);
     }
     json_text(StatusCode::CREATED, &job)
 }
