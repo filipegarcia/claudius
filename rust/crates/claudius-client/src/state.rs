@@ -58,8 +58,10 @@ use crate::effect::{FetchId, FetchOutcome, TimerId};
 use crate::effort_wait::{EffortWaitState, NO_EFFORT_WAIT};
 use crate::event::{Field, JsObject};
 use crate::idle_reconcile::ToolHistoryEntry;
+use crate::link_cwd::CwdMarker;
 use crate::loops::ScheduledLoop;
 use crate::messages::sort_messages_by_chronology;
+use crate::prompt_cache::PromptCacheTtl;
 use crate::prompt_queue::Keyed;
 use crate::sdk::DeltaScratch;
 use crate::task_status::TaskInfo;
@@ -138,6 +140,13 @@ pub struct GoalState {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct Prompt(pub Value);
+
+impl Prompt {
+    /// `p.nonBlocking`, truthy (CC 2.1.347).
+    pub fn non_blocking(&self) -> bool {
+        crate::text::truthy(self.0.get("nonBlocking"))
+    }
+}
 
 impl Keyed for Prompt {
     fn request_id(&self) -> &str {
@@ -233,6 +242,13 @@ pub struct ChatState {
     pub background_tasks: Value,
     pub turn_started_at: Option<f64>,
     pub last_turn_completed_at: Option<f64>,
+    /// CC 2.1.347: the bucket the last main-thread cache write landed in
+    /// (`observedPromptCacheTtl`); a pure cache hit keeps it.
+    pub observed_prompt_cache_ttl: Option<PromptCacheTtl>,
+    /// CC 2.1.347: when the last real main-thread call read from or wrote
+    /// to the prompt cache (`promptCacheTouchedAt`); cleared by a
+    /// compaction or a conversation reset.
+    pub prompt_cache_touched_at: Option<f64>,
     /// `holder_changed`'s `holderId`, as sent (`None` = `undefined`).
     pub holder_tab_id: Field,
     /// The transcript, each message shared (U04d): a snapshot
@@ -270,6 +286,8 @@ pub struct ChatState {
     pub auth_failed_nudge: Option<JsObject>,
     pub token_expiring_nudge: Option<JsObject>,
     pub tips: Field,
+    /// CC 2.1.332: the `tips` frame's `spinnerVerbs ?? null`, as sent.
+    pub spinner_verbs: Value,
     pub session_recap: SessionRecap,
     /// Each `error` event's `message` as sent (`undefined` as `null`).
     pub errors: Vec<Value>,
@@ -287,6 +305,9 @@ pub struct ChatState {
     /// U01k / U01h.
     pub cwd: Value,
     pub agent_cwd: Field,
+    /// CC 2.1.337: Claude's own folder moves (`cwd_changed` with
+    /// `source: "cd"`), in transcript order.
+    pub cwd_markers: Vec<CwdMarker>,
     /// The assistant handler's mid-turn estimate, until U01i's
     /// `usage_snapshot` replaces it.
     pub usage: Value,
@@ -350,7 +371,12 @@ pub struct ChatState {
     pub effort_wait: EffortWaitState,
     pub effort_change_waits: bool,
     pub ultracode: bool,
+    /// The `fastMode` cell: the last toggle the user made. The hook returns
+    /// [`ChatState::effective_fast_mode`] instead (CC 2.1.341).
     pub fast_mode: bool,
+    /// `fastAwaitingEngine` (CC 2.1.341): a toggle the engine hasn't
+    /// reported a `fast_mode_state` after yet.
+    pub fast_awaiting_engine: bool,
     pub advisor_model: Option<String>,
     /// The polled list (U01k), as merged from the two endpoints.
     pub sessions: Vec<Value>,
@@ -410,6 +436,10 @@ pub struct ChatState {
     pub seen_compact_slash_uuids: IndexSet<String>,
     pub applied_wakeup_stops: IndexSet<String>,
     pub scope_message_id: IndexMap<String, String>,
+    /// `promptCacheStreamStartRef` (CC 2.1.347): the main-thread
+    /// `message_start` time per Anthropic message id, read by its
+    /// assistant message for `promptCacheTouchedAt`.
+    pub prompt_cache_stream_start: IndexMap<String, f64>,
     // ---- the machine's own bookkeeping ----
     pub(crate) next_fetch: u64,
     pub(crate) next_timer: u64,
@@ -439,6 +469,8 @@ impl ChatState {
             background_tasks: json!(0),
             turn_started_at: None,
             last_turn_completed_at: None,
+            observed_prompt_cache_ttl: None,
+            prompt_cache_touched_at: None,
             holder_tab_id: Some(Value::Null),
             messages: Vec::new(),
             message_index: Default::default(),
@@ -459,6 +491,7 @@ impl ChatState {
             auth_failed_nudge: None,
             token_expiring_nudge: None,
             tips: Some(json!([])),
+            spinner_verbs: Value::Null,
             session_recap: SessionRecap::idle(),
             errors: Vec::new(),
             process_exited: false,
@@ -471,6 +504,7 @@ impl ChatState {
             skills: Vec::new(),
             cwd: Value::Null,
             agent_cwd: Some(Value::Null),
+            cwd_markers: Vec::new(),
             usage: Value::Null,
             plan_usage: Value::Null,
             tasks: JsRecord::new(),
@@ -513,6 +547,7 @@ impl ChatState {
             effort_change_waits: false,
             ultracode: false,
             fast_mode: false,
+            fast_awaiting_engine: false,
             advisor_model: None,
             sessions: Vec::new(),
             accounts_configured: 0.0,
@@ -543,6 +578,7 @@ impl ChatState {
             seen_compact_slash_uuids: IndexSet::new(),
             applied_wakeup_stops: IndexSet::new(),
             scope_message_id: IndexMap::new(),
+            prompt_cache_stream_start: IndexMap::new(),
             next_fetch: 0,
             next_timer: 0,
             next_stream: 0,
@@ -570,6 +606,43 @@ impl ChatState {
     /// ?? null`).
     pub fn skipped_boot_session(&self) -> Option<String> {
         scope_skipped_boot(self.skipped_boot.clone(), self.session_id.as_deref()).map(|b| b.id)
+    }
+
+    /// The permission requests Claude is waiting on (not `nonBlocking`), in
+    /// arrival order: `pendingPermissions.filter((p) => !p.nonBlocking)`
+    /// (CC 2.1.347). The modal shows the first.
+    pub fn pending_blocking_permissions(&self) -> impl Iterator<Item = &Prompt> {
+        self.pending_permissions
+            .iter()
+            .filter(|p| !p.non_blocking())
+    }
+
+    /// `pendingBlockingPermission`: the modal's request.
+    pub fn pending_blocking_permission(&self) -> Option<&Prompt> {
+        self.pending_blocking_permissions().next()
+    }
+
+    /// `pendingBlockingPermissionCount`: the modal's "1 of N".
+    pub fn pending_blocking_permission_count(&self) -> usize {
+        self.pending_blocking_permissions().count()
+    }
+
+    /// `pendingNonBlockingPermission`: the oldest `nonBlocking` request (an
+    /// action auto mode blocked, offered after the turn went on without
+    /// it), docked above the composer instead of the modal (CC 2.1.347).
+    pub fn pending_non_blocking_permission(&self) -> Option<&Prompt> {
+        self.pending_permissions.iter().find(|p| p.non_blocking())
+    }
+
+    /// `fastMode` as the hook returns it: what the badge and the toggle
+    /// show (`effectiveFastMode(fastMode, fastModeState, fastAwaitingEngine)`,
+    /// CC 2.1.341).
+    pub fn effective_fast_mode(&self) -> bool {
+        crate::shared::effective_fast_mode(
+            self.fast_mode,
+            &self.fast_mode_state,
+            self.fast_awaiting_engine,
+        )
     }
 
     /// The timer callbacks armed now.
@@ -613,13 +686,19 @@ impl ChatState {
                 "achievedAt": g.achieved_at,
             })
         });
-        let entries: [(&str, Value); 81] = [
+        let blocking: Vec<&Prompt> = self.pending_blocking_permissions().collect();
+        let entries: [(&str, Value); 88] = [
             ("sessionId", opt(&self.session_id)),
             ("ready", json!(self.ready)),
             ("pending", json!(self.pending)),
             ("backgroundTasks", self.background_tasks.clone()),
             ("turnStartedAt", time(self.turn_started_at)),
             ("lastTurnCompletedAt", time(self.last_turn_completed_at)),
+            (
+                "observedPromptCacheTtl",
+                opt(&self.observed_prompt_cache_ttl),
+            ),
+            ("promptCacheTouchedAt", time(self.prompt_cache_touched_at)),
             ("readOnly", json!(self.read_only())),
             ("messages", ser(&messages)),
             ("systemEntries", ser(&self.system_entries)),
@@ -631,6 +710,16 @@ impl ChatState {
             (
                 "pendingPermissionCount",
                 json!(self.pending_permissions.len()),
+            ),
+            (
+                "pendingBlockingPermission",
+                blocking.first().map_or(Value::Null, |p| p.0.clone()),
+            ),
+            ("pendingBlockingPermissionCount", json!(blocking.len())),
+            (
+                "pendingNonBlockingPermission",
+                self.pending_non_blocking_permission()
+                    .map_or(Value::Null, |p| p.0.clone()),
             ),
             ("pendingAsk", head(&self.pending_asks)),
             ("pendingAskCount", json!(self.pending_asks.len())),
@@ -649,6 +738,7 @@ impl ChatState {
             ("authFailedNudge", opt(&self.auth_failed_nudge)),
             ("tokenExpiringNudge", opt(&self.token_expiring_nudge)),
             ("tips", field(&self.tips)),
+            ("spinnerVerbs", self.spinner_verbs.clone()),
             ("sessionRecap", self.session_recap.to_value()),
             ("errors", ser(&self.errors)),
             ("processExited", json!(self.process_exited)),
@@ -669,12 +759,13 @@ impl ChatState {
             ("appliedEffort", field(&self.applied_effort)),
             ("effortChangeWaits", json!(self.effort_change_waits)),
             ("ultracode", json!(self.ultracode)),
-            ("fastMode", json!(self.fast_mode)),
+            ("fastMode", json!(self.effective_fast_mode())),
             ("advisorModel", opt(&self.advisor_model)),
             ("sessions", ser(&self.sessions)),
             ("skills", ser(&self.skills)),
             ("cwd", self.cwd.clone()),
             ("agentCwd", field(&self.agent_cwd)),
+            ("cwdMarkers", ser(&self.cwd_markers)),
             ("usage", self.usage.clone()),
             ("planUsage", self.plan_usage.clone()),
             ("tasks", record(&self.tasks)),
@@ -799,7 +890,7 @@ mod tests {
     fn a_fresh_snapshot_has_every_key_once() {
         let snap = ChatState::new("tab-1").snapshot();
         let keys = snap.as_object().unwrap();
-        assert_eq!(keys.len(), 81);
+        assert_eq!(keys.len(), 88);
         assert_eq!(keys["appliedEffort"], json!({ "$undefined": true }));
         assert_eq!(keys["readOnly"], json!(false));
     }

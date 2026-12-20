@@ -222,7 +222,7 @@ pub fn card_input(s: &ChatState) -> CardInput {
             .filter(|m| m.role == Role::Assistant)
             .count(),
         ultracode: s.ultracode,
-        fast_mode: s.fast_mode,
+        fast_mode: s.effective_fast_mode(),
         advisor_model: s.advisor_model.clone(),
     }
 }

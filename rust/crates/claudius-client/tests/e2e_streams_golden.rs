@@ -102,6 +102,49 @@ fn list<'a>(step: &'a Value, key: &str) -> &'a [Value] {
 /// `claudius-client`, or list it with the follow-up that will.
 const KNOWN: &[(&str, usize, &str, &str)] = &[];
 
+/// Where the recording predates a `use-session.ts` change of main's
+/// 2026-12-20 merge that the port has followed (R14z1): `(scenario, what,
+/// why)`, `what` a snapshot key or `"fetches"`. That scenario's replay
+/// leaves `what` out, and it must differ in at least one of its steps (else
+/// unlist it). The re-record (the last R14z1 subtask) empties this list;
+/// until then each subtask checks its change against a scratch re-record.
+const PREDATES: &[(&str, &str, &str)] = &[
+    (
+        "tests/e2e/cc-parity-2.1.321-fast-mode-label.spec.ts > fast mode already on \
+         (SDK-reported, e.g. after a reload) shows the credits note",
+        "fastMode",
+        "CC 2.1.341 effectiveFastMode (R14z1b)",
+    ),
+    (
+        "tests/e2e/sdk-update-0.3.219-fast-mode-disabled-reason.spec.ts > \
+         fast_mode_disabled_reason (SDK 0.3.219) > cooldown toast and StatusLine chip show \
+         the specific reason, not generic copy",
+        "fastMode",
+        "CC 2.1.341 effectiveFastMode (R14z1b)",
+    ),
+    (
+        "tests/e2e/sdk-update-0.3.219-fast-mode-disabled-reason.spec.ts > \
+         fast_mode_disabled_reason (SDK 0.3.219) > recovering to on clears the stale reason \
+         from the chip tooltip",
+        "fastMode",
+        "CC 2.1.341 effectiveFastMode (R14z1b)",
+    ),
+];
+/// The keys `useSession` returns since main's 2026-12-20 merge (R14z1a),
+/// which `e2e_streams_golden.json` predates: the replay leaves them
+/// out while the recording has none of them. Unlist them with the re-record
+/// that brings them (the last R14z1 subtask);
+/// [`the_unrecorded_keys_are_not_in_the_fixture`] fails until then.
+const UNRECORDED: &[&str] = &[
+    "observedPromptCacheTtl",
+    "promptCacheTouchedAt",
+    "pendingBlockingPermission",
+    "pendingBlockingPermissionCount",
+    "pendingNonBlockingPermission",
+    "spinnerVerbs",
+    "cwdMarkers",
+];
+
 /// A timer the harness clock runs.
 struct Armed {
     id: TimerId,
@@ -136,6 +179,9 @@ struct Harness<'f> {
     at: String,
     /// The streams the machine opened, by the recorder's index.
     sources: Vec<StreamId>,
+    /// The scenario's [`PREDATES`] entries, and those that differed.
+    predates: Vec<&'static str>,
+    predated: BTreeSet<&'static str>,
 }
 
 impl Harness<'_> {
@@ -304,7 +350,13 @@ impl Harness<'_> {
         for (k, v) in rec["state"].as_object().unwrap() {
             expected[k] = v.clone();
         }
-        let d = diff_keys(&self.state.snapshot(), expected, known);
+        let d = diff_keys(
+            &self.state.snapshot(),
+            expected,
+            known,
+            &self.predates,
+            &mut self.predated,
+        );
         if !d.is_empty() {
             failures.push(format!("{at}: state differs\n{}", d.join("\n")));
             // The logs of a step whose state is off would only repeat it.
@@ -338,18 +390,36 @@ impl Harness<'_> {
             ("logs", &log.logs, "logs"),
             ("streams", &log.streams, "streams"),
         ] {
+            if let Some(p) = self.predates.iter().find(|p| **p == key) {
+                let mut seen = Vec::new();
+                check_list(&at, what, got, list(rec, key), &mut seen);
+                if !seen.is_empty() {
+                    self.predated.insert(p);
+                }
+                continue;
+            }
             check_list(&at, what, got, list(rec, key), failures);
         }
     }
 }
 
-fn diff_keys(got: &Value, want: &Value, known: &[&str]) -> Vec<String> {
+fn diff_keys(
+    got: &Value,
+    want: &Value,
+    known: &[&str],
+    predates: &[&'static str],
+    predated: &mut BTreeSet<&'static str>,
+) -> Vec<String> {
     let (g, w) = (got.as_object().unwrap(), want.as_object().unwrap());
     let mut out = Vec::new();
     for (k, wv) in w {
         let gv = g.get(k).cloned().unwrap_or(Value::Null);
         let same = canon(&gv) == canon(wv);
-        if known.contains(&k.as_str()) {
+        if let Some(p) = predates.iter().find(|p| **p == k.as_str()) {
+            if !same {
+                predated.insert(p);
+            }
+        } else if known.contains(&k.as_str()) {
             if same {
                 out.push(format!(
                     "  {k}: listed in KNOWN, but now matches (unlist it)"
@@ -363,7 +433,10 @@ fn diff_keys(got: &Value, want: &Value, known: &[&str]) -> Vec<String> {
             ));
         }
     }
-    for k in g.keys().filter(|k| !w.contains_key(*k)) {
+    for k in g
+        .keys()
+        .filter(|k| !w.contains_key(*k) && !UNRECORDED.contains(&k.as_str()))
+    {
         out.push(format!("  {k}: not in the hook's state"));
     }
     out
@@ -548,6 +621,12 @@ fn replay(fx: &Value, sc: &Value, tab: &str, failures: &mut Vec<String>) -> (usi
         data: String::new(),
         at: format!("{name} / prelude"),
         sources: Vec::new(),
+        predates: PREDATES
+            .iter()
+            .filter(|(s, _, _)| *s == name)
+            .map(|(_, k, _)| *k)
+            .collect(),
+        predated: BTreeSet::new(),
     };
     let fx_mount = h.state.mount(
         Mount {
@@ -630,6 +709,11 @@ fn replay(fx: &Value, sc: &Value, tab: &str, failures: &mut Vec<String>) -> (usi
             let want = expected.clone();
             h.state = rebase(&h.state, &want, &known);
         }
+    }
+    for k in h.predates.iter().filter(|k| !h.predated.contains(*k)) {
+        failures.push(format!(
+            "{name}: {k} is listed in PREDATES, but matches (unlist it)"
+        ));
     }
     (steps.len(), known_seen)
 }
@@ -831,4 +915,37 @@ fn the_fixture_accounts_for_every_canned_stream_spec() {
         actions >= 1,
         "{actions} hook actions between loads captured"
     );
+}
+
+/// [`UNRECORDED`] names keys the recording doesn't have: no scenario's
+/// prelude (the whole snapshot) holds one.
+#[test]
+fn the_unrecorded_keys_are_not_in_the_fixture() {
+    for sc in fixture()["scenarios"].as_array().unwrap() {
+        let Some(state) = sc["prelude"].get("state").and_then(Value::as_object) else {
+            continue;
+        };
+        for k in UNRECORDED {
+            assert!(
+                !state.contains_key(*k),
+                "{FIXTURE}: {} records {k}: unlist it from UNRECORDED",
+                sc["name"]
+            );
+        }
+    }
+}
+
+/// Every [`PREDATES`] entry names a scenario of the fixture.
+#[test]
+fn every_predates_entry_names_a_scenario() {
+    let fx = fixture();
+    let names: Vec<&Value> = fx["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| &s["name"])
+        .collect();
+    for (scenario, what, _) in PREDATES {
+        assert!(names.contains(&&json!(scenario)), "{scenario} ({what})");
+    }
 }

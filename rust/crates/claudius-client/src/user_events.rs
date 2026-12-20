@@ -173,6 +173,9 @@ impl ChatState {
             || is_compact_summary_content(content)
         {
             let uuid = Self::record_uuid(msg, cx);
+            // CC 2.1.347: on resume this record is the only compaction
+            // marker; the old cached prefix is gone.
+            self.prompt_cache_touched_at = None;
             let summary = joined_text(content)?;
             let summary = claudius_agent::js::trim(&summary);
             let anchor = self.last_assistant_uuid.clone();
@@ -310,6 +313,7 @@ impl ChatState {
         if trimmed.starts_with(claudius_core::user_prompt::COMPACT_SUMMARY_PREFIX) {
             let uuid = msg.uuid.unwrap_or_else(|| cx.env.random_uuid());
             let anchor = self.last_assistant_uuid.clone();
+            self.prompt_cache_touched_at = None;
             merge_compact_boundary(
                 &mut self.system_entries,
                 &uuid,

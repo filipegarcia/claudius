@@ -7,6 +7,7 @@
 //! - `fast-mode.ts` `isFastModeCreditsRejectedNotice` (server port), and
 //!   the Opus 4.8 fast-mode deprecation (CC 2.1.316): `notificationColor`,
 //!   `OPUS48_FAST_DEPRECATION_KEY`, `opus48FastDeprecationText` (R14c);
+//!   `effectiveFastMode` (CC 2.1.341, R14z1b);
 //! - `advisor.ts` `canonicalModelId`, which the deprecation reads, and
 //!   `prettyModelName` (R14c);
 //! - `advisor.ts` `ADVISOR_ACTIVE_SENTINEL`;
@@ -20,7 +21,10 @@
 //!   `stripSubagentHandBackFrame` (a peer hand-back's body),
 //!   `invalid-config-file.ts` `describeInvalidConfigFile`,
 //!   `session-writes-lost.ts` `describeSessionWritesLost` and
-//!   `user-rejected-stamp.ts` `nonExecutionKindOf` / `USER_REJECTED_KIND`.
+//!   `user-rejected-stamp.ts` `nonExecutionKindOf` / `USER_REJECTED_KIND`;
+//! - main's 2026-12-20 additions (R14z1b): `outgoing-prompt-text.ts`
+//!   `outgoingPromptText` (CC 2.1.347 / 2.1.348), which `enqueue` and the
+//!   composer's send shape a prompt with.
 //!
 //! `fastModeDisabledReasonLabel` and the rest of `advisor.ts` and
 //! `hook-events.ts` are display copy and the settings editors', not state.
@@ -99,6 +103,84 @@ pub fn notification_color(msg: &Value) -> Option<&'static str> {
         }
         _ => None,
     }
+}
+
+/// `effectiveFastMode(intent, engineState, awaitingEngine)` (CC 2.1.341,
+/// fast-mode.ts:177-185): whether the badge and the picker's toggle show
+/// fast mode on. The click shows until the engine reports a
+/// `fast_mode_state` after it; from then on the engine's state rules, a
+/// cooldown counting as on while the user wants it.
+pub fn effective_fast_mode(intent: bool, engine_state: &Value, awaiting_engine: bool) -> bool {
+    if awaiting_engine || engine_state.is_null() {
+        return intent;
+    }
+    match engine_state.as_str() {
+        Some("on") => true,
+        Some("cooldown") => intent,
+        _ => false,
+    }
+}
+
+/// `outgoingPromptText(text)` (outgoing-prompt-text.ts:31-38, CC 2.1.347 /
+/// 2.1.348): what a send or a staged message posts. A command head (`/`
+/// then a character that isn't whitespace, `/` or `*`) or a `!` prompt is
+/// fully trimmed; anything else keeps its first line's indent: the spaces
+/// after an `[Image #N]` token before a line break go, then the blank lines
+/// before the first non-blank one, then the trailing whitespace. Written
+/// out by hand: the TS's patterns are fixed, and `regex` has no lookahead.
+pub fn outgoing_prompt_text(text: &str) -> String {
+    let trimmed = js::trim(text);
+    let mut head = trimmed.chars();
+    let command = head.next() == Some('/')
+        && head
+            .next()
+            .is_some_and(|c| !js::is_whitespace(c) && c != '/' && c != '*');
+    if command || trimmed.starts_with('!') {
+        return trimmed.to_owned();
+    }
+    // `/(\[Image #\d+\])[ \t]+(?=\r?\n)/g` → `$1`.
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("[Image #") {
+        let after = &rest[at + "[Image #".len()..];
+        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+        let token_end = at + "[Image #".len() + digits + 1;
+        if digits == 0 || !after[digits..].starts_with(']') {
+            out.push_str(&rest[..at + 1]);
+            rest = &rest[at + 1..];
+            continue;
+        }
+        let tail = &rest[token_end..];
+        let gap = tail
+            .bytes()
+            .take_while(|b| *b == b' ' || *b == b'\t')
+            .count();
+        out.push_str(&rest[..token_end]);
+        if gap > 0 && (tail[gap..].starts_with('\n') || tail[gap..].starts_with("\r\n")) {
+            rest = &tail[gap..];
+        } else {
+            rest = tail;
+        }
+    }
+    out.push_str(rest);
+    // `/^(?:[ \t]*\r?\n)+/` → `""`.
+    let mut start = 0;
+    loop {
+        let line = &out[start..];
+        let blank = line
+            .bytes()
+            .take_while(|b| *b == b' ' || *b == b'\t')
+            .count();
+        let eol = &line[blank..];
+        if eol.starts_with('\n') {
+            start += blank + 1;
+        } else if eol.starts_with("\r\n") {
+            start += blank + 2;
+        } else {
+            break;
+        }
+    }
+    out[start..].trim_end_matches(js::is_whitespace).to_owned()
 }
 
 /// `OPUS48_FAST_REMOVAL_ISO` (`2026-11-30`) as `Date.parse` reads it: UTC

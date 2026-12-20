@@ -573,11 +573,9 @@ fn cc_2_1_321_fast_mode_on_from_the_sdk_shows_the_credits_note() {
     let (view, mut cx) = open(&mut app, &chat, StatusHost::default());
     let cx = &mut cx;
     click_at(cx, "status-line-model");
-    // The toggle itself is off: the note follows the engine, not it.
-    assert_eq!(
-        node(cx, "model-picker-fast").toggled(),
-        Some(Toggled::False)
-    );
+    // CC 2.1.341: with no toggle since, the toggle shows the engine's
+    // state too (`effectiveFastMode`), and the note follows the engine.
+    assert_eq!(node(cx, "model-picker-fast").toggled(), Some(Toggled::True));
     assert_eq!(
         fast_rows(&view, cx),
         vec![

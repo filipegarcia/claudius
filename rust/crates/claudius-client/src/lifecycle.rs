@@ -859,6 +859,9 @@ impl ChatState {
         self.holder_tab_id = Some(Value::Null);
         self.turn_started_at = None;
         self.last_turn_completed_at = None;
+        self.observed_prompt_cache_ttl = None;
+        self.prompt_cache_touched_at = None;
+        self.prompt_cache_stream_start.clear();
         self.messages.clear();
         self.system_entries.clear();
         self.tool_progress = JsRecord::new();
@@ -871,6 +874,7 @@ impl ChatState {
         self.opus_overload_nudge = None;
         self.api_retry = None;
         self.tips = Some(json!([]));
+        self.spinner_verbs = Value::Null;
         self.session_recap = SessionRecap::idle();
         self.errors.clear();
         self.process_exited = false;
@@ -881,6 +885,7 @@ impl ChatState {
         self.skills.clear();
         self.cwd = Value::Null;
         self.agent_cwd = Some(Value::Null);
+        self.cwd_markers.clear();
         self.usage = Value::Null;
         self.plan_usage = Value::Null;
         self.counted_usage = Default::default();
@@ -918,6 +923,7 @@ impl ChatState {
         self.effort_change_waits = false;
         self.ultracode = false;
         self.fast_mode = false;
+        self.fast_awaiting_engine = false;
         self.advisor_model = None;
         self.scratch.clear();
         self.scope_message_id.clear();

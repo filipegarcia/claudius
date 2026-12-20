@@ -258,19 +258,26 @@ impl ChatState {
         cx.out
     }
 
-    /// `setPermissionMode`'s POST settled (use-session.ts:6372): a 409
-    /// whose body names the mode in use reverts the pill and raises the
-    /// notice, unless a newer pick superseded this one or the tab moved
-    /// to another session.
+    /// `setPermissionMode`'s POST settled (use-session.ts:6706-6727): a
+    /// 409 whose body names the mode in use, or (SDK 0.3.332) an ok reply
+    /// whose body says the engine `substituted` another mode, reverts the
+    /// pill and raises the notice (`kind: "substituted"` for the latter),
+    /// unless a newer pick superseded this one or the tab moved to another
+    /// session.
     pub(crate) fn mode_settled(
         &mut self,
         (req, id, mode): (u64, String, String),
         outcome: &FetchOutcome,
         cx: &mut Cx<'_>,
     ) {
-        let FetchOutcome::Response { status: 409, .. } = outcome else {
+        // `if (!res || (res.status !== 409 && !res.ok)) return;`
+        let FetchOutcome::Response { status, .. } = outcome else {
             return;
         };
+        let refused_status = *status == 409;
+        if !refused_status && !(200..=299).contains(status) {
+            return;
+        }
         // `await res.json().catch(() => null)`, then `body?.mode`.
         let body = outcome.json();
         let body = body.as_ref();
@@ -281,19 +288,33 @@ impl ChatState {
         {
             return;
         }
+        let substituted = prop(body, "substituted");
+        if !refused_status && !truthy(substituted) {
+            return;
+        }
         let current = current.cloned().unwrap_or(Value::Null);
         self.permission_mode = Some(current.clone());
         let refused = prop(body, "refused");
-        let or = |v: Option<&Value>, d: Value| match v {
-            None | Some(Value::Null) => d,
+        // `a ?? b ?? mode`.
+        let requested = [prop(refused, "requested"), prop(substituted, "requested")]
+            .into_iter()
+            .flatten()
+            .find(|v| !v.is_null())
+            .cloned()
+            .unwrap_or_else(|| json!(mode));
+        let reason = match prop(refused, "reason") {
+            None | Some(Value::Null) => json!(""),
             Some(v) => v.clone(),
         };
-        self.mode_change_refused_notice = json!({
-            "uuid": cx.env.random_uuid(),
-            "requested": or(prop(refused, "requested"), json!(mode)),
-            "mode": current,
-            "reason": or(prop(refused, "reason"), json!("")),
-        });
+        let mut notice = Map::new();
+        notice.insert("uuid".into(), json!(cx.env.random_uuid()));
+        notice.insert("requested".into(), requested);
+        notice.insert("mode".into(), current);
+        notice.insert("reason".into(), reason);
+        if !refused_status {
+            notice.insert("kind".into(), json!("substituted"));
+        }
+        self.mode_change_refused_notice = Value::Object(notice);
     }
 
     fn post_answer(&mut self, cx: &mut Cx<'_>, url: String, body: String, uncaught: bool) {

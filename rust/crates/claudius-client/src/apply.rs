@@ -33,6 +33,7 @@ use crate::event::{
 };
 use crate::fast_parse::{FastEvent, FastTurnStatus, parse_fast};
 use crate::idle_reconcile::sweep_tool_history_done;
+use crate::link_cwd::{CwdMarker, add_cwd_marker};
 use crate::prompt_queue::merge_server_prompts;
 use crate::prompts::PromptKind;
 use crate::state::{
@@ -312,7 +313,10 @@ impl ChatState {
             ServerEvent::McpDisconnectedNotice(e) => {
                 self.mcp_notice(e, ("server is", "servers are"), "unavailable", "check", cx)?;
             }
-            ServerEvent::Tips(e) => self.tips = e.tips,
+            ServerEvent::Tips(e) => {
+                self.tips = e.tips;
+                self.spinner_verbs = or_null(e.spinner_verbs);
+            }
             ServerEvent::SessionRecap(e) => {
                 self.session_recap = SessionRecap {
                     status: RecapStatus::Ready,
@@ -329,7 +333,22 @@ impl ChatState {
             ServerEvent::SessionTitle(e) => self.session_title = or_null(e.title),
             ServerEvent::GoalChanged(e) => self.on_goal(e),
             ServerEvent::TurnStatus(e) => self.on_turn_status(e, cx),
-            ServerEvent::CwdChanged(e) => self.agent_cwd = e.cwd,
+            ServerEvent::CwdChanged(e) => {
+                // CC 2.1.337: only Claude's own `cd` moves the base for the
+                // file links in the replies after it.
+                if is_str(&e.source, "cd") {
+                    let after_uuid =
+                        Some(self.last_assistant_uuid.clone()).filter(|u| !u.is_empty());
+                    add_cwd_marker(
+                        &mut self.cwd_markers,
+                        CwdMarker {
+                            after_uuid,
+                            cwd: e.cwd.clone(),
+                        },
+                    );
+                }
+                self.agent_cwd = e.cwd;
+            }
             ServerEvent::PermissionRequest(e) => self.on_prompt(PromptKind::Permission, e),
             ServerEvent::AskUserQuestion(e) => self.on_prompt(PromptKind::Ask, e),
             ServerEvent::McpElicitationRequest(e) => self.on_prompt(PromptKind::Elicitation, e),

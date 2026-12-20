@@ -267,6 +267,9 @@ impl ChatState {
                 let meta = coalesce(prop(m, "compact_metadata"), prop(m, "compactMetadata"));
                 let stats = normalize_compact_stats(meta);
                 self.pending_compact = false;
+                // CC 2.1.347: the next request runs on the summary, not the
+                // old cached prefix.
+                self.prompt_cache_touched_at = None;
                 merge_compact_boundary(
                     &mut self.system_entries,
                     &uuid,
@@ -495,6 +498,8 @@ impl ChatState {
     /// the CLI discarded the conversation.
     pub(crate) fn on_conversation_reset(&mut self, msg: &Value) -> Result<(), JsThrow> {
         let m = Some(msg);
+        // CC 2.1.347: a fresh conversation won't hit the old cached prefix.
+        self.prompt_cache_touched_at = None;
         let trigger = prop(m, "trigger");
         // `LABEL[r.trigger ?? ""]` indexes with the string of any value
         // (`["clear"]` is `"clear"`).

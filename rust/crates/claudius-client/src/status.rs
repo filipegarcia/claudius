@@ -184,6 +184,11 @@ impl ChatState {
                 }
             }
         }
+        // CC 2.1.341: the new model can't run fast mode, so it is off now,
+        // not at the next result.
+        if ev.get("fastModeNowSupported") == Some(&Value::Bool(false)) {
+            self.fast_mode = false;
+        }
         if let Some(now_supported) = ev.get("fastModeNowSupported")
             && has_model
         {
@@ -419,6 +424,7 @@ impl ChatState {
             return cx.out;
         };
         self.fast_mode = enabled;
+        self.fast_awaiting_engine = true;
         if enabled {
             let model = model.or_else(|| self.model.as_str());
             let now = cx.env.now_ms();

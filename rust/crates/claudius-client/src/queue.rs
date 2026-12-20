@@ -135,7 +135,15 @@ impl ChatState {
                     row.insert(to.into(), v.clone());
                 }
             }
-            for flag in ["hasImages", "slash", "fromSuggestion", "fromGoal"] {
+            // `heldByStop` (CC 2.1.352): held by a Stop, sent after the
+            // user's next turn.
+            for flag in [
+                "hasImages",
+                "slash",
+                "fromSuggestion",
+                "fromGoal",
+                "heldByStop",
+            ] {
                 if truthy(prop(Some(q), flag)) {
                     row.insert(flag.into(), Value::Bool(true));
                 }
@@ -240,9 +248,8 @@ impl ChatState {
         env: &mut dyn ClientEnv,
     ) -> Vec<Effect> {
         let mut cx = Cx::new(env);
-        let trimmed = js_trim(text);
         let images = images.filter(|i| !i.is_empty());
-        if trimmed.is_empty() && images.is_none() {
+        if js_trim(text).is_empty() && images.is_none() {
             cx.out
                 .push(resolved(Action::Enqueue, json!({ "ok": true })));
             return cx.out;
@@ -254,8 +261,11 @@ impl ChatState {
             ));
             return cx.out;
         };
+        // CC 2.1.347: a staged message keeps its first line's indent, as a
+        // direct send does.
+        let outgoing = crate::shared::outgoing_prompt_text(text);
         let mut body = Map::new();
-        body.insert("text".into(), json!(trimmed));
+        body.insert("text".into(), json!(outgoing));
         if let Some(imgs) = images {
             let imgs = serde_json::to_value(imgs).expect("images serialize");
             body.insert("images".into(), imgs);

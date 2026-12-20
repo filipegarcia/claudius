@@ -101,8 +101,12 @@ payload!(
 );
 
 payload!(
-    /// `CwdChangedEvent`: the agent's effective working directory.
-    CwdChangedEvent { cwd: "cwd" }
+    /// `CwdChangedEvent`: the agent's effective working directory, and
+    /// what moved it (`source`; `"cd"` is Claude's own `cd`, CC 2.1.337).
+    CwdChangedEvent {
+        cwd: "cwd",
+        source: "source",
+    }
 );
 
 payload!(
@@ -137,8 +141,12 @@ payload!(
 );
 
 payload!(
-    /// `TipsEvent`: the spinner-tip catalog.
-    TipsEvent { tips: "tips" }
+    /// `TipsEvent`: the spinner-tip catalog, and the `spinnerVerbs`
+    /// setting (CC 2.1.332).
+    TipsEvent {
+        tips: "tips",
+        spinner_verbs: "spinnerVerbs",
+    }
 );
 
 payload!(
@@ -508,7 +516,13 @@ mod tests {
         };
         assert_eq!(q.get("queue"), Some(&json!([])));
         let e: ServerEvent = serde_json::from_str(r#"{"type":"tips"}"#).unwrap();
-        assert_eq!(e, ServerEvent::Tips(TipsEvent { tips: None }));
+        assert_eq!(
+            e,
+            ServerEvent::Tips(TipsEvent {
+                tips: None,
+                spinner_verbs: None
+            })
+        );
         assert_eq!(ServerEvent::parse("{").unwrap_err().name, "SyntaxError");
     }
 

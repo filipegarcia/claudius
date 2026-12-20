@@ -433,6 +433,47 @@ pub(crate) struct FastUsage {
     pub output_tokens: f64,
     pub cache_read_input_tokens: f64,
     pub cache_creation_input_tokens: f64,
+    /// `cache_creation`'s TTL buckets (CC 2.1.347); `None` for `null` or
+    /// missing.
+    pub cache_creation: Option<FastCacheCreation>,
+}
+
+/// `usage.cache_creation`: the tokens each TTL bucket wrote (`null` or
+/// missing as 0).
+#[derive(Default)]
+pub(crate) struct FastCacheCreation {
+    pub ephemeral_5m: f64,
+    pub ephemeral_1h: f64,
+}
+
+impl<'de> Deserialize<'de> for FastCacheCreation {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = FastCacheCreation;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a cache_creation object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut out = FastCacheCreation::default();
+                while let Some(k) = map.next_key::<StrKey<'de>>()? {
+                    match k.as_str() {
+                        "ephemeral_5m_input_tokens" => {
+                            out.ephemeral_5m = map.next_value::<OptF64>()?.0.unwrap_or(0.0);
+                        }
+                        "ephemeral_1h_input_tokens" => {
+                            out.ephemeral_1h = map.next_value::<OptF64>()?.0.unwrap_or(0.0);
+                        }
+                        _ => {
+                            map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(out)
+            }
+        }
+        d.deserialize_map(V)
+    }
 }
 
 pub(crate) enum FastAssistantContent {
@@ -502,6 +543,9 @@ impl<'de> Deserialize<'de> for FastUsage {
                         "cache_creation_input_tokens" => {
                             out.cache_creation_input_tokens =
                                 map.next_value::<OptF64>()?.0.unwrap_or(0.0);
+                        }
+                        "cache_creation" => {
+                            out.cache_creation = map.next_value::<OptObj<FastCacheCreation>>()?.0;
                         }
                         _ => {
                             map.next_value::<IgnoredAny>()?;

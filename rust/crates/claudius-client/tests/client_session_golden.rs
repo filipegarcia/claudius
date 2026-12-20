@@ -47,7 +47,7 @@
 //! (the backoff) and run past the hook's 30 s poll (the harness's fake
 //! clock fires it, as the recorder's did).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 use claudius_client::FixedEnv;
 use claudius_client::effect::{Action, Effect, FetchOutcome, ReadyState, StreamId, TimerId};
@@ -117,6 +117,9 @@ struct Harness<'f> {
     at: String,
     /// The streams the machine opened, by the recorder's index.
     sources: Vec<StreamId>,
+    /// The scenario's [`PREDATES`] entries, and those that differed.
+    predates: Vec<&'static str>,
+    predated: BTreeSet<&'static str>,
 }
 
 impl<'f> Harness<'f> {
@@ -254,17 +257,75 @@ impl<'f> Harness<'f> {
 /// here until it is ported.
 const DRIFT: &[(&str, usize, &str)] = &[];
 
+/// Where the recording predates a `use-session.ts` change of main's
+/// 2026-12-20 merge that the port has followed (R14z1): `(scenario, what,
+/// why)`, `what` a snapshot key or `"fetches"`. That scenario's replay
+/// leaves `what` out, and it must differ in at least one of its steps (else
+/// unlist it). The re-record (the last R14z1 subtask) empties this list;
+/// until then each subtask checks its change against a scratch re-record.
+const PREDATES: &[(&str, &str, &str)] = &[
+    (
+        "result without an assistant message, and fast mode",
+        "fastMode",
+        "CC 2.1.341 effectiveFastMode (R14z1b)",
+    ),
+    (
+        "fast mode first seen after the replay",
+        "fastMode",
+        "CC 2.1.341 effectiveFastMode (R14z1b)",
+    ),
+    (
+        "status-dismiss notices",
+        "fastMode",
+        "CC 2.1.341 effectiveFastMode (R14z1b)",
+    ),
+    (
+        "system-init",
+        "fastMode",
+        "CC 2.1.341 effectiveFastMode (R14z1b)",
+    ),
+    (
+        "queue-enqueue",
+        "fetches",
+        "CC 2.1.347 enqueue keeps the first line's indent (R14z1b)",
+    ),
+];
+/// The keys `useSession` returns since main's 2026-12-20 merge (R14z1a),
+/// which `client_session_golden.json`, `client_acceptance_golden.json` predate: the replay leaves them
+/// out while the recording has none of them. Unlist them with the re-record
+/// that brings them (the last R14z1 subtask);
+/// [`the_unrecorded_keys_are_not_in_the_fixture`] fails until then.
+const UNRECORDED: &[&str] = &[
+    "observedPromptCacheTtl",
+    "promptCacheTouchedAt",
+    "pendingBlockingPermission",
+    "pendingBlockingPermissionCount",
+    "pendingNonBlockingPermission",
+    "spinnerVerbs",
+    "cwdMarkers",
+];
+
 /// The recorder's page URL when a scenario names none, and its
 /// `performance.timeOrigin` (`NOW - 5000`).
 const DEFAULT_URL: &str = "http://localhost:3000/?session=sess-1";
 
-fn diff_keys(got: &Value, want: &Value, drift: &[&str]) -> Vec<String> {
+fn diff_keys(
+    got: &Value,
+    want: &Value,
+    drift: &[&str],
+    predates: &[&'static str],
+    predated: &mut BTreeSet<&'static str>,
+) -> Vec<String> {
     let (g, w) = (got.as_object().unwrap(), want.as_object().unwrap());
     let mut out = Vec::new();
     for (k, wv) in w {
         let gv = g.get(k).cloned().unwrap_or(Value::Null);
         let same = canon(&gv) == canon(wv);
-        if drift.contains(&k.as_str()) {
+        if let Some(p) = predates.iter().find(|p| **p == k.as_str()) {
+            if !same {
+                predated.insert(p);
+            }
+        } else if drift.contains(&k.as_str()) {
             if same {
                 out.push(format!(
                     "  {k}: listed in DRIFT, but now matches (unlist it)"
@@ -278,7 +339,10 @@ fn diff_keys(got: &Value, want: &Value, drift: &[&str]) -> Vec<String> {
             ));
         }
     }
-    for k in g.keys().filter(|k| !w.contains_key(*k)) {
+    for k in g
+        .keys()
+        .filter(|k| !w.contains_key(*k) && !UNRECORDED.contains(&k.as_str()))
+    {
         out.push(format!("  {k}: not in the hook's state"));
     }
     out
@@ -330,7 +394,13 @@ impl Harness<'_> {
         for (k, v) in rec["state"].as_object().unwrap() {
             expected[k] = v.clone();
         }
-        let d = diff_keys(&self.state.snapshot(), expected, drift);
+        let d = diff_keys(
+            &self.state.snapshot(),
+            expected,
+            drift,
+            &self.predates,
+            &mut self.predated,
+        );
         if !d.is_empty() {
             failures.push(format!("{at}: state differs\n{}", d.join("\n")));
             // The logs of a step whose state is off would only repeat it.
@@ -356,6 +426,14 @@ impl Harness<'_> {
             ("logs", &log.logs, "logs"),
             ("streams", &log.streams, "streams"),
         ] {
+            if let Some(p) = self.predates.iter().find(|p| **p == key) {
+                let mut seen = Vec::new();
+                check_list(&at, what, got, list(rec, key), &mut seen);
+                if !seen.is_empty() {
+                    self.predated.insert(p);
+                }
+                continue;
+            }
             check_list(&at, what, got, list(rec, key), failures);
         }
         // U01n / U01j: the promise value of an action that has one.
@@ -457,6 +535,12 @@ fn replay(fx: &Value, min_scenarios: usize) {
             data: String::new(),
             at: format!("{name} / prelude"),
             sources: Vec::new(),
+            predates: PREDATES
+                .iter()
+                .filter(|(s, _, _)| *s == name)
+                .map(|(_, k, _)| *k)
+                .collect(),
+            predated: BTreeSet::new(),
         };
         let href = sc.get("url").and_then(Value::as_str).unwrap_or(DEFAULT_URL);
         let fx_mount = h.state.mount(
@@ -598,6 +682,11 @@ fn replay(fx: &Value, min_scenarios: usize) {
                 let want = expected.clone();
                 h.state = rebase(&h.state, &want, &drift);
             }
+        }
+        for k in h.predates.iter().filter(|k| !h.predated.contains(*k)) {
+            failures.push(format!(
+                "{name}: {k} is listed in PREDATES, but matches (unlist it)"
+            ));
         }
     }
     assert_eq!(drift_seen, DRIFT.len(), "a DRIFT entry names no step");
@@ -797,5 +886,52 @@ fn queue_action(h: &mut Harness<'_>, action: &str, args: &[Value]) -> Vec<Effect
             state.submit_feedback(&input, env)
         }
         other => unreachable!("{other}"),
+    }
+}
+
+/// [`UNRECORDED`] names keys the recording doesn't have: no scenario's
+/// prelude (the whole snapshot) holds one.
+#[test]
+fn the_unrecorded_keys_are_not_in_the_fixture() {
+    for name in [
+        "client_session_golden.json",
+        "client_acceptance_golden.json",
+    ] {
+        let fx = fixture(name);
+        for sc in fx["scenarios"].as_array().unwrap() {
+            let Some(state) = sc["prelude"].get("state").and_then(Value::as_object) else {
+                continue;
+            };
+            for k in UNRECORDED {
+                assert!(
+                    !state.contains_key(*k),
+                    "{name}: {} records {k}: unlist it from UNRECORDED",
+                    sc["name"]
+                );
+            }
+        }
+    }
+}
+
+/// Every [`PREDATES`] entry names a scenario of one of the two fixtures.
+#[test]
+fn every_predates_entry_names_a_scenario() {
+    let names: Vec<Value> = [
+        "client_session_golden.json",
+        "client_acceptance_golden.json",
+    ]
+    .iter()
+    .flat_map(|f| {
+        let fx = fixture(f);
+        fx["scenarios"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].clone())
+            .collect::<Vec<_>>()
+    })
+    .collect();
+    for (scenario, what, _) in PREDATES {
+        assert!(names.contains(&json!(scenario)), "{scenario} ({what})");
     }
 }

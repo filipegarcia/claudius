@@ -750,7 +750,7 @@ impl StatusLineView {
         self.target.read(&mut |s: &ChatState| {
             i.current_model = s.model.as_str().map(str::to_owned);
             i.ultracode = s.ultracode;
-            i.fast_mode = s.fast_mode;
+            i.fast_mode = s.effective_fast_mode();
             i.fast_mode_active = s.fast_mode_state.as_str() == Some("on");
         });
         i

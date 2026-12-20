@@ -53,6 +53,9 @@ use crate::labels::{
     is_rate_limit_hit_text, label, rate_limit_hit_from_blocks, rewrite_model_unavailable_blocks,
 };
 use crate::messages::{AssistantSplit, upsert_assistant_split, upsert_assistant_split_at};
+use crate::prompt_cache::{
+    fast_touch_at, fast_ttl, prompt_cache_touch_at, prompt_cache_ttl_from_usage,
+};
 use crate::shared::{TokenBreakdown, cost_from_tokens};
 use crate::state::{AfterRefresh, ChatState};
 use crate::task_status::set_task_model_for_tool_use;
@@ -351,6 +354,17 @@ impl ChatState {
             }
             return Ok(());
         }
+        // CC 2.1.347, main thread only (after the subagent return): the
+        // bucket this call's cache write used, and when it last touched the
+        // cache (its stream start, else this envelope's `at`).
+        let usage = prop(beta, "usage");
+        if let Some(ttl) = prompt_cache_ttl_from_usage(usage)? {
+            self.observed_prompt_cache_ttl = Some(ttl);
+        }
+        let start = self.prompt_cache_stream_start.get(&message_id).copied();
+        if let Some(t) = prompt_cache_touch_at(prop(beta, "model"), usage, start, at)? {
+            self.touch_prompt_cache(t);
+        }
         let error = as_str(prop(Some(msg), "error"));
         let rate_limit_hit =
             (error == Some("rate_limit") || is_rate_limit_hit_text(&blocks)).then(|| {
@@ -512,6 +526,16 @@ impl ChatState {
             // The TS also seeds an empty scratch here; an empty one reads
             // as none, and the first block event creates it.
             self.scope_message_id.insert(scope_key, id.to_owned());
+            // CC 2.1.347: the cache is refreshed when the request is served,
+            // so the chip counts from the main-thread stream's start
+            // (`parent_tool_use_id ?? null` is `null`).
+            if matches!(
+                prop(Some(msg), "parent_tool_use_id"),
+                None | Some(Value::Null)
+            ) && let Some(at) = at
+            {
+                self.prompt_cache_stream_start.insert(id.to_owned(), at);
+            }
             return Ok(());
         }
         // Partials anchor on the scope's open message, else on the
@@ -716,6 +740,8 @@ impl ChatState {
             let cooldown = Value::String("cooldown".into());
             let reason = prop(r, "fast_mode_disabled_reason");
             self.fast_mode_state = state.clone();
+            // CC 2.1.341: the engine has spoken since the last toggle.
+            self.fast_awaiting_engine = false;
             self.fast_mode_disabled_reason = if strict_eq(Some(state), Some(&on)) {
                 Value::Null
             } else {
@@ -807,6 +833,13 @@ impl ChatState {
         Ok(())
     }
 
+    /// `setPromptCacheTouchedAt((prev) => prev !== null && prev >= t ? prev : t)`.
+    fn touch_prompt_cache(&mut self, t: f64) {
+        if !self.prompt_cache_touched_at.is_some_and(|prev| prev >= t) {
+            self.prompt_cache_touched_at = Some(t);
+        }
+    }
+
     // -------------------------------------------------- prompt_suggestion
 
     fn on_prompt_suggestion(&mut self, msg: &Value) {
@@ -839,7 +872,7 @@ impl ChatState {
             .id
             .filter(|id| !id.is_empty())
             .unwrap_or_else(|| sdk_uuid.clone());
-        if let Some(u) = msg.message.usage
+        if let Some(u) = &msg.message.usage
             && !self.counted_usage.contains(&message_id)
         {
             Arc::make_mut(&mut self.counted_usage).insert(message_id.clone());
@@ -923,6 +956,21 @@ impl ChatState {
                 set_task_model_for_tool_use(&mut self.tasks, p, model);
             }
             return Ok(());
+        }
+        if let Some(u) = &msg.message.usage {
+            let buckets = u
+                .cache_creation
+                .as_ref()
+                .map(|b| (b.ephemeral_5m, b.ephemeral_1h));
+            if let Some(ttl) = fast_ttl(buckets) {
+                self.observed_prompt_cache_ttl = Some(ttl);
+            }
+            let start = self.prompt_cache_stream_start.get(&message_id).copied();
+            let counts = [u.cache_read_input_tokens, u.cache_creation_input_tokens];
+            let model = msg.message.model.as_deref();
+            if let Some(t) = fast_touch_at(model, counts, buckets, start, at) {
+                self.touch_prompt_cache(t);
+            }
         }
         let error = msg.error.as_deref();
         let rate_limit_hit =
@@ -1016,6 +1064,11 @@ impl ChatState {
                 let next = effort_request_started(&self.effort_wait);
                 self.effort_change_waits = next.waits;
                 self.effort_wait = next;
+            }
+            if parent.is_none()
+                && let Some(at) = at
+            {
+                self.prompt_cache_stream_start.insert(id.clone(), at);
             }
             self.scope_message_id.insert(scope_key, id);
             return;
