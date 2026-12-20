@@ -301,7 +301,7 @@ async fn create(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
         && let Some((wt, source)) = trusted_cwd::fork_worktree_cwd(r)
     {
         cwd = Some(wt);
-        origin = all.iter().find(|w| w.root_path == source).cloned();
+        origin = source.and_then(|s| all.iter().find(|w| w.root_path == s).cloned());
     }
     if cwd.is_none()
         && let Some(r) = &resume

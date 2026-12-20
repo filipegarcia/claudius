@@ -143,7 +143,10 @@ async fn an_unreadable_index_refuses_the_fork_and_is_left_alone() {
     let root = PathBuf::from(fork_worktrees::fork_worktrees_root());
     assert!(!root.join("fork-bbbb1111").exists());
     let found = fork_worktrees::fork_worktree_cwd("aaaa0000-first").unwrap();
-    assert_eq!(found, Some((first.path, repo.to_str().unwrap().to_owned())));
+    assert_eq!(
+        found,
+        Some((first.path, Some(repo.to_str().unwrap().to_owned())))
+    );
 }
 
 #[tokio::test]
@@ -247,4 +250,109 @@ async fn a_missing_index_is_an_empty_one_and_writes_replace_it_whole() {
         .filter(|n| n.ends_with(".tmp"))
         .collect();
     assert_eq!(tmp, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn inherit_fork_worktree_copies_source_association_and_keeps_source() {
+    let _home = fresh_home().await;
+    let (_dir, repo) = make_repo();
+    let source = "abcdabcd-0000-0000-0000-000000000001";
+    let rewound = "abcdabcd-0000-0000-0000-000000000002";
+    let other = "12345678-0000-0000-0000-000000000003";
+    let wt = created(fork(&repo, source).await).path;
+    let repo_str = repo.to_str().unwrap().to_owned();
+
+    assert_eq!(fork_worktrees::fork_worktree_cwd(rewound), Ok(None));
+    assert_eq!(
+        fork_worktrees::inherit_fork_worktree(source, rewound),
+        Some(wt.clone())
+    );
+    assert_eq!(
+        fork_worktrees::fork_worktree_cwd(rewound),
+        Ok(Some((wt.clone(), Some(repo_str.clone()))))
+    );
+    // The source keeps its own record.
+    assert_eq!(
+        fork_worktrees::fork_worktree_cwd(source),
+        Ok(Some((wt.clone(), Some(repo_str.clone()))))
+    );
+
+    // An existing record on `fork_id` is not overwritten.
+    let other_wt = created(fork(&repo, other).await).path;
+    assert_eq!(fork_worktrees::inherit_fork_worktree(source, other), None);
+    assert_eq!(
+        fork_worktrees::fork_worktree_cwd(other),
+        Ok(Some((other_wt, Some(repo_str))))
+    );
+}
+
+#[tokio::test]
+async fn inherit_fork_worktree_noops_for_missing_source_and_unreadable_index() {
+    let _home = fresh_home().await;
+    let index = fork_worktrees::index_file();
+
+    // Missing source with no index file: returns None and does not create one.
+    assert_eq!(
+        fork_worktrees::inherit_fork_worktree("no-such-source", "new-fork"),
+        None
+    );
+    assert!(!Path::new(&index).exists());
+    assert_eq!(fork_worktrees::fork_worktree_cwd("new-fork"), Ok(None));
+
+    // Unreadable index: returns None and leaves the file untouched.
+    let (_dir, repo) = make_repo();
+    created(fork(&repo, "aaaa0000-src").await);
+    let before = std::fs::read_to_string(&index).unwrap();
+    chmod(&index, 0o200);
+    if !read_blocked(&index) {
+        return chmod(&index, 0o644);
+    }
+    let inherited = fork_worktrees::inherit_fork_worktree("aaaa0000-src", "bbbb1111-dst");
+    chmod(&index, 0o644);
+    assert_eq!(inherited, None);
+    assert_eq!(std::fs::read_to_string(&index).unwrap(), before);
+    assert_eq!(fork_worktrees::fork_worktree_cwd("bbbb1111-dst"), Ok(None));
+}
+
+#[tokio::test]
+async fn fork_worktree_cwd_handles_non_string_source_cwd() {
+    let _home = fresh_home().await;
+    let root = PathBuf::from(fork_worktrees::fork_worktrees_root());
+    std::fs::create_dir_all(&root).unwrap();
+    let wt_dir = root.join("existing-wt");
+    std::fs::create_dir_all(&wt_dir).unwrap();
+    let wt_str = wt_dir.to_str().unwrap();
+
+    let index = fork_worktrees::index_file();
+    let payload = serde_json::json!({
+        "version": 1,
+        "forks": {
+            "missing-src": { "cwd": wt_str, "branch": "b" },
+            "null-src": { "cwd": wt_str, "branch": "b", "sourceCwd": null },
+            "num-src": { "cwd": wt_str, "branch": "b", "sourceCwd": 42 },
+            "bool-src": { "cwd": wt_str, "branch": "b", "sourceCwd": true },
+            "obj-src": { "cwd": wt_str, "branch": "b", "sourceCwd": {} },
+            "arr-src": { "cwd": wt_str, "branch": "b", "sourceCwd": [] },
+            "bad-cwd": { "cwd": 123, "branch": "b", "sourceCwd": wt_str },
+            "missing-dir": { "cwd": root.join("nope").to_str().unwrap(), "branch": "b" }
+        }
+    });
+    std::fs::write(&index, payload.to_string()).unwrap();
+
+    for id in [
+        "missing-src",
+        "null-src",
+        "num-src",
+        "bool-src",
+        "obj-src",
+        "arr-src",
+    ] {
+        assert_eq!(
+            fork_worktrees::fork_worktree_cwd(id),
+            Ok(Some((wt_str.to_owned(), None))),
+            "{id}"
+        );
+    }
+    assert_eq!(fork_worktrees::fork_worktree_cwd("bad-cwd"), Ok(None));
+    assert_eq!(fork_worktrees::fork_worktree_cwd("missing-dir"), Ok(None));
 }

@@ -30,7 +30,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use claudius_agent::js;
-use claudius_core::fork_worktrees::{ForkWorktree, create_fork_worktree};
+use claudius_core::fork_worktrees::{ForkWorktree, create_fork_worktree, inherit_fork_worktree};
 use claudius_core::session_fork::fork_js;
 use claudius_core::{js_string, trusted_cwd, worktrees};
 use serde_json::{Map, Value, json};
@@ -106,16 +106,22 @@ async fn fork(body: Bytes) -> Response {
     };
     let mut worktree = Value::Null;
     let mut worktree_error = None;
-    if js_truthy(field("worktree"))
-        && let Some(Value::String(cwd)) = field("cwd")
-        && let Some(source) = trusted_cwd::resolve_trusted_cwd(Some(cwd))
-    {
-        // `.catch(() => null)`: a throw is no worktree and no reason.
-        match create_fork_worktree(&source, &id).await {
-            Ok(ForkWorktree::Created(info)) => worktree = info.to_json(),
-            Ok(ForkWorktree::Failed(reason)) => worktree_error = reason,
-            Err(_) => {}
+    if js_truthy(field("worktree")) {
+        if let Some(Value::String(cwd)) = field("cwd")
+            && let Some(source) = trusted_cwd::resolve_trusted_cwd(Some(cwd))
+        {
+            // `.catch(() => null)`: a throw is no worktree and no reason.
+            match create_fork_worktree(&source, &id).await {
+                Ok(ForkWorktree::Created(info)) => worktree = info.to_json(),
+                Ok(ForkWorktree::Failed(reason)) => worktree_error = reason,
+                Err(_) => {}
+            }
         }
+    } else if let Some(source_id) = session_id.as_str() {
+        // CC 2.1.341 parity — a rewind (or any fork without its own worktree)
+        // of a session that runs in a `/fork` worktree stays in that worktree,
+        // instead of resuming on the main checkout its transcript starts in.
+        inherit_fork_worktree(source_id, &id);
     }
     let mut out = Map::new();
     out.insert("sessionId".into(), Value::String(id));

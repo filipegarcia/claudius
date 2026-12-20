@@ -514,24 +514,68 @@ pub fn index_read_failure_reason(e: &FsError) -> String {
     }
 }
 
+/// `inheritForkWorktree(sourceId, forkId)` (CC 2.1.341): a rewind (or any
+/// fork without its own worktree) copies the source's fork-worktree
+/// association into the index so it resumes in the same worktree instead of
+/// the main checkout its transcript starts in. Best-effort: a read or write
+/// failure logs a warning and returns `None`, leaving the fork on the
+/// transcript's cwd. Returns the inherited worktree `cwd` when one was
+/// copied, or `None`.
+pub fn inherit_fork_worktree(source_id: &str, fork_id: &str) -> Option<String> {
+    let copied = (|| -> Result<Option<String>, FsError> {
+        let mut forks = read_index()?;
+        let Value::Object(m) = &mut forks else {
+            return Ok(None);
+        };
+        let Some(assoc) = m.get(source_id).filter(|v| js::truthy(v)).cloned() else {
+            return Ok(None);
+        };
+        if m.get(fork_id).is_some_and(js::truthy) {
+            return Ok(None);
+        }
+        let cwd = assoc.get("cwd").and_then(Value::as_str).map(str::to_owned);
+        let copy = match assoc {
+            Value::Object(obj) => Value::Object(obj),
+            _ => Value::Object(Map::new()),
+        };
+        m.insert(fork_id.to_owned(), copy);
+        write_index(&forks)?;
+        Ok(cwd)
+    })();
+    match copied {
+        Ok(cwd) => cwd,
+        Err(e) => {
+            tracing::warn!(
+                target: log::API,
+                "[fork-worktrees] couldn't carry {source_id}'s worktree over to {fork_id}: {}",
+                e.message
+            );
+            None
+        }
+    }
+}
+
 /// `forkWorktreeCwd(sessionId)` → `(cwd, sourceCwd)` when the fork's
-/// worktree still exists (`fs.stat`: a folder). `Err` is [`read_index`]'s,
-/// which every caller takes for no worktree (`.catch(() => null)`).
-pub fn fork_worktree_cwd(session_id: &str) -> Result<Option<(String, String)>, FsError> {
+/// worktree still exists (`fs.stat`: a folder). `sourceCwd` is `None` when
+/// absent or not a string (the TS still uses `cwd` and matches no
+/// workspace). `Err` is [`read_index`]'s, which every caller takes for no
+/// worktree (`.catch(() => null)`).
+pub fn fork_worktree_cwd(session_id: &str) -> Result<Option<(String, Option<String>)>, FsError> {
     let forks = read_index()?;
     let Some(assoc) = forks.as_object().and_then(|m| m.get(session_id)) else {
         return Ok(None);
     };
-    let (Some(cwd), Some(source)) = (
-        assoc.get("cwd").and_then(Value::as_str),
-        assoc.get("sourceCwd").and_then(Value::as_str),
-    ) else {
+    let Some(cwd) = assoc.get("cwd").and_then(Value::as_str) else {
         return Ok(None);
     };
     if !std::fs::metadata(cwd).is_ok_and(|m| m.is_dir()) {
         return Ok(None);
     }
-    Ok(Some((cwd.to_owned(), source.to_owned())))
+    let source = assoc
+        .get("sourceCwd")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    Ok(Some((cwd.to_owned(), source)))
 }
 
 #[cfg(test)]

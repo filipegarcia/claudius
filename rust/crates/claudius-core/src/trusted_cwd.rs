@@ -30,10 +30,11 @@ fn list_customization_ids() -> Vec<String> {
 }
 
 /// `forkWorktreeCwd(sessionId).catch(() => null)` → `(cwd, sourceCwd)` when
-/// the fork's worktree still exists; an index that can't be read is none
+/// the fork's worktree still exists (`sourceCwd` is `None` when not a
+/// string); an index that can't be read is none
 /// ([`fork_worktrees::fork_worktree_cwd`], which also moves a corrupt index
 /// aside, as the TS read does).
-pub fn fork_worktree_cwd(session_id: &str) -> Option<(String, String)> {
+pub fn fork_worktree_cwd(session_id: &str) -> Option<(String, Option<String>)> {
     fork_worktrees::fork_worktree_cwd(session_id).ok().flatten()
 }
 
