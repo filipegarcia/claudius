@@ -38,7 +38,9 @@ pub struct WorkspaceRoot {
     /// `primary` or `extra:<n>`.
     pub id: String,
     pub abs_path: String,
-    /// `primary`, `workspace` (the workspace's defaults) or `settings`.
+    /// `primary`, `workspace` (the workspace's defaults), `settings`
+    /// (`.claude/settings.json`), or `local-settings`
+    /// (`.claude/settings.local.json`).
     pub source: String,
 }
 

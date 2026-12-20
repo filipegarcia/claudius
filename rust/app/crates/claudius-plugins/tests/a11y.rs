@@ -1092,3 +1092,73 @@ fn marketplace_remove_confirm_escape_cancels() {
     assert!(!ui.drawn("plugins-confirm"));
     assert!(ui.data.calls().is_empty());
 }
+
+// CC 2.1.336 (R14z12a): single-choice default-matching enum options are not
+// offered unless the plugin has command hooks; a plugin with no offerable
+// options renders no Options section.
+#[test]
+fn single_choice_default_enum_is_omitted_from_a11y_tree_unless_command_hooks() {
+    let region = json!({
+        "name": "region",
+        "type": "enum",
+        "title": "Region",
+        "default": "us-east-1",
+        "options": ["us-east-1"],
+    });
+    let tier = json!({
+        "name": "tier",
+        "type": "enum",
+        "title": "Tier",
+        "default": "free",
+        "options": ["free", "pro"],
+    });
+    let data = FixturePluginsData::empty();
+    data.set_sessions(Some(vec![SessionRow {
+        id: Some(DEMO_SESSION.into()),
+        cwd: Some(DEMO_CWD.into()),
+    }]));
+    data.set_installed(vec![
+        InstalledPlugin {
+            version: Some("2.0.0".into()),
+            user_config: vec![region.clone(), tier],
+            ..installed("deploybot", "acme")
+        },
+        InstalledPlugin {
+            version: Some("1.1.0".into()),
+            user_config: vec![region.clone()],
+            has_command_hooks: true,
+            ..installed("hookbot", "acme")
+        },
+        InstalledPlugin {
+            version: Some("0.3.0".into()),
+            user_config: vec![region],
+            ..installed("regionbot", "acme")
+        },
+    ]);
+    let mut app = app();
+    let mut ui = open(&mut app, data);
+
+    ui.click("plugin-row-head-deploybot@acme");
+    assert!(ui.drawn("plugin-options-deploybot@acme"));
+    assert!(ui.drawn(&option_selector("deploybot@acme", "tier")));
+    assert!(!ui.drawn(&option_selector("deploybot@acme", "region")));
+    assert!(
+        ui.cx
+            .update(|window, _| probe::find(window, &option_selector("deploybot@acme", "region")))
+            .is_none()
+    );
+
+    ui.click("plugin-row-head-hookbot@acme");
+    assert!(ui.drawn("plugin-options-hookbot@acme"));
+    assert!(ui.drawn(&option_selector("hookbot@acme", "region")));
+
+    ui.click("plugin-row-head-regionbot@acme");
+    assert!(ui.drawn("plugin-details-regionbot@acme"));
+    assert!(!ui.drawn("plugin-options-regionbot@acme"));
+    assert!(!ui.drawn(&option_selector("regionbot@acme", "region")));
+    assert!(
+        ui.cx
+            .update(|window, _| probe::find(window, &option_selector("regionbot@acme", "region")))
+            .is_none()
+    );
+}

@@ -1291,3 +1291,45 @@ fn highlight_line_past_eof_hides_band_and_picking_another_file_clears_it() {
     s.open_file("README.md");
     assert_eq!(s.cx.read(|cx| s.view.read(cx).highlight_band()), None);
 }
+
+#[test]
+fn local_settings_root_renders_badge_and_browses_files() {
+    let mut app = app();
+    let data = demo()
+        .with_root("extra:0", "/Users/me/team-shared-notes", "local-settings")
+        .with_file(
+            "extra:0",
+            "shared-notes.md",
+            "# notes kept outside the repo\n",
+        );
+    let mut s = open(&mut app, data);
+
+    assert!(s.drawn("files-extra-roots"));
+    assert!(s.drawn("files-group-primary"));
+    assert!(!s.drawn("files-root-source-primary"));
+    assert!(s.drawn("files-group-extra:0"));
+    let badge_bounds = s.bounds("files-root-source-extra:0");
+    assert!(badge_bounds.size.width > px(0.));
+    assert!(badge_bounds.size.height > px(0.));
+    // Starts collapsed until expanded.
+    assert!(!s.drawn("files-row-shared-notes.md"));
+
+    // Expanding the local-settings root lists its files and allows opening them.
+    s.click("files-group-extra:0");
+    assert!(s.drawn("files-row-shared-notes.md"));
+    s.click("files-row-shared-notes.md");
+
+    let open_file = s.page(|p| p.open.clone()).expect("file opened");
+    assert_eq!(open_file.root, "extra:0");
+    assert_eq!(open_file.rel_path, "shared-notes.md");
+    assert_eq!(
+        s.editor_text().as_deref(),
+        Some("# notes kept outside the repo\n")
+    );
+    assert!(
+        s.events().contains(&FilesEvent::ReplaceUrl(
+            "/w1/files?path=shared-notes.md&root=extra%3A0".into()
+        )),
+        "opening a file in local-settings root updates URL with root=extra:0"
+    );
+}

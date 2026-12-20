@@ -32,6 +32,35 @@ fn the_extra_roots_badge_counts_them_page_tsx_336() {
 }
 
 #[test]
+fn the_source_badge_maps_local_settings_and_other_root_sources_page_tsx_457() {
+    assert_eq!(rules::source_badge("primary"), None);
+    assert_eq!(rules::source_badge("workspace"), Some("defaults"));
+    assert_eq!(rules::source_badge("settings"), Some("settings.json"));
+    assert_eq!(
+        rules::source_badge("local-settings"),
+        Some("settings.local.json")
+    );
+    assert_eq!(rules::source_badge("unknown"), None);
+    assert_eq!(
+        rules::root_label("local-settings", "/tmp/extra/team-shared-notes"),
+        "team-shared-notes"
+    );
+
+    let roots = data::parse_roots(
+        200,
+        r#"{"roots":[{"id":"primary","absPath":"/p","source":"primary"},{"id":"extra:0","absPath":"/tmp/team-shared-notes","source":"local-settings"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(roots.len(), 2);
+    assert_eq!(roots[1].id, "extra:0");
+    assert_eq!(roots[1].source, "local-settings");
+    assert_eq!(
+        rules::source_badge(&roots[1].source),
+        Some("settings.local.json")
+    );
+}
+
+#[test]
 fn a_truncated_search_says_how_many_it_shows_file_tree_tsx_276() {
     assert_eq!(
         rules::search_truncated_text(200),

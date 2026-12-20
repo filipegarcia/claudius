@@ -120,6 +120,9 @@ pub struct InstalledPlugin {
     pub display_name: Option<String>,
     /// The `userConfig` option schema (G3), for the options form.
     pub user_config: Vec<Value>,
+    /// CC 2.1.336 — true when the plugin ships at least one `type: "command"`
+    /// hook (read server-side on `GET /api/plugins`).
+    pub has_command_hooks: bool,
 }
 
 /// `AvailablePlugin` (lib/server/plugins.ts:60): one catalog entry.
@@ -236,6 +239,7 @@ impl InstalledPlugin {
             description: s(v, "description"),
             display_name: s(v, "displayName"),
             user_config: arr(v, "userConfig"),
+            has_command_hooks: v.get("hasCommandHooks") == Some(&Value::Bool(true)),
         }
     }
 

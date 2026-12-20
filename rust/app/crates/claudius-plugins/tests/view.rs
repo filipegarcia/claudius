@@ -2229,3 +2229,102 @@ fn a_row_that_leaves_the_list_drops_its_open_state_and_surviving_rows_stay_open(
     assert!(!ui.drawn(&option_selector(OPTBOT, "label")));
     assert!(ui.drawn(&format!("plugin-details-{stay}")));
 }
+
+// CC 2.1.336 (R14z12a): single-choice enum whose choice is already its default
+// is hidden unless the plugin has command hooks or a non-default value is saved.
+#[test]
+fn single_choice_default_enum_is_hidden_unless_command_hooks_or_non_default_saved() {
+    let region = json!({
+        "name": "region",
+        "type": "enum",
+        "title": "Region",
+        "description": "Where the deploy bot runs. Only one region is available today.",
+        "default": "us-east-1",
+        "options": ["us-east-1"],
+    });
+    let tier = json!({
+        "name": "tier",
+        "type": "enum",
+        "title": "Tier",
+        "description": "Which plan the bot bills against.",
+        "default": "free",
+        "options": ["free", "pro"],
+    });
+    let data = FixturePluginsData::empty();
+    data.set_sessions(Some(vec![SessionRow {
+        id: Some(DEMO_SESSION.into()),
+        cwd: Some(DEMO_CWD.into()),
+    }]));
+    data.set_installed(vec![
+        InstalledPlugin {
+            version: Some("2.0.0".into()),
+            description: Some("Deploys the current branch. One region today, more later.".into()),
+            user_config: vec![region.clone(), tier],
+            ..installed("deploybot", "acme")
+        },
+        InstalledPlugin {
+            version: Some("1.1.0".into()),
+            description: Some(
+                "Same options, but its command hooks read them from settings.".into(),
+            ),
+            user_config: vec![region.clone()],
+            has_command_hooks: true,
+            ..installed("hookbot", "acme")
+        },
+        InstalledPlugin {
+            version: Some("0.3.0".into()),
+            description: Some("Only option is the single region, already the default.".into()),
+            user_config: vec![region.clone()],
+            ..installed("regionbot", "acme")
+        },
+        InstalledPlugin {
+            version: Some("0.4.0".into()),
+            description: Some("Has a stale non-default value saved in User scope.".into()),
+            user_config: vec![region],
+            ..installed("stalebot", "acme")
+        },
+    ]);
+    data.edit_scope(Scope::User, |s| {
+        for id in [
+            "deploybot@acme",
+            "hookbot@acme",
+            "regionbot@acme",
+            "stalebot@acme",
+        ] {
+            s.enabled_plugins.insert(id.into(), Value::Bool(true));
+        }
+        s.plugin_configs = json!({
+            "stalebot@acme": {"options": {"region": "eu-west-1"}},
+        });
+    });
+
+    let mut app = app();
+    let mut ui = open(&mut app, data);
+
+    ui.click("plugin-row-head-deploybot@acme");
+    assert!(ui.drawn("plugin-options-deploybot@acme"));
+    assert!(ui.drawn(&option_selector("deploybot@acme", "tier")));
+    assert!(!ui.drawn(&option_selector("deploybot@acme", "region")));
+
+    // Command hooks keep the single-choice default option.
+    ui.click("plugin-row-head-hookbot@acme");
+    assert!(ui.drawn("plugin-options-hookbot@acme"));
+    assert!(ui.drawn(&option_selector("hookbot@acme", "region")));
+
+    // Only option is a no-op select: details show, Options section does not.
+    ui.click("plugin-row-head-regionbot@acme");
+    assert!(ui.drawn("plugin-details-regionbot@acme"));
+    assert!(!ui.drawn("plugin-options-regionbot@acme"));
+    assert!(!ui.drawn(&option_selector("regionbot@acme", "region")));
+
+    // Saved non-default value in User scope keeps the option so it can be reset;
+    // switching to Project scope (unset) hides the Options section.
+    ui.click("plugin-row-head-stalebot@acme");
+    assert!(ui.drawn("plugin-options-stalebot@acme"));
+    assert!(ui.drawn(&option_selector("stalebot@acme", "region")));
+
+    ui.click("plugin-scope-tab-project");
+    assert!(ui.drawn("plugin-details-stalebot@acme"));
+    assert!(!ui.drawn("plugin-options-stalebot@acme"));
+    assert!(!ui.drawn(&option_selector("stalebot@acme", "region")));
+}

@@ -113,6 +113,7 @@ pub enum Toggle {
     Sandbox,
     SandboxNoFs,
     SandboxLogins,
+    SandboxNewRepos,
     SandboxStrict,
     OneM,
     Ephemeral,
@@ -206,6 +207,7 @@ pub struct FormModel {
     pub sandbox: bool,
     pub sandbox_no_fs: bool,
     pub sandbox_logins: bool,
+    pub sandbox_new_repos: bool,
     pub sandbox_domains: String,
     pub sandbox_strict: bool,
     pub one_m: bool,
@@ -329,6 +331,8 @@ impl FormModel {
             sandbox_no_fs: d.and_then(|d| d.get("sandboxFilesystemDisabled"))
                 == Some(&Value::Bool(true)),
             sandbox_logins: d.and_then(|d| d.get("sandboxAllowSavedLogins"))
+                == Some(&Value::Bool(true)),
+            sandbox_new_repos: d.and_then(|d| d.get("sandboxAllowNewRepositories"))
                 == Some(&Value::Bool(true)),
             sandbox_domains: lines_field(d, "sandboxNetworkAllowedDomains"),
             sandbox_strict: d.and_then(|d| d.get("sandboxNetworkStrictAllowlist"))
@@ -464,6 +468,7 @@ impl FormModel {
                 if !on {
                     self.sandbox_no_fs = false;
                     self.sandbox_logins = false;
+                    self.sandbox_new_repos = false;
                     self.sandbox_strict = false;
                 }
             }
@@ -473,6 +478,7 @@ impl FormModel {
                     self.sandbox_logins = on;
                 }
             }
+            Toggle::SandboxNewRepos => self.sandbox_new_repos = on,
             Toggle::SandboxStrict => self.sandbox_strict = on,
             Toggle::OneM => self.one_m = on,
             Toggle::Ephemeral => self.ephemeral = on,
@@ -487,6 +493,7 @@ impl FormModel {
             // Without filesystem isolation saved logins are readable anyway
             // (WorkspaceForm.tsx:678).
             Toggle::SandboxLogins => self.sandbox_logins && !self.sandbox_no_fs,
+            Toggle::SandboxNewRepos => self.sandbox_new_repos,
             Toggle::SandboxStrict => self.sandbox_strict,
             Toggle::OneM => self.one_m,
             Toggle::Ephemeral => self.ephemeral,
@@ -601,6 +608,12 @@ impl FormModel {
             "sandboxAllowSavedLogins",
             (self.sandbox && !self.sandbox_no_fs && self.sandbox_logins)
                 .then_some(Value::Bool(true)),
+        );
+        // SDK 0.3.346 — macOS: let sandboxed commands git clone / git init in cwd.
+        set(
+            &mut d,
+            "sandboxAllowNewRepositories",
+            (self.sandbox && self.sandbox_new_repos).then_some(Value::Bool(true)),
         );
         let domains = trimmed_lines(&self.sandbox_domains);
         set(

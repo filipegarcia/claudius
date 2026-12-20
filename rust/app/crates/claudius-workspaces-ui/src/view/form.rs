@@ -1697,6 +1697,13 @@ impl WorkspaceForm {
                     cx,
                 ))
                 .child(logins_row)
+                .child(check(
+                    "workspace-sandbox-new-repos",
+                    Toggle::SandboxNewRepos,
+                    "Let sandboxed commands create git repositories",
+                    "macOS: allows git clone / git init in the working directory. Existing repositories stay protected.",
+                    cx,
+                ))
                 .child(
                     div()
                         .mt(px(8.))
@@ -1732,7 +1739,7 @@ impl WorkspaceForm {
                 "ws-form-sandbox",
                 Toggle::Sandbox,
                 "Sandbox shell commands",
-                "Linux only (bubblewrap); no-op on macOS.",
+                "macOS (Seatbelt) and Linux (bubblewrap).",
                 cx,
             ))
             .children(sandbox_extra)

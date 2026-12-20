@@ -716,20 +716,30 @@ impl PluginsPage {
         );
     }
 
-    /// `installed?.userConfig && installed.userConfig.length > 0`
-    /// (page.tsx:886) for the row of this id.
-    fn has_options(&self, id: &str) -> bool {
-        !self.user_config(id).is_empty()
+    /// The row's installed plugin (as `merged` picks it: the last installed
+    /// entry of that id).
+    fn installed_plugin(&self, id: &str) -> Option<&InstalledPlugin> {
+        self.installed.iter().rev().find(|i| i.id() == id)
     }
 
-    /// The `userConfig` of the row's installed plugin (as `merged` picks
-    /// it: the last installed entry of that id).
-    fn user_config(&self, id: &str) -> &[Value] {
-        self.installed
-            .iter()
-            .rev()
-            .find(|i| i.id() == id)
-            .map_or(&[], |i| i.user_config.as_slice())
+    /// `offerableOptions(installed?.userConfig, installed?.hasCommandHooks, optionValues)`
+    /// (page.tsx:868, CC 2.1.336).
+    fn offered_options(&self, id: &str) -> Vec<ConfigOption> {
+        let Some(inst) = self.installed_plugin(id) else {
+            return Vec::new();
+        };
+        let values = self.option_values(id);
+        options::offerable_options(
+            options::parse_options(&inst.user_config),
+            inst.has_command_hooks,
+            Some(&values),
+        )
+    }
+
+    /// `offeredOptions.length > 0` (page.tsx:995, CC 2.1.336) for the row of
+    /// this id.
+    fn has_options(&self, id: &str) -> bool {
+        !self.offered_options(id).is_empty()
     }
 
     /// `readPluginOptions(active?.pluginConfigs, row.id)` (page.tsx:257).
@@ -744,8 +754,8 @@ impl PluginsPage {
         self.forms.get(id).filter(|_| self.has_options(id))
     }
 
-    /// The options form of a row (page.tsx:886-896): `None` for a closed
-    /// row or a plugin without `userConfig`.
+    /// The options form of a row (page.tsx:995-1005): `None` for a closed
+    /// row or a plugin without offerable `userConfig` options.
     pub fn options_form(&self, id: &str) -> Option<OptionsForm> {
         let form = self.form(id)?;
         let values = self.option_values(id);
@@ -753,7 +763,8 @@ impl PluginsPage {
             key: form.key,
             scope_tag: options::scope_tag(self.scope),
             error: form.error.clone(),
-            rows: options::parse_options(self.user_config(id))
+            rows: self
+                .offered_options(id)
                 .iter()
                 .map(|o| OptionRow {
                     name: o.name.clone(),
@@ -765,9 +776,10 @@ impl PluginsPage {
         })
     }
 
-    /// The option `name` of a row's plugin and what it draws.
+    /// The offered option `name` of a row's plugin and what it draws.
     fn option(&self, id: &str, name: &str) -> Option<(ConfigOption, Control)> {
-        let o = options::parse_options(self.user_config(id))
+        let o = self
+            .offered_options(id)
             .into_iter()
             .find(|o| o.name == name)?;
         let control = options::control(&o, &self.option_values(id));

@@ -604,6 +604,46 @@ fn a_root_s_group_and_a_search_result_are_named_buttons() {
     );
 }
 
+#[test]
+fn a_local_settings_root_group_is_named_with_its_settings_local_json_badge() {
+    let mut app = app();
+    let data = demo()
+        .with_root("extra:0", "/Users/me/team-shared-notes", "local-settings")
+        .with_file(
+            "extra:0",
+            "shared-notes.md",
+            "# notes kept outside the repo\n",
+        );
+    let mut ui = open(&mut app, data);
+    let extra = ui.find("files-group-extra:0");
+    assert_eq!(
+        says(&extra),
+        (
+            Some(Role::Button),
+            Some("team-shared-notes settings.local.json"),
+            Some("/Users/me/team-shared-notes")
+        )
+    );
+    assert!(live(&extra));
+    ui.click("files-group-extra:0");
+    let row = ui
+        .with_role(Role::TreeItem)
+        .into_iter()
+        .find(|s| {
+            s.path
+                .last()
+                .is_some_and(|id| id.ends_with("-shared-notes.md"))
+        })
+        .expect("shared-notes.md tree item drawn");
+    assert_eq!(row.role(), Some(Role::TreeItem));
+    assert!(
+        row.name().is_some_and(|n| n.starts_with("shared-notes.md")),
+        "row name: {:?}",
+        row.name()
+    );
+    assert!(live(&row));
+}
+
 // ---- the keyboard ----------------------------------------------------
 
 /// The DOM's order (page.tsx:322-378, then the `<aside>`): the Chat link,

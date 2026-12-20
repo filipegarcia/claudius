@@ -503,7 +503,7 @@ fn the_advanced_checkboxes_are_named_by_their_labels_and_say_whether_they_are_ch
     let boxes = [
         (
             "ws-form-sandbox",
-            "Sandbox shell commands Linux only (bubblewrap); no-op on macOS.",
+            "Sandbox shell commands macOS (Seatbelt) and Linux (bubblewrap).",
         ),
         (
             "ws-form-1m",
@@ -531,6 +531,7 @@ fn the_advanced_checkboxes_are_named_by_their_labels_and_say_whether_they_are_ch
     // Sandbox on shows its nested options.
     assert!(!ui.found("ws-form-sandbox-nofs"));
     assert!(!ui.found("workspace-sandbox-saved-logins"));
+    assert!(!ui.found("workspace-sandbox-new-repos"));
     ui.click("ws-form-sandbox");
     assert_eq!(ui.find("ws-form-sandbox").toggled(), Some(Toggled::True));
     // Saved logins starts enabled and toggles cleanly.
@@ -553,6 +554,10 @@ fn the_advanced_checkboxes_are_named_by_their_labels_and_say_whether_they_are_ch
         (
             "ws-form-sandbox-nofs",
             "Skip filesystem isolation Keeps network egress control; commands see the real filesystem.",
+        ),
+        (
+            "workspace-sandbox-new-repos",
+            "Let sandboxed commands create git repositories macOS: allows git clone / git init in the working directory. Existing repositories stay protected.",
         ),
         (
             "workspace-sandbox-strict",

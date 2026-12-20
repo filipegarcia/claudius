@@ -708,6 +708,46 @@ fn sandbox_saved_logins_toggles_disables_without_fs_and_saves() {
 }
 
 #[test]
+fn sandbox_new_repositories_toggles_clears_with_sandbox_and_saves() {
+    let mut app = app();
+    let app = &mut app;
+    let data = FixtureWorkspacesData::demo();
+    let mut ui = form(app, data.clone(), None);
+    ui.click("ws-form-advanced");
+    // Nested: only offered while the sandbox is on.
+    assert!(!ui.drawn("workspace-sandbox-new-repos"));
+    ui.click("ws-form-sandbox");
+    assert!(ui.drawn("workspace-sandbox-new-repos"));
+    assert!(!ui.read(|f| f.model().toggle(Toggle::SandboxNewRepos)));
+
+    // Enable creating git repositories.
+    ui.click("workspace-sandbox-new-repos");
+    assert!(ui.read(|f| f.model().toggle(Toggle::SandboxNewRepos)));
+
+    // Turning the sandbox off clears the nested option.
+    ui.click("ws-form-sandbox");
+    assert!(!ui.drawn("workspace-sandbox-new-repos"));
+    ui.click("ws-form-sandbox");
+    assert!(ui.drawn("workspace-sandbox-new-repos"));
+    assert!(!ui.read(|f| f.model().toggle(Toggle::SandboxNewRepos)));
+
+    // Re-check and save: sends sandboxEnabled and sandboxAllowNewRepositories.
+    ui.click("workspace-sandbox-new-repos");
+    assert!(ui.read(|f| f.model().toggle(Toggle::SandboxNewRepos)));
+    ui.with(|f, w, cx| {
+        f.type_into(Field::Name, "NewRepos", w, cx);
+        f.type_into(Field::RootPath, "/Users/demo/projects/claudius", w, cx);
+    });
+    ui.click("ws-form-save");
+    let created = ui.body_of("POST /api/workspaces");
+    assert_eq!(created["defaults"]["sandboxEnabled"], json!(true));
+    assert_eq!(
+        created["defaults"]["sandboxAllowNewRepositories"],
+        json!(true)
+    );
+}
+
+#[test]
 fn an_edit_patches_and_reports_saved() {
     let mut app = app();
     let app = &mut app;

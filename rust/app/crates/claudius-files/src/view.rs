@@ -1035,6 +1035,10 @@ impl FilesScreen {
                                 .when_some(badge, |d, b| {
                                     d.child(
                                         div()
+                                            .debug_selector(sel(format!(
+                                                "files-root-source-{}",
+                                                r.id
+                                            )))
                                             .flex_none()
                                             .rounded(px(4.))
                                             .bg(c.panel_2)

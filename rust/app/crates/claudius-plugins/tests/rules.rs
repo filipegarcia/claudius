@@ -3208,3 +3208,195 @@ fn array_option_formats_parses_and_skips_unchanged_blur() {
         vec![set_option("tags", None, Scope::User, form)]
     );
 }
+
+// ---- CC 2.1.336: plugin-option-default (R14z12a) ------------------------------
+
+#[test]
+fn installed_plugin_reads_has_command_hooks_from_json() {
+    assert!(
+        InstalledPlugin::from_json(&json!({"name": "a", "hasCommandHooks": true}))
+            .has_command_hooks
+    );
+    assert!(
+        !InstalledPlugin::from_json(&json!({"name": "b", "hasCommandHooks": false}))
+            .has_command_hooks
+    );
+    assert!(!InstalledPlugin::from_json(&json!({"name": "c"})).has_command_hooks);
+    assert!(
+        !InstalledPlugin::from_json(&json!({"name": "d", "hasCommandHooks": "yes"}))
+            .has_command_hooks
+    );
+}
+
+#[test]
+fn is_offerable_option_and_offerable_options_match_cc_2_1_336() {
+    let region = opt(json!({
+        "name": "region",
+        "type": "enum",
+        "title": "Region",
+        "options": ["us"],
+        "default": "us",
+    }));
+    let tier = opt(json!({
+        "name": "tier",
+        "type": "enum",
+        "options": ["free", "pro"],
+        "default": "free",
+    }));
+    let token = opt(json!({"name": "token", "type": "string"}));
+    let no_default = opt(json!({"name": "a", "type": "enum", "options": ["us"]}));
+    let other_default = opt(json!({
+        "name": "a",
+        "type": "enum",
+        "options": ["us"],
+        "default": "eu",
+    }));
+
+    // Single choice matching default is omitted unless the plugin has command hooks.
+    assert!(!options::is_offerable_option(&region, false, None));
+    assert!(options::is_offerable_option(&region, true, None));
+
+    // Real choices, free-form options, and single-choice without matching default stay.
+    assert!(options::is_offerable_option(&tier, false, None));
+    assert!(options::is_offerable_option(&token, false, None));
+    assert!(options::is_offerable_option(&no_default, false, None));
+    assert!(options::is_offerable_option(&other_default, false, None));
+
+    // A saved value that differs from the default keeps the option so it can be reset.
+    let stale = values(json!({"region": "eu-west-1"}));
+    let matching = values(json!({"region": "us"}));
+    let empty = values(json!({}));
+    assert!(options::is_offerable_option(&region, false, Some(&stale)));
+    assert!(!options::is_offerable_option(
+        &region,
+        false,
+        Some(&matching)
+    ));
+    assert!(!options::is_offerable_option(&region, false, Some(&empty)));
+
+    // `offerable_options` filters a list.
+    let all = vec![region.clone(), tier.clone(), token.clone()];
+    let names = |v: Vec<ConfigOption>| v.into_iter().map(|o| o.name).collect::<Vec<_>>();
+    assert_eq!(
+        names(options::offerable_options(all.clone(), false, None)),
+        ["tier", "token"]
+    );
+    assert_eq!(
+        names(options::offerable_options(all.clone(), true, None)),
+        ["region", "tier", "token"]
+    );
+    assert_eq!(
+        names(options::offerable_options(all, false, Some(&stale))),
+        ["region", "tier", "token"]
+    );
+}
+
+#[test]
+fn page_hides_non_offerable_options_and_empty_options_section() {
+    let region = json!({
+        "name": "region",
+        "type": "enum",
+        "title": "Region",
+        "default": "us-east-1",
+        "options": ["us-east-1"],
+    });
+    let tier = json!({
+        "name": "tier",
+        "type": "enum",
+        "title": "Tier",
+        "default": "free",
+        "options": ["free", "pro"],
+    });
+    let mut scopes = three(
+        json!({
+            "deploybot@acme": true,
+            "hookbot@acme": true,
+            "regionbot@acme": true,
+            "stalebot@acme": true,
+        }),
+        json!({}),
+        json!({}),
+    );
+    scopes[0].plugin_configs = json!({
+        "stalebot@acme": {"options": {"region": "eu-west-1"}},
+    });
+    let mut p = loaded(
+        Listing {
+            scopes,
+            installed: vec![
+                InstalledPlugin {
+                    user_config: vec![region.clone(), tier],
+                    ..inst("deploybot", Some("deploybot@acme"))
+                },
+                InstalledPlugin {
+                    user_config: vec![region.clone()],
+                    has_command_hooks: true,
+                    ..inst("hookbot", Some("hookbot@acme"))
+                },
+                InstalledPlugin {
+                    user_config: vec![region.clone()],
+                    ..inst("regionbot", Some("regionbot@acme"))
+                },
+                InstalledPlugin {
+                    user_config: vec![region],
+                    ..inst("stalebot", Some("stalebot@acme"))
+                },
+            ],
+            ..Default::default()
+        },
+        Vec::new(),
+    );
+    for id in [
+        "deploybot@acme",
+        "hookbot@acme",
+        "regionbot@acme",
+        "stalebot@acme",
+    ] {
+        p.toggle_open(id);
+    }
+
+    // deploybot: only `tier` is offered; `region` is omitted and unpickable.
+    let deploy_form = p.options_form("deploybot@acme").expect("tier is offered");
+    assert_eq!(
+        deploy_form
+            .rows
+            .iter()
+            .map(|r| r.name.as_str())
+            .collect::<Vec<_>>(),
+        ["tier"]
+    );
+    assert!(p.pick_option("deploybot@acme", "region", 0).is_empty());
+
+    // hookbot: command hooks keep `region`.
+    let hook_form = p
+        .options_form("hookbot@acme")
+        .expect("command hooks keep region");
+    assert_eq!(
+        hook_form
+            .rows
+            .iter()
+            .map(|r| r.name.as_str())
+            .collect::<Vec<_>>(),
+        ["region"]
+    );
+
+    // regionbot: no offerable options -> no Options section at all.
+    assert!(p.form("regionbot@acme").is_none());
+    assert!(p.options_form("regionbot@acme").is_none());
+
+    // stalebot: non-default saved value in User scope keeps `region`;
+    // switching to Project scope (unset) hides the Options section.
+    let stale_form = p
+        .options_form("stalebot@acme")
+        .expect("non-default saved value keeps region");
+    assert_eq!(
+        stale_form
+            .rows
+            .iter()
+            .map(|r| r.name.as_str())
+            .collect::<Vec<_>>(),
+        ["region"]
+    );
+    p.set_scope(Scope::Project);
+    assert!(p.options_form("stalebot@acme").is_none());
+}

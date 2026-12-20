@@ -263,8 +263,9 @@ fn has_advanced_saved_reads_each_key_truthily() {
         json!({"maxBudgetUsd": 0, "fallbackModel": "", "persistSession": true})
     ));
     assert!(!t(json!({"additionalDirectories": []})));
-    // CC 2.1.341 (93cf4f1d): only meaningful with sandboxEnabled.
+    // CC 2.1.341 (93cf4f1d) and SDK 0.3.346: only meaningful with sandboxEnabled.
     assert!(!t(json!({"sandboxAllowSavedLogins": true})));
+    assert!(!t(json!({"sandboxAllowNewRepositories": true})));
     for k in [
         json!({"maxBudgetUsd": 1}),
         json!({"fallbackModel": "h"}),
@@ -370,16 +371,21 @@ fn turning_the_sandbox_off_clears_its_nested_options() {
     let (mut f, _) = FormModel::new(None);
     f.set_toggle(Toggle::Sandbox, true);
     f.set_toggle(Toggle::SandboxLogins, true);
+    f.set_toggle(Toggle::SandboxNewRepos, true);
     f.set_toggle(Toggle::SandboxNoFs, true);
     f.set_toggle(Toggle::SandboxStrict, true);
     assert!(
         f.toggle(Toggle::SandboxNoFs)
+            && f.toggle(Toggle::SandboxNewRepos)
             && f.toggle(Toggle::SandboxStrict)
             && !f.toggle(Toggle::SandboxLogins)
     );
     f.set_toggle(Toggle::Sandbox, false);
     assert!(
-        !f.toggle(Toggle::SandboxNoFs) && !f.toggle(Toggle::SandboxStrict) && !f.sandbox_logins
+        !f.toggle(Toggle::SandboxNoFs)
+            && !f.toggle(Toggle::SandboxNewRepos)
+            && !f.toggle(Toggle::SandboxStrict)
+            && !f.sandbox_logins
     );
     for t in [Toggle::OneM, Toggle::Ephemeral, Toggle::Restricted] {
         f.set_toggle(t, true);
@@ -418,6 +424,51 @@ fn sandbox_saved_logins_hydrates_saves_and_is_moot_without_fs_isolation() {
     f.set_toggle(Toggle::Sandbox, false);
     assert!(!f.sandbox_logins);
     assert!(f.build_defaults().get("sandboxAllowSavedLogins").is_none());
+}
+
+#[test]
+fn sandbox_new_repositories_hydrates_saves_and_clears_with_sandbox() {
+    // SDK 0.3.346 (25b263b0): Options.sandbox.allowNewRepositories.
+    let d = json!({"sandboxEnabled": true, "sandboxAllowNewRepositories": true});
+    let (mut f, _) = FormModel::new(Some(ws(
+        json!({"kind": "letter", "letter": "Q", "color": "#5588dd"}),
+        Some(d),
+    )));
+    assert!(f.sandbox && f.sandbox_new_repos && f.toggle(Toggle::SandboxNewRepos));
+    assert_eq!(
+        f.build_defaults()["sandboxAllowNewRepositories"],
+        json!(true)
+    );
+
+    // Unlike saved logins, skipping filesystem isolation leaves allowNewRepositories intact.
+    f.set_toggle(Toggle::SandboxNoFs, true);
+    assert!(f.toggle(Toggle::SandboxNewRepos));
+    assert_eq!(
+        f.build_defaults()["sandboxAllowNewRepositories"],
+        json!(true)
+    );
+
+    // Turning the sandbox off clears sandbox_new_repos and drops the key.
+    f.set_toggle(Toggle::Sandbox, false);
+    assert!(!f.sandbox_new_repos);
+    assert!(
+        f.build_defaults()
+            .get("sandboxAllowNewRepositories")
+            .is_none()
+    );
+
+    // A stale sandboxAllowNewRepositories without sandboxEnabled is dropped on save.
+    let (stale, _) = FormModel::new(Some(ws(
+        json!({"kind": "letter", "letter": "Q", "color": "#5588dd"}),
+        Some(json!({"sandboxAllowNewRepositories": true})),
+    )));
+    assert!(!stale.sandbox && stale.sandbox_new_repos);
+    assert!(
+        stale
+            .build_defaults()
+            .get("sandboxAllowNewRepositories")
+            .is_none()
+    );
 }
 
 #[test]

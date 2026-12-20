@@ -322,10 +322,11 @@ pub fn root_label<'a>(source: &str, abs_path: &'a str) -> &'a str {
         .unwrap_or(abs_path)
 }
 
-/// page.tsx:426-427 the group's source badge.
+/// page.tsx:457-464 the group's source badge.
 pub fn source_badge(source: &str) -> Option<&'static str> {
     match source {
         "settings" => Some("settings.json"),
+        "local-settings" => Some("settings.local.json"),
         "workspace" => Some("defaults"),
         _ => None,
     }

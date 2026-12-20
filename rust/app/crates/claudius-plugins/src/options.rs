@@ -119,6 +119,50 @@ pub fn parse_options(user_config: &[Value]) -> Vec<ConfigOption> {
         .collect()
 }
 
+/// CC 2.1.336 — `isOfferableOption` (plugin-config.ts:171): an enum option
+/// with exactly one choice that is also its default is a no-op select and is
+/// left out, unless:
+/// - the plugin has command hooks (`has_command_hooks`), where a hook script
+///   can read the explicitly saved value from settings, or
+/// - a value is already saved in `values` that differs from the default (e.g.
+///   a choice an older version offered), so it can still be reset here.
+pub fn is_offerable_option(
+    option: &ConfigOption,
+    has_command_hooks: bool,
+    values: Option<&Map<String, Value>>,
+) -> bool {
+    if has_command_hooks {
+        return true;
+    }
+    if option.kind != OptionKind::Enum || option.options.len() != 1 {
+        return true;
+    }
+    let only = &option.options[0];
+    if option.default.as_ref().and_then(Value::as_str) != Some(only.as_str()) {
+        return true;
+    }
+    // A value already saved that isn't the default keeps the option, so it can
+    // still be reset here.
+    let saved = values.and_then(|v| v.get(&option.name));
+    match saved {
+        Some(v) => v.as_str() != Some(only.as_str()),
+        None => false,
+    }
+}
+
+/// `offerableOptions` (plugin-config.ts:185): filters `options` through
+/// [`is_offerable_option`].
+pub fn offerable_options(
+    options: Vec<ConfigOption>,
+    has_command_hooks: bool,
+    values: Option<&Map<String, Value>>,
+) -> Vec<ConfigOption> {
+    options
+        .into_iter()
+        .filter(|o| is_offerable_option(o, has_command_hooks, values))
+        .collect()
+}
+
 /// `readPluginOptions(pluginConfigs, pluginId)` (plugin-config.ts:80): the
 /// plugin's `options` map, or an empty one.
 pub fn read_plugin_options(plugin_configs: &Value, plugin_id: &str) -> Map<String, Value> {
