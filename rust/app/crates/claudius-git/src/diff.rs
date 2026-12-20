@@ -108,6 +108,40 @@ pub fn hunk_header(raw: &str) -> Option<(f64, f64, f64, f64)> {
     ))
 }
 
+/// `/^(@{3,}) -(\d+)(?:,(\d+))? (?:-\d+(?:,\d+)? )*\+(\d+)(?:,(\d+))? \1/`:
+/// combined-diff hunk (`diff --cc`, what `git diff-files -p` prints for an
+/// unmerged path): `(cols, old_start, old_count, new_start, new_count)`, where
+/// `cols` is `N - 1` prefix columns for `N` `@` signs, `old_*` is the first
+/// parent's range, and `new_*` is the result's range (`lib/shared/unified-diff.ts`).
+pub fn combined_hunk_header(raw: &str) -> Option<(usize, f64, f64, f64, f64)> {
+    let ats = raw.bytes().take_while(|&b| b == b'@').count();
+    if ats < 3 {
+        return None;
+    }
+    let at_run = &raw[..ats];
+    let s = raw[ats..].strip_prefix(" -")?;
+    let (old_start, s) = digits(s)?;
+    let (old_count, s) = opt_count(s)?;
+    let mut s = s.strip_prefix(' ')?;
+    while let Some(rest) = s.strip_prefix('-') {
+        let (_, rest) = digits(rest)?;
+        let (_, rest) = opt_count(rest)?;
+        s = rest.strip_prefix(' ')?;
+    }
+    let s = s.strip_prefix('+')?;
+    let (new_start, s) = digits(s)?;
+    let (new_count, s) = opt_count(s)?;
+    let s = s.strip_prefix(' ')?;
+    s.strip_prefix(at_run)?;
+    Some((
+        ats - 1,
+        old_start.parse().ok()?,
+        old_count,
+        new_start.parse().ok()?,
+        new_count,
+    ))
+}
+
 /// `/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/`: the two start lines.
 pub fn hunk_starts(raw: &str) -> Option<(f64, f64)> {
     let (old_start, _, new_start, _) = hunk_header(raw)?;
@@ -115,7 +149,7 @@ pub fn hunk_starts(raw: &str) -> Option<(f64, f64)> {
 }
 
 /// `parseUnifiedDiff` (`lib/shared/unified-diff.ts`, CC 2.1.335): hunk-aware
-/// unified-diff parser.
+/// unified-diff parser, including combined (`diff --cc`) `@@@` hunks.
 ///
 /// Consumes each hunk's `old_count` / `new_count` lines so:
 /// - blank context lines printed as `""` under `diff.suppressBlankEmpty` stay
@@ -123,6 +157,9 @@ pub fn hunk_starts(raw: &str) -> Option<(f64, f64)> {
 /// - changed lines starting with `++` or `--` (printed `+++…` / `---…`) inside
 ///   a hunk are always [`Line::Add`] / [`Line::Del`], never mistaken for file
 ///   headers;
+/// - combined (`diff --cc`) `@@@` hunks read `N - 1` prefix columns (`+` in any
+///   column is [`Line::Add`], `-` with no `+` is [`Line::Del`], all spaces or
+///   `""` is [`Line::Ctx`]; line numbers follow the first parent and the result);
 /// - `\ No newline at end of file` is [`Line::Meta`] and consumes no count;
 /// - any other line ends the hunk early and is classified as between hunks.
 pub fn parse_unified_diff(diff: &str) -> Vec<Line> {
@@ -134,8 +171,70 @@ pub fn parse_unified_diff(diff: &str) -> Vec<Line> {
     let mut new_line = 0f64;
     let mut old_left = 0f64;
     let mut new_left = 0f64;
+    // Prefix columns of the combined hunk being read (0 = a plain hunk).
+    let mut cols = 0usize;
     for raw in diff.split('\n') {
-        if old_left > 0. || new_left > 0. {
+        if cols > 0 && (old_left > 0. || new_left > 0.) {
+            // Combined hunk: a `+` in any column means the line is in the
+            // result only; otherwise a `-` in any column means it was dropped
+            // from a parent; all spaces is context. Line numbers follow the
+            // first parent (old side) and the result (new side), like
+            // `git diff --cc`'s header.
+            let blank = raw.is_empty();
+            let prefix_len = raw.len().min(cols);
+            let prefix = &raw.as_bytes()[..prefix_len];
+            if blank
+                || (!prefix.is_empty() && prefix.iter().all(|&b| matches!(b, b' ' | b'+' | b'-')))
+            {
+                let text = &raw[prefix_len..];
+                // A line kept in the result is in parent i when column i is
+                // ` `; a dropped line (any `-`) is in parent i when column i
+                // is `-`.
+                let has_plus = !blank && prefix.contains(&b'+');
+                let has_minus = !blank && prefix.contains(&b'-');
+                let dropped = has_minus && !has_plus;
+                let in_first_parent = blank
+                    || if dropped {
+                        prefix.first() == Some(&b'-')
+                    } else {
+                        prefix.first() == Some(&b' ')
+                    };
+                if has_plus {
+                    out.push(Line::Add {
+                        text: text.into(),
+                        n: new_line,
+                    });
+                    new_line += 1.;
+                    new_left = (new_left - 1.).max(0.);
+                } else if has_minus {
+                    out.push(Line::Del {
+                        text: text.into(),
+                        n: old_line,
+                    });
+                } else {
+                    out.push(Line::Ctx {
+                        text: text.into(),
+                        ln: old_line,
+                        rn: new_line,
+                    });
+                    new_line += 1.;
+                    new_left = (new_left - 1.).max(0.);
+                }
+                if in_first_parent {
+                    old_line += 1.;
+                    old_left = (old_left - 1.).max(0.);
+                }
+                continue;
+            }
+            if raw.as_bytes().first() == Some(&b'\\') {
+                out.push(Line::Meta { text: raw.into() });
+                continue;
+            }
+            old_left = 0.;
+            new_left = 0.;
+            cols = 0;
+        }
+        if cols == 0 && (old_left > 0. || new_left > 0.) {
             let first = raw.as_bytes().first().copied();
             if raw.is_empty() || first == Some(b' ') {
                 let text = if raw.is_empty() { "" } else { &raw[1..] };
@@ -177,6 +276,16 @@ pub fn parse_unified_diff(diff: &str) -> Vec<Line> {
             old_left = 0.;
             new_left = 0.;
         }
+        if let Some((c, old_start, old_count, new_start, new_count)) = combined_hunk_header(raw) {
+            cols = c;
+            out.push(Line::Hunk { text: raw.into() });
+            old_line = old_start;
+            new_line = new_start;
+            old_left = old_count;
+            new_left = new_count;
+            continue;
+        }
+        cols = 0;
         if let Some((old_start, old_count, new_start, new_count)) = hunk_header(raw) {
             out.push(Line::Hunk { text: raw.into() });
             old_line = old_start;

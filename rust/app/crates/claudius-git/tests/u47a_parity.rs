@@ -8,8 +8,8 @@
 
 use claudius_git::changes::{DiffMode, DiffSelection};
 use claudius_git::diff::{
-    DIFF_ROW_PAGE, DIFF_SHOW_ALL_WARN_THRESHOLD, Line, count_diff_lines, format_row_count,
-    hunk_header, page_diff_rows, parse_unified_diff,
+    DIFF_ROW_PAGE, DIFF_SHOW_ALL_WARN_THRESHOLD, Line, combined_hunk_header, count_diff_lines,
+    format_row_count, hunk_header, page_diff_rows, parse_unified_diff,
 };
 use claudius_git::editor::{
     LineMap, added_line_numbers, removed_by_new_line, removed_line_numbers,
@@ -233,10 +233,329 @@ fn hunk_aware_parser_handles_no_newline_marker_missing_counts_and_combined_hunks
         vec![(1., vec!["a".into()]), (3., vec!["c".into()])]
     );
 
-    // Combined diff (diff --cc) falls through to meta rows safely.
-    let combined = "@@@ -1,2 -1,2 +1,3 @@@\n++both\n";
+    // Combined diff (diff --cc) opens a combined hunk with N-1 prefix columns
+    // (3a1cb9bd, R14z10).
+    let combined = "@@@ -0,0 -0,0 +1,1 @@@\n++both\n";
     let rows = parse_unified_diff(combined);
-    assert!(rows.iter().all(|r| matches!(r, Line::Meta { .. })));
+    assert_eq!(
+        rows,
+        vec![
+            Line::Hunk {
+                text: "@@@ -0,0 -0,0 +1,1 @@@".into()
+            },
+            Line::Add {
+                text: "both".into(),
+                n: 1.
+            },
+        ]
+    );
+}
+
+// ---- 1b. Combined (`diff --cc`) hunks & CC 2.1.335 full spec (3a1cb9bd) ----
+
+#[test]
+fn combined_diff_unmerged_conflict_parses_against_first_parent_and_result() {
+    // Real `git diff-files -p` output for an unmerged path (both sides edited line 2).
+    let cc = concat!(
+        "diff --cc f\n",
+        "index af70335,f794161..0000000\n",
+        "--- a/f\n",
+        "+++ b/f\n",
+        "@@@ -1,3 -1,3 +1,7 @@@\n",
+        "  a\n",
+        "++<<<<<<< HEAD\n",
+        " +MAIN\n",
+        "++=======\n",
+        "+ SIDE\n",
+        "++>>>>>>> side\n",
+        "  c\n",
+    );
+    let rows = parse_unified_diff(cc);
+    let added_lines: Vec<f64> = rows
+        .iter()
+        .filter_map(|r| match r {
+            Line::Add { n, .. } => Some(*n),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(added_lines, vec![2., 3., 4., 5., 6.]);
+    assert!(
+        rows.iter()
+            .any(|r| matches!(r, Line::Add { text, n } if text == "MAIN" && *n == 3.))
+    );
+    assert_eq!(
+        rows.last(),
+        Some(&Line::Ctx {
+            text: "c".into(),
+            ln: 3.,
+            rn: 7.,
+        })
+    );
+    assert_eq!(count_diff_lines(cc), (5, 0));
+
+    // Editor helpers parse through `parse_unified_diff`.
+    assert_eq!(added_line_numbers(cc), vec![2., 3., 4., 5., 6.]);
+    assert!(removed_line_numbers(cc).is_empty());
+    assert!(removed_by_new_line(cc).is_empty());
+    let map = LineMap::new(cc, 3., 7.);
+    assert_eq!(map.old_to_new(1.), 1.);
+    assert_eq!(map.old_to_new(3.), 7.);
+    assert_eq!(map.new_to_old(7.), 3.);
+}
+
+#[test]
+fn combined_diff_lines_dropped_from_parents_become_del_rows() {
+    let cc = concat!(
+        "diff --cc f.txt\n",
+        "index 1,2..3\n",
+        "--- a/f.txt\n",
+        "+++ b/f.txt\n",
+        "@@@ -1,1 -1,1 +1,1 @@@\n",
+        "- ours\n",
+        " -theirs\n",
+        "++merged\n",
+    );
+    let rows = parse_unified_diff(cc);
+    let kinds: Vec<&str> = rows.iter().map(Line::kind).collect();
+    assert_eq!(
+        kinds,
+        vec!["meta", "meta", "meta", "meta", "hunk", "del", "del", "add"]
+    );
+    assert_eq!(
+        rows[5],
+        Line::Del {
+            text: "ours".into(),
+            n: 1.,
+        }
+    );
+    assert_eq!(
+        rows[6],
+        Line::Del {
+            text: "theirs".into(),
+            n: 2.,
+        }
+    );
+    assert_eq!(
+        rows[7],
+        Line::Add {
+            text: "merged".into(),
+            n: 1.,
+        }
+    );
+    assert_eq!(count_diff_lines(cc), (1, 2));
+
+    // Editor helpers on combined del + add clump.
+    assert_eq!(added_line_numbers(cc), vec![1.]);
+    assert_eq!(removed_line_numbers(cc), vec![1., 2.]);
+    assert_eq!(
+        removed_by_new_line(cc),
+        vec![(1., vec!["ours".into(), "theirs".into()])]
+    );
+}
+
+#[test]
+fn combined_diff_edge_cases_octopus_blank_no_newline_and_plain_followup() {
+    // Header parsing: 3+ `@` signs, omitted counts, trailing context, mismatched closing `@`s.
+    assert_eq!(
+        combined_hunk_header("@@@ -1,3 -1,3 +1,7 @@@"),
+        Some((2, 1., 3., 1., 7.))
+    );
+    assert_eq!(
+        combined_hunk_header("@@@@ -1,2 -3,4 -5,6 +7,8 @@@@ fn()"),
+        Some((3, 1., 2., 7., 8.))
+    );
+    assert_eq!(
+        combined_hunk_header("@@@ -1 -2 +3 @@@"),
+        Some((2, 1., 1., 3., 1.))
+    );
+    assert_eq!(combined_hunk_header("@@@ -1,1 -1,1 +1,1 @@"), None);
+    assert_eq!(combined_hunk_header("@@ -1,1 +1,1 @@"), None);
+
+    // 3-parent octopus merge (4 `@` -> 3 prefix columns), blank context line
+    // under suppressBlankEmpty, `\ No newline` meta, mixed `+-` prefix, and a
+    // subsequent plain `@@` hunk (cols resets to 0).
+    let mixed = concat!(
+        "@@@@ -1,3 -1,3 -1,3 +1,4 @@@@\n",
+        "   ctx1\n",
+        "\n",
+        "++-from-p3\n",
+        "\\ No newline at end of file\n",
+        "   ctx3\n",
+        "diff --git a/plain.txt b/plain.txt\n",
+        "--- a/plain.txt\n",
+        "+++ b/plain.txt\n",
+        "@@ -1,1 +1,1 @@\n",
+        "-old\n",
+        "+new\n",
+    );
+    let rows = parse_unified_diff(mixed);
+    assert_eq!(
+        rows,
+        vec![
+            Line::Hunk {
+                text: "@@@@ -1,3 -1,3 -1,3 +1,4 @@@@".into()
+            },
+            Line::Ctx {
+                text: "ctx1".into(),
+                ln: 1.,
+                rn: 1.
+            },
+            Line::Ctx {
+                text: "".into(),
+                ln: 2.,
+                rn: 2.
+            },
+            Line::Add {
+                text: "from-p3".into(),
+                n: 3.
+            },
+            Line::Meta {
+                text: "\\ No newline at end of file".into()
+            },
+            Line::Ctx {
+                text: "ctx3".into(),
+                ln: 3.,
+                rn: 4.
+            },
+            Line::Meta {
+                text: "diff --git a/plain.txt b/plain.txt".into()
+            },
+            Line::Meta {
+                text: "--- a/plain.txt".into()
+            },
+            Line::Meta {
+                text: "+++ b/plain.txt".into()
+            },
+            Line::Hunk {
+                text: "@@ -1,1 +1,1 @@".into()
+            },
+            Line::Del {
+                text: "old".into(),
+                n: 1.
+            },
+            Line::Add {
+                text: "new".into(),
+                n: 1.
+            },
+        ]
+    );
+
+    // Early hunk termination on a multi-byte UTF-8 line must not panic.
+    let truncated_utf8 = "@@@ -1,2 -1,2 +1,2 @@@\n€not-a-prefix\n";
+    assert_eq!(
+        parse_unified_diff(truncated_utf8),
+        vec![
+            Line::Hunk {
+                text: "@@@ -1,2 -1,2 +1,2 @@@".into()
+            },
+            Line::Meta {
+                text: "€not-a-prefix".into()
+            },
+        ]
+    );
+}
+
+#[test]
+fn unified_diff_2_1_335_full_fixture_matrix() {
+    // Mirrors `tests/unit/cc-parity-2.1.335-unified-diff.test.ts`:
+    // suppressBlankEmpty vs default, multi-hunk, new/deleted/binary files,
+    // omitted counts with header context, trailing blank context line, and
+    // empty input.
+    let sql_suppress = concat!(
+        "diff --git a/q.sql b/q.sql\n",
+        "index 2585a9b..c041cec 100644\n",
+        "--- a/q.sql\n",
+        "+++ b/q.sql\n",
+        "@@ -1,6 +1,6 @@\n",
+        " select 1;\n",
+        "--- old sql comment\n",
+        "\n",
+        " select 2;\n",
+        "-++ plus line\n",
+        "+++ new plus\n",
+        "+-- new sql comment\n",
+        " keep\n",
+    );
+    let sql_default = sql_suppress.replace("--- old sql comment\n\n", "--- old sql comment\n \n");
+    assert_eq!(
+        parse_unified_diff(sql_suppress),
+        parse_unified_diff(&sql_default)
+    );
+    assert_eq!(count_diff_lines(sql_suppress), (2, 2));
+    assert_eq!(added_line_numbers(sql_suppress), vec![4., 5.]);
+    assert_eq!(removed_line_numbers(sql_suppress), vec![2., 5.]);
+    assert_eq!(
+        removed_by_new_line(sql_suppress),
+        vec![
+            (4., vec!["++ plus line".into()]),
+            (5., vec!["++ plus line".into()]),
+        ]
+    );
+    let map = LineMap::new(sql_suppress, 6., 6.);
+    assert_eq!(map.old_to_new(3.), 2.);
+    assert_eq!(map.new_to_old(2.), 3.);
+    assert_eq!(map.old_to_new(4.), 3.);
+
+    let new_file = concat!(
+        "diff --git a/new.txt b/new.txt\n",
+        "new file mode 100644\n",
+        "index 0000000..81113b0\n",
+        "--- /dev/null\n",
+        "+++ b/new.txt\n",
+        "@@ -0,0 +1,3 @@\n",
+        "+new 1\n",
+        "+\n",
+        "+new 3\n",
+    );
+    assert_eq!(count_diff_lines(new_file), (3, 0));
+    assert_eq!(added_line_numbers(new_file), vec![1., 2., 3.]);
+
+    let deleted_file = concat!(
+        "diff --git a/del.txt b/del.txt\n",
+        "deleted file mode 100644\n",
+        "index a85183a..0000000\n",
+        "--- a/del.txt\n",
+        "+++ /dev/null\n",
+        "@@ -1,2 +0,0 @@\n",
+        "-gone 1\n",
+        "-gone 2\n",
+    );
+    assert_eq!(count_diff_lines(deleted_file), (0, 2));
+    assert_eq!(removed_line_numbers(deleted_file), vec![1., 2.]);
+
+    let binary = concat!(
+        "diff --git a/bin.dat b/bin.dat\n",
+        "index 8352675..cfaefd9 100644\n",
+        "Binary files a/bin.dat and b/bin.dat differ\n",
+    );
+    let bin_rows = parse_unified_diff(binary);
+    assert_eq!(bin_rows.len(), 3);
+    assert!(bin_rows.iter().all(|r| matches!(r, Line::Meta { .. })));
+    assert_eq!(count_diff_lines(binary), (0, 0));
+
+    let trailing_blank = concat!(
+        "diff --git a/tail.txt b/tail.txt\n",
+        "index bfdaa0f..0072c0b 100644\n",
+        "--- a/tail.txt\n",
+        "+++ b/tail.txt\n",
+        "@@ -1,3 +1,3 @@\n",
+        "-a\n",
+        "+A\n",
+        " b\n",
+        "\n",
+    );
+    let tail_rows = parse_unified_diff(trailing_blank);
+    assert_eq!(
+        tail_rows.last(),
+        Some(&Line::Ctx {
+            text: "".into(),
+            ln: 3.,
+            rn: 3.,
+        })
+    );
+    assert_eq!(count_diff_lines(trailing_blank), (1, 1));
+
+    assert!(parse_unified_diff("").is_empty());
 }
 
 // ---- 2. Large-diff paging (f0dd86a2, 5b8a6057) -----------------------------
