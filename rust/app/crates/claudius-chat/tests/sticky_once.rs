@@ -27,6 +27,7 @@ use gpui::{
     VisualTestContext, px, size,
 };
 use gpui_apple::AppleTextSystem;
+use serde_json::json;
 
 fn app() -> TestAppContext {
     let cx = TestAppContext::build_with_text_system(
@@ -283,4 +284,166 @@ fn stuck_the_prompt_s_text_nodes_are_built_for_the_copy_only() {
     // Back in the flow the row's text has them.
     unstick(&view, cx, row);
     assert_eq!(plans(&view, cx, "u"), on_top);
+}
+
+/// Where a Tab stop is in the document, as the web's DOM orders the
+/// transcript: in a row above the pinned prompt's, in the prompt (the sticky
+/// copy), in a row below its group, or elsewhere.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Place {
+    Above,
+    Prompt,
+    Below,
+    Elsewhere,
+}
+
+/// Every Tab stop drawn, by the place of the control a press on it
+/// focuses: each focusable node is pressed where it is drawn (a node under
+/// the copy is skipped, the press would hit the copy) and released away
+/// from it, so nothing is clicked.
+fn places(
+    view: &Entity<TranscriptView>,
+    cx: &mut VisualTestContext,
+) -> Vec<(gpui::FocusHandle, Place)> {
+    let (g_row, g_end) = read(view, cx, |v| {
+        let g = v.pinned().expect("a pinned prompt").0;
+        (g.row, g.pills_end)
+    });
+    let index: std::collections::HashMap<String, usize> = read(view, cx, |v| {
+        v.transcript()
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (format!("row-{}", r.key()), i))
+            .collect()
+    });
+    let copy = bounds(cx, "sticky-prompt");
+    let nodes: Vec<Snapshot> = cx.update(|window, _| {
+        probe::all(window)
+            .into_iter()
+            .filter(|s| s.focusable() && s.in_tree() && s.bounds.is_some())
+            .collect()
+    });
+    let mut out = Vec::new();
+    for node in nodes {
+        let b = node.bounds.expect("drawn");
+        let at = b.center();
+        let in_copy = node.path.iter().any(|p| p == "sticky-prompt");
+        if !in_copy && copy.contains(&at) {
+            continue;
+        }
+        let place = if in_copy {
+            Place::Prompt
+        } else {
+            match node.path.iter().find_map(|p| index.get(p)) {
+                Some(&i) if i < g_row => Place::Above,
+                Some(&i) if i >= g_end => Place::Below,
+                _ => Place::Elsewhere,
+            }
+        };
+        cx.update(|window, cx| window.blur(cx));
+        cx.simulate_event(gpui::MouseDownEvent {
+            button: gpui::MouseButton::Left,
+            position: at,
+            modifiers: gpui::Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        });
+        cx.simulate_event(gpui::MouseUpEvent {
+            button: gpui::MouseButton::Left,
+            position: gpui::point(px(899.), px(599.)),
+            modifiers: gpui::Modifiers::none(),
+            click_count: 1,
+        });
+        if let Some(f) = cx.update(|window, cx| window.focused(cx)) {
+            out.push((f, place));
+        }
+    }
+    settle(cx);
+    out
+}
+
+/// Two turns whose replies have tool cards (Tab stops) around their text,
+/// the second long enough to scroll.
+fn tooled_turns() -> Vec<EventLine> {
+    let mut s = Script::new("s", DEMO_START_MS);
+    s.ready().replay_done();
+    s.user("Where is the config read?");
+    s.tool(
+        "msg_A1",
+        "tool_a1",
+        "Read",
+        json!({"file_path": "/repo/src/config.rs"}),
+    );
+    s.tool_result("tool_a1", "fn read() {}", false);
+    s.text("msg_A2", "In `config.rs`.");
+    s.result();
+    s.user("And where is it written?");
+    s.tool(
+        "msg_B1",
+        "tool_b1",
+        "Grep",
+        json!({"pattern": "write_config"}),
+    );
+    s.tool_result("tool_b1", "src/save.rs", false);
+    s.tool(
+        "msg_B2",
+        "tool_b2",
+        "Read",
+        json!({"file_path": "/repo/src/save.rs"}),
+    );
+    s.tool_result("tool_b2", "fn write_config() {}", false);
+    let mut reply = String::new();
+    for i in 1..=40 {
+        reply.push_str(&format!("{i}. Row {i} of the reply.\n"));
+    }
+    s.text("msg_B3", &reply);
+    s.result();
+    s.lines()
+}
+
+#[test]
+fn stuck_the_prompt_s_tab_stops_come_where_its_row_is() {
+    let mut app = app();
+    let (view, cx) = open(&mut app, &tooled_turns());
+    let (row, _) = pinned(&view, cx);
+    tuck(&view, cx, row);
+    let known = places(&view, cx);
+    let place_of = |id: &gpui::FocusHandle| {
+        known
+            .iter()
+            .find(|(k, _)| k == id)
+            .map_or(Place::Elsewhere, |(_, p)| *p)
+    };
+    // Tab from no focus round the window, back to the first stop.
+    let walk: Vec<Place> = cx.update(|window, cx| {
+        window.blur(cx);
+        window.focus_next(cx);
+        let first = window.focused(cx).expect("a stop");
+        let mut walk = vec![place_of(&first)];
+        for _ in 0..200 {
+            window.focus_next(cx);
+            let id = window.focused(cx).expect("a stop");
+            if id == first {
+                break;
+            }
+            walk.push(place_of(&id));
+        }
+        walk
+    });
+    let in_document: Vec<Place> = walk
+        .iter()
+        .copied()
+        .filter(|p| *p != Place::Elsewhere)
+        .collect();
+    assert!(in_document.contains(&Place::Prompt), "{walk:?}");
+    assert!(in_document.contains(&Place::Below), "{walk:?}");
+    // The DOM's order: the rows above, the prompt, the rows below.
+    let mut sorted = in_document.clone();
+    sorted.sort_by_key(|p| match p {
+        Place::Above => 0,
+        Place::Prompt => 1,
+        _ => 2,
+    });
+    assert_eq!(in_document, sorted, "the Tab order: {walk:?}");
 }

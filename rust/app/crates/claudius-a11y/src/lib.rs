@@ -40,6 +40,9 @@
 //!   (U22k2d1b).
 //! - [`tab`]: [`tab_leaves`], so that Tab and Shift-Tab leave a multi-line
 //!   text field instead of indenting it, and stay inside a modal (U22i1).
+//! - [`tab_order`]: [`tab_order::tab_anchor`] and
+//!   [`tab_order::at_tab_anchor`], so an element drawn over others keeps its
+//!   Tab stops in its document place (U22e2a1).
 //! - [`block`]: [`BlockA11y`], [`Plan`], [`A11yNode`], [`Kind`], and [`encode`]
 //!   for opaque text blocks (such as `TextView`) that emit no GPUI
 //!   accessibility nodes of their own (U22f / U22f5).
@@ -64,6 +67,7 @@ pub mod probe;
 pub mod scroll;
 pub mod scroller;
 pub mod tab;
+pub mod tab_order;
 pub mod table;
 
 pub use announce::{Announcer, Politeness};

@@ -10,6 +10,9 @@ use crate::{FocusHandle, FocusId};
 #[derive(Debug)]
 pub(crate) struct TabStopMap {
     current_path: TabStopPath,
+    /// Set inside [`crate::Window::with_tab_stop_anchor`]: the history index
+    /// the stops inserted now sort just before.
+    current_anchor: Option<usize>,
     pub(crate) insertion_history: Vec<TabStopOperation>,
     by_id: FxHashMap<FocusId, TabStopNode>,
     order: SumTree<TabStopNode>,
@@ -18,6 +21,9 @@ pub(crate) struct TabStopMap {
 #[derive(Debug, Clone)]
 pub enum TabStopOperation {
     Insert(FocusHandle),
+    /// A stop that sorts just before the operation at the given history
+    /// index (an anchor), after every stop inserted before that index.
+    InsertAnchored(FocusHandle, usize),
     Group(TabIndex),
     GroupEnd,
 }
@@ -25,10 +31,24 @@ pub enum TabStopOperation {
 impl TabStopOperation {
     fn focus_handle(&self) -> Option<&FocusHandle> {
         match self {
-            TabStopOperation::Insert(focus_handle) => Some(focus_handle),
+            TabStopOperation::Insert(focus_handle)
+            | TabStopOperation::InsertAnchored(focus_handle, _) => Some(focus_handle),
             _ => None,
         }
     }
+}
+
+/// Where a node sorts among the nodes of the same path: at its insertion
+/// index, or, inserted under an anchor, just before the anchor's index (and
+/// after every node inserted before it), in insertion order among the
+/// nodes of the same anchor.
+#[derive(Debug, Default, PartialEq, Eq, Clone, Copy, Ord, PartialOrd)]
+struct TabStopRank {
+    at: usize,
+    /// 0 under an anchor, 1 otherwise: an anchored node sorts before the
+    /// node inserted at its anchor.
+    own: u8,
+    insertion: usize,
 }
 
 type TabIndex = isize;
@@ -45,15 +65,16 @@ struct TabStopNode {
     /// index into the backing array of nodes. Corresponds to insertion order
     node_insertion_index: usize,
 
+    /// Where it sorts among the nodes of the same path.
+    rank: TabStopRank,
+
     /// Whether this node is a tab stop
     tab_stop: bool,
 }
 
 impl Ord for TabStopNode {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.path
-            .cmp(&other.path)
-            .then(self.node_insertion_index.cmp(&other.node_insertion_index))
+        self.path.cmp(&other.path).then(self.rank.cmp(&other.rank))
     }
 }
 
@@ -67,6 +88,7 @@ impl Default for TabStopMap {
     fn default() -> Self {
         Self {
             current_path: TabStopPath::default(),
+            current_anchor: None,
             insertion_history: Vec::new(),
             by_id: FxHashMap::default(),
             order: SumTree::new(()),
@@ -76,12 +98,32 @@ impl Default for TabStopMap {
 
 impl TabStopMap {
     pub fn insert(&mut self, focus_handle: &FocusHandle) {
-        self.insertion_history
-            .push(TabStopOperation::Insert(focus_handle.clone()));
+        let insertion = self.insertion_history.len();
+        let rank = match self.current_anchor {
+            Some(at) => {
+                self.insertion_history
+                    .push(TabStopOperation::InsertAnchored(focus_handle.clone(), at));
+                TabStopRank {
+                    at,
+                    own: 0,
+                    insertion,
+                }
+            }
+            None => {
+                self.insertion_history
+                    .push(TabStopOperation::Insert(focus_handle.clone()));
+                TabStopRank {
+                    at: insertion,
+                    own: 1,
+                    insertion,
+                }
+            }
+        };
         let mut path = self.current_path.clone();
         path.0.push(focus_handle.tab_index);
         let order = TabStopNode {
-            node_insertion_index: self.insertion_history.len() - 1,
+            node_insertion_index: insertion,
+            rank,
             tab_stop: focus_handle.tab_stop,
             path,
         };
@@ -98,6 +140,19 @@ impl TabStopMap {
     pub fn end_group(&mut self) {
         self.insertion_history.push(TabStopOperation::GroupEnd);
         self.current_path.0.pop();
+    }
+
+    /// The history index the next stop gets: an anchor for
+    /// [`Self::set_anchor`].
+    pub fn anchor(&self) -> usize {
+        self.insertion_history.len()
+    }
+
+    /// Makes the stops inserted from now on sort just before the one inserted
+    /// at `anchor` (`None`: at their own place again). Returns the anchor it
+    /// replaces.
+    pub fn set_anchor(&mut self, anchor: Option<usize>) -> Option<usize> {
+        std::mem::replace(&mut self.current_anchor, anchor)
     }
 
     pub fn clear(&mut self) {
@@ -182,10 +237,19 @@ impl TabStopMap {
         cursor.item()
     }
 
-    pub fn replay(&mut self, nodes: &[TabStopOperation]) {
+    /// Inserts again the operations of a reused paint, which started at the
+    /// history index `base` of its frame. An anchor inside them moves with
+    /// them; one before them becomes their start.
+    pub fn replay(&mut self, nodes: &[TabStopOperation], base: usize) {
+        let start = self.insertion_history.len();
         for node in nodes {
             match node {
                 TabStopOperation::Insert(focus_handle) => self.insert(focus_handle),
+                TabStopOperation::InsertAnchored(focus_handle, at) => {
+                    let outer = self.set_anchor(Some(start + at.saturating_sub(base)));
+                    self.insert(focus_handle);
+                    self.set_anchor(outer);
+                }
                 TabStopOperation::Group(tab_index) => self.begin_group(*tab_index),
                 TabStopOperation::GroupEnd => self.end_group(),
             }
@@ -220,11 +284,12 @@ impl TabStopMap {
 mod sum_tree_impl {
     use sum_tree::SeekTarget;
 
-    use crate::tab_stop::{TabStopNode, TabStopPath};
+    use crate::tab_stop::{TabStopNode, TabStopPath, TabStopRank};
 
     #[derive(Clone, Debug)]
     pub struct TabStopOrderNodeSummary {
         max_index: usize,
+        max_rank: TabStopRank,
         max_path: TabStopPath,
         pub tab_stops: usize,
     }
@@ -235,6 +300,7 @@ mod sum_tree_impl {
         fn zero() -> Self {
             TabStopOrderNodeSummary {
                 max_index: 0,
+                max_rank: TabStopRank::default(),
                 max_path: TabStopPath::default(),
                 tab_stops: 0,
             }
@@ -242,6 +308,7 @@ mod sum_tree_impl {
 
         fn add_summary(&mut self, summary: &Self) {
             self.max_index = summary.max_index;
+            self.max_rank = summary.max_rank;
             self.max_path = summary.max_path.clone();
             self.tab_stops += summary.tab_stops;
         }
@@ -261,6 +328,7 @@ mod sum_tree_impl {
         fn summary(&self, _cx: <Self::Summary as sum_tree::Summary>::Context<'_>) -> Self::Summary {
             TabStopOrderNodeSummary {
                 max_index: self.node_insertion_index,
+                max_rank: self.rank,
                 max_path: self.path.clone(),
                 tab_stops: if self.tab_stop { 1 } else { 0 },
             }
@@ -292,6 +360,7 @@ mod sum_tree_impl {
             _: <TabStopOrderNodeSummary as sum_tree::Summary>::Context<'_>,
         ) {
             self.node_insertion_index = summary.max_index;
+            self.rank = summary.max_rank;
             self.path = summary.max_path.clone();
         }
     }
@@ -302,12 +371,8 @@ mod sum_tree_impl {
             cursor_location: &TabStopNode,
             _: <TabStopOrderNodeSummary as sum_tree::Summary>::Context<'_>,
         ) -> std::cmp::Ordering {
-            Iterator::cmp(self.path.0.iter(), cursor_location.path.0.iter()).then(
-                <usize as Ord>::cmp(
-                    &self.node_insertion_index,
-                    &cursor_location.node_insertion_index,
-                ),
-            )
+            Iterator::cmp(self.path.0.iter(), cursor_location.path.0.iter())
+                .then(self.rank.cmp(&cursor_location.rank))
         }
     }
 }

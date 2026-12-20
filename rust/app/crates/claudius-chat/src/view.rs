@@ -49,6 +49,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use claudius_a11y::tab_order::{TabSlot, at_tab_anchor, tab_anchor};
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role as AxRole};
 use claudius_client::{DisplayBlock, Role};
 use claudius_context_menu::MenuKeys as _;
@@ -512,6 +513,9 @@ pub struct TranscriptView {
     pin_stuck: bool,
     /// Set while `render_row` builds a row the sticky copy covers (U22e2).
     covered: bool,
+    /// Where the sticky copy's Tab stops go: the place of the first row
+    /// from the pinned prompt's on painted this frame (U22e2a1).
+    tab_slot: TabSlot,
     /// The one-second tick while a running timer shows.
     ticker: Option<Task<()>>,
     ticks: usize,
@@ -644,6 +648,7 @@ impl TranscriptView {
             pin: None,
             pin_stuck: false,
             covered: false,
+            tab_slot: TabSlot::default(),
             ticker: None,
             ticks: 0,
             lightbox: None,
@@ -2217,7 +2222,7 @@ impl TranscriptView {
                 .px(px(6.))
         });
         let id = SharedString::from(format!("row-{key}"));
-        div()
+        let row = div()
             .id(id)
             .when_some(article, |d, (name, time)| {
                 d.role(AxRole::Article)
@@ -2232,8 +2237,15 @@ impl TranscriptView {
                 )
             })
             .child(column.child(body))
-            .a11y()
-            .into_any_element()
+            .a11y();
+        // Stuck, the prompt is one element in the web's DOM: its buttons come
+        // after the rows above its row and before the rows below, though the
+        // copy is drawn over the list, so painted after all of them. The
+        // first row from the pinned one on takes the place (U22e2a1).
+        match self.pin.filter(|g| self.pin_stuck && ix >= g.row) {
+            Some(_) => tab_anchor(&self.tab_slot, row).into_any_element(),
+            None => row.into_any_element(),
+        }
     }
 
     /// A message row's Article (U22e): "You" or "Claude", with its time as
@@ -2292,43 +2304,42 @@ impl TranscriptView {
         }
         let max_pin = window.viewport_size().height * 0.2;
         let body = div().max_h(max_pin - px(1.)).px(px(16.)).child(inner);
-        Some(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .right_0()
-                .px(px(16.))
-                .child(
-                    div()
-                        .id("sticky-prompt-hover")
-                        .debug_selector(|| "sticky-prompt".into())
-                        .mx_auto()
-                        .w_full()
-                        .max_w(col + px(32.))
-                        .border_b_1()
-                        .border_color(h(c.border))
-                        .bg(a(c.background, 90.))
-                        .shadow(vec![BoxShadow {
-                            color: Hsla {
-                                a: 0.04,
-                                ..gpui_kit::black()
-                            },
-                            offset: point(px(0.), px(2.)),
-                            blur_radius: px(4.),
-                            spread_radius: px(0.),
-                            inset: false,
-                        }])
-                        .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                            this.set_hovered(&key, *on, cx)
-                        }))
-                        .child(
-                            thin_scroll_y("sticky-prompt", body)
-                                .bar_selector("sticky-prompt-scrollbar"),
-                        ),
-                )
-                .into_any_element(),
-        )
+        let copy = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .px(px(16.))
+            .child(
+                div()
+                    .id("sticky-prompt-hover")
+                    .debug_selector(|| "sticky-prompt".into())
+                    .mx_auto()
+                    .w_full()
+                    .max_w(col + px(32.))
+                    .border_b_1()
+                    .border_color(h(c.border))
+                    .bg(a(c.background, 90.))
+                    .shadow(vec![BoxShadow {
+                        color: Hsla {
+                            a: 0.04,
+                            ..gpui_kit::black()
+                        },
+                        offset: point(px(0.), px(2.)),
+                        blur_radius: px(4.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                    .on_hover(
+                        cx.listener(move |this, on: &bool, _, cx| this.set_hovered(&key, *on, cx)),
+                    )
+                    .child(
+                        thin_scroll_y("sticky-prompt", body)
+                            .bar_selector("sticky-prompt-scrollbar"),
+                    ),
+            );
+        // Painted over the list, ordered where its row is (U22e2a1).
+        Some(at_tab_anchor(&self.tab_slot, copy).into_any_element())
     }
 
     /// `formatMessageTime(createdAt)`: `shortWithSeconds` at ultra-verbose,
@@ -3964,6 +3975,7 @@ impl Render for TranscriptView {
             .w_full()
             .py(px(24.));
         self.pin_stuck = false;
+        self.tab_slot.clear();
         let sticky = self.sticky_prompt(window, cx);
         self.md.evict();
         self.a11y.evict();
