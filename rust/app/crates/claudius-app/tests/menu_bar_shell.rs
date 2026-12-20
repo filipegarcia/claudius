@@ -369,7 +369,7 @@ fn help_opens_the_links_the_release_notes_and_about() {
         cx.simulate_prompt_answer("OK");
         settle(cx);
     }
-    assert_eq!(menu_bar::about_detail(), "Version 0.3.327.0");
+    assert_eq!(menu_bar::about_detail(), "Version 0.3.352.0");
 }
 
 /// How often the installed About panel was shown (one test uses it).
@@ -405,8 +405,8 @@ fn the_about_panel_takes_the_packaged_apps_info_plist_values() {
     let options = menu_bar::about_panel_options();
     let want = [
         ("ApplicationName", "Claudius"),
-        ("ApplicationVersion", "0.3.327.0"),
-        ("Version", "0.3.327.0"),
+        ("ApplicationVersion", "0.3.352.0"),
+        ("Version", "0.3.352.0"),
         ("Copyright", "Copyright (c) Claudius Network"),
     ];
     let got: Vec<(&str, &str)> = options.iter().map(|(k, v)| (*k, v.as_str())).collect();

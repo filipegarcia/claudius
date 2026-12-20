@@ -24,7 +24,7 @@ use gpui_kit::{
 use crate::route::Route;
 use crate::shell::Shell;
 
-/// Current bare version (`CLAUDIUS_VERSION`, e.g. `"0.3.327.0"`).
+/// Current bare version (`CLAUDIUS_VERSION`, e.g. `"0.3.352.0"`).
 fn current_version() -> &'static str {
     crate::ui::VERSION_DISPLAY.trim_start_matches('v')
 }

@@ -191,6 +191,9 @@ mod view_tests {
 
     use super::sample_notes;
 
+    /// The build the sample notes were cut for: their newest release.
+    const SAMPLE_CURRENT: &str = "v0.3.327.0";
+
     fn utc(iso: &str) -> String {
         format_release_date_at(iso, 0)
     }
@@ -287,7 +290,7 @@ mod view_tests {
             Answer::Ready(Ok(sample_notes())),
         ));
         let mut ui = mount(&mut test_app, |cx| {
-            WhatsNewView::open_recent(data, DEMO_CURRENT, ThemeName::Dark, cx)
+            WhatsNewView::open_recent(data, SAMPLE_CURRENT, ThemeName::Dark, cx)
         });
 
         assert!(ui.drawn("whats-new-window"));
@@ -352,7 +355,7 @@ mod view_tests {
         let mut app = app();
         let state = WhatsNewState::for_update(&sample_notes(), "0.3.324.0", "0.3.327.0").unwrap();
         let mut ui = mount(&mut app, |cx| {
-            WhatsNewView::with_state(state, DEMO_CURRENT, ThemeName::Dark, cx)
+            WhatsNewView::with_state(state, SAMPLE_CURRENT, ThemeName::Dark, cx)
         });
         assert!(ui.drawn("whats-new-since"));
         assert!(ui.drawn("whats-new-maintenance"));
@@ -373,7 +376,7 @@ mod view_tests {
         let mut test_app = app();
         let state = WhatsNewState::for_update(&sample_notes(), "0.3.324.0", "0.3.327.0").unwrap();
         let mut ui = mount(&mut test_app, |cx| {
-            WhatsNewView::with_state(state, DEMO_CURRENT, ThemeName::Dark, cx)
+            WhatsNewView::with_state(state, SAMPLE_CURRENT, ThemeName::Dark, cx)
         });
         let mut find = |id: &str| {
             ui.cx

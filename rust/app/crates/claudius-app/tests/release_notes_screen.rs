@@ -196,7 +196,7 @@ fn whats_new_auto_opens_on_newer_version_and_dismiss_records_last_seen() {
     assert_eq!(
         ui.cx
             .read(|cx| ui.shell.read(cx).store().whats_new_last_seen()),
-        Some("0.3.327.0".into())
+        Some("0.3.352.0".into())
     );
 
     // Clicking "Got it" closes the window and keeps the current version recorded.
@@ -206,7 +206,7 @@ fn whats_new_auto_opens_on_newer_version_and_dismiss_records_last_seen() {
     assert_eq!(
         ui.cx
             .read(|cx| ui.shell.read(cx).store().whats_new_last_seen()),
-        Some("0.3.327.0".into())
+        Some("0.3.352.0".into())
     );
 }
 
@@ -224,13 +224,13 @@ fn whats_new_suppressed_on_first_run_already_seen_and_maintenance_only() {
     assert_eq!(
         ui1.cx
             .read(|cx| ui1.shell.read(cx).store().whats_new_last_seen()),
-        Some("0.3.327.0".into())
+        Some("0.3.352.0".into())
     );
 
     // Already seen this version: suppressed, no fetch.
     let mut app2 = app();
     let mut seen = LocalStore::in_memory();
-    seen.set(WHATS_NEW_LAST_SEEN_KEY, "0.3.327.0");
+    seen.set(WHATS_NEW_LAST_SEEN_KEY, "0.3.352.0");
     let ui2 = open_with(&mut app2, seen, FixtureReleaseNotesData::demo());
     assert_eq!(ui2.notes.calls(), 0);
     assert!(ui2.cx.read(|cx| ui2.shell.read(cx).whats_new().is_none()));
@@ -238,26 +238,26 @@ fn whats_new_suppressed_on_first_run_already_seen_and_maintenance_only() {
     // Running an older build than last seen: suppressed, last seen stays higher.
     let mut app3 = app();
     let mut newer = LocalStore::in_memory();
-    newer.set(WHATS_NEW_LAST_SEEN_KEY, "0.3.330.0");
+    newer.set(WHATS_NEW_LAST_SEEN_KEY, "0.3.360.0");
     let ui3 = open_with(&mut app3, newer, FixtureReleaseNotesData::demo());
     assert_eq!(ui3.notes.calls(), 0);
     assert!(ui3.cx.read(|cx| ui3.shell.read(cx).whats_new().is_none()));
     assert_eq!(
         ui3.cx
             .read(|cx| ui3.shell.read(cx).store().whats_new_last_seen()),
-        Some("0.3.330.0".into())
+        Some("0.3.360.0".into())
     );
 
     // Maintenance-only update: fetches, records version, does not open.
     let mut app4 = app();
     let mut older = LocalStore::in_memory();
-    older.set(WHATS_NEW_LAST_SEEN_KEY, "0.3.326.0");
+    older.set(WHATS_NEW_LAST_SEEN_KEY, "0.3.351.0");
     let maint_only = parse_release_notes(&json!({
         "version": 1,
         "head": null,
         "releases": [{
-            "tag": "v0.3.327.0",
-            "previous": "v0.3.326.0",
+            "tag": "v0.3.352.0",
+            "previous": "v0.3.351.0",
             "date": "2026-11-12T07:43:41Z",
             "commits": [{ "sha": "m1000001", "subject": "chore: internal maintenance" }]
         }]
@@ -272,7 +272,7 @@ fn whats_new_suppressed_on_first_run_already_seen_and_maintenance_only() {
     assert_eq!(
         ui4.cx
             .read(|cx| ui4.shell.read(cx).store().whats_new_last_seen()),
-        Some("0.3.327.0".into())
+        Some("0.3.352.0".into())
     );
 }
 

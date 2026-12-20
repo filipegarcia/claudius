@@ -5,7 +5,7 @@
 //!
 //! The demo is a `release-notes.json` as `scripts/release-notes.mjs` writes
 //! it ([`demo_file`]), read by the page's own [`parse_release_notes`]: 40
-//! releases from `v0.3.327.0` down, 11 of them maintenance-only, so the
+//! releases from `v0.3.352.0` down, 11 of them maintenance-only, so the
 //! first page holds 25 of the 29 listed and "Show older releases" has 4
 //! more.
 
@@ -20,7 +20,7 @@ use crate::notes::{ReleaseNote, parse_release_notes};
 
 /// The demo build's version (`` `v${CLAUDIUS_VERSION}` ``): its newest
 /// release.
-pub const DEMO_CURRENT: &str = "v0.3.327.0";
+pub const DEMO_CURRENT: &str = "v0.3.352.0";
 
 /// How the answer comes back.
 #[derive(Clone, Debug)]
@@ -145,7 +145,7 @@ const INTERNAL: [&str; 6] = [
     "chore(deps): bump claude-agent-sdk",
 ];
 
-/// The demo `release-notes.json`: `v0.3.327.0` down to `v0.3.288.0`, a
+/// The demo `release-notes.json`: `v0.3.352.0` down to `v0.3.313.0`, a
 /// day apart, newest first, every fourth from the third a maintenance
 /// release (plus the oldest).
 pub fn demo_file() -> Value {
@@ -154,7 +154,7 @@ pub fn demo_file() -> Value {
     // 2026-11-18T20:56:25Z, then a day earlier per release.
     let newest_ms: i64 = 1_795_035_385_000;
     for i in 0..N {
-        let sdk = 327 - i;
+        let sdk = 352 - i;
         let tag = format!("v0.3.{sdk}.0");
         let previous = format!("v0.3.{}.0", sdk - 1);
         let ms = newest_ms - (i as i64) * 86_400_000 - (i as i64 % 5) * 3_600_000;

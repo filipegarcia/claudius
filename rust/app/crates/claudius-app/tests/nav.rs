@@ -424,7 +424,7 @@ fn the_registry_defaults() {
 
 #[test]
 fn the_version_is_package_json_s() {
-    assert_eq!(claudius_app::VERSION_DISPLAY, "v0.3.327.0");
+    assert_eq!(claudius_app::VERSION_DISPLAY, "v0.3.352.0");
     // `CLAUDIUS_VERSION_DISPLAY` is `v<package.json version>.<release>`,
     // the release `0` locally. The repo's package.json, when built in it.
     let pkg = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../package.json");
