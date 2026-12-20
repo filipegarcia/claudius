@@ -275,7 +275,9 @@ fn replay(section: &str, args: &[Value]) -> Value {
         }
         "isBackgroundedToolUse" => {
             let b: Option<DisplayBlock> = a(0).filter(|v| !v.is_null()).map(from_v);
-            result(is_backgrounded_tool_use(b.as_ref()), |r| out(json!(r)))
+            result(is_backgrounded_tool_use(b.as_ref(), s(1)), |r| {
+                out(json!(r))
+            })
         }
         "reconcileTasksOnToolResult" => {
             let mut tasks: JsRecord<TaskInfo> = record(&args[0]);

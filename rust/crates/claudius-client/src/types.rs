@@ -93,6 +93,44 @@ impl DisplayBlock {
     }
 }
 
+/// `WebFetchStatus` (`lib/shared/web-fetch-outcome.ts`, CC 2.1.332): WebFetch's
+/// HTTP status carried on a live `tool_use_result`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebFetchStatus {
+    #[serde(with = "num")]
+    pub code: f64,
+    pub code_text: String,
+}
+
+/// `SearchFound` (`lib/shared/search-found.ts`, CC 2.1.336): Grep/Glob's found
+/// files and counts from `tool_use_result`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchFound {
+    pub filenames: Vec<String>,
+    #[serde(with = "num")]
+    pub num_files: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "num::opt")]
+    pub num_lines: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "num::opt")]
+    pub total_lines: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "num::opt")]
+    pub num_matches: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "num::opt")]
+    pub total_files: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "num::opt")]
+    pub total_matches: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub truncated: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count_is_complete: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timed_out: Option<bool>,
+}
+
 /// A `tool_use` block's `result`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +148,13 @@ pub struct ToolResult {
     /// rejected").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rejected: Option<bool>,
+    /// CC 2.1.332: WebFetch's HTTP status (`code` / `codeText`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fetch_status: Option<WebFetchStatus>,
+    /// CC 2.1.336: Grep/Glob's found files and counts (boxed so `DisplayBlock`
+    /// stays compact).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found: Option<Box<SearchFound>>,
 }
 
 /// `DisplayMessage`.
@@ -305,6 +350,9 @@ pub struct ToolProgressInfo {
     pub elapsed_seconds: Option<f64>,
     #[serde(default)]
     pub parent_tool_use_id: Option<String>,
+    /// SDK 0.3.333: what the call is doing (non-empty strings only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagent_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

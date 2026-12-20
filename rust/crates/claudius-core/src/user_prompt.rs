@@ -125,8 +125,7 @@ enum PasteSegment<'a> {
     Block { body: &'a str, raw: &'a str },
 }
 
-fn is_paste_id(id: &str) -> bool {
-    let b = id.as_bytes();
+fn is_paste_id_bytes(b: &[u8]) -> bool {
     b.len() == 4
         && b.iter()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
@@ -140,13 +139,15 @@ fn parse_pasted_content(text: &str) -> Vec<PasteSegment<'_>> {
     while let Some(rel) = text[from..].find(PASTE_OPEN_PREFIX) {
         let open = from + rel;
         let id_start = open + PASTE_OPEN_PREFIX.len();
-        let Some(id) = text.get(id_start..id_start + 4) else {
+        let Some(id_bytes) = bytes.get(id_start..id_start + 4) else {
             break;
         };
-        if !is_paste_id(id) || !text[id_start + 4..].starts_with("\">\n") {
+        if !is_paste_id_bytes(id_bytes) || !text[id_start + 4..].starts_with("\">\n") {
             from = id_start;
             continue;
         }
+        // `is_paste_id_bytes` guarantees all 4 bytes are ASCII hex.
+        let id = &text[id_start..id_start + 4];
         let body_start = id_start + 4 + 3;
         let close = format!("</pasted_content id=\"{id}\">");
         let needle = format!("\n{close}");
@@ -173,8 +174,13 @@ fn parse_pasted_content(text: &str) -> Vec<PasteSegment<'_>> {
                 break;
             }
         }
+        let body = if close_at - 1 < body_start {
+            ""
+        } else {
+            &text[body_start..close_at - 1]
+        };
         out.push(PasteSegment::Block {
-            body: &text[body_start..close_at - 1],
+            body,
             raw: &text[before..kept],
         });
         from = kept;

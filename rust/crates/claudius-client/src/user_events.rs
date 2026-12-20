@@ -266,6 +266,8 @@ impl ChatState {
                 detached: false,
                 not_run: false,
                 rejected: false,
+                fetch_status: None,
+                found: None,
             };
             return self.on_tool_result(None, &result, at, cx);
         }
@@ -291,6 +293,13 @@ impl ChatState {
         };
         if let Some(parent) = parent {
             if text.is_empty() {
+                return Ok(());
+            }
+            // CC 2.1.327 — drop synthetic `<task-notification>` wake-ups in
+            // subagent trails too.
+            if claudius_agent::js::trim(&text).starts_with('<')
+                && is_synthetic_task_notification(Some(&Value::String(text.clone())))
+            {
                 return Ok(());
             }
             let uuid = msg.uuid.unwrap_or_else(|| cx.env.random_uuid());
@@ -346,9 +355,43 @@ impl ChatState {
                 return Ok(());
             }
         }
-        let (reminders, rest) = claudius_core::user_prompt::split_leading_system_reminders(
-            &claudius_core::user_prompt::strip_goal_reminder(&text),
-        );
+        // CC 2.1.334 — unwrap `<pasted_content>` tags in replayed prompts:
+        // per text block for block arrays (matching `extract_user_content`),
+        // or after stripping leading reminders for string content.
+        let (reminders, rest) = if text.contains("<pasted_content id=\"") {
+            match &msg.content {
+                FastUserContent::Text(_) => {
+                    let (reminders, rest) =
+                        claudius_core::user_prompt::split_leading_system_reminders(
+                            &claudius_core::user_prompt::strip_goal_reminder(&text),
+                        );
+                    (
+                        reminders,
+                        claudius_core::user_prompt::strip_pasted_content_tags(&rest),
+                    )
+                }
+                FastUserContent::Blocks(blocks) => {
+                    let mut stripped = String::new();
+                    for b in blocks {
+                        if b.kind.as_deref() == Some("text")
+                            && let Some(t) = b.text.as_deref()
+                        {
+                            push_js(
+                                &mut stripped,
+                                &claudius_core::user_prompt::strip_pasted_content_tags(t),
+                            );
+                        }
+                    }
+                    claudius_core::user_prompt::split_leading_system_reminders(
+                        &claudius_core::user_prompt::strip_goal_reminder(&stripped),
+                    )
+                }
+            }
+        } else {
+            claudius_core::user_prompt::split_leading_system_reminders(
+                &claudius_core::user_prompt::strip_goal_reminder(&text),
+            )
+        };
         let uuid = msg.uuid.unwrap_or_else(|| cx.env.random_uuid());
         let anchor = self.last_assistant_uuid.clone();
         for (i, body) in reminders.iter().enumerate() {
@@ -384,6 +427,12 @@ impl ChatState {
         at: Option<f64>,
         cx: &mut Cx<'_>,
     ) -> Result<(), JsThrow> {
+        // CC 2.1.327 — when a subagent's background task finishes, the engine
+        // wakes it with a parented `<task-notification>` wrapper. Drop it here
+        // like the top-level filter does.
+        if is_synthetic_task_notification(content) {
+            return Ok(());
+        }
         let text = joined_text(content)?;
         if text.is_empty() {
             return Ok(());
@@ -443,8 +492,14 @@ impl ChatState {
         };
         self.push_info_pill(uuid.clone(), label);
         // The user's prose after a quoted tag is its own bubble.
-        let trailing = cli.trailing();
-        if trailing.is_empty() {
+        // CC 2.1.334 — the trailing text can hold a paste wrapper too.
+        let raw_trailing = cli.trailing();
+        let trailing = if raw_trailing.is_empty() {
+            String::new()
+        } else {
+            claudius_core::user_prompt::strip_pasted_content_tags(raw_trailing)
+        };
+        if claudius_agent::js::trim(&trailing).is_empty() {
             return;
         }
         let id = trailing_bubble_uuid(&uuid);
@@ -475,6 +530,8 @@ impl ChatState {
             detached: r.detached.then_some(true),
             not_run: r.not_run.then_some(true),
             rejected: r.rejected.then_some(true),
+            fetch_status: r.fetch_status.clone(),
+            found: r.found.clone().map(Box::new),
         };
         // `findToolUseBlock(id, messagesRef.current)`: the main transcript
         // as last rendered (sorted), before this result lands on it.
@@ -506,7 +563,7 @@ impl ChatState {
         }
         // The result is the "subagent returned" signal; a backgrounded
         // launch's first result is only its ack.
-        let backgrounded = is_backgrounded_tool_use(block.as_ref())?;
+        let backgrounded = is_backgrounded_tool_use(block.as_ref(), Some(&r.text))?;
         reconcile_tasks_on_tool_result(&mut self.tasks, id, r.is_error, backgrounded);
         let (name, input) = match &block {
             Some(DisplayBlock::ToolUse { name, input, .. }) => (name.as_str(), Some(input)),

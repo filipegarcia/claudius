@@ -231,7 +231,14 @@ pub fn build_subagent_messages(
                 if seen_user_uuids.contains(&uuid) {
                     continue;
                 }
-                let text = joined_text(prop(prop(Some(m), "message"), "content"))?;
+                let content = prop(prop(Some(m), "message"), "content");
+                // CC 2.1.327 — same filter as the live subagent branch: a
+                // background task's `<task-notification>` wake-up isn't a
+                // prompt to show in the trail.
+                if is_synthetic_task_notification(content) {
+                    continue;
+                }
+                let text = joined_text(content)?;
                 if text.is_empty() {
                     continue;
                 }
@@ -455,6 +462,8 @@ pub fn synthesize_older(
                 detached: tr.detached.then_some(true),
                 not_run: tr.not_run.then_some(true),
                 rejected: tr.rejected.then_some(true),
+                fetch_status: tr.fetch_status,
+                found: tr.found.map(Box::new),
             };
             for m in out.iter_mut().rev() {
                 if m.role != Role::Assistant {

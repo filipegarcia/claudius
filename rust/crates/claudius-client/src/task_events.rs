@@ -1175,6 +1175,8 @@ mod tests {
             detached: false,
             not_run: false,
             rejected: false,
+            fetch_status: None,
+            found: None,
         };
         s.task_tool_result(None, &r, "TaskCreate");
         assert_eq!(s.latest_todos[0].id, "toolu_A");

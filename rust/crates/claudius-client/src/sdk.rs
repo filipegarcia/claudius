@@ -176,10 +176,11 @@ impl DeltaScratch {
                 },
                 SlotKind::ToolUse => {
                     let input = match slot.partial_json.as_deref() {
-                        // `partialJson ? JSON.parse(partialJson) : {}`; deltas
-                        // only ever append non-empty text.
+                        // `partialJson ? coerceToolInput(JSON.parse(partialJson)) : {}`;
+                        // deltas only ever append non-empty text.
                         None => Value::Object(Map::new()),
                         Some(p) => claudius_core::js_string::parse(p)
+                            .map(|v| crate::shared::coerce_tool_input_value(Some(v)))
                             .unwrap_or_else(|_| json!({ "__partial": p })),
                     };
                     let id = slot.tool_use_id.clone();
@@ -921,10 +922,7 @@ impl ChatState {
                         Some("tool_use") => out.push(DisplayBlock::ToolUse {
                             id: b.id.unwrap_or_default(),
                             name: b.name.unwrap_or_default(),
-                            input: match b.input {
-                                None | Some(Value::Null) => Value::Object(Default::default()),
-                                Some(v) => v,
-                            },
+                            input: crate::shared::coerce_tool_input_value(b.input),
                             result: None,
                             started_at: Some(cx.env.now_ms()),
                         }),

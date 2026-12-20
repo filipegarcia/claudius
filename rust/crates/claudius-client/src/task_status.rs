@@ -11,6 +11,9 @@
 //! the helpers change it in place and return whether they did (the TS
 //! hands back `prev` itself when nothing changed).
 
+use std::sync::LazyLock;
+
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -209,12 +212,49 @@ pub fn should_recover_orphan_task<M: MessageSlot>(
     find_tool_use_block(id, &[messages]).is_none()
 }
 
-/// `isBackgroundedToolUse(block)`: a tool_use whose input has a strict
-/// `run_in_background: true`, or the always-backgrounded `Workflow` tool.
+/// The engine's (CC 2.1.337) `tool_result` for a forked skill is
+/// `[<tools-used line> ]Skill "<name>" launched (forked execution, running in
+/// the background). <text>` when it went to the background, and
+/// `… Skill "<name>" completed (forked execution). Result: <text>` when it
+/// finished in the foreground. The lazy (`??`, then `*?`) prefix takes the
+/// FIRST `Skill "…"` clause, so a completed result that merely quotes the ack
+/// doesn't count.
+static FORKED_SKILL_RESULT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^(?:[^\n]*? )??Skill "[^"\n]*" (launched|completed) \(forked execution"#)
+        .expect("FORKED_SKILL_RESULT compiles")
+});
+
+/// `isSkillBackgroundAck(text)` (`lib/client/task-status.ts`, CC 2.1.337):
+/// whether `text` is the engine's forked-skill background launch ack.
+pub fn is_skill_background_ack(text: Option<&str>) -> bool {
+    let Some(t) = text.filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    FORKED_SKILL_RESULT
+        .captures(t)
+        .and_then(|c| c.get(1))
+        .is_some_and(|m| m.as_str() == "launched")
+}
+
+/// `isBackgroundedToolUse(block, resultText)`: a tool_use whose input has a
+/// strict `run_in_background: true`, the always-backgrounded `Workflow` tool,
+/// or a forked `Skill` (even when nested in a subagent and missing from the
+/// main transcript) whose result is the forked-skill background ack.
 /// An input of `null` throws as the TS property read does.
-pub fn is_backgrounded_tool_use(block: Option<&DisplayBlock>) -> Result<bool, JsThrow> {
-    let Some(DisplayBlock::ToolUse { name, input, .. }) = block else {
-        return Ok(false);
+pub fn is_backgrounded_tool_use(
+    block: Option<&DisplayBlock>,
+    result_text: Option<&str>,
+) -> Result<bool, JsThrow> {
+    // A Skill nested in a subagent isn't in the main transcript, so the lookup
+    // can miss it; the engine's forked-skill ack is specific enough on its own.
+    let Some(DisplayBlock::ToolUse {
+        name,
+        input,
+        result,
+        ..
+    }) = block
+    else {
+        return Ok(is_skill_background_ack(result_text));
     };
     if input.is_null() {
         return Err(JsThrow::read_of_null("run_in_background"));
@@ -222,7 +262,20 @@ pub fn is_backgrounded_tool_use(block: Option<&DisplayBlock>) -> Result<bool, Js
     if input.get("run_in_background") == Some(&Value::Bool(true)) {
         return Ok(true);
     }
-    Ok(name == "Workflow")
+    if name == "Workflow" {
+        return Ok(true);
+    }
+    // CC 2.1.337 — a forked skill moved to the background ("Run in background",
+    // or launched that way) answers with an ack, not its result. Its forked
+    // agent keeps running and settles via task_notification.
+    if name == "Skill"
+        && is_skill_background_ack(
+            result_text.or_else(|| result.as_ref().map(|r| r.content.as_str())),
+        )
+    {
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// `reconcileTasksOnToolResult(tasks, toolUseId, isError, backgrounded)`:
@@ -258,7 +311,7 @@ pub fn seed_task_status(block: Option<&DisplayBlock>) -> Result<&'static str, Js
         result: Some(result),
         ..
     }) = block
-        && !is_backgrounded_tool_use(block)?
+        && !is_backgrounded_tool_use(block, None)?
     {
         return Ok(status_from_tool_result(result.is_error));
     }

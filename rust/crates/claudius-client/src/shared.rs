@@ -32,6 +32,7 @@
 pub use claudius_core::cost_pricing::{TokenBreakdown, cost_from_tokens};
 pub use claudius_core::fast_mode::is_fast_mode_credits_rejected_notice;
 pub use claudius_core::todos::parse_task_list_result;
+pub use claudius_core::user_prompt::strip_pasted_content_tags;
 
 use std::sync::LazyLock;
 
@@ -556,4 +557,297 @@ pub fn non_execution_kind_of<'a>(
             .then(|| as_str(prop(e, "non_execution_kind")))
             .flatten()
     })
+}
+
+// --------------------------------------------------- web-fetch-outcome.ts
+
+/// `WebFetchOutcome["kind"]` (`lib/shared/web-fetch-outcome.ts`, CC 2.1.332).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebFetchOutcomeKind {
+    Redirect,
+    HttpError,
+    NotFetched,
+}
+
+/// `WebFetchOutcome` (`lib/shared/web-fetch-outcome.ts`, CC 2.1.332).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebFetchOutcome {
+    pub kind: WebFetchOutcomeKind,
+    pub label: String,
+}
+
+static REDIRECT_STATUS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\n\s*Status: ([0-9]{3})(?: ([^\n]*))?").unwrap());
+static HTTP_ERROR_OPENING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^The server returned HTTP ([0-9]{3})(?: ([^\n]*?))?\.(?:\n|$)").unwrap()
+});
+
+fn web_fetch_status_from_text(content: &str) -> Option<crate::WebFetchStatus> {
+    if content.starts_with("REDIRECT DETECTED:") {
+        let caps = REDIRECT_STATUS.captures(content)?;
+        let code: f64 = caps[1].parse().ok()?;
+        let code_text = caps.get(2).map_or("", |m| js::trim(m.as_str())).to_owned();
+        return Some(crate::WebFetchStatus { code, code_text });
+    }
+    if let Some(caps) = HTTP_ERROR_OPENING.captures(content) {
+        let code: f64 = caps[1].parse().ok()?;
+        let code_text = caps.get(2).map_or("", |m| js::trim(m.as_str())).to_owned();
+        return Some(crate::WebFetchStatus { code, code_text });
+    }
+    if content.starts_with("Not fetched: ") {
+        return Some(crate::WebFetchStatus {
+            code: 0.0,
+            code_text: "Not Fetched".to_owned(),
+        });
+    }
+    None
+}
+
+/// `webFetchOutcome(status, content)` (`lib/shared/web-fetch-outcome.ts`,
+/// CC 2.1.332): what went wrong with a non-error WebFetch result, or `None`
+/// when it fetched the page.
+pub fn web_fetch_outcome(
+    status: Option<&crate::WebFetchStatus>,
+    content: &str,
+) -> Option<WebFetchOutcome> {
+    let owned;
+    let s = match status {
+        Some(s) => s,
+        None => {
+            owned = web_fetch_status_from_text(content)?;
+            &owned
+        }
+    };
+    if !s.code.is_finite() {
+        return None;
+    }
+    let text = js::trim(&s.code_text);
+    if s.code == 0.0 && text == "Not Fetched" {
+        return Some(WebFetchOutcome {
+            kind: WebFetchOutcomeKind::NotFetched,
+            label: "Not fetched".to_owned(),
+        });
+    }
+    let code_str = js::number_to_string(s.code);
+    if s.code >= 300.0 && s.code < 400.0 {
+        let label = if text.is_empty() {
+            format!("Redirect not followed \u{00b7} {code_str}")
+        } else {
+            format!("Redirect not followed \u{00b7} {code_str} {text}")
+        };
+        return Some(WebFetchOutcome {
+            kind: WebFetchOutcomeKind::Redirect,
+            label,
+        });
+    }
+    if s.code >= 400.0 {
+        let label = if text.is_empty() {
+            format!("HTTP {code_str}")
+        } else {
+            format!("HTTP {code_str} {text}")
+        };
+        return Some(WebFetchOutcome {
+            kind: WebFetchOutcomeKind::HttpError,
+            label,
+        });
+    }
+    None
+}
+
+// -------------------------------------------------------- search-found.ts
+
+/// `SEARCH_FOUND_MAX_FILES` (`lib/shared/search-found.ts`, CC 2.1.336): upper
+/// bound on paths kept per row.
+pub const SEARCH_FOUND_MAX_FILES: usize = 500;
+
+/// `SEARCH_FOUND_PREVIEW` (`lib/shared/search-found.ts`, CC 2.1.336): how many
+/// found files a row lists before a "Show N more" toggle.
+pub const SEARCH_FOUND_PREVIEW: usize = 8;
+
+fn non_neg_finite(v: Option<&Value>) -> Option<f64> {
+    crate::text::as_num(v).filter(|n| n.is_finite() && *n >= 0.0)
+}
+
+/// `readSearchFound(toolUseResult)` (`lib/shared/search-found.ts`, CC 2.1.336):
+/// the Grep/Glob fields of a `tool_use_result`, or `None` when it doesn't have
+/// their shape (`filenames: string[]` and a non-negative finite `numFiles`).
+pub fn read_search_found(tool_use_result: Option<&Value>) -> Option<crate::SearchFound> {
+    let tur = tool_use_result.filter(|v| v.is_object())?;
+    let t = Some(tur);
+    let num_files = non_neg_finite(prop(t, "numFiles"))?;
+    let Some(Value::Array(raw_files)) = prop(t, "filenames") else {
+        return None;
+    };
+    let filenames: Vec<String> = raw_files
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .take(SEARCH_FOUND_MAX_FILES)
+        .map(str::to_owned)
+        .collect();
+    let mode = as_str(prop(t, "mode"))
+        .filter(|m| matches!(*m, "content" | "files_with_matches" | "count"))
+        .map(str::to_owned);
+    Some(crate::SearchFound {
+        filenames,
+        num_files,
+        mode,
+        num_lines: non_neg_finite(prop(t, "numLines")),
+        total_lines: non_neg_finite(prop(t, "totalLines")),
+        num_matches: non_neg_finite(prop(t, "numMatches")),
+        total_files: non_neg_finite(prop(t, "totalFiles")),
+        total_matches: non_neg_finite(prop(t, "totalMatches")),
+        truncated: (prop(t, "truncated") == Some(&Value::Bool(true))).then_some(true),
+        count_is_complete: (prop(t, "countIsComplete") == Some(&Value::Bool(false)))
+            .then_some(false),
+        timed_out: (prop(t, "timedOut") == Some(&Value::Bool(true))).then_some(true),
+    })
+}
+
+fn plural_js(n: f64, one: &str, many: &str) -> String {
+    let s = js::number_to_string(n);
+    format!("{s} {}", if n == 1.0 { one } else { many })
+}
+
+/// `searchFoundLabel(toolName, f)` (`lib/shared/search-found.ts`, CC 2.1.336):
+/// worded count for Grep/Glob rows, or `None` for other tools.
+pub fn search_found_label(tool_name: &str, f: &crate::SearchFound) -> Option<String> {
+    let floor = f.timed_out == Some(true);
+    if tool_name == "Glob" {
+        if f.num_files == 0.0 && !floor {
+            return Some("No files found".to_owned());
+        }
+        let total_floor = if f.count_is_complete == Some(false) {
+            "+"
+        } else {
+            ""
+        };
+        if let Some(total) = f.total_matches
+            && total > f.num_files
+        {
+            return Some(format!(
+                "{} of {}{total_floor} files",
+                js::number_to_string(f.num_files),
+                js::number_to_string(total),
+            ));
+        }
+        let more = if floor || (f.truncated == Some(true) && f.total_matches.is_none()) {
+            "+"
+        } else {
+            ""
+        };
+        let unit = if f.num_files == 1.0 && more.is_empty() {
+            "file"
+        } else {
+            "files"
+        };
+        return Some(format!(
+            "{}{more} {unit}",
+            js::number_to_string(f.num_files)
+        ));
+    }
+    if tool_name == "Grep" {
+        let more = if floor { "+" } else { "" };
+        let mode = f.mode.as_deref().unwrap_or("files_with_matches");
+        if mode == "content" {
+            let lines = f.num_lines.unwrap_or(0.0);
+            if lines == 0.0 && !floor {
+                return Some("No matches".to_owned());
+            }
+            if let Some(total) = f.total_lines
+                && total > lines
+            {
+                return Some(format!(
+                    "{} of {} lines",
+                    js::number_to_string(lines),
+                    js::number_to_string(total),
+                ));
+            }
+            let unit = if lines == 1.0 && more.is_empty() {
+                "line"
+            } else {
+                "lines"
+            };
+            return Some(format!("{}{more} {unit}", js::number_to_string(lines)));
+        }
+        if mode == "count" {
+            let matches = f.num_matches.unwrap_or(0.0);
+            if matches == 0.0 && !floor {
+                return Some("No matches".to_owned());
+            }
+            let unit = if matches == 1.0 && more.is_empty() {
+                "match"
+            } else {
+                "matches"
+            };
+            return Some(format!(
+                "{}{more} {unit} in {}",
+                js::number_to_string(matches),
+                plural_js(f.num_files, "file", "files"),
+            ));
+        }
+        if f.num_files == 0.0 && !floor {
+            return Some("No files found".to_owned());
+        }
+        if let Some(total) = f.total_files
+            && total > f.num_files
+        {
+            return Some(format!(
+                "{} of {} files",
+                js::number_to_string(f.num_files),
+                js::number_to_string(total),
+            ));
+        }
+        let unit = if f.num_files == 1.0 && more.is_empty() {
+            "file"
+        } else {
+            "files"
+        };
+        return Some(format!(
+            "{}{more} {unit}",
+            js::number_to_string(f.num_files)
+        ));
+    }
+    None
+}
+
+// ---------------------------------------------------------- tool-input.ts
+
+/// `coerceToolInput(v)` (`lib/shared/tool-input.ts`, CC 2.1.334): coerce a
+/// non-object `tool_use` input (string, number, boolean, array, null) into a
+/// plain JSON object for display. `null` / absent becomes `{}`; an object is
+/// kept as-is; anything else is wrapped as `{ "input": v }`.
+pub fn coerce_tool_input(v: Option<&Value>) -> Value {
+    match v {
+        None | Some(Value::Null) => Value::Object(Default::default()),
+        Some(Value::Object(_)) => v.unwrap().clone(),
+        Some(other) => {
+            let mut m = serde_json::Map::with_capacity(1);
+            m.insert("input".into(), other.clone());
+            Value::Object(m)
+        }
+    }
+}
+
+/// Owned variant of [`coerce_tool_input`] (avoids cloning when the caller
+/// already owns the `Value`).
+pub fn coerce_tool_input_value(v: Option<Value>) -> Value {
+    match v {
+        None | Some(Value::Null) => Value::Object(Default::default()),
+        Some(v @ Value::Object(_)) => v,
+        Some(other) => {
+            let mut m = serde_json::Map::with_capacity(1);
+            m.insert("input".into(), other);
+            Value::Object(m)
+        }
+    }
+}
+
+// ------------------------------------------------------- todo-snapshot.ts
+
+/// `objectTodoItems(raw)` (`lib/shared/todo-snapshot.ts`, CC 2.1.336): keep
+/// only plain JSON object items from a `todos` array, dropping `null`,
+/// primitives, and nested arrays.
+pub fn object_todo_items(raw: &[Value]) -> Vec<&Value> {
+    raw.iter().filter(|t| t.is_object()).collect()
 }

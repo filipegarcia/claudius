@@ -290,6 +290,26 @@ const PREDATES: &[(&str, &str, &str)] = &[
         "CC 2.1.332 isRateLimitHitMessage (R14z1d)",
     ),
     (
+        "stream edge cases",
+        "messages",
+        "CC 2.1.334 coerceToolInput (R14z1c)",
+    ),
+    (
+        "task-todos from tool calls",
+        "latestTodos",
+        "CC 2.1.336 objectTodoItems (R14z1c)",
+    ),
+    (
+        "user-recent edits",
+        "messages",
+        "CC 2.1.334 coerceToolInput (R14z1c)",
+    ),
+    (
+        "user-tasks and workflows from results",
+        "messages",
+        "CC 2.1.334 coerceToolInput (R14z1c)",
+    ),
+    (
         "system-init",
         "fastMode",
         "CC 2.1.341 effectiveFastMode (R14z1b)",

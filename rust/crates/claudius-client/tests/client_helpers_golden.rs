@@ -119,6 +119,31 @@ const WIRE_TYPE_DIFFS: &[(&str, &[Patch])] = &[
     ),
 ];
 
+/// Cases whose recording predates main's 2026-12-20 merge (R14z1), with the
+/// exact patches turning the pre-merge TS output into the merged output.
+/// Emptied when the fixture is re-recorded (the last R14z1 subtask).
+const PREDATES_PATCHES: &[(&str, &[Patch])] = &[
+    (
+        "coerceTodos/null, number, string, array, bool",
+        &[(
+            "/out",
+            Some(r#"[{"content":"","id":"z","status":"pending"}]"#),
+        )],
+    ),
+    (
+        "blocksFromSDKContent/tool_use string input",
+        &[("/out/0/input", Some(r#"{"input":"x"}"#))],
+    ),
+    (
+        "blocksFromSDKContent/tool_use array input",
+        &[("/out/0/input", Some(r#"{"input":[1,2]}"#))],
+    ),
+    (
+        "blocksFromSDKContent/tool_use false input",
+        &[("/out/0/input", Some(r#"{"input":false}"#))],
+    ),
+];
+
 /// `want` with `patches` applied.
 fn patched(want: &Value, patches: &[Patch]) -> Value {
     let mut v = want.clone();
@@ -339,6 +364,12 @@ fn replay(section: &str, args: &[Value], now: f64) -> Value {
                         m.insert(k.into(), json!(true));
                     }
                 }
+                if let Some(fs) = r.fetch_status {
+                    m.insert("fetchStatus".into(), to_v(&fs));
+                }
+                if let Some(f) = r.found {
+                    m.insert("found".into(), to_v(&f));
+                }
                 Value::Object(m)
             }))
         }),
@@ -470,11 +501,17 @@ fn replays_the_ts_helpers() {
     let mut check = |id: String, want: &Value, got: &Value| {
         cases += 1;
         let (w, g) = (canon(want), canon(got));
-        if let Some((_, patches)) = WIRE_TYPE_DIFFS.iter().find(|(d, _)| *d == id) {
+        if let Some((_, patches)) = WIRE_TYPE_DIFFS
+            .iter()
+            .chain(PREDATES_PATCHES.iter())
+            .find(|(d, _)| *d == id)
+        {
             diffs_seen.push(id.clone());
             let p = canon(&patched(want, patches));
             if w == g {
-                failures.push(format!("{id}: listed in WIRE_TYPE_DIFFS but now matches"));
+                failures.push(format!(
+                    "{id}: listed in WIRE_TYPE_DIFFS/PREDATES but now matches"
+                ));
             } else if p != g {
                 failures.push(format!(
                     "{id}: differs beyond its listed fields:\n   ts+patches: {p}\n rust: {g}"
@@ -587,10 +624,10 @@ fn replays_the_ts_helpers() {
             }
         }
     }
-    for (d, _) in WIRE_TYPE_DIFFS {
+    for (d, _) in WIRE_TYPE_DIFFS.iter().chain(PREDATES_PATCHES.iter()) {
         if !diffs_seen.iter().any(|s| s == d) {
             failures.push(format!(
-                "{d}: listed in WIRE_TYPE_DIFFS but not in the fixture"
+                "{d}: listed in WIRE_TYPE_DIFFS/PREDATES but not in the fixture"
             ));
         }
     }

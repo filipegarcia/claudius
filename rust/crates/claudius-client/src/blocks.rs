@@ -3,20 +3,24 @@
 //! `extractToolResult`, `applyBashAutoBackground`, `pickPrimaryArg` and
 //! `toolProgressInfoFromSdkMessage`.
 
-use claudius_core::user_prompt::{split_leading_system_reminders, strip_goal_reminder};
+use claudius_core::user_prompt::{
+    split_leading_system_reminders, strip_goal_reminder, strip_pasted_content_tags,
+};
 use serde_json::Value;
 
 use crate::text::{as_num, as_str, prop, push_js, to_js_string, truthy, wire_str};
 use crate::{
     AgentTodo, AttachedImage, BackgroundBash, ClientEnv, DisplayBlock, JsRecord, JsThrow,
-    SubagentRetry, ToolProgressInfo, record_set,
+    SearchFound, SubagentRetry, ToolProgressInfo, WebFetchStatus, record_set,
 };
 
 /// `coerceTodos`: a raw `todos` payload as the activity rail's rows, with
 /// `t<i>` ids, `subject` for a missing `content`, and `pending` for a
-/// missing status.
+/// missing status. Non-object items (`null`, primitives, arrays) are dropped
+/// (CC 2.1.336, `objectTodoItems`).
 pub fn coerce_todos(raw: &[Value]) -> Vec<AgentTodo> {
-    raw.iter()
+    crate::shared::object_todo_items(raw)
+        .into_iter()
         .enumerate()
         .map(|(i, t)| {
             let o = Some(t);
@@ -77,10 +81,7 @@ pub fn blocks_from_sdk_content(
             Some("tool_use") => out.push(DisplayBlock::ToolUse {
                 id: wire_str(prop(r, "id")),
                 name: wire_str(prop(r, "name")),
-                input: match prop(r, "input") {
-                    None | Some(Value::Null) => Value::Object(Default::default()),
-                    Some(v) => v.clone(),
-                },
+                input: crate::shared::coerce_tool_input(prop(r, "input")),
                 result: None,
                 started_at: Some(env.now_ms()),
             }),
@@ -102,16 +103,15 @@ pub struct UserContent {
 
 /// `extractUserContent`.
 pub fn extract_user_content(content: Option<&Value>) -> UserContent {
-    let split = |text: &str, images| {
-        let (reminders, rest) = split_leading_system_reminders(&strip_goal_reminder(text));
-        UserContent {
-            text: rest,
-            images,
-            reminder_bodies: reminders,
-        }
-    };
     let items = match content {
-        Some(Value::String(s)) => return split(s, Vec::new()),
+        Some(Value::String(s)) => {
+            let (reminders, rest) = split_leading_system_reminders(&strip_goal_reminder(s));
+            return UserContent {
+                text: strip_pasted_content_tags(&rest),
+                images: Vec::new(),
+                reminder_bodies: reminders,
+            };
+        }
         Some(Value::Array(items)) => items,
         _ => {
             return UserContent {
@@ -131,7 +131,9 @@ pub fn extract_user_content(content: Option<&Value>) -> UserContent {
         match as_str(prop(r, "type")) {
             Some("text") => {
                 if let Some(t) = as_str(prop(r, "text")) {
-                    push_js(&mut text, t);
+                    // CC 2.1.334 — strip `<pasted_content>` per text block so
+                    // the wrapper's newlines never eat into a neighbour.
+                    push_js(&mut text, &strip_pasted_content_tags(t));
                 }
             }
             Some("image") => {
@@ -154,7 +156,12 @@ pub fn extract_user_content(content: Option<&Value>) -> UserContent {
             _ => {}
         }
     }
-    split(&text, images)
+    let (reminders, rest) = split_leading_system_reminders(&strip_goal_reminder(&text));
+    UserContent {
+        text: rest,
+        images,
+        reminder_bodies: reminders,
+    }
 }
 
 /// `extractPeerOrigin`'s result: a `kind: "peer"` origin's sender.
@@ -230,6 +237,10 @@ pub struct ToolResultInfo {
     /// An error result tagged `user-rejected` (CC 2.1.323, "Not run ·
     /// rejected").
     pub rejected: bool,
+    /// CC 2.1.332: WebFetch's HTTP status (`code` / `codeText`).
+    pub fetch_status: Option<WebFetchStatus>,
+    /// CC 2.1.336: Grep/Glob's found files and counts.
+    pub found: Option<SearchFound>,
 }
 
 /// `notRunKind(toolResultMeta, toolUseId)` (use-session.ts:801): the
@@ -274,6 +285,20 @@ pub fn extract_tool_result(
         let tur = tool_use_result.filter(|v| v.is_object() || v.is_array());
         let tool_use_id = prop(r, "tool_use_id");
         let is_error = prop(r, "is_error");
+        // CC 2.1.332 — WebFetch's HTTP status (`WebFetchOutput.code`/`codeText`).
+        let fetch_status = match (as_num(prop(tur, "code")), as_str(prop(tur, "codeText"))) {
+            (Some(code), Some(code_text)) => Some(WebFetchStatus {
+                code,
+                code_text: code_text.to_owned(),
+            }),
+            _ => None,
+        };
+        // CC 2.1.336 — Grep/Glob's found files and counts (`GlobOutput` / `GrepOutput`).
+        let found = if is_error == Some(&Value::Bool(true)) {
+            None
+        } else {
+            crate::shared::read_search_found(tur)
+        };
         let kind = (is_error == Some(&Value::Bool(true)))
             .then(|| not_run_kind(tool_result_meta, tool_use_id))
             .flatten();
@@ -285,6 +310,8 @@ pub fn extract_tool_result(
             detached: prop(tur, "detachedToolCall") == Some(&Value::Bool(true)),
             not_run: kind.is_some(),
             rejected: kind == Some(crate::shared::USER_REJECTED_KIND),
+            fetch_status,
+            found,
         }));
     }
     Ok(None)
@@ -442,6 +469,10 @@ pub fn tool_progress_info_from_sdk_message(tp: &Value) -> Result<ToolProgressInf
         tool_name: wire_str(prop(t, "tool_name")),
         elapsed_seconds: as_num(prop(t, "elapsed_time_seconds")),
         parent_tool_use_id: as_str(prop(t, "parent_tool_use_id")).map(str::to_owned),
+        // SDK 0.3.333 — non-empty strings only; an empty description is noise.
+        description: as_str(prop(t, "description"))
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
         subagent_type: as_str(prop(t, "subagent_type")).map(str::to_owned),
         subagent_retry: truthy(retry).then(|| SubagentRetry {
             agent_id: wire_str(prop(retry, "agent_id")),
