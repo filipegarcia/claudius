@@ -271,7 +271,7 @@ impl TranscriptView {
     /// Renders `PeerMessageHeader`: the collapse toggle, the `↗` open-sender
     /// link (when `canLookUpPeer`), and the hover tooltip.
     pub(super) fn peer_header(
-        &self,
+        &mut self,
         u: &UserRow,
         peer: &PeerRow,
         kind: &'static str,
@@ -295,6 +295,10 @@ impl TranscriptView {
         let tip_view = cx.entity().downgrade();
         let tip_uuid = u.uuid.clone();
         let tip_colors = *c;
+        let toggle_focus = self.pin_focus_handle(format!("peer:{}", u.uuid), cx);
+        let open_focus = (linkable && !disabled)
+            .then(|| self.pin_focus_handle(format!("peer-open:{}", u.uuid), cx))
+            .flatten();
 
         let toggle = div()
             .id(SharedString::from(format!("peer-{}", u.uuid)))
@@ -302,6 +306,7 @@ impl TranscriptView {
             // PeerMessageHeader.tsx:129-143: a button named by its preview,
             // `aria-expanded`.
             .pressable(AxRole::Button, peer.preview.clone(), c.accent)
+            .when_some(toggle_focus, |d, f| d.track_focus(&f))
             .disclosure(peer.open)
             .on_click(cx.listener(move |this, _, _, cx| {
                 // `stopPropagation`: not the bubble's jump.
@@ -355,6 +360,7 @@ impl TranscriptView {
                 })
                 .when(!disabled, |d| {
                     d.pressable(AxRole::Link, aria_label.clone(), ring)
+                        .when_some(open_focus, |d, f| d.track_focus(&f))
                 })
                 .flex()
                 .flex_shrink_0()

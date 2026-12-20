@@ -163,6 +163,8 @@ struct Keys<E> {
     axes: scroll::Axes,
     /// Makes the element this frame's scroller: [`key_scroller`] for `E`.
     apply: fn(E, Option<&ScrollHandle>, Option<&FocusHandle>) -> E,
+    /// Caller-owned focus handle shared across twins (U22e2a2).
+    focus: Option<FocusHandle>,
     /// This frame's, from its layout on.
     frame: Option<KeyFrame>,
 }
@@ -369,9 +371,20 @@ impl<E: StatefulInteractiveElement + Element> A11yExtra<E> {
         self.keys = Some(Keys {
             axes,
             apply: key_scroller::<E>,
+            focus: None,
             frame: None,
         });
         self.focus_visible(move |s| ring.style(s))
+    }
+
+    /// Uses `focus` (instead of a per-element handle) when this keyboard
+    /// scroller is a stop (U22e2a2: twins that never paint together share one
+    /// focus handle). No effect unless [`Self::keyboard_scroll`] was called.
+    pub fn keyboard_scroll_focus(mut self, focus: FocusHandle) -> Self {
+        if let Some(keys) = self.keys.as_mut() {
+            keys.focus = Some(focus.tab_stop(true));
+        }
+        self
     }
 }
 
@@ -387,7 +400,11 @@ impl<E: Element> A11yExtra<E> {
     /// Makes a keyboard scroller what the last frame found it, for this
     /// frame: from its layout, so before its element lays out.
     fn key_frame(&mut self, id: &GlobalElementId, window: &mut Window, cx: &mut App) {
-        let Some((axes, apply)) = self.keys.as_ref().map(|k| (k.axes, k.apply)) else {
+        let Some((axes, apply, shared)) = self
+            .keys
+            .as_ref()
+            .map(|k| (k.axes, k.apply, k.focus.clone()))
+        else {
             return;
         };
         let state = scroller::State::of(id, window);
@@ -401,7 +418,8 @@ impl<E: Element> A11yExtra<E> {
                 listener: None,
             });
         }
-        let focus = state.stop().then(|| state.focus(cx));
+        let was_stop = state.stop() || shared.as_ref().is_some_and(|f| f.is_focused(window));
+        let focus = was_stop.then(|| shared.unwrap_or_else(|| state.focus(cx)));
         let handle = own.then(|| state.handle().clone());
         self.map_inner(|e| apply(e, handle.as_ref(), focus.as_ref()));
         if let Some(keys) = self.keys.as_mut() {

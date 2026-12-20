@@ -130,17 +130,19 @@ impl TranscriptView {
     /// border-red-500/40 bg-red-500/10 px-2 py-0.5 font-medium
     /// text-red-300 hover:bg-red-500/20`, a `<button>` named by its text.
     pub(super) fn edit_and_retry_button(
-        &self,
+        &mut self,
         row: &str,
         refused: String,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let accent = Colors::of(self.theme).accent;
         let red = step("red-500");
+        let focus = self.pin_focus_handle(format!("refusal-retry:{row}"), cx);
         div()
             .id(SharedString::from(format!("refusal-retry-{row}")))
             .debug_selector(|| "model-refusal-edit-retry".into())
             .pressable(AxRole::Button, EDIT_AND_RETRY, accent)
+            .when_some(focus, |d, f| d.track_focus(&f))
             .flex_none()
             .rounded(px(6.))
             .border_1()
@@ -176,17 +178,20 @@ impl TranscriptView {
     /// `<Link>` named by its text (SystemPill.tsx:155, :230,
     /// `RateLimitUpgradeLinks`).
     fn pill_link(
-        &self,
+        &mut self,
+        uuid: &str,
         id: String,
         label: &'static str,
         action: PillAction,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let accent = Colors::of(self.theme).accent;
+        let focus = self.pin_focus_handle(format!("pill-link:{uuid}:{id}"), cx);
         div()
             .id(SharedString::from(id.clone()))
             .debug_selector(move || id)
             .pressable(AxRole::Link, label, accent)
+            .when_some(focus, |d, f| d.track_focus(&f))
             .font_weight(FontWeight::MEDIUM)
             .underline()
             .cursor_pointer()
@@ -204,8 +209,9 @@ impl TranscriptView {
     /// its `title` the description.
     #[allow(clippy::too_many_arguments)]
     fn pill_chip(
-        &self,
+        &mut self,
         role: AxRole,
+        uuid: &str,
         id: &'static str,
         label: &'static str,
         title: &'static str,
@@ -214,10 +220,12 @@ impl TranscriptView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let accent = Colors::of(self.theme).accent;
+        let focus = self.pin_focus_handle(format!("pill-chip:{uuid}:{id}"), cx);
         div()
             .id(id)
             .debug_selector(move || id.into())
             .pressable(role, label, accent)
+            .when_some(focus, |d, f| d.track_focus(&f))
             .aria_description(title)
             .rounded(px(4.))
             .border_1()
@@ -345,6 +353,7 @@ impl TranscriptView {
                 line = line
                     .child(lead)
                     .child(self.pill_link(
+                        uuid,
                         format!("rate-limit-cost-{uuid}"),
                         "cost settings",
                         PillAction::CostSettings,
@@ -382,6 +391,7 @@ impl TranscriptView {
                     .when(sonnet, |d| {
                         d.child(self.pill_chip(
                             AxRole::Button,
+                            uuid,
                             "rate-limit-try-sonnet",
                             "try /model sonnet",
                             "Switch this session to Sonnet",
@@ -393,6 +403,7 @@ impl TranscriptView {
                     .when(effort, |d| {
                         d.child(self.pill_chip(
                             AxRole::Button,
+                            uuid,
                             "rate-limit-try-effort",
                             "try /effort medium",
                             "Step reasoning effort down to medium",
@@ -404,6 +415,7 @@ impl TranscriptView {
                     .when(threshold, |d| {
                         d.child(self.pill_chip(
                             AxRole::Link,
+                            uuid,
                             "rate-limit-threshold",
                             "change the threshold",
                             "Change the utilization % at which this warning fires",
@@ -451,6 +463,7 @@ impl TranscriptView {
                         0.7,
                     ))
                     .child(self.pill_link(
+                        uuid,
                         "rate-limit-buy-credits-link".into(),
                         label,
                         PillAction::OpenUrl(PURCHASE_CREDITS_URL.into()),
@@ -471,6 +484,7 @@ impl TranscriptView {
                     .child(self.pill_text(&pk("steps"), lead.into(), 0.7))
                     .when(get_more_usage, |d| {
                         d.child(self.pill_link(
+                            uuid,
                             "rate-limit-get-more-usage-link".into(),
                             "Get more usage",
                             PillAction::OpenUrl(PURCHASE_CREDITS_URL.into()),
@@ -478,12 +492,14 @@ impl TranscriptView {
                         ))
                     })
                     .child(self.pill_link(
+                        uuid,
                         format!("rate-limit-upgrade-plan-{uuid}"),
                         "Upgrade your plan",
                         PillAction::OpenUrl(UPGRADE_PLAN_URL.into()),
                         cx,
                     ))
                     .child(self.pill_link(
+                        uuid,
                         format!("rate-limit-upgrade-team-{uuid}"),
                         "Upgrade to Team plan",
                         PillAction::OpenUrl(UPGRADE_TEAM_URL.into()),

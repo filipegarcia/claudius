@@ -49,6 +49,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use claudius_a11y::tab_order::{TabSlot, at_tab_anchor, tab_anchor};
 use claudius_a11y::{A11yExt as _, FocusScroll as _, Live, Pressable as _, Ring, Role as AxRole};
 use claudius_client::{DisplayBlock, Role};
 use claudius_context_menu::MenuKeys as _;
@@ -189,11 +190,23 @@ fn text_px(d: Div, size: f32, line: f32) -> Div {
 /// (`A11yExtra::keyboard_scroll`, U22k2d1c), sharing its `ScrollHandle`
 /// with [`claudius_a11y::FocusScroll::scroll_focus_into_view`].
 fn key_scroll(scroll: ThinScroll, ring: impl Into<Ring>) -> ThinScroll {
+    key_scroll_with_focus(scroll, ring, None)
+}
+
+/// [`key_scroll`] with an optional shared [`FocusHandle`] (U22e2a2).
+fn key_scroll_with_focus(
+    scroll: ThinScroll,
+    ring: impl Into<Ring>,
+    focus: Option<FocusHandle>,
+) -> ThinScroll {
     let ring = ring.into();
     scroll.wrap_scroller(move |body, handle| {
-        body.scroll_focus_into_view(handle)
-            .keyboard_scroll(ring)
-            .into_any_element()
+        let extra = body.scroll_focus_into_view(handle).keyboard_scroll(ring);
+        match focus.clone() {
+            Some(f) => extra.keyboard_scroll_focus(f),
+            None => extra,
+        }
+        .into_any_element()
     })
 }
 
@@ -512,6 +525,19 @@ pub struct TranscriptView {
     pin_stuck: bool,
     /// Set while `render_row` builds a row the sticky copy covers (U22e2).
     covered: bool,
+    /// Set while building a painted row in the pinned prompt group (either
+    /// in-flow when unstuck, or in the sticky copy when stuck), so its
+    /// controls share one [`FocusHandle`] between the two (U22e2a2).
+    in_pin: bool,
+    /// Shared [`FocusHandle`]s for controls in the pinned prompt group, keyed
+    /// by control identity (independent of `"u"` vs `"pin"`). Cleared when
+    /// the pinned prompt changes.
+    pin_focus: HashMap<String, FocusHandle>,
+    /// The pinned prompt's [`Row::key`] that [`Self::pin_focus`] belongs to.
+    pin_focus_for: Option<String>,
+    /// Where the sticky copy's Tab stops go: the place of the first row
+    /// from the pinned prompt's on painted this frame (U22e2a1).
+    tab_slot: TabSlot,
     /// The one-second tick while a running timer shows.
     ticker: Option<Task<()>>,
     ticks: usize,
@@ -644,6 +670,10 @@ impl TranscriptView {
             pin: None,
             pin_stuck: false,
             covered: false,
+            in_pin: false,
+            pin_focus: HashMap::new(),
+            pin_focus_for: None,
+            tab_slot: TabSlot::default(),
             ticker: None,
             ticks: 0,
             lightbox: None,
@@ -2032,6 +2062,11 @@ impl TranscriptView {
             self.lightbox = None;
         }
         self.pin = PinnedGroup::of(&self.transcript.rows);
+        let pin_key = self.pin.map(|g| self.transcript.rows[g.row].key());
+        if self.pin_focus_for != pin_key {
+            self.pin_focus.clear();
+            self.pin_focus_for = pin_key;
+        }
         let t = &self.transcript;
         if !t.replaying && Some(&t.last_user_uuid) != self.anchored_user.as_ref() {
             if self.anchored_user.is_some() {
@@ -2123,6 +2158,27 @@ impl TranscriptView {
         self.with_a11y(&key, text, Shown::Markdown { math }, el)
     }
 
+    /// The shared [`FocusHandle`] for a control in the pinned prompt group
+    /// (U22e2a2), or `None` outside it. The in-flow row and the sticky copy
+    /// take the same handle (only one ever prepaints or paints, because the
+    /// covered row is wrapped in [`ghost::ghost`]), so focus carries across
+    /// stick and unstick.
+    pub(super) fn pin_focus_handle(
+        &mut self,
+        key: impl Into<String>,
+        cx: &mut Context<Self>,
+    ) -> Option<FocusHandle> {
+        if !self.in_pin {
+            return None;
+        }
+        Some(
+            self.pin_focus
+                .entry(key.into())
+                .or_insert_with(|| cx.focus_handle().tab_stop(true))
+                .clone(),
+        )
+    }
+
     fn render_row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(row) = self.transcript.rows.get(ix).cloned() else {
             return div().into_any_element();
@@ -2151,6 +2207,7 @@ impl TranscriptView {
         // nodes, and this row only keeps its height (U22e2).
         let article = self.article(&row).filter(|_| !covered);
         self.covered = covered;
+        self.in_pin = pinned.is_some() && !covered;
         let body = match row {
             // The `<div>`s' texts (U22f4a, MessageList.tsx:636-645).
             Row::Older { loading } => {
@@ -2189,6 +2246,7 @@ impl TranscriptView {
             Row::Assistant(m) => self.assistant(&m, &c, text, cx).py(px(8.)),
             Row::Working { disconnected } => self.working(&c, disconnected, cx).py(px(8.)),
         };
+        self.in_pin = false;
         self.covered = false;
         // The pinned prompt's wrapper keeps its look in the flow too
         // (`bg-background/90 border-b`, 16 px out to the list's edges).
@@ -2217,7 +2275,7 @@ impl TranscriptView {
                 .px(px(6.))
         });
         let id = SharedString::from(format!("row-{key}"));
-        div()
+        let row = div()
             .id(id)
             .when_some(article, |d, (name, time)| {
                 d.role(AxRole::Article)
@@ -2232,8 +2290,15 @@ impl TranscriptView {
                 )
             })
             .child(column.child(body))
-            .a11y()
-            .into_any_element()
+            .a11y();
+        // Stuck, the prompt is one element in the web's DOM: its buttons come
+        // after the rows above its row and before the rows below, though the
+        // copy is drawn over the list, so painted after all of them. The
+        // first row from the pinned one on takes the place (U22e2a1).
+        match self.pin.filter(|g| self.pin_stuck && ix >= g.row) {
+            Some(_) => tab_anchor(&self.tab_slot, row).into_any_element(),
+            None => row.into_any_element(),
+        }
     }
 
     /// A message row's Article (U22e): "You" or "Claude", with its time as
@@ -2267,6 +2332,7 @@ impl TranscriptView {
         let rows: Vec<Row> = self.transcript.rows[g.row..g.pills_end].to_vec();
         let mut inner = div().flex().flex_col().py(px(8.));
         let mut key = String::new();
+        self.in_pin = true;
         for r in &rows {
             match r {
                 Row::User(u) => {
@@ -2290,45 +2356,45 @@ impl TranscriptView {
                 _ => {}
             }
         }
+        self.in_pin = false;
         let max_pin = window.viewport_size().height * 0.2;
         let body = div().max_h(max_pin - px(1.)).px(px(16.)).child(inner);
-        Some(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .right_0()
-                .px(px(16.))
-                .child(
-                    div()
-                        .id("sticky-prompt-hover")
-                        .debug_selector(|| "sticky-prompt".into())
-                        .mx_auto()
-                        .w_full()
-                        .max_w(col + px(32.))
-                        .border_b_1()
-                        .border_color(h(c.border))
-                        .bg(a(c.background, 90.))
-                        .shadow(vec![BoxShadow {
-                            color: Hsla {
-                                a: 0.04,
-                                ..gpui_kit::black()
-                            },
-                            offset: point(px(0.), px(2.)),
-                            blur_radius: px(4.),
-                            spread_radius: px(0.),
-                            inset: false,
-                        }])
-                        .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                            this.set_hovered(&key, *on, cx)
-                        }))
-                        .child(
-                            thin_scroll_y("sticky-prompt", body)
-                                .bar_selector("sticky-prompt-scrollbar"),
-                        ),
-                )
-                .into_any_element(),
-        )
+        let copy = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .px(px(16.))
+            .child(
+                div()
+                    .id("sticky-prompt-hover")
+                    .debug_selector(|| "sticky-prompt".into())
+                    .mx_auto()
+                    .w_full()
+                    .max_w(col + px(32.))
+                    .border_b_1()
+                    .border_color(h(c.border))
+                    .bg(a(c.background, 90.))
+                    .shadow(vec![BoxShadow {
+                        color: Hsla {
+                            a: 0.04,
+                            ..gpui_kit::black()
+                        },
+                        offset: point(px(0.), px(2.)),
+                        blur_radius: px(4.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                    .on_hover(
+                        cx.listener(move |this, on: &bool, _, cx| this.set_hovered(&key, *on, cx)),
+                    )
+                    .child(
+                        thin_scroll_y("sticky-prompt", body)
+                            .bar_selector("sticky-prompt-scrollbar"),
+                    ),
+            );
+        // Painted over the list, ordered where its row is (U22e2a1).
+        Some(at_tab_anchor(&self.tab_slot, copy).into_any_element())
     }
 
     /// `formatMessageTime(createdAt)`: `shortWithSeconds` at ultra-verbose,
@@ -2559,6 +2625,10 @@ impl TranscriptView {
         } else {
             Vec::new()
         };
+        let header_focus = self.pin_focus_handle(format!("bash:{uuid}:{n}"), cx);
+        let output_focus = (open && !(stdout.is_empty() && stderr.is_empty()))
+            .then(|| self.pin_focus_handle(format!("bash-output:{uuid}:{n}"), cx))
+            .flatten();
         div()
             .debug_selector(|| "bash-block".into())
             .my(px(4.))
@@ -2576,6 +2646,7 @@ impl TranscriptView {
                     // UserMessage.tsx:359-370: a button named by its
                     // `$ command`, its `title` the description.
                     .pressable(AxRole::Button, format!("$ {command}"), c.accent)
+                    .when_some(header_focus, |d, f| d.track_focus(&f))
                     .aria_description(if open {
                         "Collapse output"
                     } else {
@@ -2672,10 +2743,11 @@ impl TranscriptView {
                             ),
                         )
                     });
-                d.child(key_scroll(
+                d.child(key_scroll_with_focus(
                     thin_scroll(SharedString::from(format!("bash-output-{uuid}-{n}")), body)
                         .bar_selector("bash-output-scrollbar"),
                     c.accent,
+                    output_focus,
                 ))
             })
             .into_any_element()
@@ -2716,6 +2788,7 @@ impl TranscriptView {
                     let image = self.thumb_image(thumb);
                     let ord = claudius_core::js_num(thumb.ordinal).to_string();
                     let (zoom_uuid, zoom) = (uuid.to_owned(), thumb.clone());
+                    let focus = self.pin_focus_handle(format!("thumb:{uuid}:{n}:{k}"), cx);
                     div()
                         .debug_selector(|| "user-thumb".into())
                         .mx(px(4.))
@@ -2736,6 +2809,7 @@ impl TranscriptView {
                                     format!("Image #{ord}"),
                                     Ring::from(c.accent).outer(),
                                 )
+                                .when_some(focus, |d, f| d.track_focus(&f))
                                 .aria_description(format!("Click to zoom \u{b7} Image #{ord}"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     cx.stop_propagation();
@@ -2831,6 +2905,7 @@ impl TranscriptView {
         };
         let toggle = Toggle::Fold(uuid.to_owned(), index).key();
         let expanded = matches!(fold, Fold::Expanded);
+        let focus = self.pin_focus_handle(format!("fold:{uuid}:{index}"), cx);
         div()
             .flex()
             .flex_col()
@@ -2843,6 +2918,7 @@ impl TranscriptView {
                         // button named by its text, `expanded` while the
                         // whole text shows.
                         .pressable(AxRole::Button, label.clone(), c.accent)
+                        .when_some(focus, |d, f| d.track_focus(&f))
                         .disclosure(expanded)
                         .debug_selector(move || {
                             if matches!(label.as_str(), "Show less") {
@@ -3188,6 +3264,16 @@ impl TranscriptView {
                     });
                     (lead, path_el, sep)
                 });
+                let toggle_focus = toggle_styled
+                    .is_some()
+                    .then(|| self.pin_focus_handle(format!("pill:{}", s.uuid), cx))
+                    .flatten();
+                let history_focus = (earlier.is_some() && session.is_some())
+                    .then(|| self.pin_focus_handle(format!("pill:{}:history", s.uuid), cx))
+                    .flatten();
+                let compact_body_focus = open
+                    .then(|| self.pin_focus_handle(format!("compact-body:{}", s.uuid), cx))
+                    .flatten();
                 base.debug_selector(|| "compaction-divider".into())
                     .my(px(12.))
                     .w_full()
@@ -3223,6 +3309,7 @@ impl TranscriptView {
                                                     },
                                                     c.accent,
                                                 )
+                                                .when_some(toggle_focus, |d, f| d.track_focus(&f))
                                                 .disclosure(open)
                                                 .rounded(px(4.))
                                                 .border_1()
@@ -3261,6 +3348,7 @@ impl TranscriptView {
                                                 "compact-earlier-history-link".into()
                                             })
                                             .pressable(AxRole::Link, EARLIER_HISTORY_LINK, c.accent)
+                                            .when_some(history_focus, |d, f| d.track_focus(&f))
                                             .underline()
                                             .cursor_pointer()
                                             .hover(|s| s.text_color(h(c.foreground)))
@@ -3329,7 +3417,7 @@ impl TranscriptView {
                             .items_start()
                             .children(tools_el)
                             .child(summary_el);
-                        d.child(key_scroll(
+                        d.child(key_scroll_with_focus(
                             thin_scroll(
                                 SharedString::from(format!("compact-body-{}", s.uuid)),
                                 body,
@@ -3345,6 +3433,7 @@ impl TranscriptView {
                             })
                             .bar_selector("compact-summary-scrollbar"),
                             c.accent,
+                            compact_body_focus,
                         ))
                     })
             }
@@ -3419,6 +3508,10 @@ impl TranscriptView {
                 let mut row_occ = 0usize;
                 let title_el =
                     self.pill_find_styled_text(&pk("title"), &s.uuid, "— ", title, &mut row_occ);
+                let toggle_focus = self.pin_focus_handle(format!("pill:{}", s.uuid), cx);
+                let reminder_body_focus = (*expanded)
+                    .then(|| self.pin_focus_handle(format!("reminder-body:{}", s.uuid), cx))
+                    .flatten();
                 base.debug_selector(|| "reminder-pill".into())
                     .flex()
                     .flex_col()
@@ -3432,6 +3525,7 @@ impl TranscriptView {
                                 format!("System reminder — {title}"),
                                 c.accent,
                             )
+                            .when_some(toggle_focus, |d, f| d.track_focus(&f))
                             .aria_description(if *expanded {
                                 "Hide reminder text"
                             } else {
@@ -3487,7 +3581,7 @@ impl TranscriptView {
                             .flex_col()
                             .items_start()
                             .child(body_el);
-                        d.child(key_scroll(
+                        d.child(key_scroll_with_focus(
                             thin_scroll(
                                 SharedString::from(format!("reminder-body-{}", s.uuid)),
                                 text,
@@ -3504,6 +3598,7 @@ impl TranscriptView {
                             })
                             .bar_selector("reminder-body-scrollbar"),
                             c.accent,
+                            reminder_body_focus,
                         ))
                     })
             }
@@ -3529,6 +3624,12 @@ impl TranscriptView {
                         self.pill_find_styled_text(&pk("detail"), &s.uuid, "— ", t, &mut row_occ);
                     div().opacity(0.7).child(styled)
                 });
+                let toggle_focus = has_stderr
+                    .then(|| self.pin_focus_handle(format!("pill:{}", s.uuid), cx))
+                    .flatten();
+                let reason_focus = (has_stderr && *expanded)
+                    .then(|| self.pin_focus_handle(format!("hook-reason:{}", s.uuid), cx))
+                    .flatten();
                 base.debug_selector(|| "hook-failure-pill".into())
                     .text_color(h(step("red-300")))
                     .flex()
@@ -3547,6 +3648,7 @@ impl TranscriptView {
                             })
                             .when(has_stderr, |d| {
                                 d.pressable(AxRole::Button, name.clone(), c.accent)
+                                    .when_some(toggle_focus, |d, f| d.track_focus(&f))
                                     .aria_description(if *expanded {
                                         "Show less of the hook output"
                                     } else {
@@ -3627,7 +3729,7 @@ impl TranscriptView {
                             .child(reason_text);
                         // Opened it is `max-h-60 overflow-auto scroll-thin`.
                         d.child(if open {
-                            key_scroll(
+                            key_scroll_with_focus(
                                 thin_scroll_y(id, reason)
                                     .frame(|f| {
                                         frame_style(f)
@@ -3638,6 +3740,7 @@ impl TranscriptView {
                                     })
                                     .bar_selector("hook-failure-reason-scrollbar"),
                                 c.accent,
+                                reason_focus,
                             )
                             .into_any_element()
                         } else {
@@ -3964,6 +4067,7 @@ impl Render for TranscriptView {
             .w_full()
             .py(px(24.));
         self.pin_stuck = false;
+        self.tab_slot.clear();
         let sticky = self.sticky_prompt(window, cx);
         self.md.evict();
         self.a11y.evict();

@@ -199,6 +199,21 @@ byte within 1/32 px. `crates/claudius-chat/tests/code_block_tab_pixels.rs`
 checks a reply's code block, which is gpui-kit's `TextView`, in Metal
 pixels.
 
+U22e2a1 adds a tab-stop anchor (`tab_stop.rs`, `window.rs`). GPUI orders
+Tab stops by paint order, so an element drawn over others comes after them,
+and a tab group sorts after every ungrouped stop beside it. The web orders
+stops by the DOM, so a sticky element keeps its place.
+`Window::tab_stop_anchor` takes the place of the next stop painted in the
+frame. Stops painted inside `Window::with_tab_stop_anchor` sort just before
+it and after every stop painted before it. Each node gets a rank (the
+anchor's index, then 0 under an anchor or 1 otherwise, then its own
+insertion index), and the sum tree seeks by it. A reused paint replays its
+anchored stops with their anchor moved by as much as the paint moved.
+`crates/claudius-a11y/tests/tab_order.rs` walks the order through the
+public API, including a cached view whose paint moves one place.
+`crates/claudius-chat/tests/sticky_once.rs` checks the transcript's sticky
+prompt.
+
 Source is crates.io `gpui-pre` 0.3.12 (Zed snapshot `d2a4fb6`, Apache-2.0,
 see `LICENSE-APACHE`), archive SHA-256
 `29db89613527079737f53752eab27fb65c9a7dd94979256c65a0e590c9fd34d8`.
@@ -207,4 +222,5 @@ To refresh, copy the published library's `src/`, `resources/`, `build.rs`,
 manifest's example and test targets. Apply `gpui-pre-0.3.12.patch` with
 `patch -p1` inside the copy. The copy also trims two blank doc lines in
 `src/_accessibility.rs`. Remove the Cargo override once upstream
-passes the same wrap, baseline and tab-stop tests.
+passes the same wrap, baseline and tab-stop tests and has a way to order
+a stop other than by paint.

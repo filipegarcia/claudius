@@ -1073,6 +1073,10 @@ pub(crate) struct PrepaintStateIndex {
     line_layout_index: LineLayoutIndex,
 }
 
+/// A place in a frame's Tab order, from [`Window::tab_stop_anchor`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TabStopAnchor(usize);
+
 #[derive(Clone, Default)]
 pub(crate) struct PaintIndex {
     scene_index: usize,
@@ -4343,6 +4347,7 @@ impl Window {
         self.next_frame.tab_stops.replay(
             &self.rendered_frame.tab_stops.insertion_history
                 [range.start.tab_handle_index..range.end.tab_handle_index],
+            range.start.tab_handle_index,
         );
 
         self.text_system
@@ -4727,6 +4732,31 @@ impl Window {
             );
             result
         }
+    }
+
+    /// Where the next tab stop painted in this frame goes in the Tab order.
+    /// Stops painted inside [`Self::with_tab_stop_anchor`] with it sort just
+    /// before that stop, and after every stop painted before it: an element
+    /// drawn over others (so painted after them) can take its place in the
+    /// document's order. Valid for the frame it was taken in.
+    pub fn tab_stop_anchor(&self) -> TabStopAnchor {
+        TabStopAnchor(self.next_frame.tab_stops.anchor())
+    }
+
+    /// Executes the given closure with its tab stops ordered at `anchor`
+    /// (see [`Self::tab_stop_anchor`]); with `None`, where they're painted.
+    pub fn with_tab_stop_anchor<R>(
+        &mut self,
+        anchor: Option<TabStopAnchor>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let Some(anchor) = anchor else {
+            return f(self);
+        };
+        let outer = self.next_frame.tab_stops.set_anchor(Some(anchor.0));
+        let result = f(self);
+        self.next_frame.tab_stops.set_anchor(outer);
+        result
     }
 
     /// Executes the given closure within the context of a tab group.
