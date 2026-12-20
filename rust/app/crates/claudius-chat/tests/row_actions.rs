@@ -324,6 +324,7 @@ fn a_retry_replaces_the_tip_and_an_overload_links_the_status_page() {
             error_status: Some(429.0),
             error: "rate_limit".into(),
             no_response: None,
+            usage_limit: None,
         });
     });
     settle(cx);

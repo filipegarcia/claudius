@@ -50,7 +50,8 @@ use crate::fast_parse::{
 use crate::idle_reconcile::{ToolHistoryEntry, ToolHistoryKind};
 use crate::labels::{
     RESUME_REASON_LABELS, STARTUP_FAILURE_REASON_LABELS, is_opus_high_demand_text,
-    is_rate_limit_hit_text, label, rate_limit_hit_from_blocks, rewrite_model_unavailable_blocks,
+    is_rate_limit_hit_message, is_rate_limit_hit_text, label, rate_limit_hit_from_blocks,
+    rewrite_model_unavailable_blocks,
 };
 use crate::messages::{AssistantSplit, upsert_assistant_split, upsert_assistant_split_at};
 use crate::prompt_cache::{
@@ -366,15 +367,14 @@ impl ChatState {
             self.touch_prompt_cache(t);
         }
         let error = as_str(prop(Some(msg), "error"));
-        let rate_limit_hit =
-            (error == Some("rate_limit") || is_rate_limit_hit_text(&blocks)).then(|| {
-                rate_limit_hit_from_blocks(
-                    &blocks,
-                    self.last_rate_limit_info.as_ref(),
-                    self.fallback_model.as_str(),
-                    self.subscription_type.as_str(),
-                )
-            });
+        let rate_limit_hit = is_rate_limit_hit_message(msg, &blocks).then(|| {
+            rate_limit_hit_from_blocks(
+                &blocks,
+                self.last_rate_limit_info.as_ref(),
+                self.fallback_model.as_str(),
+                self.subscription_type.as_str(),
+            )
+        });
         let opus_high_demand = is_opus_high_demand_text(&blocks).then_some(true);
         let display =
             rewrite_model_unavailable_blocks(&blocks, error).unwrap_or_else(|| blocks.clone());
@@ -973,15 +973,18 @@ impl ChatState {
             }
         }
         let error = msg.error.as_deref();
-        let rate_limit_hit =
-            (error == Some("rate_limit") || is_rate_limit_hit_text(&blocks)).then(|| {
-                rate_limit_hit_from_blocks(
-                    &blocks,
-                    self.last_rate_limit_info.as_ref(),
-                    self.fallback_model.as_str(),
-                    self.subscription_type.as_str(),
-                )
-            });
+        let is_synthetic = error.is_some_and(|e| !e.is_empty())
+            || msg.message.model.as_deref() == Some("<synthetic>");
+        let rate_limit_hit = (error == Some("rate_limit")
+            || (is_synthetic && is_rate_limit_hit_text(&blocks)))
+        .then(|| {
+            rate_limit_hit_from_blocks(
+                &blocks,
+                self.last_rate_limit_info.as_ref(),
+                self.fallback_model.as_str(),
+                self.subscription_type.as_str(),
+            )
+        });
         let opus_high_demand = is_opus_high_demand_text(&blocks).then_some(true);
         let display =
             rewrite_model_unavailable_blocks(&blocks, error).unwrap_or_else(|| blocks.clone());
@@ -1342,6 +1345,7 @@ mod tests {
                 error_status: None,
                 error: "overloaded".into(),
                 no_response: None,
+                usage_limit: None,
             })
         };
         s.api_retry = retry();

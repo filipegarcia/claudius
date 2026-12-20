@@ -252,6 +252,17 @@ pub fn model_requiring_credits_from_text(text: &str) -> Option<String> {
     model_requires_credits(js::trim(text)).map(str::to_owned)
 }
 
+/// `isCreditsExhaustedText(text)` (`lib/shared/rate-limit-prefixes.ts`,
+/// CC 2.1.328): true when the JS-trimmed, apostrophe-normalised text starts
+/// with `"You're out of usage credits"` (case-sensitive, matching TS). Only
+/// this prefix counts: the `"<limit> · out of usage credits"` variant names
+/// a real plan window and keeps its tier label.
+pub fn is_credits_exhausted_text(text: &str) -> bool {
+    js::trim(text)
+        .replace(['\u{2018}', '\u{2019}'], "'")
+        .starts_with("You're out of usage credits")
+}
+
 /// `isSyntheticApiMessage(msg)` (`lib/shared/rate-limit-prefixes.ts`,
 /// CC 2.1.332): the engine writes a usage-limit stop as a synthetic API-error
 /// message (`error` set live, `message.model === "<synthetic>"` both live and

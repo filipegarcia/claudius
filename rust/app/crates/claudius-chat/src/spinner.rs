@@ -192,6 +192,7 @@ mod tests {
             error_status: None,
             error: error.into(),
             no_response: None,
+            usage_limit: None,
         }
     }
 

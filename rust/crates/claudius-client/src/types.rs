@@ -235,6 +235,10 @@ pub struct RateLimitHit {
     /// hit is (no tier, reset or fallback then).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_needs_credits: Option<String>,
+    /// CC 2.1.328: the hit is the engine's "You're out of usage credits…"
+    /// stop, not a plan-tier window (no tier, reset or fallback then).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credits_exhausted: Option<bool>,
 }
 
 /// `DisplayMessage["peer"]`.

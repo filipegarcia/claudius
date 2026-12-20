@@ -57,7 +57,7 @@ use claudius_agent::js;
 use claudius_core::js_string::encode_uri_component;
 use serde_json::{Value, json};
 
-use crate::api_retry::{ApiRetryNoResponse, ApiRetryState};
+use crate::api_retry::{ApiRetryNoResponse, ApiRetryState, ApiRetryUsageLimit};
 use crate::apply::Cx;
 use crate::blocks::coerce_todos;
 use crate::compact::{
@@ -820,6 +820,12 @@ fn api_retry_state(m: Option<&Value>) -> ApiRetryState {
         }),
         _ => None,
     };
+    // SDK 0.3.348: `rt.usage_limit && typeof rt.usage_limit.resets_at === "number"`.
+    let ul = prop(m, "usage_limit");
+    let usage_limit = as_num(prop(ul, "resets_at")).map(|resets_at| ApiRetryUsageLimit {
+        rate_limit_type: as_str(prop(ul, "rate_limit_type")).map(str::to_owned),
+        resets_at,
+    });
     ApiRetryState {
         attempt: n("attempt", 1.0),
         max_retries: n("max_retries", 0.0),
@@ -830,6 +836,7 @@ fn api_retry_state(m: Option<&Value>) -> ApiRetryState {
             v => wire_str(v),
         },
         no_response,
+        usage_limit,
     }
 }
 

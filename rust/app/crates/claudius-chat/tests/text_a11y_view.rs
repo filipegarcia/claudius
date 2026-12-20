@@ -1396,6 +1396,7 @@ fn the_chromes_other_states_have_their_texts() {
             error_status: Some(529.),
             error: "overloaded".into(),
             no_response: None,
+            usage_limit: None,
         })
     });
     draw(vcx);

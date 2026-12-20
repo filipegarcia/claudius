@@ -821,6 +821,7 @@ fn the_tips_command_and_dismiss_are_buttons_and_the_status_page_a_link() {
             error_status: Some(529.0),
             error: "overloaded".into(),
             no_response: None,
+            usage_limit: None,
         });
     });
     settle(cx);

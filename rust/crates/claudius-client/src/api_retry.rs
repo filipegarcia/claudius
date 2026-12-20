@@ -28,6 +28,10 @@ pub struct ApiRetryState {
     pub error: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_response: Option<ApiRetryNoResponse>,
+    /// SDK 0.3.348: present only while the retry waits for the account's
+    /// usage limit to reset (unattended retry mode).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_limit: Option<ApiRetryUsageLimit>,
 }
 
 /// `ApiRetryState["noResponse"]` (SDK 0.3.261): no response headers came
@@ -39,4 +43,16 @@ pub struct ApiRetryNoResponse {
     pub waited_ms: f64,
     #[serde(with = "num")]
     pub retry_wait_ms: f64,
+}
+
+/// `ApiRetryState["usageLimit"]` (SDK 0.3.348): waiting for the account's
+/// usage limit to reset. `resetsAt` is unix **seconds**; `rateLimitType` is
+/// absent when the API named no limit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiRetryUsageLimit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_limit_type: Option<String>,
+    #[serde(with = "num")]
+    pub resets_at: f64,
 }

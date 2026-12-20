@@ -100,6 +100,7 @@ mod shots {
             error_status: Some(529.0),
             error: error.into(),
             no_response: None,
+            usage_limit: None,
         });
         s
     }

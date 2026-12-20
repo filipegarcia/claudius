@@ -280,6 +280,16 @@ const PREDATES: &[(&str, &str, &str)] = &[
         "CC 2.1.341 effectiveFastMode (R14z1b)",
     ),
     (
+        "rate-limit, high-demand and model-unavailable texts",
+        "messages",
+        "CC 2.1.332 isRateLimitHitMessage / CC 2.1.328 creditsExhausted (R14z1d)",
+    ),
+    (
+        "sdk-credits limit and the Fable the prose names",
+        "messages",
+        "CC 2.1.332 isRateLimitHitMessage (R14z1d)",
+    ),
+    (
         "system-init",
         "fastMode",
         "CC 2.1.341 effectiveFastMode (R14z1b)",

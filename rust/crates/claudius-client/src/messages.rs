@@ -17,7 +17,7 @@ use crate::blocks::{
     blocks_from_sdk_content, extract_peer_origin, extract_tool_result, extract_user_content,
 };
 use crate::labels::{
-    is_opus_high_demand_text, is_rate_limit_hit_text, rate_limit_hit_from_blocks,
+    is_opus_high_demand_text, is_rate_limit_hit_message, rate_limit_hit_from_blocks,
     rewrite_model_unavailable_blocks,
 };
 use crate::sdk_filters::{
@@ -424,7 +424,9 @@ pub fn synthesize_older(
                 if let Some(c) = carried_at.as_mut() {
                     *c += 1.0;
                 }
-                let rate_limit_hit = is_rate_limit_hit_text(&new_blocks)
+                // CC 2.1.332 — gated on the synthetic API-error message
+                // (`message.model: "<synthetic>"` survives this path).
+                let rate_limit_hit = is_rate_limit_hit_message(r, &new_blocks)
                     .then(|| rate_limit_hit_from_blocks(&new_blocks, None, None, None));
                 let opus = is_opus_high_demand_text(&new_blocks).then_some(true);
                 let blocks =

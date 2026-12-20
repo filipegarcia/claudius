@@ -129,6 +129,24 @@ const PREDATES: &[(&str, &str, &str)] = &[
         "fastMode",
         "CC 2.1.341 effectiveFastMode (R14z1b)",
     ),
+    (
+        "tests/e2e/cc-parity-2.1.323-model-needs-credits.spec.ts > a credits-only model gets \
+         'needs usage credits' options, not a plan-window label",
+        "messages",
+        "CC 2.1.332 isRateLimitHitMessage (R14z1d)",
+    ),
+    (
+        "tests/e2e/cc-parity-2.1.323-model-needs-credits.spec.ts > a seat that can't buy credits \
+         is pointed at its admin",
+        "messages",
+        "CC 2.1.332 isRateLimitHitMessage (R14z1d)",
+    ),
+    (
+        "tests/e2e/cc-parity-2.1.326-rate-limit-reset-and-hook-stop.spec.ts > CC 2.1.326 — \
+         transcript pills > a usage-limit message whose reset has passed drops the upgrade hint",
+        "messages",
+        "CC 2.1.332 isRateLimitHitMessage (R14z1d)",
+    ),
 ];
 /// The keys `useSession` returns since main's 2026-12-20 merge (R14z1a),
 /// which `e2e_streams_golden.json` predates: the replay leaves them

@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 
 use claudius_core::js_string;
 use regex::Regex;
+use serde_json::Value;
 
 use crate::text::{AsciiCi, js_pattern};
 use crate::{DisplayBlock, RateLimitHit, RateLimitInfo};
@@ -15,7 +16,8 @@ use crate::{DisplayBlock, RateLimitHit, RateLimitInfo};
 /// lib/shared/rate-limit-prefixes.ts, shared with the server's auto-rotate
 /// (one port, in `claudius_core::account_pinning`).
 pub use claudius_core::account_pinning::{
-    USAGE_LIMIT_ERROR_PREFIXES, matches_usage_limit_prefix, model_requiring_credits_from_text,
+    USAGE_LIMIT_ERROR_PREFIXES, is_credits_exhausted_text, is_synthetic_api_message,
+    matches_usage_limit_prefix, model_requiring_credits_from_text,
 };
 
 /// The first `text` block's text, if every block is text and there is one.
@@ -30,6 +32,21 @@ fn only_text_first(blocks: &[DisplayBlock]) -> Option<&str> {
 /// template.
 pub fn is_rate_limit_hit_text(blocks: &[DisplayBlock]) -> bool {
     only_text_first(blocks).is_some_and(matches_usage_limit_prefix)
+}
+
+/// `isRateLimitHitMessage` (CC 2.1.332): the rate-limit panel is for the
+/// engine's synthetic API-error message only (`error === "rate_limit"` live,
+/// else the limit prose on a message [`is_synthetic_api_message`] accepts).
+pub fn is_rate_limit_hit_message(msg: &Value, blocks: &[DisplayBlock]) -> bool {
+    if msg
+        .as_object()
+        .and_then(|m| m.get("error"))
+        .and_then(Value::as_str)
+        == Some("rate_limit")
+    {
+        return true;
+    }
+    is_synthetic_api_message(msg) && is_rate_limit_hit_text(blocks)
 }
 
 static OPUS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)opus(?-u:\b)").unwrap());
@@ -84,6 +101,17 @@ pub fn rate_limit_hit_from_blocks(
             ..RateLimitHit::default()
         };
     }
+    // CC 2.1.328: "You're out of usage credits…" is not a plan window either:
+    // no tier or countdown from an earlier rate_limit_event (the prose already
+    // prints any reset), just the purchase / plan signals.
+    if is_credits_exhausted_text(text) {
+        return RateLimitHit {
+            credits_exhausted: Some(true),
+            can_user_purchase_credits: last.and_then(|l| l.can_user_purchase_credits),
+            subscription_type: nonempty(subscription_type),
+            ..RateLimitHit::default()
+        };
+    }
     let rate_limit_type = match last.and_then(|l| l.rate_limit_type.as_deref()) {
         Some(t) => Some(t.to_owned()),
         None => rate_limit_type_from_text(text).map(str::to_owned),
@@ -103,6 +131,7 @@ pub fn rate_limit_hit_from_blocks(
         limit_scope: nonempty(last.and_then(|l| l.limit_scope.as_deref())),
         subscription_type: nonempty(subscription_type),
         model_needs_credits: None,
+        credits_exhausted: None,
     }
 }
 
@@ -217,6 +246,30 @@ pub const STARTUP_FAILURE_REASON_LABELS: &[(&str, &str)] = &[
     (
         "initialize_fields_not_delivered",
         "the settings or disallowed-tools fields the session process was told to read from its initialize request could not be delivered \u{2014} restart the session",
+    ),
+    // SDK 0.3.331 — managed `disableSideloadFlags` refused a launch that names its own plugins, agents or MCP servers.
+    (
+        "sideload_flags_disabled",
+        "your organization's managed settings (disableSideloadFlags) don't allow this session to load its own plugins, agents or MCP servers \u{2014} remove them or ask your administrator",
+    ),
+    // SDK 0.3.334 — the updated Consumer Terms wait for an answer; the start ends instead of prompting.
+    (
+        "consumer_terms_review_in_terminal",
+        "the updated Consumer Terms need to be reviewed in a terminal \u{2014} run Claude Code there once to review them, then restart the session",
+    ),
+    (
+        "consumer_terms_accept_on_web",
+        "the updated Consumer Terms need to be accepted on the web \u{2014} accept them at claude.ai, then restart the session",
+    ),
+    // SDK 0.3.334 — `--resume` found no conversation to load.
+    (
+        "resume_target_not_found",
+        "the conversation to resume could not be found \u{2014} it may have been deleted or belong to another project",
+    ),
+    // SDK 0.3.336 — the organization sign-in ended and Claude Code removed it; this start must load that organization's managed settings.
+    (
+        "org_signin_ended",
+        "your organization sign-in has ended \u{2014} sign in again, then restart the session",
     ),
 ];
 

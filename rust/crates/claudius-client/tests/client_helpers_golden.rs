@@ -440,6 +440,21 @@ fn replay(section: &str, args: &[Value], now: f64) -> Value {
     }
 }
 
+/// Cases whose recorded output predates main's 2026-12-20 merge changes
+/// that the port has followed (R14z1): `(case id, why)`. Each listed case
+/// must still differ from the pre-merge fixture (else unlist it); R14z1h
+/// empties this list when it re-records `client_helpers_golden.json`.
+const PREDATES: &[(&str, &str)] = &[
+    (
+        "STARTUP_FAILURE_REASON_LABELS",
+        "SDK 0.3.331-0.3.336 startup failure labels (R14z1d)",
+    ),
+    (
+        "synthesizeOlder/assistant flags",
+        "CC 2.1.332 isRateLimitHitMessage gates bare prose on synthetic API messages (R14z1d)",
+    ),
+];
+
 /// Every `name` in `WIRE_TYPE_DIFFS` is `<section>/<case name>`.
 #[test]
 fn replays_the_ts_helpers() {
@@ -450,6 +465,7 @@ fn replays_the_ts_helpers() {
     let sections = fx["sections"].as_object().unwrap();
     let mut failures = Vec::new();
     let mut diffs_seen = Vec::new();
+    let mut predates_seen = Vec::new();
     let mut cases = 0;
     let mut check = |id: String, want: &Value, got: &Value| {
         cases += 1;
@@ -463,6 +479,11 @@ fn replays_the_ts_helpers() {
                 failures.push(format!(
                     "{id}: differs beyond its listed fields:\n   ts+patches: {p}\n rust: {g}"
                 ));
+            }
+        } else if PREDATES.iter().any(|(d, _)| *d == id) {
+            predates_seen.push(id.clone());
+            if w == g {
+                failures.push(format!("{id}: listed in PREDATES but now matches"));
             }
         } else if w != g {
             failures.push(format!("{id}:\n   ts: {w}\n rust: {g}"));
@@ -571,6 +592,11 @@ fn replays_the_ts_helpers() {
             failures.push(format!(
                 "{d}: listed in WIRE_TYPE_DIFFS but not in the fixture"
             ));
+        }
+    }
+    for (d, _) in PREDATES {
+        if !predates_seen.iter().any(|s| s == d) {
+            failures.push(format!("{d}: listed in PREDATES but not in the fixture"));
         }
     }
     assert!(cases > 600, "only {cases} cases");
