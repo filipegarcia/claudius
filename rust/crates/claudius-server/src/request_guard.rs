@@ -22,7 +22,8 @@
 //!   so token mode is the only way off this machine.
 //! - **Local mode** (no token): `Host` must be loopback.
 //! - **Both, `/api` only:** refuse `Sec-Fetch-Site: cross-site`, `Origin:
-//!   null`, or an `Origin` whose hostname is neither loopback nor `Host`'s.
+//!   null`, or an `Origin` whose hostname is neither loopback nor the
+//!   addressed host (`X-Forwarded-Host` when behind a front door, else `Host`).
 //!   Requests without either header (the native client's GETs, curl) pass;
 //!   pages stay reachable from links.
 //!
@@ -159,6 +160,8 @@ pub struct Facts<'a> {
     pub method: &'a str,
     pub path: &'a str,
     pub host: Option<&'a str>,
+    /// `X-Forwarded-Host`, set by a front door that rewrites `Host`.
+    pub forwarded_host: Option<&'a str>,
     pub origin: Option<&'a str>,
     pub sec_fetch_site: Option<&'a str>,
     pub authorization: Option<&'a str>,
@@ -192,7 +195,18 @@ fn is_cross_site(f: &Facts) -> bool {
     if is_loopback_hostname(&oh) {
         return false;
     }
-    f.host.and_then(hostname_of).as_deref() != Some(oh.as_str())
+    // Compare against the host the browser addressed: a front door's
+    // X-Forwarded-Host when there is one (as Next's own Server Action origin
+    // check does). A cross-site page can't add that header without a CORS
+    // preflight, which this guard refuses; a DNS-rebinding page is already
+    // stopped by the plain Host check in `decide`.
+    let addressed = f
+        .forwarded_host
+        .and_then(|v| v.split(',').next())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(f.host);
+    addressed.and_then(hostname_of).as_deref() != Some(oh.as_str())
 }
 
 fn cookie_value<'a>(cookie_header: Option<&'a str>, name: &str) -> Option<&'a str> {
@@ -338,6 +352,7 @@ pub async fn layer(State(state): State<AppState>, req: Request, next: Next) -> R
         method: req.method().as_str(),
         path,
         host: header_str(h, "host"),
+        forwarded_host: header_str(h, "x-forwarded-host"),
         origin: header_str(h, "origin"),
         sec_fetch_site: header_str(h, "sec-fetch-site"),
         authorization: header_str(h, "authorization"),
@@ -348,7 +363,10 @@ pub async fn layer(State(state): State<AppState>, req: Request, next: Next) -> R
         Decision::Allow => next.run(req).await,
         Decision::Deny(code) => denied(path, code),
         Decision::Login { cookie_value } => {
-            let secure = uri.scheme_str() == Some("https");
+            let secure = uri.scheme_str() == Some("https")
+                || header_str(h, "x-forwarded-proto")
+                    .and_then(|v| v.split(',').next())
+                    .is_some_and(|p| p.trim().eq_ignore_ascii_case("https"));
             let cookie = format!(
                 "{ACCESS_COOKIE}={cookie_value}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax{}",
                 60 * 60 * 24 * 365,
@@ -518,6 +536,92 @@ mod tests {
             ..facts()
         };
         assert_eq!(decide(&page, None), Decision::Allow);
+    }
+
+    #[test]
+    fn forwarded_host_for_origin_check() {
+        let via_proxy = Facts {
+            method: "POST",
+            host: Some("127.0.0.1:3100"),
+            forwarded_host: Some("192.168.0.185:3100"),
+            origin: Some("http://192.168.0.185:3100"),
+            sec_fetch_site: Some("same-origin"),
+            ..facts()
+        };
+        assert_eq!(decide(&via_proxy, None), Decision::Allow);
+        // Comma-separated proxy chain: first entry is the addressed host.
+        assert_eq!(
+            decide(
+                &Facts {
+                    forwarded_host: Some("192.168.0.185:3100, 10.0.0.1"),
+                    ..via_proxy.clone()
+                },
+                None
+            ),
+            Decision::Allow
+        );
+        // Foreign Origin is still refused.
+        assert_eq!(
+            decide(
+                &Facts {
+                    origin: Some("https://evil.example"),
+                    ..via_proxy.clone()
+                },
+                None
+            ),
+            Decision::Deny(DenyCode::CrossSite)
+        );
+        // Without X-Forwarded-Host the same Origin is cross-site.
+        assert_eq!(
+            decide(
+                &Facts {
+                    forwarded_host: None,
+                    ..via_proxy.clone()
+                },
+                None
+            ),
+            Decision::Deny(DenyCode::CrossSite)
+        );
+        // Empty / blank / leading-comma X-Forwarded-Host falls back to Host.
+        for blank in ["", "   ", ", 10.0.0.1"] {
+            assert_eq!(
+                decide(
+                    &Facts {
+                        forwarded_host: Some(blank),
+                        ..via_proxy.clone()
+                    },
+                    None
+                ),
+                Decision::Deny(DenyCode::CrossSite),
+                "blank={blank:?}"
+            );
+        }
+        // DNS rebinding is still stopped by the plain Host check even if
+        // X-Forwarded-Host claims localhost.
+        assert_eq!(
+            decide(
+                &Facts {
+                    host: Some("evil.example:3100"),
+                    forwarded_host: Some("localhost:3100"),
+                    origin: Some("http://evil.example:3100"),
+                    ..facts()
+                },
+                None
+            ),
+            Decision::Deny(DenyCode::LanNeedsToken)
+        );
+        // Token mode behind a front door rewriting Host to loopback.
+        let cookie = format!("{ACCESS_COOKIE}={}", access_cookie_value(TOKEN));
+        assert_eq!(
+            decide(
+                &Facts {
+                    cookie: Some(&cookie),
+                    ..via_proxy
+                },
+                Some(TOKEN)
+            ),
+            Decision::Allow
+        );
     }
 
     #[test]

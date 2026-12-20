@@ -232,4 +232,84 @@ async fn token_link_sets_the_cookie_and_strips_the_param() {
     assert_eq!(post.status, 401);
     let wrong = send(&base, "GET", "/?token=wrong", &[]).await;
     assert_eq!(wrong.status, 401);
+
+    // Behind a TLS-terminating proxy, X-Forwarded-Proto: https sets Secure.
+    let https_login = send(
+        &base,
+        "GET",
+        &format!("/?token={t}"),
+        &[
+            ("host", "192.168.0.185:3100"),
+            ("x-forwarded-proto", "https"),
+        ],
+    )
+    .await;
+    assert_eq!(https_login.status, 303);
+    assert!(
+        https_login
+            .header("set-cookie")
+            .unwrap()
+            .contains("; Secure")
+    );
+}
+
+#[tokio::test]
+async fn forwarded_host_allows_same_origin_api_calls_behind_a_front_door() {
+    let base = serve(None).await;
+    // Matching X-Forwarded-Host lets a same-origin API call through even when
+    // Host was rewritten to 127.0.0.1:<port>.
+    let ok = send(
+        &base,
+        "GET",
+        HEALTH,
+        &[
+            ("x-forwarded-host", "192.168.0.185:3100"),
+            ("origin", "http://192.168.0.185:3100"),
+            ("sec-fetch-site", "same-origin"),
+        ],
+    )
+    .await;
+    assert_eq!(ok.status, 200, "{}", ok.body);
+
+    // Comma-separated chain uses the first host.
+    let chain = send(
+        &base,
+        "GET",
+        HEALTH,
+        &[
+            ("x-forwarded-host", "192.168.0.185:3100, 10.0.0.1"),
+            ("origin", "http://192.168.0.185:3100"),
+            ("sec-fetch-site", "same-origin"),
+        ],
+    )
+    .await;
+    assert_eq!(chain.status, 200, "{}", chain.body);
+
+    // Foreign Origin is still refused with 403 cross-site.
+    let foreign = send(
+        &base,
+        "GET",
+        HEALTH,
+        &[
+            ("x-forwarded-host", "192.168.0.185:3100"),
+            ("origin", "https://evil.example"),
+        ],
+    )
+    .await;
+    assert_eq!(foreign.status, 403);
+    assert_eq!(foreign.json()["code"], "cross-site");
+
+    // Without X-Forwarded-Host, the LAN Origin doesn't match loopback Host.
+    let missing = send(
+        &base,
+        "GET",
+        HEALTH,
+        &[
+            ("origin", "http://192.168.0.185:3100"),
+            ("sec-fetch-site", "same-origin"),
+        ],
+    )
+    .await;
+    assert_eq!(missing.status, 403);
+    assert_eq!(missing.json()["code"], "cross-site");
 }
