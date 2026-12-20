@@ -152,6 +152,51 @@ impl<'de> Deserialize<'de> for OptBool {
     }
 }
 
+/// True iff the JSON value is an object (`isForkedCopy` checks
+/// `!!ff && typeof ff === "object"`). Skips all inner contents without
+/// allocating.
+struct IsObject(bool);
+
+impl<'de> Deserialize<'de> for IsObject {
+    #[inline]
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = IsObject;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+                Ok(IsObject(false))
+            }
+            fn visit_bool<E: de::Error>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(IsObject(false))
+            }
+            fn visit_i64<E: de::Error>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(IsObject(false))
+            }
+            fn visit_u64<E: de::Error>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(IsObject(false))
+            }
+            fn visit_f64<E: de::Error>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(IsObject(false))
+            }
+            fn visit_str<E: de::Error>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(IsObject(false))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(IsObject(false))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(IsObject(true))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 /// Accepts only JSON `null`; any non-null value bails out to the fallback path.
 struct MustBeNull;
 
@@ -417,6 +462,7 @@ pub(crate) struct FastAssistantMsg {
     pub aborted: bool,
     pub error: Option<String>,
     pub supersedes: Option<IndexSet<String>>,
+    pub inherited: bool,
     pub message: FastBetaMessage,
 }
 
@@ -907,6 +953,7 @@ impl<'de> Deserialize<'de> for FastSdkMessage {
                         let mut aborted = false;
                         let mut error = None;
                         let mut supersedes = None;
+                        let mut inherited = false;
                         let mut message = None;
                         while let Some(k) = map.next_key::<StrKey<'de>>()? {
                             match k.as_str() {
@@ -920,6 +967,7 @@ impl<'de> Deserialize<'de> for FastSdkMessage {
                                 }
                                 "error" => error = map.next_value::<OptStr>()?.0,
                                 "supersedes" => supersedes = map.next_value::<Supersedes>()?.0,
+                                "forkedFrom" => inherited = map.next_value::<IsObject>()?.0,
                                 "message" => {
                                     message = Some(map.next_value::<FastBetaMessage>()?);
                                 }
@@ -936,6 +984,7 @@ impl<'de> Deserialize<'de> for FastSdkMessage {
                             aborted,
                             error,
                             supersedes,
+                            inherited,
                             message,
                         }))
                     }

@@ -438,7 +438,7 @@ impl ChatState {
             // Edit / MultiEdit / Write, background Bash, KillBash (U01e);
             // the todos and loops (U01g).
             self.tool_use_side_effects(id, name, input, at, now);
-            self.task_tool_use(id, name, input, at, now);
+            self.task_tool_use(id, name, input, at, now, crate::loops::is_forked_copy(msg));
         }
         Ok(())
     }
@@ -1042,7 +1042,7 @@ impl ChatState {
                 self.tool_history.truncate(TOOL_HISTORY_CAP);
             }
             self.tool_use_side_effects(id, name, input, at, now);
-            self.task_tool_use(id, name, input, at, now);
+            self.task_tool_use(id, name, input, at, now, msg.inherited);
         }
         Ok(())
     }

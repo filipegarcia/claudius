@@ -289,6 +289,21 @@ const PREDATES: &[(&str, &str, &str)] = &[
         "fetches",
         "CC 2.1.347 enqueue keeps the first line's indent (R14z1b)",
     ),
+    (
+        "acc-Cron and ScheduleWakeup loops",
+        "scheduledLoops",
+        "SDK 0.3.332 / CC 2.1.330 CronCreate recurring default and maxAgeMs (R14z1f)",
+    ),
+    (
+        "task-cron loops",
+        "scheduledLoops",
+        "SDK 0.3.332 / CC 2.1.330 CronCreate recurring default and maxAgeMs (R14z1f)",
+    ),
+    (
+        "task-wake-ups",
+        "scheduledLoops",
+        "SDK 0.3.332 / CC 2.1.330 CronCreate recurring default (R14z1f)",
+    ),
 ];
 /// The keys `useSession` returns since main's 2026-12-20 merge (R14z1a),
 /// which `client_session_golden.json`, `client_acceptance_golden.json` predate: the replay leaves them

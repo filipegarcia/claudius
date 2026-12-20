@@ -354,6 +354,10 @@ impl ChatState {
             ServerEvent::McpElicitationRequest(e) => self.on_prompt(PromptKind::Elicitation, e),
             ServerEvent::PromptSettled(e) => self.on_prompt_settled(e),
             ServerEvent::PlanApprovalRequest(e) => self.on_plan_request(e),
+            ServerEvent::LoopWakeupsCancelled(e) => {
+                let at = e.at.as_ref().and_then(Value::as_f64);
+                crate::loops::mark_wakeups_stopped(&mut self.scheduled_loops, at);
+            }
             ServerEvent::ReplayDone(e) => {
                 self.replaying = false;
                 self.has_more_above = e.has_more_above;

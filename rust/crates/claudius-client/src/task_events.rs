@@ -69,7 +69,7 @@ use crate::effect::{Action, Effect, FetchOutcome};
 use crate::event::JsObject;
 use crate::loops::{
     ScheduledLoop, ScheduledLoopKind, is_schedule_wakeup_stop, mark_wakeups_stopped,
-    read_cron_next_fire_at,
+    read_cron_max_age_ms, read_cron_next_fire_at, read_cron_recurring,
 };
 use crate::messages::build_subagent_messages;
 use crate::state::{ChatState, Then};
@@ -487,6 +487,7 @@ impl ChatState {
         input: &Value,
         at: Option<f64>,
         now: f64,
+        inherited: bool,
     ) {
         let input = Some(input);
         let started_at = at.unwrap_or(now);
@@ -548,12 +549,15 @@ impl ChatState {
                     delay_seconds: None,
                     prompt: as_str(prop(input, "prompt")).unwrap_or_default().to_owned(),
                     reason: None,
-                    recurring: prop(input, "recurring") == Some(&Value::Bool(true)),
+                    // CronCreateInput.recurring: "true (default)" — omitted means recurring.
+                    recurring: prop(input, "recurring") != Some(&Value::Bool(false)),
                     durable: false,
                     started_at,
                     noop: None,
                     noop_streak: None,
                     next_fire_at: None,
+                    max_age_ms: None,
+                    inherited: inherited.then_some(true),
                     cancelled: None,
                 };
                 record_set(&mut self.scheduled_loops, id, entry);
@@ -607,6 +611,8 @@ impl ChatState {
                     noop: noop.then_some(true),
                     noop_streak: noop.then_some(streak),
                     next_fire_at: None,
+                    max_age_ms: None,
+                    inherited: inherited.then_some(true),
                     cancelled: None,
                 };
                 record_set(&mut self.scheduled_loops, id, entry);
@@ -641,12 +647,23 @@ impl ChatState {
                         .map(|(s, e)| r.text[s..e].to_owned())
                 };
                 let cron_id = group(1).unwrap_or_else(|| pending.tool_use_id.clone());
+                let recurring =
+                    read_cron_recurring(tool_use_result, &r.text).unwrap_or(pending.recurring);
+                let max_age_ms = if recurring {
+                    read_cron_max_age_ms(tool_use_result, &r.text)
+                } else {
+                    None
+                };
                 let mut promoted = pending;
                 promoted.id = cron_id.clone();
                 promoted.human_schedule = group(2);
                 promoted.durable = !SESSION_ONLY.is_match(&r.text);
+                promoted.recurring = recurring;
                 if let Some(at) = read_cron_next_fire_at(tool_use_result) {
                     promoted.next_fire_at = Some(at);
+                }
+                if let Some(age) = max_age_ms {
+                    promoted.max_age_ms = Some(age);
                 }
                 record_set(&mut self.scheduled_loops, &cron_id, promoted);
             }
@@ -1168,16 +1185,25 @@ mod tests {
             &json!({ "cron": "* * * * *" }),
             None,
             42.0,
+            false,
         );
         assert_eq!(s.scheduled_loops["toolu_C"].started_at, 42.0);
         // A stop without `at` cancels what was armed up to now.
-        s.task_tool_use("toolu_W", "ScheduleWakeup", &json!({}), Some(40.0), 42.0);
+        s.task_tool_use(
+            "toolu_W",
+            "ScheduleWakeup",
+            &json!({}),
+            Some(40.0),
+            42.0,
+            false,
+        );
         s.task_tool_use(
             "toolu_S",
             "ScheduleWakeup",
             &json!({ "stop": true }),
             None,
             39.0,
+            false,
         );
         assert_eq!(s.scheduled_loops["toolu_W"].cancelled, None);
         s.task_tool_use(
@@ -1186,6 +1212,7 @@ mod tests {
             &json!({ "stop": true }),
             None,
             40.0,
+            false,
         );
         assert_eq!(s.scheduled_loops["toolu_W"].cancelled, Some(true));
         // A wake-up's result never promotes it.

@@ -205,6 +205,15 @@ payload!(
     }
 );
 
+payload!(
+    /// `LoopWakeupsCancelledEvent` (CC 2.1.346): a user Stop ended pending
+    /// self-paced `/loop` wake-ups inside the engine.
+    LoopWakeupsCancelledEvent {
+        at: "at",
+        count: "count",
+    }
+);
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ServerEvent {
     Ready(ReadyEvent),
@@ -240,6 +249,7 @@ pub enum ServerEvent {
     McpElicitationRequest(JsObject),
     PromptSettled(PromptSettledEvent),
     PlanApprovalRequest(PlanApprovalRequestEvent),
+    LoopWakeupsCancelled(LoopWakeupsCancelledEvent),
     /// U01i.
     EffortApplied(JsObject),
     ModelChanged(JsObject),
@@ -373,6 +383,9 @@ impl<'de> Deserialize<'de> for SinglePassServerEvent {
                             "plan_approval_request" => Some(ServerEvent::PlanApprovalRequest(
                                 PlanApprovalRequestEvent::from_map_access(&mut map)?,
                             )),
+                            "loop_wakeups_cancelled" => Some(ServerEvent::LoopWakeupsCancelled(
+                                LoopWakeupsCancelledEvent::from_map_access(&mut map)?,
+                            )),
                             _ => None,
                         };
                         if let Some(ev) = typed {
@@ -453,6 +466,9 @@ impl ServerEvent {
             "prompt_settled" => Self::PromptSettled(PromptSettledEvent::from_map(obj)),
             "plan_approval_request" => {
                 Self::PlanApprovalRequest(PlanApprovalRequestEvent::from_map(obj))
+            }
+            "loop_wakeups_cancelled" => {
+                Self::LoopWakeupsCancelled(LoopWakeupsCancelledEvent::from_map(obj))
             }
             "effort_applied" => Self::EffortApplied(obj),
             "model_changed" => Self::ModelChanged(obj),
