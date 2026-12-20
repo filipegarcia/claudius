@@ -38,6 +38,13 @@ pub fn config_path_for(override_path: Option<&str>, home: &str) -> String {
     }
 }
 
+/// `claudeGlobalConfigPath()`: `$CLAUDIUS_CLAUDE_CONFIG_PATH`, else `~/.claude.json`.
+pub fn claude_global_config_path() -> String {
+    let over = std::env::var_os(CONFIG_PATH_ENV).map(|v| v.to_string_lossy().into_owned());
+    let home = crate::paths::home_dir().to_string_lossy().into_owned();
+    config_path_for(over.as_deref(), &home)
+}
+
 type Cached = Option<(Option<Map<String, Value>>, i64)>;
 
 /// One reader with its 30 s cache (TS: module state, see [`global`]).

@@ -148,6 +148,12 @@ pub struct Options {
     /// Insertion-ordered like the TS object: `--mcp-config` and
     /// `sdkMcpServers` list servers in the order they were added.
     pub mcp_servers: IndexMap<String, McpServerConfig>,
+    /// `mcpServersDelivery: "initialize"`: deliver external `mcp_servers`
+    /// over stdin in the `initialize` control request (with `--await-initialize`)
+    /// rather than `--mcp-config` on argv, keeping header/env secrets off the
+    /// command line. Ignored when there are no external servers or `--sdk-url`
+    /// is set.
+    pub mcp_servers_delivery_initialize: bool,
     pub strict_mcp_config: bool,
     pub setting_sources: Option<Vec<String>>,
     pub additional_directories: Vec<PathBuf>,
@@ -311,6 +317,15 @@ impl Options {
             })
     }
 
+    /// True when external MCP servers are delivered in the `initialize`
+    /// request instead of `--mcp-config` on argv (`mcpServersViaInitialize`
+    /// in the SDK).
+    fn mcp_servers_via_initialize(&self) -> bool {
+        self.mcp_servers_delivery_initialize
+            && !self.external_mcp_servers().is_empty()
+            && !self.has_sdk_url()
+    }
+
     /// SDK 0.3.327 `readsInitializeAtBoot`: a resumed or continued session
     /// on the bundled CLI (no `pathToClaudeCodeExecutable`, no
     /// `spawnClaudeCodeProcess`, no `--sdk-url`) launches with
@@ -449,7 +464,7 @@ impl Options {
             None => {}
         }
         let external = self.external_mcp_servers();
-        if !external.is_empty() {
+        if !external.is_empty() && !self.mcp_servers_via_initialize() {
             let cfg = crate::js::stringify(&json!({ "mcpServers": external }));
             g.extend(flag_value("--mcp-config", &cfg));
         }
@@ -489,7 +504,7 @@ impl Options {
         for d in &self.additional_directories {
             g.push(eq("--add-dir", d.display()));
         }
-        if self.reads_initialize_at_boot() {
+        if self.mcp_servers_via_initialize() || self.reads_initialize_at_boot() {
             g.push("--await-initialize".into());
         }
         for p in &self.plugins {
@@ -715,6 +730,12 @@ impl Options {
             if let Some(v) = val {
                 req.insert(key.into(), json!(v));
             }
+        }
+        if self.mcp_servers_via_initialize() {
+            req.insert(
+                "mcpServers".into(),
+                Value::Object(self.external_mcp_servers()),
+            );
         }
         for (k, v) in &self.initialize_extra {
             req.insert(k.clone(), v.clone());
@@ -1075,5 +1096,49 @@ mod tests {
         assert!(awaits(exec("--sdk-urls")));
         assert!(awaits(exec("-sdk-url")));
         assert!(awaits(exec("x--sdk-url")));
+    }
+
+    #[test]
+    fn mcp_servers_delivery_initialize_moves_external_servers_off_argv() {
+        let mut o = Options::default();
+        o.mcp_servers.insert(
+            "ext".into(),
+            McpServerConfig::External(json!({
+                "type": "http",
+                "url": "https://example.com/mcp",
+                "headers": {"Authorization": "Bearer secret"}
+            })),
+        );
+        o.mcp_servers_delivery_initialize = true;
+
+        let args = o.to_args().unwrap();
+        assert!(!args.iter().any(|a| a == "--mcp-config"), "{args:?}");
+        assert!(args.iter().any(|a| a == "--await-initialize"), "{args:?}");
+
+        let init = o.initialize_request(None, None);
+        assert_eq!(
+            init["mcpServers"],
+            json!({
+                "ext": {
+                    "type": "http",
+                    "url": "https://example.com/mcp",
+                    "headers": {"Authorization": "Bearer secret"}
+                }
+            })
+        );
+
+        // Without external servers, initialize delivery is a no-op.
+        let empty = Options {
+            mcp_servers_delivery_initialize: true,
+            ..Options::default()
+        };
+        let empty_args = empty.to_args().unwrap();
+        assert!(!empty_args.iter().any(|a| a == "--await-initialize"));
+        assert!(
+            empty
+                .initialize_request(None, None)
+                .get("mcpServers")
+                .is_none()
+        );
     }
 }

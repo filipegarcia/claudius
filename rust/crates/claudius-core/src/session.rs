@@ -2468,6 +2468,24 @@ impl Session {
         let weak = self.weak.clone();
         opts.can_use_tool = Some(Arc::new(SessionPermissions(weak.clone())));
         opts.on_elicitation = Some(Arc::new(SessionPermissions(weak.clone())));
+        // MCP servers the engine would not load by itself: Claudius's user/local
+        // scopes (settings files, which the engine never reads `mcpServers` from)
+        // and, under an account profile, the terminal CLI's `~/.claude.json`.
+        // Restricted sessions ignore settings files, so they get none.
+        if !restricted {
+            let engine_config_dir = opts
+                .env
+                .as_ref()
+                .and_then(|e| e.get("CLAUDE_CONFIG_DIR").map(String::as_str));
+            let bridged = crate::mcp_config::bridged_mcp_servers(&self.cwd, engine_config_dir);
+            if !bridged.is_empty() {
+                for (name, cfg) in bridged {
+                    opts.mcp_servers
+                        .insert(name, McpServerConfig::External(cfg));
+                }
+                opts.mcp_servers_delivery_initialize = true;
+            }
+        }
         opts.mcp_servers.insert(
             GOAL_MCP_SERVER_NAME.into(),
             McpServerConfig::Sdk(Arc::new(self.goal_mcp_server())),

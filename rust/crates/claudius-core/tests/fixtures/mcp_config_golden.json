@@ -1,5 +1,5 @@
 {
- "sdkVersion": "0.3.327",
+ "sdkVersion": "0.3.352",
  "protoNames": {
   "object": [
    "constructor",
@@ -869,7 +869,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -883,7 +883,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -897,7 +897,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -911,7 +911,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -939,7 +939,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -981,7 +981,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -995,7 +995,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -1009,7 +1009,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -1023,7 +1023,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -1037,7 +1037,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -1051,7 +1051,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -1079,7 +1079,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -1107,7 +1107,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -1135,7 +1135,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -1163,7 +1163,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -1177,7 +1177,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -1204,7 +1204,9 @@
       "body": ""
      },
      "got": {
-      "threw": "SyntaxError: Unexpected end of JSON input"
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid JSON body\"}"
      },
      "changes": [],
      "wire": [],
@@ -1217,7 +1219,9 @@
       "body": "{"
      },
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid JSON body\"}"
      },
      "changes": [],
      "wire": [],
@@ -1230,7 +1234,9 @@
       "body": "not json"
      },
      "got": {
-      "threw": "SyntaxError: Unexpected token 'o', \"not json\" is not valid JSON"
+      "status": 400,
+      "type": "application/json",
+      "body": "{\"error\":\"invalid JSON body\"}"
      },
      "changes": [],
      "wire": [],
@@ -1598,7 +1604,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"local\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"local\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -1743,7 +1749,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"user\",\"name\":\"b\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"user\",\"name\":\"c\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"user\",\"name\":\"e\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"user\",\"name\":\"b\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"user\",\"name\":\"c\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"user\",\"name\":\"e\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -1801,7 +1807,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"type\":\"http\",\"url\":\"https://mcp.linear.app/sse\"}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"type\":\"http\",\"url\":\"https://mcp.linear.app/sse\"}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -1863,7 +1869,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"type\":\"http\",\"url\":\"https://mcp.linear.app/sse\"}},{\"scope\":\"project\",\"name\":\"fs\",\"config\":{\"command\":\"npx\",\"args\":[\"-y\",\"@x/fs\",\" /tmp \"],\"env\":{\"TOKEN\":\" abc\"}},\"warnings\":[\"env value for \\\"TOKEN\\\" has leading/trailing whitespace\"]},{\"scope\":\"local\",\"name\":\"loc\",\"config\":{\"command\":\" node\",\"env\":{\" K\":\"v\\n\"}},\"warnings\":[\"command has leading/trailing whitespace\",\"env key \\\" K\\\" has leading/trailing whitespace\",\"env value for \\\" K\\\" has leading/trailing whitespace\"]}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"type\":\"http\",\"url\":\"https://mcp.linear.app/sse\"}},{\"scope\":\"project\",\"name\":\"fs\",\"config\":{\"command\":\"npx\",\"args\":[\"-y\",\"@x/fs\",\" /tmp \"],\"env\":{\"TOKEN\":\"[REDACTED]\"}},\"warnings\":[\"env value for \\\"TOKEN\\\" has leading/trailing whitespace\"],\"pendingApproval\":true},{\"scope\":\"local\",\"name\":\"loc\",\"config\":{\"command\":\" node\",\"env\":{\" K\":\"[REDACTED]\"}},\"warnings\":[\"command has leading/trailing whitespace\",\"env key \\\" K\\\" has leading/trailing whitespace\",\"env value for \\\" K\\\" has leading/trailing whitespace\"]}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -1925,7 +1931,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"type\":\"sse\",\"url\":\"https://other \"},\"warnings\":[\"url has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"slack\",\"config\":{\"command\":\"slack\"}},{\"scope\":\"project\",\"name\":\"fs\",\"config\":{\"command\":\"npx\",\"args\":[\"-y\",\"@x/fs\",\" /tmp \"],\"env\":{\"TOKEN\":\" abc\"}},\"warnings\":[\"env value for \\\"TOKEN\\\" has leading/trailing whitespace\"]},{\"scope\":\"local\",\"name\":\"loc\",\"config\":{\"command\":\" node\",\"env\":{\" K\":\"v\\n\"}},\"warnings\":[\"command has leading/trailing whitespace\",\"env key \\\" K\\\" has leading/trailing whitespace\",\"env value for \\\" K\\\" has leading/trailing whitespace\"]}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"type\":\"sse\",\"url\":\"https://other \"},\"warnings\":[\"url has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"slack\",\"config\":{\"command\":\"slack\"}},{\"scope\":\"project\",\"name\":\"fs\",\"config\":{\"command\":\"npx\",\"args\":[\"-y\",\"@x/fs\",\" /tmp \"],\"env\":{\"TOKEN\":\"[REDACTED]\"}},\"warnings\":[\"env value for \\\"TOKEN\\\" has leading/trailing whitespace\"],\"pendingApproval\":true},{\"scope\":\"local\",\"name\":\"loc\",\"config\":{\"command\":\" node\",\"env\":{\" K\":\"[REDACTED]\"}},\"warnings\":[\"command has leading/trailing whitespace\",\"env key \\\" K\\\" has leading/trailing whitespace\",\"env value for \\\" K\\\" has leading/trailing whitespace\"]}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -2313,7 +2319,9 @@
       "body": "{\"scope\":\"user\",\"name\":{\"toString\":1},\"config\":{\"command\":\"own-tostring\"}}"
      },
      "got": {
-      "threw": "TypeError: Cannot convert object to primitive value"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot convert object to primitive value\"}"
      },
      "changes": [],
      "wire": [],
@@ -2326,7 +2334,9 @@
       "body": "{\"scope\":\"user\",\"name\":[{\"toString\":1}],\"config\":{\"command\":\"own-tostring\"}}"
      },
      "got": {
-      "threw": "TypeError: Cannot convert object to primitive value"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot convert object to primitive value\"}"
      },
      "changes": [],
      "wire": [],
@@ -2386,7 +2396,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "TypeError: Cannot use 'in' operator to search for 'url' in null"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"0\",\"config\":{\"command\":\"zero\"}},{\"scope\":\"user\",\"name\":\"1\",\"config\":{\"command\":\"one\"}},{\"scope\":\"user\",\"name\":\"2\",\"config\":{\"command\":\"two\"}},{\"scope\":\"user\",\"name\":\"5\",\"config\":{\"command\":\"five\"}},{\"scope\":\"user\",\"name\":\"10\",\"config\":{\"command\":\"ten\"}},{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"type\":\"sse\",\"url\":\"https://other \"},\"warnings\":[\"url has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"slack\",\"config\":{\"command\":\"slack\"}},{\"scope\":\"user\",\"name\":\"01\",\"config\":{\"command\":\"zero-one\"}},{\"scope\":\"user\",\"name\":\"true\",\"config\":{\"command\":\"true\"}},{\"scope\":\"user\",\"name\":\"[object Object]\",\"config\":{\"command\":\"own-valueof\"}},{\"scope\":\"user\",\"name\":\"\",\"config\":{\"command\":\"empty-array\"}},{\"scope\":\"user\",\"name\":\"a,b,,1.5\",\"config\":{\"command\":\"joined\"}},{\"scope\":\"user\",\"name\":\"1e+21\",\"config\":{\"command\":\"e21\"}},{\"scope\":\"user\",\"name\":\"0.1\",\"config\":{\"command\":\"tenth\"}},{\"scope\":\"user\",\"name\":\"Infinity\",\"config\":{\"command\":\"inf-name\"}},{\"scope\":\"user\",\"name\":\"inf-config\",\"config\":null,\"configErrors\":[\"isn't a JSON object — each server needs { \\\"command\\\": … } or { \\\"type\\\": \\\"http\\\", \\\"url\\\": … }\"]},{\"scope\":\"user\",\"name\":\"inf-cwd\",\"config\":{\"command\":\"c\"}},{\"scope\":\"user\",\"name\":\"[object Object],,\",\"config\":{\"command\":\"nested\"}},{\"scope\":\"project\",\"name\":\"fs\",\"config\":{\"command\":\"npx\",\"args\":[\"-y\",\"@x/fs\",\" /tmp \"],\"env\":{\"TOKEN\":\"[REDACTED]\"}},\"warnings\":[\"env value for \\\"TOKEN\\\" has leading/trailing whitespace\"],\"pendingApproval\":true},{\"scope\":\"local\",\"name\":\"loc\",\"config\":{\"command\":\" node\",\"env\":{\" K\":\"[REDACTED]\"}},\"warnings\":[\"command has leading/trailing whitespace\",\"env key \\\" K\\\" has leading/trailing whitespace\",\"env value for \\\" K\\\" has leading/trailing whitespace\"]}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -2492,7 +2504,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"__proto__\",\"config\":{\"command\":\"proto\"}},{\"scope\":\"user\",\"name\":\"constructor\",\"config\":{\"command\":\"ctor\"}},{\"scope\":\"user\",\"name\":\"toString\",\"config\":{\"command\":\"ts\"}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"__proto__\",\"config\":{\"command\":\"proto\"}},{\"scope\":\"user\",\"name\":\"constructor\",\"config\":{\"command\":\"ctor\"}},{\"scope\":\"user\",\"name\":\"toString\",\"config\":{\"command\":\"ts\"}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -2617,7 +2629,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"length\\\" isn't in the user config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -2631,7 +2643,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"nope\\\" isn't in the user config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -2687,7 +2699,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "TypeError: Cannot use 'in' operator to search for 'url' in str"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"str\",\"config\":\"str\",\"configErrors\":[\"isn't a JSON object — each server needs { \\\"command\\\": … } or { \\\"type\\\": \\\"http\\\", \\\"url\\\": … }\"]}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -2746,7 +2760,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "TypeError: Cannot use 'in' operator to search for 'url' in 5"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"num\",\"config\":5,\"configErrors\":[\"isn't a JSON object — each server needs { \\\"command\\\": … } or { \\\"type\\\": \\\"http\\\", \\\"url\\\": … }\"]}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -2805,7 +2821,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "TypeError: Cannot use 'in' operator to search for 'url' in true"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"t\",\"config\":true,\"configErrors\":[\"isn't a JSON object — each server needs { \\\"command\\\": … } or { \\\"type\\\": \\\"http\\\", \\\"url\\\": … }\"]}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -2864,7 +2882,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "TypeError: Cannot convert object to primitive value"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot convert object to primitive value\"}"
      },
      "changes": [],
      "wire": [],
@@ -2949,7 +2969,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"arr\",\"config\":[]},{\"scope\":\"user\",\"name\":\"arr2\",\"config\":[\" a\",{\"url\":\" x\"}]}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"arr\",\"config\":[],\"configErrors\":[\"isn't a JSON object — each server needs { \\\"command\\\": … } or { \\\"type\\\": \\\"http\\\", \\\"url\\\": … }\"]},{\"scope\":\"user\",\"name\":\"arr2\",\"config\":[\" a\",{\"url\":\" x\"}],\"configErrors\":[\"isn't a JSON object — each server needs { \\\"command\\\": … } or { \\\"type\\\": \\\"http\\\", \\\"url\\\": … }\"]}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -3227,7 +3247,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"arr\",\"config\":[]},{\"scope\":\"user\",\"name\":\"arr2\",\"config\":[\" a\",{\"url\":\" x\"}]},{\"scope\":\"user\",\"name\":\"o\",\"config\":{\"url\":[\" a\"],\"command\":{\"x\":1}},\"warnings\":[\"url has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"env\",\"config\":{\"command\":\"c\",\"env\":{\"k\":[\" \"],\"n\":5,\"z\":null},\"headers\":{\" h\":\"v\"}},\"warnings\":[\"env value for \\\"k\\\" has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"envnull\",\"config\":{\"command\":\"c\",\"env\":null,\"headers\":{\" h\":\"v\"}}},{\"scope\":\"user\",\"name\":\"envstr\",\"config\":{\"command\":\"c\",\"env\":\"a \"},\"warnings\":[\"env value for \\\"1\\\" has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"uni\",\"config\":{\"command\":\" x\",\"url\":\"x \",\"env\":{\"\":\"\",\"k　\":\"﻿v\"}},\"warnings\":[\"url has leading/trailing whitespace\",\"command has leading/trailing whitespace\",\"env key \\\"k　\\\" has leading/trailing whitespace\",\"env value for \\\"k　\\\" has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"sërvér 😀\",\"config\":{\"command\":\"中文\"}},{\"scope\":\"user\",\"name\":\"nums\",\"config\":{\"command\":\"n\",\"timeout\":1,\"x\":100,\"y\":0,\"z\":2.5,\"big\":1e+21,\"small\":1e-7,\"env\":{\"3\":\"x\",\"b\":\"1\",\"a\":\"2\"}}},{\"scope\":\"user\",\"name\":\"inf\",\"config\":{\"command\":\"i\",\"n\":null}},{\"scope\":\"user\",\"name\":\"bom\",\"config\":{\"command\":\"b\"}},{\"scope\":\"user\",\"name\":\"bom2\",\"config\":{\"command\":\"b\"}},{\"scope\":\"user\",\"name\":\"dup\",\"config\":{\"command\":\"second\"}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"arr\",\"config\":[],\"configErrors\":[\"isn't a JSON object — each server needs { \\\"command\\\": … } or { \\\"type\\\": \\\"http\\\", \\\"url\\\": … }\"]},{\"scope\":\"user\",\"name\":\"arr2\",\"config\":[\" a\",{\"url\":\" x\"}],\"configErrors\":[\"isn't a JSON object — each server needs { \\\"command\\\": … } or { \\\"type\\\": \\\"http\\\", \\\"url\\\": … }\"]},{\"scope\":\"user\",\"name\":\"o\",\"config\":{\"url\":[\" a\"],\"command\":{\"x\":1}},\"configErrors\":[\"missing \\\"command\\\" — a stdio server needs the program to run\"],\"warnings\":[\"url has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"env\",\"config\":{\"command\":\"c\",\"env\":{\"k\":\"[REDACTED]\",\"n\":\"[REDACTED]\",\"z\":\"[REDACTED]\"},\"headers\":{\" h\":\"[REDACTED]\"}},\"warnings\":[\"env value for \\\"k\\\" has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"envnull\",\"config\":{\"command\":\"c\",\"env\":null,\"headers\":{\" h\":\"[REDACTED]\"}}},{\"scope\":\"user\",\"name\":\"envstr\",\"config\":{\"command\":\"c\",\"env\":\"a \"},\"warnings\":[\"env value for \\\"1\\\" has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"uni\",\"config\":{\"command\":\" x\",\"url\":\"x \",\"env\":{\"\":\"[REDACTED]\",\"k　\":\"[REDACTED]\"}},\"warnings\":[\"url has leading/trailing whitespace\",\"command has leading/trailing whitespace\",\"env key \\\"k　\\\" has leading/trailing whitespace\",\"env value for \\\"k　\\\" has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"sërvér 😀\",\"config\":{\"command\":\"中文\"}},{\"scope\":\"user\",\"name\":\"nums\",\"config\":{\"command\":\"n\",\"timeout\":1,\"x\":100,\"y\":0,\"z\":2.5,\"big\":1e+21,\"small\":1e-7,\"env\":{\"3\":\"[REDACTED]\",\"b\":\"[REDACTED]\",\"a\":\"[REDACTED]\"}}},{\"scope\":\"user\",\"name\":\"inf\",\"config\":{\"command\":\"i\",\"n\":null}},{\"scope\":\"user\",\"name\":\"bom\",\"config\":{\"command\":\"b\"}},{\"scope\":\"user\",\"name\":\"bom2\",\"config\":{\"command\":\"b\"}},{\"scope\":\"user\",\"name\":\"dup\",\"config\":{\"command\":\"second\"}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -3394,7 +3414,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"z\",\"config\":{\"command\":\"z\",\"timeout\":30}},{\"scope\":\"user\",\"name\":\"y\",\"config\":{\"command\":\"y\"}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"z\",\"config\":{\"command\":\"z\",\"timeout\":30}},{\"scope\":\"user\",\"name\":\"y\",\"config\":{\"command\":\"y\"}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -3496,7 +3516,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -3541,7 +3561,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "TypeError: Cannot use 'in' operator to search for 'url' in a"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"0\",\"config\":\"a\",\"configErrors\":[\"isn't a JSON object — each server needs { \\\"command\\\": … } or { \\\"type\\\": \\\"http\\\", \\\"url\\\": … }\"]},{\"scope\":\"user\",\"name\":\"1\",\"config\":\"b\",\"configErrors\":[\"isn't a JSON object — each server needs { \\\"command\\\": … } or { \\\"type\\\": \\\"http\\\", \\\"url\\\": … }\"]}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -3553,7 +3575,9 @@
       "url": "/api/mcp/a?scope=user"
      },
      "got": {
-      "threw": "TypeError: Cannot use 'in' operator to search for 'a' in ab"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot use 'in' operator to search for 'a' in ab\"}"
      },
      "changes": [],
      "wire": [],
@@ -3634,7 +3658,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"0\",\"config\":{\"command\":\"zero\"}},{\"scope\":\"user\",\"name\":\"1\",\"config\":{\"command\":\" one\"},\"warnings\":[\"command has leading/trailing whitespace\"]}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"0\",\"config\":{\"command\":\"zero\"}},{\"scope\":\"user\",\"name\":\"1\",\"config\":{\"command\":\" one\"},\"warnings\":[\"command has leading/trailing whitespace\"]}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -3704,7 +3728,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -3716,7 +3740,9 @@
       "url": "/api/mcp/a?scope=user"
      },
      "got": {
-      "threw": "TypeError: Cannot use 'in' operator to search for 'a' in 5"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot use 'in' operator to search for 'a' in 5\"}"
      },
      "changes": [],
      "wire": [],
@@ -3761,7 +3787,9 @@
       "url": "/api/mcp/a?scope=user"
      },
      "got": {
-      "threw": "TypeError: Cannot use 'in' operator to search for 'a' in true"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot use 'in' operator to search for 'a' in true\"}"
      },
      "changes": [],
      "wire": [],
@@ -3784,7 +3812,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"a\\\" isn't in the user config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -3831,7 +3859,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"a\\\" isn't in the user config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -3854,7 +3882,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -3868,7 +3896,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"a\\\" isn't in the user config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -3891,7 +3919,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"a\\\" isn't in the user config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -3914,7 +3942,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"__proto__\",\"config\":{\"command\":\"p\"}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"__proto__\",\"config\":{\"command\":\"p\"}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -3984,7 +4012,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"s\",\"config\":{\"command\":\"t\"}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"s\",\"config\":{\"command\":\"t\"}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -4030,7 +4058,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -4044,7 +4072,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"0\\\" isn't in the user config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -4091,7 +4119,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -4105,7 +4133,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"0\\\" isn't in the user config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -4282,7 +4310,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'mcpServers')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot read properties of null (reading 'mcpServers')\"}"
      },
      "changes": [],
      "wire": [],
@@ -4294,7 +4324,9 @@
       "url": "/api/mcp/a?scope=user"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'mcpServers')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot read properties of null (reading 'mcpServers')\"}"
      },
      "changes": [],
      "wire": [],
@@ -4307,7 +4339,9 @@
       "body": "{\"scope\":\"user\",\"name\":\"c\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot read properties of null (reading 'mcpServers')"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot read properties of null (reading 'mcpServers')\"}"
      },
      "changes": [],
      "wire": [],
@@ -4328,7 +4362,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"$ROOT/home/.claude/settings.json doesn't load: Expected property name or '}' in JSON at position 1 (line 1 column 2)\"}"
      },
      "changes": [],
      "wire": [],
@@ -4340,7 +4376,9 @@
       "url": "/api/mcp/a?scope=user"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 422,
+      "type": "application/json",
+      "body": "{\"error\":\"$ROOT/home/.claude/settings.json doesn't load: Expected property name or '}' in JSON at position 1 (line 1 column 2)\"}"
      },
      "changes": [],
      "wire": [],
@@ -4353,7 +4391,9 @@
       "body": "{\"scope\":\"user\",\"name\":\"c\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"$ROOT/home/.claude/settings.json doesn't load: Expected property name or '}' in JSON at position 1 (line 1 column 2)\"}"
      },
      "changes": [],
      "wire": [],
@@ -4374,7 +4414,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -4387,9 +4429,20 @@
       "body": "{\"scope\":\"user\",\"name\":\"c\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
      },
-     "changes": [],
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"mcpServers\": {\n    \"c\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
      "wire": [],
      "reminder": null
     },
@@ -4408,7 +4461,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -4421,9 +4476,20 @@
       "body": "{\"scope\":\"user\",\"name\":\"c\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected end of JSON input"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
      },
-     "changes": [],
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"mcpServers\": {\n    \"c\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
      "wire": [],
      "reminder": null
     },
@@ -4442,7 +4508,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -4455,9 +4523,20 @@
       "body": "{\"scope\":\"user\",\"name\":\"c\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "SettingsParseError: $ROOT/home/.claude/settings.json doesn't load: Unexpected token ' '"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
      },
-     "changes": [],
+     "changes": [
+      [
+       "home/.claude/settings.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"mcpServers\": {\n    \"c\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
      "wire": [],
      "reminder": null
     },
@@ -4531,7 +4610,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"x\",\"config\":{\"command\":\"c�\"}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"x\",\"config\":{\"command\":\"c�\"}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -4578,7 +4657,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"x\",\"config\":{\"command\":\"c\",\"t\":null}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"x\",\"config\":{\"command\":\"c\",\"t\":null}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -4626,7 +4705,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"x\",\"config\":{\"command\":\"c\\udfff\"}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"x\",\"config\":{\"command\":\"c\\udfff\"}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -4883,7 +4962,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, read"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EISDIR: illegal operation on a directory, read\"}"
      },
      "changes": [],
      "wire": [],
@@ -4896,7 +4977,9 @@
       "body": "{\"scope\":\"user\",\"name\":\"c\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, read"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EISDIR: illegal operation on a directory, read\"}"
      },
      "changes": [],
      "wire": [],
@@ -4908,7 +4991,9 @@
       "url": "/api/mcp/c?scope=user"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, read"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EISDIR: illegal operation on a directory, read\"}"
      },
      "changes": [],
      "wire": [],
@@ -4956,7 +5041,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"command\":\"from-settings\"}},{\"scope\":\"user\",\"name\":\"2\",\"config\":{\"url\":\"u \"},\"warnings\":[\"url has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\" o\"},\"warnings\":[\"command has leading/trailing whitespace\"]}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"command\":\"from-settings\"}},{\"scope\":\"user\",\"name\":\"2\",\"config\":{\"url\":\"u \"},\"configErrors\":[\"missing \\\"type\\\" — a server with a \\\"url\\\" needs \\\"type\\\": \\\"http\\\" (or \\\"sse\\\")\"],\"warnings\":[\"url has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\" o\"},\"warnings\":[\"command has leading/trailing whitespace\"]}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -4970,7 +5055,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"other\\\" isn't in the user config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -5007,7 +5092,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"2\",\"config\":{\"url\":\"u \"},\"warnings\":[\"url has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\" o\"},\"warnings\":[\"command has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"command\":\"from-mcp-json\"}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"2\",\"config\":{\"url\":\"u \"},\"configErrors\":[\"missing \\\"type\\\" — a server with a \\\"url\\\" needs \\\"type\\\": \\\"http\\\" (or \\\"sse\\\")\"],\"warnings\":[\"url has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\" o\"},\"warnings\":[\"command has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"command\":\"from-mcp-json\"}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5045,7 +5130,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"user\",\"name\":\"2\",\"config\":{\"url\":\"u \"},\"warnings\":[\"url has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"command\":\"from-mcp-json\"}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"user\",\"name\":\"2\",\"config\":{\"url\":\"u \"},\"configErrors\":[\"missing \\\"type\\\" — a server with a \\\"url\\\" needs \\\"type\\\": \\\"http\\\" (or \\\"sse\\\")\"],\"warnings\":[\"url has leading/trailing whitespace\"]},{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"command\":\"from-mcp-json\"}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5068,7 +5153,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5091,7 +5176,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5114,7 +5199,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5135,7 +5220,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "SyntaxError: Unexpected token '﻿', \"﻿{}\" is not valid JSON"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5158,7 +5245,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5181,7 +5268,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[{\"displayPath\":\"~/.claude/mcp.json\",\"reason\":\"the file must be a JSON object with an \\\"mcpServers\\\" key\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5204,7 +5291,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[{\"displayPath\":\"~/.claude/mcp.json\",\"reason\":\"the file must be a JSON object with an \\\"mcpServers\\\" key\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5227,7 +5314,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[{\"displayPath\":\"~/.claude/mcp.json\",\"reason\":\"the file must be a JSON object with an \\\"mcpServers\\\" key\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5250,7 +5337,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[{\"displayPath\":\"~/.claude/mcp.json\",\"reason\":\"\\\"mcpServers\\\" must be an object keyed by server name\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5273,7 +5360,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[{\"displayPath\":\"~/.claude/mcp.json\",\"reason\":\"\\\"mcpServers\\\" must be an object keyed by server name\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5294,7 +5381,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "TypeError: Cannot use 'in' operator to search for 'url' in a"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[{\"displayPath\":\"~/.claude/mcp.json\",\"reason\":\"\\\"mcpServers\\\" must be an object keyed by server name\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5317,7 +5406,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[{\"displayPath\":\"~/.claude/mcp.json\",\"reason\":\"\\\"mcpServers\\\" must be an object keyed by server name\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5340,7 +5429,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"user\",\"name\":\"0\",\"config\":{\"command\":\" a\"},\"warnings\":[\"command has leading/trailing whitespace\"]}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[{\"displayPath\":\"~/.claude/mcp.json\",\"reason\":\"\\\"mcpServers\\\" must be an object keyed by server name\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5361,7 +5450,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[{\"displayPath\":\"~/.claude/mcp.json\",\"reason\":\"invalid JSON at position 1 (line 1 column 2)\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5385,7 +5476,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, read"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[{\"displayPath\":\"~/.claude/mcp.json\",\"reason\":\"EISDIR: illegal operation on a directory, read\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5453,7 +5546,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"user\",\"name\":\"bad�\",\"config\":{\"command\":\"x\"}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"other\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"user\",\"name\":\"bad�\",\"config\":{\"command\":\"x\"}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5511,7 +5604,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"project\",\"name\":\"p\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"project\",\"name\":\"p\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"pendingApproval\":true}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5572,7 +5665,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"p\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -5609,7 +5702,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5698,7 +5791,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"p\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -5835,7 +5928,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"a\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -5858,7 +5951,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"a\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -5905,7 +5998,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[{\"displayPath\":\".mcp.json\",\"reason\":\"the file must be a JSON object with an \\\"mcpServers\\\" key\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5919,7 +6012,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"a\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -5966,7 +6059,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[{\"displayPath\":\".mcp.json\",\"reason\":\"the file must be a JSON object with an \\\"mcpServers\\\" key\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -5980,7 +6073,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"a\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -5993,7 +6086,9 @@
       "body": "{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot create property 'mcpServers' on string 'str'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot create property 'mcpServers' on string 'str'\"}"
      },
      "changes": [],
      "wire": [],
@@ -6015,7 +6110,9 @@
       "body": "{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot create property 'mcpServers' on number '5'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot create property 'mcpServers' on number '5'\"}"
      },
      "changes": [],
      "wire": [],
@@ -6037,7 +6134,9 @@
       "body": "{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot create property 'mcpServers' on number '0'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot create property 'mcpServers' on number '0'\"}"
      },
      "changes": [],
      "wire": [],
@@ -6059,7 +6158,9 @@
       "body": "{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot create property 'mcpServers' on boolean 'true'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot create property 'mcpServers' on boolean 'true'\"}"
      },
      "changes": [],
      "wire": [],
@@ -6081,7 +6182,9 @@
       "body": "{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot create property 'mcpServers' on boolean 'false'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot create property 'mcpServers' on boolean 'false'\"}"
      },
      "changes": [],
      "wire": [],
@@ -6103,7 +6206,9 @@
       "body": "{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "TypeError: Cannot create property 'mcpServers' on string ''"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot create property 'mcpServers' on string ''\"}"
      },
      "changes": [],
      "wire": [],
@@ -6124,7 +6229,9 @@
       "url": "/api/mcp/a?scope=project"
      },
      "got": {
-      "threw": "TypeError: Cannot use 'in' operator to search for 'a' in ab"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot use 'in' operator to search for 'a' in ab\"}"
      },
      "changes": [],
      "wire": [],
@@ -6171,7 +6278,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"project\",\"name\":\"0\",\"config\":{\"command\":\"zero\"}},{\"scope\":\"project\",\"name\":\"1\",\"config\":{\"command\":\"one\"}},{\"scope\":\"project\",\"name\":\"2\",\"config\":{\"command\":\"two\"}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[{\"displayPath\":\".mcp.json\",\"reason\":\"\\\"mcpServers\\\" must be an object keyed by server name\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -6215,7 +6322,9 @@
       "url": "/api/mcp/length?scope=project"
      },
      "got": {
-      "threw": "TypeError: Cannot delete property 'length' of [object Array]"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot delete property 'length' of [object Array]\"}"
      },
      "changes": [],
      "wire": [],
@@ -6280,7 +6389,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"01\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -6294,7 +6403,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"2\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -6308,7 +6417,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"-0\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -6353,7 +6462,9 @@
       "url": "/api/mcp/a?scope=project"
      },
      "got": {
-      "threw": "TypeError: Cannot use 'in' operator to search for 'a' in 5"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot use 'in' operator to search for 'a' in 5\"}"
      },
      "changes": [],
      "wire": [],
@@ -6398,7 +6509,9 @@
       "url": "/api/mcp/a?scope=project"
      },
      "got": {
-      "threw": "TypeError: Cannot use 'in' operator to search for 'a' in true"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Cannot use 'in' operator to search for 'a' in true\"}"
      },
      "changes": [],
      "wire": [],
@@ -6421,7 +6534,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"a\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -6444,7 +6557,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"a\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -6467,7 +6580,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"a\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -6511,7 +6624,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[{\"displayPath\":\".mcp.json\",\"reason\":\"invalid JSON at position 1 (line 1 column 2)\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -6524,7 +6639,9 @@
       "body": "{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Expected property name or '}' in JSON at position 1 (line 1 column 2)\"}"
      },
      "changes": [],
      "wire": [],
@@ -6536,7 +6653,9 @@
       "url": "/api/mcp/a?scope=project"
      },
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"Expected property name or '}' in JSON at position 1 (line 1 column 2)\"}"
      },
      "changes": [],
      "wire": [],
@@ -6558,9 +6677,20 @@
       "body": "{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "SyntaxError: Unexpected token '﻿', \"﻿{\"mcpServers\":{}}\" is not valid JSON"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"ok\":true}"
      },
-     "changes": [],
+     "changes": [
+      [
+       "project/.mcp.json",
+       {
+        "kind": "file",
+        "mode": 420,
+        "text": "{\n  \"mcpServers\": {\n    \"a\": {\n      \"command\": \"node\",\n      \"args\": [\n        \"server.js\"\n      ]\n    }\n  }\n}\n"
+       }
+      ]
+     ],
      "wire": [],
      "reminder": null
     },
@@ -6582,7 +6712,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"\\ud83d\"}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"\\ud83d\"},\"pendingApproval\":true}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -6661,7 +6791,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, read"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[{\"displayPath\":\".mcp.json\",\"reason\":\"EISDIR: illegal operation on a directory, read\"}],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -6674,7 +6806,9 @@
       "body": "{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, read"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EISDIR: illegal operation on a directory, read\"}"
      },
      "changes": [],
      "wire": [],
@@ -6686,7 +6820,9 @@
       "url": "/api/mcp/a?scope=project"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, read"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EISDIR: illegal operation on a directory, read\"}"
      },
      "changes": [],
      "wire": [],
@@ -6757,7 +6893,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"�\"}},{\"scope\":\"project\",\"name\":\"b\",\"config\":{}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"�\"},\"pendingApproval\":true},{\"scope\":\"project\",\"name\":\"b\",\"config\":{},\"configErrors\":[\"missing \\\"command\\\" — a stdio server needs the program to run\"],\"pendingApproval\":true}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -6876,7 +7012,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -7042,7 +7178,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"local\",\"name\":\"l\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"local\",\"name\":\"l\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -7103,7 +7239,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"l\\\" isn't in the local config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -7117,7 +7253,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"m\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -7165,7 +7301,9 @@
       "url": "/api/mcp"
      },
      "got": {
-      "threw": "Error: ENOTDIR: not a directory, open '$ROOT/project/.claude/settings.local.json'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"ENOTDIR: not a directory, open '$ROOT/project/.claude/settings.local.json'\"}"
      },
      "changes": [],
      "wire": [],
@@ -7178,7 +7316,9 @@
       "body": "{\"scope\":\"local\",\"name\":\"l\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "Error: ENOTDIR: not a directory, open '$ROOT/project/.claude/settings.local.json'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"ENOTDIR: not a directory, open '$ROOT/project/.claude/settings.local.json'\"}"
      },
      "changes": [],
      "wire": [],
@@ -7190,7 +7330,9 @@
       "url": "/api/mcp/l?scope=local"
      },
      "got": {
-      "threw": "Error: ENOTDIR: not a directory, open '$ROOT/project/.claude/settings.local.json'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"ENOTDIR: not a directory, open '$ROOT/project/.claude/settings.local.json'\"}"
      },
      "changes": [],
      "wire": [],
@@ -7268,7 +7410,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"local\",\"name\":\"l\",\"config\":{\"command\":\"l \"},\"warnings\":[\"command has leading/trailing whitespace\"]}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"local\",\"name\":\"l\",\"config\":{\"command\":\"l \"},\"warnings\":[\"command has leading/trailing whitespace\"]}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -7404,7 +7546,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[{\"scope\":\"project\",\"name\":\"w\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[{\"scope\":\"project\",\"name\":\"w\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"pendingApproval\":true}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -7418,7 +7560,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[{\"scope\":\"local\",\"name\":\"w\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[{\"scope\":\"local\",\"name\":\"w\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -7432,7 +7574,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -7446,7 +7588,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"w\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -7522,7 +7664,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -7613,7 +7755,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[{\"scope\":\"local\",\"name\":\"g\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[{\"scope\":\"local\",\"name\":\"g\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -7627,7 +7769,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"g\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -7775,7 +7917,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"keep\\\" isn't in the project config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -7826,7 +7968,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"keep\\\" isn't in the user config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -8029,7 +8171,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"A\\\" isn't in the user config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -8089,7 +8231,7 @@
      "got": {
       "status": 404,
       "type": "application/json",
-      "body": "{\"error\":\"not found\"}"
+      "body": "{\"error\":\"\\\"keep\\\" isn't in the user config any more. Refresh to see the current list.\"}"
      },
      "changes": [],
      "wire": [],
@@ -8103,7 +8245,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -8661,7 +8803,9 @@
       "body": "{\"scope\":\"project\",\"name\":\"e\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.mcp.json'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EACCES: permission denied, open '$ROOT/project/.mcp.json'\"}"
      },
      "changes": [],
      "wire": [],
@@ -8673,7 +8817,9 @@
       "url": "/api/mcp/a?scope=project"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.mcp.json'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EACCES: permission denied, open '$ROOT/project/.mcp.json'\"}"
      },
      "changes": [],
      "wire": [],
@@ -8722,7 +8868,9 @@
       "body": "{\"scope\":\"project\",\"name\":\"x\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"cwd\":\"$ROOT/ws\"}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/ws/..mcp.json.tmp-PID-N'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EACCES: permission denied, open '$ROOT/ws/..mcp.json.tmp-PID-N'\"}"
      },
      "changes": [],
      "wire": [],
@@ -8734,7 +8882,9 @@
       "url": "/api/mcp/w?scope=project&cwd=$ROOT/ws"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/ws/..mcp.json.tmp-PID-N'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EACCES: permission denied, open '$ROOT/ws/..mcp.json.tmp-PID-N'\"}"
      },
      "changes": [],
      "wire": [],
@@ -8748,7 +8898,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[{\"scope\":\"project\",\"name\":\"w\",\"config\":{\"command\":\"w\"}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[{\"scope\":\"project\",\"name\":\"w\",\"config\":{\"command\":\"w\"},\"pendingApproval\":true}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -8807,7 +8957,9 @@
       "body": "{\"scope\":\"project\",\"name\":\"x\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"cwd\":\"$ROOT/ws\"}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/ws/..mcp.json.tmp-PID-N'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EACCES: permission denied, open '$ROOT/ws/..mcp.json.tmp-PID-N'\"}"
      },
      "changes": [],
      "wire": [],
@@ -8843,7 +8995,9 @@
       "body": "{\"scope\":\"user\",\"name\":\"x\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/home/.claude/.settings.json.tmp-PID-N'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EACCES: permission denied, open '$ROOT/home/.claude/.settings.json.tmp-PID-N'\"}"
      },
      "changes": [],
      "wire": [],
@@ -8855,7 +9009,9 @@
       "url": "/api/mcp/u?scope=user"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/home/.claude/.settings.json.tmp-PID-N'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EACCES: permission denied, open '$ROOT/home/.claude/.settings.json.tmp-PID-N'\"}"
      },
      "changes": [],
      "wire": [],
@@ -8895,7 +9051,9 @@
       "body": "{\"scope\":\"local\",\"name\":\"x\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.claude/.settings.local.json.tmp-PID-N'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EACCES: permission denied, open '$ROOT/project/.claude/.settings.local.json.tmp-PID-N'\"}"
      },
      "changes": [],
      "wire": [],
@@ -8907,7 +9065,9 @@
       "url": "/api/mcp/l?scope=local"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, open '$ROOT/project/.claude/.settings.local.json.tmp-PID-N'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EACCES: permission denied, open '$ROOT/project/.claude/.settings.local.json.tmp-PID-N'\"}"
      },
      "changes": [],
      "wire": [],
@@ -8942,7 +9102,9 @@
       "body": "{\"scope\":\"project\",\"name\":\"x\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"cwd\":\"$ROOT/ws-extra\"}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, mkdir '$ROOT/ws-extra'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EACCES: permission denied, mkdir '$ROOT/ws-extra'\"}"
      },
      "changes": [],
      "wire": [],
@@ -8955,7 +9117,9 @@
       "body": "{\"scope\":\"local\",\"name\":\"x\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"cwd\":\"$ROOT/ws-extra\"}"
      },
      "got": {
-      "threw": "Error: EACCES: permission denied, mkdir '$ROOT/ws-extra'"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EACCES: permission denied, mkdir '$ROOT/ws-extra'\"}"
      },
      "changes": [],
      "wire": [],
@@ -9093,7 +9257,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"pendingApproval\":true}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -9152,7 +9316,9 @@
       "body": "{\"scope\":\"project\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, read"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EISDIR: illegal operation on a directory, read\"}"
      },
      "changes": [],
      "wire": [],
@@ -9164,7 +9330,9 @@
       "url": "/api/mcp/a?scope=project"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, read"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EISDIR: illegal operation on a directory, read\"}"
      },
      "changes": [],
      "wire": [],
@@ -9189,7 +9357,9 @@
       "body": "{\"scope\":\"local\",\"name\":\"a\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, read"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EISDIR: illegal operation on a directory, read\"}"
      },
      "changes": [],
      "wire": [],
@@ -9201,7 +9371,9 @@
       "url": "/api/mcp/a?scope=local"
      },
      "got": {
-      "threw": "Error: EISDIR: illegal operation on a directory, read"
+      "status": 500,
+      "type": "application/json",
+      "body": "{\"error\":\"EISDIR: illegal operation on a directory, read\"}"
      },
      "changes": [],
      "wire": [],
@@ -9303,7 +9475,7 @@
        "got": {
         "status": 404,
         "type": "application/json",
-        "body": "{\"error\":\"not found\"}"
+        "body": "{\"error\":\"\\\"nope\\\" isn't in the user config any more. Refresh to see the current list.\"}"
        }
       },
       {
@@ -9400,7 +9572,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"a\",\"config\":{\"command\":\"a2\"}},{\"scope\":\"user\",\"name\":\"b\",\"config\":{\"command\":\"b2\"}},{\"scope\":\"user\",\"name\":\"e\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"project\",\"name\":\"p\",\"config\":{\"command\":\"p2\"}},{\"scope\":\"project\",\"name\":\"r\",\"config\":{\"command\":\"r\"}},{\"scope\":\"project\",\"name\":\"s\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"local\",\"name\":\"m\",\"config\":{\"command\":\"m\"}},{\"scope\":\"local\",\"name\":\"n\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"a\",\"config\":{\"command\":\"a2\"}},{\"scope\":\"user\",\"name\":\"b\",\"config\":{\"command\":\"b2\"}},{\"scope\":\"user\",\"name\":\"e\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"project\",\"name\":\"p\",\"config\":{\"command\":\"p2\"},\"pendingApproval\":true},{\"scope\":\"project\",\"name\":\"r\",\"config\":{\"command\":\"r\"},\"pendingApproval\":true},{\"scope\":\"project\",\"name\":\"s\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"pendingApproval\":true},{\"scope\":\"local\",\"name\":\"m\",\"config\":{\"command\":\"m\"}},{\"scope\":\"local\",\"name\":\"n\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -9852,7 +10024,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"k0\",\"config\":{\"command\":\"k02\"}},{\"scope\":\"user\",\"name\":\"k1\",\"config\":{\"command\":\"k12\"}},{\"scope\":\"user\",\"name\":\"k2\",\"config\":{\"command\":\"k22\"}},{\"scope\":\"user\",\"name\":\"k3\",\"config\":{\"command\":\"k32\"}},{\"scope\":\"user\",\"name\":\"k4\",\"config\":{\"command\":\"k42\"}},{\"scope\":\"user\",\"name\":\"k5\",\"config\":{\"command\":\"k52\"}},{\"scope\":\"user\",\"name\":\"k6\",\"config\":{\"command\":\"k62\"}},{\"scope\":\"user\",\"name\":\"k7\",\"config\":{\"command\":\"k72\"}},{\"scope\":\"user\",\"name\":\"new\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"project\",\"name\":\"k0\",\"config\":{\"command\":\"k02\"}},{\"scope\":\"project\",\"name\":\"k1\",\"config\":{\"command\":\"k12\"}},{\"scope\":\"project\",\"name\":\"k2\",\"config\":{\"command\":\"k22\"}},{\"scope\":\"project\",\"name\":\"k3\",\"config\":{\"command\":\"k32\"}},{\"scope\":\"project\",\"name\":\"k4\",\"config\":{\"command\":\"k42\"}},{\"scope\":\"project\",\"name\":\"k5\",\"config\":{\"command\":\"k52\"}},{\"scope\":\"project\",\"name\":\"k6\",\"config\":{\"command\":\"k62\"}},{\"scope\":\"project\",\"name\":\"k7\",\"config\":{\"command\":\"k72\"}},{\"scope\":\"project\",\"name\":\"new\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"local\",\"name\":\"m\",\"config\":{\"command\":\"m\"}},{\"scope\":\"local\",\"name\":\"n\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"k0\",\"config\":{\"command\":\"k02\"}},{\"scope\":\"user\",\"name\":\"k1\",\"config\":{\"command\":\"k12\"}},{\"scope\":\"user\",\"name\":\"k2\",\"config\":{\"command\":\"k22\"}},{\"scope\":\"user\",\"name\":\"k3\",\"config\":{\"command\":\"k32\"}},{\"scope\":\"user\",\"name\":\"k4\",\"config\":{\"command\":\"k42\"}},{\"scope\":\"user\",\"name\":\"k5\",\"config\":{\"command\":\"k52\"}},{\"scope\":\"user\",\"name\":\"k6\",\"config\":{\"command\":\"k62\"}},{\"scope\":\"user\",\"name\":\"k7\",\"config\":{\"command\":\"k72\"}},{\"scope\":\"user\",\"name\":\"new\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}},{\"scope\":\"project\",\"name\":\"k0\",\"config\":{\"command\":\"k02\"},\"pendingApproval\":true},{\"scope\":\"project\",\"name\":\"k1\",\"config\":{\"command\":\"k12\"},\"pendingApproval\":true},{\"scope\":\"project\",\"name\":\"k2\",\"config\":{\"command\":\"k22\"},\"pendingApproval\":true},{\"scope\":\"project\",\"name\":\"k3\",\"config\":{\"command\":\"k32\"},\"pendingApproval\":true},{\"scope\":\"project\",\"name\":\"k4\",\"config\":{\"command\":\"k42\"},\"pendingApproval\":true},{\"scope\":\"project\",\"name\":\"k5\",\"config\":{\"command\":\"k52\"},\"pendingApproval\":true},{\"scope\":\"project\",\"name\":\"k6\",\"config\":{\"command\":\"k62\"},\"pendingApproval\":true},{\"scope\":\"project\",\"name\":\"k7\",\"config\":{\"command\":\"k72\"},\"pendingApproval\":true},{\"scope\":\"project\",\"name\":\"new\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]},\"pendingApproval\":true},{\"scope\":\"local\",\"name\":\"m\",\"config\":{\"command\":\"m\"}},{\"scope\":\"local\",\"name\":\"n\",\"config\":{\"command\":\"node\",\"args\":[\"server.js\"]}}],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -9943,7 +10115,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -9959,7 +10131,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[],\"status\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[],\"configFileErrors\":[],\"status\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -9989,7 +10161,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -10005,7 +10177,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -10019,7 +10191,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [],
@@ -10040,10 +10212,14 @@
       "url": "/api/mcp?sessionId=$LIVE"
      },
      "got": {
-      "threw": "SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"
+      "status": 200,
+      "type": "application/json",
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[{\"displayPath\":\".mcp.json\",\"reason\":\"invalid JSON at position 1 (line 1 column 2)\"}],\"status\":[],\"statusError\":null}"
      },
      "changes": [],
-     "wire": [],
+     "wire": [
+      "{\"request_id\":\"$ID\",\"type\":\"control_request\",\"request\":{\"subtype\":\"mcp_status\"}}"
+     ],
      "reminder": null
     },
     {
@@ -10086,7 +10262,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"url\":\" u\"},\"warnings\":[\"url has leading/trailing whitespace\"]}],\"status\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"url\":\" u\"},\"configErrors\":[\"missing \\\"type\\\" — a server with a \\\"url\\\" needs \\\"type\\\": \\\"http\\\" (or \\\"sse\\\")\"],\"warnings\":[\"url has leading/trailing whitespace\"]}],\"configFileErrors\":[],\"status\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -10827,7 +11003,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"url\":\" u\"},\"warnings\":[\"url has leading/trailing whitespace\"]}],\"status\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[{\"scope\":\"user\",\"name\":\"linear\",\"config\":{\"url\":\" u\"},\"configErrors\":[\"missing \\\"type\\\" — a server with a \\\"url\\\" needs \\\"type\\\": \\\"http\\\" (or \\\"sse\\\")\"],\"warnings\":[\"url has leading/trailing whitespace\"]}],\"configFileErrors\":[],\"status\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -10940,7 +11116,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":\"status failed\"}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":\"status failed\"}"
      },
      "changes": [],
      "wire": [
@@ -11006,7 +11182,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[],\"status\":null,\"statusError\":\"status failed\"}"
+      "body": "{\"cwd\":\"$ROOT/ws\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":\"status failed\"}"
      },
      "changes": [],
      "wire": [
@@ -11079,7 +11255,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":[{\"name\":\"a\",\"status\":\"connected\",\"n\":1,\"x\":100},{\"1\":false,\"2\":true,\"name\":\"b\",\"status\":\"needs-auth\"}],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":[{\"name\":\"a\",\"status\":\"connected\",\"n\":1,\"x\":100},{\"1\":false,\"2\":true,\"name\":\"b\",\"status\":\"needs-auth\"}],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11095,7 +11271,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"status\":[{\"name\":\"a\",\"status\":\"connected\",\"n\":1,\"x\":100},{\"1\":false,\"2\":true,\"name\":\"b\",\"status\":\"needs-auth\"}],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"configFileErrors\":[],\"status\":[{\"name\":\"a\",\"status\":\"connected\",\"n\":1,\"x\":100},{\"1\":false,\"2\":true,\"name\":\"b\",\"status\":\"needs-auth\"}],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11174,7 +11350,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11190,7 +11366,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"status\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"configFileErrors\":[],\"status\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11267,7 +11443,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11283,7 +11459,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"configFileErrors\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11362,7 +11538,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11378,7 +11554,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"status\":null,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11455,7 +11631,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":\"Cannot read properties of null (reading 'mcpServers')\"}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":\"Cannot read properties of null (reading 'mcpServers')\"}"
      },
      "changes": [],
      "wire": [
@@ -11471,7 +11647,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"status\":null,\"statusError\":\"Cannot read properties of null (reading 'mcpServers')\"}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":\"Cannot read properties of null (reading 'mcpServers')\"}"
      },
      "changes": [],
      "wire": [
@@ -11548,7 +11724,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11564,7 +11740,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"configFileErrors\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11641,7 +11817,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11657,7 +11833,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"configFileErrors\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11734,7 +11910,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11750,7 +11926,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"configFileErrors\":[],\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11829,7 +12005,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":\"str\",\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":\"str\",\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11845,7 +12021,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"status\":\"str\",\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"configFileErrors\":[],\"status\":\"str\",\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11918,7 +12094,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":{\"1\":3,\"10\":2,\"b\":1},\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":{\"1\":3,\"10\":2,\"b\":1},\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -11934,7 +12110,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"status\":{\"1\":3,\"10\":2,\"b\":1},\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"configFileErrors\":[],\"status\":{\"1\":3,\"10\":2,\"b\":1},\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -12013,7 +12189,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":false,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":false,\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -12029,7 +12205,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"status\":false,\"statusError\":null}"
+      "body": "{\"cwd\":\"$ROOT/ws-extra\",\"configured\":[],\"configFileErrors\":[],\"status\":false,\"statusError\":null}"
      },
      "changes": [],
      "wire": [
@@ -12102,7 +12278,7 @@
      "got": {
       "status": 200,
       "type": "application/json",
-      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"status\":null,\"statusError\":\"no active query\"}"
+      "body": "{\"cwd\":\"$ROOT/project\",\"configured\":[],\"configFileErrors\":[],\"status\":null,\"statusError\":\"no active query\"}"
      },
      "changes": [],
      "wire": [],

@@ -75,7 +75,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rustDir = resolve(here, "..");
-const repo = resolve(rustDir, "..");
+const repo = process.env.MCP_CONFIG_GOLDEN_REPO
+  ? resolve(process.env.MCP_CONFIG_GOLDEN_REPO)
+  : resolve(rustDir, "..");
 const out = join(rustDir, "crates/claudius-core/tests/fixtures/mcp_config_golden.json");
 
 // ------------------------------- recording -------------------------------
@@ -106,6 +108,9 @@ if (!process.env.MCP_CONFIG_GOLDEN_ROOT) {
             CLAUDE_CONFIG_DIR: join(root, "config"),
             MCP_CONFIG_GOLDEN_ROOT: root,
             MCP_CONFIG_GOLDEN_FAKE: fake,
+            ...(process.env.MCP_CONFIG_GOLDEN_REPO
+              ? { MCP_CONFIG_GOLDEN_REPO: process.env.MCP_CONFIG_GOLDEN_REPO }
+              : {}),
           },
         },
       );

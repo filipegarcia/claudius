@@ -65,10 +65,18 @@ fn ok() -> Response {
     json_text(StatusCode::OK, &json!({"ok": true}))
 }
 
-/// A config call that threw in TS: Next's empty 500.
-fn failed(route: &str, e: &McpConfigError) -> Response {
+/// A config call that failed: log and return JSON `{error}` with `status`.
+fn failed_json(route: &str, status: StatusCode, e: &McpConfigError) -> Response {
     tracing::error!(target: log::API, "[api/{route}] {e}");
-    thrown()
+    error(status, &e.message())
+}
+
+fn scope_str(scope: Scope) -> &'static str {
+    match scope {
+        Scope::User => "user",
+        Scope::Project => "project",
+        Scope::Local => "local",
+    }
 }
 
 /// `await req.json()`, uncaught: `None` is the empty 500 (V8's
@@ -95,9 +103,9 @@ async fn list(State(app): State<AppState>, RawQuery(query): RawQuery) -> Respons
         return error(StatusCode::BAD_REQUEST, "unknown cwd");
     };
     let session_id = search_param(q, "sessionId");
-    let configured = match mcp_config::list_configured(&cwd) {
+    let listed = match mcp_config::list_configured_with_errors(&cwd) {
         Ok(c) => c,
-        Err(e) => return failed("mcp", &e),
+        Err(e) => return failed_json("mcp", StatusCode::INTERNAL_SERVER_ERROR, &e),
     };
     // `status` starts as `null`; `None` is the SDK's `undefined`, which
     // `JSON.stringify` leaves out.
@@ -112,14 +120,19 @@ async fn list(State(app): State<AppState>, RawQuery(query): RawQuery) -> Respons
             Err(e) => status_error = Value::String(e),
         }
     }
+    let configured_json = Value::Array(listed.servers.iter().map(|s| s.to_json()).collect());
+    let file_errors_json = Value::Array(listed.file_errors.iter().map(|e| e.to_json()).collect());
     let mut body = Map::new();
     body.insert("cwd".into(), Value::String(cwd));
+    // CC 2.1.346 — redact header and env values in both `configured` and `status`.
     body.insert(
         "configured".into(),
-        Value::Array(configured.iter().map(|s| s.to_json()).collect()),
+        mcp_config::redact_mcp_server_list(&configured_json),
     );
+    // CC 2.1.349 — config files that didn't parse; their servers are missing.
+    body.insert("configFileErrors".into(), file_errors_json);
     if let Some(status) = status {
-        body.insert("status".into(), status);
+        body.insert("status".into(), mcp_config::redact_mcp_server_list(&status));
     }
     body.insert("statusError".into(), status_error);
     json_text(StatusCode::OK, &Value::Object(body))
@@ -128,7 +141,7 @@ async fn list(State(app): State<AppState>, RawQuery(query): RawQuery) -> Respons
 /// `POST /api/mcp`.
 async fn upsert(body: Bytes) -> Response {
     let Some((b, checked)) = read_body("mcp", &body, &json!("Infinity")) else {
-        return thrown();
+        return error(StatusCode::BAD_REQUEST, "invalid JSON body");
     };
     // `!body?.scope || !SCOPES.includes(body.scope)`
     let Some(scope) = b["scope"].as_str().and_then(Scope::parse) else {
@@ -148,7 +161,8 @@ async fn upsert(body: Bytes) -> Response {
     };
     match upserted {
         Ok(()) => ok(),
-        Err(e) => failed("mcp", &e),
+        Err(e @ McpConfigError::JsonShape) => error(StatusCode::CONFLICT, &e.message()),
+        Err(e) => failed_json("mcp", StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
 }
 
@@ -164,8 +178,17 @@ async fn remove(Path(name): Path<String>, RawQuery(query): RawQuery) -> Response
     };
     match mcp_config::remove_server(scope, &cwd, &name).await {
         Ok(true) => ok(),
-        Ok(false) => error(StatusCode::NOT_FOUND, "not found"),
-        Err(e) => failed("mcp/[name]", &e),
+        Ok(false) => error(
+            StatusCode::NOT_FOUND,
+            &format!(
+                "\"{name}\" isn't in the {} config any more. Refresh to see the current list.",
+                scope_str(scope)
+            ),
+        ),
+        Err(e) if e.is_settings_parse() => {
+            failed_json("mcp/[name]", StatusCode::UNPROCESSABLE_ENTITY, &e)
+        }
+        Err(e) => failed_json("mcp/[name]", StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
 }
 
