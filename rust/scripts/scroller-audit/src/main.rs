@@ -10,27 +10,33 @@ use syn::{
     visit::{Visit, visit_expr},
 };
 
-#[derive(Default)]
-struct Audit {
+#[derive(Clone, Copy, Default)]
+struct Context {
     wrapped: bool,
     in_field: bool,
+}
+
+#[derive(Default)]
+struct Audit {
+    context: Context,
     sites: Vec<(usize, String, &'static str)>,
 }
 
 impl Audit {
     // Only the final expression supplies the value returned to the builder.
     fn wrapped_block(&mut self, block: &syn::Block) {
-        self.wrapped = false;
+        let outer = self.context;
+        self.context = Context::default();
         if let Some((syn::Stmt::Expr(tail, None), preceding)) = block.stmts.split_last() {
             for stmt in preceding {
                 self.visit_stmt(stmt);
             }
-            self.wrapped = true;
+            self.context = outer;
             self.visit_expr(tail);
         } else {
             self.visit_block(block);
+            self.context = outer;
         }
-        self.wrapped = true;
     }
 
     fn record(&mut self, id: &syn::Ident, status: &'static str) {
@@ -39,7 +45,11 @@ impl Audit {
     }
 
     fn status(&self) -> &'static str {
-        if self.wrapped { "wrapped" } else { "review" }
+        if self.context.wrapped {
+            "wrapped"
+        } else {
+            "review"
+        }
     }
 }
 
@@ -53,8 +63,7 @@ impl<'ast> Visit<'ast> for Audit {
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        let outer = self.wrapped;
-        let parent_field = self.in_field;
+        let outer = self.context;
         match expr {
             Expr::MethodCall(call) => {
                 let id = &call.method;
@@ -73,7 +82,7 @@ impl<'ast> Visit<'ast> for Audit {
                     | "a11y_invalid"
                     | "a11y_required"
                     | "a11y_url"
-                    | "scroll_focus_into_view" => self.wrapped = true,
+                    | "scroll_focus_into_view" => self.context.wrapped = true,
                     _ => {}
                 }
                 self.visit_expr(&call.receiver);
@@ -81,11 +90,11 @@ impl<'ast> Visit<'ast> for Audit {
                 // event callbacks aren't its children. A nested scroll::field
                 // inside a handler can still establish its own wrapper.
                 if method.starts_with("on_") || method.starts_with("capture_") {
-                    self.in_field = false;
+                    self.context.in_field = false;
                 }
                 // FluentBuilder callbacks return the receiver's replacement.
                 // Children, event handlers and conditions remain independent.
-                let builder = self.wrapped;
+                let builder = self.context.wrapped;
                 for (index, arg) in call.args.iter().enumerate() {
                     let returns_builder = match method.as_str() {
                         "map" => index == 0,
@@ -97,38 +106,39 @@ impl<'ast> Visit<'ast> for Audit {
                         && returns_builder
                         && let Expr::Closure(callback) = arg
                     {
-                        self.wrapped = true;
+                        self.context.wrapped = true;
                         self.visit_expr(&callback.body);
                     } else {
-                        self.wrapped = false;
+                        self.context.wrapped = false;
                         self.visit_expr(arg);
                     }
                 }
             }
-            Expr::Block(b) if outer => self.wrapped_block(&b.block),
-            Expr::If(branch) if outer => {
-                self.wrapped = false;
+            Expr::Block(b) if outer.wrapped || outer.in_field => self.wrapped_block(&b.block),
+            Expr::If(branch) if outer.wrapped || outer.in_field => {
+                self.context = Context::default();
                 self.visit_expr(&branch.cond);
+                self.context = outer;
                 self.wrapped_block(&branch.then_branch);
                 if let Some((_, other)) = &branch.else_branch {
                     self.visit_expr(other);
                 }
             }
-            Expr::Match(branch) if outer => {
-                self.wrapped = false;
+            Expr::Match(branch) if outer.wrapped || outer.in_field => {
+                self.context = Context::default();
                 self.visit_expr(&branch.expr);
                 for arm in &branch.arms {
-                    self.wrapped = false;
+                    self.context = Context::default();
                     self.visit_pat(&arm.pat);
                     if let Some((_, guard)) = &arm.guard {
                         self.visit_expr(guard);
                     }
-                    self.wrapped = true;
+                    self.context = outer;
                     self.visit_expr(&arm.body);
                 }
             }
             Expr::Call(call) => {
-                self.wrapped = false;
+                self.context.wrapped = false;
                 if let Expr::Path(path) = call.func.as_ref() {
                     let mut names = path.path.segments.iter().rev().map(|s| &s.ident);
                     if let (Some(name), Some(owner)) = (names.next(), names.next()) {
@@ -136,6 +146,7 @@ impl<'ast> Visit<'ast> for Audit {
                             && matches!(
                                 owner.to_string().as_str(),
                                 "Input"
+                                    | "Editor"
                                     | "Textarea"
                                     | "Slider"
                                     | "Button"
@@ -145,23 +156,29 @@ impl<'ast> Visit<'ast> for Audit {
                                     | "Select"
                             )
                         {
-                            self.record(owner, if self.in_field { "wrapped" } else { "review" });
+                            self.record(
+                                owner,
+                                if self.context.in_field {
+                                    "wrapped"
+                                } else {
+                                    "review"
+                                },
+                            );
                         }
                         // scroll::field often wraps a layout div containing the editor.
-                        self.in_field |= owner == "scroll" && name == "field";
-                        self.wrapped = owner == "A11yExtra" && name == "new";
+                        self.context.in_field |= owner == "scroll" && name == "field";
+                        self.context.wrapped = owner == "A11yExtra" && name == "new";
                     }
                 }
                 visit_expr(self, expr);
             }
             Expr::Paren(p) => self.visit_expr(&p.expr),
             _ => {
-                self.wrapped = false;
+                self.context.wrapped = false;
                 visit_expr(self, expr);
             }
         }
-        self.wrapped = outer;
-        self.in_field = parent_field;
+        self.context = outer;
     }
 }
 
@@ -329,6 +346,40 @@ mod tests {
             ["wrapped", "review", "wrapped"]
         );
     }
+    #[test]
+    fn only_field_results_inherit_the_wrapper() {
+        assert_eq!(
+            statuses(
+                "fn f(){
+                scroll::field({
+                    let setup = Input::new(s);
+                    if Editor::new(s).ready() { Editor::new(s) }
+                    else { Textarea::new(t); Input::new(s) }
+                });
+                Editor::new(s);
+            }"
+            ),
+            ["review", "review", "wrapped", "review", "wrapped", "review"]
+        );
+    }
+
+    #[test]
+    fn field_match_keeps_control_and_field_wrappers_independent() {
+        assert_eq!(
+            statuses(
+                "fn f(){
+                scroll::field(match Input::new(s).mode() {
+                    A if Textarea::new(t).ready() => div().pressable().child(Editor::new(s)),
+                    _ => { scroll::field(Input::new(s)); Editor::new(t) }
+                });
+            }"
+            ),
+            [
+                "review", "review", "review", "wrapped", "wrapped", "wrapped"
+            ]
+        );
+    }
+
     #[test]
     fn fields_and_negative_stops() {
         assert_eq!(
